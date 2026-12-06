@@ -1,6 +1,6 @@
 #include "dispatch.hpp"
-#include "gpu/device_open.hpp"
 #include "gpu/legacy_vulkan.hpp"
+#include "gpu/presentation/windowed_api.hpp"
 
 #include <limits>
 
@@ -15,19 +15,34 @@ void khaoz::vulkan::device::require_call(khaoz_gpu_handle owner) {
     require_live();
 }
 
-khaoz_gpu_handle khaoz::vulkan::open_gpu_device(const khaoz_gpu_device_desc& request, device_open_options options) {
+namespace {
+
+khaoz_gpu_handle open_vulkan_device(const khaoz_gpu_device_desc& request, device_open_options options,
+                                    std::unique_ptr<window_lease> lease) {
     if (request.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE)) {
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Unknown GPU validation mode");
     }
     auto device = std::make_shared<khaoz::vulkan::device>(options.frames_in_flight);
     device->freeze_pipeline_diagnostics(options.diagnostic_features);
-    device->open(request);
+    device->open(request, std::move(lease));
     device->deliver_validation();
     std::lock_guard lock(device->mutex);
     device_counter_values* counters{};
     const auto token = registry().add_device(device, &counters);
     device->bind_token(token, counters);
     return token;
+}
+
+} // namespace
+
+khaoz_gpu_handle khaoz::vulkan::open_gpu_device(const khaoz_gpu_device_desc& request, device_open_options options) {
+    return open_vulkan_device(request, options, {});
+}
+
+khaoz_gpu_handle khaoz::vulkan::open_windowed_gpu_device(const khaoz_gpu_device_desc& request,
+                                                         device_open_options options,
+                                                         std::unique_ptr<window_lease> lease) {
+    return open_vulkan_device(request, options, std::move(lease));
 }
 
 khaoz_status khaoz::vulkan::legacy::device_describe(khaoz_gpu_handle id, khaoz_gpu_device_info* info,
@@ -88,6 +103,7 @@ khaoz_status khaoz::vulkan::legacy::device_wait(khaoz_gpu_handle id, uint64_t ti
 khaoz_status khaoz::vulkan::legacy::device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
     return with_owner(id, refusal, [&] {
         const auto device = device_for(id);
+        device->require_window_owner();
         const deliver_validation_on_exit delivery{*device};
         std::unique_lock lock(device->mutex);
         device->close(lock);

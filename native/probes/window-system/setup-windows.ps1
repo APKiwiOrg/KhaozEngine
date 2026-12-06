@@ -22,6 +22,9 @@ $runtime = Receive-VerifiedArchive `
 $mesa = Receive-VerifiedArchive `
     'https://github.com/jakoch/rasterizers/releases/download/20261006/lavapipe-x64-26.2.4.zip' `
     'lavapipe.zip' 'dd6d69c0df698bacf6633711912e8eb1cf6e70b2796d46240c7ee3708e27a438'
+$swiftshader = Receive-VerifiedArchive `
+    'https://github.com/jakoch/rasterizers/releases/download/20261005/swiftshader-win64-5.0.0.1.zip' `
+    'swiftshader.zip' '657dd4f5ec5f4f05a10bcb7d6227b74a7cfdf1859b4ab3452f3c1764aee24c34'
 $sdl = Receive-VerifiedArchive `
     'https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-devel-3.4.22-VC.zip' `
     'sdl.zip' '8e2abf2c6a0d91593b1cc9af6da5368f916da7fc8defae1bb1921247ba30954b'
@@ -43,6 +46,13 @@ $icd = Join-Path $mesaRoot 'lavapipe.json'
     file_format_version = '1.0.0'
     ICD = @{ library_path = './bin/vulkan_lvp.dll'; api_version = '1.3.0' }
 } | ConvertTo-Json -Depth 2 | Out-File -FilePath $icd -Encoding ascii
+$swiftRoot = Join-Path $Destination 'swiftshader'
+Expand-Archive $swiftshader $swiftRoot
+$swiftDriver = Join-Path $swiftRoot 'vk_swiftshader.dll'
+$swiftIcd = Join-Path $swiftRoot 'vk_swiftshader_icd.json'
+if (-not (Test-Path $swiftDriver) -or -not (Test-Path $swiftIcd)) {
+    throw 'The pinned SwiftShader ICD binary or manifest is missing'
+}
 $sdlConfig = @(Get-ChildItem -Path (Join-Path $Destination 'sdl') -Recurse -Filter 'SDL3Config.cmake')
 if ($sdlConfig.Count -ne 1) { throw "Expected one SDL3 CMake package, found $($sdlConfig.Count)" }
 
@@ -51,8 +61,10 @@ $layer = Join-Path $bin 'VkLayer_khronos_validation.json'
 if (-not (Test-Path $layer)) { throw 'The Vulkan validation layer manifest is missing' }
 $loader = Join-Path $env:SystemRoot 'System32/vulkan-1.dll'
 if (-not (Test-Path $loader)) { throw 'The Vulkan loader is missing' }
-"VULKAN_SDK=$sdkRoot", "VK_LAYER_PATH=$bin", "VK_DRIVER_FILES=$icd", "SDL3_DIR=$($sdlConfig[0].DirectoryName)" |
+"VULKAN_SDK=$sdkRoot", "VK_LAYER_PATH=$bin", "KHAOZ_NATIVE_VULKAN_LOADER=$loader",
+    "KE_WSI_LAVAPIPE_ICD=$icd", "KE_WSI_SWIFTSHADER_ICD=$swiftIcd", "SDL3_DIR=$($sdlConfig[0].DirectoryName)" |
     Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-Get-FileHash $sdk, $runtime, $mesa, $sdl, $layer, $loader, $driver, $icd | Format-List
-Get-Content $icd
+Get-FileHash $sdk, $runtime, $mesa, $swiftshader, $sdl, $layer, $loader, $driver, $icd, $swiftDriver, $swiftIcd |
+    Format-List
+Get-Content $icd, $swiftIcd

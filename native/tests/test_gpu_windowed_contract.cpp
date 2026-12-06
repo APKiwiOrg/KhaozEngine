@@ -265,19 +265,32 @@ TEST_SUITE("GpuWindowedContract") {
             }
         };
         constexpr auto unavailable = KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED;
-#if defined(_WIN32)
-        constexpr auto win32 = KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE;
+        SUBCASE("Win32 on the Metal route") {
+            check_route(KHAOZ_GPU_WINDOW_WIN32, KHAOZ_GPU_BACKEND_METAL, unavailable);
+        }
+#if !defined(_WIN32)
+        SUBCASE("Win32 on another platform") {
+            check_route(KHAOZ_GPU_WINDOW_WIN32, KHAOZ_GPU_BACKEND_VULKAN, unavailable);
+        }
 #else
-        constexpr auto win32 = unavailable;
+        SUBCASE("invalid HWND") {
+            auto request = request_for(KHAOZ_GPU_WINDOW_WIN32);
+            khaoz_gpu_handle token = 1;
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_device_create_windowed(&request, &token, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(token == 0);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_HANDLES);
+            CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_WIN32);
+        }
 #endif
-#if defined(__linux__)
-        constexpr auto linux_wsi = KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE;
-#else
-        constexpr auto linux_wsi = unavailable;
+#if !defined(__linux__)
+        SUBCASE("Xlib on another platform") {
+            check_route(KHAOZ_GPU_WINDOW_XLIB, KHAOZ_GPU_BACKEND_VULKAN, unavailable);
+        }
+        SUBCASE("Wayland on another platform") {
+            check_route(KHAOZ_GPU_WINDOW_WAYLAND, KHAOZ_GPU_BACKEND_VULKAN, unavailable);
+        }
 #endif
-        SUBCASE("Win32") { check_route(KHAOZ_GPU_WINDOW_WIN32, KHAOZ_GPU_BACKEND_VULKAN, win32); }
-        SUBCASE("Xlib") { check_route(KHAOZ_GPU_WINDOW_XLIB, KHAOZ_GPU_BACKEND_VULKAN, linux_wsi); }
-        SUBCASE("Wayland") { check_route(KHAOZ_GPU_WINDOW_WAYLAND, KHAOZ_GPU_BACKEND_VULKAN, linux_wsi); }
         SUBCASE("Cocoa Vulkan") {
             check_route(KHAOZ_GPU_WINDOW_COCOA, KHAOZ_GPU_BACKEND_VULKAN, KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE);
         }

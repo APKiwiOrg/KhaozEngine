@@ -1,4 +1,4 @@
-#include "window_host.hpp"
+#include "foreign_vulkan_window.hpp"
 
 #include "gpu/abi.hpp"
 
@@ -16,6 +16,9 @@ std::span<const char* const> borrowed_vulkan_extensions(const window_host& host)
     static constexpr std::array wayland{VK_KHR_SURFACE_EXTENSION_NAME, "VK_KHR_wayland_surface"};
     switch (host.kind) {
     case KHAOZ_GPU_WINDOW_WIN32:
+#if defined(_WIN32)
+        require_win32_window(host);
+#endif
         return win32;
     case KHAOZ_GPU_WINDOW_XLIB:
         return xlib;
@@ -29,6 +32,21 @@ std::span<const char* const> borrowed_vulkan_extensions(const window_host& host)
                       "The platform window lease is unavailable", {.kind = abi_u32(host.kind)});
     }
     std::terminate();
+}
+
+decltype(vulkan_window_operations::create) borrowed_surface_creator(uint32_t kind) {
+#if defined(_WIN32)
+    if (kind == KHAOZ_GPU_WINDOW_WIN32)
+        return win32_surface_creator();
+#elif defined(__linux__)
+    if (kind == KHAOZ_GPU_WINDOW_XLIB)
+        return xlib_surface_creator();
+    if (kind == KHAOZ_GPU_WINDOW_WAYLAND)
+        return wayland_surface_creator();
+#else
+    static_cast<void>(kind);
+#endif
+    return nullptr;
 }
 
 } // namespace
@@ -48,7 +66,9 @@ window_host borrowed_window_host(const khaoz_gpu_borrowed_window_desc& window, d
             .pixels = pixels,
             .window = window.window,
             .display_or_module = window.display_or_module,
-            .vulkan = {.extensions = borrowed_vulkan_extensions, .create = nullptr, .destroy = nullptr}};
+            .vulkan = {.extensions = borrowed_vulkan_extensions,
+                       .create = borrowed_surface_creator(window.kind),
+                       .destroy = nullptr}};
 }
 
 window_acquisition::~window_acquisition() {

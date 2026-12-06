@@ -4,6 +4,7 @@ import argparse
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -45,8 +46,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("window_system", choices=("x11", "wayland"))
     parser.add_argument("binary", type=Path)
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("--inside-session", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    command = [str(args.binary.resolve(strict=True)), args.window_system]
+    binaries = [args.binary.resolve(strict=True), args.candidate.resolve(strict=True)]
+    if args.inside_session:
+        results = [subprocess.run([binary, args.window_system], check=False).returncode for binary in binaries]
+        print(f"raw-exit={results[0]} candidate-exit={results[1]}", flush=True)
+        return int(any(results))
+    command = [sys.executable, "-B", str(Path(__file__).resolve()), args.window_system,
+               *(str(binary) for binary in binaries), "--inside-session"]
     launch = run_x11 if args.window_system == "x11" else run_wayland
     return launch(command)
 

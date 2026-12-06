@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -24,6 +25,21 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
         if (_error is not null) ExceptionDispatchInfo.Throw(_error);
         if (adapterKey is not null) VulkanBackendCreationChecks.RequirePinnedAdapterForTests(-1, adapterKey);
         VulkanBackendCreationChecks.RequireEligibleDeviceForTests(false, _candidates);
+    }
+
+    internal void RefuseWindowAdapter(VulkanBackendCreationRefusal reason, GpuWindowKind kind, string message)
+    {
+        if (_error is not null) ExceptionDispatchInfo.Throw(_error);
+        throw new VulkanBackendCreationStateException(reason, message)
+        {
+            WindowKind = kind,
+            AdapterKey = adapterKey,
+            RequiredExtension = reason == VulkanBackendCreationRefusal.WindowSwapchainExtensionMissing
+                ? "VK_KHR_swapchain" : null,
+            CandidateCount = _candidates.Length,
+            CandidateNames = _candidates.Select(candidate => candidate.Name).ToArray(),
+            CandidateRejections = _candidates.Select(candidate => candidate.RejectionReason).ToArray(),
+        };
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

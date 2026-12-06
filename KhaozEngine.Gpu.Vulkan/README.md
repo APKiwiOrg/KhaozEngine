@@ -1975,12 +1975,13 @@ refused legacy attempts at candidate factory ingress, so the textured scene's bu
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
-Candidate windowed requests validate the borrowed window and startup options through the native bridge
-and return a structured refusal. The candidate remains headless. A borrowed window stays owned by its
-caller, who calls on the window owner thread. On Windows the bridge verifies HWND ownership and resolves
-the HINSTANCE before entering the device creation gate. Drawable availability comes from the host.
-A planned positive extent does not make a hidden or unconfigured window drawable. The managed provider
-continues handling windowed rendering.
+The candidate validates windowed requests through the native bridge. Win32, Xlib and Wayland use the
+[foreign-window admission route](../native/README.md#gpu-domain) on the window owner thread.
+The Win32 bridge resolves the actual HINSTANCE. Host preparation and native admission run outside the
+context lifecycle gate. The caller keeps the borrowed window alive, and drawable availability comes from
+the host. Hidden or unconfigured windows are unavailable even when the planned extent is positive.
+The candidate retires a successful admission and returns `CandidateHeadlessOnly` until it can
+provide a swapchain. The managed provider handles windowed rendering.
 
 Headless `Present()` advances the uniform segment and releases retired resources once their
 submissions complete. The next recorded uniform write uses the segment opened by `Present()`.
@@ -2214,7 +2215,9 @@ or if the version check succeeds and the loader lacks `vkCreateInstance`,
 | `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses a candidate submit that uses an armed completion fence. | `Call`, `FenceHandle` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
-| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses candidate windowed creation while its presentation adapter is unavailable. | `WindowKind` |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses a swapchain after candidate surface and queue admission. | `WindowKind` |
+| `VulkanBackendCreationUnsupportedException`, `WindowInstanceExtensionMissing` | Refuses native instance creation when a required window-system extension is missing. | `WindowKind`, `RequiredExtension` |
+| `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, or `WindowSurfaceProfileUnsupported` | Identifies a missing device extension, presenting queue, or usable surface format and present mode. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the extension refusal |
 | `VulkanBackendCreationUnsupportedException`, `InvalidWindowHandles`, `WindowOwnerThreadRequired`, `InvalidWindowedOptions`, or `WindowSurfaceUnavailable` | Identifies an invalid native window pair, the required owner thread, invalid startup flags or descriptors, or unavailable host surface operations. | `WindowKind` |
 | `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName`, plus `DeviceName` for resolve |
 | `VulkanValidationException`, `VulkanValidationRefusal.StrictErrorLatched` | Refuses continuing a strict Vulkan run after its first validation error. | `Site`, `Diagnostic`, `MessageId`, `MessageIdName` |

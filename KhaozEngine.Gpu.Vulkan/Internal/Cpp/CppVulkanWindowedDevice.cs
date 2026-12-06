@@ -13,13 +13,33 @@ internal static unsafe partial class CppVulkanWindowedDevice
     internal static int Open(in GpuWindowHostRequest host, khaoz_gpu_device_diagnostic_desc startup,
         ulong* device, khaoz_gpu_refusal* refusal)
     {
-        var window = host.Device.Window;
         var request = BuildRequest(in host, startup);
-        int status = khaoz_gpu_device_create_windowed(&request, device, refusal);
-        if (status == 0) return status;
-        var reason = (khaoz_gpu_reason)refusal->reason;
+        return khaoz_gpu_device_create_windowed(&request, device, refusal);
+    }
+
+    internal static void RefuseAdmission(GpuWindowKind kind, in khaoz_gpu_refusal refusal,
+        CppAdapterSelection selection, string message)
+    {
+        var reason = (khaoz_gpu_reason)refusal.reason;
         if (reason == KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE)
-            _ = VulkanInstanceLayout.SurfaceExtensionFor(window.Kind);
+            _ = VulkanInstanceLayout.SurfaceExtensionFor(kind);
+        var adapterReason = reason switch
+        {
+            KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION => VulkanBackendCreationRefusal.WindowSwapchainExtensionMissing,
+            KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE => VulkanBackendCreationRefusal.WindowPresentQueueMissing,
+            KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE => VulkanBackendCreationRefusal.WindowSurfaceProfileUnsupported,
+            _ => (VulkanBackendCreationRefusal?)null,
+        };
+        if (adapterReason is { } adapter)
+            selection.RefuseWindowAdapter(adapter, kind, message);
+        if (reason == KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION)
+            throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.WindowInstanceExtensionMissing,
+                message)
+            {
+                WindowKind = kind,
+                RequiredExtension = refusal.invalid_value == 1 ? "VK_KHR_surface"
+                    : VulkanInstanceLayout.SurfaceExtensionFor(kind),
+            };
         var projected = reason switch
         {
             KHAOZ_GPU_REASON_WINDOW_KIND or KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED
@@ -33,9 +53,12 @@ internal static unsafe partial class CppVulkanWindowedDevice
             _ => (VulkanBackendCreationRefusal?)null,
         };
         if (projected is { } typed)
-            throw Refusal(typed, window.Kind, CppGpuCall.Message(nameof(IGpuBackendProvider.CreateForWindow)));
-        return status;
+            throw Refusal(typed, kind, message);
     }
+
+    internal static VulkanBackendCreationUnsupportedException PresentationUnavailable(GpuWindowKind kind)
+        => Refusal(VulkanBackendCreationRefusal.CandidateHeadlessOnly, kind,
+            "The Vulkan candidate does not provide a swapchain for the admitted window.");
 
     internal static khaoz_gpu_device_windowed_desc BuildRequest(in GpuWindowHostRequest host,
         khaoz_gpu_device_diagnostic_desc startup)

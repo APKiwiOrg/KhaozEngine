@@ -6,6 +6,7 @@ using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
@@ -21,6 +22,43 @@ public sealed partial class CandidateTests
         Assert.Equal(request.Device.Width, wire.width);
         Assert.Equal(request.Device.Height, wire.height);
         Assert.Equal(ready, (wire.flags & (uint)khaoz_gpu_window_flag.KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE) != 0);
+    }
+
+    [Theory]
+    [InlineData(1u, "VK_KHR_surface")]
+    [InlineData(2u, "VK_KHR_wayland_surface")]
+    public void CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(uint missing, string extension)
+    {
+        var wire = new khaoz_gpu_refusal
+        {
+            reason = (uint)KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION,
+            invalid_value = missing,
+        };
+        var selection = new CppAdapterSelection(default, null);
+        var refusal = Assert.Throws<VulkanBackendCreationUnsupportedException>(() =>
+            CppVulkanWindowedDevice.RefuseAdmission(GpuWindowKind.Wayland, in wire, selection, "Admission refused."));
+        Assert.Equal(VulkanBackendCreationRefusal.WindowInstanceExtensionMissing, refusal.Reason);
+        Assert.Equal(GpuWindowKind.Wayland, refusal.WindowKind);
+        Assert.Equal(extension, refusal.RequiredExtension);
+    }
+
+    [Theory]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION,
+        VulkanBackendCreationRefusal.WindowSwapchainExtensionMissing, "VK_KHR_swapchain")]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE, VulkanBackendCreationRefusal.WindowPresentQueueMissing, null)]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE, VulkanBackendCreationRefusal.WindowSurfaceProfileUnsupported, null)]
+    public void CandidateRefusalIdentifiesTheWindowAdapterRule(uint reason, VulkanBackendCreationRefusal expected,
+        string? extension)
+    {
+        var wire = new khaoz_gpu_refusal { reason = reason };
+        const string key = "uuid:01000000000000000000000000000000";
+        var selection = new CppAdapterSelection(default, key);
+        var refusal = Assert.Throws<VulkanBackendCreationStateException>(() =>
+            CppVulkanWindowedDevice.RefuseAdmission(GpuWindowKind.X11, in wire, selection, "Admission refused."));
+        Assert.Equal(expected, refusal.Reason);
+        Assert.Equal(GpuWindowKind.X11, refusal.WindowKind);
+        Assert.Equal(key, refusal.AdapterKey);
+        Assert.Equal(extension, refusal.RequiredExtension);
     }
 
     [NativeFact]
@@ -41,7 +79,7 @@ public sealed partial class CandidateTests
             var refusal = Assert.Throws<VulkanBackendCreationUnsupportedException>(() =>
                 GpuDeviceContext.CreateForWindow(new(GpuWindowKind.Win32, hwnd), 320, 240, true, backend));
             Assert.Equal(GpuWindowKind.Win32, refusal.WindowKind);
-            Assert.Equal(OperatingSystem.IsWindows() ? VulkanBackendCreationRefusal.CandidateHeadlessOnly
+            Assert.Equal(OperatingSystem.IsWindows() ? VulkanBackendCreationRefusal.InvalidWindowHandles
                 : VulkanBackendCreationRefusal.WindowKindUnsupported, refusal.Reason);
         }
         finally

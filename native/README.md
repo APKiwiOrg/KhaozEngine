@@ -207,8 +207,14 @@ before calling. The legacy describe entry keeps its original output layout.
 options before handing the request to a backend. It takes framebuffer pixels, initial VSync, and a separate
 drawable-availability flag. Reserved fields must be zero. The window record carries an HWND and its HINSTANCE,
 an Xlib Display and XID, a Wayland display and surface, a Cocoa window, or a checked platform window token.
-The last two routes return typed unavailable results. Vulkan windowed creation also returns a typed refusal
-while the presentation adapter is unavailable. These routes publish no device or windowed capability.
+The Cocoa and checked-platform-token routes return typed unavailable results. On Win32 and Linux the
+foreign Vulkan route creates a surface from a private instance and admits a device against that surface.
+It requires the two instance WSI extensions, Vulkan's existing device requirements, `VK_KHR_swapchain`,
+a presenting queue, a color format the engine can express, and a present mode. It prefers a graphics
+and compute family that also presents, even when that family comes later. Otherwise it opens separate
+graphics and present queues. Timestamp limits come from the selected graphics family.
+Adapter selection sees surface rejection details before ranking. An admission token has no swapchain
+or windowed capability and must be destroyed on the window owner thread.
 
 The private window lease belongs to the window owner thread. The GPU holds it until the instance surface and
 its dependent GPU resources have been released. A borrowed host keeps its own window alive. A window provider
@@ -220,15 +226,17 @@ hook or the instance's destroy command. The lease rolls back a published hold or
 failure. Providers clean up unpublished work. Only success transfers the resource into its GPU owner.
 
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
-Xlib/Xvfb and Wayland/headless Weston on hosted Linux x64 and ARM64, and a pinned lavapipe candidate on
-hosted Windows. Select `vulkan-window-system-probe` in the `legs` input to `cross-platform-gpu.yml`.
+Xlib/Xvfb and Wayland/headless Weston on hosted Linux x64 and ARM64, and pinned lavapipe and
+SwiftShader profiles on hosted Windows. Select `vulkan-window-system-probe` in the `legs` input to `cross-platform-gpu.yml`.
 Probe dispatches use an independent concurrency group. Linux installs from a fixed Ubuntu snapshot and
 checks the loader, lavapipe, validation layer and manifest digests for its architecture.
 The x64 runner uses the snapshot's `amd64v3` index and reinstalls the pinned Vulkan runtime packages to
 replace any same-version packages on the image.
-Each leg records the selected WSI extension, adapter and queues, acquire/present results,
-matching completion where available, and validation sink evidence. The probe is independent of GPU
-device creation in the engine. Its receipts qualify the host profile for further investigation.
+Each session runs the standalone WSI probe and the engine admission probe in separate processes.
+The standalone probe records the selected WSI extension, adapter and queues, acquire/present results,
+matching completion and validation sink evidence. The engine probe calls the windowed native export
+and records the selected adapter, actual surface support results, queue indices, format and mode
+counts and validation status. Windows qualifies only when the same ICD passes both probes.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or

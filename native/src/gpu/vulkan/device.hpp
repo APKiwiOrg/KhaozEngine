@@ -12,6 +12,7 @@
 #include "memory.hpp"
 #include "shader_access_tracker.hpp"
 #include "shader_module_cache.hpp"
+#include "surface_admission.hpp"
 #include "texture_map_lock.hpp"
 #include "texture_support.hpp"
 #include "uniform_frames.hpp"
@@ -34,6 +35,7 @@ using device_state_lock = std::unique_lock<gpu::observed_mutex>;
 struct adapter {
     VkPhysicalDevice handle{};
     VkPhysicalDeviceProperties properties{};
+    VkDriverId driver_id{VK_DRIVER_ID_MAX_ENUM};
     uint32_t queue_family{};
     uint32_t timestamp_valid_bits{};
     bool llvmpipe{};
@@ -45,6 +47,7 @@ struct adapter {
     bool pipeline_statistics{};
     std::array<uint8_t, 16> persistent_id{};
     const char* rejection{};
+    std::optional<surface_admission> presentation;
 };
 
 class device;
@@ -188,7 +191,10 @@ class device final : public gpu::backend_device {
     device(const device&) = delete;
     device& operator=(const device&) = delete;
 
-    void open(const khaoz_gpu_device_desc& desc);
+    void open(const khaoz_gpu_device_desc& desc, std::unique_ptr<gpu::window_lease> lease = {},
+              PFN_vkGetInstanceProcAddr injected_loader = nullptr);
+    void require_window_owner() const;
+    VkQueue present_queue() const noexcept { return present_queue_; }
     void bind_token(khaoz_gpu_handle token, gpu::device_counter_values* counters = nullptr) noexcept {
         token_ = token;
         counters_ = counters;
@@ -305,7 +311,7 @@ class device final : public gpu::backend_device {
         device_state_lock& lock_;
     };
 
-    void create_instance(uint32_t validation_mode);
+    void create_instance(uint32_t validation_mode, window_extension_request extensions);
     void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
     void probe_attachment_formats();
@@ -329,12 +335,17 @@ class device final : public gpu::backend_device {
     VkResult fault() const;
     void report_driver_failure(const char* operation, VkResult result) noexcept;
 
+    std::unique_ptr<gpu::window_lease> window_lease_;
+    std::thread::id window_owner_;
+    uint32_t window_kind_{};
     loader module_;
     PFN_vkGetInstanceProcAddr get_instance_proc_{};
     VolkInstanceTable instance_api_{};
     VkInstance instance_{};
+    std::optional<gpu::vulkan_surface> surface_;
     validation validation_;
     VkQueue queue_{};
+    VkQueue present_queue_{};
     VkSemaphore timeline_{};
     std::atomic_uint64_t submitted_{};
     std::atomic_uint64_t completed_{};

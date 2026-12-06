@@ -156,7 +156,7 @@ bool find_queues(VkPhysicalDevice adapter, VkSurfaceKHR surface, device_profile&
     return pair.graphics_family != missing && pair.present_family != missing;
 }
 
-device_profile select_device(const instance_resources& state) {
+device_profile select_device(const instance_resources& state, VkDriverId expected) {
     const auto adapters = enumerate<VkPhysicalDevice>(
         [&](uint32_t* count, VkPhysicalDevice* values) {
             return vkEnumeratePhysicalDevices(state.instance, count, values);
@@ -180,10 +180,11 @@ device_profile select_device(const instance_resources& state) {
         const bool floor = properties.properties.apiVersion >= VK_API_VERSION_1_3 && device_floor(adapter) &&
                            properties.properties.limits.maxDescriptorSetUniformBuffersDynamic >= 8;
         std::cout << "surface-present-support=" << supports_wsi << " engine-feature-floor=" << floor << std::endl;
-        if (driver.driverID == VK_DRIVER_ID_MESA_LLVMPIPE && floor && supports_wsi)
+        if (driver.driverID == expected && floor && supports_wsi)
             return profile;
     }
-    throw std::runtime_error("No lavapipe adapter meets the Vulkan 1.3 floor and has presenting queues");
+    throw std::runtime_error(
+        "The selected ICD has no adapter that meets the Vulkan 1.3 floor and has presenting queues");
 }
 
 } // namespace
@@ -194,8 +195,9 @@ bool has_extension(const std::vector<VkExtensionProperties>& extensions, const c
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2)
+    if (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "swiftshader"))
         return 2;
+    const auto driver = argc == 3 ? VK_DRIVER_ID_GOOGLE_SWIFTSHADER : VK_DRIVER_ID_MESA_LLVMPIPE;
     validation sink;
     try {
         bool completed{};
@@ -206,7 +208,7 @@ int main(int argc, char** argv) {
             open_instance(state, sink, instance_extensions(wnd, completion));
             state.surface = wnd.surface(state.instance);
             std::cout << "surface=" << wnd.extension() << std::endl;
-            const auto chosen = select_device(state);
+            const auto chosen = select_device(state, driver);
             std::cout << "graphics-family=" << chosen.graphics_family << " present-family=" << chosen.present_family
                       << std::endl;
             completed = present_frame(wnd, state.surface, chosen, completion);

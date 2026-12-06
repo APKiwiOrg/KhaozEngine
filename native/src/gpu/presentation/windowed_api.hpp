@@ -14,3 +14,10 @@ khaoz_status create_windowed_device(const khaoz_gpu_device_windowed_desc*, khaoz
                                     windowed_device_creator) noexcept;
 
 } // namespace khaoz::gpu
+
+namespace khaoz::vulkan {
+
+khaoz_gpu_handle open_windowed_gpu_device(const khaoz_gpu_device_desc&, gpu::device_open_options,
+                                          std::unique_ptr<gpu::window_lease>);
+
+} // namespace khaoz::vulkan

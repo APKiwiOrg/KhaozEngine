@@ -41,7 +41,7 @@ const char* missing_requirement(const VolkInstanceTable& api, VkPhysicalDevice p
                : "Host-visible memory is required";
 }
 
-adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
+adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate, VkSurfaceKHR surface) {
     adapter result{};
     result.handle = candidate;
     api.vkGetPhysicalDeviceProperties(candidate, &result.properties);
@@ -66,6 +66,7 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
     auto extended = info<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
     extended.pNext = &id;
     api.vkGetPhysicalDeviceProperties2(candidate, &extended);
+    result.driver_id = driver.driverID;
     result.shader_float_controls = controls.shaderSignedZeroInfNanPreserveFloat32 != VK_FALSE;
     result.moltenvk = driver.driverID == VK_DRIVER_ID_MOLTENVK;
     result.llvmpipe =
@@ -97,6 +98,15 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
                         return api.vkEnumerateDeviceExtensionProperties(candidate, nullptr, size, entries);
                     }),
           {"vkEnumerateDeviceExtensionProperties", "Could not enumerate device extensions"});
+    if (surface != VK_NULL_HANDLE) {
+        result.presentation = inspect_surface(api, {candidate, surface, queues, extensions});
+        if (result.presentation->reason != KHAOZ_GPU_REASON_NONE) {
+            result.rejection = surface_rejection(result.presentation->reason);
+            return result;
+        }
+        result.queue_family = result.presentation->graphics_family;
+        result.timestamp_valid_bits = queues.at(result.queue_family).timestampValidBits;
+    }
     result.portability_subset = std::ranges::any_of(extensions, [](const auto& extension) {
         return std::strcmp(extension.extensionName, portability_subset_extension) == 0;
     });
@@ -157,8 +167,7 @@ const adapter* choose(const khaoz_gpu_device_desc& request, std::span<const adap
             request.select_adapter(choices.data(), static_cast<uint32_t>(choices.size()), request.selection_context);
         if (picked < 0 || static_cast<size_t>(picked) >= adapters.size())
             return nullptr;
-        const auto& candidate = adapters[static_cast<size_t>(picked)];
-        return candidate.rejection == nullptr ? &candidate : nullptr;
+        return &adapters[static_cast<size_t>(picked)];
     }
 
     const std::string_view name = request.adapter_name != nullptr ? request.adapter_name : "";
@@ -167,6 +176,22 @@ const adapter* choose(const khaoz_gpu_device_desc& request, std::span<const adap
                (name == "llvmpipe" ? adapter.llvmpipe : contains(adapter.properties.deviceName, name));
     });
     return match == adapters.end() ? nullptr : &*match;
+}
+
+khaoz_gpu_reason unanimous_surface_refusal(const khaoz_gpu_device_desc& request, std::span<const adapter> candidates) {
+    const std::string_view name = request.adapter_name != nullptr ? request.adapter_name : "";
+    khaoz_gpu_reason reason = KHAOZ_GPU_REASON_NONE;
+    for (const auto& candidate : candidates) {
+        if (name == "llvmpipe" ? !candidate.llvmpipe : !contains(candidate.properties.deviceName, name))
+            continue;
+        if (!candidate.presentation)
+            continue;
+        const auto current = candidate.presentation->reason;
+        if (current == KHAOZ_GPU_REASON_NONE || (reason != KHAOZ_GPU_REASON_NONE && current != reason))
+            return KHAOZ_GPU_REASON_NONE;
+        reason = current;
+    }
+    return reason;
 }
 
 } // namespace
@@ -183,11 +208,19 @@ void device::select_adapter(const khaoz_gpu_device_desc& request) {
 
     std::vector<adapter> candidates;
     candidates.reserve(adapters.size());
+    const auto surface = surface_ ? surface_->get() : VK_NULL_HANDLE;
     for (const auto candidate_handle : adapters)
-        candidates.push_back(inspect(instance_api_, candidate_handle));
-    if (const auto* picked = choose(request, candidates)) {
+        candidates.push_back(inspect(instance_api_, candidate_handle, surface));
+    const auto* picked = choose(request, candidates);
+    if (picked != nullptr && picked->rejection == nullptr) {
         physical = *picked;
         return;
+    }
+    if (surface != VK_NULL_HANDLE) {
+        const auto reason = picked == nullptr ? unanimous_surface_refusal(request, candidates)
+                                              : picked->presentation.value_or(surface_admission{}).reason;
+        if (reason != KHAOZ_GPU_REASON_NONE)
+            gpu::refuse_window(KHAOZ_ERROR_UNSUPPORTED, reason, surface_rejection(reason), {.kind = window_kind_});
     }
     gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_ADAPTER, "No eligible GPU adapter matches the request");
 }

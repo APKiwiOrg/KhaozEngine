@@ -223,7 +223,13 @@ enum khaoz_gpu_reason {
     /* actual_kind: private host kind. */
     KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE = 131,
     /* actual_kind: platform token tag. invalid_value: GPU backend at dispatch, zero for private host refusals. */
-    KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE = 132
+    KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE = 132,
+    /* actual_kind carries the window kind. invalid_value is 1 for VK_KHR_surface and 2 for platform WSI. */
+    KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION = 133,
+    /* actual_kind carries the window kind for these adapter admission refusals. */
+    KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION = 134,
+    KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE = 135,
+    KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE = 136
 };
 
 enum khaoz_gpu_loader_entry_point {

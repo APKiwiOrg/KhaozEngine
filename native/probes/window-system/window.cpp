@@ -1,34 +1,6 @@
 #include "probe.hpp"
 
 #include <bit>
-#include <iostream>
-
-window::window(const char* requested) {
-    require(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, requested), SDL_GetError());
-    require(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
-    try {
-        const char* actual = SDL_GetCurrentVideoDriver();
-        require(actual != nullptr && std::string_view(actual) == requested, "SDL selected a different window system");
-        handle = SDL_CreateWindow("KhaozEngine Vulkan WSI probe", 320, 240, SDL_WINDOW_HIDDEN);
-        require(handle != nullptr, SDL_GetError());
-        require(SDL_ShowWindow(handle), SDL_GetError());
-        require(SDL_SyncWindow(handle), SDL_GetError());
-        SDL_PumpEvents();
-        int width{}, height{};
-        require(SDL_GetWindowSizeInPixels(handle, &width, &height), SDL_GetError());
-        require(width > 0 && height > 0, "Window has no drawable extent");
-        std::cout << "window=" << actual << " pixels=" << width << 'x' << height << std::endl;
-    } catch (...) {
-        SDL_DestroyWindow(handle);
-        SDL_Quit();
-        throw;
-    }
-}
-
-window::~window() {
-    SDL_DestroyWindow(handle);
-    SDL_Quit();
-}
 
 const char* window::extension() const {
 #if defined(VK_USE_PLATFORM_WIN32_KHR)
@@ -55,36 +27,27 @@ VkSurfaceKHR create_surface(VkInstance instance, const char* command, const Info
 }
 
 VkSurfaceKHR window::surface(VkInstance instance) const {
-#if defined(VK_USE_PLATFORM_WIN32_KHR) || defined(VK_USE_PLATFORM_XLIB_KHR)
-    const auto properties = SDL_GetWindowProperties(handle);
-    require(properties != 0, SDL_GetError());
+#if defined(VK_USE_PLATFORM_WIN32_KHR) || (defined(VK_USE_PLATFORM_XLIB_KHR) && defined(VK_USE_PLATFORM_WAYLAND_KHR))
+    const auto native = borrowed();
 #endif
 #if defined(VK_USE_PLATFORM_WIN32_KHR)
     auto info = vk_record<VkWin32SurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR);
-    info.hwnd = static_cast<HWND>(SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
-    require(info.hwnd != nullptr, "SDL did not expose an HWND");
-    info.hinstance = std::bit_cast<HINSTANCE>(GetWindowLongPtrW(info.hwnd, GWLP_HINSTANCE));
-    require(info.hinstance != nullptr, "The HWND has no HINSTANCE");
-    require(GetWindowThreadProcessId(info.hwnd, nullptr) == GetCurrentThreadId(), "The probe does not own the HWND");
+    info.hwnd = std::bit_cast<HWND>(static_cast<uintptr_t>(native.window));
+    info.hinstance = std::bit_cast<HINSTANCE>(static_cast<uintptr_t>(native.display_or_module));
     return create_surface<PFN_vkCreateWin32SurfaceKHR>(instance, "vkCreateWin32SurfaceKHR", info);
 #elif defined(VK_USE_PLATFORM_XLIB_KHR) && defined(VK_USE_PLATFORM_WAYLAND_KHR)
-    if (std::string_view(SDL_GetCurrentVideoDriver()) == "x11") {
+    if (native.kind == KHAOZ_GPU_WINDOW_XLIB) {
         auto info = vk_record<VkXlibSurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR);
-        info.dpy =
-            static_cast<Display*>(SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr));
-        info.window = static_cast<Window>(SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0));
-        require(info.dpy != nullptr && info.window != 0, "SDL did not expose the Xlib Display and XID");
+        info.dpy = std::bit_cast<Display*>(static_cast<uintptr_t>(native.display_or_module));
+        info.window = static_cast<Window>(native.window);
         return create_surface<PFN_vkCreateXlibSurfaceKHR>(instance, "vkCreateXlibSurfaceKHR", info);
     }
     auto info = vk_record<VkWaylandSurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR);
-    info.display =
-        static_cast<wl_display*>(SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr));
-    info.surface =
-        static_cast<wl_surface*>(SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr));
-    require(info.display != nullptr && info.surface != nullptr, "SDL did not expose the Wayland display and surface");
+    info.display = std::bit_cast<wl_display*>(static_cast<uintptr_t>(native.display_or_module));
+    info.surface = std::bit_cast<wl_surface*>(static_cast<uintptr_t>(native.window));
     return create_surface<PFN_vkCreateWaylandSurfaceKHR>(instance, "vkCreateWaylandSurfaceKHR", info);
 #else
     static_cast<void>(instance);
-    throw std::runtime_error("This build has no WSI route");
+    throw std::runtime_error("This build has no WSI route for the selected window system");
 #endif
 }

@@ -459,6 +459,10 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE == 130, "gpu-reason-window-cocoa-unavailable");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE == 131, "gpu-reason-window-surface-unavailable");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE == 132, "gpu-reason-window-platform-lease-unavailable");',
+        '_Static_assert(KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION == 133, "gpu-reason-window-instance-extension");',
+        '_Static_assert(KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION == 134, "gpu-reason-window-swapchain-extension");',
+        '_Static_assert(KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE == 135, "gpu-reason-window-present-queue");',
+        '_Static_assert(KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE == 136, "gpu-reason-window-surface-profile");',
         '_Static_assert(_Generic(&khaoz_gpu_device_frame_boundary, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-frame-boundary-signature");',

@@ -21,30 +21,18 @@ bool valid_window_pair(const khaoz_gpu_borrowed_window_desc& window) {
     return window.kind == KHAOZ_GPU_WINDOW_COCOA ? window.display_or_module == 0 : window.display_or_module != 0;
 }
 
-bool supports_window(khaoz_gpu_window_kind kind) {
-#if defined(_WIN32)
-    return kind == KHAOZ_GPU_WINDOW_WIN32;
-#elif defined(__linux__)
-    return kind == KHAOZ_GPU_WINDOW_XLIB || kind == KHAOZ_GPU_WINDOW_WAYLAND;
-#else
-    static_cast<void>(kind);
-    return false;
-#endif
-}
-
-khaoz_gpu_handle unavailable_windowed_device(const khaoz_gpu_device_windowed_desc& request, device_open_options,
-                                             std::unique_ptr<window_lease> lease) {
+khaoz_gpu_handle open_windowed_device(const khaoz_gpu_device_windowed_desc& request, device_open_options options,
+                                      std::unique_ptr<window_lease> lease) {
     const auto kind = lease->host().kind;
     const auto backend = request.startup.backend;
     if (kind == KHAOZ_GPU_WINDOW_COCOA)
         refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE,
                       "The Cocoa presentation adapter is unavailable", {.kind = abi_u32(kind), .backend = backend});
-    if (backend != KHAOZ_GPU_BACKEND_VULKAN || !supports_window(kind))
+    if (backend != KHAOZ_GPU_BACKEND_VULKAN || lease->host().vulkan.create == nullptr)
         refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED,
                       "The GPU backend does not support this window kind on this platform",
                       {.kind = abi_u32(kind), .backend = backend});
-    refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE,
-                  "The native GPU presentation adapter is unavailable", {.kind = abi_u32(kind), .backend = backend});
+    return vulkan::open_windowed_gpu_device(request.startup.legacy, options, std::move(lease));
 }
 
 } // namespace
@@ -83,5 +71,5 @@ khaoz_status create_windowed_device(const khaoz_gpu_device_windowed_desc* input,
 
 khaoz_status KHAOZ_CALL khaoz_gpu_device_create_windowed(const khaoz_gpu_device_windowed_desc* input,
                                                          khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
-    return khaoz::gpu::create_windowed_device(input, id, refusal, khaoz::gpu::unavailable_windowed_device);
+    return khaoz::gpu::create_windowed_device(input, id, refusal, khaoz::gpu::open_windowed_device);
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "khaoz/khaoz_gpu.h"
+
 #include <vulkan/vulkan.h>
 
 #include <SDL3/SDL.h>
@@ -44,6 +46,7 @@ struct window {
     ~window();
 
     const char* extension() const;
+    khaoz_gpu_borrowed_window_desc borrowed() const;
     VkSurfaceKHR surface(VkInstance instance) const;
 
     window(const window&) = delete;

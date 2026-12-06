@@ -128,8 +128,15 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
                 throw CppGpuDiagnosticRefusal.CaptureUnavailable(diagnostics, (GpuDiagnosticAvailabilityReason)refusal.binding);
             string operation = window is null ? nameof(CreateHeadless) : nameof(CreateForWindow);
             if (status != 0)
+            {
+                if (window is { } refused)
+                    CppVulkanWindowedDevice.RefuseAdmission(refused.Device.Window.Kind, in refusal, selection,
+                        CppGpuCall.Message(operation));
                 RefuseCreation(status, in refusal, selection, operation, selecting: purpose != CreationPurpose.Diagnostics);
+            }
             validation?.ThrowIfLatched(operation);
+            if (window is { } admitted)
+                throw CppVulkanWindowedDevice.PresentationUnavailable(admitted.Device.Window.Kind);
             return new(new CppGpuDevice(handle, validation, diagnostics ?? new(false, false), mode),
                 new GpuThreadingCaps(true, false), null);
         }

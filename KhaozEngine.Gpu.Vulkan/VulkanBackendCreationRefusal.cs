@@ -29,4 +29,12 @@ public enum VulkanBackendCreationRefusal
     InvalidWindowedOptions,
     /// <summary>Refuses a host whose Vulkan surface operations are unavailable.</summary>
     WindowSurfaceUnavailable,
+    /// <summary>Refuses an instance that lacks a required window-system extension.</summary>
+    WindowInstanceExtensionMissing,
+    /// <summary>Refuses an adapter that lacks VK_KHR_swapchain.</summary>
+    WindowSwapchainExtensionMissing,
+    /// <summary>Refuses an adapter with no queue that presents to this surface.</summary>
+    WindowPresentQueueMissing,
+    /// <summary>Refuses a surface with no usable format or present mode.</summary>
+    WindowSurfaceProfileUnsupported,
 }

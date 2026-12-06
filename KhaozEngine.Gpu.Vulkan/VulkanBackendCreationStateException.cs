@@ -17,6 +17,12 @@ public sealed class VulkanBackendCreationStateException : InvalidOperationExcept
     /// <summary>The rule that refused creation.</summary>
     public VulkanBackendCreationRefusal Reason { get; }
 
+    /// <summary>The window kind associated with surface admission, when applicable.</summary>
+    public GpuWindowKind? WindowKind { get; init; }
+
+    /// <summary>The required Vulkan extension, when applicable.</summary>
+    public string? RequiredExtension { get; init; }
+
     /// <summary>AdapterKey captured at the refused native creation operation.</summary>
     public string? AdapterKey { get; init; }
 

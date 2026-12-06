@@ -101,13 +101,15 @@ namespace KhaozEngine.Gpu
                 GpuProviderDevice created = default;
                 try
                 {
-                    var hostPreparation = provider as IGpuWindowHostPreparation;
-                    var prepared = hostPreparation is null ? request : hostPreparation.PrepareWindow(in request);
-                    lock (_lifecycleGate)
+                    if (provider is IGpuWindowHostPreparation hostPreparation)
                     {
-                        created = hostPreparation is null
-                            ? provider!.CreateForWindow(prepared.Device)
-                            : hostPreparation.CreateForPreparedWindow(in prepared);
+                        var prepared = hostPreparation.PrepareWindow(in request);
+                        created = hostPreparation.CreateForPreparedWindow(in prepared);
+                    }
+                    else
+                    {
+                        lock (_lifecycleGate)
+                            created = provider!.CreateForWindow(request.Device);
                     }
                 }
                 catch (Exception ex) when (canFallBack)

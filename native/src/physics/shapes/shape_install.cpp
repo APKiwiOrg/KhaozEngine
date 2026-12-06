@@ -466,7 +466,6 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
         if (token != reserved)
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
         solver.AddBody(id, initial ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
-        include_box_query_bounds(*shape.geometry, *body);
         if (partitioned)
             partitioned_bodies_.push_back(
                 {install.logical_id, install.pose, body->GetCenterOfMassPosition(), body->GetRotation()});

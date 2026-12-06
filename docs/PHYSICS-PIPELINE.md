@@ -55,27 +55,55 @@ flowchart TD
 Ledge detection, jump targeting, line of sight, ground probes and move-and-slide use the seam's
 `Raycast`, `SweepCapsule` and `ComputePenetration` operations. A zero-distance capsule sweep hit means
 start contact. Its `Normal` is backend-defined and may be zero. Resolve start contact with
-`ComputePenetration` before treating a sweep normal as a wall or floor direction. For an upright
-capsule at the interior of a Jolt box face, the raw query composes the ideal signed-axis rotations
-when the stored body and leaf quaternions each have one, two or four nonzero components of identical
-magnitude. Jolt stores compound child rotations as XYZ and reconstructs W. An authored quarter turn
-whose stored magnitudes differ keeps Jolt's result. For eligible boxes, the query forms the leaf
-centre relative to the capsule in binary64 and uses the ideal face planes through the closed sweep
-endpoint. The full sweep or overlap bounds include the 1 mm primitive placement allowance. It
-covers both the composed float axes acting on the box extents and the body's float matrix rotating
-the leaf offset from the centre of mass. Either contribution can persist when the ideal rotations
-cancel. A compound can also round its local bounds inward before the body transform moves the box
-close to the query. The engine encloses eligible leaves in body-local coordinates and compares that
-envelope at the live pose with Jolt's cached world bounds. The largest inward shortfall across
-bodies expands the search on every axis. Installation and stepping update it. Rebasing and
-checkpoint restoration recompute it from the new poses.
-A classified face supplies the sole hit or clearance for that leaf. A positive-range sweep
-skips an initial face touch for tangent or separating motion and keeps genuine initial penetration.
-Unclassified edge and corner contacts use Jolt's represented geometry. For an upright Jolt cast
-against an aligned mesh, a separating zero-distance candidate is discarded when a triangle support
-plane proves clearance throughout the cast. The legacy mover also checks floor support from a clear
-pose before moving along a kinematic box top, so start contact can preserve support without blocking
-horizontal travel.
+`ComputePenetration` before treating a sweep normal as a wall or floor direction. For an upright Jolt
+cast against an aligned mesh, a separating zero-distance candidate is discarded when a triangle
+support plane proves clearance throughout the cast. The legacy mover also checks floor support from
+a clear pose before moving along a kinematic box top, so start contact can preserve support without
+blocking horizontal travel.
+
+### Jolt box faces
+
+For an upright capsule at the interior of a Jolt box face, the raw query answers from the ideal face
+plane instead of the solver contact, so walls and floors report exact axis normals. The path applies
+only inside a declared numeric domain of 4,096 m. Each query checks it from live values:
+
+- The request's swept capsule envelope, rounded outward in binary64 from its start, end, radius and
+  half-length, lies within 4,096 m of the origin on every axis.
+- The body's current centre of mass lies within 4,096 m of the origin on every axis.
+- The body's stored quaternion and the leaf's stored quaternion each have one, two or four nonzero
+  components of identical magnitude, which names an exact signed-axis rotation. Jolt stores compound
+  child rotations as XYZ and reconstructs W. An authored quarter turn whose stored magnitudes differ
+  is not eligible.
+- The envelope of the body's eligible box leaves, measured from its centre of mass, lies within
+  4,096 m on every axis.
+- Jolt's cached world bound for the body lies within the discovery pad of that envelope at the live
+  pose.
+
+A body or request outside the domain keeps Jolt's result for every leaf, both from the solver
+contact and from face discovery, so each leaf has exactly one route.
+
+Inside the domain the query composes the two ideal rotations exactly and forms the leaf centre
+relative to the capsule in binary64. A classified face supplies the sole hit or clearance for that
+leaf through the closed sweep endpoint. A positive-range sweep skips an initial face touch for tangent
+or separating motion and keeps genuine initial penetration.
+
+Face candidates come from one broadphase query over the capsule envelope widened by a fixed pad of
+15.625 mm (2^-6 m). The pad depends on no world state, so a distant body cannot widen a local query.
+Jolt builds a body's cached bound in binary32 and can round it inward, both in the compound-local
+bound and in the world bound. Inside the domain that takes at most 12 operations on magnitudes below
+16,384 m, each within 0.49 mm, and the composed child rotation adds at most 1.22 mm, for 7.08 mm in
+all. The pad's remaining 8.5 mm covers the 1 mm primitive placement allowance and a stored rotation
+whose float matrix is within 2^-22 of the exact axes in every entry, which is worth at most 3.9 mm.
+Both binary32 neighbours of a quarter turn's 0.70710678 meet that. A body whose cached bound still
+falls further inside its ideal envelope fails the last domain check, so the pad always reaches every
+body the face path answers for.
+
+Every face decision carries a bound on its binary64 rounding: whether an axis separates the capsule,
+whether the gap closes within the sweep, whether the contact projects into the face interior and
+whether a start exactly touches. Exact operations contribute nothing, so a start that touches a face
+exactly is still classified. A decision inside its bound leaves the leaf unclassified. Inside the
+domain the separation, travel and touch bounds stay below 6.4e-12 m. Unclassified leaves, edge and
+corner contacts use Jolt's represented geometry.
 
 ## Evidence and certification
 

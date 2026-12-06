@@ -1,10 +1,12 @@
 #include <doctest/doctest.h>
 
 #include "khaoz/khaoz_native.h"
+#include "physics/shapes/box_face_query.hpp"
 #include "physics/shapes/mesh_cast_clearance.hpp"
 #include "physics/world/fp_scope.hpp"
 #include "physics/world/world.hpp"
 
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 
@@ -58,8 +60,58 @@ khaoz_selection shifted_compound(const ShapeWorld& world, float shift) {
         khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{shift, 0, 0}, identity.orientation}, {1, 1, 1}},
         khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{-shift, 8, 0}, identity.orientation}, {1, 1, 1}},
     };
-    const auto placed = add_leaves(world, body(1, {{16384, 0, 0}, identity.orientation}), leaves);
+    const auto placed = add_leaves(world, body(1, {{2048, 0, 0}, identity.orientation}), leaves);
     return {nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+}
+
+khaoz_installed_shape add_balanced_compound(const ShapeWorld& world, float offset, float half_x) {
+    std::array<khaoz_shape_leaf_desc, 12> leaves{};
+    for (size_t i = 0; i < leaves.size() / 2; ++i) {
+        const float z = 16 * static_cast<float>(i);
+        leaves[2 * i] = {KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{offset, 0, z}, identity.orientation}, {half_x, 4, 0.5f}};
+        leaves[2 * i + 1] = {KHAOZ_SHAPE_BOX,  0, 0, 0, 0, {{-offset, 0, -z - 8}, identity.orientation},
+                             {half_x, 4, 0.5f}};
+    }
+    return add_leaves(world, body(1, {{-offset, 0, 0}, identity.orientation}), leaves);
+}
+
+// A capsule turned half a revolution about X is the same solid, and only the upright one takes the face path.
+khaoz_query_result jolt_result(const ShapeWorld& world, const khaoz_selection& selection, khaoz_query request) {
+    request.pose.orientation = {1, 0, 0, 0};
+    khaoz_query_result hit{};
+    khaoz_counts counts{};
+    REQUIRE(khaoz_physics_query(world.token, &selection, &request, 1, &hit, 1, &counts) == KHAOZ_OK);
+    return hit;
+}
+
+void check_keeps_jolt_result(const ShapeWorld& world, const khaoz_selection& selection, const khaoz_query& request) {
+    const auto expected = jolt_result(world, selection, request);
+    khaoz_query_result hit{};
+    khaoz_counts counts{};
+    REQUIRE(khaoz_physics_query(world.token, &selection, &request, 1, &hit, 1, &counts) == KHAOZ_OK);
+    CHECK(hit.fields == expected.fields);
+    CHECK(hit.leaf_id == expected.leaf_id);
+    CHECK(hit.distance == expected.distance);
+}
+
+class CountBodies final : public JPH::CollideShapeBodyCollector {
+  public:
+    void AddHit(const JPH::BodyID&) override { ++count; }
+
+    uint32_t count = 0;
+};
+
+uint32_t box_face_candidates(const ShapeWorld& world, const khaoz_query& request) {
+    std::shared_ptr<khaoz::physics::World> owner;
+    REQUIRE(khaoz::physics::World::acquire(world.token, owner) == KHAOZ_OK);
+    const std::shared_lock lock(owner->mutex);
+    const khaoz::physics::FpScope fp;
+    const auto probe = khaoz::physics::BoxFaceProbe::make(request, 0.5f * request.length);
+    CountBodies bodies;
+    if (probe)
+        owner->physics().GetBroadPhaseQuery().CollideAABox(probe->search_bounds(), bodies);
+    REQUIRE(probe.has_value());
+    return bodies.count;
 }
 
 void check_compound_face(const ShapeWorld& world, uint64_t generation, khaoz_vec3 face, float penetration_x) {
@@ -554,10 +606,10 @@ TEST_SUITE("physics_shapes") {
 
     TEST_CASE("CompoundBoxPreservesOverlapFromAnInwardLeafOffset") {
         ShapeWorld world;
-        constexpr float shift = 0x1p-12f;
+        constexpr float shift = 0x1p-15f;
         const auto selection = shifted_compound(world, -shift);
         khaoz_query request{
-            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{16382.75f, 0, 0}, identity.orientation}, {0, 0, 1}, 0.25f, 0.25f, 0.5f};
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{2046.75f, 0, 0}, identity.orientation}, {0, 0, 1}, 0.25f, 0.25f, 0.5f};
         khaoz_counts counts{};
         khaoz_query_result hit{};
         REQUIRE(khaoz_physics_query(world.token, &selection, &request, 1, &hit, 1, &counts) == KHAOZ_OK);
@@ -573,9 +625,9 @@ TEST_SUITE("physics_shapes") {
 
     TEST_CASE("CompoundBoxPreservesEndpointClearanceFromAnOutwardLeafOffset") {
         ShapeWorld world;
-        const auto selection = shifted_compound(world, 0x1p-12f);
+        const auto selection = shifted_compound(world, 0x1p-15f);
         const khaoz_query sweep{
-            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{16382.5f, 0, 0}, identity.orientation}, {1, 0, 0}, 0.25f, 0.25f, 0.5f};
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{2046.5f, 0, 0}, identity.orientation}, {1, 0, 0}, 0.25f, 0.25f, 0.5f};
         khaoz_counts counts{};
         khaoz_query_result hit{};
         REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
@@ -649,17 +701,105 @@ TEST_SUITE("physics_shapes") {
         ShapeWorld world;
         float offset = 0;
         SUBCASE("untranslated control") {}
-        SUBCASE("translated compound") { offset = 65536; }
+        SUBCASE("translated compound") { offset = 2048; }
+        constexpr float half_x = 1 + 0x1p-14f;
+        const auto placed = add_balanced_compound(world, offset, half_x);
+        check_compound_face(world, placed.generation, {half_x, 0, 0}, half_x + 0.25f - 0x1p-12f);
+    }
+
+    TEST_CASE("CompoundsBeyondTheFaceDomainKeepTheJoltResult") {
+        ShapeWorld world;
         constexpr float half_x = 1.001953125f;
-        std::array<khaoz_shape_leaf_desc, 12> leaves{};
-        for (size_t i = 0; i < leaves.size() / 2; ++i) {
-            const float z = 16 * static_cast<float>(i);
-            leaves[2 * i] = {KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{offset, 0, z}, identity.orientation}, {half_x, 4, 0.5f}};
-            leaves[2 * i + 1] = {KHAOZ_SHAPE_BOX,  0, 0, 0, 0, {{-offset, 0, -z - 8}, identity.orientation},
-                                 {half_x, 4, 0.5f}};
+        const auto placed = add_balanced_compound(world, 65536, half_x);
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const khaoz_query sweep{KHAOZ_QUERY_CAPSULE_SWEEP,
+                                0,
+                                {{half_x + 0.5f, 0, 0}, identity.orientation},
+                                {-1, 0, 0},
+                                0.25f,
+                                0.25f,
+                                0.5f};
+        auto penetration = sweep;
+        penetration.kind = KHAOZ_QUERY_CAPSULE_PENETRATION;
+        penetration.pose.position.x = 1.251708984375f;
+        check_keeps_jolt_result(world, selection, sweep);
+        check_keeps_jolt_result(world, selection, penetration);
+    }
+
+    TEST_CASE("CancellingCompoundOffsetsRetainFaceClearance") {
+        ShapeWorld world;
+        float offset = 0;
+        SUBCASE("untranslated control") {}
+        SUBCASE("translated compound") { offset = 0x1p45f; }
+        const auto placed = add_balanced_compound(world, offset, 1);
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const khaoz_query sweep{
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{1.501953125f, 0, 0}, identity.orientation}, {-1, 0, 0}, 0.25f, 0.25f, 0.5f};
+        khaoz_query_result hit{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        CHECK(hit.fields == 0);
+    }
+
+    TEST_CASE("FaceDecisionsInsideTheirRoundingBoundKeepTheJoltResult") {
+        ShapeWorld world;
+        constexpr float lost = 0x1p-44f;
+        const std::array leaves{
+            khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{-2048, 0, 0}, identity.orientation}, {1, 4, 0.5f}},
+            khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{2048, 0, 0}, identity.orientation}, {1, 4, 0.5f}},
+        };
+        const auto placed = add_leaves(world, body(1, {{lost, 0, 0}, identity.orientation}), leaves);
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        // The face sits 2^-44 m past the capsule surface, which binary64 drops from the relative start.
+        const khaoz_query tangent{
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{-2046.75f, 0, 0}, identity.orientation}, {0, 0, 1}, 0.25f, 0.25f, 0.5f};
+        REQUIRE(jolt_result(world, selection, tangent).fields != 0);
+        check_keeps_jolt_result(world, selection, tangent);
+    }
+
+    TEST_CASE("QueriesLeavingTheFaceDomainKeepTheJoltResult") {
+        ShapeWorld world;
+        const auto placed = add_box(world, body(1));
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        khaoz_query tangent{
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{1.25f, 0, 0}, identity.orientation}, {0, 0, 1}, 0.25f, 0.25f, 0.5f};
+        khaoz_query_result hit{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &tangent, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE(hit.fields == 0);
+        tangent.max_distance = 8192;
+        REQUIRE(jolt_result(world, selection, tangent).fields != 0);
+        check_keeps_jolt_result(world, selection, tangent);
+    }
+
+    TEST_CASE("FarBodiesDoNotWidenBoxFaceDiscovery") {
+        ShapeWorld world(64);
+        uint64_t id = 0;
+        for (int x = -3; x <= 3; ++x) {
+            for (int z = -3; z <= 3; ++z) {
+                const khaoz_pose pose{{static_cast<float>(x), 0, static_cast<float>(z)}, identity.orientation};
+                add_box(world, body(++id, pose), {0.25f, 0.25f, 0.25f});
+            }
         }
-        const auto placed = add_leaves(world, body(1, {{-offset, 0, 0}, identity.orientation}), leaves);
-        check_compound_face(world, placed.generation, {half_x, 0, 0}, 1.251708984375f);
+        const khaoz_query overlap{
+            KHAOZ_QUERY_CAPSULE_PENETRATION, 0, {{0, 0.5f, 0}, identity.orientation}, {}, 0, 0.25f, 0.5f};
+        CHECK(box_face_candidates(world, overlap) == 1);
+
+        const khaoz_shape_leaf_desc box{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, {15, 1, 1}};
+        const khaoz_shape_desc shape{&box, nullptr, nullptr, 1, 0, 0};
+        const khaoz_body_install install{++id, {{0, 64, 0}, identity.orientation}, KHAOZ_MOBILITY_DYNAMIC, 1, 1, 0, 1};
+        const khaoz_rigid_motion motion{{0x1p28f, 0, 0}, {0, 0, 0}, 0};
+        khaoz_installed_shape far{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_dynamic(world.token, &shape, &install, &motion, &far, &error) == KHAOZ_OK);
+        uint64_t pending = 0;
+        uint64_t completed = 0;
+        REQUIRE(khaoz_physics_step_prepare(world.token, 1, 1, &pending) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_publish(world.token, pending, 1, &completed) == KHAOZ_OK);
+        khaoz_body_record moved{};
+        REQUIRE(khaoz_physics_read_dynamic(world.token, far.body, &moved) == KHAOZ_OK);
+        REQUIRE(moved.pose.position.x == 0x1p28f);
+        CHECK(box_face_candidates(world, overlap) == 1);
     }
 
     TEST_CASE("QuarterTurnBoxKeepsTangentClearanceOnItsAlignedFace") {

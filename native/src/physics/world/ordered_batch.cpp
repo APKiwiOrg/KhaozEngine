@@ -523,7 +523,6 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
             khaoz_status status = KHAOZ_OK;
             if (auto* add = std::get_if<AddBox>(&entry)) {
                 error = {add->logical_key.key(), 0, index, 0};
-                include_box_query_bounds(*add->shape.geometry, *add->body);
                 status = execute_add(preflight.bodies, bodies_, logical_ids_, *add, outputs[index], body_order_,
                                      next_body_order_++);
             } else if (const auto* remove = std::get_if<RemoveBody>(&entry)) {

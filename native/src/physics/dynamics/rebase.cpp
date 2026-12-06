@@ -126,7 +126,6 @@ khaoz_status World::rebase(khaoz_vec3 new_origin, const RebaseReadback* readback
 
     try {
         physics_.GetBodyInterface().TranslateRigidBodies(ids.data(), int(ids.size()), delta);
-        refresh_box_query_bounds();
         constraints_.for_each([&](const auto& entry) {
             if (entry->anchor)
                 entry->anchor->TranslatePositionInternal(delta);

@@ -1,5 +1,6 @@
 #include "physics/world/world.hpp"
 
+#include "physics/shapes/box_face_query.hpp"
 #include "physics/shapes/hull_partition_query.hpp"
 #include "physics/shapes/mesh_cast_clearance.hpp"
 
@@ -10,7 +11,6 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
-#include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/CompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
@@ -20,7 +20,6 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <limits>
 #include <optional>
 #include <tuple>
 #include <vector>
@@ -87,95 +86,6 @@ struct QueryIdentity {
     bool mesh;
     JPH::Vec3 front;
 };
-
-enum class BoxFaceStatus : uint8_t { unclassified, clear, hit };
-
-struct BoxFaceHit {
-    BoxFaceStatus status = BoxFaceStatus::unclassified;
-    float distance = 0;
-    JPH::Vec3 point = JPH::Vec3::sZero();
-    JPH::Vec3 normal = JPH::Vec3::sZero();
-};
-
-bool upright_box_probe(const khaoz_query& request) {
-    return request.kind != KHAOZ_QUERY_RAY &&
-           (request.length == 0 || (request.pose.orientation.x == 0 && request.pose.orientation.z == 0));
-}
-
-BoxFaceHit box_face_hit(const khaoz_query& request, const JPH::Body& body, const RepresentedLeaf& leaf,
-                        float half_height) {
-    if (!upright_box_probe(request) || leaf.solver->GetSubType() != JPH::EShapeSubType::Box)
-        return {};
-
-    // Multiplying the stored quaternions before qualifying them can erase a real tilt.
-    const auto body_rotation = cube_rotation(body.GetRotation());
-    const auto leaf_rotation = cube_rotation(leaf.rotation);
-    if (!body_rotation || !leaf_rotation)
-        return {};
-    const auto rotation = body_rotation->Multiply3x3(*leaf_rotation);
-    const auto local_half = static_cast<const JPH::BoxShape&>(*leaf.solver).GetHalfExtent();
-    const auto half =
-        JPH::DVec3(rotation.GetAxisX().Abs() * local_half.GetX() + rotation.GetAxisY().Abs() * local_half.GetY() +
-                   rotation.GetAxisZ().Abs() * local_half.GetZ());
-
-    const auto body_center = JPH::DVec3(body.GetCenterOfMassPosition());
-    const auto leaf_offset = JPH::DVec3(body_rotation->Multiply3x3(leaf.position_com));
-    const auto start = (JPH::DVec3(to_vec(request.pose.position)) - body_center) - leaf_offset;
-    const bool penetration = request.kind == KHAOZ_QUERY_CAPSULE_PENETRATION;
-    const double range = penetration ? 0 : request.max_distance;
-    const auto direction = penetration ? JPH::DVec3::sZero() : JPH::DVec3(to_vec(request.direction));
-    const double radius = request.radius;
-    const auto expanded = half + JPH::DVec3(0, half_height, 0);
-
-    // An upright capsule is a sphere against a box extended by the axis half-length.
-    // A supporting plane gives first contact only when the projected point is in the face interior.
-    for (uint32_t axis = 0; axis < 3; ++axis) {
-        const double sign = start[axis] < 0 ? -1 : 1;
-        const double offset = std::abs(start[axis]) - expanded[axis];
-        if (offset < 0)
-            continue;
-        const double gap = offset - radius;
-        const double closing = -sign * direction[axis];
-        if (gap > std::max(0.0, closing * range))
-            return {BoxFaceStatus::clear};
-
-        const double travel = gap > 0 ? gap / closing : 0;
-        const auto position = start + direction * travel;
-        const uint32_t first = (axis + 1) % 3, second = (axis + 2) % 3;
-        if (std::abs(position[first]) >= expanded[first] || std::abs(position[second]) >= expanded[second])
-            continue;
-        if (gap == 0 && (penetration || (range > 0 && closing <= 0)))
-            return {BoxFaceStatus::clear};
-
-        auto point = JPH::DVec3::sClamp(position, -half, half);
-        point.SetComponent(axis, sign * half[axis]);
-        auto normal = JPH::Vec3::sZero();
-        normal.SetComponent(axis, static_cast<float>(sign));
-        const double distance = penetration ? -gap : travel;
-        return {BoxFaceStatus::hit, static_cast<float>(distance), JPH::Vec3(body_center + (leaf_offset + point)),
-                normal};
-    }
-    return {};
-}
-
-JPH::AABox box_candidate_bounds(const khaoz_query& request, double body_padding) {
-    const auto start = JPH::DVec3(to_vec(request.pose.position));
-    const auto end = request.kind == KHAOZ_QUERY_CAPSULE_PENETRATION
-                         ? start
-                         : start + JPH::DVec3(to_vec(request.direction)) * double(request.max_distance);
-    constexpr double placement_pad = 0.001;
-    const auto half =
-        JPH::DVec3::sReplicate(double(request.radius) + placement_pad) + JPH::DVec3(0, 0.5f * request.length, 0);
-    const auto padding = JPH::DVec3::sReplicate(body_padding);
-    auto lower = (JPH::DVec3::sMin(start, end) - half - padding).ToVec3RoundDown();
-    auto upper = (JPH::DVec3::sMax(start, end) + half + padding).ToVec3RoundUp();
-    constexpr float limit = std::numeric_limits<float>::max();
-    for (uint32_t axis = 0; axis < 3; ++axis) {
-        lower.SetComponent(axis, std::nextafter(lower[axis], -limit));
-        upper.SetComponent(axis, std::nextafter(upper[axis], limit));
-    }
-    return {lower, upper};
-}
 
 uint32_t box_feature(JPH::Vec3Arg local_normal) {
     const auto axis = uint32_t(local_normal.Abs().GetHighestComponentIndex());
@@ -245,17 +155,18 @@ auto result_key(const khaoz_query_result& hit) {
 class NearestHit {
   public:
     NearestHit(const khaoz_query& request, uint64_t generation)
-        : request_(request), half_height_(request.kind == KHAOZ_QUERY_RAY ? 0.0f : 0.5f * request.length) {
+        : request_(request), half_height_(request.kind == KHAOZ_QUERY_RAY ? 0.0f : 0.5f * request.length),
+          box_probe_(BoxFaceProbe::make(request, half_height_)) {
         result.generation = generation;
     }
 
     float half_height() const { return half_height_; }
+    const std::optional<BoxFaceProbe>& box_probe() const { return box_probe_; }
 
     void add(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, float distance,
              JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
         const auto feature = identity(entry, body, subshape, normal);
-        if (box_face_hit(request_, body, entry.shape.geometry->leaves[feature.leaf], half_height_).status !=
-            BoxFaceStatus::unclassified)
+        if (classifies_box_face(entry, body, feature.leaf))
             return;
         if (feature.mesh && distance == 0 && has_normal && request_.max_distance > 0 &&
             request_.kind == KHAOZ_QUERY_CAPSULE_SWEEP &&
@@ -266,10 +177,16 @@ class NearestHit {
     }
 
     void add_box_faces(const BodyEntry& entry, const JPH::Body& body) {
+        if (!box_probe_)
+            return;
+        const auto& probe = *box_probe_;
+        const auto frame = entry.shape.geometry->box_faces.frame(body);
+        if (!frame)
+            return;
         const auto& leaves = entry.shape.geometry->leaves;
         for (uint32_t id = 0; id < leaves.size(); ++id) {
             const auto& leaf = leaves[id];
-            const auto hit = box_face_hit(request_, body, leaf, half_height_);
+            const auto hit = probe.classify(*frame, leaf);
             if (hit.status == BoxFaceStatus::hit) {
                 const auto rotation = body.GetRotation() * leaf.rotation;
                 const auto face = box_feature(rotation.InverseRotate(hit.normal));
@@ -292,6 +209,15 @@ class NearestHit {
     bool valid = true;
 
   private:
+    // Outside the domain every leaf of the body keeps the Jolt result here and in face discovery.
+    bool classifies_box_face(const BodyEntry& entry, const JPH::Body& body, uint32_t leaf) const {
+        if (!box_probe_)
+            return false;
+        const auto& geometry = *entry.shape.geometry;
+        const auto frame = geometry.box_faces.frame(body);
+        return frame && box_probe_->classify(*frame, geometry.leaves[leaf]).status != BoxFaceStatus::unclassified;
+    }
+
     void accept(const BodyEntry& entry, const JPH::Body& body, const QueryIdentity& feature, float distance,
                 JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
         if (!std::isfinite(distance) || !finite(from_vec(witness)) || (has_normal && !normal.IsNormalized())) {
@@ -325,6 +251,7 @@ class NearestHit {
 
     const khaoz_query& request_;
     float half_height_;
+    std::optional<BoxFaceProbe> box_probe_;
     float best_ = 0;
 };
 
@@ -445,8 +372,8 @@ bool valid_query(const khaoz_query& query) {
 
 template <class FindBody>
 bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, const FindBody& lookup,
-               SelectionFilter<FindBody>& selection, double box_padding,
-               std::span<const PartitionedBody> partitioned_bodies, uint64_t generation, khaoz_query_result& output) {
+               SelectionFilter<FindBody>& selection, std::span<const PartitionedBody> partitioned_bodies,
+               uint64_t generation, khaoz_query_result& output) {
     NearestHit nearest(request, generation);
     const auto origin = to_vec(request.pose.position);
     const auto direction = to_vec(request.direction);
@@ -501,9 +428,9 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
             SweepCollector collector(nearest, lookup, origin, request.max_distance);
             solver.CastShape(cast, settings, origin, collector, {}, {}, selection);
         }
-        if (upright_box_probe(request)) {
+        if (const auto& probe = nearest.box_probe()) {
             BoxFaceCollector boxes(nearest, physics.GetBodyLockInterface(), lookup, selection);
-            physics.GetBroadPhaseQuery().CollideAABox(box_candidate_bounds(request, box_padding), boxes);
+            physics.GetBroadPhaseQuery().CollideAABox(probe->search_bounds(), boxes);
         }
     }
     output = nearest.result;
@@ -540,8 +467,7 @@ khaoz_status World::query(const khaoz_selection& selection, std::span<const khao
         bulk.resize(requests.size());
     const auto output = bulk.empty() ? std::span(&immediate, 1) : std::span(bulk);
     for (size_t index = 0; index < requests.size(); ++index) {
-        if (!run_query(physics_, requests[index], lookup, filter, box_query_padding_, partitioned_bodies_, generation_,
-                       output[index]))
+        if (!run_query(physics_, requests[index], lookup, filter, partitioned_bodies_, generation_, output[index]))
             return KHAOZ_ERROR_INTERNAL;
     }
     return copy_records(std::span<const khaoz_query_result>(output), dst, cap, counts);

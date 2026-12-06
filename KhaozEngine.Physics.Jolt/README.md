@@ -19,15 +19,23 @@ and NativeAOT support. See the [native physics contract](../native/README.md#phy
 query behavior, installation limits and same-build checkpoint tooling.
 
 Ordinary upright capsule queries use ideal aligned planes for interior box faces when the stored
-body and leaf quaternions each describe a cube rotation. The query searches the full sweep or
-overlap, including a closing contact at the sweep endpoint. Its candidate bounds include the 1 mm
-primitive placement allowance for both sources of float displacement. The composed float axes act
-on the box extents, and the body's float rotation acts on the leaf offset from the centre of mass.
-The search also covers any part of an ideal box that extends beyond Jolt's cached body bounds
-after compound assembly, a pose change or a world rebase.
-An authored quarter turn qualifies only if its stored nonzero components have equal magnitudes.
-Jolt stores compound child rotations as XYZ and reconstructs W, which can make the magnitudes
-unequal. Such boxes and unclassified edge or corner contacts use Jolt's contact result.
+body and leaf quaternions each describe a cube rotation. An authored quarter turn qualifies only if
+its stored nonzero components have equal magnitudes. Jolt stores compound child rotations as XYZ
+and reconstructs W, which can make the magnitudes unequal.
+The face path applies only inside a numeric domain of 4,096 m, checked on every query from live
+values. The request's swept capsule envelope, the body's centre of mass and the envelope of its
+eligible box leaves around that centre must each lie within 4,096 m on every axis. Outside the
+domain Jolt's contact result stands for every leaf of the body.
+Inside the domain a classified face is the only answer for its leaf, including a closing contact at
+the sweep endpoint. Face candidates come from one broadphase query over the capsule envelope widened
+by a fixed 15.625 mm pad. The pad covers the binary32 rounding of Jolt's cached compound-local and
+world bounds at that magnitude, the 1 mm primitive placement allowance and the float residue of a
+stored cube rotation. Each query also confirms that Jolt's cached bound for the body lies within
+the pad of its ideal box envelope, and treats a body that fails as outside the domain. No world state
+feeds the pad, so a distant body cannot widen a local query.
+Each face decision carries a bound on its binary64 rounding, below 6.4e-12 m inside the domain and
+zero for exact arithmetic. A decision inside its bound leaves the leaf to Jolt, as do edge and corner
+contacts. [The physics pipeline](../docs/PHYSICS-PIPELINE.md#jolt-box-faces) gives the derivation.
 In certified sweeps, the general radius, half-length and query coordinate limits apply when a
 selected leaf requires the general proof.
 An identity-box-only selection retains its wider query domain after removal or exclusion of general

@@ -113,7 +113,6 @@ khaoz_status World::restore_checkpoint(std::span<const uint8_t> bytes, khaoz_tok
         if (!reader.empty() || !world->physics_.RestoreState(state) || !state.consumed() ||
             !world->restored_spring_motors_match())
             throw InvalidCheckpoint{};
-        world->refresh_box_query_bounds();
         register_world(std::move(world), token);
         return KHAOZ_OK;
     } catch (const InvalidCheckpoint&) {

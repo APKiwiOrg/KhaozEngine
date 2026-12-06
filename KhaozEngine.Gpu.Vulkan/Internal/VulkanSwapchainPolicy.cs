@@ -6,8 +6,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 {
     /// <summary>
     /// DECISION V-W1 AND V-W2 AS A PURE FUNCTION: what format, what colour space, what present mode, how many
-    /// images and what extent a swapchain is created with, reproduced from the incumbent except in the two places
-    /// the incumbent was wrong.
+    /// images and what extent a swapchain is created with, including the image usage and clipping for capture.
     ///
     /// <para><b>REPRODUCED EXACTLY, BECAUSE IT IS VISIBLE ONLY TO A HUMAN EYE AND CHANGING IT BUYS NOTHING THIS
     /// PHASE IS MEASURING.</b> Phase 2 took the flip-model swapchain off the table for its v1 on the grounds that
@@ -15,8 +14,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// here with MORE force: the Vulkan golden legs are headless and a headless Vulkan device enables no surface
     /// extension at all, so not one line of this path runs in CI, on any leg, ever (MV9). What is reproduced is
     /// the surface format and colour space, the present-mode preference order, the image count, the usage bits,
-    /// the composite alpha and <c>clipped</c>. The one addition is <c>TRANSFER_SRC</c> while a frame capture is
-    /// requested, which the incumbent had no use for and which is off on every frame without one. What has no
+    /// the composite alpha and default clipping. Granting <c>TRANSFER_SRC</c> for capture disables clipping. What has no
     /// Vulkan analogue at all is phase 2's actual subject: rendering here goes DIRECTLY into the swapchain image,
     /// so there is no blit-versus-flip question to have.</para>
     ///
@@ -87,7 +85,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 PreTransform: surface.CurrentTransform,
                 CompositeAlpha: VulkanSwapchainSpec.Opaque,
                 Usage: usage,
-                Clipped: true);
+                Clipped: (usage & ImageUsageFlags.TransferSrcBit) == 0);
         }
 
         /// <summary>

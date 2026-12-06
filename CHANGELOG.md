@@ -14,6 +14,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Game and tool registration continues to select Objective-C Metal.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
+- Managed Vulkan disables swapchain clipping when capture is granted, so captures include defined pixels
+  in obscured regions.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture

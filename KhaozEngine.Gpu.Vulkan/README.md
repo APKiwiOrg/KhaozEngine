@@ -1561,10 +1561,10 @@ retries follow it, what an imageless frame binds, what is destroyed after what, 
 counter ticks. A human at a window is the only instrument for the rest, which is why the create-info is decided
 in a pure function that a plain test can read value by value.
 
-**The create-info is reproduced from the incumbent exactly**, because it is visible only to a human eye and
-changing it buys nothing this phase is measuring: `B8G8R8A8_UNORM` in `SRGB_NONLINEAR`,
-`min(maxImageCount, minImageCount + 1)` images, `COLOR_ATTACHMENT | TRANSFER_DST` (plus `TRANSFER_SRC` while a
-capture is requested, see below), `OPAQUE` composite alpha, `clipped`, no MSAA and no depth. Present mode is `FIFO_RELAXED` then `FIFO` under a vsync request and `MAILBOX`
+**Swapchain create info.** The window uses `B8G8R8A8_UNORM` in `SRGB_NONLINEAR`,
+`min(maxImageCount, minImageCount + 1)` images, `COLOR_ATTACHMENT | TRANSFER_DST` usage,
+and `OPAQUE` composite alpha, with clipping enabled by default. It has no MSAA or depth attachment.
+Present mode is `FIFO_RELAXED` then `FIFO` under a vsync request and `MAILBOX`
 then `IMMEDIATE` then `FIFO` without one. `FIFO_RELAXED` under a vsync request permits tearing on a late frame
 and is arguably the wrong answer, and it is reproduced anyway: the pacing work
 ([#380](https://github.com/APKiwiOrg/KhaozEngine/issues/380)) is where that gets decided with a measurement, and
@@ -1576,7 +1576,9 @@ against the incumbent.
 `SwapchainCopySourceRequested` queues a swapchain recreation at the next present boundary, the same path a vsync
 change takes. The policy adds `TRANSFER_SRC` only when the request is on and the surface's `supportedUsageFlags`
 include it. Otherwise it logs that frame capture is unavailable and creates the swapchain with the base bits, so a
-request never costs the window its swapchain. `SwapchainCopyable` reads the usage the current generation was
+request never costs the window its swapchain.
+Both Vulkan providers disable clipping when they grant `TRANSFER_SRC` so every captured pixel is defined, including obscured regions.
+`SwapchainCopyable` reads the usage the current generation was
 created with, so the frame that made the request, a surface without the bit and the orphan target all read false,
 and `CopySwapchainColor` throws `InvalidOperationException` then. `SwapchainCopySupported` tells the permanent
 case apart: it is true only when the surface's `supportedUsageFlags` include `TRANSFER_SRC`, is read again with
@@ -1990,6 +1992,7 @@ sequences, even when the framebuffer object and dimensions are unchanged.
 
 The frame route coalesces resize, VSync and capture requests, including zero extent and same-size restore.
 It uses an orphan of the same color format while the drawable is suspended or the surface is lost.
+Entering the suspended state refreshes capture support from the surface without creating a swapchain.
 The internal windowed device implements [`IGpuSwapchainCapture`](../KhaozEngine.Gpu/README.md#igpuswapchaincapture).
 Window frame taps request transfer source usage, then record a copy of the image bound by the frame's
 own list. The candidate materializes a pending clear before copying. A superseded binding reports

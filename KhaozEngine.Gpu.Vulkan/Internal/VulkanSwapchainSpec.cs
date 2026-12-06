@@ -7,9 +7,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// <see cref="VulkanSwapchainPolicy"/> and handed down to one seam call that copies it into the create-info
     /// field for field.
     /// <para>
-    /// <b>THE POINT OF THE SPLIT IS THAT V-W1'S REPRODUCTION IS ASSERTABLE WITH NO LOADER.</b> Every value here
-    /// is a reproduction of the incumbent's, and the reproduction is what the whole row's parity claim rests on:
-    /// the present path is visible only to a human eye, so a value that drifted would be found by a tester at a
+    /// <b>THE POINT OF THE SPLIT IS THAT V-W1'S DEFAULT POLICY IS ASSERTABLE WITH NO LOADER.</b>
+    /// The present path is visible only to a human eye, so a value that drifted would be found by a tester at a
     /// window or not at all (MV9). Deciding them in a pure function makes each one a plain assertion in a
     /// <c>[Fact]</c> instead.
     /// </para>
@@ -27,7 +26,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// swapchain image, and <c>TRANSFER_DST</c> lets a copy or a clear write into one. Copying one OUT needs
     /// <c>TRANSFER_SRC</c>, which is added only while a frame capture is requested and the surface supports it
     /// (<see cref="ColourTransferDstAndSrc"/>).</param>
-    /// <param name="Clipped">Always true, reproduced.</param>
+    /// <param name="Clipped">True unless transfer-source usage was granted for capture.</param>
     internal readonly record struct VulkanSwapchainSpec(
         uint ImageCount,
         Format Format,

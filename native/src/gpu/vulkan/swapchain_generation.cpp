@@ -153,7 +153,7 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
         .preTransform = caps.currentTransform,
         .compositeAlpha = choose_alpha(caps.supportedCompositeAlpha),
         .presentMode = choose_mode(modes, options.vsync),
-        .clipped = VK_TRUE,
+        .clipped = capture_enabled ? VK_FALSE : VK_TRUE,
         .oldSwapchain = old != nullptr ? old->handle : VK_NULL_HANDLE,
     };
     // Passing oldSwapchain retires it even when creation fails.

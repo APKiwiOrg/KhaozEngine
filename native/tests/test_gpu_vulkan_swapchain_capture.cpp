@@ -1,5 +1,7 @@
 #include "gpu_opened_window.hpp"
 
+#include "gpu/vulkan/texture.hpp"
+
 namespace {
 
 using namespace khaoz::gpu;
@@ -20,6 +22,14 @@ khaoz_gpu_handle destination_for(const opened_window& window, uint32_t width_del
     return destination;
 }
 
+khaoz_gpu_handle begin_window_clear(const opened_window& window, khaoz_gpu_handle framebuffer) {
+    const auto list = window.commands();
+    REQUIRE(khaoz_gpu_commands_set_framebuffer(window.token, list, framebuffer, nullptr, nullptr) == KHAOZ_OK);
+    const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
+    REQUIRE(khaoz_gpu_commands_clear_color(window.token, list, &clear, nullptr) == KHAOZ_OK);
+    return list;
+}
+
 void request_capture(const opened_window& window) {
     window.configure(KHAOZ_GPU_PRESENTATION_FIELD_CAPTURE, 0, 0, false, true);
     window.present();
@@ -30,14 +40,18 @@ void request_capture(const opened_window& window) {
 TEST_SUITE("GpuVulkanWindowCapture") {
     TEST_CASE("WindowCaptureRequeriesSurfaceUsageOnRecreation") {
         frame_driver driver;
-        driver.caps.supportedUsageFlags &= ~abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
         const opened_window window(driver);
+        CHECK((driver.swapchain.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) == 0);
+        CHECK(driver.swapchain.clipped == VK_TRUE);
+
+        driver.caps.supportedUsageFlags &= ~abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
         request_capture(window);
         const auto frame = window.snapshot();
         CHECK((frame.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED) != 0);
         CHECK((frame.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED) == 0);
         CHECK((frame.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED) == 0);
         CHECK((driver.swapchain.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) == 0);
+        CHECK(driver.swapchain.clipped == VK_TRUE);
         const auto list = window.commands();
         const auto destination = destination_for(window);
         REQUIRE(khaoz_gpu_commands_set_framebuffer(window.token, list, frame.framebuffer, nullptr, nullptr) ==
@@ -54,8 +68,25 @@ TEST_SUITE("GpuVulkanWindowCapture") {
         CHECK((window.snapshot().flags & KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED) != 0);
         CHECK((window.snapshot().flags & KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED) == 0);
         window.present();
-        CHECK((window.snapshot().flags & KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED) != 0);
+        const auto capturing = window.snapshot();
+        CHECK((capturing.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED) != 0);
         CHECK((driver.swapchain.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0);
+        CHECK(driver.swapchain.clipped == VK_FALSE);
+
+        driver.caps.supportedUsageFlags &= ~abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+        driver.admission.pixels.available = false;
+        ++driver.admission.pixels.sequence;
+        window.present();
+        const auto orphan = window.snapshot();
+        CHECK(orphan.generation == capturing.generation);
+        CHECK((orphan.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0);
+        CHECK((orphan.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED) != 0);
+        CHECK((orphan.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED) == 0);
+        CHECK((orphan.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED) == 0);
+
+        driver.caps.supportedUsageFlags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        window.present();
+        CHECK((window.snapshot().flags & KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED) == 0);
     }
 
     TEST_CASE("WindowCaptureRejectsInvalidConfigurationWithoutQueuingAChange") {
@@ -77,11 +108,11 @@ TEST_SUITE("GpuVulkanWindowCapture") {
         frame_driver driver;
         const opened_window window(driver);
         request_capture(window);
-        const auto list = window.commands();
         const auto frame = window.snapshot();
-        REQUIRE(khaoz_gpu_commands_set_framebuffer(window.token, list, frame.framebuffer, nullptr, nullptr) ==
-                KHAOZ_OK);
+        const auto list = begin_window_clear(window, frame.framebuffer);
         const auto destination = destination_for(window);
+        const auto image =
+            registry().get<khaoz::vulkan::texture>(window.token, destination, KHAOZ_GPU_KIND_TEXTURE)->handle;
         constexpr khaoz_gpu_handle other_device = 123;
         khaoz_gpu_handle command_operand = list;
         khaoz_gpu_handle target_operand = destination;
@@ -103,7 +134,19 @@ TEST_SUITE("GpuVulkanWindowCapture") {
         CHECK(refusal.expected_owner == window.token);
         CHECK(refusal.actual_owner == other_device);
         static_cast<void>(registry().remove(other_device, foreign));
-        CHECK(khaoz_gpu_commands_copy_swapchain_color(window.token, list, destination, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_commands_end(window.token, list, nullptr) == KHAOZ_OK);
+        window.submit(list);
+        CHECK(std::ranges::find(driver.captured, image, &frame_driver::capture_receipt::destination) ==
+              driver.captured.end());
+
+        const auto valid = begin_window_clear(window, frame.framebuffer);
+        REQUIRE(khaoz_gpu_commands_copy_swapchain_color(window.token, valid, destination, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_commands_end(window.token, valid, nullptr) == KHAOZ_OK);
+        window.submit(valid);
+        const auto copied = std::ranges::find(driver.captured, image, &frame_driver::capture_receipt::destination);
+        REQUIRE(copied != driver.captured.end());
+        const auto& color = copied->color.float32;
+        CHECK(std::array{color[0], color[1], color[2], color[3]} == std::array{1.0f, 0.0f, 1.0f, 1.0f});
     }
 
     TEST_CASE("WindowCaptureRejectsPreviouslyBoundImageAfterPresent") {
@@ -153,18 +196,14 @@ TEST_SUITE("GpuVulkanWindowCapture") {
         request_capture(window);
         const auto frame = window.snapshot();
         const auto destination = destination_for(window);
-        const auto list = window.commands();
-        REQUIRE(khaoz_gpu_commands_set_framebuffer(window.token, list, frame.framebuffer, nullptr, nullptr) ==
-                KHAOZ_OK);
-        const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
-        REQUIRE(khaoz_gpu_commands_clear_color(window.token, list, &clear, nullptr) == KHAOZ_OK);
+        const auto list = begin_window_clear(window, frame.framebuffer);
         REQUIRE(khaoz_gpu_commands_copy_swapchain_color(window.token, list, destination, nullptr) == KHAOZ_OK);
         REQUIRE(khaoz_gpu_commands_end(window.token, list, nullptr) == KHAOZ_OK);
         window.submit(list);
         REQUIRE(driver.captured.size() == 1);
         REQUIRE_FALSE(driver.acquired.empty());
-        CHECK(driver.captured.front().first == frame_driver::image(driver.acquired.back(), driver.acquired_chain));
-        const auto& copied = driver.captured.front().second.float32;
+        CHECK(driver.captured.front().source == frame_driver::image(driver.acquired.back(), driver.acquired_chain));
+        const auto& copied = driver.captured.front().color.float32;
         CHECK(std::array{copied[0], copied[1], copied[2], copied[3]} == std::array{1.0f, 0.0f, 1.0f, 1.0f});
         window.present();
         CHECK(window.snapshot().presents == frame.presents + 1);

@@ -67,13 +67,6 @@ void device::recreate_window_generation(const window_options& options, bool init
                            "The device has no window surface", {.kind = window_kind_});
     auto& frames = window_frames_;
     withdraw_window_generation();
-    if (!options.pixels.available && frames.format) {
-        const std::lock_guard state(mutex);
-        frames.applied = options;
-        frames.invalidated = false;
-        frames.driver_result = VK_SUCCESS;
-        return;
-    }
 
     auto generation = std::make_shared<swapchain_generation>(*this);
     const auto previous = std::ranges::find_if(frames.retiring, [](const auto& item) { return !item->driver_retired; });

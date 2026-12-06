@@ -13,6 +13,7 @@ struct frame_commands {
     VkImageView view{};
     VkImageLayout final_layout{};
     VkImage copied{};
+    VkImage copy_destination{};
     VkClearColorValue clear_color{};
     VkClearColorValue copied_color{};
     bool pass_active{};
@@ -26,7 +27,12 @@ struct frame_driver {
     std::vector<uint32_t> acquired;
     std::vector<uint32_t> presented;
     std::vector<VkImageView> written;
-    std::vector<std::pair<VkImage, VkClearColorValue>> captured;
+    struct capture_receipt {
+        VkImage source;
+        VkImage destination;
+        VkClearColorValue color;
+    };
+    std::vector<capture_receipt> captured;
     std::vector<VkImageView> destroyed_views;
     std::vector<uint64_t> acquire_timeouts;
     std::vector<uint32_t> sharing_families;
@@ -36,6 +42,7 @@ struct frame_driver {
         VkCompositeAlphaFlagBitsKHR alpha{VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR};
         uint32_t image_count{};
         VkImageUsageFlags usage{};
+        VkBool32 clipped{};
     } swapchain;
     VkSurfaceCapabilitiesKHR caps{2,
                                   2,
@@ -126,7 +133,8 @@ struct frame_driver {
 
     static VKAPI_ATTR VkResult VKAPI_CALL create_swapchain(VkDevice, const VkSwapchainCreateInfoKHR* desc,
                                                            const VkAllocationCallbacks*, VkSwapchainKHR* out) {
-        active->swapchain = {desc->imageSharingMode, desc->compositeAlpha, desc->minImageCount, desc->imageUsage};
+        active->swapchain = {desc->imageSharingMode, desc->compositeAlpha, desc->minImageCount, desc->imageUsage,
+                             desc->clipped};
         if (desc->queueFamilyIndexCount != 0)
             active->sharing_families.assign(desc->pQueueFamilyIndices,
                                             desc->pQueueFamilyIndices + desc->queueFamilyIndexCount);
@@ -235,10 +243,11 @@ struct frame_driver {
         active->recordings.at(list).pass_active = false;
     }
 
-    static VKAPI_ATTR void VKAPI_CALL copy_image(VkCommandBuffer list, VkImage source, VkImageLayout layout, VkImage,
-                                                 VkImageLayout, uint32_t, const VkImageCopy*) {
+    static VKAPI_ATTR void VKAPI_CALL copy_image(VkCommandBuffer list, VkImage source, VkImageLayout layout,
+                                                 VkImage destination, VkImageLayout, uint32_t, const VkImageCopy*) {
         auto& commands = active->recordings.at(list);
         commands.copied = source;
+        commands.copy_destination = destination;
         if (!commands.pass_active && commands.cleared && commands.transitioned == source &&
             commands.final_layout == layout && layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
             commands.copied_color = commands.clear_color;
@@ -407,7 +416,7 @@ struct frame_driver {
             self.final_writer = signal_value;
             self.written.push_back(render.view);
             if (render.copied != VK_NULL_HANDLE)
-                self.captured.emplace_back(render.copied, render.copied_color);
+                self.captured.push_back({render.copied, render.copy_destination, render.copied_color});
         } else if (waited != VK_NULL_HANDLE) {
             return VK_ERROR_INITIALIZATION_FAILED;
         }

@@ -56,10 +56,16 @@ Ledge detection, jump targeting, line of sight, ground probes and move-and-slide
 `Raycast`, `SweepCapsule` and `ComputePenetration` operations. A zero-distance capsule sweep hit means
 start contact. Its `Normal` is backend-defined and may be zero. Resolve start contact with
 `ComputePenetration` before treating a sweep normal as a wall or floor direction. For an upright
-capsule at the interior of a Jolt box face, the raw query uses the face plane when the stored body
-and leaf rotation matrices each map the coordinate axes exactly onto signed coordinate axes. It
-applies the leaf offset relative to the query before rounding the output witness. This includes
-closing contact at the requested endpoint. A positive-range sweep skips an initial face touch when
+capsule at the interior of a Jolt box face, the raw query composes the ideal signed-axis rotations
+when the stored body and leaf quaternions each have one, two or four nonzero components of identical
+magnitude. Quarter-turn contacts use the resulting aligned planes. Their difference from Jolt's
+float transforms scales with the box extents and any rotated leaf offset. For a single quarter turn
+authored with components of magnitude `0.70710677`, the published primitive placement drift from
+normalization encloses that difference. An already-normalized quarter turn can have zero published
+placement drift and still have float matrix residue. Other rotations keep Jolt's contact result.
+The face query applies the leaf offset relative
+to the query before rounding the output witness. It includes closing contact at the requested
+endpoint. A positive-range sweep skips an initial face touch when
 motion is tangent or separating, and keeps genuine initial penetration. Edges and corners still use
 their geometric contact directions. For an upright Jolt cast against an aligned mesh, a separating
 zero-distance candidate is discarded when a triangle support plane proves clearance throughout

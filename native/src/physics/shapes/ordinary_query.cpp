@@ -17,6 +17,7 @@
 #include <Jolt/Physics/Collision/ShapeCast.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <limits>
@@ -98,12 +99,35 @@ struct BoxFaceHit {
     JPH::Vec3 normal = JPH::Vec3::sZero();
 };
 
-bool signed_axis_permutation(JPH::Mat44Arg rotation) {
-    const auto unit_axis = [](JPH::Vec3Arg axis) {
-        return axis == JPH::Vec3::sAxisX() || axis == JPH::Vec3::sAxisY() || axis == JPH::Vec3::sAxisZ();
-    };
-    const auto x = rotation.GetAxisX().Abs(), y = rotation.GetAxisY().Abs(), z = rotation.GetAxisZ().Abs();
-    return unit_axis(x) && unit_axis(y) && unit_axis(z) && x + y + z == JPH::Vec3::sOne();
+std::optional<JPH::Mat44> cube_rotation(JPH::QuatArg rotation) {
+    if (rotation == JPH::Quat::sIdentity())
+        return JPH::Mat44::sIdentity();
+
+    constexpr uint32_t sign_bit = 0x80000000u;
+    const auto stored = rotation.GetXYZW();
+    std::array<float, 4> signs{};
+    uint32_t magnitude = 0;
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < signs.size(); ++i) {
+        const auto bits = std::bit_cast<uint32_t>(stored[i]);
+        const auto absolute = bits & ~sign_bit;
+        if (absolute == 0)
+            continue;
+        if (count != 0 && absolute != magnitude)
+            return {};
+        magnitude = absolute;
+        signs[i] = (bits & sign_bit) == 0 ? 1.0f : -1.0f;
+        ++count;
+    }
+    if (count == 0 || count == 3)
+        return {};
+
+    // The common magnitude cancels. Products of the signs divided by the squared norm are dyadic.
+    const auto [x, y, z, w] = signs;
+    const float k = 2.0f / static_cast<float>(count);
+    return JPH::Mat44({1 - k * (y * y + z * z), k * (x * y + z * w), k * (x * z - y * w), 0},
+                      {k * (x * y - z * w), 1 - k * (x * x + z * z), k * (y * z + x * w), 0},
+                      {k * (x * z + y * w), k * (y * z - x * w), 1 - k * (x * x + y * y), 0}, {0, 0, 0, 1});
 }
 
 bool upright_box_probe(const khaoz_query& request) {
@@ -116,19 +140,19 @@ BoxFaceHit box_face_hit(const khaoz_query& request, const JPH::Body& body, const
     if (!upright_box_probe(request) || leaf.solver->GetSubType() != JPH::EShapeSubType::Box)
         return {};
 
-    // Jolt composes the stored matrices. Multiplying the quaternions first can erase a real tilt.
-    const auto body_rotation = JPH::Mat44::sRotation(body.GetRotation());
-    const auto leaf_rotation = JPH::Mat44::sRotation(leaf.rotation);
-    if (!signed_axis_permutation(body_rotation) || !signed_axis_permutation(leaf_rotation))
+    // Multiplying the stored quaternions before qualifying them can erase a real tilt.
+    const auto body_rotation = cube_rotation(body.GetRotation());
+    const auto leaf_rotation = cube_rotation(leaf.rotation);
+    if (!body_rotation || !leaf_rotation)
         return {};
-    const auto rotation = body_rotation.Multiply3x3(leaf_rotation);
+    const auto rotation = body_rotation->Multiply3x3(*leaf_rotation);
     const auto local_half = static_cast<const JPH::BoxShape&>(*leaf.solver).GetHalfExtent();
     const auto half =
         JPH::DVec3(rotation.GetAxisX().Abs() * local_half.GetX() + rotation.GetAxisY().Abs() * local_half.GetY() +
                    rotation.GetAxisZ().Abs() * local_half.GetZ());
 
     const auto body_center = JPH::DVec3(body.GetCenterOfMassPosition());
-    const auto leaf_offset = JPH::DVec3(body_rotation.Multiply3x3(leaf.position_com));
+    const auto leaf_offset = JPH::DVec3(body_rotation->Multiply3x3(leaf.position_com));
     const auto start = (JPH::DVec3(to_vec(request.pose.position)) - body_center) - leaf_offset;
     const bool penetration = request.kind == KHAOZ_QUERY_CAPSULE_PENETRATION;
     const double range = penetration ? 0 : request.max_distance;

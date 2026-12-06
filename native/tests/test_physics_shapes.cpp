@@ -599,6 +599,23 @@ TEST_SUITE("physics_shapes") {
         REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
         CHECK(hit.fields == 0);
     }
+
+    TEST_CASE("QuarterTurnBoxKeepsTangentClearanceOnItsAlignedFace") {
+        ShapeWorld world;
+        constexpr khaoz_quat quarter_turn{0, 0.70710677f, 0, 0.70710677f};
+        const auto placed = add_box(world, body(1, {{0, 0, 0}, quarter_turn}), {2048, 4, 0.5f});
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const khaoz_query positive_z{
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{0.75f, 0, 1536}, identity.orientation}, {0, 1, 0}, 0.25f, 0.25f, 0.5f};
+        auto negative_z = positive_z;
+        negative_z.pose.position.z = -positive_z.pose.position.z;
+        const std::array requests{positive_z, negative_z};
+        std::array<khaoz_query_result, 2> hits{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, requests.data(), 2, hits.data(), 2, &counts) == KHAOZ_OK);
+        CHECK(hits[0].fields == 0);
+        CHECK(hits[1].fields == 0);
+    }
 }
 
 namespace {

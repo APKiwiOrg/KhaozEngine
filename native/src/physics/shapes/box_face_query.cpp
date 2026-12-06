@@ -36,14 +36,17 @@ Rounded difference(Rounded a, Rounded b) { return sum(a, {-b.value, b.error}); }
 
 Rounded magnitude(Rounded a) { return {std::abs(a.value), a.error}; }
 
+// A zero fused residual marks an exact product or quotient, which adds no rounding of its own.
 Rounded scaled(double exact_factor, Rounded a) {
     const double value = exact_factor * a.value;
-    return {value, widened(std::abs(exact_factor) * a.error + std::abs(value) * half_ulp)};
+    const double own = std::fma(exact_factor, a.value, -value) == 0 ? 0 : std::abs(value) * half_ulp;
+    return {value, widened(std::abs(exact_factor) * a.error + own)};
 }
 
 Rounded divided(Rounded a, double exact_divisor) {
     const double value = a.value / exact_divisor;
-    return {value, widened(a.error / exact_divisor + std::abs(value) * half_ulp)};
+    const double own = std::fma(value, exact_divisor, -a.value) == 0 ? 0 : std::abs(value) * half_ulp;
+    return {value, widened(a.error / exact_divisor + own)};
 }
 
 std::optional<int> certain_sign(Rounded a) {

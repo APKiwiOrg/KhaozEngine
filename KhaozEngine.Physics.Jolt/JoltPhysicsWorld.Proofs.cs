@@ -30,7 +30,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         using var read = EnterQuery(view);
         if (!ProofFilter(filter)) return default;
         var input = _proofEvidence.ReadLive(Selection(view, filter));
-        if (!input.IsAvailable || !SweepDomain(input, capsule, pose, displacement)) return default;
+        if (!input.IsAvailable || !SweepLeafDomain(input)) return default;
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
         var scratch = _sweepWorkspaces.Rent();
         var observer = ObserveSweepScratchForTests;
@@ -46,12 +46,9 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         }
     }
 
-    private static bool SweepDomain(scoped in PhysicsProofInput input,
-        in CapsuleQueryDimensions capsule, Pose pose, Vector3 displacement)
+    private static bool SweepLeafDomain(scoped in PhysicsProofInput input)
     {
         const float limit = CapsuleGeneralSweepPolicy.MaximumStoredCoordinate;
-        if (!CapsuleGeneralSweepPolicy.ContainsQuery(pose.Position, capsule.Radius, capsule.Length * 0.5f,
-            displacement)) return false;
         foreach (ref readonly var leaf in input.Leaves)
         {
             if (!input.Allows(leaf)) continue;

@@ -207,17 +207,22 @@ enum khaoz_gpu_reason {
     /* Metal pipeline rejection uses the same operation, diagnostic presence and error fields as library rejection. */
     /* shader_stage is zero for the whole pipeline. */
     KHAOZ_GPU_REASON_METAL_RENDER_PIPELINE_REJECTED = 124,
-    /* actual_kind: wire window kind. expected_kind: requested kind for private host mismatches. */
+    /* actual_kind: window tag. invalid_value: backend at dispatch. */
+    /* Private host mismatches set expected_kind to the required kind and leave invalid_value zero. */
     KHAOZ_GPU_REASON_WINDOW_KIND = 125,
-    /* actual_kind: wire window kind. The platform handle pair is incomplete or unrepresentable. */
+    /* actual_kind: window tag. invalid_value: backend. The pair is incomplete or unrepresentable. */
     KHAOZ_GPU_REASON_WINDOW_HANDLES = 126,
     /* actual_kind: wire window kind, invalid_value: GPU backend. */
     KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED = 127,
+    /* actual_kind: private host kind. */
     KHAOZ_GPU_REASON_WINDOW_THREAD = 128,
+    /* actual_kind: window tag. invalid_value: GPU backend. */
     KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE = 129,
+    /* actual_kind: Cocoa kind. invalid_value: GPU backend at dispatch, zero for private host refusals. */
     KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE = 130,
-    /* actual_kind: wire window kind. */
+    /* actual_kind: private host kind. */
     KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE = 131,
+    /* actual_kind: platform token tag. invalid_value: GPU backend at dispatch, zero for private host refusals. */
     KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE = 132
 };
 

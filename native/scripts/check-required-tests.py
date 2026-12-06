@@ -53,6 +53,7 @@ REQUIRED = {
         GPU_CLASS + case for case in (
             "HeadlessCreationUsesTheCandidate",
             "CandidateWindowedRefusalIdentifiesTheCocoaRouteAndMalformedPair",
+            "ContextPreparesTheWin32PairOutsideTheCreationGate",
             "ResourceSetCreatesGraphicsDescriptors",
             'GraphicsLayoutAdmitsWritableDescriptors(kind: StructuredBufferReadWrite)',
             'GraphicsLayoutAdmitsWritableDescriptors(kind: TextureReadWrite)',

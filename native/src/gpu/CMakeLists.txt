@@ -56,6 +56,8 @@ if(BUILD_TESTING)
         WindowLeasePublishesASameSizeRestore
         WindowLeaseAcceptsACocoaViewOrLayer
         WindowSurfaceUnwindsBeforeInstanceAndLease
+        WindowLeaseRollsBackAnAcquiredHold
+        WindowSurfaceRollsBackCreationBeforeOwnershipTransfers
         WindowSurfaceCanUseInstanceDestroy
     )
         khaoz_add_doctest("gpu.Abi.${case}" 1

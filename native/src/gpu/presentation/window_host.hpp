@@ -17,6 +17,7 @@ struct drawable_pixels {
 };
 
 struct window_host;
+class window_acquisition;
 
 enum class cocoa_target_kind : uint8_t { content_view, metal_layer };
 
@@ -32,6 +33,7 @@ struct surface_creation_result {
 
 struct vulkan_window_operations {
     std::span<const char* const> (*extensions)(const window_host&);
+    // Publish only a destroyable surface. The provider cleans up any work it has not published.
     surface_creation_result (*create)(const window_host&, PFN_vkGetInstanceProcAddr, VkInstance,
                                       const VkAllocationCallbacks*, VkSurfaceKHR*);
     void (*destroy)(const window_host&, PFN_vkGetInstanceProcAddr, VkInstance, const VkAllocationCallbacks*,
@@ -45,7 +47,8 @@ struct window_host {
     uint64_t window{};
     uint64_t display_or_module{};
     void* context{};
-    void (*retain)(const window_host&){};
+    // Mark a releasable hold before fallible follow-up work. The provider owns work before that mark.
+    void (*retain)(const window_host&, window_acquisition&){};
     void (*release)(const window_host&) noexcept {};
     drawable_pixels (*drawable)(const window_host&){};
     vulkan_window_operations vulkan{};
@@ -53,6 +56,24 @@ struct window_host {
 };
 
 window_host borrowed_window_host(const khaoz_gpu_borrowed_window_desc&, drawable_pixels);
+
+class window_acquisition {
+  public:
+    void acquired() noexcept { held_ = true; }
+
+  private:
+    friend class window_lease;
+
+    explicit window_acquisition(const window_host& host) noexcept : host_(host) {}
+    ~window_acquisition();
+    window_acquisition(const window_acquisition&) = delete;
+    window_acquisition& operator=(const window_acquisition&) = delete;
+
+    bool transfer() noexcept;
+
+    const window_host& host_;
+    bool held_{};
+};
 
 class window_lease {
   public:
@@ -85,6 +106,8 @@ class vulkan_surface {
     VkSurfaceKHR get() const noexcept { return surface_; }
 
   private:
+    void destroy(VkSurfaceKHR) const noexcept;
+
     const window_lease& lease_;
     PFN_vkGetInstanceProcAddr loader_;
     VkInstance instance_;

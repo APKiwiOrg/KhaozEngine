@@ -1977,8 +1977,10 @@ for supported texture formats, validation and runtime requirements.
 
 Candidate windowed requests validate the borrowed window and startup options through the native bridge
 and return a structured refusal. The candidate remains headless. A borrowed window stays owned by its
-caller, who calls on the window owner thread. On Windows the bridge resolves the HWND's HINSTANCE on that
-thread. The managed provider continues handling windowed rendering.
+caller, who calls on the window owner thread. On Windows the bridge verifies HWND ownership and resolves
+the HINSTANCE before entering the device creation gate. Drawable availability comes from the host.
+A planned positive extent does not make a hidden or unconfigured window drawable. The managed provider
+continues handling windowed rendering.
 
 Headless `Present()` advances the uniform segment and releases retired resources once their
 submissions complete. The next recorded uniform write uses the segment opened by `Present()`.

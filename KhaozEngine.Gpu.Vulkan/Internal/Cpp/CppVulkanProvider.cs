@@ -9,7 +9,8 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider
+internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? resolveWin32Module = null)
+    : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider, IGpuWindowHostPreparation
 {
     enum CreationPurpose { Selection, Diagnostics, SupportProbe }
 
@@ -31,7 +32,22 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
     }
 
     public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request)
+        => OpenFromEnvironment(PrepareWindow(new GpuWindowHostRequest(request)));
+
+    GpuWindowHostRequest IGpuWindowHostPreparation.PrepareWindow(in GpuWindowHostRequest request)
+        => PrepareWindow(in request);
+
+    GpuProviderDevice IGpuWindowHostPreparation.CreateForPreparedWindow(in GpuWindowHostRequest request)
         => OpenFromEnvironment(request);
+
+    GpuWindowHostRequest PrepareWindow(in GpuWindowHostRequest request)
+    {
+        var window = request.Device.Window;
+        if (window.Kind != GpuWindowKind.Win32) return request;
+        nint module = (resolveWin32Module ?? CppVulkanWindowedDevice.ResolveWin32Module)(window);
+        var prepared = request.Device with { Window = new(window.Kind, window.Handle, module) };
+        return request with { Device = prepared };
+    }
 
     public IGpuHeadlessDiagnosticSettings ResolveHeadlessSettings(GpuPipelineDiagnosticRequest request)
     {
@@ -60,7 +76,7 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
 
     public GpuProviderDevice CreateHeadless() => OpenFromEnvironment(null);
 
-    static GpuProviderDevice OpenFromEnvironment(GpuWindowedDeviceRequest? window)
+    static GpuProviderDevice OpenFromEnvironment(GpuWindowHostRequest? window)
     {
         var mode = VulkanValidation.FromEnvironment(out string? unrecognized);
         if (unrecognized is not null) LogSink.Warn(VulkanValidation.UnrecognizedWarning(unrecognized));
@@ -70,7 +86,7 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
 
     static GpuProviderDevice Open(VulkanDeviceRequest request, string? adapterKey, VulkanValidationMode mode,
         int framesInFlight, CreationPurpose purpose, GpuPipelineDiagnosticRequest? diagnostics = null,
-        GpuWindowedDeviceRequest? window = null)
+        GpuWindowHostRequest? window = null)
     {
         CppNativeExports.Require();
         var selection = new CppAdapterSelection(request, adapterKey);

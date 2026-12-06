@@ -216,11 +216,14 @@ can defer destruction through the paired private retain and release hooks. Its p
 extent, drawable availability, and a sequence that advances on expose, restore, and pixel-size changes.
 A same-size restore can advance the sequence. A hidden Wayland host stays unavailable through its first
 show/configure. The surface operations use the GPU instance's loader and allocator, with a provider destroy
-hook or the instance's destroy command.
+hook or the instance's destroy command. The lease rolls back a published hold or destroyable surface on
+failure. Providers clean up unpublished work. Only success transfers the resource into its GPU owner.
 
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
 Xlib/Xvfb and Wayland/headless Weston on hosted Linux x64 and ARM64, and a pinned lavapipe candidate on
 hosted Windows. Select `vulkan-window-system-probe` in the `legs` input to `cross-platform-gpu.yml`.
+Probe dispatches use an independent concurrency group. Linux installs from a fixed Ubuntu snapshot and
+checks the loader, lavapipe, validation layer and manifest digests for its architecture.
 Each leg records the selected WSI extension, adapter and queues, acquire/present results,
 matching completion where available, and validation sink evidence. The probe is independent of GPU
 device creation in the engine. Its receipts qualify the host profile for further investigation.

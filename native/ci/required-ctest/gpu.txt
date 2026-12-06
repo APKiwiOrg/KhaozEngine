@@ -85,6 +85,8 @@ gpu.Abi.WindowLeaseRejectsAProviderKindMismatch
 gpu.Abi.WindowLeasePublishesASameSizeRestore
 gpu.Abi.WindowLeaseAcceptsACocoaViewOrLayer
 gpu.Abi.WindowSurfaceUnwindsBeforeInstanceAndLease
+gpu.Abi.WindowLeaseRollsBackAnAcquiredHold
+gpu.Abi.WindowSurfaceRollsBackCreationBeforeOwnershipTransfers
 gpu.Abi.WindowSurfaceCanUseInstanceDestroy
 gpu.Device.HeadlessDevice
 gpu.Device.BufferTransfer

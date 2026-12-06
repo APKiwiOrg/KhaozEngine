@@ -60,6 +60,9 @@ struct test_host {
     enum class state : uint8_t { available, held, instance_destroyed, released };
     state lifetime{state::available};
     drawable_pixels drawable{320, 200, false, 4};
+    enum class surface_failure : uint8_t { none, provide_error, throw_after_creation };
+    bool retain_fails{};
+    surface_failure fail_surface{};
     bool surface_live{};
     const VkAllocationCallbacks* allocator{};
 };
@@ -74,9 +77,13 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL loader(VkInstance, const char*) { retur
 window_host retained_host(test_host& state, khaoz_gpu_window_kind kind = KHAOZ_GPU_WINDOW_XLIB) {
     auto host = borrowed_window_host(request_for(kind).window, state.drawable);
     host.context = &state;
-    host.retain = [](const window_host& value) {
+    host.retain = [](const window_host& value, window_acquisition& acquisition) {
         CHECK(fixture(value).lifetime == test_host::state::available);
-        fixture(value).lifetime = test_host::state::held;
+        auto& retained = fixture(value);
+        retained.lifetime = test_host::state::held;
+        acquisition.acquired();
+        if (retained.retain_fails)
+            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_ADAPTER, "Retain failed after acquisition");
     };
     host.release = [](const window_host& value) noexcept {
         CHECK(fixture(value).lifetime != test_host::state::released);
@@ -92,7 +99,15 @@ window_host retained_host(test_host& state, khaoz_gpu_window_kind kind = KHAOZ_G
         fixture(value).allocator = allocator;
         fixture(value).surface_live = true;
         *output = surface();
-        return surface_creation_result{VK_SUCCESS, "vkCreateXlibSurfaceKHR"};
+        switch (fixture(value).fail_surface) {
+        case test_host::surface_failure::provide_error:
+            return surface_creation_result{VK_ERROR_SURFACE_LOST_KHR, "vkCreateXlibSurfaceKHR"};
+        case test_host::surface_failure::throw_after_creation:
+            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_ADAPTER, "The provider failed after creating a surface");
+        case test_host::surface_failure::none:
+            return surface_creation_result{VK_SUCCESS, "vkCreateXlibSurfaceKHR"};
+        }
+        std::terminate();
     };
     host.vulkan.destroy = [](const window_host& value, PFN_vkGetInstanceProcAddr get, VkInstance object,
                              const VkAllocationCallbacks* allocator, VkSurfaceKHR child) noexcept {
@@ -299,18 +314,21 @@ TEST_SUITE("GpuWindowedContract") {
         {
             const window_lease lease{host, KHAOZ_GPU_WINDOW_XLIB};
             REQUIRE(lease.vulkan_extensions().size() == 2);
-            khaoz_gpu_refusal refusal{};
+            khaoz_gpu_refusal acquire_refusal{};
+            khaoz_gpu_refusal use_refusal{};
             khaoz_status acquire_status{};
             khaoz_status use_status{};
             std::thread peer([&] {
-                acquire_status = call(&refusal, [&] { const window_lease refused{host, host.kind}; });
-                use_status = call(nullptr, [&] { static_cast<void>(lease.vulkan_extensions()); });
+                acquire_status = call(&acquire_refusal, [&] { const window_lease refused{host, host.kind}; });
+                use_status = call(&use_refusal, [&] { static_cast<void>(lease.vulkan_extensions()); });
             });
             peer.join();
             CHECK(acquire_status == KHAOZ_ERROR_WRONG_OWNER);
             CHECK(use_status == KHAOZ_ERROR_WRONG_OWNER);
-            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_THREAD);
-            CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_XLIB);
+            CHECK(acquire_refusal.reason == KHAOZ_GPU_REASON_WINDOW_THREAD);
+            CHECK(acquire_refusal.actual_kind == KHAOZ_GPU_WINDOW_XLIB);
+            CHECK(use_refusal.reason == KHAOZ_GPU_REASON_WINDOW_THREAD);
+            CHECK(use_refusal.actual_kind == KHAOZ_GPU_WINDOW_XLIB);
             CHECK(lease.vulkan_extensions().back() == std::string_view{"VK_KHR_xlib_surface"});
         }
         CHECK(state.lifetime == test_host::state::released);
@@ -391,6 +409,53 @@ TEST_SUITE("GpuWindowedContract") {
         CHECK(state.lifetime == test_host::state::released);
     }
 
+    TEST_CASE("WindowLeaseRollsBackAnAcquiredHold") {
+        test_host state;
+        const auto host = retained_host(state);
+        {
+            const window_lease control{host, host.kind};
+            CHECK(state.lifetime == test_host::state::held);
+        }
+        REQUIRE(state.lifetime == test_host::state::released);
+        state.lifetime = test_host::state::available;
+        state.retain_fails = true;
+        khaoz_gpu_refusal refusal{};
+        CHECK(call(&refusal, [&] { const window_lease refused{host, host.kind}; }) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == KHAOZ_GPU_REASON_ADAPTER);
+        CHECK(state.lifetime == test_host::state::released);
+    }
+
+    TEST_CASE("WindowSurfaceRollsBackCreationBeforeOwnershipTransfers") {
+        test_host state;
+        const auto host = retained_host(state);
+        const window_lease lease{host, host.kind};
+        const VkAllocationCallbacks allocator{};
+        {
+            const vulkan_surface control{lease, loader, instance(), &allocator};
+            CHECK(control.get() == surface());
+            CHECK(state.surface_live);
+        }
+        REQUIRE_FALSE(state.surface_live);
+
+        khaoz_gpu_refusal refusal{};
+        SUBCASE("provider returns a failed result") {
+            state.fail_surface = test_host::surface_failure::provide_error;
+            CHECK(call(&refusal, [&] { const vulkan_surface refused{lease, loader, instance(), &allocator}; }) ==
+                  KHAOZ_ERROR_INTERNAL);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_DRIVER);
+            CHECK(refusal.driver_result == VK_ERROR_SURFACE_LOST_KHR);
+            CHECK(refusal.driver_call == std::string_view{"vkCreateXlibSurfaceKHR"});
+        }
+        SUBCASE("provider throws after creating the child") {
+            state.fail_surface = test_host::surface_failure::throw_after_creation;
+            CHECK(call(&refusal, [&] { const vulkan_surface refused{lease, loader, instance(), &allocator}; }) ==
+                  KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_ADAPTER);
+        }
+        CHECK_FALSE(state.surface_live);
+        CHECK(state.lifetime == test_host::state::held);
+    }
+
     TEST_CASE("WindowSurfaceCanUseInstanceDestroy") {
         test_host state;
         auto host = retained_host(state);
@@ -402,7 +467,9 @@ TEST_SUITE("GpuWindowedContract") {
         host.vulkan.destroy = nullptr;
         const window_lease lease{host, host.kind};
         khaoz_gpu_refusal refusal{};
-        CHECK(call(&refusal, [&] { const vulkan_surface unavailable{lease, loader, instance(), nullptr}; }) ==
+        VkAllocationCallbacks allocator{};
+        allocator.pUserData = &state;
+        CHECK(call(&refusal, [&] { const vulkan_surface unavailable{lease, loader, instance(), &allocator}; }) ==
               KHAOZ_ERROR_UNSUPPORTED);
         CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE);
         CHECK(refusal.actual_kind == host.kind);
@@ -425,8 +492,6 @@ TEST_SUITE("GpuWindowedContract") {
                 return nullptr;
             }
         };
-        VkAllocationCallbacks allocator{};
-        allocator.pUserData = &state;
         {
             const vulkan_surface owned{lease, fallback::resolve, instance(), &allocator};
             CHECK(owned.get() == surface());

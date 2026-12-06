@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <exception>
+#include <utility>
 
 namespace khaoz::gpu {
 namespace {
@@ -50,6 +51,13 @@ window_host borrowed_window_host(const khaoz_gpu_borrowed_window_desc& window, d
             .vulkan = {.extensions = borrowed_vulkan_extensions, .create = nullptr, .destroy = nullptr}};
 }
 
+window_acquisition::~window_acquisition() {
+    if (held_)
+        host_.release(host_);
+}
+
+bool window_acquisition::transfer() noexcept { return std::exchange(held_, false); }
+
 window_lease::window_lease(const window_host& host, khaoz_gpu_window_kind expected_kind) : host_(host) {
     require_owner();
     if (host_.kind != expected_kind)
@@ -58,8 +66,13 @@ window_lease::window_lease(const window_host& host, khaoz_gpu_window_kind expect
     if ((host_.retain == nullptr) != (host_.release == nullptr))
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
                "The window lease hooks must be paired");
-    if (host_.retain != nullptr)
-        host_.retain(host_);
+    if (host_.retain != nullptr) {
+        window_acquisition pending{host_};
+        host_.retain(host_, pending);
+        if (!pending.transfer())
+            refuse(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
+                   "The window provider returned without a hold");
+    }
 }
 
 window_lease::~window_lease() {
@@ -119,23 +132,35 @@ vulkan_surface::vulkan_surface(const window_lease& lease, PFN_vkGetInstanceProcA
     if (window.vulkan.create == nullptr || (window.vulkan.destroy == nullptr && default_destroy_ == nullptr))
         refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE,
                       "The host cannot create and destroy a Vulkan surface", {.kind = abi_u32(window.kind)});
-    const auto [result, command] = window.vulkan.create(window, loader_, instance_, allocator_, &surface_);
-    if (result != VK_SUCCESS)
-        refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "The host could not create a Vulkan surface",
-                      result, command);
-    if (surface_ == VK_NULL_HANDLE)
-        refuse_window(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE,
-                      "The host returned no Vulkan surface", {.kind = abi_u32(window.kind)});
+    VkSurfaceKHR pending{};
+    try {
+        const auto [result, command] = window.vulkan.create(window, loader_, instance_, allocator_, &pending);
+        if (result != VK_SUCCESS)
+            refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "The host could not create a Vulkan surface",
+                          result, command);
+        if (pending == VK_NULL_HANDLE)
+            refuse_window(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE,
+                          "The host returned no Vulkan surface", {.kind = abi_u32(window.kind)});
+    } catch (...) {
+        if (pending != VK_NULL_HANDLE)
+            destroy(pending);
+        throw;
+    }
+    surface_ = pending;
 }
 
 vulkan_surface::~vulkan_surface() {
     if (!lease_.on_owner_thread())
         std::terminate();
+    destroy(surface_);
+}
+
+void vulkan_surface::destroy(VkSurfaceKHR surface) const noexcept {
     const auto& window = lease_.host_;
     if (window.vulkan.destroy != nullptr)
-        window.vulkan.destroy(window, loader_, instance_, allocator_, surface_);
+        window.vulkan.destroy(window, loader_, instance_, allocator_, surface);
     else
-        default_destroy_(instance_, surface_, allocator_);
+        default_destroy_(instance_, surface, allocator_);
 }
 
 } // namespace khaoz::gpu

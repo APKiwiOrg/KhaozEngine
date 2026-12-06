@@ -49,8 +49,10 @@ namespace KhaozEngine.Gpu
         /// </summary>
         public static GpuDeviceContext CreateForWindow(in GpuWindowHandle window, uint width, uint height,
             bool syncToVerticalBlank, GpuBackendKind? preferredBackend)
-            => CreateForWindow(window, width, height, syncToVerticalBlank,
-                GpuBackendSelector.Resolve(preferredBackend));
+            => CreateForWindow(new GpuWindowHostRequest(new(window, width, height, syncToVerticalBlank)), preferredBackend);
+
+        internal static GpuDeviceContext CreateForWindow(in GpuWindowHostRequest request, GpuBackendKind? preferredBackend)
+            => CreateForWindow(in request, GpuBackendSelector.Resolve(preferredBackend));
 
         /// <summary>
         /// Create a windowed device on EXACTLY <paramref name="backend"/>: no environment override, no stored
@@ -65,11 +67,11 @@ namespace KhaozEngine.Gpu
         /// </summary>
         public static GpuDeviceContext CreateForWindow(in GpuWindowHandle window, uint width, uint height,
             bool syncToVerticalBlank, GpuBackendKind backend)
-            => CreateForWindow(window, width, height, syncToVerticalBlank,
+            => CreateForWindow(new GpuWindowHostRequest(new(window, width, height, syncToVerticalBlank)),
                 new GpuBackendSelection(backend, GpuBackendSource.UserPreference, null), allowFallback: false);
 
-        static GpuDeviceContext CreateForWindow(in GpuWindowHandle window, uint width, uint height,
-            bool syncToVerticalBlank, GpuBackendSelection selection, bool allowFallback = true)
+        static GpuDeviceContext CreateForWindow(in GpuWindowHostRequest request,
+            GpuBackendSelection selection, bool allowFallback = true)
         {
             GpuBackendKind fallback = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
             // Nothing to fall back TO when the request already IS this platform's default. Falling back onto the
@@ -89,7 +91,6 @@ namespace KhaozEngine.Gpu
 
             string? failure = PreflightProvider(selection, canFallBack,
                 out IGpuBackendProvider? provider, out GpuNoUsableBackendRefusal refusal);
-            var request = new GpuWindowedDeviceRequest(window, width, height, syncToVerticalBlank);
             Exception? cause = null;
 
             if (failure is null)
@@ -100,11 +101,13 @@ namespace KhaozEngine.Gpu
                 GpuProviderDevice created = default;
                 try
                 {
-                    // Inside the process-wide gate. Device creation is serialized on every backend, so a provider
-                    // needs no lifecycle lock of its own and cannot race one.
+                    var hostPreparation = provider as IGpuWindowHostPreparation;
+                    var prepared = hostPreparation is null ? request : hostPreparation.PrepareWindow(in request);
                     lock (_lifecycleGate)
                     {
-                        created = provider!.CreateForWindow(request);
+                        created = hostPreparation is null
+                            ? provider!.CreateForWindow(prepared.Device)
+                            : hostPreparation.CreateForPreparedWindow(in prepared);
                     }
                 }
                 catch (Exception ex) when (canFallBack)
@@ -132,7 +135,7 @@ namespace KhaozEngine.Gpu
             // Back through the ordinary entry with the fallback's own selection and no further fallback.
             try
             {
-                return CreateForWindow(window, width, height, syncToVerticalBlank, fell, allowFallback: false);
+                return CreateForWindow(in request, fell, allowFallback: false);
             }
             catch (Exception ex)
             {

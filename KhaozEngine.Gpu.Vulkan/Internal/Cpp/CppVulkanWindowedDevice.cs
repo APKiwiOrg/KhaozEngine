@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
@@ -9,27 +10,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal static unsafe partial class CppVulkanWindowedDevice
 {
-    internal static int Open(in GpuWindowedDeviceRequest windowed, khaoz_gpu_device_diagnostic_desc startup,
+    internal static int Open(in GpuWindowHostRequest host, khaoz_gpu_device_diagnostic_desc startup,
         ulong* device, khaoz_gpu_refusal* refusal)
     {
-        var window = windowed.Window;
-        var request = new khaoz_gpu_device_windowed_desc
-        {
-            size = (uint)sizeof(khaoz_gpu_device_windowed_desc),
-            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
-            width = windowed.Width,
-            height = windowed.Height,
-            flags = WindowFlags(windowed),
-            window = new khaoz_gpu_borrowed_window_desc
-            {
-                size = (uint)sizeof(khaoz_gpu_borrowed_window_desc),
-                version = KHAOZ_GPU_DESCRIPTOR_VERSION,
-                kind = WireKind(window.Kind),
-                window = (nuint)window.Handle,
-                display_or_module = (nuint)DisplayOrModule(window),
-            },
-            startup = startup,
-        };
+        var window = host.Device.Window;
+        var request = BuildRequest(in host, startup);
         int status = khaoz_gpu_device_create_windowed(&request, device, refusal);
         if (status == 0) return status;
         var reason = (khaoz_gpu_reason)refusal->reason;
@@ -52,10 +37,33 @@ internal static unsafe partial class CppVulkanWindowedDevice
         return status;
     }
 
-    static uint WindowFlags(in GpuWindowedDeviceRequest request)
+    internal static khaoz_gpu_device_windowed_desc BuildRequest(in GpuWindowHostRequest host,
+        khaoz_gpu_device_diagnostic_desc startup)
     {
-        uint flags = request.SyncToVerticalBlank ? (uint)khaoz_gpu_window_flag.KHAOZ_GPU_WINDOW_VSYNC : 0;
-        if (request.Width != 0 && request.Height != 0)
+        var window = host.Device.Window;
+        return new khaoz_gpu_device_windowed_desc
+        {
+            size = (uint)sizeof(khaoz_gpu_device_windowed_desc),
+            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+            width = host.Device.Width,
+            height = host.Device.Height,
+            flags = WindowFlags(host),
+            window = new khaoz_gpu_borrowed_window_desc
+            {
+                size = (uint)sizeof(khaoz_gpu_borrowed_window_desc),
+                version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+                kind = WireKind(window.Kind),
+                window = (nuint)window.Handle,
+                display_or_module = (nuint)window.Display,
+            },
+            startup = startup,
+        };
+    }
+
+    static uint WindowFlags(in GpuWindowHostRequest host)
+    {
+        uint flags = host.Device.SyncToVerticalBlank ? (uint)khaoz_gpu_window_flag.KHAOZ_GPU_WINDOW_VSYNC : 0;
+        if (host.DrawableAvailable)
             flags |= (uint)khaoz_gpu_window_flag.KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE;
         return flags;
     }
@@ -69,7 +77,7 @@ internal static unsafe partial class CppVulkanWindowedDevice
         _ => (khaoz_gpu_window_kind)0,
     });
 
-    static nint DisplayOrModule(GpuWindowHandle window)
+    internal static nint ResolveWin32Module(GpuWindowHandle window)
     {
         if (window.Kind != GpuWindowKind.Win32 || !OperatingSystem.IsWindows() || window.Handle == 0)
             return window.Display;

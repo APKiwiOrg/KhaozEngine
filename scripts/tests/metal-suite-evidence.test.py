@@ -54,6 +54,18 @@ class AttributionTests(unittest.TestCase):
                 self.assertEqual(owner, candidate_failures([row], "candidate")[0]["owner"])
 
 
+    def test_shader_override_sends_raw_fixtures_to_l12_and_keeps_bundled_production_families(self):
+        override = "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders"
+        temporal = "KhaozEngine.Render3D.Rendering.TemporalSplitResolve.Bind"
+        for reason, command, owner in (("GraphicsShaderNotImplemented", "CreateShadersFromSpirv", "M0 L12"),
+                                       ("CompiledProgramsUnavailable", "CreateShaders", "T6 S7")):
+            with self.subTest(reason=reason):
+                boundary = json.dumps([{"reason": reason, "call": command, "caller": override,
+                                        "callers": [override, temporal]}])
+                row = {"assembly": "KhaozEngine.Render.Tests", "method": "N.M", "test": "N.M",
+                       "execution": "execution", "case_id": "case", "outcome": "Failed", "boundary": [boundary]}
+                self.assertEqual(owner, candidate_failures([row], "candidate")[0]["owner"])
+
     def test_legacy_compute_failure_is_not_evidence_that_compute_is_unavailable(self):
         for command, expected in (("CreateComputeShaderFromSpirv", "M0 L12"), ("CreateTexture", "T6 S5"),
                                   ("CreateResourceSet", "T6 S5")):

@@ -508,7 +508,7 @@
       "owner": "M0 L12",
       "reason": ["GraphicsShaderNotImplemented"],
       "operation": ["CreateShadersFromSpirv"],
-      "caller_prefix": ["KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders"]
+      "caller_chain": ["KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders"]
     },
     {
       "family": "foliage",
@@ -708,6 +708,7 @@
   "shared_shader_helpers": [
     "KhaozEngine.Render3D.Rendering.CompiledModelOutputShaders.Select",
     "KhaozEngine.Render3D.Rendering.ModelVisibilityShaders.TrySelect",
+    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders",
     "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
   ],
   "candidate_positive": [

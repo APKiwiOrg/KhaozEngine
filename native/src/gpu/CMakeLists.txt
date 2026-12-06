@@ -57,8 +57,16 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_counter_contract.cpp ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp
         ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_windowed_contract.cpp
         ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp)
+    add_library(khaoz_gpu_window_fixture SHARED ../../tests/gpu_window_fixture.cpp)
+    target_include_directories(khaoz_gpu_window_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_compile_definitions(khaoz_gpu_window_fixture PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)
+    target_link_libraries(khaoz_gpu_window_fixture PRIVATE khaoz_native_objects khaoz_native_gpu_deps
+        khaoz_native_warnings)
+    set_target_properties(khaoz_gpu_window_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(case WindowSelectionRanksOnlyAdmittedAdapters WindowLogicalDeviceUsesOneQueueForCombinedFamilies
-        WindowOpenUnwindsTheDeviceSurfaceInstanceAndLease)
+        WindowAdmissionReportsMixedAdapterRejections WindowSelectorDeclineIgnoresAnOtherwiseRejectedName
+        WindowDeviceDestroyRequiresTheOwnerThread WindowOpenUnwindsTheDeviceSurfaceInstanceAndLease)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuVulkanWindowLifetime "--test-case=${case}")
     endforeach()
@@ -84,6 +92,7 @@ if(BUILD_TESTING)
         WindowLeaseRollsBackAnAcquiredHold
         WindowSurfaceRollsBackCreationBeforeOwnershipTransfers
         WindowSurfaceCanUseInstanceDestroy
+        ForeignSurfaceDoesNotDestroyOutputFromAFailedDriverCall
     )
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuWindowedContract "--test-case=${case}")

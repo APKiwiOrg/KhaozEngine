@@ -18,6 +18,7 @@ khaoz_status create_windowed_device(const khaoz_gpu_device_windowed_desc*, khaoz
 namespace khaoz::vulkan {
 
 khaoz_gpu_handle open_windowed_gpu_device(const khaoz_gpu_device_desc&, gpu::device_open_options,
-                                          std::unique_ptr<gpu::window_lease>);
+                                          std::unique_ptr<gpu::window_lease>,
+                                          PFN_vkGetInstanceProcAddr injected_loader = nullptr);
 
 } // namespace khaoz::vulkan

@@ -142,6 +142,8 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION = 134,
     KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE = 135,
     KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE = 136,
+    KHAOZ_GPU_REASON_WINDOW_ADAPTERS_REJECTED = 137,
+    KHAOZ_GPU_REASON_WINDOW_SELECTION_DECLINED = 138,
 }
 
 internal enum khaoz_gpu_loader_entry_point
@@ -307,6 +309,12 @@ internal unsafe partial struct khaoz_gpu_adapter
 
     [NativeTypeName("uint32_t")]
     public uint software_adapter;
+
+    [NativeTypeName("uint32_t")]
+    public uint window_reason;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 
     [InlineArray(16)]
     public partial struct _persistent_id_e__FixedBuffer
@@ -1435,6 +1443,14 @@ internal enum khaoz_gpu_window_flag
 {
     KHAOZ_GPU_WINDOW_VSYNC = 1,
     KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE = 2,
+    KHAOZ_GPU_WINDOW_ADMISSION_ONLY = 4,
+}
+
+internal enum khaoz_gpu_window_adapter_failure
+{
+    KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN = 1,
+    KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE = 2,
+    KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE = 4,
 }
 
 internal partial struct khaoz_gpu_borrowed_window_desc

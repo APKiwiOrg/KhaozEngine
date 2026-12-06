@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$Destination)
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/windows-loader-witness.ps1"
 New-Item -ItemType Directory -Force $Destination | Out-Null
 
 function Receive-VerifiedArchive {
@@ -59,12 +60,13 @@ if ($sdlConfig.Count -ne 1) { throw "Expected one SDL3 CMake package, found $($s
 $bin = Join-Path $sdkRoot 'Bin'
 $layer = Join-Path $bin 'VkLayer_khronos_validation.json'
 if (-not (Test-Path $layer)) { throw 'The Vulkan validation layer manifest is missing' }
+$layerLibrary = (Resolve-Path -LiteralPath (Get-ManifestLibrary $layer 'layer')).Path
 $loader = Join-Path $env:SystemRoot 'System32/vulkan-1.dll'
 if (-not (Test-Path $loader)) { throw 'The Vulkan loader is missing' }
-"VULKAN_SDK=$sdkRoot", "VK_LAYER_PATH=$bin", "KHAOZ_NATIVE_VULKAN_LOADER=$loader",
+"VULKAN_SDK=$sdkRoot", "KE_WSI_VALIDATION_MANIFEST=$layer", "KHAOZ_NATIVE_VULKAN_LOADER=$loader",
     "KE_WSI_LAVAPIPE_ICD=$icd", "KE_WSI_SWIFTSHADER_ICD=$swiftIcd", "SDL3_DIR=$($sdlConfig[0].DirectoryName)" |
     Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-Get-FileHash $sdk, $runtime, $mesa, $swiftshader, $sdl, $layer, $loader, $driver, $icd, $swiftDriver, $swiftIcd |
+Get-FileHash $sdk, $runtime, $mesa, $swiftshader, $sdl, $layer, $layerLibrary, $loader, $driver, $icd, $swiftDriver, $swiftIcd |
     Format-List
 Get-Content $icd, $swiftIcd

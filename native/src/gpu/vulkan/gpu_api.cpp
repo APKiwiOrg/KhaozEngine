@@ -18,14 +18,16 @@ void khaoz::vulkan::device::require_call(khaoz_gpu_handle owner) {
 namespace {
 
 khaoz_gpu_handle open_vulkan_device(const khaoz_gpu_device_desc& request, device_open_options options,
-                                    std::unique_ptr<window_lease> lease) {
+                                    std::unique_ptr<window_lease> lease, PFN_vkGetInstanceProcAddr injected_loader) {
     if (request.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE)) {
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Unknown GPU validation mode");
     }
     auto device = std::make_shared<khaoz::vulkan::device>(options.frames_in_flight);
     device->freeze_pipeline_diagnostics(options.diagnostic_features);
-    device->open(request, std::move(lease));
+    device->open(request, std::move(lease), injected_loader);
     device->deliver_validation();
+    if (options.window_admission_only)
+        return 0;
     std::lock_guard lock(device->mutex);
     device_counter_values* counters{};
     const auto token = registry().add_device(device, &counters);
@@ -36,13 +38,14 @@ khaoz_gpu_handle open_vulkan_device(const khaoz_gpu_device_desc& request, device
 } // namespace
 
 khaoz_gpu_handle khaoz::vulkan::open_gpu_device(const khaoz_gpu_device_desc& request, device_open_options options) {
-    return open_vulkan_device(request, options, {});
+    return open_vulkan_device(request, options, {}, nullptr);
 }
 
 khaoz_gpu_handle khaoz::vulkan::open_windowed_gpu_device(const khaoz_gpu_device_desc& request,
                                                          device_open_options options,
-                                                         std::unique_ptr<window_lease> lease) {
-    return open_vulkan_device(request, options, std::move(lease));
+                                                         std::unique_ptr<window_lease> lease,
+                                                         PFN_vkGetInstanceProcAddr injected_loader) {
+    return open_vulkan_device(request, options, std::move(lease), injected_loader);
 }
 
 khaoz_status khaoz::vulkan::legacy::device_describe(khaoz_gpu_handle id, khaoz_gpu_device_info* info,

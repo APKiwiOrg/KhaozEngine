@@ -37,4 +37,8 @@ public enum VulkanBackendCreationRefusal
     WindowPresentQueueMissing,
     /// <summary>Refuses a surface with no usable format or present mode.</summary>
     WindowSurfaceProfileUnsupported,
+    /// <summary>Refuses window admission when adapter surface rejections have different causes.</summary>
+    WindowAdaptersRejected,
+    /// <summary>Refuses a window request declined by its selector despite an admitted adapter.</summary>
+    WindowAdapterSelectionDeclined,
 }

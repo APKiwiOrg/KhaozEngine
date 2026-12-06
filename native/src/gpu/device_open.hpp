@@ -12,6 +12,7 @@ constexpr bool valid_frames_in_flight(uint32_t count) noexcept { return count >=
 struct device_open_options {
     uint32_t frames_in_flight;
     uint32_t diagnostic_features{};
+    bool window_admission_only{};
 };
 
 using device_creator = khaoz_gpu_handle (*)(const khaoz_gpu_device_desc&, device_open_options);

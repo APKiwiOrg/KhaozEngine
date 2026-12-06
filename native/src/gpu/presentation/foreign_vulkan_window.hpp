@@ -23,7 +23,11 @@ surface_creation_result create_foreign_surface(const window_host& host, PFN_vkGe
     if (create == nullptr)
         refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE, command,
                       {.kind = static_cast<uint32_t>(host.kind)});
-    return {create(instance, &desc, allocator, surface), command};
+    VkSurfaceKHR candidate{};
+    const auto result = create(instance, &desc, allocator, &candidate);
+    if (result == VK_SUCCESS)
+        *surface = candidate;
+    return {result, command};
 }
 
 } // namespace khaoz::gpu

@@ -1,4 +1,5 @@
 #include "gpu/dispatch.hpp"
+#include "gpu/presentation/foreign_vulkan_window.hpp"
 #include "gpu/presentation/windowed_api.hpp"
 
 #include <doctest/doctest.h>
@@ -122,6 +123,33 @@ window_host retained_host(test_host& state, khaoz_gpu_window_kind kind = KHAOZ_G
     return host;
 }
 
+struct foreign_surface_driver {
+    static constexpr auto poison = [] { return std::bit_cast<VkSurfaceKHR>(uint64_t{99}); };
+    bool fail{};
+    VkSurfaceKHR destroyed{};
+
+    static VKAPI_ATTR VkResult VKAPI_CALL create(VkInstance, const VkInstanceCreateInfo*,
+                                                 const VkAllocationCallbacks* allocator, VkSurfaceKHR* out) {
+        auto& fixture = *static_cast<foreign_surface_driver*>(allocator->pUserData);
+        *out = fixture.fail ? poison() : surface();
+        return fixture.fail ? VK_ERROR_SURFACE_LOST_KHR : VK_SUCCESS;
+    }
+
+    static VKAPI_ATTR void VKAPI_CALL destroy(VkInstance, VkSurfaceKHR child, const VkAllocationCallbacks* allocator) {
+        static_cast<foreign_surface_driver*>(allocator->pUserData)->destroyed = child;
+    }
+
+    static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL load(VkInstance, const char* name) {
+        // NOLINTBEGIN(bugprone-bitwise-pointer-cast) The fake Vulkan loader erases known command signatures.
+        if (std::string_view(name) == "vkCreateXlibSurfaceKHR")
+            return std::bit_cast<PFN_vkVoidFunction>(&create);
+        if (std::string_view(name) == "vkDestroySurfaceKHR")
+            return std::bit_cast<PFN_vkVoidFunction>(&destroy);
+        // NOLINTEND(bugprone-bitwise-pointer-cast)
+        return nullptr;
+    }
+};
+
 struct instance_scope {
     test_host& host;
 
@@ -167,7 +195,7 @@ TEST_SUITE("GpuWindowedContract") {
     TEST_CASE("WindowedRejectsUnassignedFlagsAndReservedFields") {
         using request = khaoz_gpu_device_windowed_desc;
         SUBCASE("unknown flag") {
-            reject(request_for(), [](request& value) { value.flags |= 4u; }, KHAOZ_GPU_REASON_INVALID_ARGUMENT);
+            reject(request_for(), [](request& value) { value.flags |= 8u; }, KHAOZ_GPU_REASON_INVALID_ARGUMENT);
         }
         SUBCASE("outer reserved") {
             reject(request_for(), [](request& value) { value.reserved = 1; }, KHAOZ_GPU_REASON_INVALID_ARGUMENT);
@@ -236,6 +264,18 @@ TEST_SUITE("GpuWindowedContract") {
             reject(
                 request_for(), [](request& value) { value.startup.frames_in_flight = 1; },
                 KHAOZ_GPU_REASON_INVALID_ARGUMENT);
+        }
+        SUBCASE("admission only") {
+            auto request = request_for();
+            request.flags |= KHAOZ_GPU_WINDOW_ADMISSION_ONLY;
+            khaoz_gpu_handle token{};
+            const auto admit = [](const khaoz_gpu_device_windowed_desc&, device_open_options options,
+                                  std::unique_ptr<window_lease>) -> khaoz_gpu_handle {
+                CHECK(options.window_admission_only);
+                return 0;
+            };
+            CHECK(create_windowed_device(&request, &token, nullptr, admit) == KHAOZ_OK);
+            CHECK(token == 0);
         }
         SUBCASE("hidden nonzero extent") {
             auto value = request_for();
@@ -467,6 +507,38 @@ TEST_SUITE("GpuWindowedContract") {
         }
         CHECK_FALSE(state.surface_live);
         CHECK(state.lifetime == test_host::state::held);
+    }
+
+    TEST_CASE("ForeignSurfaceDoesNotDestroyOutputFromAFailedDriverCall") {
+        test_host state;
+        auto host = retained_host(state);
+        host.vulkan.destroy = nullptr;
+        host.vulkan.create = [](const window_host& value, PFN_vkGetInstanceProcAddr proc, VkInstance object,
+                                const VkAllocationCallbacks* allocator, VkSurfaceKHR* out) {
+            using create = decltype(&foreign_surface_driver::create);
+            return create_foreign_surface<create>(value, proc, object, allocator, out, VkInstanceCreateInfo{},
+                                                  "vkCreateXlibSurfaceKHR");
+        };
+        foreign_surface_driver driver;
+        VkAllocationCallbacks allocator{};
+        allocator.pUserData = &driver;
+        const window_lease lease{host, host.kind};
+        {
+            const vulkan_surface valid{lease, foreign_surface_driver::load, instance(), &allocator};
+            REQUIRE(valid.get() == surface());
+        }
+        REQUIRE(driver.destroyed == surface());
+
+        driver.destroyed = VK_NULL_HANDLE;
+        driver.fail = true;
+        khaoz_gpu_refusal refusal{};
+        CHECK(call(&refusal, [&] {
+                  const vulkan_surface failed{lease, foreign_surface_driver::load, instance(), &allocator};
+              }) == KHAOZ_ERROR_INTERNAL);
+        CHECK(refusal.reason == KHAOZ_GPU_REASON_DRIVER);
+        CHECK(refusal.driver_result == VK_ERROR_SURFACE_LOST_KHR);
+        CHECK(refusal.driver_call == std::string_view{"vkCreateXlibSurfaceKHR"});
+        CHECK(driver.destroyed == VK_NULL_HANDLE);
     }
 
     TEST_CASE("WindowSurfaceCanUseInstanceDestroy") {

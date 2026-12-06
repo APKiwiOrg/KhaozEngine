@@ -187,6 +187,49 @@ device_profile select_device(const instance_resources& state, VkDriverId expecte
         "The selected ICD has no adapter that meets the Vulkan 1.3 floor and has presenting queues");
 }
 
+void witness_loader(VkDriverId expected, validation& sink) {
+    {
+        instance_resources state;
+        open_instance(state, sink, {VK_EXT_DEBUG_UTILS_EXTENSION_NAME});
+        const auto adapters = enumerate<VkPhysicalDevice>(
+            [&](uint32_t* count, VkPhysicalDevice* values) {
+                return vkEnumeratePhysicalDevices(state.instance, count, values);
+            },
+            "vkEnumeratePhysicalDevices");
+        require(!adapters.empty(), "The registered ICD published no adapters");
+        for (auto adapter : adapters) {
+            auto driver =
+                vk_record<VkPhysicalDeviceDriverProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES);
+            auto properties = vk_record<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+            properties.pNext = &driver;
+            vkGetPhysicalDeviceProperties2(adapter, &properties);
+            require(driver.driverID == expected, "The loader exposed an unexpected driver");
+        }
+
+        const auto physical = adapters.front();
+        uint32_t count{};
+        vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, nullptr);
+        std::vector<VkQueueFamilyProperties> families(count);
+        vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, families.data());
+        families.resize(count);
+        const auto family = std::ranges::find_if(families, [](const auto& queue) { return queue.queueCount != 0; });
+        require(family != families.end(), "The registered ICD published no queues");
+        const float priority = 1;
+        auto queue = vk_record<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
+        queue.queueFamilyIndex = static_cast<uint32_t>(family - families.begin());
+        queue.queueCount = 1;
+        queue.pQueuePriorities = &priority;
+        auto desc = vk_record<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
+        desc.queueCreateInfoCount = 1;
+        desc.pQueueCreateInfos = &queue;
+        VkDevice device{};
+        check(vkCreateDevice(physical, &desc, nullptr, &device), "vkCreateDevice for the loader witness");
+        vkDestroyDevice(device, nullptr);
+    }
+    require(sink.errors == 0, "Vulkan validation reported loader witness errors");
+    std::cout << "loader-witness=observed driver-id=" << expected << std::endl;
+}
+
 } // namespace
 
 bool has_extension(const std::vector<VkExtensionProperties>& extensions, const char* name) {
@@ -195,11 +238,18 @@ bool has_extension(const std::vector<VkExtensionProperties>& extensions, const c
 }
 
 int main(int argc, char** argv) {
-    if (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "swiftshader"))
+    const bool witness = argc == 3 && std::string_view(argv[1]) == "--loader-witness";
+    const bool swiftshader = argc == 3 && std::string_view(argv[2]) == "swiftshader";
+    const bool witness_lavapipe = witness && std::string_view(argv[2]) == "lavapipe";
+    if (argc < 2 || argc > 3 || (argc == 3 && !swiftshader && !witness_lavapipe))
         return 2;
-    const auto driver = argc == 3 ? VK_DRIVER_ID_GOOGLE_SWIFTSHADER : VK_DRIVER_ID_MESA_LLVMPIPE;
+    const auto driver = swiftshader ? VK_DRIVER_ID_GOOGLE_SWIFTSHADER : VK_DRIVER_ID_MESA_LLVMPIPE;
     validation sink;
     try {
+        if (witness) {
+            witness_loader(driver, sink);
+            return 0;
+        }
         bool completed{};
         {
             const window wnd(argv[1]);
@@ -220,7 +270,8 @@ int main(int argc, char** argv) {
         std::cout << "profile=observed" << std::endl;
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << "profile=unqualified " << error.what() << " validation-errors=" << sink.errors.load() << std::endl;
+        std::cerr << (witness ? "loader-witness=unproven " : "profile=unqualified ") << error.what()
+                  << " validation-errors=" << sink.errors.load() << std::endl;
         return 1;
     }
 }

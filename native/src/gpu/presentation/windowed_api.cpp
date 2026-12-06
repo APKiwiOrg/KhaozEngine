@@ -46,8 +46,9 @@ khaoz_status create_windowed_device(const khaoz_gpu_device_windowed_desc* input,
         const auto& window = descriptor(&request.window);
         const auto& startup = descriptor(&request.startup);
         static_cast<void>(descriptor(&startup.legacy));
-        const auto options = validated_device_options(startup);
-        constexpr auto window_flags = abi_u32(KHAOZ_GPU_WINDOW_VSYNC) | abi_u32(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE);
+        auto options = validated_device_options(startup);
+        constexpr auto window_flags = abi_u32(KHAOZ_GPU_WINDOW_VSYNC) | abi_u32(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE) |
+                                      abi_u32(KHAOZ_GPU_WINDOW_ADMISSION_ONLY);
         const bool drawable = (request.flags & abi_u32(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE)) != 0;
         if ((request.flags & ~window_flags) != 0 || request.reserved != 0 || window.reserved != 0 ||
             (drawable && (request.width == 0 || request.height == 0)))
@@ -62,6 +63,7 @@ khaoz_status create_windowed_device(const khaoz_gpu_device_windowed_desc* input,
             refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE,
                           "The platform window lease is unavailable",
                           {.kind = window.kind, .backend = startup.backend});
+        options.window_admission_only = (request.flags & abi_u32(KHAOZ_GPU_WINDOW_ADMISSION_ONLY)) != 0;
         const auto host = borrowed_window_host(window, {request.width, request.height, drawable, 0});
         token = open(request, options, std::make_unique<window_lease>(host, host.kind));
     });

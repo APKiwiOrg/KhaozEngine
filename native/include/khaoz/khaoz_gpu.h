@@ -229,7 +229,11 @@ enum khaoz_gpu_reason {
     /* actual_kind carries the window kind for these adapter admission refusals. */
     KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION = 134,
     KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE = 135,
-    KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE = 136
+    KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE = 136,
+    /* actual_kind is the window kind and invalid_value is the set of khaoz_gpu_window_adapter_failure flags. */
+    KHAOZ_GPU_REASON_WINDOW_ADAPTERS_REJECTED = 137,
+    /* actual_kind is the window kind. At least one candidate admitted the surface before selection declined. */
+    KHAOZ_GPU_REASON_WINDOW_SELECTION_DECLINED = 138
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -336,10 +340,13 @@ typedef struct khaoz_gpu_adapter {
     uint8_t persistent_id[16];
     uint32_t adapter_class;
     uint32_t software_adapter;
+    /* Zero outside window admission, or the window-specific rejection for this adapter. */
+    uint32_t window_reason;
+    uint32_t reserved;
 } khaoz_gpu_adapter;
 
 /* The adapter array and its strings are borrowed only during selection. Return -1 to decline all candidates. */
-/* The selector may create another device. */
+/* A selector takes precedence over adapter_name and may create another device. */
 typedef int32_t(KHAOZ_CALL* khaoz_gpu_select_adapter)(const khaoz_gpu_adapter* adapters, uint32_t count, void* context);
 
 /* The sink and context remain valid through device destruction. */
@@ -1083,7 +1090,18 @@ enum khaoz_gpu_window_kind {
     KHAOZ_GPU_WINDOW_PLATFORM = 5
 };
 
-enum khaoz_gpu_window_flag { KHAOZ_GPU_WINDOW_VSYNC = 1, KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE = 2 };
+enum khaoz_gpu_window_flag {
+    KHAOZ_GPU_WINDOW_VSYNC = 1,
+    KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE = 2,
+    /* A successful admission releases all resources before returning and leaves the device output zero. */
+    KHAOZ_GPU_WINDOW_ADMISSION_ONLY = 4
+};
+
+enum khaoz_gpu_window_adapter_failure {
+    KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN = 1,
+    KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE = 2,
+    KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE = 4
+};
 
 /* Window and display_or_module hold HWND/HINSTANCE, XID/Display, surface/display, Cocoa/zero or platform token/zero. */
 typedef struct khaoz_gpu_borrowed_window_desc {

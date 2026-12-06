@@ -213,8 +213,13 @@ It requires the two instance WSI extensions, Vulkan's existing device requiremen
 a presenting queue, a color format the engine can express, and a present mode. It prefers a graphics
 and compute family that also presents, even when that family comes later. Otherwise it opens separate
 graphics and present queues. Timestamp limits come from the selected graphics family.
-Adapter selection sees surface rejection details before ranking. An admission token has no swapchain
-or windowed capability and must be destroyed on the window owner thread.
+Adapter selection sees each adapter's structured surface rejection before ranking. The callback
+takes precedence over the name filter. A decline with an admitted adapter and a set of mixed
+surface failures have separate reasons. The mixed refusal carries a mask of the surface failures.
+An admission token has no swapchain or windowed capability and must be destroyed on the window owner
+thread. With `KHAOZ_GPU_WINDOW_ADMISSION_ONLY`, successful admission returns zero in the device
+output. The native call releases its unpublished device and lease without waiting for idle because
+the device has no submitted work.
 
 The private window lease belongs to the window owner thread. The GPU holds it until the instance surface and
 its dependent GPU resources have been released. A borrowed host keeps its own window alive. A window provider
@@ -236,7 +241,12 @@ Each session runs the standalone WSI probe and the engine admission probe in sep
 The standalone probe records the selected WSI extension, adapter and queues, acquire/present results,
 matching completion and validation sink evidence. The engine probe calls the windowed native export
 and records the selected adapter, actual surface support results, queue indices, format and mode
-counts and validation status. Windows qualifies only when the same ICD passes both probes.
+counts and validation status. The hosted Windows job temporarily registers one verified ICD
+manifest at a time and the pinned Khronos validation manifest in the 64-bit registry because
+the elevated loader ignores path overrides. The loader witness uses a headless instance and
+device, so it can prove the manifest, loaded driver DLL and active validation layer even when WSI
+discovery refuses. A profile qualifies when that witness and both window probes pass under the
+same registration.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or

@@ -9,7 +9,8 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? resolveWin32Module = null)
+internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? resolveWin32Module = null,
+    CppVulkanWindowedDevice.NativeCreate? createWindow = null)
     : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider, IGpuWindowHostPreparation
 {
     enum CreationPurpose { Selection, Diagnostics, SupportProbe }
@@ -76,20 +77,20 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
 
     public GpuProviderDevice CreateHeadless() => OpenFromEnvironment(null);
 
-    static GpuProviderDevice OpenFromEnvironment(GpuWindowHostRequest? window)
+    GpuProviderDevice OpenFromEnvironment(GpuWindowHostRequest? window)
     {
         var mode = VulkanValidation.FromEnvironment(out string? unrecognized);
         if (unrecognized is not null) LogSink.Warn(VulkanValidation.UnrecognizedWarning(unrecognized));
         return Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null, mode,
-            VulkanFramesInFlight.FromEnvironment(out _), CreationPurpose.Selection, window: window);
+            VulkanFramesInFlight.FromEnvironment(out _), CreationPurpose.Selection, window: window, createWindow: createWindow);
     }
 
     static GpuProviderDevice Open(VulkanDeviceRequest request, string? adapterKey, VulkanValidationMode mode,
         int framesInFlight, CreationPurpose purpose, GpuPipelineDiagnosticRequest? diagnostics = null,
-        GpuWindowHostRequest? window = null)
+        GpuWindowHostRequest? window = null, CppVulkanWindowedDevice.NativeCreate? createWindow = null)
     {
         CppNativeExports.Require();
-        var selection = new CppAdapterSelection(request, adapterKey);
+        var selection = new CppAdapterSelection(request, adapterKey, windowed: window is not null);
         GCHandle context = GCHandle.Alloc(selection);
         ulong handle = 0;
         CppValidationDelivery? validation = null;
@@ -116,7 +117,7 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
             khaoz_gpu_refusal refusal;
             int status;
             if (window is { } windowed)
-                status = CppVulkanWindowedDevice.Open(windowed, DiagnosticRequest(in desc, null), &handle, &refusal);
+                status = CppVulkanWindowedDevice.Admit(windowed, DiagnosticRequest(in desc, null), &refusal, createWindow);
             else if (diagnostics is null)
                 status = KhaozNative.khaoz_gpu_device_create(&desc.legacy, &handle, &refusal);
             else

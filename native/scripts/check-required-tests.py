@@ -53,6 +53,9 @@ REQUIRED = {
         GPU_CLASS + case for case in (
             "HeadlessCreationUsesTheCandidate",
             "CandidateWindowedRefusalIdentifiesTheCocoaRouteAndMalformedPair",
+            "ManagedWindowAdmissionReleasesBeforeRefusingPresentation(idleFails: False)",
+            "ManagedWindowAdmissionReleasesBeforeRefusingPresentation(idleFails: True)",
+            "ManagedWindowAdmissionKeepsEachAdapterRefusal",
             "ContextPreparesTheWin32PairOutsideTheCreationGate",
             "ResourceSetCreatesGraphicsDescriptors",
             'GraphicsLayoutAdmitsWritableDescriptors(kind: StructuredBufferReadWrite)',

@@ -701,6 +701,7 @@ namespace KhaozEngine.Windowing
                 foreach (var item in failure.Failures)
                     if (item.Error is VulkanResultException { Reason: VulkanResultRefusal.PresentationCloseInconclusive } close)
                         ExceptionDispatchInfo.Throw(close);
+                if (_gpu?.Backend == GpuBackendKind.VulkanNative) error ??= ExceptionDispatchInfo.Capture(failure);
             }
             catch { }
             try { _window?.Dispose(); } catch { }

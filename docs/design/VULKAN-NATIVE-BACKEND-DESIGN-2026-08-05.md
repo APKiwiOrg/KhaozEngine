@@ -1938,11 +1938,10 @@ MesaLlvmpipe` and lands in the EXISTING `softwareAdapter` telemetry field.
 `vkAcquireNextImageKHR`, `vkWaitSemaphores`, `vkGetSemaphoreCounterValue`, `vkMapMemory`, `vkDeviceWaitIdle` and
 every creation call. Every result is checked in EVERY configuration, because the incumbent's `CheckResult` is
 `[Conditional("DEBUG")]` and a latch built on that shape would never fire in Release. On loss the call name and
-result are latched IMMEDIATELY at the fault site, the liveness token flips so all subsequent disposals are
-no-ops, and the reason surfaces through the existing `deviceLossReason` header field. Where `VK_EXT_device_fault`
-is present its address and vendor information are appended. That closes #427 for the Vulkan leg on the day the
-backend lands, which is the correct time, because retrofitting the reporting after the first field crash wastes
-the crash.
+result are latched at the fault site and the operational liveness token flips. Mapping then refuses the
+lost device. The windowed device tracks native ownership separately so terminal close can destroy its
+native objects and return the instance lease. The loss reason surfaces in the `deviceLossReason` header
+field. Where `VK_EXT_device_fault` is present its address and vendor information are appended.
 
 **Validation and debug utils (V-G3, V-G5).** `KE_VULKAN_VALIDATION` takes `0` (default), `1`
 (`VK_LAYER_KHRONOS_validation` plus a `VK_EXT_debug_utils` messenger pumping into the engine logger through a

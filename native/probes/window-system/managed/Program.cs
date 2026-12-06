@@ -36,7 +36,7 @@ sealed class SmokeReceipt(string provider)
     public uint? PresentQueue { get; set; }
     public bool Closed { get; set; }
     public object? Validation { get; set; }
-    public object? Error { get; set; }
+    public SmokeFailure? Error { get; set; }
     public List<CapturedFrame> Frames { get; } = [];
 }
 
@@ -71,6 +71,7 @@ static class Program
         WindowSmoke? smoke = null;
         string operation = "open";
         VulkanValidationPump? pump = null;
+        VulkanGpuDevice? managedDevice = null;
         bool layer = false;
         try
         {
@@ -91,6 +92,7 @@ static class Program
                 switch (window.GpuDevice)
                 {
                     case VulkanGpuDevice managed:
+                        managedDevice = managed;
                         receipt.ActualProvider = "managed";
                         var driver = managed.WindowDriver!;
                         receipt.DeviceUuid = driver.DeviceUuid;
@@ -140,7 +142,9 @@ static class Program
                 if (physical) Console.WriteLine("operation=close");
                 Save(args[2], receipt);
             }
-            receipt.Closed = pump?.TestClosed == true;
+            SmokeClose close = SmokeClose.Read(pump?.TestClosed == true, managedDevice);
+            receipt.Closed = close.Closed;
+            receipt.Error = close.Error;
         }
         catch (Exception error)
         {
@@ -148,7 +152,7 @@ static class Program
             var driver = error as VulkanResultException;
             string? call = driver?.Call ?? (error as VulkanValidationException)?.Site
                 ?? (error as VulkanPresentationException)?.Command;
-            receipt.Error = new { operation, call, result = driver?.ResultCode, type = error.GetType().Name };
+            receipt.Error = new(operation, call, driver?.ResultCode, error.GetType().Name);
             Console.Error.WriteLine(error);
         }
         finally

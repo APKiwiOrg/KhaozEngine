@@ -5,6 +5,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Probes.VulkanWindow;
 using Silk.NET.Core.Contexts;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
@@ -19,7 +20,7 @@ public sealed class VulkanWindowCloseTests
     [Theory]
     [InlineData(Result.Success)]
     [InlineData(Result.ErrorDeviceLost)]
-    public void CloseReleasesNativeOwnershipEvenWhenThePresentWaitReportsDeviceLoss(Result result)
+    public void CloseReleasesNativeOwnershipAndReportsThePresentWaitLoss(Result result)
     {
         using var driver = new CloseDriver(result);
         VulkanDeviceFixture fixture = Open(driver, out var lease, out var loss);
@@ -34,6 +35,59 @@ public sealed class VulkanWindowCloseTests
         Assert.False(driver.InstanceAlive);
         Assert.False(driver.DestroyedWithDependents);
         Assert.True(lease.IsReleased);
+
+        SmokeClose close = SmokeClose.Read(validationClosed: true, fixture.Device);
+        if (result == Result.Success)
+        {
+            Assert.True(close.Closed);
+            Assert.Null(close.Error);
+            return;
+        }
+
+        Assert.False(close.Closed);
+        Assert.NotNull(close.Error);
+        Assert.Equal("close", close.Error.Operation);
+        Assert.Equal("vkWaitForFences (present)", close.Error.Call);
+        Assert.Equal((int)result, close.Error.Result);
+    }
+
+    [Fact]
+    public void ChildCleanupFailureStillReleasesTheDeviceSurfaceAndInstance()
+    {
+        using var driver = new CloseDriver(Result.Success);
+        VulkanDeviceFixture fixture = Open(driver, out var lease, out _);
+        var failure = new InvalidOperationException();
+        fixture.PipelineApi.OnDestroyCache = () => throw failure;
+
+        Assert.Same(failure, Record.Exception(fixture.Dispose));
+
+        Assert.True(fixture.Semaphore.Disposed);
+        Assert.False(driver.DeviceAlive);
+        Assert.False(driver.SurfaceAlive);
+        Assert.False(driver.InstanceAlive);
+        Assert.False(driver.DestroyedWithDependents);
+        Assert.True(lease.IsReleased);
+    }
+
+    [Fact]
+    public void FailedSurfaceReleaseKeepsTheInstanceAndReportsInconclusiveClose()
+    {
+        using var driver = new CloseDriver(Result.Success) { FailSurfaceRelease = true };
+        VulkanDeviceFixture fixture = Open(driver, out var lease, out _);
+
+        var failure = Assert.Throws<VulkanResultException>(fixture.Dispose);
+        var subsequent = Assert.Throws<VulkanResultException>(fixture.Dispose);
+
+        Assert.Equal(VulkanResultRefusal.PresentationCloseInconclusive, failure.Reason);
+        Assert.Equal(failure.Reason, subsequent.Reason);
+        Assert.Equal("vkDestroySurfaceKHR", failure.Call);
+        Assert.Null(failure.DeviceHandle);
+        Assert.Equal(GpuWindowKind.X11, failure.WindowKind);
+        Assert.False(driver.DeviceAlive);
+        Assert.True(driver.SurfaceAlive);
+        Assert.True(driver.InstanceAlive);
+        Assert.False(driver.DestroyedWithDependents);
+        Assert.False(lease.IsReleased);
     }
 
     [Fact]
@@ -95,6 +149,7 @@ public sealed class VulkanWindowCloseTests
         internal bool SurfaceAlive { get; private set; } = true;
         internal bool InstanceAlive { get; private set; } = true;
         internal bool DestroyedWithDependents { get; private set; }
+        internal bool FailSurfaceRelease { get; init; }
         internal bool HasSwapchainObjects => _swapchain != 0 && _views.Count > 0 && _fences.Count > 0
             && _semaphores.Count > 0;
 
@@ -157,6 +212,7 @@ public sealed class VulkanWindowCloseTests
         internal void DestroySurface()
         {
             DestroyedWithDependents |= !SurfaceAlive || DeviceAlive || _swapchain != 0;
+            if (FailSurfaceRelease) throw new InvalidOperationException();
             SurfaceAlive = false;
         }
 

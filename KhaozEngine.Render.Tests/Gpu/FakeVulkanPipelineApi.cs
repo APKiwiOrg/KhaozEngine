@@ -72,10 +72,21 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <inheritdoc/>
-        public byte[] ReadCacheData(ulong cache) => cache == 0 ? [] : CacheData;
+        public byte[] ReadCacheData(ulong cache)
+        {
+            if (CacheReadFailure is { } error) throw error;
+            return cache == 0 ? [] : CacheData;
+        }
+
+        internal Exception? CacheReadFailure { get; set; }
+        internal Action? OnDestroyCache { get; set; }
 
         /// <inheritdoc/>
-        public void DestroyCache(ulong cache) => _destroyedCaches.Add(cache);
+        public void DestroyCache(ulong cache)
+        {
+            _destroyedCaches.Add(cache);
+            OnDestroyCache?.Invoke();
+        }
 
         /// <inheritdoc/>
         public ulong CreateGraphicsPipeline(ulong cache, VulkanGraphicsPipelineSpec spec)

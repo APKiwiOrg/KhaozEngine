@@ -92,9 +92,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             var handle = new PipelineCache(cache);
 
+            const string call = "vkGetPipelineCacheData";
             nuint size = 0;
             Result sized = _vk.GetPipelineCacheData(_device, handle, ref size, null);
-            if (sized != Result.Success || size == 0) return [];
+            if (_loss.Check(sized, call) || sized != Result.Success || size == 0 || size > (nuint)Array.MaxLength)
+                return [];
 
             var blob = new byte[(int)size];
             fixed (byte* target = blob)
@@ -105,7 +107,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // VK_INCOMPLETE means the cache grew between the two calls, which hands back a buffer with a tail
                 // nothing wrote. Answering an empty array there costs one launch's worth of warm start and is the
                 // alternative to persisting a blob that is a header plus garbage.
-                if (read != Result.Success || filled != size) return [];
+                if (_loss.Check(read, call) || read != Result.Success || filled != size) return [];
             }
 
             return blob;

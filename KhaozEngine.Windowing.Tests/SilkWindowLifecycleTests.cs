@@ -44,6 +44,20 @@ public sealed class SilkWindowLifecycleTests
     }
 
     [Fact]
+    public void GpuCleanupFailureSurfacesAfterTheReleasedWindowIsDestroyed()
+    {
+        var failure = new InvalidOperationException();
+        var host = new Host { GpuCloseFailure = failure };
+        var window = host.Open();
+
+        var error = Assert.Throws<GpuDiagnosticFailureException>(window.Dispose);
+
+        Assert.Same(failure, Assert.Single(error.Failures).Error);
+        Assert.True(host.GpuClosedWhileWindowAlive);
+        Assert.False(host.Alive);
+    }
+
+    [Fact]
     public void ShowPublishesFramebufferPixelsWithoutAResizeEvent()
     {
         var host = new Host();
@@ -65,7 +79,7 @@ public sealed class SilkWindowLifecycleTests
         internal bool GpuClosedWhileWindowAlive { get; private set; }
         internal (uint, uint)? Drawable { get; private set; }
 
-        internal VulkanResultException? GpuCloseFailure { get; init; }
+        internal Exception? GpuCloseFailure { get; init; }
         internal AppWindow Open() => new(CallbackProxy.Create<IWindow>(WindowCall),
             CallbackProxy.Create<IGpuDevice>(GpuCall));
 

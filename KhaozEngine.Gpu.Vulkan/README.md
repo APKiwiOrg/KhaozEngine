@@ -823,12 +823,9 @@ writes are available to the host when its fence signals.
 **And both `Map` overloads refuse a LOST device** ([#551](https://github.com/APKiwiOrg/KhaozEngine/issues/551)),
 with `VulkanDeviceMapRefusal.LossLatched` and the published `LossReason`, `LossSite` and `ResultCode`.
 A dead token with no published loss uses `DeadWithoutLossRecord` and null loss fields.
-They used to guard the disposed flag alone, which says the consumer let
-the device go and answers false for a device the driver took: the host-visible chunk a staging resource is
-mapped into went with the device, so the pointer would dangle and the read path's invalidate would be a native
-call against released memory. Every destroy is already a no-op by then, which is what leaves a map as the last
-live route into that memory. The refusal is the first thing either overload does, ahead of the setup flush and
-the drain.
+Both overloads refuse access after operational loss, before flushing setup, draining work or
+invalidating mapped memory. A lost windowed device retains native ownership until terminal close
+releases its allocations and other owned objects.
 
 **`TryReadBuffer` reads a completed copy without that drain.** It polls the completion fence, invalidates the read
 window on a non-coherent memory type and copies from the persistently mapped pointer, calling neither `Map` nor
@@ -1663,9 +1660,11 @@ logs one warning when opening a device on that path. Vulkan does not guarantee t
 presentation engine references without the maintenance extension. The fallback cannot qualify a paired
 window-system run. [Vulkan swapchain semaphore reuse](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)
 
-Device loss ends presentation and releases owned device objects, the swapchain, the device and its surface
-before returning the instance lease. Other close drain failures raise
-`VulkanResultRefusal.PresentationCloseInconclusive` and retain ownership.
+Device loss ends presentation. Terminal close releases owned device objects, the swapchain, the device
+and its surface before returning the instance lease. Pipeline cache persistence is best effort. A close
+failure that leaves the surface owned raises `VulkanResultRefusal.PresentationCloseInconclusive` and
+keeps the Silk host alive. If device destruction fails first, close retains both the surface and the
+instance lease.
 
 **A creation that fails at a creatable extent takes the old generation with it, and keeping it would be the
 bug.** `vkCreateSwapchainKHR` retires the swapchain handed to it as `oldSwapchain` as an effect of the CALL
@@ -2263,7 +2262,7 @@ or if the version check succeeds and the loader lacks `vkCreateInstance`,
 | `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses a candidate operation when the device cannot proceed. | `Call` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses a candidate submit that uses an armed completion fence. | `Call`, `FenceHandle` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |
-| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Keeps the device and borrowed window live when close cannot establish completion or candidate detach fails. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind`. A failed detach reports `Call` `detach_device` with null `ResultCode` and `ResultToken`. |
+| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Retains the borrowed window while GPU ownership is unresolved. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind`. A failed candidate detach reports `detach_device` with no native result. A failed managed surface release after device destruction reports `vkDestroySurfaceKHR` with no device handle. |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses a swapchain after candidate surface and queue admission. | `WindowKind` |
 | `VulkanBackendCreationUnsupportedException`, `WindowInstanceExtensionMissing` | Refuses native instance creation when a required window-system extension is missing. | `WindowKind`, `RequiredExtension` |

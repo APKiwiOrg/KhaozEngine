@@ -22,6 +22,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../KhaozEngine.TestSupport.Gpu/VulkanSuiteTestHost.cs" Link="VulkanSuiteTestHost.cs" />
+    <Compile Include="../native/probes/window-system/managed/SmokeClose.cs" Link="Gpu/SmokeClose.cs" />
     <RenderShaderFixture Include="Gpu/Shaders/**/*.slang;Gpu/Shaders/**/programs.json">
       <FixturePath>%(RecursiveDir)%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>

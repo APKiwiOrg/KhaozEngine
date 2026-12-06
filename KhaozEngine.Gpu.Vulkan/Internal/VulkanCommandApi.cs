@@ -47,14 +47,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly IDeviceLiveness _liveness;
         readonly IDeviceLiveness _ownership;
 
-        /// <param name="vk">The instance's loaded API.</param>
-        /// <param name="device">The device that owns every pool made here and outlives them all.</param>
-        /// <param name="queue">The device's ONE graphics queue (V-N5), which every submission goes through.</param>
-        /// <param name="queueFamily">The family that queue came from, which pools are created against.</param>
-        /// <param name="timeline">The device's ONE timeline semaphore, signalled by every submission.</param>
-        /// <param name="loss">The device's loss latch, which every result here is checked against.</param>
-        /// <param name="liveness">The device's operational liveness.</param>
-        /// <param name="ownership">The lifetime of the command pools' native device.</param>
         internal VulkanCommandApi(Vk vk, Device device, Queue queue, uint queueFamily, Semaphore timeline,
             VulkanDeviceLossLatch loss, IDeviceLiveness liveness, IDeviceLiveness? ownership = null)
         {

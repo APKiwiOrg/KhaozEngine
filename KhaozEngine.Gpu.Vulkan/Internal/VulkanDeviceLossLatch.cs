@@ -94,6 +94,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// post-mortem gets.</summary>
         internal string? Site => Volatile.Read(ref _site);
 
+        internal (string Call, int ResultCode)? PublishedLoss
+            => Volatile.Read(ref _published) ? (Site!, (int)ObservedResult) : null;
+
         /// <summary>Whatever <see cref="IVulkanDeviceFault"/> added, or null when there was no source or it had
         /// nothing to say.</summary>
         internal string? FaultDetail => Volatile.Read(ref _faultDetail);

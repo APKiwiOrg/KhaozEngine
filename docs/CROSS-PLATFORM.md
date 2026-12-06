@@ -600,6 +600,8 @@ Each provider must report the KHR or EXT swapchain maintenance extension it enab
 queue idle fallback is for older drivers and cannot qualify on the pinned profiles.
 The checker compares the active mode against the supported modes of that generation, including the preference for mailbox or
 immediate when VSync is off. Silk keeps the borrowed host live through final GPU close.
+The managed smoke checks for device loss after disposal. A loss during close fails qualification
+and records the Vulkan call and result even when the validation sink closes cleanly.
 Win32 also requires observed iconification and a real present after restore. Xvfb without a window manager and Weston supply no portable iconification witness. The job
 records that gap and relies on the native fixture for zero extent and same-size restore. Display
 refresh changes, per-monitor DPI and scale changes, hardware ICDs, fullscreen and display reconfiguration

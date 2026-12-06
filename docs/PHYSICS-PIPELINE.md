@@ -79,6 +79,10 @@ crossing. On a coplanar seam, a closest pair strictly inside both segments can p
 contact when the capsule axis lies parallel to the face. The represented axis and triangle placement
 settle tangency exactly when the interval sign is uncertain. The bounded witness supplies the contact.
 
+A convex witness is eligible when the represented solid lies on or behind its contact plane.
+Exact supporting-side checks resolve ambiguous interval signs at faces, edges and vertices.
+The query remains incomplete if the proof cannot decide whether a witness is supporting.
+
 Static evidence publishes the authored-to-represented installation drift as `PhysicsEvidenceFace.AuthoredDriftMetres`.
 Its aperture includes possible authored boundary touches within that drift. Jolt rounds the broad search outward
 and filters represented triangle bounds using the leaf's audited gap. The published coordinates still

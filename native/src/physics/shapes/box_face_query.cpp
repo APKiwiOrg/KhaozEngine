@@ -59,6 +59,21 @@ std::optional<int> certain_sign(Rounded a) {
     return {};
 }
 
+std::optional<uint32_t> nearest_inside_axis(const std::array<Rounded, 3>& offsets) {
+    uint32_t nearest = 0;
+    for (uint32_t axis = 1; axis < 3; ++axis) {
+        if (offsets[axis].value > offsets[nearest].value)
+            nearest = axis;
+    }
+    if (certain_sign(offsets[nearest]) != -1)
+        return {};
+    for (const uint32_t other : {(nearest + 1) % 3, (nearest + 2) % 3}) {
+        if (certain_sign(difference(offsets[nearest], offsets[other])) != 1)
+            return {};
+    }
+    return nearest;
+}
+
 } // namespace
 
 std::optional<BoxFaceProbe> BoxFaceProbe::make(const khaoz_query& request, float half_height) {
@@ -114,16 +129,26 @@ BoxFaceHit BoxFaceProbe::classify(const BoxFaceFrame& frame, const RepresentedLe
     // An upright capsule is a sphere against a box extended by the axis half-length.
     std::array<Rounded, 3> start;
     std::array<Rounded, 3> expanded;
+    std::array<Rounded, 3> offsets;
     for (uint32_t axis = 0; axis < 3; ++axis) {
         start[axis] = difference(difference({start_[axis]}, {frame.center[axis]}), {leaf_offset[axis]});
-        expanded[axis] = {half[axis]};
+        expanded[axis] = axis == 1 ? sum({half[axis]}, {half_height_}) : Rounded{half[axis]};
+        offsets[axis] = difference(magnitude(start[axis]), expanded[axis]);
     }
-    expanded[1] = sum(expanded[1], {half_height_});
+
+    const auto hit_at_face = [&](uint32_t axis, double side, JPH::DVec3Arg position, double distance) {
+        auto point = JPH::DVec3::sClamp(position, -half, half);
+        point.SetComponent(axis, side * half[axis]);
+        auto normal = JPH::Vec3::sZero();
+        normal.SetComponent(axis, static_cast<float>(side));
+        return BoxFaceHit{BoxFaceStatus::hit, static_cast<float>(distance),
+                          JPH::Vec3(frame.center + (leaf_offset + point)), normal};
+    };
 
     // A supporting plane gives first contact only when the projected point is in the face interior.
     // A decision inside its rounding bound leaves the leaf unclassified.
     for (uint32_t axis = 0; axis < 3; ++axis) {
-        const auto offset = difference(magnitude(start[axis]), expanded[axis]);
+        const auto offset = offsets[axis];
         const auto outside = certain_sign(offset);
         if (!outside)
             return {};
@@ -161,15 +186,21 @@ BoxFaceHit BoxFaceProbe::classify(const BoxFaceFrame& frame, const RepresentedLe
         if (*apart == 0 && (penetration_ || (range_ > 0 && closing <= 0)))
             return {BoxFaceStatus::clear};
 
-        auto point = JPH::DVec3::sClamp(position, -half, half);
-        point.SetComponent(axis, sign * half[axis]);
-        auto normal = JPH::Vec3::sZero();
-        normal.SetComponent(axis, static_cast<float>(sign));
         const double distance = penetration_ ? -gap.value : travel.value;
-        return {BoxFaceStatus::hit, static_cast<float>(distance), JPH::Vec3(frame.center + (leaf_offset + point)),
-                normal};
+        return hit_at_face(axis, sign, position, distance);
     }
-    return {};
+
+    if (!penetration_)
+        return {};
+    // Inside the expanded box, the radius adds equally to the exit distance through every face.
+    const auto axis = nearest_inside_axis(offsets);
+    if (!axis)
+        return {};
+    const auto side = certain_sign(start[*axis]);
+    if (!side || *side == 0)
+        return {};
+    const JPH::DVec3 position(start[0].value, start[1].value, start[2].value);
+    return hit_at_face(*axis, *side, position, -difference(offsets[*axis], {radius_}).value);
 }
 
 } // namespace khaoz::physics

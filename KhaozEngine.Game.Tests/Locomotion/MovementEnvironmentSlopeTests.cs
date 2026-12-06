@@ -3,9 +3,12 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Locomotion.Fixtures.AnalyticSlopedMovementEnvironment;
+using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 
 namespace KhaozEngine.Tests.Locomotion;
 
@@ -111,10 +114,43 @@ public class MovementEnvironmentSlopeTests
         Assert.All(result.Spans, span => Assert.Equal(1, span.ContactCount));
         AssertColumns(result, ceiling, 0f);
         var contacts = new CapsuleContact[16];
-        CapsuleContactResult solid = ((IPhysicsCapsuleContacts)scene.Physics).QueryCapsuleContacts(new CapsuleShape(Radius, 1f), Pose.At(centre), 0.002f, contacts);
+        var capsule = new CapsuleShape(Radius, 1f);
+        Pose probe = Pose.At(centre);
+        CapsuleContactResult solid = ((IPhysicsCapsuleContacts)scene.Physics).QueryCapsuleContacts(capsule, probe, 0.002f, contacts);
         Assert.True(solid.Complete, $"Capsule contact receipt {solid}");
+        if (scene.Physics is JoltPhysicsWorld jolt)
+        {
+            AssertJoltSkinContact(scene, jolt, sign, capsule, probe, solid, contacts);
+            return;
+        }
         Assert.Contains(contacts.Take(solid.Written), contact => Vector3.Dot(contact.Normal, scene.WetNormal) > 0.999f &&
             MathF.Abs(contact.Separation - Skin) <= solid.CertifiedErrorMetres);
+    }
+
+    static void AssertJoltSkinContact(AnalyticSlopedMovementEnvironment scene, JoltPhysicsWorld jolt, float sign,
+        CapsuleShape capsule, Pose probe, CapsuleContactResult receipt, CapsuleContact[] contacts)
+    {
+        var outward = OracleVector.From(scene.WetNormal);
+        scene.Lease.AssertCurrent();
+        CapturedPolyhedronFace face = Assert.Single(JoltFootprintOracle.CaptureUnderRead(jolt, scene.Solid),
+            face => OracleVector.Dot(face.Face.Normal, outward) > 0.999);
+        V[] vertices = face.Face.ExactVertices!;
+        V normal = V.Cross(vertices[1] - vertices[0], vertices[2] - vertices[0]);
+        V endpoint = V.From(probe.Position) - V.UnitY * R.From(sign * (double)capsule.Length / 2);
+        R radius = R.From(capsule.Radius);
+        I represented = I.Divide(V.Dot(endpoint - vertices[0], normal), Root(normal.LengthSquared)) - radius;
+
+        Pose authoredPose = scene.AuthoredSolidPose;
+        M authoredBasis = NormalizedIdeal(authoredPose.Orientation);
+        V authoredNormal = V.Cross(authoredBasis.Z, authoredBasis.X) * R.From(sign);
+        V authoredPoint = V.From(authoredPose.Position) + authoredBasis.Y * R.From(sign * SolidHalfThickness);
+        I authored = I.Divide(V.Dot(endpoint - authoredPoint, authoredNormal), Root(authoredNormal.LengthSquared)) - radius;
+        R certified = R.From(receipt.CertifiedErrorMetres);
+        R placementDrift = R.From(face.InstallationErrorMetres);
+        Assert.Contains(contacts.Take(receipt.Written), contact =>
+            Vector3.Dot(contact.Normal, scene.WetNormal) > 0.999f &&
+            represented.Farthest(R.From(contact.Separation)) <= certified &&
+            authored.Farthest(R.From(contact.Separation)) <= certified + placementDrift);
     }
 
     [Fact]

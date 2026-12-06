@@ -21,7 +21,7 @@ khaoz_gpu_device_windowed_desc request_for(khaoz_gpu_window_kind kind = KHAOZ_GP
     request.flags = KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE;
     request.window = {sizeof(request.window),
                       KHAOZ_GPU_DESCRIPTOR_VERSION,
-                      kind,
+                      static_cast<uint32_t>(kind),
                       0,
                       1,
                       kind == KHAOZ_GPU_WINDOW_COCOA || kind == KHAOZ_GPU_WINDOW_PLATFORM ? uint64_t{0} : uint64_t{2}};

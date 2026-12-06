@@ -116,15 +116,6 @@ internal sealed partial class RendererPerfConstructionCapture
         }
         catch (Exception e) { Refuse(e); _omitted = checked(_omitted + 1); return -1; }
     }
-    internal int Shader(string vertex, string? fragment, GpuBackendKind backend) => Start(RendererPerfFactoryKind.Shader, () =>
-    {
-        vertex = _content.Source(vertex);
-        if (fragment is not null) fragment = _content.Source(fragment);
-        int id = _shaderCount;
-        _shaders[id] = _content.Shader(new(id, fragment is null ? [new("compute", "main", vertex, 0, 0, 0)]
-            : [new("vertex", "main", vertex, 0, 0, 0), new(backend == GpuBackendKind.Direct3D11Native ? "pixel" : "fragment", "main", fragment, 0, 0, 0)]));
-        _shaderCount++; return id;
-    });
     internal int Program(GpuShaderProgram program, GpuBackendKind backend) => Start(RendererPerfFactoryKind.Shader, () =>
     {
         var stages = RendererPerfCompiledStages.For(program, backend);
@@ -207,12 +198,6 @@ internal sealed partial class RendererPerfConstructionCapture
                 output = _occurrenceCount++;
                 _occurrences[output] = new(output, e.OperationOrdinal, _creationOrdinals[(int)e.Kind] - 1,
                     _stage, _frame, recipe.Kind, e.InputId, witness, 0);
-            }
-            else if (e.Kind == RendererPerfFactoryKind.Shader && resource is IGpuComputeShader computeShader)
-            {
-                var shader = _shaders[e.InputId]!;
-                if (shader.BundleProgram is null)
-                    _shaders[e.InputId] = _content.Shader(shader with { Id = e.InputId, Stages = [shader.Stages[0] with { LocalX = computeShader.ThreadGroupSizeX, LocalY = computeShader.ThreadGroupSizeY, LocalZ = computeShader.ThreadGroupSizeZ }] });
             }
             if (_nativeCount == _native.Length) throw new RendererPerfConstructionRefusalException("Native association capacity exceeded.");
             for (int i = 0; i < _nativeCount; i++)

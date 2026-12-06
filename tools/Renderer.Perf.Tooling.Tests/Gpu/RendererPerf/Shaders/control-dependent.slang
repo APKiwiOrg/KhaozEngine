@@ -1,0 +1,75 @@
+[[vk::binding(0, 0)]] ByteAddressBuffer InputWords;
+[[vk::binding(1, 0)]] RWByteAddressBuffer OutputWords;
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void controlCompute(uint3 threadId : SV_DispatchThreadID)
+{
+    uint i = threadId.x;
+    float x = asfloat(InputWords.Load(i * 4u));
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    x = sqrt(x + 1.0f) / (x + 1.25f);
+    OutputWords.Store(i * 4u, asuint(x));
+}

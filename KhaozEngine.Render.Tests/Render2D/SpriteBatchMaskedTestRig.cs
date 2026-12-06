@@ -183,11 +183,6 @@ internal sealed class SpriteBatchMaskedTestRig : IDisposable
             Layouts.Add(layout);
             return layout;
         }
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-        {
-            if (Failure == ConstructionFailure.Shader) throw CreationFailure;
-            return inner.CreateShadersFromSpirv(vertGlsl, fragGlsl);
-        }
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             if (Failure == ConstructionFailure.Shader) throw CreationFailure;
@@ -214,7 +209,6 @@ internal sealed class SpriteBatchMaskedTestRig : IDisposable
         public IGpuFramebuffer CreateFramebuffer(IGpuTexture? depth, params IGpuTexture[] colour) => inner.CreateFramebuffer(depth, colour);
         public IGpuSampler CreateSampler(in GpuSamplerDescription d) => inner.CreateSampler(d);
         public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => inner.CreateResourceSet(d);
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => inner.CreateComputeShaderFromSpirv(source);
         public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => inner.CreateComputePipeline(d);
         public IGpuFence CreateFence() => inner.CreateFence();
     }

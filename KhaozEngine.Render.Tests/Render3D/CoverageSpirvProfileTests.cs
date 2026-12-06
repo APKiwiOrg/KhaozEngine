@@ -1,8 +1,13 @@
+using System.Globalization;
 using System.Linq;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
-using Silk.NET.SPIRV;
 using Xunit;
+using BuiltIn = KhaozEngine.Tests.Gpu.SpirvBuiltIn;
+using Capability = KhaozEngine.Tests.Gpu.SpirvCapability;
+using Decoration = KhaozEngine.Tests.Gpu.SpirvDecoration;
+using Op = KhaozEngine.Tests.Gpu.SpirvOpcode;
 
 namespace KhaozEngine.Tests.Render3D;
 
@@ -25,33 +30,20 @@ public sealed class CoverageSpirvProfileTests
     }
 
     [Theory]
-    [InlineData(48, 1)]
-    [InlineData(96, 2)]
-    public void Profile_counts_executed_helpers_and_loop_iterations_without_inclusive_double_counting(int extent, int groups)
+    [InlineData(48, 1, "landing12Readers.coverage-profile", "extent-48")]
+    [InlineData(96, 2, "landing12Readers.coverage-profile", "extent-96")]
+    public void Profile_counts_executed_helpers_and_loop_iterations_without_inclusive_double_counting(
+        int extent, int groups, string expectedId, string expectedVariant)
     {
-        const string source = """
-            #version 450
-            layout(local_size_x = 64) in;
-            layout(set=0,binding=0) buffer OutputBuf { uint Outputs[]; };
-            uint leaf(uint value) { return value + 1u; }
-            uint covExactWorker(uint value) {
-                for (uint i = 0u; i < 3u; i++) value = leaf(value);
-                return value;
-            }
-            void main() {
-                uint i = gl_GlobalInvocationID.x;
-                if (i >= Outputs.length()) return;
-                Outputs[i] = leaf(covExactWorker(i));
-            }
-            """;
-        // A runtime array length is outside this bounded executor. Keep the extent an input constant instead.
-        string bounded = source.Replace("Outputs.length()", extent + "u", System.StringComparison.Ordinal);
+        var program = GpuShaderBundle.FromAssembly(typeof(CoverageSpirvProfileTests).Assembly)
+            .GetCompute("landing12Readers.coverage-profile", "extent-" + extent.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal((expectedId, expectedVariant), (program.Id, program.Variant));
         uint[] result = new uint[extent];
-        var executor = new CoverageSpirvExecutor(bounded, "profile counter control", new[] { result });
+        var executor = new CoverageSpirvExecutor(program.Compute.Spirv.ToArray(), new[] { result });
         executor.RunGroups(groups);
         var profile = executor.InstructionProfile.ToArray();
-        Assert.Equal(groups * 64, profile.Single(f => f.Name == "main").Calls);
-        Assert.Equal(0, profile.Single(f => f.Name == "main").ExactInstructions);
+        Assert.Equal(groups * 64, profile.Single(f => f.Name == program.Compute.EntryPoint).Calls);
+        Assert.Equal(0, profile.Single(f => f.Name == program.Compute.EntryPoint).ExactInstructions);
         Assert.Equal(extent, profile.Single(f => f.Name == "covExactWorker").Calls);
         var leaf = profile.Single(f => f.Name == "leaf");
         Assert.Equal(4 * extent, leaf.Calls);

@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11;
@@ -126,24 +126,24 @@ public sealed class D3D11ShaderCompileDiagnosticsTests
     [Fact]
     public void WindowsCompilePath_ReportsColdAndWarmStagesWithoutChangingDxbc()
     {
+        var bundle = GpuShaderBundle.FromAssembly(typeof(D3D11ShaderCompileDiagnosticsTests).Assembly);
+        var graphics = bundle.Get("landing12Vulkan.graphics");
+        var compute = bundle.GetCompute("landing12Compute.timestamp");
         if (!KhaozEngineD3D11.IsPlatformSupported) return;
-        const string vertex = "#version 450\nlayout(location=0) in vec3 P; void main(){gl_Position=vec4(P,1);}";
-        const string fragment = "#version 450\nlayout(location=0) out vec4 C; void main(){C=vec4(1);}";
-        const string compute = "#version 450\nlayout(local_size_x=1,local_size_y=1,local_size_z=1) in; void main(){}";
         const uint flags = D3D11ShaderDebug.Optimized;
         string directory = Path.Combine(Path.GetTempPath(), "ke-d3d11-compile-diagnostics-" + Guid.NewGuid().ToString("N"));
         var diagnostics = new D3D11ShaderCompileDiagnostics();
         try
         {
-            var baselinePair = D3D11ShaderBuild.Pair(vertex, fragment, flags, null, "program");
-            var baselineCompute = D3D11ShaderBuild.Compute(compute, flags, null, "compute");
+            var baselinePair = D3D11ShaderBuild.Program(graphics, flags, null);
+            var baselineCompute = D3D11ShaderBuild.Compute(compute, flags, null);
             var cache = new D3D11DxbcCache(directory);
             using (diagnostics.Use())
             {
-                var coldPair = D3D11ShaderBuild.Pair(vertex, fragment, flags, cache, "program");
-                var coldCompute = D3D11ShaderBuild.Compute(compute, flags, cache, "compute");
-                var warmPair = D3D11ShaderBuild.Pair(vertex, fragment, flags, cache, "program");
-                var warmCompute = D3D11ShaderBuild.Compute(compute, flags, cache, "compute");
+                var coldPair = D3D11ShaderBuild.Program(graphics, flags, cache);
+                var coldCompute = D3D11ShaderBuild.Compute(compute, flags, cache);
+                var warmPair = D3D11ShaderBuild.Program(graphics, flags, cache);
+                var warmCompute = D3D11ShaderBuild.Compute(compute, flags, cache);
                 Assert.Equal(baselinePair.VertexDxbc, coldPair.VertexDxbc);
                 Assert.Equal(baselinePair.FragmentDxbc, coldPair.FragmentDxbc);
                 Assert.Equal(baselineCompute.Dxbc, coldCompute.Dxbc);
@@ -153,12 +153,21 @@ public sealed class D3D11ShaderCompileDiagnosticsTests
             }
             var records = diagnostics.GetRecords();
             Assert.Equal(6, records.Length);
-            Assert.All(records.Take(3), record => Assert.False(record.CacheHit));
-            Assert.All(records.Skip(3), record => Assert.True(record.CacheHit));
-            Assert.Equal(new[] { GpuShaderStages.Vertex, GpuShaderStages.Fragment, GpuShaderStages.Compute }, records.Take(3).Select(record => record.Stage));
-            Assert.Equal(records.Take(3).Select(record => record.SourceKey), records.Skip(3).Select(record => record.SourceKey));
-            Assert.All(records.Take(3), record => Assert.True(record.HlslByteLength > 0));
+            AssertStage(records, GpuShaderStages.Vertex, graphics.Vertex);
+            AssertStage(records, GpuShaderStages.Fragment, graphics.Fragment);
+            AssertStage(records, GpuShaderStages.Compute, compute.Compute);
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    static void AssertStage(D3D11ShaderCompileRecord[] records, GpuShaderStages stage, GpuShaderStageCode code)
+    {
+        var cold = Assert.Single(records, record => record.Stage == stage && !record.CacheHit);
+        var warm = Assert.Single(records, record => record.Stage == stage && record.CacheHit);
+        byte[] hlsl = Encoding.UTF8.GetBytes(code.Hlsl);
+        Assert.Equal(hlsl.Length, cold.HlslByteLength);
+        Assert.Equal(D3D11ShaderEvidence.Hash(hlsl), cold.HlslSha256);
+        Assert.Equal(code.EntryPoint, cold.EntryPoint);
+        Assert.Equal(cold.SourceKey, warm.SourceKey);
     }
 }

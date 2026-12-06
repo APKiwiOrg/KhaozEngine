@@ -40,21 +40,4 @@ internal sealed unsafe partial class CppGpuFactory(CppGpuDevice device) : IGpuRe
         return new CppGpuFence(device, handle);
     }
 
-    public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-        => CreateShadersFromSpirv(vertGlsl, fragGlsl, default);
-
-    public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
-    {
-        GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, vertGlsl, fragGlsl, vertexOptions);
-        throw Unsupported(nameof(CreateShadersFromSpirv));
-    }
-
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
-        => CreateComputeShaderFromSpirv(computeGlsl, default);
-
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
-    {
-        GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, computeGlsl, options);
-        throw Unsupported(nameof(CreateComputeShaderFromSpirv));
-    }
 }

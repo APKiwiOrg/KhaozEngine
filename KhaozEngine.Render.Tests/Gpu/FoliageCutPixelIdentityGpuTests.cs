@@ -39,7 +39,7 @@ public sealed class FoliageCutPixelIdentityGpuTests
         GpuResourceLayoutDescription? genericLayout = null;
         IGpuBindableResource[]? defaults = null;
         var foliageLayouts = new HashSet<IGpuResourceLayout>(ReferenceEqualityComparer.Instance);
-        using var baseline = new ShaderOverrideGpuDevice(context.GpuDevice, static source => source, layout =>
+        using var baseline = new ShaderOverrideGpuDevice(context.GpuDevice, layout =>
         {
             if (layout.Elements.Length == RigidLayoutLength && layout.Elements[0].Name == "U") genericLayout = layout;
             return IsFoliageLayout(layout) ? genericLayout!.Value : layout;
@@ -61,7 +61,7 @@ public sealed class FoliageCutPixelIdentityGpuTests
             string fullId = program.Id == "foliage.opaque" ? "foliage.lit" : "foliage.lit-motion";
             return Render3DShaderBundle.Get(fullId, program.Variant);
         }, shaderCreated: baselineRoutes.RecordShader);
-        using var live = new ShaderOverrideGpuDevice(context.GpuDevice, static source => source,
+        using var live = new ShaderOverrideGpuDevice(context.GpuDevice,
             pipelineCreated: liveRoutes.RecordPipeline, shaderCreated: liveRoutes.RecordShader);
         byte[][] expected = Render(baseline, materialKind: materialKind, model: model, routes: baselineRoutes);
         byte[][] actual = Render(live, materialKind: materialKind, model: model, routes: liveRoutes);

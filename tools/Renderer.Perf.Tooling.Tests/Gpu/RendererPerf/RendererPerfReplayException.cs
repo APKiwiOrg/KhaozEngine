@@ -12,6 +12,7 @@ public enum RendererPerfReplayRefusal
     BundleComputeStageMismatch,
     BundleComputeWorkgroupMismatch,
     BundleGraphicsStageMismatch,
+    LegacySourceUnsupported,
 }
 
 public sealed class RendererPerfReplayException : InvalidOperationException
@@ -26,7 +27,12 @@ public sealed class RendererPerfReplayException : InvalidOperationException
         Backend = backend;
     }
 
+    internal RendererPerfReplayException(int capturedShaderId, GpuBackendKind backend)
+        : this(RendererPerfReplayRefusal.LegacySourceUnsupported, new("", "", backend), backend,
+            "Captured shader source has no compiled program identity.") => CapturedShaderId = capturedShaderId;
+
     public RendererPerfReplayRefusal Reason { get; }
+    public int? CapturedShaderId { get; }
     public string ProgramId { get; }
     public string Variant { get; }
     public GpuBackendKind CapturedBackend { get; }

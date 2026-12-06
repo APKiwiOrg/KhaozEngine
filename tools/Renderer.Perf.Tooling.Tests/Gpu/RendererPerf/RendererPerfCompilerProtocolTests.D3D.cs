@@ -15,8 +15,8 @@ public sealed partial class RendererPerfCompilerProtocolTests
     {
         var native = new ThirtyCounts();
         var options = new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false);
-        var vertex = D3D11ShaderEvidence.Capture("vertex", new byte[] { 1, 2, 3 }, "vertex", 0x8000, options, native);
-        var pixel = D3D11ShaderEvidence.Capture("pixel", new byte[] { 1, 2, 4 }, "pixel", 0x8000, options, native);
+        var vertex = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "vertex"), new byte[] { 1, 2, 3 }, "vertex", 0x8000, options, native);
+        var pixel = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "pixel"), new byte[] { 1, 2, 4 }, "pixel", 0x8000, options, native);
         string layout = D3D11PipelineIdentity.Layout([]);
         Assert.Equal("df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119", layout);
         var owner = new D3D11PipelineDiagnostics([vertex, pixel], new('a', 64), layout);
@@ -52,8 +52,8 @@ public sealed partial class RendererPerfCompilerProtocolTests
     {
         var options = new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false);
         var native = new ThirtyCounts { Compiler = new('x', 8000) };
-        var vertex = D3D11ShaderEvidence.Capture("vertex", new byte[] { 1, 2, 3 }, "vertex", 0x8000, options, native);
-        var pixel = D3D11ShaderEvidence.Capture("pixel", new byte[] { 1, 2, 3 }, "pixel", 0x8000, options, native);
+        var vertex = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "vertex"), new byte[] { 1, 2, 3 }, "vertex", 0x8000, options, native);
+        var pixel = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "pixel"), new byte[] { 1, 2, 3 }, "pixel", 0x8000, options, native);
         Assert.Equal(GpuDiagnosticStatus.Available, vertex.Status);
         Assert.Equal(GpuDiagnosticStatus.Available, pixel.Status);
         var boundary = new D3D11PipelineDiagnostics(

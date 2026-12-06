@@ -258,11 +258,9 @@ public sealed class ShadowReconfigureRequestTests
             return _inner.CreateResourceSet(in d);
         }
 
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl) => _inner.CreateShadersFromSpirv(vertGlsl, fragGlsl);
         public IGpuShaderSet CreateShaders(GpuShaderProgram program) => _inner.CreateShaders(program);
         public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => _inner.CreateGraphicsPipeline(in d);
         public IGpuCommandList CreateCommandList() => _inner.CreateCommandList();
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) => _inner.CreateComputeShaderFromSpirv(computeGlsl);
         public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => _inner.CreateComputePipeline(in d);
         public IGpuFence CreateFence() => _inner.CreateFence();
     }

@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
@@ -12,7 +15,28 @@ public sealed partial class RendererPerfCompilerPublicationTests
     public void Verified_comparison_joins_occurrences_when_unique_recipes_split()
     {
         using var baseline = new RendererPerfCompilerPublicationFixture();
-        using var candidate = new RendererPerfCompilerPublicationFixture(splitSources: true);
+        var requests = new Dictionary<int, List<GpuShaderRequest>>();
+        List<GpuShaderRequest>? current = null;
+        using var candidate = RendererPerfObservedShaderRequests.During(
+            () => new RendererPerfCompilerPublicationFixture(splitSources: true,
+                operationStarted: ordinal => requests.Add(ordinal, current = [])),
+            request => current?.Add(request));
+        var expected = new Dictionary<int, string>
+        {
+            [0] = "perf.fixture-compute-uniform-operation-0",
+            [1] = "perf.fixture-compute-uniform-operation-1",
+            [2] = "perf.fixture-compute-uniform-operation-2",
+            [3] = "perf.fixture-compute-uniform-operation-3",
+            [4] = "perf.fixture-compute-uniform-operation-4",
+            [5] = "perf.fixture-compute-uniform-operation-5",
+            [6] = "perf.fixture-compute-uniform-operation-6",
+            [7] = "perf.fixture-compute-uniform-operation-7",
+            [8] = "perf.fixture-compute-uniform-operation-8"
+        };
+        Assert.Equal(expected.Keys.Order(), requests.Keys.Order());
+        foreach (var (ordinal, programId) in expected)
+            RendererPerfObservedShaderRequests.Expect(
+                requests[ordinal].Where(request => request.Stages.Any(stage => stage.Stage == GpuShaderStages.Compute)), programId);
         Assert.Empty(baseline.Publish(RendererPerfPublicationWriter.Files(baseline.Directory)).Failures);
         Assert.Empty(candidate.Publish(RendererPerfPublicationWriter.Files(candidate.Directory)).Failures);
         var before = RendererPerfArtifactVerification.Verify(baseline.Directory, baseline.Report.Manifest.UnitId + ".json");

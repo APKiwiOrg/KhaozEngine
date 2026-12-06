@@ -232,9 +232,8 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuTexture resolved = Target(factory, Size);
             using IGpuFramebuffer fb = factory.CreateFramebuffer(null, multisampled);
 
-            var program = new GpuShaderProgram("resolve-transfer-test", "", false,
-                new GpuShaderStageCode("triangle", default, FullscreenVert, ""),
-                new GpuShaderStageCode("shade", default, ConstantFrag, ""), []);
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalTransferGpuTests).Assembly)
+                .Get("landing12Metal.resolve-transfer");
             using IGpuShaderSet shaders = factory.CreateShaders(program);
 
             // THE PIPELINE'S OUTPUTS COME OFF THE FRAMEBUFFER, which is where its sample count of 4 comes
@@ -631,24 +630,6 @@ namespace KhaozEngine.Tests.Gpu
                 device.Unmap(staging);
             }
         }
-
-        // THE FULL-SCREEN TRIANGLE WITH NO VERTEX BUFFER AT ALL, driven off the vertex index, so the one draw in
-        // this file needs no stream, no vertex layout and no geometry fixture. What it draws is not the subject
-        // here: it exists to leave a render pass OPEN with known contents behind it.
-        const string FullscreenVert = """
-            #include <metal_stdlib>
-            using namespace metal;
-            vertex float4 triangle(uint id [[vertex_id]]) {
-                const float2 corners[] = { float2(-1, -1), float2(3, -1), float2(-1, 3) };
-                return float4(corners[id], 0, 1);
-            }
-            """;
-
-        const string ConstantFrag = """
-            #include <metal_stdlib>
-            using namespace metal;
-            fragment float4 shade() { return float4(32.0 / 255, 192.0 / 255, 96.0 / 255, 1); }
-            """;
 
         static IGpuTexture Target(IGpuResourceFactory factory, uint size)
             => factory.CreateTexture(GpuTextureDescription.Texture2D(size, size,

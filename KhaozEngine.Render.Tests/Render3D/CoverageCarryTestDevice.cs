@@ -78,17 +78,6 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
     {
         return AllocateSet?.Invoke(description) ?? new Set(description);
     }
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => throw new NotSupportedException();
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => CreateRawShader(default);
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source, GpuShaderCompileOptions options)
-        => CreateRawShader(options);
-
-    IGpuComputeShader CreateRawShader(GpuShaderCompileOptions options)
-    {
-        if (RejectRawCompute) throw new InvalidOperationException("Coverage carry requires compiled programs.");
-        return CreateShader(options.PreciseMath);
-    }
-
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
     {
         ComputePrograms.Add(program);

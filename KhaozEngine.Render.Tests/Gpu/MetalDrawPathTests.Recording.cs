@@ -18,7 +18,7 @@ public sealed partial class MetalDrawPathTests
         using var graphics = Pipeline();
         using var kernel = new MetalComputePipeline(_harness.Liveness,
             new MetalComputeShader(_harness.Liveness, default,
-                MetalShaderIndexTable.Build([], [], "hand-built"), 1, 1, 1), [], default);
+                MetalShaderIndexTable.FromEntries([], "hand-built"), 1, 1, 1), [], default);
 
         list.Begin();
         list.SetFramebuffer(new RecordedFramebuffer());

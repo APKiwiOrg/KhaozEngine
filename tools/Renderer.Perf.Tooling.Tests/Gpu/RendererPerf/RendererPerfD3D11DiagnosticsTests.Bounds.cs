@@ -54,7 +54,7 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
     public void Construction_getter_is_precomputed_and_survives_disposal()
     {
         var reflection = new ReflectionApi();
-        var evidence = D3D11ShaderEvidence.Capture("source", new byte[] { 1, 2, 3 }, "compute", 0x8000,
+        var evidence = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "source"), new byte[] { 1, 2, 3 }, "compute", 0x8000,
             new(true, D3D11RecordMode.Deferred, false, false), reflection);
         using var shader = new D3D11ComputeShader(new DeviceLiveness(), new NativeHandle(), new byte[] { 1, 2, 3 }, 8, 1, 1, evidence);
         using var pipeline = new D3D11ComputePipeline(new GpuComputePipelineDescription(shader));
@@ -76,7 +76,7 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
     {
         var error = new System.IO.IOException("compiler observation failed");
         var native = new ObservationApi(error);
-        var stage = D3D11ShaderEvidence.Capture("source", new byte[] { 1, 2, 3 }, "compute", 0,
+        var stage = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "source"), new byte[] { 1, 2, 3 }, "compute", 0,
             new(true, D3D11RecordMode.Deferred, false, false), native);
         var owner = new D3D11PipelineDiagnostics([stage], new('a', 64), new('b', 64));
         var result = owner.Read(false, D3D11PipelineDiagnostics.Request, _ => { }, default);

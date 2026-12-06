@@ -14,7 +14,7 @@ internal sealed class TemporalSubmittedPrograms
         new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<IGpuResourceSet, GpuResourceSetDescription> _sets = new(ReferenceEqualityComparer.Instance);
 
-    internal IGpuDevice Record(IGpuDevice device, bool recordSets = true) => new ShaderOverrideGpuDevice(device, static source => source,
+    internal IGpuDevice Record(IGpuDevice device, bool recordSets = true) => new ShaderOverrideGpuDevice(device,
         shaderCreated: (program, shaders) =>
         {
             if (program.Id.StartsWith("temporal.", StringComparison.Ordinal)
@@ -39,18 +39,19 @@ internal sealed class TemporalSubmittedPrograms
                 or "temporalFrozen.accumulate" or "temporalFrozen.accumulate-display");
         if (frozen)
         {
-            RequireFrozenPasses(draws, backend, TemporalTestResolve.FrozenEntryPrograms(backend, entry, upscales,
+            RequireProgramPasses(draws, backend, TemporalTestResolve.FrozenEntryPrograms(backend, entry, upscales,
                 TemporalVisibilityFrozenDClosure.Lock.Ordered));
             return;
         }
 
         string variant = certified ? "certified" : "checked";
-        RequirePasses(draws, entry == TemporalResolveEntry.Fused
+        (string Id, string Variant)[] roles = entry == TemporalResolveEntry.Fused
             ? [("temporal.resolve", variant), ("temporal.depth-store", "")]
-            : [("temporal.prepare", ""), (upscales ? "temporal.accumulate" : "temporal.accumulate-display", variant)]);
+            : [("temporal.prepare", ""), (upscales ? "temporal.accumulate" : "temporal.accumulate-display", variant)];
+        RequireProgramPasses(draws, backend, roles.Select(role => Render3DShaderBundle.Get(role.Id, role.Variant)).ToArray());
     }
 
-    internal void RequireFrozenPasses(IEnumerable<RecordingGpuCommandList.Step> steps, GpuBackendKind backend,
+    internal void RequireProgramPasses(IEnumerable<RecordingGpuCommandList.Step> steps, GpuBackendKind backend,
         IReadOnlyList<GpuShaderProgram> expected)
     {
         var draws = steps.Where(step => step.Pipeline is not null).ToArray();

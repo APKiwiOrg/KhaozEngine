@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
@@ -10,19 +11,8 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// The compiled form of the split's second pass, through the shipped GLSL front end, as SPIR-V instruction counts:
-    /// texel fetches, gathers and structured loops. Each pass-two program is pinned twice: as it ships, and rewritten
-    /// to D as shipped (<see cref="TemporalVisibilityFrozenD.ToShippedD"/>), which keeps D's counts at 583a3ae7b for good. The shipped
-    /// decision keeps D's function, with its 7 fetches and 4 loops, as the slow path and adds the straight-line fast
-    /// path's twelve gathers, no point fetch and no loop. A pixel on the fast path issues twelve gathers where D
-    /// issues 101 loads, or eight where the range skip declines the stored depths. The current mask the first pass
-    /// stores replaces this frame's eighteen depth and motion fetches. Metal's selected programs retain the nine
-    /// current loads and eight history gathers, also pinned below. The shimmer score's shadow evidence
-    /// (<see cref="ShaderSources.TemporalShimmerVisibilityGlsl"/>) adds one point fetch to every shipped program and
-    /// one filtered sample, which is not counted, and D's rewrite removes both. Device-free.
-    /// </summary>
-    public sealed partial class TemporalVisibilityCompiledFormTests(ITestOutputHelper output)
+    /// <summary>Pins the bundled second pass and its standalone visibility decision on Vulkan and Metal.</summary>
+    public sealed partial class TemporalVisibilityCompiledFormTests
     {
         const uint OpImageFetch = 95, OpImageGather = 96, OpLoopMerge = 246;
 
@@ -59,81 +49,20 @@ void main() {
     Result = vec4(change, release ? 1.0 : 0.0, float(path), 1.0);
 }";
 
-        /// <summary>Program, whether it is rewritten to D, then its OpImageFetch, OpImageGather and OpLoopMerge
-        /// counts. The D rows are D's baseline at 583a3ae7b.</summary>
-        // The still-flicker shading-release veto adds one point fetch to the shipped visibility checks.
-        // The frozen D rows keep their baseline fetches, gathers and loops.
-        public static TheoryData<string, bool, int, int, int> Counts => new()
-        {
-            { nameof(ShaderSources.TemporalAccumulateFrag), false, 33, 12, 14 },
-            { nameof(ShaderSources.TemporalAccumulateHalfFrag), false, 33, 12, 14 },
-            { nameof(ShaderSources.TemporalAccumulateAtDisplaySizeFrag), false, 33, 12, 14 },
-            { nameof(ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag), false, 33, 12, 14 },
-            { nameof(ShaderSources.TemporalAccumulateFrag), true, 30, 0, 14 },
-            { nameof(ShaderSources.TemporalAccumulateHalfFrag), true, 30, 0, 14 },
-            { nameof(ShaderSources.TemporalAccumulateAtDisplaySizeFrag), true, 30, 0, 14 },
-            { nameof(ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag), true, 30, 0, 14 },
-            { "frozen D helper", false, 7, 0, 4 },
-            { "shipped decision helper", false, 7, 12, 4 },
-            { nameof(ShaderSources.TemporalAccumulateFrag) + " (Metal)", false, 42, 8, 14 },
-            { nameof(ShaderSources.TemporalAccumulateHalfFrag) + " (Metal)", false, 42, 8, 14 },
-            { nameof(ShaderSources.TemporalAccumulateAtDisplaySizeFrag) + " (Metal)", false, 42, 8, 14 },
-            { nameof(ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag) + " (Metal)", false, 42, 8, 14 },
-            { "shipped decision helper (Metal)", false, 16, 8, 4 },
-        };
-
-        static string Program(string name) => name switch
-            {
-                nameof(ShaderSources.TemporalAccumulateFrag) => ShaderSources.TemporalAccumulateFrag,
-                nameof(ShaderSources.TemporalAccumulateHalfFrag) => ShaderSources.TemporalAccumulateHalfFrag,
-                nameof(ShaderSources.TemporalAccumulateAtDisplaySizeFrag) => ShaderSources.TemporalAccumulateAtDisplaySizeFrag,
-                nameof(ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag)
-                    => ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag,
-                "frozen D helper" => HelperProgram,
-                "shipped decision helper" => DecisionHelperProgram,
-                _ => throw new ArgumentOutOfRangeException(nameof(name), name, "not a counted program"),
-            };
-
-        static string FrozenMetalProxy(string program)
-        {
-            string key = program switch
-            {
-                nameof(ShaderSources.TemporalAccumulateFrag) => "accumulate-full",
-                nameof(ShaderSources.TemporalAccumulateHalfFrag) => "accumulate-half",
-                nameof(ShaderSources.TemporalAccumulateAtDisplaySizeFrag) => "accumulate-display-full",
-                nameof(ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag) => "accumulate-display-half",
-                "shipped decision helper" => "decision",
-                _ => throw new ArgumentOutOfRangeException(nameof(program), program, "Unknown historical Metal-policy input."),
-            };
-            using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "taa-visibility-frozen",
-                key + "-metal-proxy.glsl.gz"));
-            using var gzip = new GZipStream(file, CompressionMode.Decompress);
-            using var reader = new StreamReader(gzip);
-            string captured = reader.ReadToEnd();
-            string legacy = TemporalVisibilityGatherPolicy.ForBackend(Program(program), GpuBackendKind.MetalNative);
-            Assert.Equal(captured, legacy.Replace("\r\n", "\n", StringComparison.Ordinal));
-            return captured;
-        }
-
         [Theory]
-        [MemberData(nameof(Counts))]
-        public void PassTwoHasItsPinnedOpcodeCounts(string program, bool asD, int fetches, int gathers, int loops)
+        [InlineData("temporal.accumulate", "checked", 35, 12, 14, 40, 1, 16)]
+        [InlineData("temporal.accumulate-display", "checked", 35, 12, 14, 40, 1, 16)]
+        [InlineData("temporalVisibilityProbe.decision", "", 17, 12, 6, 22, 1, 8)]
+        public void PassTwoHasItsPinnedOpcodeCounts(string id, string variant, int fetches, int gathers, int loops,
+            int metalReads, int metalGathers, int metalLoops)
         {
-            string source = program.EndsWith(" (Metal)", StringComparison.Ordinal) ? FrozenMetalProxy(program[..^8])
-                : asD ? FrozenAccumulate(program) : Program(program);
-            byte[] spirv = SpirvFrontEnd.ToSpirv(source, GpuShaderStages.Fragment, "visibility form " + program);
-            (int f, int g, int l) = (Count(spirv, OpImageFetch), Count(spirv, OpImageGather), Count(spirv, OpLoopMerge));
-            output.WriteLine($"{program}{(asD ? " as D" : "")}: {f} OpImageFetch, {g} OpImageGather, {l} OpLoopMerge, "
-                + $"{spirv.Length / 4} words");
-            Assert.Equal((fetches, gathers, loops), (f, g, l));
-        }
-
-        static string FrozenAccumulate(string program)
-        {
-            var role = program.Contains("AtDisplaySize", StringComparison.Ordinal)
-                ? TemporalVisibilityFrozenDClosure.Role.AccumulateDisplay : TemporalVisibilityFrozenDClosure.Role.Accumulate;
-            return TemporalVisibilityFrozenDClosure.Fragment(role, program.Contains("Half", StringComparison.Ordinal),
-                TemporalVisibilityFrozenDClosure.Lock.Precise);
+            GpuShaderProgram program = TemporalDxbcCapture.Program(id, variant);
+            ReadOnlySpan<byte> spirv = program.Fragment.Spirv.Span;
+            Assert.Equal((fetches, gathers, loops),
+                (Count(spirv, OpImageFetch), Count(spirv, OpImageGather), Count(spirv, OpLoopMerge)));
+            string msl = program.Fragment.Msl;
+            Assert.Equal((metalReads, metalGathers, metalLoops), (Regex.Matches(msl, @"\.read\(").Count,
+                Regex.Matches(msl, @"\.gather\(").Count, Regex.Matches(msl, @"\b(?:for|while)\s*\(").Count));
         }
 
         [Theory]

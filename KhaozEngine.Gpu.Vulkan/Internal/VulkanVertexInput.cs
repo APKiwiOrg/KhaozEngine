@@ -18,41 +18,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// ONE <c>VkVertexInputAttributeDescription</c>: a shader input location, the buffer slot it is read from, its
     /// component format and its byte offset inside that slot.
     /// </summary>
-    /// <param name="Location">The GLSL <c>layout(location = N)</c> this attribute feeds.</param>
+    /// <param name="Location">The SPIR-V location this attribute feeds.</param>
     /// <param name="Binding">The buffer slot it is read from.</param>
     /// <param name="Format">The component format, turned into a <c>VkFormat</c> at the seam.</param>
     /// <param name="Offset">Byte offset within its own slot.</param>
     internal readonly record struct VulkanVertexAttribute(
         uint Location, uint Binding, GpuVertexElementFormat Format, uint Offset);
 
-    /// <summary>
-    /// THE VERTEX INPUT STATE, COMPUTED FROM THE SEAM'S OWN LAYOUTS AND NOTHING ELSE. Work-breakdown row 13
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/523).
-    ///
-    /// <para><b>NO REFLECTION IS READ OFF THE MODULE, WHICH IS THE VULKAN HALF OF DECISION V-S1.</b> The Direct3D
-    /// 11 backend has to reflect the compiled vertex signature, because SPIRV-Cross invents a
-    /// <c>TEXCOORD&lt;location&gt;</c> semantic per location and drops any input the shader never reads, which is
-    /// the holed-signature hazard that corrupted WARP. Here the caller's <see cref="GpuVertexLayoutDescription"/>
-    /// list IS the input state, so there is one source of truth and nothing to reconcile.</para>
-    ///
-    /// <para><b>THE LOCATION COUNTS ACROSS ALL SLOTS, NOT WITHIN ONE.</b> Slot 1's first element continues where
-    /// slot 0's last one left off, because a GLSL <c>location</c> is a single flat sequence over every vertex
-    /// input the shader declares and knows nothing about which buffer an attribute arrives in. That is the same
-    /// rule <c>D3D11InputLayoutPlan</c> applies to its semantic index, arrived at from the same shared GLSL, and
-    /// getting it wrong reads the instance buffer's first attribute as the vertex buffer's second.</para>
-    ///
-    /// <para><b>OFFSETS ARE PACKED WITHIN THEIR OWN SLOT AND STRIDES ARE DECLARED-OR-COMPUTED.</b> The seam has no
-    /// per-element offset, so an element sits immediately after the one before it in the same slot. A layout that
-    /// declares a non-zero <see cref="GpuVertexLayoutDescription.Stride"/> keeps it, which is how an interleaved
-    /// buffer with padding survives, and a zero stride is the sum of the slot's element sizes, which is what
-    /// almost every shipped call site relies on.</para>
-    ///
-    /// <para><b>A STEP RATE ABOVE ONE CARRIES InstanceDivisorUnsupported.</b> Vulkan has no per-instance DIVISOR in core: the rate
-    /// is a two-valued <c>VkVertexInputRate</c>, and a divisor needs
-    /// <c>VK_EXT_vertex_attribute_divisor</c>, which this backend does not enable (V-N6). The shipped instance
-    /// stream uses a rate of exactly 1, so nothing is lost, and refusing is the alternative to silently drawing
-    /// every instance from the first element of the buffer.</para>
-    /// </summary>
+    /// <summary>Assigns sequential shader locations across Vulkan vertex buffer slots.</summary>
     internal static class VulkanVertexInput
     {
         /// <summary>The one per-instance rate this backend can express. See the type remarks.</summary>

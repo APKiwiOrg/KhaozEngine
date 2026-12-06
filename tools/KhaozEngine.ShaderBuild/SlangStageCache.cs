@@ -29,7 +29,7 @@ internal sealed class SlangStageCache : IDisposable
     {
         _directory = directory;
         _sources = sources;
-        _canonicalSourceRoot = CanonicalDirectory(new DirectoryInfo(sources.Root));
+        _canonicalSourceRoot = StagedSlangSources.CanonicalDirectory(new DirectoryInfo(sources.Root));
         _context = Hash(JsonSerializer.SerializeToUtf8Bytes(new CacheContext(
             FormatVersion, typeof(SlangStageCache).Module.ModuleVersionId, slangcVersion, slangc, archiveSha256,
             RuntimeInformation.RuntimeIdentifier, sources.OriginalRoot, sources.RelativePaths.Order(StringComparer.Ordinal).ToArray())));
@@ -135,12 +135,8 @@ internal sealed class SlangStageCache : IDisposable
         var dependencies = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var path in paths)
         {
-            var fullPath = Path.GetFullPath(path, _sources.Root);
-            var relative = Path.GetRelativePath(_sources.Root, fullPath);
-            if (!_sources.Contains(relative))
-                relative = Path.GetRelativePath(_canonicalSourceRoot, fullPath);
-            if (!_sources.Contains(relative))
-                return null;
+            var relative = _sources.RelativeDependencyPath(path, _canonicalSourceRoot);
+            if (relative is null) return null;
             dependencies[relative] = DependencyHash(relative);
         }
         var sourceRelative = Path.GetRelativePath(_sources.Root, Path.GetFullPath(source, _sources.Root));
@@ -158,15 +154,6 @@ internal sealed class SlangStageCache : IDisposable
     private static bool IsKey(string key) => key.Length == SHA256.HashSizeInBytes * 2 && key.All(Uri.IsHexDigit);
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
-
-    // slangc writes canonical paths, including the target of a symlinked temporary directory.
-    private static string CanonicalDirectory(DirectoryInfo directory)
-    {
-        if (directory.Parent is not { } parent)
-            return directory.FullName;
-        var path = Path.Combine(CanonicalDirectory(parent), directory.Name);
-        return Directory.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
-    }
 
     private sealed record CacheContext(
         int Format, Guid Tool, string SlangVersion, string Slangc, string ArchiveSha256, string Host, string Root, string[] Sources);

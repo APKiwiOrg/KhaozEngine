@@ -80,11 +80,9 @@ internal sealed class TreeViewDrawRig : IDisposable
         public IGpuSampler CreateSampler(in GpuSamplerDescription d) => new Handle();
         public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d) => new Handle();
         public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => new Handle();
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl) => new Handle();
         public IGpuShaderSet CreateShaders(GpuShaderProgram program) => new Handle();
         public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => new Handle();
         public IGpuCommandList CreateCommandList() => new Commands();
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) => throw new NotSupportedException();
         public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => throw new NotSupportedException();
         public IGpuFence CreateFence() => throw new NotSupportedException();
     }

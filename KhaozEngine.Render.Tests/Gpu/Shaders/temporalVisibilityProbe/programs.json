@@ -1,5 +1,12 @@
 {
   "programs": [
+    { "id": "temporalVisibilityProbe.gather-oracle", "source": "gatherOracle.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "gather", "defines": { "GATHER_ORACLE": "1" } },
+        { "name": "load" }
+      ] },
+    { "id": "temporalVisibilityProbe.precise-lock", "source": "preciseLock.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "temporalVisibilityProbe.half-moment", "source": "halfMoment.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     {
       "id": "temporalVisibilityProbe.decision",
       "source": "decision.slang",
@@ -118,17 +125,9 @@
     },
     {
       "id": "temporalVisibilityProbe.classifier",
-      "source": "decision.slang",
+      "source": "classifier.slang",
       "vertex": "vertexMain",
-      "fragment": "fragmentMain",
-      "variants": [
-        {
-          "name": "",
-          "defines": {
-            "KHAOZ_TEMPORAL_CASE_CLASSIFIER": "1"
-          }
-        }
-      ]
+      "fragment": "fragmentMain"
     },
     {
       "id": "temporalVisibilityProbe.unruled",
@@ -174,6 +173,20 @@
       "source": "lock.slang",
       "vertex": "vertexMain",
       "fragment": "fragmentMain"
+    },
+    {
+      "id": "temporalVisibilityProbe.lock-unhinted",
+      "source": "lock.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_UNHINTED_LOCK": "1"
+          }
+        }
+      ]
     },
     {
       "id": "temporalVisibilityProbe.release",

@@ -111,18 +111,6 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         try { var set = Track(inner.Factory.CreateResourceSet(d)); Sets.Add(set, d); return set; }
         catch (Exception error) { Capture(nameof(CreateResourceSet), error); throw; }
     }
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => CreateShadersFromSpirv(vertex, fragment, default);
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment, GpuShaderCompileOptions options)
-    {
-        GraphicsShaders.Add((vertex, options));
-        IGpuShaderSet shaders;
-        try
-        {
-            shaders = inner.Factory.CreateShadersFromSpirv(vertex, fragment, options);
-        }
-        catch (Exception error) { Capture(nameof(CreateShadersFromSpirv), error); throw; }
-        Track(shaders); ShaderOptions.Add(shaders, options); return shaders;
-    }
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         try
@@ -134,7 +122,6 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         }
         catch (Exception error) { Capture(nameof(CreateShaders), error); throw; }
     }
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => CreateComputeShaderFromSpirv(source, default);
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
     {
         try
@@ -144,17 +131,6 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
             return shader;
         }
         catch (Exception error) { Capture(nameof(CreateComputeShader), error); throw; }
-    }
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source, GpuShaderCompileOptions options)
-    {
-        IGpuComputeShader shader;
-        try
-        {
-            shader = inner.Factory.CreateComputeShaderFromSpirv(source, options);
-        }
-        catch (Exception error) { Capture(nameof(CreateComputeShaderFromSpirv), error); throw; }
-        Track(shader);
-        return shader;
     }
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
     {

@@ -535,28 +535,14 @@ namespace KhaozEngine.Tests.Gpu
             return [new MetalResourceLayout(owner, new GpuResourceLayoutDescription(elements))];
         }
 
-        // A table whose FRAGMENT stage reads element 0 of one layout of the given kinds. The first kind has to be
-        // a buffer kind, because the one emitted argument is a [[buffer(0)]].
         static MetalShaderIndexTable TableFor(params GpuResourceKind[] kinds)
-            => MetalShaderIndexTable.Build(
-                Reflected(kinds),
-                [new MetalStageResourceUse(MetalShaderStage.Fragment, [new MslResourceRef(0, 0)])],
-                "hand-built");
+            => MetalBindProgram.BufferTable(Reflected(kinds), (0, 0, MetalShaderStage.Fragment, 0));
 
-        // A vertex stage reading ONE uniform buffer that the authored scheme puts at the given buffer index.
-        // Since 18.0.0 an index cannot be handed to the table: it is assigned by walking the layout in ascending
-        // (set, binding) with a counter per argument table, so the way to reach index N is to declare N uniform
-        // buffers in front of the one this stage reads. That is also the honest shape, because it is what a
-        // program pushing a vertex resource up toward the top-pinned stream range actually looks like.
         static MetalShaderIndexTable VertexTableAt(int index)
         {
             var kinds = new GpuResourceKind[index + 1];
             Array.Fill(kinds, GpuResourceKind.UniformBuffer);
-
-            return MetalShaderIndexTable.Build(
-                Reflected(kinds),
-                [new MetalStageResourceUse(MetalShaderStage.Vertex, [new MslResourceRef(0, index)])],
-                "hand-built");
+            return MetalBindProgram.BufferTable(Reflected(kinds), (0, index, MetalShaderStage.Vertex, index));
         }
 
         static GpuResourceLayoutDescription[] Reflected(params GpuResourceKind[] kinds)

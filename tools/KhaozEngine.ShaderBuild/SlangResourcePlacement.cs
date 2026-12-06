@@ -15,6 +15,7 @@ internal static class SlangResourcePlacement
             if (string.IsNullOrWhiteSpace(name) || !parameter.TryGetProperty("type", out var type))
                 continue;
 
+            bool descriptorArray = type.TryGetProperty("kind", out var kind) && kind.ValueEquals("array");
             bool hasResourceType = false;
             foreach (var resource in Resources(type, name, nested: false))
             {
@@ -23,7 +24,7 @@ internal static class SlangResourcePlacement
                     throw new ShaderBuildException(ShaderBuildFailure.StructuredStorageUnsupported,
                         $"Shader program '{programId}' parameter '{resource.Path}' uses structured storage. Direct3D 11 binds raw storage views, so declare a ByteAddressBuffer or RWByteAddressBuffer.")
                     { ProgramId = programId, Parameter = resource.Path, EntryPoint = entry };
-                if (entry is not null || resource.Nested)
+                if (entry is not null || (resource.Nested && !descriptorArray))
                     unsupported ??= new Placement(name, resource.Path, entry);
             }
 

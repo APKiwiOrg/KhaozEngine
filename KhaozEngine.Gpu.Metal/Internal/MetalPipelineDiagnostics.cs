@@ -34,10 +34,7 @@ internal sealed class MetalPipelineDiagnostics
             stages.FirstOrDefault()?.Effective is { } effective ? GpuDiagnosticIdentityEncoding.Configuration(effective)
                 : GpuDiagnosticIdentityEncoding.Text(string.Join(" | ", stages.Select(s => s.Configuration)), "metal.diagnostic-configuration/1"),
             GpuDiagnosticIdentityEncoding.CodeGeneration(GpuBackendKind.MetalNative,
-                stages.Any(s => s.SourceEncoding == MetalShaderEvidence.BundleEncoding)
-                    ? [new("frontend", "khaozengine.shader-bundle/1"), new("msl.compile", bundleCompileIdentity)]
-                    : [new("frontend", SpirvFrontEndPin.Identity), new("msl.compile", MslCompilePin.Identity),
-                        new("msl.cross", MslCrossCompilePin.Identity), new("toolchain", SpirvToolchainVersion.Identity)]),
+                [new("frontend", "khaozengine.shader-bundle/1"), new("msl.compile", bundleCompileIdentity)]),
             string.Join(" | ", stages.Select(s => s.Stage + ": " + s.Configuration)), x, y, z, stageIdentities);
     }
 

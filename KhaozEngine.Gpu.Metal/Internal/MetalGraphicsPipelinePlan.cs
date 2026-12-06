@@ -164,8 +164,6 @@ namespace KhaozEngine.Gpu.Metal.Internal
             // declaring more streams than one stage's buffer table holds is refused HERE, naming the pipeline and
             // both numbers, rather than inside the plan's per-slot mapping which only knows about a slot.
             //
-            // It reads the vertex stage's own entries out of the table rather than anything the layouts declare
-            // visible, because SPIRV-Cross omits an argument a stage never references.
             int streamCount = description.VertexLayouts?.Count ?? 0;
             MetalVertexPlan.RequireNoCollision(streamCount, shaders.Table, Label);
 

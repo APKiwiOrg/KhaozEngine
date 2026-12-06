@@ -48,7 +48,9 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Tint", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
             using IGpuResourceSet set = f.CreateResourceSet(new GpuResourceSetDescription(layout, tint));
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(TintVert, TintFrag);
+            var program = GpuShaderBundle.FromAssembly(typeof(ConsecutiveSubmissionUniformsGpuTests).Assembly)
+                .Get("landing12Graphics.submission-tint");
+            using IGpuShaderSet shaders = f.CreateShaders(program);
             using IGpuPipeline pipeline = f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,
@@ -121,16 +123,5 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         static ReadOnlySpan<float> FullScreenTriangle => [-1f, -1f, 3f, -1f, -1f, 3f];
-
-        const string TintVert = @"#version 450
-layout(location = 0) in vec2 Pos;
-void main() { gl_Position = vec4(Pos, 0.0, 1.0); }
-";
-
-        const string TintFrag = @"#version 450
-layout(set = 0, binding = 0) uniform Tint { vec4 C; };
-layout(location = 0) out vec4 oColour;
-void main() { oColour = C; }
-";
     }
 }

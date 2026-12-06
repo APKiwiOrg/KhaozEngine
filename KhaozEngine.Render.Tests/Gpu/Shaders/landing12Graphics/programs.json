@@ -1,0 +1,38 @@
+{
+  "programs": [
+    { "id": "landing12Graphics.depth-clip", "source": "passthrough.slang", "vertex": "depthVertex", "fragment": "greenFragment" },
+    { "id": "landing12Graphics.device-smoke", "source": "passthrough.slang", "vertex": "planarVertex", "fragment": "greenFragment" },
+    { "id": "landing12Graphics.material-mip-bias", "source": "materialMipBias.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "model-band", "defines": { "BIASED": "1" } },
+        { "name": "model-field", "defines": { "BIASED": "1", "FIELD_UV": "1" } },
+        { "name": "model-field-unbiased", "defines": { "FIELD_UV": "1" } },
+        { "name": "ground-band", "defines": { "BIASED": "1", "GROUND_PATH": "1" } },
+        { "name": "ground-field", "defines": { "BIASED": "1", "FIELD_UV": "1", "GROUND_PATH": "1" } },
+        { "name": "ground-field-unbiased", "defines": { "FIELD_UV": "1", "GROUND_PATH": "1" } }
+      ] },
+    { "id": "landing12Graphics.outline-composite", "source": "outlineComposite.slang", "vertex": "referenceVertex", "fragment": "fragmentMain" },
+    { "id": "landing12Graphics.outline-rigid-full", "source": "outlineMasks.slang", "vertex": "vertexMain", "fragment": "fullMask" },
+    { "id": "landing12Graphics.outline-rigid-visible", "source": "outlineMasks.slang", "vertex": "vertexMain", "fragment": "visibleMask" },
+    { "id": "landing12Graphics.outline-silhouette", "source": "outlineHull.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "" }, { "name": "visibility3", "defines": { "VISIBILITY_SLOT": "3" } }] },
+    { "id": "landing12Graphics.outline-silhouette-motion", "source": "outlineHull.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "MOTION": "1" } },
+        { "name": "visibility4", "defines": { "MOTION": "1", "VISIBILITY_SLOT": "4" } }
+      ] },
+    { "id": "landing12Graphics.outline-skinned-full", "source": "outlineMasks.slang", "vertex": "vertexMain", "fragment": "fullMask",
+      "variants": [{ "name": "", "defines": { "SKINNED_MASK": "1" } }] },
+    { "id": "landing12Graphics.outline-skinned-visible", "source": "outlineMasks.slang", "vertex": "vertexMain", "fragment": "visibleMask",
+      "variants": [{ "name": "", "defines": { "SKINNED_MASK": "1" } }] },
+    { "id": "landing12Graphics.rigid-motion-storage", "source": "vertexStorage.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "", "defines": { "RIGID_MOTION": "1" } }] },
+    { "id": "landing12Graphics.sampler-explicit-lod", "source": "sampler.slang", "vertex": "vertexMain", "fragment": "lodOneFragment" },
+    { "id": "landing12Graphics.sampler-wrap", "source": "sampler.slang", "vertex": "vertexMain", "fragment": "wrapFragment" },
+    { "id": "landing12Graphics.skinning", "source": "skinning.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "" }, { "name": "split-uniforms", "defines": { "SPLIT_UNIFORMS": "1" } }] },
+    { "id": "landing12Graphics.submission-tint", "source": "submissionTint.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "landing12Graphics.vertex-storage", "source": "vertexStorage.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "landing12Graphics.water-optics-texture-sampler", "source": "waterOptics.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using KhaozEngine.Gpu;
@@ -25,7 +26,7 @@ public sealed partial class RendererPerfConstructionTests(ITestOutputHelper outp
         GpuResourceLayoutElement[] elements = [new("Original", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, true)];
         var layout = device.Factory.CreateResourceLayout(new(elements));
         elements[0] = new("Mutated", GpuResourceKind.Sampler, GpuShaderStages.Fragment);
-        var shader = device.Factory.CreateShadersFromSpirv("vertex source", "fragment source");
+        var shader = device.Factory.CreateShaders(RendererPerfToolPrograms.Graphics("uniform"));
         GpuVertexElement[] vertices = [new("Position", GpuVertexElementFormat.Float3)];
         GpuBlendAttachment[] blends = [GpuBlendAttachment.AlphaBlend];
         GpuPixelFormat[] colours = [GpuPixelFormat.R8G8B8A8UNorm];
@@ -63,8 +64,13 @@ public sealed partial class RendererPerfConstructionTests(ITestOutputHelper outp
         using var native = new RendererPerfConstructionFixture();
         var capture = new RendererPerfConstructionCapture(OneOperation()); capture.BeginOperation(0);
         var device = RendererPerfDevice.Wrap(native, Recorder(), capture);
-        using var pipeline = Compute(device, "x"); capture.EndOperation(); var inventory = capture.Freeze();
-        byte[] bytes = RendererPerfConstructionEncoding.Bytes(inventory.Recipes[0], inventory.Shaders, inventory.Layouts);
+        using var pipeline = Compute(device, RendererPerfToolPrograms.Compute("grid-1")); capture.EndOperation(); var inventory = capture.Freeze();
+        var historicalShader = new RendererPerfShaderRecipe(0, [new("compute", "main", "x", 1, 1, 1)]);
+        var historicalRecipe = inventory.Recipes[0] with
+        {
+            CodeGenerationSha256 = KhaozEngine.Gpu.Internal.GpuDiagnosticIdentityEncoding.CodeGeneration(GpuBackendKind.VulkanNative, [])
+        };
+        byte[] bytes = RendererPerfConstructionEncoding.Bytes(historicalRecipe, [historicalShader], inventory.Layouts);
         const string expected =
             "2a0000006b68616f7a656e67696e652e72656e64657265722d636f6e737472756374696f6e2d7265636970652f31" +
             "010000000100000007000000636f6d70757465040000006d61696e0100000078010000000100000001000000000000000001" +
@@ -72,11 +78,20 @@ public sealed partial class RendererPerfConstructionTests(ITestOutputHelper outp
             "260000006b68616f7a656e67696e652e706970656c696e652d636f64652d67656e65726174696f6e2f310000000000";
         Assert.Equal(Convert.FromHexString(expected), bytes);
         Assert.Equal(211, bytes.Length);
-        Assert.Equal("d429bdbabcccace8387050381fae8abb3fe79a8717261cceb19e93f29166227a", inventory.Recipes[0].RecipeSha256);
-        _output.WriteLine("independent canonical bytes=211 sha256={0}", inventory.Recipes[0].RecipeSha256);
+        Assert.Equal("d429bdbabcccace8387050381fae8abb3fe79a8717261cceb19e93f29166227a",
+            RendererPerfConstructionEncoding.Digest(historicalRecipe, [historicalShader], inventory.Layouts));
+        _output.WriteLine("Historical canonical recipe bytes: {0}", bytes.Length);
+        var historical = inventory with { Shaders = [historicalShader], Recipes = [historicalRecipe] };
+        var owned = new List<(string Kind, IDisposable Resource)>();
+        var budget = new RendererPerfUnitBudget(new(() => 0, 1000), 0, 1000, default);
+        var refused = Assert.Throws<RendererPerfReplayException>(() => RendererPerfReplayGraph.Create(
+            historical, historicalRecipe, native.Factory, native.Backend, RendererPerfReplayPrograms.Source, owned, budget));
+        Assert.Equal(RendererPerfReplayRefusal.LegacySourceUnsupported, refused.Reason);
+        Assert.Equal(historicalShader.Id, refused.CapturedShaderId);
+        Assert.Empty(owned);
         Assert.Same(inventory, capture.Freeze());
         Assert.Throws<InvalidOperationException>(() => capture.BeginOperation(0));
-        Assert.Throws<InvalidOperationException>(() => device.Factory.CreateComputeShaderFromSpirv("later"));
+        Assert.Throws<InvalidOperationException>(() => device.Factory.CreateComputeShader(ComputeProgram));
         Assert.Equal(2, native.FactoryAttempts);
     }
 

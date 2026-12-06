@@ -58,19 +58,6 @@ namespace KhaozEngine.Tests.Gpu
             public Vtx(float x, float y, float bone) { X = x; Y = y; Bone = bone; }
         }
 
-        const string Vert = @"#version 450
-layout(set=0, binding=0) uniform Bones { mat4 bones[128]; };
-layout(location=0) in vec2 Pos;
-layout(location=1) in float BoneIndex;
-void main() {
-    mat4 b = bones[int(BoneIndex)];         // per-vertex, data-dependent index - the exact read that historically corrupted
-    vec4 p = b * vec4(Pos, 0.0, 1.0);
-    gl_Position = vec4(p.xy, 0.0, 1.0);
-}";
-        const string Frag = @"#version 450
-layout(location=0) out vec4 o;
-void main() { o = vec4(1.0, 1.0, 1.0, 1.0); }";
-
         // Column centre (NDC x) that bone i translates its quad to: evenly spread -0.75..+0.75 across i=0..N-1.
         static float ColumnX(int i) => -0.75f + i * (1.5f / (N - 1));
         // Expected pixel column for bone i.
@@ -139,7 +126,9 @@ void main() { o = vec4(1.0, 1.0, 1.0, 1.0); }";
                 new GpuResourceLayoutElement("Bones", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)));
             // The set binds a single-slot WINDOW (offset 0, size SlotBytes), and the per-draw dynamic offset selects the slot.
             using IGpuResourceSet set = f.CreateResourceSet(new GpuResourceSetDescription(layout, new GpuBufferRange(boneBuf, 0, SlotBytes)));
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(Vert, Frag);
+            var program = GpuShaderBundle.FromAssembly(typeof(GpuSkinningReproGpuTests).Assembly)
+                .Get("landing12Graphics.skinning");
+            using IGpuShaderSet shaders = f.CreateShaders(program);
             using IGpuPipeline pipe = f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,
@@ -200,19 +189,6 @@ void main() { o = vec4(1.0, 1.0, 1.0, 1.0); }";
         //   recommendation was waiting on that leg retiring. It has: the leg went in 18.0.0 and #604 lifted the
         //   rule, unfolding the shipped skinned pipeline into two buffers in set 0. What this row
         //   preserves is the measurement, on a backend nothing runs any more. ----
-        const string TwoUboVert = @"#version 450
-layout(set=0, binding=0) uniform VBlock { mat4 Mvp; mat4 bones[128]; };  // the vertex's ONLY resource buffer, at set 0
-layout(location=0) in vec2 Pos;
-layout(location=1) in float BoneIndex;
-void main() {
-    mat4 b = bones[int(BoneIndex)];
-    gl_Position = Mvp * vec4((b * vec4(Pos, 0.0, 1.0)).xy, 0.0, 1.0);
-}";
-        const string TwoUboFrag = @"#version 450
-layout(set=1, binding=0) uniform U { vec4 Tint; };   // frame UBO at set 1, read ONLY by the fragment
-layout(location=0) out vec4 o;
-void main() { o = vec4(1.0, 1.0, 1.0, 1.0) + Tint * 1e-30; }";
-
         [GpuFact]
         public void FoldMatrixIntoBoneBuffer_VertexReadsOneResource_ReadsEveryBone()
         {
@@ -271,7 +247,9 @@ void main() { o = vec4(1.0, 1.0, 1.0, 1.0) + Tint * 1e-30; }";
                 new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment)));
             using IGpuResourceSet vblockSet = f.CreateResourceSet(new GpuResourceSetDescription(vblockLayout, vblock));
             using IGpuResourceSet frameSet = f.CreateResourceSet(new GpuResourceSetDescription(frameLayout, frameUbo));
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(TwoUboVert, TwoUboFrag);
+            var program = GpuShaderBundle.FromAssembly(typeof(GpuSkinningReproGpuTests).Assembly)
+                .Get("landing12Graphics.skinning", "split-uniforms");
+            using IGpuShaderSet shaders = f.CreateShaders(program);
             using IGpuPipeline pipe = f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,
@@ -319,7 +297,9 @@ void main() { o = vec4(1.0, 1.0, 1.0, 1.0) + Tint * 1e-30; }";
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Bones", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic)));
             using IGpuResourceSet set = f.CreateResourceSet(new GpuResourceSetDescription(layout, new GpuBufferRange(boneBuf, 0, (uint)bones.Length * 64u)));
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(Vert, Frag);
+            var program = GpuShaderBundle.FromAssembly(typeof(GpuSkinningReproGpuTests).Assembly)
+                .Get("landing12Graphics.skinning");
+            using IGpuShaderSet shaders = f.CreateShaders(program);
             using IGpuPipeline pipe = f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,

@@ -1,0 +1,7 @@
+{
+  "programs": [
+    { "id": "landing12D3D11.instance-index", "source": "instanceIndex.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "" }, { "name": "offset", "defines": { "INSTANCE_OFFSET": "1" } }] },
+    { "id": "landing12D3D11.worker-compute", "source": "workerCompute.slang", "compute": "computeMain" }
+  ]
+}

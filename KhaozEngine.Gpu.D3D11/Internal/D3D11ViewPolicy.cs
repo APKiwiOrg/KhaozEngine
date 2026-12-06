@@ -185,30 +185,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
                 staging: false);
         }
 
-        /// <summary>
-        /// The eager view set and bind flags for a buffer with <paramref name="usage"/>.
-        /// <para>
-        /// DECISION C2 IS THE INTERESTING PART. Both structured kinds get a FULL-RANGE RAW (byte-address) view over
-        /// a <c>DEFAULT</c>-usage buffer, and <see cref="GpuBufferDescription.StructureByteStride"/> stays advisory
-        /// rather than shaping the view. That is not a simplification: SPIRV-Cross emits a GLSL storage block as a
-        /// <c>ByteAddressBuffer</c> or <c>RWByteAddressBuffer</c>, so a structured view with a stride would not be
-        /// what the compiled shader reads. The ocean compute kernels are the shipped proof, and keeping this
-        /// identical to the incumbent was why they keep working.
-        /// </para>
-        /// <para>
-        /// A read-only structured buffer takes the shader resource view alone, and a read-write one takes BOTH,
-        /// because a read-write storage block is still readable.
-        /// </para>
-        /// <para>
-        /// DECISION U3'S CREATION INVARIANT IS THE OTHER THING DECIDED HERE, and it is the one BACKEND-DIVERGENT
-        /// failure this backend has. A <see cref="GpuBufferUsage.UniformBuffer"/> buffer is ring-backed, meaning
-        /// one native buffer holding a segment per frame in flight, and the segment is added at bind time by the
-        /// constant-buffer bind alone. Every OTHER way of binding a buffer (a vertex or index bind, an indirect
-        /// argument read, a structured buffer's full-range RAW view) addresses byte zero, so it would silently
-        /// read segment zero while the same buffer's uniform bind read segment N. So the combination is refused at
-        /// CREATION rather than discovered as a wrong frame. See <see cref="RejectRingCombination"/>.
-        /// </para>
-        /// </summary>
+        /// <summary>Creates full-range RAW views for the bundled HLSL byte-address storage ABI.</summary>
         internal static D3D11BufferViewPlan ForBuffer(GpuBufferUsage usage)
         {
             bool staging = (usage & GpuBufferUsage.Staging) != 0;

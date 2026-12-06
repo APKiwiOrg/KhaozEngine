@@ -1,5 +1,7 @@
 # KhaozEngine.Gpu.Vulkan: native Vulkan backend design (2026-08-05)
 
+> Historical design. The runtime GLSL route described here was retired. See the [current shader path](../SHADERS.md).
+
 **Status: spec complete, implementation not started.** Phase 3 of the staged native GPU backend program
 ([#420](https://github.com/APKiwiOrg/KhaozEngine/issues/420)), following the shipped phase 2
 (`docs/design/D3D11-NATIVE-BACKEND-DESIGN-2026-08-02.md`). This document is the phase 3 deliverable.

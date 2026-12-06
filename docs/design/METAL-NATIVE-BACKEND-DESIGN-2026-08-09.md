@@ -1,5 +1,7 @@
 # KhaozEngine.Gpu.Metal: native Metal backend design (2026-08-09)
 
+> Historical design. The runtime GLSL route described here was retired. See the [current shader path](../SHADERS.md).
+
 **Status: ALL NINETEEN ROWS LANDED IN `17.35.0`, so the program is BUILT and this document is history rather
 than a plan.** The package skeleton and its three verification spikes, the provider and its machine probe, the
 `GpuBackendKind.MetalNative` append with its three silent sites, the Objective-C interop layer with a real device

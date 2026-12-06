@@ -33,6 +33,7 @@ public sealed partial class JoltPhysicsWorld
         {
             internal AdmittedColliderLeaf Admitted;
             internal khaoz_leaf_bounds Placement;
+            internal JoltRebasedLeafPlacement RebasePlacement;
             internal float AuthoredDriftMetres;
         }
         internal void RegisterSource(ulong shape, JoltAuthoredSource[] source)
@@ -245,7 +246,7 @@ public sealed partial class JoltPhysicsWorld
             }
             var placement = ToLeaf(installed.Key, row, feature, installed.Root);
             if (!rebasing || feature.LocalBounds is not { } local ||
-                !JoltRebasedLeafPlacement.TryPlace(placement, feature.Admitted, local, out leaf))
+                !feature.RebasePlacement.TryPlace(placement, feature.Admitted, local, out leaf))
             {
                 fullPlacements++;
                 if (!PhysicsEvidenceSnapshot.TryAdmitPlacement(placement, feature.Admitted, out leaf))

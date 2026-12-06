@@ -13,8 +13,11 @@ public sealed class JoltPublicationTests
     private const float Tick = 1f / 60f;
     private static readonly TriangleMeshShape Triangle = new([new(-2, 0, -2), new(2, 0, -2), new(-2, 0, 2)], [0, 1, 2]);
 
-    [NativeFact]
-    public unsafe void RebaseRefusesMissingProofBeforePublishingTheNewFrame()
+    [NativeTheory]
+    [InlineData("manifest")]
+    [InlineData("aligned bounds")]
+    [InlineData("rotated bounds")]
+    public unsafe void RebaseRefusesInvalidProofBeforePublishingTheNewFrame(string fault)
     {
         bool inject = false;
         bool refuseLiveCopy = false;
@@ -23,10 +26,19 @@ public sealed class JoltPublicationTests
             {
                 if (refuseLiveCopy && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS)
                     return (int)khaoz_status_code.KHAOZ_ERROR_INTERNAL;
-                return inject ? LoseRecord("manifest", shape, kind, payload, status, ref counts) : status;
+                if (!inject) return status;
+                if (fault == "manifest") return LoseRecord(fault, shape, kind, payload, status, ref counts);
+                if (!shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS && payload is not null && status == 0)
+                {
+                    ref var row = ref *(khaoz_leaf_bounds*)payload;
+                    row.minimum.x = row.pose.position.x;
+                }
+                return status;
             });
-        world.Step(Tick);
-        var floor = world.AddStatic(new BoxShape(new(1, 0.5f, 1)), Pose.At(new(0, -0.5f, 0)));
+        if (fault == "manifest") world.Step(Tick);
+        var rotation = fault == "rotated bounds" ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f) : Quaternion.Identity;
+        var floor = world.AddStatic(new BoxShape(new(1, 0.5f, 1)), new Pose(new(0, -0.5f, 0), rotation));
+        if (fault != "manifest") world.Step(Tick);
         long staticGeneration = world.StaticGeometryGeneration;
         long geometryGeneration;
         using (var before = world.AcquireQueryReadLease())

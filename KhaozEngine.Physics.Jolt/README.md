@@ -21,7 +21,9 @@ query behavior, installation limits and same-build checkpoint tooling.
 Rebasing advances the query geometry generation and publishes evidence in the new local frame. The
 static geometry generation describes installed statics and stays stable across that frame change.
 Rebase staging checks translated bounds against cached local box and mesh extents when their
-orientation stays fixed. It performs full placement admission when the cached bounds cannot prove enclosure.
+orientation stays fixed. Repeated rebases reuse the outward extent projection for a rotated leaf until
+its orientation changes. A binary64 comparison checks axis-aligned extents with outward rounding.
+Staging performs full placement admission when these bounds cannot prove enclosure.
 When translated rows match the current evidence inventory, the rebase stages those rows in the
 published leaf order. A stale inventory or a row mismatch takes the ordinary inventory admission path.
 Successful world and view read leases contribute to the active support query capture.

@@ -104,6 +104,24 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
     internal PhysicsEvidenceStatus CollectLinear(in PhysicsAabb queryBounds, in PhysicsSelection selection,
         Span<int> leaves, out int required) => Collect(queryBounds, selection, leaves, out required, indexed: false);
 
+    internal PhysicsEvidenceStatus CollectStaticEvidence(in PhysicsAabb bounds, in PhysicsSelection selection,
+        Span<int> candidates, ref int remaining, out int count)
+    {
+        using var scan = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedCandidateScan);
+        count = 0;
+        if (!bounds.IsValid || !AdmitsStaticEvidence(selection, ref remaining) ||
+            !_tree!.TrySelectStaticEvidence(snapshot.Leaves, bounds, selection, candidates, ref remaining, out int found))
+            return PhysicsEvidenceStatus.Unresolved;
+        count = found;
+        candidates[..count].Sort();
+        return PhysicsEvidenceStatus.Complete;
+    }
+
+    internal bool AdmitsStaticEvidence(in PhysicsSelection selection, ref int remaining) =>
+        selection.Generation == snapshot.Generation && ReferenceEquals(selection.SourceWorld, snapshot.SourceWorld) &&
+        selection.Filter == QueryFilter.StaticsOnly && IsIndexed &&
+        _tree!.AdmitsStaticEvidence(snapshot.Leaves, selection, ref remaining);
+
     private PhysicsEvidenceStatus Collect(in PhysicsAabb queryBounds, in PhysicsSelection selection,
         Span<int> leaves, out int required, bool indexed)
     {

@@ -108,7 +108,6 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
         foreach (object[] baseline in Baselines)
         {
             yield return [.. baseline, false];
-            // The Default flip qualifies Jolt terrain capture, which presently refuses the region meshes.
             if (PhysicsBackendWorlds.CandidateEnabled &&
                 ((string)baseline[2] != "terrain-drop" || PhysicsBackendWorlds.DefaultIsCandidate))
                 yield return [.. baseline, true];

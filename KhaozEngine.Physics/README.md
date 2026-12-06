@@ -137,6 +137,9 @@ The callback receives exact represented polygon coordinates or the installed cur
 with zero for exact installations. The aperture uses authored bounds. Jolt's possible-touch set compares
 the combined gap between represented triangle bounds and the aperture with the audited drift. Float expansion is
 confined to the broad search.
+Jolt selects from its installed static bounds tree and represented mesh bounds indexes. Its capture budget bounds
+index construction, visited nodes and geometry work independently of the capsule sweep budget. The caller's
+feature cap applies to selected geometry. Exceeding it returns `CapacityExceeded` before publishing any faces.
 Local static addresses and callback spans stay inside the interval and never become portable source identity.
 Navigation binds them to its installer's canonical provenance before retaining data.
 

@@ -32,12 +32,24 @@ internal sealed class RepresentedMeshBoundsIndex
     internal bool CertifiesStationaryTriangleAdmission => _nodes.Length != 0 && _stationaryAdmission.Value;
 
     internal bool TryCollect(in PhysicsAabb localBounds, Span<int> triangles, out int count,
-        out RepresentedMeshQueryWork work)
+        out RepresentedMeshQueryWork work) =>
+        TryCollect(localBounds, default, int.MaxValue, triangles, out count, out work);
+
+    internal bool TryCollectEvidence(in PhysicsAabb aperture, in InstalledPoseOperator placement,
+        Span<int> triangles, ref int remaining, out int count)
+    {
+        bool complete = TryCollect(aperture, placement, remaining, triangles, out count, out var work);
+        remaining -= work.Nodes;
+        return complete;
+    }
+
+    private bool TryCollect(in PhysicsAabb aperture, in InstalledPoseOperator placement, int maximumNodes,
+        Span<int> triangles, out int count, out RepresentedMeshQueryWork work)
     {
         count = 0;
         int nodes = 0, tested = 0;
-        bool complete = _nodes.Length != 0 && localBounds.IsValid &&
-            Collect(0, localBounds, triangles, ref count, ref nodes, ref tested);
+        bool complete = _nodes.Length != 0 && aperture.IsValid &&
+            Collect(0, aperture, placement, maximumNodes, triangles, ref count, ref nodes, ref tested);
         work = new(nodes, tested);
         if (!complete) count = 0;
         return complete;
@@ -67,21 +79,26 @@ internal sealed class RepresentedMeshBoundsIndex
         return true;
     }
 
-    private bool Collect(int current, in PhysicsAabb aperture, Span<int> triangles, ref int count,
+    private bool Collect(int current, in PhysicsAabb aperture, in InstalledPoseOperator placement,
+        int maximumNodes, Span<int> triangles, ref int count,
         ref int nodes, ref int tested)
     {
-        var node = _nodes[current];
+        if (nodes == maximumNodes) return false;
+        ref readonly var node = ref _nodes[current];
         nodes++;
         if (node.Triangle >= 0) tested++;
-        if (!node.Bounds.Intersects(aperture)) return true;
+        bool intersects = placement.IsResolved
+            ? PhysicsRepresentedBounds.MayIntersect(node.Bounds, placement, aperture)
+            : node.Bounds.Intersects(aperture);
+        if (!intersects) return true;
         if (node.Triangle >= 0)
         {
             if (count == triangles.Length) return false;
             triangles[count++] = node.Triangle;
             return true;
         }
-        return Collect(current + 1, aperture, triangles, ref count, ref nodes, ref tested) &&
-            Collect(node.Right, aperture, triangles, ref count, ref nodes, ref tested);
+        return Collect(current + 1, aperture, placement, maximumNodes, triangles, ref count, ref nodes, ref tested) &&
+            Collect(node.Right, aperture, placement, maximumNodes, triangles, ref count, ref nodes, ref tested);
     }
 
     private bool ValidateStationaryTriangles()

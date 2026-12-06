@@ -43,11 +43,6 @@ public class ContactTerrainLargeCaptureTests
             null, null, null, null, registration, MovementBoundary.Rectangle(0, -3, 5, 0));
         var options = new PhysicsNavBakeOptions(0, -1, 1, 0, 1, 10, 14,
             ContactTerrainScene.Tuning.MaxSlopeRadians, 1, 8192);
-        using var capture = PhysicsNavBake.CaptureDescent(context, options, _ => 0);
-        var evidence = Assert.IsType<PhysicsNavDescentEvidence>(capture.DescentEvidence);
-        Assert.Equal(required, evidence.FaceCount);
-        Assert.Equal(DescentCoverage.Complete, evidence.Coverage(0, 0));
-        Assert.Equal(1, evidence.RawCount);
         int observed = 0;
         using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
         {
@@ -55,6 +50,11 @@ public class ContactTerrainLargeCaptureTests
                 new(0, -4, -1), new(1, 10, 0), required, Visit));
             Assert.Equal(required, observed);
         }
+        using var capture = PhysicsNavBake.CaptureDescent(context, options, _ => 0);
+        var evidence = Assert.IsType<PhysicsNavDescentEvidence>(capture.DescentEvidence);
+        Assert.Equal(required, evidence.FaceCount);
+        Assert.Equal(DescentCoverage.Complete, evidence.Coverage(0, 0));
+        Assert.Equal(1, evidence.RawCount);
         bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points) { observed++; return true; }
     }
 }

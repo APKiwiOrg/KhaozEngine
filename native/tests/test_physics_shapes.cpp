@@ -922,6 +922,20 @@ TEST_SUITE("physics_shapes") {
         CHECK(hit.normal.x == 1);
         CHECK(hit.normal.y == 0);
         CHECK(hit.normal.z == 0);
+
+        // The segment's half length widens the Y clearance to 0.625 m, so X wins. Without it Y would win.
+        ShapeWorld unit;
+        const auto cube = add_box(unit, body(1, identity), {1, 1, 1});
+        const khaoz_selection cube_selection{nullptr, cube.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const khaoz_query tall{
+            KHAOZ_QUERY_CAPSULE_PENETRATION, 0, {{0.75f, 0.875f, 0.125f}, identity.orientation}, {}, 0, 0.25f, 1};
+        khaoz_query_result exit{};
+        REQUIRE(khaoz_physics_query(unit.token, &cube_selection, &tall, 1, &exit, 1, &counts) == KHAOZ_OK);
+        REQUIRE((exit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(exit.distance == 0.5f);
+        CHECK(exit.normal.x == 1);
+        CHECK(exit.normal.y == 0);
+        CHECK(exit.normal.z == 0);
     }
 
     TEST_CASE("TranslatedCompoundCachedBoundsRetainIdealFaceContacts") {

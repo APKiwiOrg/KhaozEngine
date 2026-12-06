@@ -25,6 +25,7 @@ ROSTER = [
     'KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj',
     'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj',
     'native/KhaozEngine.Native.csproj',
+    'native/probes/window-system/managed/VulkanWindowSmoke.csproj',
     'native/smoke/NativeSmoke.csproj',
     'tools/Coverage.Verify.Tests/Coverage.Verify.Tests.csproj',
     'tools/Coverage.Verify/Coverage.Verify.csproj',

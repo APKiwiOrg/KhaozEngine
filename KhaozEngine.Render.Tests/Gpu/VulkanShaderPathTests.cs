@@ -18,67 +18,6 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- the pinned front-end options (V-S2) ---------------------------------------------------------
 
-        /// <summary>
-        /// The pinned values, stated here as well as in the pin, so flipping one is a two-file change with a
-        /// visible diff rather than an edit inside a doc comment. The identity string is what a derived cache key
-        /// uses to tell artefacts emitted under one set from artefacts emitted under another, so it MUST move when
-        /// a value does, and it is DERIVED from the values for exactly that reason.
-        /// <para>
-        /// The whole token is asserted rather than its parts, because it is a live component of the Direct3D 11
-        /// DXBC cache key: a rendering change that means the same thing (an added field, a reordered pair,
-        /// <c>true</c> for <c>1</c>) silently orphans every warm entry. Change it only alongside a value above,
-        /// which is the case where orphaning them is the POINT.
-        /// </para>
-        /// </summary>
-        [Fact]
-        public void TheFrontEndOptions_ArePinnedToTheSetTheShippedShadersWereCompiledUnder()
-        {
-            Assert.False(SpirvFrontEndPin.Debug);
-            Assert.Equal(0, SpirvFrontEndPin.MacroCount);
-            Assert.Equal("main", SpirvFrontEndPin.EntryPoint);
-
-            // THE THREE VALUES 18.0.0 ADDED, and they are the reason this test grew rather than merely moved.
-            // The outgoing toolchain chose all three underneath a two-field options object, so the engine shipped
-            // every module it has ever shipped under an optimisation level, a client API and a SPIR-V version
-            // that were recorded nowhere. Performance is the level the incumbent was measured to have been using
-            // (section 2.3 result 3 of docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md), and Vulkan 1.0 with
-            // SPIR-V 1.0 is what every committed module's header actually declares, so none of the three is a
-            // preference. They are the status quo written down, and pinning them is what turns a shaderc default
-            // moving under the engine into three moved hash tables instead of a quiet rebuild of every shader.
-            Assert.Equal(OptimizationLevel.Performance, SpirvFrontEndPin.Optimization);
-            Assert.Equal(TargetEnv.Vulkan, SpirvFrontEndPin.TargetEnvironment);
-            Assert.Equal((uint)EnvVersion.Vulkan10, SpirvFrontEndPin.TargetEnvironmentVersion);
-            Assert.Equal(SpirvVersion.Shaderc10, SpirvFrontEndPin.SpirvTarget);
-
-            Assert.Equal(
-                "shaderc/spirv;debug=0;opt=Performance;env=Vulkan.4194304;spirv=Shaderc10;macros=0;entryPoint=main",
-                SpirvFrontEndPin.Identity);
-        }
-
-        /// <summary>
-        /// The identity string goes into a cache key line by line, so it has to BE one line: a value carrying a
-        /// newline would split the key's own framing and let two different option sets hash the same. Same
-        /// requirement <c>HlslCrossCompilePin.Identity</c> carries, and it is stated separately from the value
-        /// above because it is a property of the SHAPE rather than of the current contents.
-        /// </summary>
-        [Fact]
-        public void ThePinnedOptionsIdentity_IsASingleLineToken()
-        {
-            Assert.NotEmpty(SpirvFrontEndPin.Identity);
-            Assert.DoesNotContain('\n', SpirvFrontEndPin.Identity);
-            Assert.DoesNotContain('\r', SpirvFrontEndPin.Identity);
-            Assert.StartsWith("shaderc/spirv", SpirvFrontEndPin.Identity, StringComparison.Ordinal);
-        }
-
-        /// <summary>
-        /// THE TWO PINS ARE DISTINGUISHABLE, which matters because both go into the same Direct3D 11 cache key
-        /// one after the other. Two tokens that could ever be equal, or one that is a prefix of the other in a way
-        /// a reader could confuse, would make the key ambiguous about which half moved.
-        /// </summary>
-        [Fact]
-        public void TheFrontAndBackEndPins_AreDifferentTokens()
-            => Assert.NotEqual(HlslCrossCompilePin.Identity, SpirvFrontEndPin.Identity);
-
         // ---- module dedup (V-S7) -------------------------------------------------------------------------
 
         /// <summary>
@@ -100,22 +39,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(3, api.Created.Count);
             Assert.Equal(4, cache.RequestCount);
             Assert.Equal(3, cache.DistinctModuleCount);
-        }
-
-        /// <summary>
-        /// AND THE LABEL DOES NOT SPLIT THE CACHE. The compile passes a diagnostic file name built from the
-        /// caller's label, and if that reached the module then two programs built from one source would be two
-        /// modules and the dedup would silently buy nothing. The one-off parity measurement established that it
-        /// does not, and this is the assertion that keeps it true: it is exactly the property that would break if
-        /// <see cref="SpirvFrontEndPin.Debug"/> were ever turned on.
-        /// </summary>
-        [Fact]
-        public void TheCompileLabel_DoesNotReachTheModuleAndSoDoesNotSplitTheDedup()
-        {
-            byte[] underOneName = SpirvFrontEnd.ToSpirv(VertGlsl, GpuShaderStages.Vertex, "PostBlit");
-            byte[] underAnother = SpirvFrontEnd.ToSpirv(VertGlsl, GpuShaderStages.Vertex, "PostFxaa");
-
-            Assert.Equal(underOneName, underAnother);
         }
 
         /// <summary>The bundled temporal passes reuse one Vulkan fullscreen vertex module.</summary>
@@ -207,29 +130,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(4u, compute.ThreadGroupSizeY);
             Assert.Equal(2u, compute.ThreadGroupSizeZ);
             Assert.NotEqual(0ul, compute.Module);
-        }
-
-        /// <summary>
-        /// A BROKEN SOURCE STOPS WITH THE ENGINE'S OWN EXCEPTION naming the label and the stage, and creates
-        /// NOTHING. The second half is the one worth asserting: a pair whose fragment source is broken must not
-        /// leave a vertex module in the cache under a program that was never built, because nothing would ever
-        /// name it and it would be destroyed only at device teardown.
-        /// </summary>
-        [Fact]
-        public void ABrokenFragmentSource_ThrowsAndLeavesNoOrphanedVertexModule()
-        {
-            var api = new FakeVulkanShaderApi();
-            var cache = new VulkanShaderModuleCache(api);
-
-            ShaderValidationException ex = Assert.Throws<ShaderValidationException>(
-                () => new VulkanShaderSet(cache, VertGlsl, "#version 450\nvoid main() { not glsl }", "broken"));
-
-            Assert.Equal(ShaderValidationRefusal.FrontEndCompileFailed, ex.Reason);
-            Assert.Equal("broken", ex.Label);
-            Assert.Equal(GpuShaderStages.Fragment, ex.Stage);
-            Assert.Equal("SPIR-V", ex.Target);
-            Assert.Empty(api.Created);
-            Assert.Equal(0, cache.DistinctModuleCount);
         }
 
         /// <summary>

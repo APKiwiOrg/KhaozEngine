@@ -31,12 +31,6 @@ public sealed class TemporalFrozenOracleProgramTests(TemporalFrozenArchive archi
     [Fact]
     public void FrozenSourcesAndPrebuiltProgramsMatchTheCaptureRecord()
     {
-        if (Environment.GetEnvironmentVariable("KE_CAPTURE_TEMPORAL_ORACLES") is { Length: > 0 } destination)
-        {
-            TemporalFrozenOracleCapture.Write(destination);
-            return;
-        }
-
         var provenance = TemporalFrozenOracleProvenance.Read();
         var inputs = TemporalFrozenOraclePrograms.Inputs().ToArray();
         using var file = File.OpenRead(TemporalFrozenOracleProvenance.FixturePath(TemporalFrozenOraclePrograms.Artifact));

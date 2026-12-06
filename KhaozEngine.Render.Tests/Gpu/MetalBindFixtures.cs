@@ -24,22 +24,7 @@ namespace KhaozEngine.Tests.Gpu
         public MetalUniformRing? BindRing { get; set; }
     }
 
-    /// <summary>
-    /// THE PROGRAM THE BIND TESTS BIND THROUGH, and it is a REAL index table read out of a real MSL emission by
-    /// the shipped mechanism (<c>MetalShaderBuild</c>), not a table a test hand-built.
-    ///
-    /// <para><b>WHY A REAL ONE.</b> The property the flush has to get right is that a stage with NO ENTRY for an
-    /// element is not bound for that element, and that indices are a fact about the emission rather than about
-    /// declaration order (2.2b). A hand-built table would let a test assert both while the shipped path did
-    /// something else, which is the failure phase 2's byte-equality header records in its own words. This shape
-    /// is chosen so the emission itself produces the partial-stage case: the vertex stage reads binding 0 alone
-    /// and the fragment stage reads all four, so three of the eight stage/element slots are unreferenced, which
-    /// is the same ratio the shipped corpus has (95 of 254).</para>
-    ///
-    /// <para><b>THE SET SHAPE IS THE ENGINE'S MODEL SHAPE IN MINIATURE:</b> a per-frame uniform buffer read by
-    /// both stages and declared DYNAMIC, a second uniform buffer, a texture and a sampler. That is what makes the
-    /// budget numbers here mean what section 6.3 says they mean.</para>
-    /// </summary>
+    /// <summary>Supplies the bundled graphics program and resource sets for Metal bind tests.</summary>
     internal static class MetalBindProgram
     {
         static readonly Lazy<GpuShaderProgram> Bundled = new(() =>
@@ -67,25 +52,6 @@ namespace KhaozEngine.Tests.Gpu
 
         /// <summary>Set 0, binding 3: a sampler only the fragment stage reads.</summary>
         internal const int SamplerBinding = 3;
-
-        internal const string VertexGlsl = @"#version 450
-layout(set=0, binding=0) uniform Frame { mat4 ViewProj; };
-layout(location=0) in vec3 Pos;
-void main() { gl_Position = ViewProj * vec4(Pos, 1.0); }
-";
-
-        internal const string FragmentGlsl = @"#version 450
-layout(set=0, binding=0) uniform Frame { mat4 ViewProj; };
-layout(set=0, binding=1) uniform Material { vec4 Tint; };
-layout(set=0, binding=2) uniform texture2D Albedo;
-layout(set=0, binding=3) uniform sampler Samp;
-layout(location=0) out vec4 oColor;
-void main() { oColor = texture(sampler2D(Albedo, Samp), vec2(0.5)) * Tint * ViewProj[0]; }
-";
-
-        /// <summary>The sparse table used by the legacy partial-stage tests.</summary>
-        internal static MetalShaderIndexTable Table()
-            => MetalShaderBuild.Pair(VertexGlsl, FragmentGlsl, null, "MetalBindProgram").Table;
 
         internal static GpuShaderProgram BundledProgram() => Bundled.Value;
 

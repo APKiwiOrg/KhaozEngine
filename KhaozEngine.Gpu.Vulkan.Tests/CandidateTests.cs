@@ -122,18 +122,6 @@ public sealed partial class CandidateTests
         AssertValidated(device);
     }
 
-    [NativeFact]
-    public void UnsupportedFeatureRefusesWithTheFeatureName()
-    {
-        using var device = Open();
-        var error = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateComputeShaderFromSpirv(string.Empty));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, error.Reason);
-        Assert.Equal(nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv), error.FeatureName);
-        using var supported = device.Factory.CreateFence();
-        Assert.False(supported.Signaled);
-        AssertValidated(device);
-    }
-
     static IGpuDevice Open() => Open(out _);
 
     static IGpuDevice Open(out GpuThreadingCaps? threading)

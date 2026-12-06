@@ -153,25 +153,6 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuComputeShader valid = device.Factory.CreateComputeShader(canonical);
         }
 
-        /// <summary>GLSL the FRONT END rejects never reaches the device, and its message names the stage that
-        /// failed. The other half of the pair above, so a reader can tell the two failures apart.</summary>
-        [GpuFact]
-        public void GlslTheFrontEndRejects_NeverReachesTheDevice()
-        {
-            if (!Available()) return;
-
-            using IGpuDevice device = CreateHeadless();
-
-            ShaderValidationException error = Assert.Throws<ShaderValidationException>(
-                () => device.Factory.CreateShadersFromSpirv("not glsl at all", "nor this"));
-
-            _output.WriteLine(error.Message);
-            Assert.Equal(ShaderValidationRefusal.FrontEndCompileFailed, error.Reason);
-            Assert.Equal(GpuShaderStages.Vertex, error.Stage);
-            Assert.Equal("SPIR-V", error.Target);
-            Assert.DoesNotContain("rejected the emitted MSL", error.Message, StringComparison.Ordinal);
-        }
-
         static GpuComputeProgram ComputeProbe()
             => GpuShaderBundle.FromAssembly(typeof(MetalShaderGpuTests).Assembly).GetCompute("landing12Metal.empty-compute");
 

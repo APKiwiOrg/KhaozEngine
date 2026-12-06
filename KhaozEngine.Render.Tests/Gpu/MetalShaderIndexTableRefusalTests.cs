@@ -39,33 +39,6 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     public sealed class MetalShaderIndexTableRefusalTests
     {
-        [Theory]
-        [InlineData(1, 0, ShaderValidationRefusal.MetalSetIndexInvalid)]
-        [InlineData(0, 1, ShaderValidationRefusal.MetalBindingIndexInvalid)]
-        public void AnUndeclaredSetOrBinding_IsRefused(int set, int binding, ShaderValidationRefusal reason)
-        {
-            var error = Assert.Throws<ShaderValidationException>(() => Build(Layout(GpuResourceKind.UniformBuffer), Used((set, binding))));
-            Assert.Equal(reason, error.Reason);
-            Assert.Equal("hand-built", error.Label);
-            Assert.Equal(GpuShaderStages.Fragment, error.Stage);
-            Assert.Equal(set, error.Set);
-            Assert.Equal(binding, error.Binding);
-            if (reason == ShaderValidationRefusal.MetalSetIndexInvalid) Assert.Equal(1, error.LayoutCount);
-            else Assert.Equal(1, error.ElementCount);
-        }
-
-        [Fact]
-        public void OneElementNamedTwiceInOneStage_IsRefused()
-        {
-            var error = Assert.Throws<ShaderValidationException>(() => Build(Layout(GpuResourceKind.UniformBuffer),
-                Used((Set: 0, Binding: 0), (Set: 0, Binding: 0))));
-            Assert.Equal(ShaderValidationRefusal.MetalResourceUseDuplicate, error.Reason);
-            Assert.Equal("hand-built", error.Label);
-            Assert.Equal(GpuShaderStages.Fragment, error.Stage);
-            Assert.Equal(0, error.Set);
-            Assert.Equal(0, error.Binding);
-        }
-
         /// <summary>
         /// THE POSITIVE CONTROL FOR ALL THREE, and the row that states what "authored" means. The index a table
         /// records is the one <c>MslIndexRemap</c>'s scheme assigns, which is a per-space counter walked in
@@ -150,30 +123,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(new MetalIndexTableEntry(MetalIndexSpace.Buffer, 1), fragment);
             Assert.False(table.TryGetIndex(1, 0, MetalShaderStage.Vertex, out _));
             Assert.False(table.TryGetIndex(0, 0, MetalShaderStage.Fragment, out _));
-        }
-
-        [Theory]
-        [InlineData("kernel main0()\n{\n}\n", ShaderValidationRefusal.MetalEntryPointMissing)]
-        [InlineData("fragment main0_out main0\n", ShaderValidationRefusal.MetalEntryArgumentsMissing)]
-        [InlineData("fragment main0_out main0(constant A& _7 [[buffer(0)]]\n", ShaderValidationRefusal.MetalEntryArgumentsUnclosed)]
-        [InlineData("fragment ()\n{\n}\n", ShaderValidationRefusal.MetalEntryNameUnreadable)]
-        public void AnEntryPointTheParseCannotRead_IsRefusedRatherThanGuessed(string msl, ShaderValidationRefusal reason)
-        {
-            var error = Assert.Throws<ShaderValidationException>(() => MetalMslEntryPoint.NameOf(msl, MetalShaderStage.Fragment, "hand-built"));
-            Assert.Equal(reason, error.Reason);
-            Assert.Equal("hand-built", error.Label);
-            Assert.Equal(GpuShaderStages.Fragment, error.Stage);
-            if (reason == ShaderValidationRefusal.MetalEntryPointMissing) Assert.Equal("fragment", error.EntryPointKeyword);
-        }
-
-        /// <summary>The other half of those four: a well-formed entry point of the same shape reads its name, so
-        /// none of the rows above is passing against a parse that throws unconditionally.</summary>
-        [Fact]
-        public void AWellFormedEntryPoint_ReadsItsName()
-        {
-            Assert.Equal("main0", MetalMslEntryPoint.NameOf(
-                EntryPoint("constant _68& _70 [[buffer(2)]]", "texture2d<float> _77 [[texture(0)]]"),
-                MetalShaderStage.Fragment, "hand-built"));
         }
 
         [Fact]

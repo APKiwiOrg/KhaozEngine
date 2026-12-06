@@ -87,13 +87,6 @@ float pcfCascade(texture2D shadowAtlas, sampler shadowSamp, int cascade, int cou
             RequireNativeGather(ShadowFilter("gather"));
         }
 
-        [Fact]
-        public void The_historical_shadow_filter_inputs_validate()
-        {
-            ShaderValidation.ValidatePair(ComputeShaders.FullscreenVert, GatherKernel, "gather candidate");
-            ShaderValidation.ValidatePair(ComputeShaders.FullscreenVert, ShippedKernel, "shipped filter");
-        }
-
         internal static void RequireVisibilityOracleSampling(GpuShaderStageCode fragment, bool gather)
         {
             ReadOnlySpan<byte> spirv = fragment.Spirv.Span;

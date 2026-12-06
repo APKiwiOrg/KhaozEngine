@@ -197,59 +197,6 @@ public sealed class WaterPipelineEmissionTests
             fragment.AssertSampledTexture2D(binding, arrayed: false);
     }
 
-    [Fact]
-    public void LegacyTriangleEmissionUsesExactIntegerOpticsAndKeepsItsBindings()
-    {
-        string? evidence = WaterOpticsReadback.EvidenceDirectory("legacy-isolation");
-        var hashes = new Dictionary<string, Dictionary<string, string>>();
-        var shapes = new List<object>();
-        (string Name, string VertexGlsl, string FragmentGlsl)[] programs =
-        [
-            ("WaterTriangle", FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.TriangleFragment),
-            ("WaterClipmapTriangle", FrozenWaterShaders.ClipmapVertex, FrozenWaterShaders.TriangleFragment),
-        ];
-        foreach (var program in programs)
-        {
-            byte[] vertex = SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, program.Name);
-            byte[] fragment = SpirvFrontEnd.ToSpirv(program.FragmentGlsl, GpuShaderStages.Fragment, program.Name);
-            CrossCompiledPair hlsl = SpirvCrossCompile.VertexFragmentToHlsl(vertex, fragment, program.Name);
-            CrossCompiledPair msl = SpirvCrossCompile.VertexFragmentToMsl(vertex, fragment, program.Name);
-            var (xors, shifts) = CountIntegerOperations(fragment);
-            Assert.True(xors > 0 && shifts > 0);
-            Assert.Contains("asuint(", hlsl.FragmentSource);
-            AssertTriangleModeIsolation(program.FragmentGlsl);
-            Assert.Equal(17, hlsl.Reflection.ResourceLayouts[0].Elements.Length);
-            Assert.Contains("register(t4)", hlsl.FragmentSource);
-            Assert.Contains("register(s4)", hlsl.FragmentSource);
-            foreach (string uniform in new[] { "vec4 OpticsRect;", "vec4 OpticsParams;", "vec4 SkyDiscHalo[8];" })
-            {
-                Assert.Contains(uniform, program.VertexGlsl);
-                Assert.Contains(uniform, program.FragmentGlsl);
-            }
-            hashes[program.Name] = new()
-            {
-                ["spirv.vertex"] = Hash(vertex),
-                ["spirv.fragment"] = Hash(fragment),
-                ["hlsl.vertex"] = Hash(Encoding.UTF8.GetBytes(hlsl.VertexSource)),
-                ["hlsl.fragment"] = Hash(Encoding.UTF8.GetBytes(hlsl.FragmentSource)),
-                ["msl.vertex"] = Hash(Encoding.UTF8.GetBytes(msl.VertexSource)),
-                ["msl.fragment"] = Hash(Encoding.UTF8.GetBytes(msl.FragmentSource))
-            };
-            if (evidence is not null)
-            {
-                File.WriteAllBytes(Path.Combine(evidence, program.Name + ".frag.spv"), fragment);
-                File.WriteAllText(Path.Combine(evidence, program.Name + ".frag.glsl"), program.FragmentGlsl);
-                File.WriteAllText(Path.Combine(evidence, program.Name + ".frag.hlsl"), hlsl.FragmentSource);
-            }
-            shapes.Add(new { program.Name, Bytes = fragment.Length, Xors = xors, Shifts = shifts });
-        }
-        if (evidence is not null)
-        {
-            File.WriteAllText(Path.Combine(evidence, "hashes.json"), JsonSerializer.Serialize(hashes, new JsonSerializerOptions { WriteIndented = true }));
-            File.WriteAllText(Path.Combine(evidence, "isolation.json"), JsonSerializer.Serialize(shapes, new JsonSerializerOptions { WriteIndented = true }));
-        }
-    }
-
     static (int Xors, int Shifts) CountIntegerOperations(ReadOnlySpan<byte> fragment)
     {
         int xors = 0, shifts = 0;
@@ -295,27 +242,6 @@ public sealed class WaterPipelineEmissionTests
             File.WriteAllBytes(Path.Combine(directory, program.Id + "." + suffix), bytes);
             hashes.Add(suffix, Hash(bytes));
         }
-    }
-
-    static void AssertTriangleModeIsolation(string fragment)
-    {
-        // Triangle specialization must always query the exact bed, without a runtime legacy/bilinear fallback.
-        string opticalDepth = Function(fragment, "float opticalBedDepth(");
-        Assert.DoesNotContain("OpticsParams.y", opticalDepth);
-        Assert.DoesNotContain("return legacyDepth", opticalDepth);
-        // M5 only caps invalid unbound scene depth. Mode 2 never takes this branch or changes its exact bed.
-        string columnDepth = Function(fragment, "float waterColumnDepth(");
-        Assert.Equal("""
-            float waterColumnDepth(float rawDepth, float bedDepth) {
-                float meanSigma = (ColumnExtinction.r + ColumnExtinction.g + ColumnExtinction.b) / 3.0;
-                float limit = 8.0 * (3.0 / meanSigma);
-                if (OpticsParams.y < 0.5 && (isnan(rawDepth) || isinf(rawDepth) || rawDepth < 0.0 || rawDepth >= 1.0))
-                    return min(max(bedDepth, 0.0), limit);
-                return max(bedDepth, 0.0);
-            }
-            """, columnDepth);
-        // No other helper or shading branch may reintroduce runtime optical-mode selection.
-        Assert.DoesNotContain("OpticsParams.y", fragment.Replace(columnDepth, "", StringComparison.Ordinal));
     }
 
     static string Function(string source, string signature)

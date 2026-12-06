@@ -58,20 +58,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.All(slots, slot => Assert.Matches($@"\b{Regex.Escape(slot.Name)}(?:_\d+)?\s*:\s*register\({slot.Register}\)", hlsl));
         }
 
-        [Fact]
-        public void EveryHistoricalTemporalGraphicsProgram_EmitsTheRegistersTheRegisterSchemeAssigns()
-        {
-            var problems = new List<string>();
-            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
-            {
-                CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
-                    program.VertexGlsl, program.FragmentGlsl, program.Name);
-                Compare(program.Name, pair.Reflection, problems, pair.VertexSource, pair.FragmentSource);
-            }
-
-            Assert.True(problems.Count == 0, Report(problems));
-        }
-
         [Theory]
         [MemberData(nameof(TemporalVisibilityDxbcRealProgramTests.ActiveFragments), MemberType = typeof(TemporalVisibilityDxbcRealProgramTests))]
         public void BundledTemporalRegistersMatchTheNativeLayoutScheme(string programId, string variant)

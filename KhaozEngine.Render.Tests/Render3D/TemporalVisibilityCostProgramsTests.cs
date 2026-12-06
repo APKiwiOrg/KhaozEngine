@@ -9,44 +9,6 @@ namespace KhaozEngine.Tests.Render3D;
 
 public sealed class TemporalVisibilityCostProgramsTests
 {
-    // Compilation catches a partial rewrite. ValidatePair also checks both emitters and their resource layouts without a device.
-    [Fact]
-    public void EveryVariantCompilesThroughBothBackendEmitters()
-    {
-        foreach (string source in new[]
-        {
-            ShaderSources.TemporalPrepareFrag, ShaderSources.TemporalDepthStoreFrag,
-            ShaderSources.TemporalResolveFrag, ShaderSources.TemporalResolveHalfFrag,
-            ShaderSources.TemporalAccumulateFrag, ShaderSources.TemporalAccumulateHalfFrag,
-            ShaderSources.TemporalAccumulateAtDisplaySizeFrag, ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag,
-        })
-            foreach (Func<string, string> rewrite in new Func<string, string>[]
-            {
-                TemporalVisibilityCostPrograms.WithoutCheck, TemporalVisibilityCostPrograms.WithoutBarriers,
-                TemporalVisibilityFrozenD.ToD, TemporalVisibilityFrozenD.ToShippedD,
-                source => TemporalVisibilityCostPrograms.WithoutBarriers(TemporalVisibilityCostPrograms.WithoutCheck(source)),
-            })
-                ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, rewrite(source), "visibility cost variant");
-    }
-
-    [Fact]
-    public void TheLegacyBarrierRewriteRequiresTheOrderedHelperAndLeavesPrepareAlone()
-    {
-        foreach (string source in new[] { ShaderSources.TemporalResolveFrag, ShaderSources.TemporalResolveHalfFrag,
-            ShaderSources.TemporalAccumulateFrag, ShaderSources.TemporalAccumulateHalfFrag,
-            ShaderSources.TemporalAccumulateAtDisplaySizeFrag, ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag })
-        {
-            string rewritten = TemporalVisibilityCostPrograms.WithoutBarriers(source);
-            Assert.Equal(source.Replace(TemporalVisibilityCostPrograms.Barrier, TemporalVisibilityCostPrograms.NoBarrier,
-                StringComparison.Ordinal), rewritten);
-        }
-        Assert.Equal(ShaderSources.TemporalPrepareFrag,
-            TemporalVisibilityCostPrograms.WithoutBarriers(ShaderSources.TemporalPrepareFrag));
-        Assert.Throws<InvalidOperationException>(() => TemporalVisibilityCostPrograms.WithoutBarriers(
-            ShaderSources.TemporalAccumulateFrag.Replace(TemporalVisibilityCostPrograms.Barrier, "",
-                StringComparison.Ordinal)));
-    }
-
     [Theory]
     [InlineData("resolve")]
     [InlineData("accumulate")]

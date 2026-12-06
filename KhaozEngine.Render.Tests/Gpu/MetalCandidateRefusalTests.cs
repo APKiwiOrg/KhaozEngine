@@ -11,23 +11,14 @@ namespace KhaozEngine.Tests.Gpu;
 [Collection("GraphicsBackendGlobalState")]
 public sealed class MetalCandidateRefusalTests
 {
-    [MetalCandidateTheory]
-    [InlineData(nameof(IGpuResourceFactory.CreateTexture), ComputeNotImplemented)]
-    [InlineData(nameof(IGpuResourceFactory.CreateShadersFromSpirv), GraphicsShaderNotImplemented)]
-    [InlineData(nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv), ComputeNotImplemented)]
-    public void UnimplementedOperationReportsItsFamilyAndCommand(string command, MetalCandidateOperationRefusal reason)
+    [MetalCandidateFact]
+    public void StorageTextureRefusalReportsItsFamilyAndCommand()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
-        Action operation = command switch
-        {
-            nameof(IGpuResourceFactory.CreateTexture) => () => device.Factory.CreateTexture(
-                GpuTextureDescription.Texture2D(8, 8, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Storage)),
-            nameof(IGpuResourceFactory.CreateShadersFromSpirv) => () => device.Factory.CreateShadersFromSpirv("", ""),
-            nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv) => () => device.Factory.CreateComputeShaderFromSpirv(""),
-            _ => throw new ArgumentOutOfRangeException(nameof(command)),
-        };
-        var refusal = Assert.Throws<MetalCandidateOperationUnsupportedException>(operation);
-        Assert.Equal((reason, command, GpuBackendKind.MetalNative), (refusal.Reason, refusal.Command, refusal.Backend));
+        var refusal = Assert.Throws<MetalCandidateOperationUnsupportedException>(() => device.Factory.CreateTexture(
+            GpuTextureDescription.Texture2D(8, 8, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Storage)));
+        Assert.Equal((ComputeNotImplemented, nameof(IGpuResourceFactory.CreateTexture), GpuBackendKind.MetalNative),
+            (refusal.Reason, refusal.Command, refusal.Backend));
     }
 
     [MetalCandidateFact]

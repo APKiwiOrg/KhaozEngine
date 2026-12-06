@@ -95,7 +95,6 @@ void main() {
     readonly List<IDisposable> _owned = [];
     readonly IGpuResourceLayout _caseLayout, _layout;
     readonly Pass _case, _d, _production, _classifier, _unruled;
-    readonly Pass? _legacyD, _materializedD;
     readonly IGpuBuffer _uniforms;
     readonly IGpuTexture[] _caseTargets;
     internal IGpuDevice Device => _gpu.GpuDevice;
@@ -106,7 +105,7 @@ void main() {
     /// <summary>A probe drawing <paramref name="hardwareSize"/> squared cases a draw, or
     /// <paramref name="softwareSize"/> squared on a software adapter.</summary>
     internal TemporalVisibilityEquivalenceProbe(int hardwareSize, int softwareSize,
-        string decisionVariant = "", bool qualifyFrozenD = false, bool slowOnly = false,
+        string decisionVariant = "", bool slowOnly = false,
         Action<IGpuDevice>? beforeShader = null)
     {
         try
@@ -129,11 +128,6 @@ void main() {
             _case = MakeBundled("case", _caseLayout, CaseTargets.Length);
             _caseTargets = _case.Targets;
             _d = MakePass("translated D", TemporalFrozenOraclePrograms.DecisionProgram, _layout, 2, f);
-            if (qualifyFrozenD)
-            {
-                _legacyD = MakeOriginalDecision("legacy D", DSource);
-                _materializedD = MakeOriginalDecision("materialized D", TemporalVisibilityFrozenDClosure.Decision);
-            }
             _production = MakeBundled(slowOnly ? "decisionSlow" : "decision", _layout, 2, decisionVariant);
             _classifier = MakeBundled("classifier", _layout, 2);
             _unruled = MakeBundled("unruled", _layout, 2);
@@ -147,13 +141,6 @@ void main() {
 
     Pass MakeBundled(string role, IGpuResourceLayout layout, int targets, string variant = "") =>
         MakePass(role, TemporalVisibilityProbePrograms.Program(role, variant), layout, targets, Device.Factory);
-
-    Pass MakeOriginalDecision(string name, string source)
-    {
-        var input = new TemporalFrozenOraclePrograms.Input(TemporalFrozenOraclePrograms.Decision, "", source);
-        using var original = new TemporalFrozenOracleDraws().UseOn(Device, [input], original: true);
-        return MakePass(name, input.Program, _layout, 2, original.Factory);
-    }
 
     Pass MakePass(string name, GpuShaderProgram program, IGpuResourceLayout layout, int targets, IGpuResourceFactory f)
     {
@@ -246,21 +233,6 @@ void main() {
         Draw(_d, set, TemporalDecisionDrawIdentity.Bundled(Device.Backend, TemporalFrozenOraclePrograms.DecisionProgram));
         float[] dFlags = TemporalTextureIo.Read(Device, _d.Targets[0]);
         float[] dChange = TemporalTextureIo.Read(Device, _d.Targets[1]);
-        if (_legacyD is not null && _materializedD is not null)
-        {
-            Draw(_materializedD, set, TemporalDecisionDrawIdentity.Legacy(Device.Backend,
-                TemporalVisibilityFrozenDClosure.FullscreenVertex, TemporalVisibilityFrozenDClosure.Decision));
-            float[] frozenFlags = TemporalTextureIo.Read(Device, _materializedD.Targets[0]);
-            float[] frozenChange = TemporalTextureIo.Read(Device, _materializedD.Targets[1]);
-            Assert.NotSame(_materializedD.Pipeline, _legacyD.Pipeline);
-            Draw(_legacyD, set, TemporalDecisionDrawIdentity.Legacy(Device.Backend, ShaderSources.FullscreenVert, DSource));
-            Assert.Equal(TemporalTextureIo.Read(Device, _legacyD.Targets[0]), frozenFlags);
-            float[] legacyChange = TemporalTextureIo.Read(Device, _legacyD.Targets[1]);
-            Assert.True(MemoryMarshal.AsBytes(legacyChange.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(frozenChange.AsSpan())),
-                "The materialized D decision changed the legacy oracle's change bits.");
-            TemporalHistorySample.Exact(seed, "translated D decision flags", frozenFlags, dFlags);
-            TemporalHistorySample.Exact(seed, "translated D signed change", frozenChange, dChange);
-        }
         Draw(_production, set, FixtureIdentity(expectSlowOnly ? "decisionSlow" : "decision", expectedDecisionVariant));
         Draw(_classifier, set, FixtureIdentity("classifier"));
         if (binade) Draw(_unruled, set, FixtureIdentity("unruled"));

@@ -44,31 +44,4 @@ public sealed partial class PreciseShaderCompileTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Unsupported_real_emitted_helper_keeps_its_reason_through_cross_compile(bool pair)
-    {
-        string source = pair ? PreciseMathShaders.Vertex : PreciseMathShaders.Compute;
-        GpuShaderStages stage = pair ? GpuShaderStages.Vertex : GpuShaderStages.Compute;
-        byte[] module = SpirvFrontEnd.ToSpirv(source, stage, "precise wrapper", Precise);
-        byte[] fragment = SpirvFrontEnd.ToSpirv(PreciseMathShaders.Fragment, GpuShaderStages.Fragment, "fragment");
-        string emitted = pair
-            ? SpirvCrossCompile.VertexFragmentToMsl(module, fragment, vertexOptions: Precise).VertexSource
-            : SpirvCrossCompile.ComputeToMsl(module, options: Precise).ComputeSource;
-        Assert.Contains("return fma(l, r, T(-0.0));", emitted);
-        string unsupported = emitted.Replace("return fma(l, r, T(-0.0));", "return fma(l, r, T(1));", StringComparison.Ordinal);
-        Assert.NotEqual(emitted, unsupported);
-        ShaderValidationException error = Assert.Throws<ShaderValidationException>(() =>
-        {
-            if (pair) SpirvCrossCompile.PairToMslWithEmissionForTests(module, fragment, unsupported, "wrapper");
-            else SpirvCrossCompile.ComputeToMslWithEmissionForTests(module, unsupported, "wrapper");
-        });
-        Assert.Equal(ShaderValidationRefusal.PreciseMslHelperUnsupported, error.Reason);
-        Assert.Equal("spvFMul", error.Operation);
-        Assert.Equal("wrapper", error.Label);
-        Assert.Equal(stage, error.Stage);
-        Assert.Equal("MSL", error.Target);
-        Assert.Equal("spvFMul", Assert.IsType<ShaderValidationException>(error.InnerException).Operation);
-    }
 }

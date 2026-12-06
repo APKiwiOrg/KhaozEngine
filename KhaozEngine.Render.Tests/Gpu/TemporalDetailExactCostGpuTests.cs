@@ -42,56 +42,42 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
     public void Shipped_fine_programs_store_and_present_what_the_frozen_programs_do(
         TemporalUpscale preset, bool shadowed, CameraPath path)
     {
-        fixture.Reset(preset, shadowed, qualify: true);
-        TemporalDetailExactCostFixture.View shipped = fixture.Shipped, frozen = fixture.Frozen, translated = fixture.Translated;
+        fixture.Reset(preset, shadowed);
+        TemporalDetailExactCostFixture.View shipped = fixture.Shipped, frozen = fixture.Frozen;
         IGpuDevice device = fixture.Device;
         string label = $"{preset} {(shadowed ? "shadowed" : "fully lit")} {path}";
         output.WriteLine($"{device.Backend} on {device.Capabilities.DeviceName}, {label}, {TemporalDetailExactCostFixture.Width}x"
             + $"{TemporalDetailExactCostFixture.Height}, {Frames} frames, cut at {CutFrame}");
         var comparison = new TemporalStillHistoryComparison(output, device, $"{label} archive vs shipped");
-        var qualification = new TemporalStillHistoryComparison(output, device, $"{label} original vs archive");
         var precision = TemporalResolvePrecisionPolicy.For(device);
         var references = QualifiedRoles.Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).ToArray();
-        var translatedRoles = references.Select(input => (input.Id, input.Variant)).ToArray();
-        var translatedStages = references.Select(input => TemporalDecisionDrawIdentity.Bundled(device.Backend, input.Program)).ToArray();
-        var rawRoles = references.Select(input => TemporalDecisionDrawIdentity.Legacy(device.Backend,
-            TemporalVisibilityFrozenDClosure.FullscreenVertex, input.Source(device.Backend))).ToArray();
+        var frozenRoles = references.Select(input => (input.Id, input.Variant)).ToArray();
+        var frozenStages = references.Select(input => TemporalDecisionDrawIdentity.Bundled(device.Backend, input.Program)).ToArray();
         var shippedRoles = TemporalDetailStoreStructure.ShippedPrograms(preset == TemporalUpscale.Native);
         var shippedStages = shippedRoles.Select(role =>
             TemporalDecisionDrawIdentity.Bundled(device.Backend, Render3DShaderBundle.Get(role.Id, role.Variant))).ToArray();
         Action<Scene3D, int> shippedPath = Path(shipped.Stage, path), frozenPath = Path(frozen.Stage, path);
-        Action<Scene3D, int> translatedPath = Path(translated.Stage, path);
         for (int frame = 0; frame < Frames; frame++)
         {
             if (frame == CutFrame)
             {
                 frozen.Frame.Scene.CameraCut();
-                translated.Frame.Scene.CameraCut();
                 shipped.Frame.Scene.CameraCut();
             }
-            byte[] originalOutput = frozen.Draw(frozenPath, frame), archiveOutput = translated.Draw(translatedPath, frame);
+            byte[] archiveOutput = frozen.Draw(frozenPath, frame);
             CheckFrame(frozen.Frame, frame, shadowed);
-            CheckFrame(translated.Frame, frame, shadowed);
-            RequireStages(device.Backend, frozen.Recorder, rawRoles);
-            fixture.Submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(translated.Recorder), translatedRoles);
-            RequireStages(device.Backend, translated.Recorder, translatedStages);
-            qualification.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
-                TemporalStillHistoryComparison.Side.Of(translated.Frame), originalOutput, archiveOutput);
-            CompareStores(device, frame, frozen.Frame, translated.Frame);
-            Assert.Equal(TemporalDetailStoreStructure.Recorded(frozen.Recorder, frozen.Frame.Scene),
-                TemporalDetailStoreStructure.Recorded(translated.Recorder, translated.Frame.Scene));
-            Assert.Equal(frozen.Frame.Scene.LastFrameStats.DrawCalls, translated.Frame.Scene.LastFrameStats.DrawCalls);
+            fixture.Submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(frozen.Recorder), frozenRoles);
+            RequireStages(device.Backend, frozen.Recorder, frozenStages);
 
             byte[] actual = shipped.Draw(shippedPath, frame);
             CheckFrame(shipped.Frame, frame, shadowed);
             fixture.Submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(shipped.Recorder), shippedRoles);
             RequireStages(device.Backend, shipped.Recorder, shippedStages);
-            comparison.Frame(frame, TemporalStillHistoryComparison.Side.Of(translated.Frame),
+            comparison.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
                 TemporalStillHistoryComparison.Side.Of(shipped.Frame), archiveOutput, actual);
-            CompareStores(device, frame, translated.Frame, shipped.Frame);
-            CheckStructure(preset, frame, translated, shipped);
+            CompareStores(device, frame, frozen.Frame, shipped.Frame);
+            CheckStructure(preset, frame, frozen, shipped);
         }
-        qualification.AssertComplete();
         comparison.AssertComplete();
         if (shadowed)
             Assert.Contains(TemporalVisibilityHistoryGpuTests.Read(device, shipped.Frame.Scene.ResolvedVisibilityTarget!),

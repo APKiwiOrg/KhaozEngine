@@ -216,10 +216,29 @@ graphics and present queues. Timestamp limits come from the selected graphics fa
 Adapter selection sees each adapter's structured surface rejection before ranking. The callback
 takes precedence over the name filter. A decline with an admitted adapter and a set of mixed
 surface failures have separate reasons. The mixed refusal carries a mask of the surface failures.
-An admission token has no swapchain or windowed capability and must be destroyed on the window owner
-thread. With `KHAOZ_GPU_WINDOW_ADMISSION_ONLY`, successful admission returns zero in the device
-output. The native call releases its unpublished device and lease without waiting for idle because
-the device has no submitted work.
+With `KHAOZ_GPU_WINDOW_ADMISSION_ONLY`, successful admission returns zero in the device output and
+releases its unpublished device and lease. Admission submits no work.
+
+The internal frame route opens a swapchain on an available foreign window. It uses a fixed surface
+extent or clamps the requested pixels to the surface bounds, and prefers linear BGRA8 in the
+sRGB nonlinear color space. It requests color attachment and transfer destination usage. Capture
+support is reported from the surface's transfer source usage. The frame route keeps capture disabled.
+A generation owns its swapchain, image views and synchronization, and borrows the swapchain images.
+`khaoz_gpu_device_read_presentation` reports the borrowed device-owned framebuffer, extent, color
+format, configured VSync, drawable and capture flags, generation and publication sequence, and
+acquire, writer and present counts. Headless and admission-only devices have no presentation framebuffer.
+
+Binding that framebuffer retains one acquired image and its generation with the recording. Binding
+without an acquired image and submitting a recording after that image was presented give typed
+refusals. The first actual image writer waits on acquisition. Additional writers keep the same
+frame until the boundary, which signals its present semaphore after the last writer's graphics
+receipt. Split families use concurrent image sharing. The window owner presents on the presenting
+queue and acquires the next image. A boundary with no image writer keeps its current acquire.
+Graphics timelines track acquire semaphore reuse and recording retirement. A render-finished
+semaphore belongs to its image so reacquire and its wait order reuse after the prior present.
+
+The frame route is a diagnostic shakedown for fixed drawable windows. Windowed capability needs
+matching presentation completion for generation retirement and close.
 
 The private window lease belongs to the window owner thread. The GPU holds it until the instance surface and
 its dependent GPU resources have been released. A borrowed host keeps its own window alive. A window provider
@@ -237,11 +256,11 @@ Probe dispatches use an independent concurrency group. Linux installs from a fix
 checks the loader, lavapipe, validation layer and manifest digests for its architecture.
 The x64 runner uses the snapshot's `amd64v3` index and reinstalls the pinned Vulkan runtime packages to
 replace any same-version packages on the image.
-Each session runs the standalone WSI probe and the engine admission probe in separate processes.
+Each session runs the standalone WSI probe and the engine frame probe in separate processes.
 The standalone probe records the selected WSI extension, adapter and queues, acquire/present results,
 matching completion and validation sink evidence. The engine probe calls the windowed native export
 and records the selected adapter, actual surface support results, queue indices, format and mode
-counts and validation status. The hosted Windows job temporarily registers one verified ICD
+counts, two shader-free clear and present operations, frame counters and validation status. The hosted Windows job temporarily registers one verified ICD
 manifest at a time and the pinned Khronos validation manifest in the 64-bit registry because
 the elevated loader ignores path overrides. The loader witness uses a headless instance and
 device, so it can prove the manifest, loaded driver DLL and active validation layer even when WSI

@@ -63,6 +63,7 @@ template <class F> khaoz_status with_submission(khaoz_gpu_handle owner, khaoz_gp
         const auto device = device_for(owner);
         const deliver_validation_on_exit delivery{*device};
         std::unique_lock queue(device->submission_gate);
+        device->require_queue_available();
         std::unique_lock state(device->mutex);
         device->require_live();
         translate_device_loss(*device, [&] { body(*device, submission_admission{queue, state}); });

@@ -10,6 +10,11 @@ _Static_assert(_Generic(&khaoz_gpu_device_read_counters,
                    default: 0),
                "device counters signature");
 
+_Static_assert(_Generic(&khaoz_gpu_device_read_presentation,
+                   khaoz_status(KHAOZ_CALL*)(khaoz_gpu_handle, khaoz_gpu_presentation_snapshot*, khaoz_gpu_refusal*): 1,
+                   default: 0),
+               "presentation snapshot signature");
+
 #include <stddef.h>
 
 typedef struct fixture_record {
@@ -144,6 +149,19 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_device_windowed_desc, reserved),
         offsetof(khaoz_gpu_device_windowed_desc, window),
         offsetof(khaoz_gpu_device_windowed_desc, startup),
+        sizeof(khaoz_gpu_presentation_snapshot),
+        offsetof(khaoz_gpu_presentation_snapshot, size),
+        offsetof(khaoz_gpu_presentation_snapshot, version),
+        offsetof(khaoz_gpu_presentation_snapshot, framebuffer),
+        offsetof(khaoz_gpu_presentation_snapshot, generation),
+        offsetof(khaoz_gpu_presentation_snapshot, sequence),
+        offsetof(khaoz_gpu_presentation_snapshot, acquisitions),
+        offsetof(khaoz_gpu_presentation_snapshot, image_submissions),
+        offsetof(khaoz_gpu_presentation_snapshot, presents),
+        offsetof(khaoz_gpu_presentation_snapshot, width),
+        offsetof(khaoz_gpu_presentation_snapshot, height),
+        offsetof(khaoz_gpu_presentation_snapshot, format),
+        offsetof(khaoz_gpu_presentation_snapshot, flags),
         sizeof(khaoz_gpu_timestamp_pool_desc),
         offsetof(khaoz_gpu_timestamp_pool_desc, size),
         offsetof(khaoz_gpu_timestamp_pool_desc, version),

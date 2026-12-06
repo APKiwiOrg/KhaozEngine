@@ -72,6 +72,9 @@ internal static unsafe class CppGpuCall
                 or KHAOZ_GPU_REASON_PIPELINE_LAYOUT or KHAOZ_GPU_REASON_GRAPHICS_PIPELINE
                 => NativeFailure(refusal, message),
             KHAOZ_GPU_REASON_DEVICE_STATE => DeviceState(operation, message),
+            KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE or KHAOZ_GPU_REASON_WINDOW_FRAME_STALE
+                or KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED or KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY
+                or KHAOZ_GPU_REASON_WINDOW_THREAD => CppGpuPresentationRefusal.Translate(in refusal, operation, message),
             KHAOZ_GPU_REASON_SAMPLER_ADDRESS =>
                 new ArgumentOutOfRangeException("value", (GpuSamplerAddress)refusal.invalid_value, message),
             KHAOZ_GPU_REASON_SAMPLER_FILTER =>

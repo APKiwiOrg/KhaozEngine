@@ -17,6 +17,7 @@
 #include "texture_support.hpp"
 #include "uniform_frames.hpp"
 #include "validation.hpp"
+#include "window_frames.hpp"
 
 #include <array>
 #include <atomic>
@@ -73,6 +74,9 @@ class recording {
     bool timestamp_tail_armed() const noexcept { return timestamp_tail_ != nullptr; }
     bool has_timestamps() const noexcept { return timestamp_submission_ != nullptr; }
     void submit_timestamps(uint64_t completion) noexcept;
+    void initialize_presentation_image(VkImage image);
+    const auto& bound_frame() const noexcept { return bound_frame_; }
+    bool writes_presentation() const noexcept { return writes_presentation_; }
     void set_framebuffer(const std::shared_ptr<const framebuffer>& target, attachment_stores stores);
     void clear_color(const khaoz_gpu_color_clear_desc& clear);
     void clear_depth(float depth);
@@ -131,6 +135,8 @@ class recording {
     device& owner_;
     image_layout_tracker layouts_;
     rendering_state rendering_;
+    std::shared_ptr<const presentation_frame> bound_frame_;
+    bool writes_presentation_{};
     graphics_draw_state draw_;
     std::shared_ptr<const compute_pipeline> compute_pipeline_;
     std::array<graphics_set_binding, graphics_draw_state::set_slots> compute_sets_{};
@@ -194,6 +200,15 @@ class device final : public gpu::backend_device {
     void open(const khaoz_gpu_device_desc& desc, std::unique_ptr<gpu::window_lease> lease = {},
               PFN_vkGetInstanceProcAddr injected_loader = nullptr);
     void require_window_owner() const;
+    void require_window_call_idle() const;
+    void require_queue_available() const;
+    bool queue_available() const noexcept;
+    void configure_window_frames(bool vsync);
+    void start_window_frames();
+    khaoz_gpu_presentation_snapshot presentation_snapshot() const;
+    bool owns_presentation_framebuffer(khaoz_gpu_handle id) const noexcept;
+    std::shared_ptr<const framebuffer> resolve_framebuffer(khaoz_gpu_handle id) const;
+    void require_current_frame(const recording& work, khaoz_gpu_handle commands) const;
     VkQueue present_queue() const noexcept { return present_queue_; }
     void bind_token(khaoz_gpu_handle token, gpu::device_counter_values* counters = nullptr) noexcept {
         token_ = token;
@@ -227,6 +242,7 @@ class device final : public gpu::backend_device {
             while_unlocked(lock, [&] { queue.lock(); });
             require_live();
         }
+        require_queue_available();
         while_unlocked(lock, [&] {
             if (texture_setup_ == nullptr)
                 texture_setup_ = std::make_shared<recording>(*this);
@@ -319,7 +335,12 @@ class device final : public gpu::backend_device {
     enum class gate_access : uint8_t { blocking, bounded };
     void detach_texture_setup();
     bool flush_detached_texture_setup(gate_access access);
-    uint64_t submit_to_queue(const std::shared_ptr<recording>& work, gate_access access);
+    uint64_t submit_to_queue(const std::shared_ptr<recording>& work, gate_access access, frame_submit_sync sync = {});
+    frame_submit_sync window_submit_sync(const recording& work) const noexcept;
+    void publish_image_writer(const recording& work, uint64_t sequence) noexcept;
+    void acquire_window_frame();
+    void present_window_frame();
+    VkResult consume_unused_acquire();
     struct timeline_wait {
         uint64_t cutoff;
         uint64_t timeout_ns;
@@ -346,6 +367,8 @@ class device final : public gpu::backend_device {
     validation validation_;
     VkQueue queue_{};
     VkQueue present_queue_{};
+    window_frames window_frames_;
+    std::atomic_bool abandoned_acquire_{};
     VkSemaphore timeline_{};
     std::atomic_uint64_t submitted_{};
     std::atomic_uint64_t completed_{};

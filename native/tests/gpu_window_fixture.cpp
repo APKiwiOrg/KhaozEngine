@@ -1,14 +1,16 @@
-#include "gpu_window_driver.hpp"
+#include "gpu_window_frame_driver.hpp"
 
 #include "gpu/presentation/windowed_api.hpp"
 
 namespace {
 
 using namespace khaoz::gpu;
+using khaoz::gpu::test::frame_driver;
 using khaoz::gpu::test::step;
 using khaoz::gpu::test::window_driver;
 
 thread_local std::optional<window_driver> driver;
+thread_local std::optional<frame_driver> frames;
 thread_local khaoz_gpu_handle fixture_device{};
 
 khaoz_gpu_handle open_fixture(const khaoz_gpu_device_windowed_desc& request, device_open_options options,
@@ -21,6 +23,10 @@ khaoz_gpu_handle open_fixture(const khaoz_gpu_device_windowed_desc& request, dev
 } // namespace
 
 extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_begin_window_admission(uint32_t scenario) {
+    if (scenario == 4) {
+        frames.emplace();
+        return;
+    }
     auto& active = driver.emplace();
     active.fail_idle = (scenario & 1u) != 0;
     active.first_has_swapchain = (scenario & 2u) == 0;
@@ -30,7 +36,7 @@ extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_begin_window_admission(uint32_t 
 extern "C" KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_create_windowed(const khaoz_gpu_device_windowed_desc* request,
                                                                         khaoz_gpu_handle* device,
                                                                         khaoz_gpu_refusal* refusal) {
-    if (!driver)
+    if (!driver && !frames)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const auto status = create_windowed_device(request, device, refusal, open_fixture);
     fixture_device = status == KHAOZ_OK && device != nullptr ? *device : 0;
@@ -45,13 +51,14 @@ extern "C" KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_window_admission_released() 
 }
 
 extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_end_window_admission() {
-    if (!driver)
-        return;
     if (fixture_device != 0) {
-        driver->fail_idle = false;
-        if (khaoz_gpu_device_destroy(fixture_device, nullptr) != KHAOZ_OK)
+        if (driver)
+            driver->fail_idle = false;
+        const auto result = khaoz_gpu_device_destroy(fixture_device, nullptr);
+        if (result != KHAOZ_OK && !(frames && result == KHAOZ_ERROR_STALE_HANDLE))
             std::terminate();
     }
     fixture_device = 0;
+    frames.reset();
     driver.reset();
 }

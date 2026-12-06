@@ -42,6 +42,9 @@ struct window_driver {
     bool idle_attempted{};
     bool swapchain_enabled{};
     std::vector<uint32_t> queue_families;
+    drawable_pixels pixels{};
+    PFN_vkVoidFunction (*presentation_proc)(std::string_view){};
+    PFN_vkVoidFunction (*presentation_instance_proc)(std::string_view){};
     static inline thread_local window_driver* current{};
 
     window_driver() { current = this; }
@@ -109,6 +112,7 @@ struct window_driver {
         out->apiVersion = VK_API_VERSION_1_3;
         out->limits.bufferImageGranularity = 64;
         out->limits.nonCoherentAtomSize = 64;
+        out->limits.maxSamplerAnisotropy = 1.0f;
         const bool discrete = gpu == first();
         out->deviceType = discrete ? VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU : VK_PHYSICAL_DEVICE_TYPE_CPU;
         std::snprintf(out->deviceName, sizeof(out->deviceName), "%s", discrete ? "Discrete" : "llvmpipe");
@@ -234,6 +238,10 @@ struct window_driver {
 
     static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(VkDevice, const char* name) {
         const std::string_view symbol{name};
+        if (current->presentation_proc != nullptr) {
+            if (const auto proc = current->presentation_proc(symbol))
+                return proc;
+        }
         if (symbol == "vkGetDeviceQueue")
             return command(queue);
         if (symbol == "vkCreateSemaphore")
@@ -272,6 +280,10 @@ struct window_driver {
 
     static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL loader(VkInstance, const char* name) {
         const std::string_view symbol{name};
+        if (current->presentation_instance_proc != nullptr) {
+            if (const auto proc = current->presentation_instance_proc(symbol))
+                return proc;
+        }
         if (symbol == "vkEnumerateInstanceVersion")
             return command(version);
         if (symbol == "vkEnumerateInstanceExtensionProperties")
@@ -317,7 +329,7 @@ struct window_driver {
         const window_host host{
             .owner = std::this_thread::get_id(),
             .kind = KHAOZ_GPU_WINDOW_XLIB,
-            .pixels = {},
+            .pixels = current->pixels,
             .retain =
                 [](const window_host&, window_acquisition& pending) {
                     current->record(step::acquire);

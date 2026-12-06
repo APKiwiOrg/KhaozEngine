@@ -1982,6 +1982,11 @@ context lifecycle gate. The caller keeps the borrowed window alive, and drawable
 the host. Hidden or unconfigured windows are unavailable even when the planned extent is positive.
 The candidate keeps successful admission within native scope and returns `CandidateHeadlessOnly`
 after releasing the surface, device and lease. Admission submits no work. The managed provider handles windowed rendering.
+The candidate's internal frame fixture exposes a stable, borrowed `SwapchainFramebuffer` with one
+single-sample color output. It binds the acquired image at recording time and uses the ordinary
+`Present()` boundary to queue presentation and acquire the next image. A sealed recording targeting
+an earlier image raises `VulkanPresentationException` with its recorded and current publication
+sequences, even when the framebuffer object and dimensions are unchanged.
 
 Headless `Present()` advances the uniform segment and releases retired resources once their
 submissions complete. The next recorded uniform write uses the segment opened by `Present()`.

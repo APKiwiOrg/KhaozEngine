@@ -12,13 +12,13 @@ internal static unsafe partial class CppVulkanWindowedDevice
 {
     internal delegate int NativeCreate(khaoz_gpu_device_windowed_desc* request, ulong* device, khaoz_gpu_refusal* refusal);
 
-    internal static int Admit(in GpuWindowHostRequest host, khaoz_gpu_device_diagnostic_desc startup,
-        khaoz_gpu_refusal* refusal, NativeCreate? create)
+    internal static int Open(in GpuWindowHostRequest host, khaoz_gpu_device_diagnostic_desc startup,
+        bool admissionOnly, ulong* device, khaoz_gpu_refusal* refusal, NativeCreate? create)
     {
         var request = BuildRequest(in host, startup);
-        request.flags |= (uint)khaoz_gpu_window_flag.KHAOZ_GPU_WINDOW_ADMISSION_ONLY;
-        ulong unused;
-        return create is null ? khaoz_gpu_device_create_windowed(&request, &unused, refusal) : create(&request, &unused, refusal);
+        if (admissionOnly)
+            request.flags |= (uint)khaoz_gpu_window_flag.KHAOZ_GPU_WINDOW_ADMISSION_ONLY;
+        return create is null ? khaoz_gpu_device_create_windowed(&request, device, refusal) : create(&request, device, refusal);
     }
 
     internal static void RefuseAdmission(GpuWindowKind kind, in khaoz_gpu_refusal refusal,

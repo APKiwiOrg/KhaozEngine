@@ -17,7 +17,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
     readonly CppValidationDelivery? _validation;
 
     internal CppGpuDevice(ulong handle, CppValidationDelivery? validation, GpuPipelineDiagnosticRequest diagnostics,
-        VulkanValidationMode validationMode)
+        VulkanValidationMode validationMode, bool frameFixture = false)
     {
         _handle = handle;
         _validation = validation;
@@ -34,6 +34,14 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         PointSampler = factory.CreateSampler(VulkanSharedSamplers.Point, ownsSampler: false);
         LinearSampler = factory.CreateSampler(VulkanSharedSamplers.Linear, ownsSampler: false);
         _softwareAdapter = info.software_adapter != 0;
+        if (frameFixture)
+        {
+            var presentation = ReadPresentation();
+            if (presentation.framebuffer != 0)
+                SwapchainFramebuffer = new CppGpuPresentationFramebuffer(this, in presentation);
+            SyncToVerticalBlank = (presentation.flags &
+                (uint)khaoz_gpu_presentation_flag.KHAOZ_GPU_PRESENTATION_VSYNC) != 0;
+        }
     }
 
     internal bool SupportsExplicitResolve { get; }
@@ -64,7 +72,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         }
     }
     public IGpuResourceFactory Factory { get; }
-    public IGpuFramebuffer? SwapchainFramebuffer => null;
+    public IGpuFramebuffer? SwapchainFramebuffer { get; }
     public IGpuSampler PointSampler { get; }
     public IGpuSampler LinearSampler { get; }
     public bool SyncToVerticalBlank { get; set; }
@@ -274,5 +282,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
     {
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_device_frame_boundary(Handle, &refusal), in refusal, nameof(Present));
+        if (SwapchainFramebuffer is not null)
+            _validation?.ThrowIfLatched(nameof(Present));
     }
 }

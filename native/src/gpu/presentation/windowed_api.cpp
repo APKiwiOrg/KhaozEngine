@@ -63,6 +63,7 @@ khaoz_status create_windowed_device(const khaoz_gpu_device_windowed_desc* input,
             refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE,
                           "The platform window lease is unavailable",
                           {.kind = window.kind, .backend = startup.backend});
+        options.window_vsync = (request.flags & abi_u32(KHAOZ_GPU_WINDOW_VSYNC)) != 0;
         options.window_admission_only = (request.flags & abi_u32(KHAOZ_GPU_WINDOW_ADMISSION_ONLY)) != 0;
         const auto host = borrowed_window_host(window, {request.width, request.height, drawable, 0});
         token = open(request, options, std::make_unique<window_lease>(host, host.kind));

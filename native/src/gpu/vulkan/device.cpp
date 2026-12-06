@@ -351,14 +351,23 @@ void device::close(device_state_lock& lock) {
     validation_.reserve_teardown(token_);
     activity_.close_admission();
     lock.unlock();
+    driver_call operation{"vkDeviceWaitIdle", "Could not drain the device for teardown"};
     const VkResult result = [&] {
-        std::lock_guard queue(submission_gate);
+        std::unique_lock queue(submission_gate);
+        if (window_frames_.generation != nullptr) {
+            const auto acquire = consume_unused_acquire();
+            if (acquire != VK_SUCCESS) {
+                operation = {"vkQueueSubmit2", "Could not consume the acquired image for teardown"};
+                return acquire;
+            }
+            queue.unlock();
+        }
         return api.vkDeviceWaitIdle(handle);
     }();
     lock.lock();
     if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST) {
         cancel_close();
-        check(result, {"vkDeviceWaitIdle", "Could not drain the device for teardown"});
+        check(result, operation);
     }
 
     if (result == VK_ERROR_DEVICE_LOST)
@@ -369,7 +378,7 @@ void device::close(device_state_lock& lock) {
 void device::require_window_owner() const {
     if (window_owner_ != std::thread::id{} && window_owner_ != std::this_thread::get_id())
         gpu::refuse_window(KHAOZ_ERROR_WRONG_OWNER, KHAOZ_GPU_REASON_WINDOW_THREAD,
-                           "Destroy the Vulkan surface on its window owner thread", {.kind = window_kind_});
+                           "Use Vulkan presentation on its window owner thread", {.kind = window_kind_});
 }
 
 device::~device() { release(); }
@@ -379,6 +388,8 @@ void device::release() noexcept {
         texture_setup_.reset();
         detached_texture_setup_.clear();
         pending_.clear();
+        window_frames_.current.reset();
+        window_frames_.generation.reset();
         pipelines.clear();
         pipeline_layouts.clear();
         descriptors.clear();

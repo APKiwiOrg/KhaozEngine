@@ -13,7 +13,7 @@ target_sources(khaoz_native_objects PRIVATE
     presentation/window_host.cpp presentation/windowed_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
     vulkan/surface_admission.cpp vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
-    vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/validation.cpp
+    vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/window_frames.cpp vulkan/swapchain_generation.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/vertex_pipeline_input.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
@@ -36,7 +36,7 @@ elseif(APPLE)
     add_subdirectory(metal)
 endif()
 
-option(KHAOZ_NATIVE_BUILD_WINDOW_PROBE "Build the diagnostic Vulkan window admission probe" OFF)
+option(KHAOZ_NATIVE_BUILD_WINDOW_PROBE "Build the diagnostic Vulkan window frame probe" OFF)
 if(KHAOZ_NATIVE_BUILD_WINDOW_PROBE)
     add_subdirectory("${PROJECT_SOURCE_DIR}/probes/window-system/candidate"
         "${PROJECT_BINARY_DIR}/window-system-candidate-build")
@@ -56,7 +56,8 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
         ../../tests/test_gpu_counter_contract.cpp ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp
         ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_windowed_contract.cpp
-        ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp)
+        ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp
+        ../../tests/test_gpu_vulkan_window_frames.cpp)
     add_library(khaoz_gpu_window_fixture SHARED ../../tests/gpu_window_fixture.cpp)
     target_include_directories(khaoz_gpu_window_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_compile_definitions(khaoz_gpu_window_fixture PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)
@@ -69,6 +70,14 @@ if(BUILD_TESTING)
         WindowDeviceDestroyRequiresTheOwnerThread WindowOpenUnwindsTheDeviceSurfaceInstanceAndLease)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuVulkanWindowLifetime "--test-case=${case}")
+    endforeach()
+    foreach(case WindowFramePreservesAnUnusedAcquire WindowFrameOffscreenWorkDoesNotConsumeTheAcquire
+        WindowFramePresentsAfterTheLastImageWriterOnEitherQueue WindowFrameRejectsARecordedImageAfterItWasPresented
+        WindowFrameCannotBindUntilItHasAnAcquiredImage WindowFrameSnapshotUsesSurfaceExtentAndKeepsItsBorrowedToken
+        WindowPresentationSnapshotRejectsAnInvalidHeader WindowFrameRejectedWriterLeavesAcquireAvailableForRetry WindowFrameHostReentryCanReadStateWhileQueueAdmissionIsReserved)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuVulkanWindowFrames "--test-case=${case}")
+        set_tests_properties("gpu.Abi.${case}" PROPERTIES TIMEOUT 15)
     endforeach()
     foreach(case WindowExtensionsRequireEachLeaseExtension WindowQueuesPreferACombinedFamilyEvenAfterSplitIsPossible
         WindowQueuesKeepDistinctGraphicsAndPresentFamilies WindowQueuesRejectAnAdapterWithoutSwapchain

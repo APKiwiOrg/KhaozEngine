@@ -25,9 +25,13 @@ void device::frame_boundary(khaoz_gpu_handle) {
 
     try {
         require_live();
+        if (window_frames_.generation != nullptr)
+            present_window_frame();
         query_completion(submitted_.load());
         if (!is_lost()) {
             advance_uniform_frame();
+            if (window_frames_.generation != nullptr && counters_ != nullptr)
+                counters_->begin_frame();
             retire_recordings(completed());
             descriptors.retry_pending();
         }

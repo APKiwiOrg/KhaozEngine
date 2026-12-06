@@ -64,6 +64,55 @@ void check_native(khaoz_status status, const khaoz_gpu_refusal& refusal, const c
     }
 }
 
+khaoz_gpu_presentation_snapshot read_presentation(khaoz_gpu_handle device) {
+    khaoz_gpu_presentation_snapshot snapshot{};
+    snapshot.size = sizeof(snapshot);
+    snapshot.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    khaoz_gpu_refusal refusal{};
+    check_native(khaoz_gpu_device_read_presentation(device, &snapshot, &refusal), refusal, "read presentation");
+    return snapshot;
+}
+
+void clear_and_present(khaoz_gpu_handle device) {
+    const auto initial = read_presentation(device);
+    require(initial.framebuffer != 0 && initial.width > 0 && initial.height > 0 && initial.generation > 0,
+            "The candidate did not publish a sized presentation framebuffer");
+    khaoz_gpu_handle list{};
+    khaoz_gpu_refusal refusal{};
+    check_native(khaoz_gpu_commands_create(device, &list, &refusal), refusal, "create command list");
+    constexpr uint64_t frames = 2;
+    for (uint64_t index = 0; index < frames; ++index) {
+        SDL_PumpEvents();
+        const auto frame = read_presentation(device);
+        require(frame.framebuffer == initial.framebuffer && (frame.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0,
+                "The candidate did not acquire a drawable");
+        check_native(khaoz_gpu_commands_begin(device, list, &refusal), refusal, "begin frame recording");
+        check_native(khaoz_gpu_commands_set_framebuffer(device, list, frame.framebuffer, nullptr, &refusal), refusal,
+                     "bind presentation framebuffer");
+        const khaoz_gpu_color_clear_desc clear{sizeof(khaoz_gpu_color_clear_desc),
+                                               KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                               0,
+                                               index == 0 ? 0.25f : 0.75f,
+                                               0.5f,
+                                               1.0f,
+                                               1.0f};
+        check_native(khaoz_gpu_commands_clear_color(device, list, &clear, &refusal), refusal,
+                     "record shader-free clear");
+        check_native(khaoz_gpu_commands_end(device, list, &refusal), refusal, "seal frame recording");
+        check_native(khaoz_gpu_submit(device, list, nullptr, 0, &refusal), refusal, "submit frame");
+        check_native(khaoz_gpu_device_frame_boundary(device, &refusal), refusal, "present frame");
+    }
+    const auto last = read_presentation(device);
+    require(last.presents == frames && last.image_submissions == frames && last.acquisitions >= frames &&
+                last.sequence > initial.sequence && last.generation == initial.generation,
+            "The candidate did not submit and present both clear frames");
+    std::cout << "candidate-frames=" << last.presents << " acquires=" << last.acquisitions
+              << " image-writers=" << last.image_submissions << " pixels=" << last.width << 'x' << last.height
+              << " format=" << last.format << " generation=" << last.generation << " sequence=" << last.sequence
+              << std::endl;
+    check_native(khaoz_gpu_resource_destroy(device, list, &refusal), refusal, "release frame command list");
+}
+
 void print_admission(khaoz_gpu_handle token, VkDriverId expected) {
     const auto device = khaoz::vulkan::device_for(token);
     const auto& physical = device->physical;
@@ -105,6 +154,7 @@ int main(int argc, char** argv) {
                      "khaoz_gpu_device_create_windowed");
         try {
             print_admission(token, expected);
+            clear_and_present(token);
         } catch (...) {
             check_native(khaoz_gpu_device_destroy(token, &refusal), refusal, "khaoz_gpu_device_destroy");
             throw;

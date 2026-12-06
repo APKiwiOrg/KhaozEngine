@@ -124,6 +124,8 @@ public sealed partial class CandidateTests
             return VerifyInstanceVersion(args[0]);
         if (args[0].StartsWith("texture-probe-", StringComparison.Ordinal))
             return VerifyTextureAdmission(args[0]);
+        if (args[0] == "window-frame-fixture")
+            return VerifyWindowFrameFixture();
         if (args[0] == "testkit-default")
         {
             _ = KhaozEngine.Gpu.TestKit.GpuTestGate.SkipReason();

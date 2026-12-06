@@ -1,0 +1,172 @@
+#include "physics/shapes/box_face_query.hpp"
+
+#include "physics/shapes/shape_store.hpp"
+
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+
+#include <algorithm>
+#include <array>
+#include <cfloat>
+#include <cmath>
+#include <initializer_list>
+
+namespace khaoz::physics {
+namespace {
+
+// A binary64 value with an upper bound on its distance from the real number it stands for.
+struct Rounded {
+    double value = 0;
+    double error = 0;
+};
+
+constexpr double half_ulp = 0x1p-53;
+
+// Outweighs the rounding of the few additions that accumulate a bound.
+double widened(double error) { return error * (1 + 0x1p-50); }
+
+Rounded sum(Rounded a, Rounded b) {
+    const double value = a.value + b.value;
+    const double part = value - a.value;
+    // Knuth's two-sum yields the rounding of the addition exactly, so exact inputs keep a zero bound.
+    const double residue = (a.value - (value - part)) + (b.value - part);
+    return {value, widened(a.error + b.error + std::abs(residue))};
+}
+
+Rounded difference(Rounded a, Rounded b) { return sum(a, {-b.value, b.error}); }
+
+Rounded magnitude(Rounded a) { return {std::abs(a.value), a.error}; }
+
+Rounded scaled(double exact_factor, Rounded a) {
+    const double value = exact_factor * a.value;
+    return {value, widened(std::abs(exact_factor) * a.error + std::abs(value) * half_ulp)};
+}
+
+Rounded divided(Rounded a, double exact_divisor) {
+    const double value = a.value / exact_divisor;
+    return {value, widened(a.error / exact_divisor + std::abs(value) * half_ulp)};
+}
+
+std::optional<int> certain_sign(Rounded a) {
+    if (a.value > a.error)
+        return 1;
+    if (a.value < -a.error)
+        return -1;
+    if (a.error == 0)
+        return 0;
+    return {};
+}
+
+} // namespace
+
+std::optional<BoxFaceProbe> BoxFaceProbe::make(const khaoz_query& request, float half_height) {
+    if (request.kind == KHAOZ_QUERY_RAY ||
+        (request.length != 0 && (request.pose.orientation.x != 0 || request.pose.orientation.z != 0)))
+        return {};
+
+    BoxFaceProbe probe;
+    probe.penetration_ = request.kind == KHAOZ_QUERY_CAPSULE_PENETRATION;
+    probe.start_ = {request.pose.position.x, request.pose.position.y, request.pose.position.z};
+    if (!probe.penetration_) {
+        probe.direction_ = {request.direction.x, request.direction.y, request.direction.z};
+        probe.range_ = request.max_distance;
+    }
+    probe.radius_ = request.radius;
+    probe.half_height_ = half_height;
+    for (uint32_t axis = 0; axis < 3; ++axis) {
+        // The product of two binary32 values is exact in binary64. Every sum rounds away from the capsule.
+        const double end = probe.start_[axis] + probe.direction_[axis] * probe.range_;
+        const double reach = std::nextafter(probe.radius_ + (axis == 1 ? probe.half_height_ : 0), DBL_MAX);
+        const double lower =
+            std::nextafter(std::min(probe.start_[axis], std::nextafter(end, -DBL_MAX)) - reach, -DBL_MAX);
+        const double upper =
+            std::nextafter(std::max(probe.start_[axis], std::nextafter(end, DBL_MAX)) + reach, DBL_MAX);
+        if (!(lower >= -box_face_domain && upper <= box_face_domain))
+            return {};
+        probe.lower_.SetComponent(axis, lower);
+        probe.upper_.SetComponent(axis, upper);
+    }
+    return probe;
+}
+
+JPH::AABox BoxFaceProbe::search_bounds() const {
+    const auto pad = JPH::DVec3::sReplicate(box_face_discovery_pad);
+    return {rounded_outward(lower_ - pad, -DBL_MAX).ToVec3RoundDown(),
+            rounded_outward(upper_ + pad, DBL_MAX).ToVec3RoundUp()};
+}
+
+BoxFaceHit BoxFaceProbe::classify(const BoxFaceFrame& frame, const RepresentedLeaf& leaf) const {
+    if (leaf.solver->GetSubType() != JPH::EShapeSubType::Box)
+        return {};
+    // Multiplying the stored quaternions before qualifying them can erase a real tilt.
+    const auto leaf_rotation = cube_rotation(leaf.rotation);
+    if (!leaf_rotation)
+        return {};
+    const auto rotation = frame.rotation.Multiply3x3(*leaf_rotation);
+    const auto local_half = static_cast<const JPH::BoxShape&>(*leaf.solver).GetHalfExtent();
+    const auto half =
+        JPH::DVec3(rotation.GetAxisX().Abs() * local_half.GetX() + rotation.GetAxisY().Abs() * local_half.GetY() +
+                   rotation.GetAxisZ().Abs() * local_half.GetZ());
+    const auto leaf_offset = JPH::DVec3(frame.rotation.Multiply3x3(leaf.position_com));
+
+    // An upright capsule is a sphere against a box extended by the axis half-length.
+    std::array<Rounded, 3> start;
+    std::array<Rounded, 3> expanded;
+    for (uint32_t axis = 0; axis < 3; ++axis) {
+        start[axis] = difference(difference({start_[axis]}, {frame.center[axis]}), {leaf_offset[axis]});
+        expanded[axis] = {half[axis]};
+    }
+    expanded[1] = sum(expanded[1], {half_height_});
+
+    // A supporting plane gives first contact only when the projected point is in the face interior.
+    // A decision inside its rounding bound leaves the leaf unclassified.
+    for (uint32_t axis = 0; axis < 3; ++axis) {
+        const auto offset = difference(magnitude(start[axis]), expanded[axis]);
+        const auto outside = certain_sign(offset);
+        if (!outside)
+            return {};
+        if (*outside < 0)
+            continue;
+        const auto side = certain_sign(start[axis]);
+        if (!side || *side == 0)
+            return {};
+
+        const double sign = *side;
+        const auto gap = difference(offset, {radius_});
+        const double closing = -sign * direction_[axis];
+        const auto beyond = certain_sign(difference(gap, {closing > 0 ? closing * range_ : 0}));
+        const auto apart = certain_sign(gap);
+        if (!beyond)
+            return {};
+        if (*beyond > 0)
+            return {BoxFaceStatus::clear};
+        if (!apart)
+            return {};
+
+        const auto travel = *apart > 0 ? divided(gap, closing) : Rounded{};
+        auto position = JPH::DVec3::sZero();
+        bool interior = true;
+        for (const uint32_t other : {(axis + 1) % 3, (axis + 2) % 3}) {
+            const auto moved = *apart > 0 ? sum(start[other], scaled(direction_[other], travel)) : start[other];
+            const auto inside = certain_sign(difference(expanded[other], magnitude(moved)));
+            if (!inside)
+                return {};
+            interior = interior && *inside > 0;
+            position.SetComponent(other, moved.value);
+        }
+        if (!interior)
+            continue;
+        if (*apart == 0 && (penetration_ || (range_ > 0 && closing <= 0)))
+            return {BoxFaceStatus::clear};
+
+        auto point = JPH::DVec3::sClamp(position, -half, half);
+        point.SetComponent(axis, sign * half[axis]);
+        auto normal = JPH::Vec3::sZero();
+        normal.SetComponent(axis, static_cast<float>(sign));
+        const double distance = penetration_ ? -gap.value : travel.value;
+        return {BoxFaceStatus::hit, static_cast<float>(distance), JPH::Vec3(frame.center + (leaf_offset + point)),
+                normal};
+    }
+    return {};
+}
+
+} // namespace khaoz::physics

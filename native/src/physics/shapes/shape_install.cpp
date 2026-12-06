@@ -395,6 +395,7 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
             refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
             return KHAOZ_ERROR_UNSUPPORTED;
         }
+        geometry->box_faces.include(leaf);
         row.pose = represented;
     }
     geometry->source.leaves.assign(desc.leaves, desc.leaves + desc.leaf_count);

@@ -97,6 +97,29 @@ public class TerrainEvidenceCodecTests
     }
 
     [Fact]
+    [Trait("Issue", "2114")]
+    public void AValidDriftedReferenceBatchIsChargedBeforeItsColumnCanAllocate()
+    {
+        var (e, columns) = Fixture(drift: 1f / 1024);
+        byte[] bytes = TerrainEvidenceWriter.Encode(e, columns);
+        Assert.Equal(e.ReferenceCount, TerrainEvidenceDecoder.Decode(bytes, e.Options, columns, versioned: true).ReferenceCount);
+
+        const int referenceCountFromEnd = 5;
+        byte[] invalidCount = (byte[])bytes.Clone();
+        invalidCount[^referenceCountFromEnd] = 127;
+        var beforeReferences = new DescentCaptureIndexBudget();
+        Assert.Throws<InvalidDataException>(() => TerrainEvidenceDecoder.Decode(invalidCount, e.Options, columns,
+            versioned: true, budget: beforeReferences));
+
+        var limited = new DescentCaptureIndexBudget(beforeReferences.UsedBytes);
+        var refusal = Assert.Throws<PhysicsNavDescentEvidenceException>(() => TerrainEvidenceDecoder.Decode(bytes,
+            e.Options, columns, versioned: true, budget: limited));
+        Assert.Equal(PhysicsNavDescentEvidenceReason.IndexStorageExceeded, refusal.Reason);
+        Assert.Equal(beforeReferences.UsedBytes, refusal.MaximumIndexBytes);
+        Assert.Equal(beforeReferences.UsedBytes + 16 * e.ReferenceCount, refusal.RequestedIndexBytes);
+    }
+
+    [Fact]
     public void TheWorkloadDigestBindsTheVersionedEvidenceFlag()
     {
         byte[] identity = [1], evidence = [2], profile = [3], facts = [4];

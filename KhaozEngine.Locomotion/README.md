@@ -132,8 +132,9 @@ support direction, independent of how an installed triangle orders its vertices.
 the original analytic field selector and exact vertex membership. A drifted capture keeps each resolved authored
 triangle and its installed owner and feature address beside the represented face, and a terrain certificate
 later compares a selected support's live authored vertices with that triangle. `MovementRepresentationStamp`
-names the world, mutation generation and origin of one read of installed geometry, and a movement lease reports
-its own stamp so a certificate can tell whether a support came from the state it verified.
+names the world, mutation generation, origin and authenticated registration of a read of installed geometry.
+A movement lease reports its stamp so a certificate can tell whether a support came from the same state and
+ownership mapping.
 
 `IMovementAnalyticSupportCandidates` optionally accelerates source-topology lookup. A Known visitation must include
 every key that `AreAdjacent` could accept. It supplies candidates, never adjacency permission. Consumers still call

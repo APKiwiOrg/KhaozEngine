@@ -41,8 +41,9 @@ public class ContactTerrainRepresentationTests
         select new object[] { row[0], row[1], changed };
 
     [Theory]
+    [Trait("Category", "PhysicsParity")]
     [MemberData(nameof(BackendPairs))]
-    public void ACertificateExecutesOnlyOnTheBackendThatCapturedIt(bool bakedOnCandidate, bool liveOnCandidate, bool reload)
+    public void APackedTerrainRepresentationMismatchRefusesTheCertificate(bool bakedOnCandidate, bool liveOnCandidate, bool reload)
     {
         using var baked = Scene(bakedOnCandidate);
         var navigation = Navigation(baked, reload);
@@ -52,6 +53,7 @@ public class ContactTerrainRepresentationTests
     }
 
     [Theory]
+    [Trait("Category", "PhysicsParity")]
     [MemberData(nameof(Rebases))]
     public void ARebaseKeepsTheCertificateOnlyWhileAbsoluteRepresentedGeometryIsUnchanged(bool candidate, bool reload, bool changed)
     {
@@ -62,6 +64,7 @@ public class ContactTerrainRepresentationTests
     }
 
     [Theory]
+    [Trait("Category", "PhysicsParity")]
     [MemberData(nameof(BackendsBeforeAndAfterReload))]
     public void AnEditElsewhereInTheMeshRefusesOnlyARepackedRepresentation(bool candidate, bool reload)
     {
@@ -102,6 +105,33 @@ public class ContactTerrainRepresentationTests
     }
 
     [Theory]
+    [Trait("Issue", "2114")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AChangedInstalledOwnerRefusesTheCertificateOnTheSameWorld(bool reload)
+    {
+        if (!PhysicsBackendWorlds.CandidateEnabled) return;
+        StaticHandle canopy = default;
+        using var scene = Scene(candidate: true, extra: (world, builder) =>
+        {
+            canopy = AddCanopy(world);
+            RegisterCanopy(builder, canopy, "canopy");
+        });
+        var navigation = Navigation(scene, reload);
+        Assert.Equal(RangeMoveStatus.Dropping, Preview(navigation, scene));
+
+        var builder = scene.Installed.CreateMovementRegistrationBuilder("world", scene.Registration.Extent);
+        RegisterCanopy(builder, canopy, "renamed-canopy");
+        OrdinaryMovementRegistration registration;
+        using (var lease = ((IPhysicsQueryLeaseSource)scene.World).AcquireQueryReadLease())
+            registration = builder.Build(lease);
+        using var rebound = new GroundMoveContext(scene.Colliders.MovementGroundHeight, scene.Colliders.MovementGroundNormal,
+            scene.World, null, null, null, null, registration, scene.Context.MovementBoundary);
+        Assert.Equal(RangeMoveStatus.Blocked, Preview(navigation, scene, rebound));
+    }
+
+    [Theory]
+    [Trait("Category", "PhysicsParity")]
     [MemberData(nameof(BackendsBeforeAndAfterReload))]
     public void AFaceReachingFarBeyondTheColumnsDoesNotWidenTheRead(bool candidate, bool reload)
     {
@@ -112,6 +142,7 @@ public class ContactTerrainRepresentationTests
     }
 
     [Theory]
+    [Trait("Category", "PhysicsParity")]
     [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void OnlyDriftedEvidenceSetsTheVersionedEvidenceFlagAndBothRewriteIdentically(bool candidate)
     {
@@ -129,6 +160,7 @@ public class ContactTerrainRepresentationTests
 
     // Packed neighbours add sliver references, so only exact evidence charges references to the layer cell limit.
     [Theory]
+    [Trait("Category", "PhysicsParity")]
     [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void DriftedReferencesAreBudgetedApartFromTheLayerCellLimit(bool candidate)
     {
@@ -168,6 +200,7 @@ public class ContactTerrainRepresentationTests
 
     // The evidence layout and the digest each refuse a flipped flag. TerrainEvidenceCodecTests isolates the digest binding.
     [Theory]
+    [Trait("Category", "PhysicsParity")]
     [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void AHeaderFlagThatDisagreesWithItsEvidenceNeverLoads(bool candidate)
     {
@@ -213,12 +246,13 @@ public class ContactTerrainRepresentationTests
     }
 
     // A vertical face above the body: inside the certificate's columns, unseen by column rays and clear of the drop.
-    static void Canopy(IPhysicsWorld world, OrdinaryMovementRegistration.Builder builder)
-    {
-        var handle = world.AddStatic(new TriangleMeshShape([new(0, 0, -0.25f), new(0, 1, -0.25f), new(0, 1, 0.25f)], [0, 1, 2]),
-            Pose.At(CanopyPose));
-        builder.Add(handle, 0, 0, new("world", "canopy"), CanopyPose + new Vector3(0, 0, -0.25f), CanopyPose + new Vector3(0, 1, 0.25f));
-    }
+    static void Canopy(IPhysicsWorld world, OrdinaryMovementRegistration.Builder builder) => RegisterCanopy(builder, AddCanopy(world), "canopy");
+
+    static StaticHandle AddCanopy(IPhysicsWorld world) => world.AddStatic(
+        new TriangleMeshShape([new(0, 0, -0.25f), new(0, 1, -0.25f), new(0, 1, 0.25f)], [0, 1, 2]), Pose.At(CanopyPose));
+
+    static void RegisterCanopy(OrdinaryMovementRegistration.Builder builder, StaticHandle handle, string owner) =>
+        builder.Add(handle, 0, 0, new("world", owner), CanopyPose + new Vector3(0, 0, -0.25f), CanopyPose + new Vector3(0, 1, 0.25f));
 
     static NavBakeSources Sources() => new NavBakeSources().Add("world", new byte[32]);
 
@@ -247,7 +281,7 @@ public class ContactTerrainRepresentationTests
         return loaded.Bake!.GetProfile("player");
     }
 
-    static RangeMoveStatus Preview(GroundNavigation navigation, ContactTerrainScene live)
+    static RangeMoveStatus Preview(GroundNavigation navigation, ContactTerrainScene live, GroundMoveContext? context = null)
     {
         var grid = navigation.Space.Layers[0];
         var (sx, sz) = grid.CellOf(live.From.X, live.From.Z);
@@ -261,7 +295,7 @@ public class ContactTerrainRepresentationTests
             SpeedScale = 1
         };
         return ContactDropPreview.Prove(navigation, new NavDropTraversal(link, live.From, live.To), body,
-            ContactTerrainScene.Tuning, false, ContactTerrainScene.Dt, live.Context, new(), new PlayerPathInput(0.7f));
+            ContactTerrainScene.Tuning, false, ContactTerrainScene.Dt, context ?? live.Context, new(), new PlayerPathInput(0.7f));
     }
 
     static NavBakeLoadStatus Load(byte[] bytes)

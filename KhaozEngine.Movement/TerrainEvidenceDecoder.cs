@@ -12,10 +12,10 @@ namespace KhaozEngine.Movement;
 internal static class TerrainEvidenceDecoder
 {
     internal static PhysicsNavDescentEvidence Decode(ReadOnlySpan<byte> payload, PhysicsNavBakeOptions options, PhysicsNavColumns columns,
-        bool versioned = false)
+        bool versioned = false, DescentCaptureIndexBudget? budget = null)
     {
         var r = new TerrainEvidenceReader(payload);
-        var budget = new DescentCaptureIndexBudget();
+        budget ??= new();
         budget.Reserve(payload.Length, 1);
         bool drifted = versioned;
         if (versioned && r.Byte() is var encoding && encoding != TerrainEvidenceEncoding.Drifted)
@@ -130,6 +130,7 @@ internal static class TerrainEvidenceDecoder
                 : options.MaxLayerCells - references.Count, 2);
             if (!drifted) budget.Reserve(n, 16);
             if (coverage[cell] == DescentCoverage.Complete ? n == 0 : n != 0) throw Corrupt();
+            if (drifted) budget.ReserveReferences(n);
             var unique = new HashSet<int>();
             for (int j = 0; j < n; j++)
             {

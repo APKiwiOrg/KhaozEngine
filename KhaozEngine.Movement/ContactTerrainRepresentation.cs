@@ -24,20 +24,21 @@ internal sealed class ContactTerrainRepresentation(PhysicsNavDescentEvidence evi
         var provider = registration?.SourceWorld as IPhysicsStaticEvidence;
         // Exact evidence on a backend that never drifts keeps its unchanged trust and reads nothing.
         if (!evidence.Drifted && provider?.MayDriftFromAuthored != true) return true;
-        if (provider is null || registration!.SourceWorld is not IPhysicsQueryLeaseSource leases) return false;
+        if (provider is null || registration is null || registration.SourceWorld is not IPhysicsQueryLeaseSource leases) return false;
         using var lease = leases.AcquireQueryReadLease();
-        var stamp = new MovementRepresentationStamp(lease);
+        if (registration.Authenticate(lease) != MovementAvailability.Known) return false;
+        var stamp = new MovementRepresentationStamp(lease, registration);
         if (verified is { } prior && prior.Equals(stamp)) return true;
         if (!Witnessed(stamp))
         {
             if (!Read(provider, lease, registration)) return false;
-            Volatile.Write(ref _read, new(lease));
+            Volatile.Write(ref _read, new(lease, registration));
         }
         verified = stamp;
         return true;
     }
 
-    /// <summary>Whether the observed support came from the world state the last read verified.</summary>
+    /// <summary>Whether the observed support came from the world state and registration the last read verified.</summary>
     internal bool Agrees(in ContactSelectedSupport support, MovementRepresentationStamp? verified)
     {
         if (!evidence.Drifted && !support.RepresentationMayDrift) return true;

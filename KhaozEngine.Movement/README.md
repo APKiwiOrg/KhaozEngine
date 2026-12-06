@@ -1751,8 +1751,10 @@ obstruction proofs read it. The aggregate limit is `DescentReferenceBudget.Refer
 `MaxLayerCells`, and one column holds at most `MaxLayerCells` references, so a column's candidate enumeration
 and pairwise overlap work stay inside the bound exact evidence already allows. Capture, the subset, the union
 and the decoder all enforce both limits and reserve 16 bytes per reference in the checked index byte budget.
-Exceeding either limit reports `CapacityExceeded`. `MaxLayerCells` still bounds captured features and grounded
-layer extraction. The factor comes from the 198 drifted captures made by the whole `KhaozEngine.TileWorld.Physics.Tests`,
+Capture and decoding reserve reference storage before growing their buffers. Exceeding either count limit
+reports `CapacityExceeded` during capture. Loading a file that exceeds either count limit or the byte budget
+reports `Corrupt`. `MaxLayerCells` still bounds captured features and grounded layer extraction.
+The factor comes from the 198 drifted captures made by the whole `KhaozEngine.TileWorld.Physics.Tests`,
 `KhaozEngine.Movement.Tests` and `KhaozEngine.Server.Tests` suites, run with Jolt as the default backend on macOS
 ARM64 at commit `291d23637` plus this encoding. That run includes the 15 Jolt terrain-drop water bakes and a
 whole 8,192-triangle region mesh. The worst capture, a 20 by 12 grid of quarter-metre tiles with 480 faces, held
@@ -1807,12 +1809,12 @@ columns. Every projected face touches a projected column, so a face that reaches
 unrelated statics into the read and exhaust its `MaxLayerCells` feature limit. A drifted face must be
 found at its retained installed owner, leaf and feature with the same drift and coordinates. An exact face,
 which stores no installed address, is matched on kind and coordinates. One read is trusted for the world,
-mutation generation and origin it ran under, and each observed support must come from that same state, so a
-mutation or rebase triggers a new read on the next tick. A capture is its own read for the state it captured.
-A mismatch refuses the attempt, and the route needs a fresh bake. A certificate is tied to represented geometry
-and installed addresses, never to a backend name. Running it on another backend refuses whenever that backend
-represents a frozen face differently or installs it at another address, which is the case between Bepu and a
-Jolt world with packed meshes in both directions. A reinstall that repacks the mesh refuses, since Jolt packs
+mutation generation, origin and authenticated registration it ran under. Each observed support must carry that
+same state. A mutation, rebase or replacement registration triggers a new read on the next tick. A capture is
+its own read for the state it captured. A mismatch refuses the attempt, and the route needs a fresh bake.
+Running a certificate on another backend refuses if it represents a frozen face differently, as happens
+between Bepu and a Jolt world with packed meshes in both directions. Live reads also refuse a changed installed
+owner, leaf or feature for drifted evidence. A reinstall that repacks the mesh refuses, since Jolt packs
 relative to mesh-wide bounds and an edit elsewhere in the mesh moves the support, and so does a rebase that
 changes represented geometry. Identical absolute represented geometry keeps the certificate, across a rebase
 and across backends alike. Backend identity or a current lease is never sufficient alone. Exact evidence on a backend whose `IPhysicsStaticEvidence.MayDriftFromAuthored` is

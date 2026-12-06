@@ -22,6 +22,6 @@ internal static class DescentReferenceBudget
             if (!Fits(options, starts[cell + 1], starts[cell + 1] - starts[cell]))
                 throw new PhysicsNavDescentEvidenceException(PhysicsNavDescentEvidenceReason.CapacityExceeded,
                     KhaozEngine.Physics.PhysicsEvidenceStatus.CapacityExceeded);
-        bytes.Reserve(starts.Length == 0 ? 0 : starts[^1], ReferenceBytes);
+        bytes.CompleteReferenceReservation(starts.Length == 0 ? 0 : starts[^1]);
     }
 }

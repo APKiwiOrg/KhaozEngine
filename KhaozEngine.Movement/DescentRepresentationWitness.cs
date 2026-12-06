@@ -5,14 +5,15 @@ using KhaozEngine.Physics;
 
 namespace KhaozEngine.Movement;
 
-/// <summary>The world, generation and origin a capture read its represented geometry under, held without keeping the world alive.</summary>
-internal sealed class DescentRepresentationWitness(IPhysicsQueryLease lease)
+/// <summary>The world state and registration a read authenticated, held without keeping either alive.</summary>
+internal sealed class DescentRepresentationWitness(IPhysicsQueryLease lease, OrdinaryMovementRegistration registration)
 {
-    readonly WeakReference<IPhysicsWorld> _world = new(lease.SourceWorld);
+    readonly WeakReference<OrdinaryMovementRegistration> _registration = new(registration);
     readonly long _generation = lease.GeometryGeneration;
     readonly Vector3 _origin = lease.Origin;
 
     internal bool Matches(in MovementRepresentationStamp stamp) =>
         stamp.GeometryGeneration == _generation && stamp.Origin == _origin &&
-        _world.TryGetTarget(out var world) && ReferenceEquals(world, stamp.World);
+        _registration.TryGetTarget(out var bound) && ReferenceEquals(bound, stamp.Registration) &&
+        ReferenceEquals(bound.SourceWorld, stamp.World);
 }

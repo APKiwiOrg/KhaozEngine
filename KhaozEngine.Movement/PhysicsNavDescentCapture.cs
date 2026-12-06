@@ -122,9 +122,16 @@ internal static class PhysicsNavDescentCapture
             GroundMobility = QueryMobility.Statics
         };
         var output = new ColumnSurface[options.MaxSurfacesPerColumn + 1];
-        // Packed neighbours clip into a cell as slivers, so drifted references are budgeted apart from layer cells.
-        bool Fits(int total, int column) => authored is null ? total <= options.MaxLayerCells :
-            DescentReferenceBudget.Fits(options, total, column);
+        void AddReference(int columnStart, int face, uint areas)
+        {
+            if (mixed)
+            {
+                if (!DescentReferenceBudget.Fits(options, refs.Count + 1L, refs.Count - columnStart + 1))
+                    throw Refuse(PhysicsNavDescentEvidenceReason.CapacityExceeded);
+                budget.ReserveReferences(1);
+            }
+            refs.Add(new(face, areas));
+        }
         for (int z = 0; z < height; z++)
         {
             for (int x = 0; x < width; x++)
@@ -144,7 +151,7 @@ internal static class PhysicsNavDescentCapture
                         double extent = face.Radius + face.HalfLength;
                         if (face.Pose.Position.X + extent >= left && face.Pose.Position.X - extent <= left + options.CellSize &&
                             face.Pose.Position.Z + extent >= bottom && face.Pose.Position.Z - extent <= bottom + options.CellSize)
-                            refs.Add(new(f, bake.Classifier(face.Pose.Position)));
+                            AddReference(starts[cell], f, bake.Classifier(face.Pose.Position));
                         continue;
                     }
                     var clipped = DescentGeometry.Cell(face.Points, left, bottom, options.CellSize);
@@ -153,7 +160,7 @@ internal static class PhysicsNavDescentCapture
                         double minX = double.PositiveInfinity, maxX = double.NegativeInfinity, minZ = minX, maxZ = maxX;
                         foreach (var p in face.Points) { minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X); minZ = Math.Min(minZ, p.Z); maxZ = Math.Max(maxZ, p.Z); }
                         if (!face.Analytic && minX <= left + options.CellSize && maxX >= left && minZ <= bottom + options.CellSize && maxZ >= bottom)
-                            refs.Add(new(f, bake.Classifier(new((float)face.Points[0].X, (float)face.Points[0].Y, (float)face.Points[0].Z))));
+                            AddReference(starts[cell], f, bake.Classifier(new((float)face.Points[0].X, (float)face.Points[0].Y, (float)face.Points[0].Z)));
                         continue;
                     }
                     var point = clipped[0];
@@ -164,10 +171,10 @@ internal static class PhysicsNavDescentCapture
                         point = new(cx / new DescentNumber(clipped.Count), cz / new DescentNumber(clipped.Count));
                     }
                     double y = face.Normal.Y == 0 ? face.Points[0].Y : DescentGeometry.Height(face.Points, point).Value;
-                    refs.Add(new(f, bake.Classifier(new((float)point.X.Value, (float)y, (float)point.Z.Value))));
-                    if (!Fits(refs.Count, refs.Count - starts[cell])) throw Refuse(PhysicsNavDescentEvidenceReason.CapacityExceeded);
+                    AddReference(starts[cell], f, bake.Classifier(new((float)point.X.Value, (float)y, (float)point.Z.Value)));
+                    if (!mixed && refs.Count > options.MaxLayerCells) throw Refuse(PhysicsNavDescentEvidenceReason.CapacityExceeded);
                 }
-                if (!Fits(refs.Count, refs.Count - starts[cell])) throw Refuse(PhysicsNavDescentEvidenceReason.CapacityExceeded);
+                if (!mixed && refs.Count > options.MaxLayerCells) throw Refuse(PhysicsNavDescentEvidenceReason.CapacityExceeded);
                 if (refs.Count == starts[cell]) coverage[cell] = DescentCoverage.KnownEmpty;
                 observer.Hits.Clear();
                 float ax = options.MinX + (x + 0.5f) * options.CellSize, az = options.MinZ + (z + 0.5f) * options.CellSize;
@@ -246,7 +253,7 @@ internal static class PhysicsNavDescentCapture
         starts[^1] = refs.Count;
         var joins = new DescentAdjacencyIndex(faces, source, budget).Build();
         var evidence = new PhysicsNavDescentEvidence(options, width, height, faces, starts, refs.ToArray(), coverage, raw.ToArray(), joins, budget,
-            authored is not null, new(lease));
+            authored is not null, new(lease, registration));
         hooks?.IndexStorage?.Invoke(budget.UsedBytes);
         hooks?.Progress?.Invoke(ContactTerrainCaptureStage.Adjacency, faces.Length, faces.Length);
         lease.AssertCurrent();

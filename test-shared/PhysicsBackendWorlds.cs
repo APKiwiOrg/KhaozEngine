@@ -16,7 +16,7 @@ internal enum PhysicsBackend
 
 internal static class PhysicsBackendWorlds
 {
-    internal const PhysicsBackend Default = PhysicsBackend.Bepu;
+    internal const PhysicsBackend Default = PhysicsBackend.Jolt;
     internal const bool DefaultIsCandidate = Default == PhysicsBackend.Jolt;
 
     internal static bool CandidateEnabled => Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") == "1";

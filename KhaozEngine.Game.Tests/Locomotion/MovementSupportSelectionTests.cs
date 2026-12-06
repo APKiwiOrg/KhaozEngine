@@ -3,6 +3,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -146,11 +147,21 @@ public partial class MovementSupportSelectionTests
     public void BackendCoverageRefusalIsNotClearSupport()
     {
         using var scene = new Scene();
-        Vector3[] vertices = [new(-1f, 0f, -1f), new(1f, 0f, 1f), new(-1f, 0f, 1f)];
-        var indices = new int[1025 * 3];
-        for (int i = 0; i < 1025; i++) { indices[i * 3 + 1] = 1; indices[i * 3 + 2] = 2; }
-        scene.World.AddStatic(new TriangleMeshShape(vertices, indices), Pose.Identity);
         scene.Candidates = [Candidate(Low, 0f)];
+        if (scene.World is JoltPhysicsWorld)
+        {
+            scene.Floor(0f);
+            // The mesh's bounds reach the shell but stay outside the smaller support probes.
+            Pose shellOnly = Pose.At(new(1.25f, 0f, 0f));
+            StaticHandle control = scene.World.AddStatic(
+                CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: false), shellOnly);
+            Capture supported = scene.Select();
+            Assert.Equal(MovementAvailability.Known, supported.Availability);
+            Assert.Equal(Low, supported.Candidate!.Value.Owner);
+            scene.World.RemoveStatic(control);
+            scene.World.AddStatic(CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: true), shellOnly);
+        }
+        else scene.World.AddStatic(CapsuleContactMeshCoverageFixture.OverBepuSmoothingLimit(), Pose.Identity);
         Capture result = scene.Select();
         Assert.Equal(MovementAvailability.Unresolved, result.Availability);
         Assert.Null(result.Candidate);

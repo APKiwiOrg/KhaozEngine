@@ -224,6 +224,8 @@ Xlib/Xvfb and Wayland/headless Weston on hosted Linux x64 and ARM64, and a pinne
 hosted Windows. Select `vulkan-window-system-probe` in the `legs` input to `cross-platform-gpu.yml`.
 Probe dispatches use an independent concurrency group. Linux installs from a fixed Ubuntu snapshot and
 checks the loader, lavapipe, validation layer and manifest digests for its architecture.
+The x64 runner uses the snapshot's `amd64v3` index and reinstalls the pinned Vulkan runtime packages to
+replace any same-version packages on the image.
 Each leg records the selected WSI extension, adapter and queues, acquire/present results,
 matching completion where available, and validation sink evidence. The probe is independent of GPU
 device creation in the engine. Its receipts qualify the host profile for further investigation.

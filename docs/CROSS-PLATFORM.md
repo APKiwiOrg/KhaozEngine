@@ -702,9 +702,11 @@ references ([#1472](https://github.com/APKiwiOrg/KhaozEngine/issues/1472)). A re
 `KhaozEngine.Render.Tests`, a `projects-N` shard builds its named projects, and `rest` builds its non-Render
 test projects. Windows and Vulkan `rest` also build `Render.Tests` for the FXC and shader-cache checks.
 Unsharded paths still restore and build `KhaozEngine.slnx`. Build selection leaves test selection and both
-coverage guards unchanged. Reduced solutions explicitly preserve Release on their project references with
-`ShouldUnsetParentConfigurationAndPlatform=false`. Otherwise MSBuild resets unlisted references to their
-default configuration, which is Debug. A build guard rejects any Debug output on the fresh CI checkout.
+coverage guards unchanged. `scripts/build-release-tests.sh` preserves Release on every project reference with
+`ShouldUnsetParentConfigurationAndPlatform=false`. Otherwise MSBuild resets references the built solution does
+not list to their default configuration, which is Debug. Reduced shard solutions leave out most references,
+and the full solution leaves out `native/KhaozEngine.Native.csproj` so its pack skips the staged native
+package. A build guard rejects any Debug output on the fresh CI shard checkout.
 Native matrix and sync builds use `scripts/build-release-tests.sh`, including reduced shard solutions.
 Engine shards do not build the outside-solution renderer tooling or its offline verifier. The explicit
 `Renderer.Perf.Tooling.Tests` target owns that process-test prerequisite.

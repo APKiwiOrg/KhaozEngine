@@ -131,11 +131,11 @@ value against the represented proof interval with an allowance derived from the 
 and the surface geometry. An exact grade comparison uses the represented slope. Bepu validates coverage
 against its own trees and preserves exact authored containment where its representation is exact.
 
-Jolt mesh cooking omits exactly collinear triangles and same-winding duplicates with identical vertices.
+Jolt mesh cooking omits exact zero-area triangles and same-winding duplicates with identical vertices.
 Each retained triangle keeps its original authored triangle index, including across gaps left by omission.
-Every remaining triangle must pass Jolt's face-area rule before and after packing. The codec must
-preserve its corners and the decoded mesh audit must preserve its winding, or installation refuses
-before publishing any part of the mesh.
+Installation reports `MeshCookingTriangleLoss` if no faces remain or any remaining triangle fails Jolt's
+face-area rule before or after packing. The codec must preserve its corners and the decoded mesh audit
+must preserve its winding before publication.
 
 For closest mesh features, Jolt excludes strictly more distant candidates using their squared-distance
 bounds. A shared edge is decided against the represented coordinates. If the closest witness or its
@@ -173,16 +173,16 @@ represented ray witness and the canonical surface. The witness audit bounds the 
 Only the original bake aperture supplies represented coverage. A path query charges all returned
 features to its budget and authenticates triangles on the registered analytic handles. An intermediate
 face can have upward authored support even when its represented plane is vertical. A capture with any drifted
-analytic triangle resolves each of them by installed address. Its physical gates read represented geometry and
-its authored gates read authenticated features, as the Movement README describes.
+analytic triangle resolves every analytic triangle by installed address through `IMovementAnalyticCaptureSource`.
+Its physical gates read represented geometry and its authored gates read authenticated features.
+[Terrain descent evidence](../KhaozEngine.Movement/README.md#internal-terrain-descent-evidence)
 
 `IPhysicsStaticEvidence.MayDriftFromAuthored` states whether a backend can install geometry away from its
 authored coordinates. It is false by default and true for Jolt worlds and views. A stored terrain certificate
 uses it to decide whether exact evidence needs a live representation read, and drifted evidence always takes
-one. The read compares installed coordinates in absolute world space, so a rebase is harmless only when the
-published coordinates plus the origin are unchanged. Under Jolt a static whose pose minus the new origin is exact
-in single precision keeps its absolute coordinates across a rebase, and one whose difference rounds reports
-changed coordinates. `ContactTerrainRepresentationTests` pins both cases.
+one. A read is reusable for its world, geometry generation, origin and authenticated movement registration.
+It compares installed coordinates in absolute world space. A rebase preserves the read's evidence when the
+published coordinates plus the origin still match and drifted faces keep their recorded addresses and bounds.
 
 Only the owning `JoltPhysicsWorld` can create its evidence publisher or read its live rows. Inside an
 authenticated operation, the world checks the lease and selected view, then attaches the receiver, source,

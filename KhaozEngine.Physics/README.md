@@ -133,8 +133,9 @@ Hosted timing, allocation and world-bake acceptance gates still require their se
 lease. The caller supplies an aperture, a feature cap and a callback. `Complete` certifies the whole aperture,
 not a callback prefix. `Unavailable`, `Unsupported`, `Unresolved` and `CapacityExceeded` refuse it explicitly.
 The callback receives exact represented polygon coordinates or the installed curved primitive definition.
-`PhysicsEvidenceFace.AuthoredDriftMetres` gives the audited distance from authored to represented geometry,
-with zero for exact installations. The aperture uses authored bounds. Jolt's possible-touch set compares
+`PhysicsEvidenceFace.AuthoredDriftMetres` bounds the distance from authored to represented geometry in the
+current physics frame, with zero for exact representation. Jolt carries rebase rounding in the bound, so it can
+exceed the original installation allowance. The aperture uses authored bounds. Jolt's possible-touch set compares
 the combined gap between represented triangle bounds and the aperture with the audited drift. Float expansion is
 confined to the broad search.
 `MayDriftFromAuthored` tells a consumer whether evidence captured as exact can go stale without an authored
@@ -164,7 +165,8 @@ intersecting solid, including faces outside the vertical aperture, and every rel
 of slope. Existing source limits remain in force. A coordinate that cannot be certified exactly is unresolved.
 Complete static enumeration is bounded by the installed inventory and the caller's feature cap. It does not inherit
 the local capsule sweep's examined-static ceiling. The local sweep ceiling remains unchanged.
-Ordinary column probes, support admission and movement do not request this capability.
+Explicit terrain capture and the optional ordinary ground range proof request static evidence. Ordinary column
+probes and per-pose support admission use their own queries.
 
 ## Types
 

@@ -76,7 +76,8 @@ either value shifts the bit-exact result legitimately.
   unfiltered query results. The view preserves the source world's mobility gates and dynamic observations,
   while simulation contacts remain unchanged.
   Views also expose `IPhysicsStaticEvidence` for their actual selected statics under the same authenticated
-  read interval. The evidence faces retain zero `AuthoredDriftMetres` for their exact representation.
+  read interval. Bepu exposes exact representation with zero `AuthoredDriftMetres` and uses the default false
+  `MayDriftFromAuthored`. Static ray evidence reports the selected leaf, with feature -1 through the overload.
   A registration's exclusion list never substitutes for that selected capture.
   Static evidence selects overlapping owners from the current broad phase and sorts only those owners by seam id.
   Static publication records primitive feature counts and the first unresolved mesh vertex, reusing metadata on rebases.

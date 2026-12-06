@@ -910,10 +910,11 @@ storage capacity, canonical integers, bounds, duplicate endpoints, endpoint admi
 Disabled profiles must match their frozen candidate recipe and order, using scalar arithmetic without terrain
 regeneration.
 
-The evidence block has two layouts under format 4. Exact evidence, from a capture with no drift, keeps the
-unversioned layout and header flags 0, so its bytes are unchanged. Drifted evidence sets header flag 1 and its
-block starts with an encoding version byte, currently 5. Encoding 5 is the exact layout with four additions. Each
-face adds its installed owner, leaf and feature address and its audited drift as f32, and an analytic face adds
+The evidence block has two layouts under format 4. Evidence from a capture whose analytic triangles are exact
+keeps the unversioned layout and header flags 0, so its bytes are unchanged. A capture with any drifted analytic
+triangle sets header flag 1. Its block starts with an encoding version byte, currently 5. Encoding 5 is the exact
+layout with four additions. Each face adds its installed owner, leaf and feature address and its audited drift as
+f32, and an analytic face adds
 the three vertex-table indices of its authored triangle in represented vertex order. Each bound raw row adds
 one byte and, when the canonical authored face is another face, that face's key. The name and vertex tables
 include the added owners, key sources and authored points under the same sorted and first-use rules. The decoder
@@ -1651,7 +1652,7 @@ aperture within the audited drift. Candidate bounds, containment and canonical s
 point reconstructed in absolute coordinates, since a float rebase round trip can shift it from the requested
 anchor. Every predicate below uses exact rational arithmetic over captured coordinates.
 
-A capture with no drift is exact. The source selects each analytic triangle at its float centroid and every
+With exact analytic terrain, the source selects each analytic triangle at its float centroid and every
 represented vertex must be an exact member of that triangle. At a raw ray point shared by analytic triangles,
 capture collects every upward containing face at the exact selected height. Those faces must form one incident
 component through source-certified positive shared edges, with no duplicate identities or positive-area
@@ -1816,10 +1817,10 @@ Running a certificate on another backend refuses if it represents a frozen face 
 between Bepu and a Jolt world with packed meshes in both directions. Live reads also refuse a changed installed
 owner, leaf or feature for drifted evidence. A reinstall that repacks the mesh refuses, since Jolt packs
 relative to mesh-wide bounds and an edit elsewhere in the mesh moves the support, and so does a rebase that
-changes represented geometry. Identical absolute represented geometry keeps the certificate, across a rebase
-and across backends alike. Backend identity or a current lease is never sufficient alone. Exact evidence on a backend whose `IPhysicsStaticEvidence.MayDriftFromAuthored` is
-false, which is every Bepu world, skips the read and behaves as before. The live motion, obstruction, water and
-landing checks stay mandatory in every case.
+changes represented geometry. A rebase or backend change can keep the certificate when the absolute representation
+and the required installed addresses and drift still match. Exact evidence on a backend whose
+`IPhysicsStaticEvidence.MayDriftFromAuthored` is false, such as Bepu, skips the representation read.
+The live motion, obstruction, water and landing checks stay mandatory in every case.
 
 Explicit capture/profile flags publish these certified links and retain their evidence in KENB 4. Runtime preview
 and following use this same policy, selected by the stored route. Supported alignment and launch preparation stay

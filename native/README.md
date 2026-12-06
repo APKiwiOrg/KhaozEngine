@@ -716,6 +716,20 @@ result buffer untouched. The preparing thread can inspect a pending tick before 
 A completed tick retains its body and contact records until the next successful publication,
 and a short read returns the required count while leaving the destination untouched.
 
+ABI 20 exposes the following evidence selectors through `khaoz_physics_read`. The existing body,
+contact and leaf-bound selectors keep their layouts.
+
+| Selector | Read key and buffer |
+| --- | --- |
+| `KHAOZ_RECORD_LEAF_EVIDENCE` (5) | Tick ID and a `khaoz_leaf_evidence` buffer. A pending tick is readable by its preparing thread. |
+| `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE` (6) | Live geometry generation and a `khaoz_leaf_evidence` buffer. |
+| `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` (7) | Live geometry generation and a `khaoz_rebase_evidence` request containing the target origin and row buffer. Previews the translated rows without changing the world. |
+| `KHAOZ_RECORD_LIVE_ORIGIN` (8) | Live geometry generation and a one-row `khaoz_vec3` buffer. |
+
+`cap` counts output rows, including for a rebase preview. Selectors 6 and 8 require a live world between
+prepared ticks. A `khaoz_leaf_evidence` row adds `authored_drift` in metres to `khaoz_leaf_bounds`.
+The drift bounds the static leaf in the row's frame. Infinity means no finite bound can be published.
+
 Static shapes cover boxes, spheres, capsules, base-aligned cylinders and hulls, one-sided triangle
 meshes and flattened convex compounds. Installation copies represented geometry, including authored
 leaf and feature identities. Cooking audits shape-local correspondences within 1 mm. Hull correspondence
@@ -761,8 +775,9 @@ the translated body and contact rows in its reusable pending buffers as part of 
 A warmed rebase allocates no managed memory.
 
 `KhaozEngine.Physics.Jolt` is the opt-in managed adapter package. Its explicit factory checks the
-runtime ABI and the world, shapes, dynamics and checkpoint exports before constructing a world. A refusal carries its reason,
-the RID and the ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
+runtime ABI and the world, shapes, dynamics and checkpoint exports, then probes all four evidence selectors on
+the empty world. A failed selector probe reports `MissingEvidenceRecords` even with a matching ABI. A refusal
+carries its reason, RID and ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
 thread, admits concurrent readers and keeps the owner alive until it releases. A selected query view retains
 the exact source world, copies the requested logical static exclusions and rejects mutations. Removing
 an excluded static leaves a later replacement visible to the view.
@@ -812,9 +827,10 @@ capsule-feature address. Public records and locomotion continue to use represent
 [Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification)
 
 Jolt publishes the original authored triangle index for each retained mesh face. Exact zero-area faces and
-same-winding duplicates are omitted before packing. A remaining face refuses the whole mesh if its
-binary32 edge cross product has squared length at most 1e-12, before or after packing, or packing
-loses its identity or winding.
+same-winding duplicates are omitted before packing. Installation reports `MeshCookingTriangleLoss` if no
+faces remain or a remaining face fails Jolt's degeneracy check before or after packing. The check uses the
+binary32 edge cross product and rejects squared length at most 1e-12. Installation also refuses if packing
+loses a face's identity or winding.
 
 Raw queries operate at the scale of the decoded triangle. Let `N` be its edge cross product and
 `h = |N| / longest edge` its smallest altitude.

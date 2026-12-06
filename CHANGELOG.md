@@ -181,20 +181,86 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   An unavailable Jolt runtime raises `PhysicsBackendUnavailableException` with a reason, runtime
   identifier and ABI details. Product CI qualifies the Jolt CPU library with profiling and debug rendering
   disabled. [Backend selection](docs/USING-KHAOZENGINE.md#choose-a-physics-backend)
+- Jolt creation reports `PhysicsBackendUnavailableReason.MissingEvidenceRecords` when an ABI 20 library
+  fails the probe for required leaf evidence or live origin records.
+- The ABI 20 `khaoz_physics_read` adds `KHAOZ_RECORD_LEAF_EVIDENCE`, `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE`,
+  `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` and `KHAOZ_RECORD_LIVE_ORIGIN`. The leaf selectors return
+  `khaoz_leaf_evidence` rows. Rebase preview takes a `khaoz_rebase_evidence` request with the target origin
+  and output buffer. [Native physics](native/README.md#physics-domain)
+- `PhysicsEvidenceFace.AuthoredDriftMetres` bounds authored-to-represented displacement in the current
+  physics frame. Jolt carries the bound through steps, rebases and checkpoint restore. Static evidence
+  includes possible authored boundary touches even when rebase drift exceeds the installation allowance.
+  [#2116](https://github.com/APKiwiOrg/KhaozEngine/issues/2116)
+- `IPhysicsStaticEvidence.MayDriftFromAuthored` defaults to false for exact providers. Jolt worlds and
+  views return true so consumers can revalidate retained geometry after a frame or installation change.
+- `IPhysicsStaticEvidenceRaycast` adds an overload that returns the selected mesh triangle's feature within
+  its leaf. `JoltPhysicsWorld` and its views supply the feature, and leaf-only providers return -1. Terrain
+  capture binds the observed hit to that feature or requires a unique leaf-only witness.
+  [#2106](https://github.com/APKiwiOrg/KhaozEngine/issues/2106)
+- `IMovementAnalyticCaptureSource.VisitCaptureCandidates` maps an installed owner and feature address to an
+  authoritative authored key or a complete candidate set. Tile ground resolves addresses in the original
+  collider triangle order so drifted navigation evidence can still identify the authored surface.
+- Terrain Drop capture follows certified authored paths from displaced Jolt ray hits to the canonical surface.
+  Disconnected or duplicate authored incidence still refuses, including duplicates on separate statics.
+  [#2118](https://github.com/APKiwiOrg/KhaozEngine/issues/2118)
+- KENB format 4 uses header flag 1 and evidence encoding 5 when captured analytic terrain has drifted. It stores
+  installed addresses, audited drift, authored triangles and canonical raw keys alongside represented evidence.
+  Exact evidence keeps its existing bytes. [Movement](KhaozEngine.Movement/README.md#baked-profile-sets)
+- Terrain Drop replay validates retained faces in absolute coordinates and shares a representation read only
+  for the same world, generation, origin and authenticated registration.
+  [#2114](https://github.com/APKiwiOrg/KhaozEngine/issues/2114)
+- Terrain capture and KENB decoding charge drifted column references before growing storage.
+  [#2114](https://github.com/APKiwiOrg/KhaozEngine/issues/2114)
+- Jolt static evidence bounds index construction, traversal and geometry work separately from capsule sweeps.
+  A small aperture can capture a large region mesh within the caller's feature limit. Exceeding that limit
+  refuses before visiting any faces.
+- Jolt mesh cooking omits exact zero-area triangles and same-winding duplicates while retaining authored
+  indices for surviving faces. If no triangles survive or Jolt considers a remaining triangle degenerate
+  before or after packing, installation refuses the mesh with `MeshCookingTriangleLoss`.
+- Jolt audits primitive placement against the exact normalized authored rotations, including compound leaves
+  and base-aligned cylinders. Installation refuses a bound above 1 mm with `ShapeGeometryAuditFailed`.
 - Jolt checkpoints restore into a fresh world on the same build. PhysicsTrace compares canonical
   body, contact, query and solver traces for ordered replay. [Checkpoint area](native/README.md#checkpoint-area)
+- Native Jolt checkpoint schema 10 retains the authored installation frame and bounds rebase replay to one
+  pending shift. Restore recertifies saved placement and verifies the managed envelope against the native origin.
+- Jolt rebase staging reuses the admitted inventory and extent projections where they still enclose the translated
+  leaves. Preview readback fills a reusable managed buffer.
+- Jolt rebase qualification checks that completed bounds enclose the represented geometry of offset dynamic
+  compounds after a distant rebase.
+  [#2117](https://github.com/APKiwiOrg/KhaozEngine/issues/2117)
 - Jolt's ordinary capsule sweeps collide with both sides of static meshes by default. Explicit back-face
   culling respects the authored front face. [Physics queries](docs/USING-KHAOZENGINE.md#3d-physics-khaozenginephysics)
+- Raw upright capsule sweeps and penetration against eligible Jolt box faces use ideal planes within a
+  checked 4,096 m domain. This preserves closing endpoint hits and gives the nearest exit for a capsule
+  inside the expanded box when one face is uniquely nearest. [Box faces](docs/PHYSICS-PIPELINE.md#jolt-box-faces)
+- Jolt capsule contact checks the supporting side of a convex witness exactly when interval bounds are
+  inconclusive.
+- Jolt capsule contacts retain perpendicular witnesses on coplanar mesh seams. Capsule sweeps can discard
+  mesh candidates proved to separate over the cast.
+- Jolt footprint probes retain closed contact at exact radial tangency to a zero-error upright cylinder.
+  [#2097](https://github.com/APKiwiOrg/KhaozEngine/issues/2097)
+- Jolt uses the represented triangle bounds index for large-mesh footprint proposals and members, with
+  separate work and output limits.
+- Fully admitted empty curved footprints complete with no members and leave caller buffers untouched.
+  [#2053](https://github.com/APKiwiOrg/KhaozEngine/issues/2053)
+- Physics qualification checks that rays and initial capsule contacts reach the narrow authored side of a
+  partitioned hull on both backends. [#2050](https://github.com/APKiwiOrg/KhaozEngine/issues/2050)
+- Physics qualification checks closed bounds for rotated and compound leaves against the same exhaustive
+  oracle on both the linear and prepared index paths. [#2052](https://github.com/APKiwiOrg/KhaozEngine/issues/2052)
 - The legacy mover keeps its support and moves across a kinematic box top when a sweep starts in contact.
   The fix applies to Bepu and Jolt. [Physics pipeline](docs/PHYSICS-PIPELINE.md)
 - Warm Jolt contact evidence, ground-excluding view sweeps and contacts on moving kinematic meshes no longer
   allocate, including meshes whose contact proof refuses. Jolt capsule contacts on an uncached box include its
   closest edge interior. [#2031](https://github.com/APKiwiOrg/KhaozEngine/issues/2031)
   [#2054](https://github.com/APKiwiOrg/KhaozEngine/issues/2054)
+- Warm Jolt stair and footprint queries reuse scratch, including for nested reads. Stair ticks borrowing a
+  lease avoid allocating unused general sweep buffers. [#2086](https://github.com/APKiwiOrg/KhaozEngine/issues/2086)
 - Product CI, release, GPU dispatch and schedule, terrain, navigation and rebase lanes stage the verified native
   library for their host, so their Jolt rows run beside Bepu. Release test builds stage it when they can and
   otherwise build without it. A lane asked for Jolt with no library fails with the loader's typed refusal.
   [Native-backed managed tests](native/README.md#native-backed-managed-tests)
+- Product CI pins the SQL Server 2022 CU27 GDR2 image digest so its SQL tests can start after the moving
+  `2022-latest` tag changes. [#2098](https://github.com/APKiwiOrg/KhaozEngine/issues/2098)
 - The SQLite account store reports `AccountDataRefusal.UpdateReturnedNoRow` when an adopted table discards a
   whitelist change, ban or unban for an existing account. It rolls back trigger writes and returns `null` for a
   missing account. [#1718](https://github.com/APKiwiOrg/KhaozEngine/issues/1718)

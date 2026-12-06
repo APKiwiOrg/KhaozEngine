@@ -68,14 +68,19 @@ public sealed partial class JoltPhysicsWorld
         internal bool TryStage(ulong pendingTick, long generation, [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot) =>
             TryStageRows(owner.CopyPendingLeafBounds(pendingTick, ref _pendingBounds), generation, out snapshot);
 
-        internal bool TryStageRebase(Vector3 origin, long generation,
+        internal bool TryStageRebase(Vector3 origin, long generation, ref JoltRebaseProfile profile,
             [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot, out JoltRebaseWork work)
         {
             var rows = owner.CopyRebaseLeafBounds(origin, ref _pendingBounds);
-            return _liveAvailable && _liveGeneration == generation - 1 &&
-                _rebaseInventory.TryReuse(rows, generation, out var inventory, out var order)
-                ? TryStageReusedRows(rows, inventory, order, generation, out snapshot, out work)
-                : TryStageRows(rows, generation, out snapshot, out work, rebasing: true);
+            profile.Previewed = profile.Timestamp();
+            if (_liveAvailable && _liveGeneration == generation - 1 &&
+                _rebaseInventory.TryReuse(rows, generation, out var inventory, out var order))
+            {
+                profile.MatchedInventory = profile.Timestamp();
+                return TryStageReusedRows(rows, inventory, order, generation, out snapshot, out work);
+            }
+            profile.MatchedInventory = profile.Timestamp();
+            return TryStageRows(rows, generation, out snapshot, out work, rebasing: true);
         }
 
         internal PhysicsProofInput ReadLive(in PhysicsSelection selection)

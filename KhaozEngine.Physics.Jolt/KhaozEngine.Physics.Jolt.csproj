@@ -14,6 +14,7 @@
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Movement.Tests" />
     <InternalsVisibleTo Include="PhysicsTrace" />
+    <InternalsVisibleTo Include="Physics.Rebase.Perf.Tests" />
     <None Include="README.md" Pack="true" PackagePath="" />
   </ItemGroup>
 </Project>

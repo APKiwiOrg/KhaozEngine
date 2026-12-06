@@ -10,6 +10,8 @@ internal sealed class JoltContactWorkspace
 
     private JoltSeamAxisPredicate? _seamPredicate;
     internal JoltSeamAxisPredicate SeamPredicate => _seamPredicate ??= new();
+    private JoltConvexContactPredicate? _convexPredicate;
+    internal JoltConvexContactPredicate ConvexPredicate => _convexPredicate ??= new();
 
     internal CapsuleContactSampleAccumulator Accumulator { get; } = new();
     internal CapsuleFeatureCaptureScratch Geometry { get; } = new();

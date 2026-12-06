@@ -19,8 +19,9 @@ internal static class JoltContactEvidence
         Span<int> candidates = stackalloc int[Math.Min(input.Leaves.Length, PhysicsCandidateIndex.MaximumWork)];
         if (input.Collect(bounds, candidates, out int count) != PhysicsEvidenceStatus.Complete) return refused;
 
-        var lower = probeMap.Point(new(0, -capsule.Length * 0.5f, 0), exactZeroProducts: true);
-        var upper = probeMap.Point(new(0, capsule.Length * 0.5f, 0), exactZeroProducts: true);
+        float halfLength = capsule.Length * 0.5f;
+        var lower = probeMap.Point(new(0, -halfLength, 0), exactZeroProducts: true);
+        var upper = probeMap.Point(new(0, halfLength, 0), exactZeroProducts: true);
         var reach = FeatureNumber.Exact(capsule.Radius).Add(FeatureNumber.Exact(separation))
             .Add(FeatureNumber.Exact(CapsuleContactProof.MaximumErrorMetres));
         if (!lower.IsResolved || !upper.IsResolved || !reach.IsResolved) return refused;
@@ -36,7 +37,7 @@ internal static class JoltContactEvidence
             if (work < 0) return refused;
             var samples = workspace.Samples(i);
             if (!PhysicsLeafGeometry.TryMap(leaf, out var map) ||
-                !Collect(leaf, map, probeMap.Y, lower, upper, capsule.Radius, reach, workspace, samples, ref error) ||
+                !Collect(leaf, map, probeMap, lower, upper, halfLength, capsule.Radius, reach, workspace, samples, ref error) ||
                 !collected.TryAddLeaf(leaf.LogicalBodyId, leaf.Dynamic, leaf.LeafId, samples, leaf.ErrorMetres))
                 return refused;
         }
@@ -52,8 +53,8 @@ internal static class JoltContactEvidence
     };
 
     private static bool Collect(in AdmittedColliderLeaf leaf, in InstalledPoseOperator map,
-        in FeaturePoint axisDirection, FeaturePoint lower, FeaturePoint upper, float radius, FeatureNumber reach, JoltContactWorkspace workspace,
-        List<PhysicsContactSample> samples, ref float error)
+        in InstalledPoseOperator probeMap, FeaturePoint lower, FeaturePoint upper, float halfLength, float radius,
+        FeatureNumber reach, JoltContactWorkspace workspace, List<PhysicsContactSample> samples, ref float error)
     {
         FeatureNumber queryRadius = FeatureNumber.Exact(radius);
         if (leaf.Represented is SnapshotMeshShape mesh)
@@ -66,7 +67,7 @@ internal static class JoltContactEvidence
             foreach (var candidate in closest.Candidates)
             {
                 int id = candidate.FeatureId;
-                var seam = InteriorSeamTangent(installed!, candidate, map, axisDirection, workspace);
+                var seam = InteriorSeamTangent(installed!, candidate, map, probeMap.Y, workspace);
                 if (seam == GeometrySign.Unresolved) return false;
                 if (seam == GeometrySign.Positive) continue;
                 if (id < installed!.Faces.Length && !leaf.AuthoredFeatureIds.IsEmpty) id = leaf.AuthoredFeatureIds[id];
@@ -104,7 +105,9 @@ internal static class JoltContactEvidence
             {
                 var side = FeaturePoint.Dot(delta, FeaturePoint.Subtract(vertex, pair.Geometry)).Sign;
                 if (side == GeometrySign.Positive) { supports = false; break; }
-                if (side == GeometrySign.Unresolved) return false;
+                if (side != GeometrySign.Unresolved) continue;
+                if (!workspace.ConvexPredicate.TrySupports(pair, probeMap, halfLength, out supports)) return false;
+                break;
             }
             int id = pair.FeatureId;
             if (id < solid!.Faces.Length && !leaf.AuthoredFeatureIds.IsEmpty) id = leaf.AuthoredFeatureIds[id];

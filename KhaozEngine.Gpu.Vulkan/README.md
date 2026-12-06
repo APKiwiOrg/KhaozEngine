@@ -113,10 +113,12 @@ live through partial initialization, swapchain recreation, matching presentation
 GPU close. The lease supplies instance extensions and creates the surface with the instance's
 `vkGetInstanceProcAddr` and allocator. GPU owns the returned surface, using the paired destroy operation
 where the host supplies one. A callback or UI operation runs on the owner thread outside device, queue and
-registry gates. Drawable availability is distinct from pixel dimensions. Restore, expose and pixel size
-changes publish a new sequence, including same-size restore. A hidden Wayland window stays unavailable
-until shown so construction can return before the first configure.
+registry gates. Drawable availability is distinct from pixel dimensions. A hidden Wayland window stays
+unavailable until shown so construction can return before the first configure.
 
+The Silk comparison witnesses positive framebuffer publication on show, presentable generations across resize,
+restore and VSync changes, Win32 iconification and restore, and final GPU close with the borrowed host still live.
+The M4 lease publishes a new sequence on restore, expose and pixel size changes, including same-size restore.
 The native platform-handle tag is reserved for M4. M4 owns SDL lease acquisition through the platform
 registry, refusal to destroy a leased window, and gating `SDL_Quit` on the last lease. An inconclusive
 GPU close keeps the device, pending presentation ownership and host lease for retry. M4 owns the

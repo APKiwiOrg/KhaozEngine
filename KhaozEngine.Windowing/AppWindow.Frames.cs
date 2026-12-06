@@ -75,7 +75,7 @@ namespace KhaozEngine.Windowing
 
             var render = CreateSilkFrameHandler(Render);
             SilkWindow.Render += render;
-            try { SilkWindow.Run(); }
+            try { RunSilkLoop(); }
             finally { SilkWindow.Render -= render; }
         }
 

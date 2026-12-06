@@ -81,7 +81,7 @@ class ReceiptTests(unittest.TestCase):
     def replay(self, scope, cases, *, provider="candidate", sink=True, case_devices=True, case_tier="Debug", case_type=None,
                case_sink=True, device_free=False, case_class="MTLDebugDevice", diagnostic_recording="full",
                tier="push", recorded_fault=False, provider_diagnostics=True, recording_failed=False,
-               outcome="Passed", contract=None, sample_mask=1, boundary=None):
+               outcome="Passed", contract=None, sample_mask=1, boundary=None, shared_device=False):
         provider_name, default_case_type, device_category = {
             "candidate": ("CppMetalProvider", "CppMetalDevice", "MetalCandidateDevice"),
             "control": ("MetalBackendProvider", "MetalGpuDevice", "MetalGpuDevice"),
@@ -123,11 +123,11 @@ class ReceiptTests(unittest.TestCase):
                 result = ET.SubElement(trx, TRX + "UnitTestResult", testId=case_id, testName=case,
                                        executionId=f"execution-{number}", outcome=outcome)
                 output = ET.SubElement(result, TRX + "Output")
-                open_id = f"open-{number}"
+                open_id = f"open-{0 if shared_device else number}"
                 devices = [{**proof, "openEvent": open_id, "openFault": None, "sampleMask": sample_mask}] if case_devices and not device_free else []
                 marker = {"sink": case_sink, "validationEvent": f"case-{number}", "devices": devices}
                 if devices:
-                    if provider_diagnostics:
+                    if provider_diagnostics and (not shared_device or number == 0):
                         recorded.append({"category": device_category, "level": "Info",
                                          "message": json.dumps({"purpose": "device-open",
                                                                 "data": {**proof, "id": open_id}})})
@@ -247,6 +247,15 @@ class ReceiptTests(unittest.TestCase):
 
     def test_case_marker_requires_its_recorded_device_event(self):
         evidence = self.replay("focused", [(self.live, "")], diagnostic_recording="unlinked")
+        self.assertIn("METAL_VALIDATION_SINK_UNPROVEN", evidence["problems"])
+
+    def test_shared_device_admits_distinct_recorded_case_events(self):
+        cases = [(self.live, ""),
+                 ("FoliageShadowGpuTests.AnimatedCascadeShadowMatchesDisplacedRigidReference", "")]
+        evidence = self.replay("focused", cases, shared_device=True)
+        self.assertEqual([], evidence["problems"])
+        self.assertEqual({"Passed": 2}, evidence["outcomes"])
+        evidence = self.replay("focused", cases, shared_device=True, diagnostic_recording="unlinked")
         self.assertIn("METAL_VALIDATION_SINK_UNPROVEN", evidence["problems"])
 
     def test_markers_require_the_providers_own_device_open_diagnostics(self):

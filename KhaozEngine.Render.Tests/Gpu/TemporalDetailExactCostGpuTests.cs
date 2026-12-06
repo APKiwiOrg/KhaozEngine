@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -181,6 +182,9 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
     {
         Scene3D scene = fx.Scene;
         Assert.True(scene.ResolvedLastRenderForTests, $"frame {frame}: the scene did not resolve");
+        if (scene.TemporalHistoryDetailInEffect != TemporalHistoryDetail.Fine
+            && scene.TemporalHistory.DetailFailure is { } failure)
+            ExceptionDispatchInfo.Throw(failure);
         Assert.Equal(TemporalHistoryDetail.Fine, scene.TemporalHistoryDetailInEffect);
         Assert.Equal(!shadowed, scene.TemporalResolveRendererForTests!.LastCurrentVisibilityFullyLit);
         if (frame == CutFrame) Assert.Equal(TemporalResetReason.CameraCutRequested, scene.TemporalHistory.LastReset);

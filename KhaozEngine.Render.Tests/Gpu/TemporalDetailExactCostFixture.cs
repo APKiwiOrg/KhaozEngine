@@ -74,7 +74,15 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
         });
     }
 
-    internal IGpuDevice Device => _gpu.Value.GpuDevice;
+    internal IGpuDevice Device
+    {
+        get
+        {
+            IGpuDevice device = _gpu.Value.GpuDevice;
+            MetalSuiteObservation.ObserveDeviceUse(device);
+            return device;
+        }
+    }
     internal View Shipped => _shipped.Value;
     internal View Frozen => _frozen.Value;
     internal View Translated => _translated.Value;
@@ -83,6 +91,7 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
     /// <summary>Start a row on both views at one frame index and jitter phase, with no history.</summary>
     internal void Reset(TemporalUpscale preset, bool shadowed, bool qualify = false)
     {
+        _ = Device;
         View[] views = qualify ? [Shipped, Frozen, Translated] : [Shipped, Frozen];
         long latest = views.Max(view => view.Frame.Scene.CurrentFrameView.FrameIndex);
         int phases = TemporalJitter.PhaseCount(TemporalSettings.DisplayOverInternal(preset));

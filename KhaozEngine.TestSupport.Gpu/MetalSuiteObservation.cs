@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
@@ -19,6 +21,8 @@ internal static class MetalSuiteObservation
     internal static string? EvidenceDirectory { get; } = Environment.GetEnvironmentVariable("KE_METAL_SUITE_EVIDENCE");
 
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    static readonly ConditionalWeakTable<IGpuDevice, MetalDeviceOpen> OpenedDevices = new();
+    static readonly AsyncLocal<Case?> ActiveCase = new();
     static MetalValidationRecording? _recording;
     static Action? _complete;
 
@@ -64,31 +68,50 @@ internal static class MetalSuiteObservation
 
     internal static void CompleteExecution() => Interlocked.Exchange(ref _complete, null)?.Invoke();
 
+    internal static void ObserveDeviceUse(IGpuDevice device)
+    {
+        if (ActiveCase.Value is { } observed && OpenedDevices.TryGetValue(device, out var opened))
+            observed.Record(device, opened);
+    }
+
     internal sealed class Case : IDisposable
     {
-        readonly ConcurrentQueue<ObservedDevice> _devices = new();
+        readonly ConcurrentDictionary<IGpuDevice, MetalDeviceOpen> _devices = new(ReferenceEqualityComparer.Instance);
         readonly MetalValidationRecording? _caseRecording = _recording;
+        readonly Case? _previous = ActiveCase.Value;
         readonly IDisposable _scope;
 
-        internal Case() => _scope = MetalDeviceObservation.Use(Observe);
+        internal Case()
+        {
+            _scope = MetalDeviceObservation.Use(ObserveCreated);
+            ActiveCase.Value = this;
+        }
 
-        void Observe(IGpuDevice device, MetalDeviceOpen opened) => _devices.Enqueue(new(device, opened));
+        void ObserveCreated(IGpuDevice device, MetalDeviceOpen opened)
+        {
+            OpenedDevices.Add(device, opened);
+            Record(device, opened);
+        }
+
+        internal void Record(IGpuDevice device, MetalDeviceOpen opened) => _devices.TryAdd(device, opened);
 
         internal string Encode()
         {
-            var devices = _devices.Select(ReadDevice).ToArray();
+            var devices = _devices.Select(entry => ReadDevice(entry.Key, entry.Value)).ToArray();
             string? evidence = devices.Length > 0 ? _caseRecording?.Record("case", devices) : null;
             return JsonSerializer.Serialize(new CaseProof(evidence is not null, evidence, devices), Json);
         }
 
-        public void Dispose() => _scope.Dispose();
+        public void Dispose()
+        {
+            ActiveCase.Value = _previous;
+            _scope.Dispose();
+        }
     }
 
-    static DeviceProof ReadDevice(ObservedDevice observed)
+    static DeviceProof ReadDevice(IGpuDevice device, MetalDeviceOpen opened)
     {
-        IGpuDevice device = observed.Device;
         var caps = device.Capabilities;
-        var opened = observed.Opened;
         var native = device as CppMetalDevice;
         return new(opened.Device, opened.Adapter, opened.DeviceClass, opened.AppleFamily,
             opened.ValidationClass, caps.SupportsCompletionFences, caps.SupportsCompute, caps.SupportsTimestamps,
@@ -98,7 +121,6 @@ internal static class MetalSuiteObservation
             opened.CaptureRequested, opened.Id, opened.Fault);
     }
 
-    sealed record ObservedDevice(IGpuDevice Device, MetalDeviceOpen Opened);
     sealed record HostProof(string Provider, bool ValidationSink, string? ValidationEvent,
         string OperatingSystem, string Architecture, MacNativeTestImage? Native);
     sealed record CaseProof(bool Sink, string? ValidationEvent, DeviceProof[] Devices);

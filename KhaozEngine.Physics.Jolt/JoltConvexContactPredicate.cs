@@ -8,7 +8,7 @@ internal sealed class JoltConvexContactPredicate
     private readonly SweepExactWorkspace _exact = new(capacity: 192);
 
     internal bool TrySupports(in CapsuleFeaturePolyhedronCandidate pair, in InstalledPoseOperator probe,
-        float halfLength, out bool supports)
+        double halfLength, out bool supports)
     {
         supports = false;
         var solid = pair.Leaf;

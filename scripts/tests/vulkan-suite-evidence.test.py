@@ -382,8 +382,9 @@ class ReceiptTests(unittest.TestCase):
         foliage = "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliagePipeline"
         prepared = "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsurePreparedFoliagePipeline"
         opaque = "KhaozEngine.Render3D.Rendering.ModelRenderer.OpaqueFoliagePipeline"
-        override = "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
+        override = "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders"
         temporal = "KhaozEngine.Render3D.Rendering.TemporalSplitResolve.Bind"
+        coverage = "KhaozEngine.Render3D.Rendering.ModelRenderer.CreateCoverageShaders"
         compiled = "KhaozEngine.Render3D.Rendering.CompiledModelOutputShaders.Select"
         colour = "KhaozEngine.Render3D.Rendering.ModelRenderer.BuildFoliageColourPipeline"
         motion = "KhaozEngine.Render3D.Rendering.ModelMotionResources.get_FoliageShaders"
@@ -391,13 +392,14 @@ class ReceiptTests(unittest.TestCase):
         point = "KhaozEngine.Render3D.Rendering.PointShadowRenderer.CreateFoliagePreparation"
         model = "KhaozEngine.Render3D.Rendering.ModelRenderer.BuildPipelines"
         cases = [
-            ("ComputeSource", "CreateComputeShaderFromSpirv", "CreateComputeShaderFromSpirv", [], "compute"),
+            ("CompiledCompute", "CreateComputeShader", "CompiledProgramsUnavailable", [], "compute"),
             ("ComputeStage", "CreateResourceLayout", "Compute", [], "compute"),
             ("WritableTexture", "CreateResourceLayout", "TextureReadWrite", [], "compute"),
-            ("Foliage", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, foliage, temporal], "foliage"),
-            ("PreparedFoliage", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, prepared], "foliage"),
-            ("OpaqueFoliage", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, opaque], "foliage"),
-            ("Temporal", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, override, temporal], "temporal"),
+            ("Foliage", "CreateShaders", "CandidateFeatureUnavailable", [shared, foliage, temporal], "foliage"),
+            ("PreparedFoliage", "CreateShaders", "CandidateFeatureUnavailable", [shared, prepared], "foliage"),
+            ("OpaqueFoliage", "CreateShaders", "CandidateFeatureUnavailable", [shared, opaque], "foliage"),
+            ("Temporal", "CreateShaders", "CandidateFeatureUnavailable", [shared, override, temporal], "temporal"),
+            ("Coverage", "vkCreateShaderModule", "NativeCallFailed", [shared, coverage], "coverage"),
             ("BundledFoliage", "CreateShaders", "CandidateFeatureUnavailable", [compiled, colour], "foliage"),
             ("BundledFoliageMotion", "CreateShaders", "FloatControlsUnavailable", [motion, compiled, colour], "foliage"),
             ("BundledFoliageCascade", "CreateShaders", "VertexInputSpecializationUnsupported", [cascade], "foliage"),
@@ -406,7 +408,7 @@ class ReceiptTests(unittest.TestCase):
         ]
         for name, operation, detail, callers, _ in cases:
             self.inventory.append(f"Example.{name}")
-            bundled = operation in ("CreateShaders", "vkCreateShaderModule")
+            bundled = operation in ("CreateComputeShader", "CreateShaders", "vkCreateShaderModule")
             refusal = {"type": "KhaozEngine.Gpu.Vulkan.VulkanFeatureException", "call": operation,
                        "reason": detail if bundled else "CandidateFeatureUnavailable",
                        "identifiers": {} if bundled else {"FeatureName": detail},

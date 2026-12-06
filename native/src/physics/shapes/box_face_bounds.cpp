@@ -44,9 +44,10 @@ std::optional<JPH::Mat44> cube_rotation(JPH::QuatArg rotation) {
     // The common magnitude cancels. Products of the signs divided by the squared norm are dyadic.
     const auto [x, y, z, w] = signs;
     const float k = 2.0f / static_cast<float>(count);
-    return JPH::Mat44({1 - k * (y * y + z * z), k * (x * y + z * w), k * (x * z - y * w), 0},
-                      {k * (x * y - z * w), 1 - k * (x * x + z * z), k * (y * z + x * w), 0},
-                      {k * (x * z + y * w), k * (y * z - x * w), 1 - k * (x * x + y * y), 0}, {0, 0, 0, 1});
+    return JPH::Mat44(JPH::Vec4(1 - k * (y * y + z * z), k * (x * y + z * w), k * (x * z - y * w), 0),
+                      JPH::Vec4(k * (x * y - z * w), 1 - k * (x * x + z * z), k * (y * z + x * w), 0),
+                      JPH::Vec4(k * (x * z + y * w), k * (y * z - x * w), 1 - k * (x * x + y * y), 0),
+                      JPH::Vec4(0, 0, 0, 1));
 }
 
 void BoxFaceBounds::include(const RepresentedLeaf& leaf) {

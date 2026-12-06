@@ -536,6 +536,11 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
         ok(khaoz_gpu_commands_set_pipeline(owner, list, pso, nullptr));
         draw_triangle(owner, list);
         ok(khaoz_gpu_commands_copy_texture(owner, list, target, staging, nullptr, nullptr));
+        draw_triangle(owner, list);
+        auto state = record<khaoz_gpu_attachment_clear_state>();
+        ok(khaoz_gpu_commands_read_attachment_clear_state(owner, list, &state, nullptr));
+        CHECK(state.consumed_batches == 1);
+        CHECK(state.pending_color_mask == 0);
         ok(khaoz_gpu_commands_end(owner, list, nullptr));
         for (auto id : {pso, fb, target})
             ok(khaoz_gpu_resource_destroy(owner, id, nullptr));

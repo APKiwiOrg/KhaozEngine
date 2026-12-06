@@ -160,7 +160,7 @@
     "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
   ],
   "parity_families": [
-    {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable", "CompiledProgramsUnavailable", "PreciseMathUnavailable"], "operation": ["CreateComputeShader", "CreateComputeShaderFromSpirv", "CreateComputePipeline", "SetComputePipeline", "SetComputeResourceSet", "Dispatch"]},
+    {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable", "CompiledProgramsUnavailable"], "operation": ["CreateComputeShader", "CreateComputeShaderFromSpirv", "CreateComputePipeline", "SetComputePipeline", "SetComputeResourceSet", "Dispatch"]},
     {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable"], "feature": ["StructuredBufferReadWrite", "StorageImage", "Compute", "TextureReadWrite"]},
     {"family": "textures-msaa", "owner": "S4", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateTexture", "CreateFramebuffer", "ResolveTexture", "ResolveTexturePreserving"]},
     {"family": "shadow-capability", "owner": "S4", "reason": ["CandidateFeatureUnavailable"], "feature": ["ShadowMaps", "SupportsShadowMaps"]},
@@ -808,7 +808,6 @@
     },
     {
       "assembly": "KhaozEngine.Showcase.Tests",
-      "provider": "candidate",
       "reason": "Requires a supported RID with no staged native library.",
       "methods": [
         "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionRefusesAMissingLibrary"

@@ -232,11 +232,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Ocean FFT](docs/SHADERS.md#ocean-fft)
 - Shader bundles now require format v3 with typed graphics and compute entries. Rebuild assemblies
   that embed v1 or v2. Compute entries carry validated workgroup dimensions and expose their arithmetic
-  policy as `GpuComputeProgram.PreciseMath`. For precise compute, managed Vulkan requires float controls,
-  both Metal providers disable fast math and Direct3D 11 enables IEEE strictness. Managed Vulkan without
-  float controls reports `GpuShaderPolicyUnsupportedException` with stage `Compute` and reason
-  `FloatControlsUnavailable`. The opt-in C++ Vulkan candidate uses the same exception and stage with
-  reason `PreciseMathUnavailable`.
+  policy as `GpuComputeProgram.PreciseMath`. For precise compute, both Metal providers disable fast math
+  and Direct3D 11 enables IEEE strictness. Both Vulkan providers require float controls and report
+  `GpuShaderPolicyUnsupportedException` with stage `Compute` and reason `FloatControlsUnavailable`
+  when the selected device lacks them.
   [Compute precision](docs/SHADERS.md#precise-compute-math)
 - Factories serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
   must implement or forward `CreateShaders(GpuShaderProgram)`. Factories serving the FFT ocean or equipment

@@ -2,7 +2,6 @@ using System;
 using System.Security.Cryptography;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
-using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -47,16 +46,6 @@ public sealed class VulkanBundledComputePrecisionTests
         Assert.Equal(GpuShaderPolicyRefusal.FloatControlsUnavailable, refusal.Reason);
         Assert.Equal(GpuShaderStages.Compute, refusal.Stage);
         Assert.Empty(fixture.ShaderApi.Created);
-    }
-
-    [Fact]
-    public void Cpp_adapter_refuses_precise_compute_before_accessing_the_native_device()
-    {
-        var factory = new CppGpuFactory(null!);
-        var refusal = Assert.Throws<GpuShaderPolicyUnsupportedException>(
-            () => factory.CreateComputeShader(ComputePreciseMathGpuTests.Program(precise: true)));
-        Assert.Equal(GpuShaderPolicyRefusal.PreciseMathUnavailable, refusal.Reason);
-        Assert.Equal(GpuShaderStages.Compute, refusal.Stage);
     }
 
     static byte[] DriverBytes(VulkanResourceFixture fixture, GpuPipelineStageIdentity stage)

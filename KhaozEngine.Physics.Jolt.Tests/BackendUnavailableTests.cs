@@ -22,6 +22,7 @@ public sealed class BackendUnavailableTests
     [NativeTheory]
     [InlineData((int)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_EVIDENCE)]
     [InlineData((int)khaoz_leaf_record_kind.KHAOZ_RECORD_REBASE_LEAF_EVIDENCE)]
+    [InlineData((int)khaoz_record_kind.KHAOZ_RECORD_LIVE_ORIGIN)]
     public void WorldCreationRequiresTickAndPreviewEvidence(int missing) =>
         CheckEvidenceSupport((khaoz_leaf_record_kind)missing);
 

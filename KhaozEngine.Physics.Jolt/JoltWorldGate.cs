@@ -33,7 +33,8 @@ internal sealed class JoltWorldGate
             khaoz_rebase_evidence preview = new() { origin = new() { x = 1 } };
             if (Supports(khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_EVIDENCE, null) &&
                 Supports(khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE, null) &&
-                Supports(khaoz_leaf_record_kind.KHAOZ_RECORD_REBASE_LEAF_EVIDENCE, &preview))
+                Supports(khaoz_leaf_record_kind.KHAOZ_RECORD_REBASE_LEAF_EVIDENCE, &preview) &&
+                SupportsOrigin())
                 return native;
 
             var probe = NativeLibraryGate.Probe();
@@ -53,6 +54,19 @@ internal sealed class JoltWorldGate
             if (evidenceReadInterceptor is not null)
                 status = evidenceReadInterceptor(false, (uint)kind, null, status, ref counts);
             return status == 0 && counts.written == 0 && counts.required == 0;
+        }
+
+        // Checkpoint restore reads the native origin, which an older library of the same ABI cannot supply.
+        bool SupportsOrigin()
+        {
+            khaoz_vec3 origin = new() { x = float.NaN, y = float.NaN, z = float.NaN };
+            khaoz_counts counts = default;
+            int status = native.Read(0, khaoz_record_kind.KHAOZ_RECORD_LIVE_ORIGIN, &origin, 1, &counts);
+            if (evidenceReadInterceptor is not null)
+                status = evidenceReadInterceptor(false, (uint)khaoz_record_kind.KHAOZ_RECORD_LIVE_ORIGIN, &origin,
+                    status, ref counts);
+            return status == 0 && counts.written == 1 && counts.required == 1 &&
+                origin.x == 0 && origin.y == 0 && origin.z == 0;
         }
     }
 

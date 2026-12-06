@@ -18,15 +18,17 @@ FullscreenVaryings vertexMain(uint vertexId : SV_VertexID) { return fullscreenTr
 float4 fragmentMain(FullscreenVaryings input) : SV_Target0
 {
     float2 uv = input.uv;
+    float2 uvDx = ddx(uv);
+    float2 uvDy = ddy(uv);
     int radius = int(Blur.Params.x);
     float2 dir = Blur.Params.yz * Blur.Texel.xy;
-    float3 sum = Src.Sample(Samp, uv).rgb * Blur.Weights[0].x;
+    float3 sum = Src.SampleGrad(Samp, uv, uvDx, uvDy).rgb * Blur.Weights[0].x;
     for (int i = 1; i <= radius; i++)
     {
         float weight = Blur.Weights[i].x;
         float2 offset = dir * float(i);
-        sum += Src.Sample(Samp, uv + offset).rgb * weight;
-        sum += Src.Sample(Samp, uv - offset).rgb * weight;
+        sum += Src.SampleGrad(Samp, uv + offset, uvDx, uvDy).rgb * weight;
+        sum += Src.SampleGrad(Samp, uv - offset, uvDx, uvDy).rgb * weight;
     }
     return float4(sum, 1.0);
 }

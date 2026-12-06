@@ -42,8 +42,9 @@ with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
 defines `KHAOZ_COLOR_GRADE=1` to add the lookup texture at set 0, binding 3, and blends its result after tonemapping.
 FXAA samples mip zero because the final blit generates the mip chain after FXAA. Both bloom blur axes share
-one program with per-axis uniform buffers. The composite flips the blurred texture vertically to compensate
-for the three draws in the bloom branch. Distortion takes alpha from the unwarped source to preserve the
+one program with per-axis uniform buffers. The blur takes UV derivatives before the tap loop and uses them
+for every sample because the tap offsets are draw-uniform. The composite flips the blurred texture vertically
+to compensate for the three draws in the bloom branch. Distortion takes alpha from the unwarped source to preserve the
 background marker. Palette dithering uses pixel position for its 4-by-4 Bayer threshold and keeps source alpha.
 Both outline programs use `khaoz.edge` for normal creases, depth discontinuities and perspective distance fade.
 `post.edge` uses the chain's flip parity to align its normal and depth samples with the colour image.
@@ -65,10 +66,10 @@ settings. The sky-view LUT draws every enabled frame because it depends on the o
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
 Both derive their coordinates from pixel position and write alpha 1. The sky selects the palette gradient
-or the physical directional LUT lookup and solar disc in `khaoz.atmosphere`. In physical mode it selects
-discs from uniform data so the one-pixel feather derivatives run before the planet-limb test discards
-radiance. The starfield hashes a fixed grid of screen-space cells. Both renderers load their programs at
-construction and reuse the shader sets when the output pipeline is rebuilt.
+or the physical directional LUT lookup and solar disc in `khaoz.atmosphere`. In physical mode a fixed
+eight-slot loop visits discs using draw-uniform count and type checks. The one-pixel feather derivatives
+run before the planet-limb test rejects radiance. The starfield hashes a fixed grid of screen-space cells.
+Both renderers load their programs at construction and reuse the shader sets when the output pipeline is rebuilt.
 
 ### Opaque ambient occlusion
 
@@ -467,11 +468,11 @@ with `ProgramId`, `Variant` and `EntryPoint`.
 - Fragment derivatives and implicit-LOD samples execute in uniform control flow before any discard or
   pixel-dependent return. Water measures the footprint and shades reflected sky discs before triangle
   depth and optics rejection, then carries the prepared reflection into surface lighting. The SPIR-V
-  guard checks every bundled ground and temporal fragment and every family that discards. Core Vulkan
-  `OpImageGather` reads the base level without derivatives when its six-word instruction has only the
-  required operands. Gather forms with image operands and other gather opcodes still require uniform
-  control flow. Render test programs with the `landing12Readers.derivative-negative-*` prefix deliberately
-  violate the guard. Exclude those IDs from the [bundle-wide derivative scan](https://github.com/APKiwiOrg/KhaozEngine/issues/1984).
+  guard checks every graphics program and variant in all shipped bundles and all bundles embedded in
+  `KhaozEngine.Render.Tests`. It excludes only the deliberate `landing12Readers.derivative-negative-*`
+  fixtures. Core Vulkan `OpImageGather` reads the base level without derivatives when its six-word
+  instruction has only the required operands. Gather forms with image operands and other gather opcodes
+  still require uniform control flow.
 - Each discard belongs in the fragment entry and immediately returns a zero-initialized target result.
   A shared helper returns its rejection decision to the entry. Metal can otherwise continue after the
   discard and leave stale attachment data. The emitted MSL guard checks every Render3D fragment variant

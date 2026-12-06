@@ -152,6 +152,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// </para>
         /// <para>THE CALLER HOLDS THE SUBMIT LOCK, because this goes through the one queue.</para>
         /// </summary>
-        VulkanPresentOutcome Present(ulong swapchain, uint imageIndex, ulong waitSemaphore);
+        VulkanPresentOutcome Present(ulong swapchain, uint imageIndex, ulong waitSemaphore, ulong completionFence);
+
+        bool SupportsPresentFences { get; }
+        ulong CreatePresentFence();
+        void WaitForPresentFence(ulong fence);
+        void ResetPresentFence(ulong fence);
+        void DestroyPresentFence(ulong fence);
+        void WaitForPresentQueueIdle();
+        void ConsumeAbandonedSemaphore(ulong semaphore);
     }
 }

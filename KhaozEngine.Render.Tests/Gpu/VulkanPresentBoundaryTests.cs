@@ -33,8 +33,9 @@ namespace KhaozEngine.Tests.Gpu
             internal VulkanPresentBoundary Boundary { get; }
 
             internal Rig(VulkanAcquireMode mode = VulkanAcquireMode.Semaphore, bool vsync = true,
-                int framesInFlight = 3)
+                int framesInFlight = 3, bool supportsPresentFences = false)
             {
+                Swapchains.SupportsPresentFences = supportsPresentFences;
                 Boundary = new VulkanPresentBoundary(
                     Surfaces, Swapchains, FakeVulkanSurfaceApi.Handle, new VulkanExtent(1280, 720), vsync, mode,
                     framesInFlight, new object(), () => Drains++, Orphan, Waits);

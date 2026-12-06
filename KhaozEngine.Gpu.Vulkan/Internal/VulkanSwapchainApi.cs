@@ -7,26 +7,8 @@ using Semaphore = Silk.NET.Vulkan.Semaphore;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
-    /// <summary>
-    /// THE REAL DRIVER CALLS BEHIND <see cref="IVulkanSwapchainApi"/>, and nothing else. The acquire ring's
-    /// indexing, the <c>OUT_OF_DATE</c> state machine, the retry count, the retirement order and the acquire-wait
-    /// counter all sit above this line, which is what makes them decidable under <c>dotnet test</c> on a machine
-    /// with no Vulkan loader and no window (MV9).
-    ///
-    /// <para><b>EVERY RESULT IS MAPPED RATHER THAN CHECKED-AND-DISCARDED (V-W7).</b> The incumbent ignored
-    /// <c>vkQueuePresentKHR</c>'s result entirely, so it could never learn that the surface it presented to changed
-    /// underneath it, and it treats <c>VK_SUBOPTIMAL_KHR</c> as a plain success because Vulkan's success codes are
-    /// zero and positive. Both distinctions are the whole content of the boundary above, so they arrive there as
-    /// separate outcomes rather than as a <c>VkResult</c> somebody has to remember to read correctly.</para>
-    ///
-    /// <para><b>THE ONE <c>VkFence</c> IN THIS BACKEND LIVES HERE, and only for the kill switch.</b> The
-    /// completion model is one timeline semaphore (V-F1) and there is no <c>VkFence</c> anywhere else. The stall
-    /// mode reproduces the incumbent's acquire exactly, which means a fence and a blocking
-    /// <c>vkWaitForFences</c>, so the fence is created lazily on the first stalling acquire, reset between uses
-    /// and destroyed with this object. Nothing above this line knows it exists, which is what keeps the removal
-    /// of the switch at rollout gate 4 a deletion of one path rather than an unpicking.</para>
-    /// </summary>
-    internal sealed unsafe class VulkanSwapchainApi : IVulkanSwapchainApi, IDisposable
+    /// <summary>Adapts Vulkan window synchronization and swapchain operations to managed handles.</summary>
+    internal sealed unsafe partial class VulkanSwapchainApi : IVulkanSwapchainApi, IDisposable
     {
         readonly Vk _vk;
         readonly Device _device;
@@ -38,16 +20,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         Fence _acquireFence;
         bool _disposed;
 
-        /// <param name="vk">The instance's loaded API.</param>
-        /// <param name="instance">The shared instance, needed to resolve the per-device swapchain entry points.</param>
-        /// <param name="device">The device every object here is a child of.</param>
-        /// <param name="queue">The device's ONE graphics queue, which also presents (V-N5).</param>
-        /// <param name="loss">The device's loss latch, which every result here is checked against.</param>
-        /// <param name="liveness">The device's liveness token, which gates every destroy.</param>
-        /// <exception cref="NotSupportedException">The device carries no <c>VK_KHR_swapchain</c>, which means a
-        /// headless device was handed to a windowed path.</exception>
         internal VulkanSwapchainApi(Vk vk, Instance instance, Device device, Queue queue,
-            VulkanDeviceLossLatch loss, IDeviceLiveness liveness)
+            VulkanDeviceLossLatch loss, IDeviceLiveness liveness, bool supportsPresentFences)
         {
             ArgumentNullException.ThrowIfNull(vk);
             ArgumentNullException.ThrowIfNull(loss);
@@ -58,6 +32,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _queue = queue;
             _loss = loss;
             _liveness = liveness;
+            SupportsPresentFences = supportsPresentFences;
 
             if (!vk.TryGetDeviceExtension(instance, device, out KhrSwapchain swapchain))
             {
@@ -243,14 +218,25 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         internal int? LastQueuePresent { get; private set; }
 
-        public VulkanPresentOutcome Present(ulong swapchain, uint imageIndex, ulong waitSemaphore)
+        public VulkanPresentOutcome Present(ulong swapchain, uint imageIndex, ulong waitSemaphore,
+            ulong completionFence)
         {
+            if (_liveness.IsDead) return VulkanPresentOutcome.DeviceLost;
+
             var chain = new SwapchainKHR(swapchain);
             var wait = new Semaphore(waitSemaphore);
             uint index = imageIndex;
+            var fence = new Fence(completionFence);
+            var completion = new SwapchainPresentFenceInfoKHR
+            {
+                SType = StructureType.SwapchainPresentFenceInfoKhr,
+                SwapchainCount = 1,
+                PFences = &fence,
+            };
 
             var info = new PresentInfoKHR(
                 sType: StructureType.PresentInfoKhr,
+                pNext: completionFence == 0 ? null : &completion,
                 waitSemaphoreCount: waitSemaphore == 0 ? 0u : 1u,
                 pWaitSemaphores: waitSemaphore == 0 ? null : &wait,
                 swapchainCount: 1,
@@ -262,17 +248,15 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return Interpret(result, "vkQueuePresentKHR");
         }
 
-        /// <summary>Destroy the stall mode's fence, if one was ever made. Every other object this type creates
-        /// belongs to a swapchain generation and is destroyed with it.</summary>
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
 
-            if (_acquireFence.Handle == 0 || _liveness.IsDead) return;
-
-            _vk.DestroyFence(_device, _acquireFence, null);
+            DestroyPresentFence(_acquireFence.Handle);
+            DestroyPresentFence(_abandonedWaitFence.Handle);
             _acquireFence = default;
+            _abandonedWaitFence = default;
         }
 
         VulkanPresentOutcome Interpret(Result result, string call)

@@ -40,7 +40,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         bool _disposed;
 
         VulkanInstance(Vk api, Instance handle, uint apiVersion, VulkanInstanceValidation validation,
-            VulkanDebugMessenger? messenger, string[] extensions)
+            VulkanDebugMessenger? messenger, string[] extensions, VulkanSurfaceMaintenance surfaceMaintenance)
         {
             Api = api;
             Handle = handle;
@@ -49,11 +49,13 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             ValidationConfiguration = validation;
             Messenger = messenger;
             EnabledExtensions = Array.AsReadOnly(extensions);
+            SurfaceMaintenance = surfaceMaintenance;
         }
 
         /// <summary>The loaded Vulkan entry points. One <c>Vk</c> for the instance, shared by every device on
         /// it.</summary>
         internal Vk Api { get; }
+        internal VulkanSurfaceMaintenance SurfaceMaintenance { get; }
 
         /// <summary>The instance handle itself.</summary>
         internal Instance Handle { get; }
@@ -153,7 +155,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 ? VulkanInstanceLayout.WindowedInstanceExtensions(key.Window, validation)
                 : VulkanInstanceLayout.HeadlessInstanceExtensions(validation);
 
-            string[] extensions = Available(wantedExtensions, EnumerateExtensionNames(globals), "instance extension");
+            HashSet<string> availableExtensions = EnumerateExtensionNames(globals);
+            var enabledExtensions = new List<string>(Available(wantedExtensions, availableExtensions, "instance extension"));
+            var surfaceMaintenance = key.Windowed
+                ? VulkanPresentFenceSupport.EnableInstanceExtensions(enabledExtensions, availableExtensions)
+                : VulkanSurfaceMaintenance.None;
+            string[] extensions = enabledExtensions.ToArray();
             string[] layers = Available(VulkanInstanceLayout.InstanceLayers(validation),
                 EnumerateLayerNames(enumerateLayers), "instance layer");
 
@@ -178,7 +185,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 if (messenger is not null) log.Info("Vulkan validation debug-utils messenger created.");
                 if (validation != VulkanValidationMode.Off) log.Info(VulkanValidation.ActiveDescription(validation));
 
-                return new VulkanInstance(vk, handle, apiVersion, configuration, messenger, extensions);
+                return new VulkanInstance(vk, handle, apiVersion, configuration, messenger, extensions,
+                    surfaceMaintenance);
             }
             catch
             {

@@ -1,5 +1,6 @@
 using KhaozEngine.Tests.Physics;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.MapDoc;
@@ -60,6 +61,7 @@ public class MapPhysicsRegistrationTests
     {
         var world = NativeWorldFixtures.BuildStackedCave();
         using var physics = PhysicsBackendWorlds.CreateDefault();
+        var evidence = (IPhysicsStaticEvidence)physics;
         using var r = MapPhysicsRegistration.Register(world, physics);
         var chunk = r.Handles.First(h => r.TryOwner(h, out var o) && o.Kind == MapStaticKind.TerrainChunk && o.OwnerId == NativeWorldFixtures.LowerFloorChunkId);
         var expected = world.Terrain.Chunks.Single(c => c.ChunkId == NativeWorldFixtures.LowerFloorChunkId);
@@ -73,6 +75,17 @@ public class MapPhysicsRegistrationTests
                 .Where(id => TriangleContainsXz(mesh, id, local)).ToArray();
             Assert.Equal(at == NativeWorldFixtures.OnLowerFloorTriangleEdge ? 2 : 1, expectedFaces.Length);
             using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
+            if (evidence.MayDriftFromAuthored && expectedFaces.Length == 2)
+            {
+                Vector3 represented = RepresentedEdgeAt(evidence, lease, chunk, at, expectedFaces);
+                CapsuleIncidentFace previous = faces[0];
+                var edge = ((IPhysicsCapsuleFeatures)physics).QueryCapsuleFeature(lease, chunk, new CapsuleShape(0.2f, 0.4f),
+                    Pose.At(represented + new Vector3(0, 0.405f, 0)), 0.01f, faces);
+                Assert.Equal(CapsuleFeatureStatus.Unresolved, edge.Status);
+                Assert.Equal(0, edge.Written);
+                Assert.Equal(previous, faces[0]);
+                continue;
+            }
             var result = ((IPhysicsCapsuleFeatures)physics).QueryCapsuleFeature(lease, chunk, new CapsuleShape(0.2f, 0.4f), Pose.At(at + new Vector3(0, 0.405f, 0)), 0.01f, faces);
             Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
             Assert.Equal(expectedFaces, faces[..result.Written].ToArray().Select(face => face.FaceId).Order().ToArray());
@@ -82,6 +95,32 @@ public class MapPhysicsRegistrationTests
                 Assert.Equal(expected.TriangleOwners[faces[i].FaceId], face);
                 Assert.Equal(MapFaceRole.SupportFloor, expected.TriangleRoles[faces[i].FaceId]);
             }
+        }
+    }
+
+    static Vector3 RepresentedEdgeAt(IPhysicsStaticEvidence evidence, IPhysicsQueryLease lease,
+        StaticHandle chunk, Vector3 authored, int[] expectedFaces)
+    {
+        var faces = new Dictionary<int, PhysicsEvidencePoint[]>();
+        var extent = new Vector3(0.01f);
+        Assert.Equal(PhysicsEvidenceStatus.Complete,
+            evidence.CaptureStaticEvidence(lease, authored - extent, authored + extent, 256, Visit));
+        PhysicsEvidencePoint[] shared = faces[expectedFaces[0]].Intersect(faces[expectedFaces[1]]).ToArray();
+        Assert.Equal(2, shared.Length);
+        var a = shared[0];
+        var b = shared[1];
+        Assert.InRange(authored.X, Math.Min(a.X, b.X), Math.Max(a.X, b.X));
+        double z = a.Z + (authored.X - a.X) * (b.Z - a.Z) / (b.X - a.X);
+        var represented = new Vector3(authored.X, (float)a.Y, (float)z);
+        Assert.Equal(a.Y, b.Y);
+        Assert.Equal(a.Y, (double)represented.Y);
+        Assert.Equal((b.X - a.X) * (represented.Z - a.Z), (b.Z - a.Z) * (represented.X - a.X));
+        return represented;
+
+        bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+        {
+            if (face.Static == chunk && expectedFaces.Contains(face.Feature)) faces.Add(face.Feature, points.ToArray());
+            return true;
         }
     }
 

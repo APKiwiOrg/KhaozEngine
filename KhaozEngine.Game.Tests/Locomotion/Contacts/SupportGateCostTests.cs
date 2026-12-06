@@ -436,11 +436,13 @@ public class SupportGateCostTests(ITestOutputHelper output) : IDisposable
     public void GuardOracleCountsAMeshPlateOnlyWhileItsFrontFacesUp(float height, bool front)
     {
         using var scene = new SupportFootprintScene();
-        scene.Install(new BoxShape(new(4, 1, 4)), Pose.At(new(0, -1, 0)));
+        StaticHandle floor = scene.Install(new BoxShape(new(4, 1, 4)), Pose.At(new(0, -1, 0)));
         StaticHandle plate = scene.Install(new TriangleMeshShape(
             [new(-1, height, -1), new(1, height, -1), new(-1, height, 1), new(1, height, 1)],
             front ? [0, 1, 2, 1, 3, 2] : [0, 2, 1, 1, 2, 3]), Pose.Identity);
         Assert.All(scene.Faces.Where(face => face.Static == plate), face => Assert.Equal(front, face.Normal.Y > 0));
+        Assert.True(scene.Physics.Raycast(new(0.25f, 1, 0.25f), -Vector3.UnitY, 2, out RayHit ray));
+        Assert.Equal(front ? plate : floor, ray.Body);
         // The probes start at 0.401, inside the plate at 0.5 and clear above the plate at 0.4005.
         var query = new FootSupportQuery(Vector2.Zero, 0, 0.2f, 0.4f, 0.4f, MathF.Cos(MathF.PI / 4));
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
@@ -450,7 +452,11 @@ public class SupportGateCostTests(ITestOutputHelper output) : IDisposable
         SupportStatus expected = front ? SupportStatus.Refused : SupportStatus.Walkable;
         Assert.Equal(expected, candidate.Status);
         Assert.Equal(expected, oracle.Status);
-        if (!front) Assert.Equal(0, oracle.Height);
+        if (!front)
+        {
+            Assert.Equal(0, candidate.Height);
+            Assert.Equal(0, oracle.Height);
+        }
     }
 
     [Fact]

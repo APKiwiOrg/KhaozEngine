@@ -71,7 +71,9 @@ value is therefore compared against a proof interval widened by the audited erro
 against its own trees and preserves exact authored containment where its representation is exact.
 
 For closest mesh features, Jolt excludes strictly more distant candidates using their squared-distance
-bounds. Bepu retains its source-order reduction policy. See the
+bounds. A shared edge is decided against the represented coordinates. If the closest witness or its
+complete incidence cannot be proved, the query returns `Unresolved` without publishing an owner.
+Bepu retains its source-order reduction policy. See the
 [finite mesh proof](design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md).
 
 For Jolt capsule contacts, endpoints strictly in front of a mesh face rule out an interior plane
@@ -122,7 +124,14 @@ Jolt's stationary proposal check can select triangle candidates through the repr
 local bounds index when the installed mesh is aligned. Spatially disjoint triangles spend their
 original descendant budget without running the closest-feature solver. Candidate order and the
 closed sweep proof for each remaining triangle follow source order. Meshes outside the indexed
-admission domain use the exhaustive proof.
+admission domain use the exhaustive proof. The stationary start of a downward support proposal can
+exclude a triangle when the whole upright axis is certified strictly behind its face. A crossing
+or uncertain axis still needs the stationary sweep proof. Raw mesh rays retain their one-sided rule.
+
+When a Jolt mesh exceeds the footprint's source cache capacity, the proposal and member passes query
+its represented bounds index before constructing polygons. Each phase bounds the work spent on visited
+nodes and candidate triangles. The member phase shares its allowance across both column passes and
+still refuses at the footprint's member limit.
 
 ## Rigid bodies and constraints
 

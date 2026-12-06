@@ -83,7 +83,12 @@ internal partial class SupportFootprintProof
     internal int MemberCountForTests => _count;
     internal int MemberCount => _count;
     private int[]? _uncachedFaceIndices;
-    internal Span<int> UncachedFaceIndices => _uncachedFaceIndices ??= new int[PhysicsCandidateIndex.MaximumWork];
+    internal Span<int> UncachedFaceIndices(int capacity)
+    {
+        if (_uncachedFaceIndices is null || _uncachedFaceIndices.Length < capacity)
+            _uncachedFaceIndices = new int[capacity];
+        return _uncachedFaceIndices.AsSpan(0, capacity);
+    }
 
     /// <summary>Lets CurvedWork verify the below-band pass used by its late-refusal regression.</summary>
     internal bool BelowBandPassForTests => _belowBandPass;

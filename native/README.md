@@ -814,9 +814,12 @@ with no skips. The loader suite additionally requires its named cases.
 
 Product CI stages verified host parts before building selected physics tests. Release CI, the
 main and scheduled or dispatched GPU and terrain lanes, and the rebase and navigation research
-lanes resolve retained Product CI artifacts. The GPU, terrain and navigation PR lanes still use
-the Bepu defaults. A narrow CI filter uses the `NativePhysicsStageCanary` trait to require one
-successful Jolt test before applying its regular filter.
+lanes resolve retained Product CI artifacts. On pull requests targeting main, GPU, terrain and
+navigation use their RID part from the Product CI run or an attested retained part resolved by
+Scope. They set `KE_NATIVE_PHYSICS=1` and keep their normal filters. A narrow CI filter uses the
+`NativePhysicsStageCanary` trait to require one successful Jolt test before applying its regular
+filter. The PR receipt binds the producer run, attempt, job and upload digest to the RID, ABI,
+digest and path of the native image loaded in that canary's test host.
 
 For a local Release test build, `scripts/build-release-tests.sh` resolves an explicit
 `KHAOZ_NATIVE_STAGE`, a verified cache entry, or a matching hosted RID part. It can build a
@@ -877,7 +880,8 @@ package, with two uninterrupted runs and one restore in each worker mode.
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
-a cache miss from matching artifacts on a successful Product CI run. A pull request run counts only
+a cache miss from matching artifacts on a successful Product CI run.
+A pull request run counts only
 when its head repository is this repository, because a fork's pull request runs the fork's workflow
 and its logged checkout and uploads cannot be trusted. If the stage is unavailable,
 dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and

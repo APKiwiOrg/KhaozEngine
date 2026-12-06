@@ -263,8 +263,8 @@ namespace KhaozEngine.Tests.Gpu
         /// only read properties would go quiet exactly where the swapchain pair went wrong.
         /// </para>
         /// <para>
-        /// IT RUNS ONLY WHERE A REAL DEVICE EXISTS, which in this net is the two Linux legs of
-        /// <c>cross-platform-gpu.yml</c> and nothing else: a developer Mac has no loader and the Windows runners
+        /// IT RUNS ONLY WHERE A REAL DEVICE EXISTS, which in CI is the Vulkan matrix and sync validation.
+        /// A developer Mac has no loader and the Windows runners
         /// have no ICD, so both take the early return below. That is why the stale swapchain assertion this row
         /// used to make was invisible to every local run and red on BOTH Linux legs of every full-tier dispatch
         /// from the 2026-08-09 cron onward (https://github.com/APKiwiOrg/KhaozEngine/issues/622). A row whose only

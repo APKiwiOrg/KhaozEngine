@@ -549,8 +549,7 @@ What it owns today:
   carry a binding table, validated workgroup dimensions and the stored `PreciseMath` flag. Either inherited factory default throws
   `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`.
   Pipeline creation requires the program's bindings and the pipeline's layouts to match one to one, refused with
-  `BundleLayoutMismatch`. Objective-C Metal loads both program kinds. The headless C++ Metal candidate
-  loads graphics programs and refuses compiled compute programs with `CompiledProgramsUnavailable`.
+  `BundleLayoutMismatch`. Objective-C Metal and the headless C++ Metal candidate load both program kinds.
   See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md) for graphics and readback limits.
   [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
 - **Runtime GLSL compilation is memoized across devices** (since 17.37.0,
@@ -724,8 +723,9 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.DepthAttachmentMissing` | Refuses a depth clear when the bound framebuffer declares no depth attachment. | `Command` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.PipelineOutputsIncompatible` | Refuses a native Vulkan candidate draw when pipeline and framebuffer outputs differ. | `Command`, `PipelineColourCount` and `FramebufferColourCount` for a count mismatch, or `ColourAttachmentIndex`, `PipelineFormat` and `FramebufferFormat` for a format mismatch. The index is null for depth and the format is null for an absent attachment. |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.AttachmentSampled` | Refuses a native Vulkan candidate draw that samples an attachment of its bound framebuffer. | `Command`, `Slot`, `Binding` |
-| `GpuRecordingStateException`, `GpuRecordingStateRefusal.ResourceSetNotBound` | Refuses a native Vulkan candidate draw with a required resource set missing. | `Backend`, `Command`, `Slot` |
-| `GpuRecordingStateException`, `GpuRecordingStateRefusal.ResourceSetIncompatible` | Refuses a native Vulkan candidate draw with an incompatible resource-set layout. | `Backend`, `Command`, `Slot` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.ResourceSetNotBound` | Refuses a native Vulkan candidate draw or Metal dispatch with a required resource set missing. | `Backend`, `Command`, `Slot` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.ResourceSetIncompatible` | Refuses a native Vulkan candidate draw with an incompatible layout or a Metal dispatch with a same-namespace incompatible layout. | `Backend`, `Command`, `Slot` |
+| `MetalBindRecordsStateException`, `MetalBindRecordsRefusal.IndexSpaceMismatch` | Refuses a Metal dispatch or managed Metal draw with an argument in the wrong namespace. | `Set`, `Binding`, `Stage`, `ExpectedSpace`, `ActualSpace`, `ArgumentIndex` |
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.VertexBufferNotBound` | Refuses a native Vulkan candidate draw with a required vertex input slot unbound. | `Backend`, `Command`, `Slot` |
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.IndexBufferNotBound` | Refuses a native Vulkan candidate indexed draw with no index buffer. | `Backend`, `Command` |
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.VertexFetchOutOfRange` | Refuses a native Vulkan candidate draw whose non-indexed vertex or instance window exceeds its stream. | `Backend`, `Command`, `Slot` |
@@ -786,7 +786,7 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.ShaderPayloadKindUnknown` or `ShaderPayloadKindsMismatch` | Refuses an unknown native payload kind or different kinds in the two graphics stages. | `Stage`, `RejectedValue`, plus `ExpectedPayloadKind` for a mismatch |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.MslSourceInvalid` or `ShaderEntryPointInvalid` | Refuses empty, invalid UTF-8 or NUL-containing MSL source or entry names, and overlong entry names. | `Stage`, `ByteLength` |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.ShaderPrecisionFlagInvalid` | Refuses a native shader precision flag outside the binary range. | `Stage`, `RejectedValue` |
-| `ShaderValidationArgumentException`, `ShaderValidationRefusal.WorkgroupDimensionInvalid` | Refuses a zero workgroup dimension or the dimension that makes the cumulative product exceed `UInt32.MaxValue`. | `Stage`, `WorkgroupAxis` (zero-based), `RejectedValue` |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.WorkgroupDimensionInvalid` | Refuses a zero workgroup dimension, a cumulative product above `UInt32.MaxValue`, or a Metal compute local size that exceeds its axis or pipeline limit. | `Stage`, `WorkgroupAxis` (zero-based), `RejectedValue` |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.ShaderBindingKindInvalid`, `ShaderBindingVisibilityInvalid` or `ShaderBindingSlotDuplicate` | Refuses an unknown resource kind, incompatible stage visibility or a repeated logical slot. | `Stage` (binding visibility), `Set`, `Binding`, `ResourceKind` |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.MetalBindingIndexInvalid` | Refuses an active Metal pipeline argument omitted by the bundled binding table. | `Stage`, `MetalNamespace` (0 for buffer, 1 for texture, 2 for sampler or `UInt32.MaxValue` outside those namespaces), `MetalIndex`. `Set` and `Binding` are null. |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.MetalBindingNamespaceMismatch` or `MetalBindingIndexDuplicate` | Refuses a Metal argument namespace that conflicts with the resource kind or an index repeated within that namespace. These checks apply to MSL payloads. | `Stage` (binding visibility), `Set`, `Binding`, `ResourceKind`, `MetalNamespace`, `MetalIndex` |

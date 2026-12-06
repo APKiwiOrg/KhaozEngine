@@ -16,10 +16,9 @@ Recorded uniform uploads snapshot the input and apply byte ranges in list order.
 replay once the segment's completion prefix and any overlapping CPU map have cleared.
 A pending fence stays pending while healthy device teardown drains. It becomes terminal on loss or when
 disposal completes.
-The candidate loads graphics programs from Slang v3 bundles through the shared native ABI. It compiles
-and caches successful MSL stages by source, entry name, stage and Apple compile options. Bundled
-indices drive each stage's buffer, texture and sampler batches. Metal pipeline reflection identifies
-the stages that use
+The candidate loads graphics and compute programs from Slang v3 bundles through the shared native ABI. It compiles and caches
+successful MSL stages by source, entry name, stage and Apple compile options. Bundled indices drive each
+stage's buffer, texture and sampler batches. Metal pipeline reflection identifies the stages that use
 each binding, and pipeline creation refuses a layout that omits a required stage or a bundle that omits an active
 argument. The missing argument has a [structured refusal](../KhaozEngine.Gpu/README.md#refusals) with its
 stage, Metal namespace and physical index. The recording captures the uniform segment, preserves draw order
@@ -27,7 +26,10 @@ and keeps encoded resources alive through completion.
 
 It renders color and depth passes at the selected device's supported sample counts. A color resolve
 closes the active encoder and uses a standalone pass. A pending clear stays deferred until a draw,
-blit, framebuffer change or recording end. Preserving resolve stores the original samples for later draws.
+texture copy, framebuffer change or recording end. A framebuffer bind ends an open compute encoder
+only when it changes the target or store intent and has a clear to apply. Dispatch, buffer blits and mip
+generation on an independent texture preserve the clear. Mip generation applies a clear owed to its source
+base level before the blit. Preserving resolve stores the original samples for later draws.
 The device-owned point and linear samplers wrap on all axes.
 
 Private textures can be 2D images, arrays, cubes or cube arrays. Whole copies visit every mip and physical
@@ -44,8 +46,20 @@ bytes in the same staging subresource.
 Headless `Present` checks disposal, `ResizeSwapchain` is a no-op, and `SyncToVerticalBlank` stores the
 requested value. Windowed drawable handling uses the managed provider.
 
-Raw GLSL, compute, timestamps and pipeline diagnostics have typed refusals. Compiled compute programs
-refuse with `GpuCompiledShaderUnsupportedException` and reason `CompiledProgramsUnavailable`. Combined depth and
+Compute pipelines validate the kernel's local dimensions against the selected GPU's per-axis limits and
+the pipeline's total thread limit. Compute and graphics keep separate binds. Dispatch uses a serial encoder
+and tracked Metal resources. Transitioning between compute, render and blit encoders preserves dependencies
+and causes each new encoder to receive its own pipeline and argument state. Storage bindings use whole Private
+2D or array textures with shader read and write access. Before opening or changing a compute encoder, both
+Metal providers require each set used by the compiled kernel. A missing set raises
+`GpuRecordingStateException` with `ResourceSetNotBound`. An incompatible layout that stays in the
+expected namespaces raises that exception with `ResourceSetIncompatible`. Both identify `Dispatch`
+and the logical set slot. An active argument in the wrong Metal namespace raises
+`MetalBindRecordsStateException` with `IndexSpaceMismatch` and the set, binding, stage, expected
+namespace, actual namespace and native argument index. Dynamic offsets add the declared byte window to the recording's
+captured ring segment. Encoded accesses keep that segment in use through completion.
+
+Raw GLSL, timestamps and pipeline diagnostics have typed refusals. Combined depth and
 stencil transfers between a Private image and a staging buffer require a separate plane path.
 `MetalQueueException` identifies the refused command and carries the relevant fence, command-list
 capacity or driver error details.
@@ -1126,7 +1140,8 @@ and reset at `Begin`, so state from a prior recording cannot silently supply a f
 
 Apple documents limits on threads within a threadgroup. Its compute dispatch documentation
 and feature tables specify no per-axis threadgroup count ceiling below `uint.MaxValue`, so
-the shared group-count check cannot refuse a Metal dispatch.
+the shared group-count check cannot refuse a Metal dispatch. A zero on any axis records no work after
+recording and pipeline admission because Metal API validation rejects a zero-sized grid.
 [Metal compute dispatch](https://developer.apple.com/documentation/metal/mtlcomputecommandencoder/dispatchthreadgroups(_:threadsperthreadgroup:)), [Metal feature set tables](https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf).
 See the [shared dispatch refusal](../KhaozEngine.Gpu/README.md#refusals).
 
@@ -1196,8 +1211,8 @@ action waiting for a pass, so a blit opened over it would read the attachment as
 overwritten by the clear at `End`. `CopyTexture`, `CopyTextureSubresource` and the swapchain copy end that pass
 first, which is the same empty clear pass `End` and a framebuffer change use, and does nothing when no clear is
 pending. Direct3D 11 records its clear at the call, and Vulkan defers a clear until its pass opens and flushes it
-before a copy, so the three backends agree. `GenerateMipmaps` does not
-flush a pending clear yet ([#1432](https://github.com/APKiwiOrg/KhaozEngine/issues/1432)).
+before a copy, so the three backends agree. `GenerateMipmaps` applies a clear owed to the source
+base level before generating its mip chain. Mip generation on an independent texture leaves the clear pending.
 
 `CopyTextureSubresource` rejects an out-of-range mip as `mipLevel` and an out-of-range array layer as
 `arrayLayer`, so callers can identify which index needs correcting from `ArgumentOutOfRangeException.ParamName`.

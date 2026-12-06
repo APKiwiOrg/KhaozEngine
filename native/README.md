@@ -159,7 +159,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (18), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (19), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -230,14 +230,14 @@ already borrowed the device and was denied an activity lease reports pending acr
 observes latched loss. Fresh polls after revocation receive a stale-handle refusal. The managed adapter
 publishes terminal fence state after native close returns. A command-buffer error latches device loss and
 stops admission of further driver work.
-The Metal graphics entry compiles the bundled MSL stages with the pinned Apple options and resolves
-the supplied Slang entry names. A per-device cache shares successful stages by source, entry, stage
-and options. Programs retain their own reflected binding rows. A pipeline checks the declared
-layout shape before native pipeline creation. Pipeline reflection checks that the layout covers the
-stages using each binding before the pipeline can be used. Command lists emit contiguous argument runs in each
-stage and namespace and use the list's captured uniform segment for buffer offsets.
+The Metal graphics and compute entries compile bundled MSL stages with pinned Apple options and resolve
+the supplied Slang entry names. Precise compute programs disable fast math. A per-device cache shares
+successful stages by source, entry, stage and options. Programs retain their own reflected binding rows.
+A pipeline checks the declared layout shape before native pipeline creation. Pipeline reflection checks that
+the layout covers the stages using each binding before the pipeline can be used. Command lists emit
+contiguous argument runs in each stage and namespace and use the list's captured uniform segment for buffer offsets.
 
-Color and depth targets open lazily. Clear-only passes flush before rebinding, blitting or ending
+Color and depth targets open lazily. Clear-only passes flush before rebinding, copying an attachment or ending
 the list. The render route draws vertices and both index widths, with stream offsets and instancing.
 Private images support array and cube slices, mips, sampling and color and depth attachments. A standalone
 multisample color resolve optionally stores the source samples. Whole and subresource copies use the
@@ -252,8 +252,8 @@ the supplied budget. A setup receipt retains its image and upload buffer through
 teardown waits for the submitted prefix and abandons setup after revoking the device's handles.
 Direct staging uploads write Shared memory. A mixed image and staging copy tracks only the accessed rows,
 so an update in the row gaps can proceed. Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
-target and staging use history, and return a null pointer while either is pending. Compute, timestamps and
-pipeline diagnostics return typed refusals.
+target and staging use history, and return a null pointer while either is pending. Timestamps and pipeline
+diagnostics return typed refusals.
 The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped
 operations route by the token's owner.
 
@@ -338,6 +338,16 @@ checks X, Y and Z in order against their respective backend limits. Zero is vali
 over-limit refusal reports the axis, count and limit. The managed bridge throws
 `ArgumentOutOfRangeException` with `ParamName` equal to `groupCountX`, `groupCountY` or
 `groupCountZ` and `ActualValue` equal to the rejected `uint` count.
+
+The Metal candidate resolves the bundled MSL kernel, reflects its active arguments and checks the local
+group against the adapter's per-axis limits and the pipeline's total thread limit. Its dispatch group counts
+cover the full unsigned range. A zero group axis records no GPU work after recording and pipeline admission.
+A serial compute encoder orders dispatches, and tracked buffers and images order render and blit handoffs
+at encoder boundaries. Compute dispatch, buffer blits and unrelated mip generation preserve pending
+attachment clears. Mip generation applies a clear owed to the texture's base level before the blit.
+Dispatch checks the bound layout for each reflected active set before encoding.
+A storage image binds the entire Private texture, including all array slices, with shader read and write access.
+The candidate advertises compute in its feature mask.
 
 The Vulkan candidate reads the limits from the selected physical device. Compute recording
 ends rendering before dispatch. Storage writes and read-only buffer accesses are tracked for

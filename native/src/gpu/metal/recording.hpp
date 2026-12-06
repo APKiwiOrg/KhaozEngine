@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compute_recording.hpp"
 #include "render_recording.hpp"
 
 #include <vector>
@@ -40,13 +41,15 @@ struct recording {
     void copy(MTL::Buffer& source, uint64_t source_offset, MTL::Buffer& target, byte_range window);
 
     NS::SharedPtr<MTL::BlitCommandEncoder> open_blit();
-    void end_render() { render.pass.finish(*commands.get()); }
+    void close_encoders() noexcept;
+    void finish();
 
     std::shared_ptr<command_slot> slot;
     std::vector<texture_upload> uploads;
     NS::SharedPtr<MTL::CommandBuffer> commands;
     std::vector<buffer_use> uses;
     render_recording render;
+    compute_recording compute;
     uint32_t segment{};
     bool tracks_segment{true};
     bool sealed{};

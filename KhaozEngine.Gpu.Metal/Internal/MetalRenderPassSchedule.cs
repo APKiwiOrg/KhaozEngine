@@ -177,6 +177,14 @@ namespace KhaozEngine.Gpu.Metal.Internal
             }
         }
 
+        internal bool HasPendingColourClearFor(IntPtr texture)
+        {
+            ReadOnlySpan<MetalAttachment> colour = _framebuffer.ColourAttachments;
+            for (int i = 0; i < colour.Length && i < _colourClears.Length; i++)
+                if (_colourClears[i].Pending && colour[i].Texture == texture) return true;
+            return false;
+        }
+
         /// <summary>The viewport a draw would emit, whether or not it is owed one.</summary>
         internal MetalViewportRect Viewport => _viewport;
 

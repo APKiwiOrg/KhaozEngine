@@ -56,8 +56,8 @@ public sealed class MetalSuiteSelectionTests
         Assert.Equal(GpuBackendKind.MetalNative, device.Backend);
         Assert.Null(device.SwapchainFramebuffer);
         Assert.False(string.IsNullOrWhiteSpace(device.Capabilities.DeviceName));
+        Assert.True(device.Capabilities.SupportsCompute);
         if (!candidate) return;
-        Assert.False(device.Capabilities.SupportsCompute);
         Assert.True(device.Capabilities.SupportsCompletionFences);
         Assert.False(device.Capabilities.SupportsTimestamps);
         Assert.True(device.Capabilities.SupportsShadowMaps);

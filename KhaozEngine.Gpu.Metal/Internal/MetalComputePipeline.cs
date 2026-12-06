@@ -42,16 +42,11 @@ namespace KhaozEngine.Gpu.Metal.Internal
         // the flag flips. Disposal is the one reader that must still see it.
         readonly MTLComputePipelineState _state;
 
-        /// <param name="liveness">The creating device's token, which is its identity.</param>
-        /// <param name="shader">The compiled compute shader, which carries the function, the binding table and
-        /// the workgroup size.</param>
-        /// <param name="layouts">The declared resource layouts, in set order, already checked.</param>
-        /// <param name="state">The <c>MTLComputePipelineState</c> at +1, or nil in a device-free test.</param>
-        /// <param name="readLimits">Cold query of this pipeline state's actual compute limits.</param>
-        /// <param name="readCounters">Cold query of this device's advertised counter metadata.</param>
+        /// <summary>Wraps the pipeline state and its active compute bindings.</summary>
         internal MetalComputePipeline(IDeviceLiveness liveness, MetalComputeShader shader,
             MetalResourceLayout[] layouts, MTLComputePipelineState state,
-            Func<MetalComputeLimits>? readLimits = null, Func<MetalCounterMetadata>? readCounters = null)
+            Func<MetalComputeLimits>? readLimits = null, Func<MetalCounterMetadata>? readCounters = null,
+            MetalShaderIndexTable? activeTable = null)
         {
             ArgumentNullException.ThrowIfNull(liveness);
             ArgumentNullException.ThrowIfNull(shader);
@@ -60,6 +55,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
             _liveness = liveness;
             Shader = shader;
             Layouts = layouts;
+            Table = activeTable ?? shader.Table;
+            Sets = new MetalComputeSetAdmission(layouts, Table);
             _state = state;
             string layout = MetalPipelineIdentity.Layout(layouts);
             _diagnostics = new(shader.Evidence is { } e ? [e] : [],
@@ -113,7 +110,9 @@ namespace KhaozEngine.Gpu.Metal.Internal
         }
 
         /// <summary>The binding table row 13 binds through and compares by reference on a switch (M-R9).</summary>
-        internal MetalShaderIndexTable Table => Shader.Table;
+        internal MetalShaderIndexTable Table { get; }
+
+        internal MetalComputeSetAdmission Sets { get; }
 
         /// <summary>How many resource-set slots this pipeline declares.</summary>
         internal int ResourceSlotCount => Layouts.Length;
@@ -269,16 +268,21 @@ namespace KhaozEngine.Gpu.Metal.Internal
             // Reads the function through the shader's own disposal guard, which throws by name for a shader that
             // has already released it.
             MTLFunction function = shader.Function;
+            MetalComputeLocalSize.RequireAxes(shader, device.MaxThreadsPerThreadgroup());
 
-            MTLComputePipelineState state = device.NewComputePipelineState(function, out NSError error);
+            MTLComputePipelineState state = device.NewComputePipelineState(function, out IntPtr reflection, out NSError error);
             if (state.IsNull)
                 MetalShaderNativeValidation.RequireComputePipelineAvailable(false,
                     error.IsNull ? null : error.LocalizedDescription());
 
             try
             {
+                if (reflection == IntPtr.Zero)
+                    MetalShaderNativeValidation.RequireComputePipelineAvailable(false, diagnostic: null);
+                MetalComputeLocalSize.RequireTotal(shader, state.MaxTotalThreadsPerThreadgroup());
+                MetalShaderIndexTable activeTable = MetalComputeBindingReflection.SelectActive(shader.Table, reflection);
                 return new MetalComputePipeline(liveness, shader, layouts, state,
-                () => MTLDiagnosticInterop.ReadLimits(state.Handle), readCounters);
+                    () => MTLDiagnosticInterop.ReadLimits(state.Handle), readCounters, activeTable);
             }
             catch { state.Release(); throw; }
         }

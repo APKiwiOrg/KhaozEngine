@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from gpu_suite_stage import check_loaded
-from metal_suite_receipt import candidate_failures, candidate_filter, receipt
+from metal_suite_receipt import attach_unsupported_proofs, candidate_failures, candidate_filter, receipt
 from vulkan_suite_results import TRX
 
 
@@ -52,6 +52,21 @@ class AttributionTests(unittest.TestCase):
                 row = {"assembly": "KhaozEngine.Render.Tests", "method": "N.M", "test": "N.M",
                        "execution": "execution", "case_id": "case", "outcome": "Failed", "boundary": [boundary]}
                 self.assertEqual(owner, candidate_failures([row], "candidate")[0]["owner"])
+
+
+    def test_legacy_compute_failure_is_not_evidence_that_compute_is_unavailable(self):
+        for command, expected in (("CreateComputeShaderFromSpirv", "M0 L12"), ("CreateTexture", "T6 S5"),
+                                  ("CreateResourceSet", "T6 S5")):
+            with self.subTest(command=command):
+                boundary = json.dumps([{"reason": "ComputeNotImplemented", "call": command}])
+                row = {"assembly": "KhaozEngine.Render.Tests", "method": "N.M", "test": "N.M",
+                       "execution": "execution", "case_id": "case", "outcome": "Failed", "boundary": [boundary]}
+                failures = candidate_failures([row], "candidate")
+                self.assertEqual(expected, failures[0]["owner"])
+                devices = {(row["assembly"], "case"): [
+                    {"compute": False, "adapter": "Apple GPU", "deviceClass": "MTLDebugDevice"}]}
+                attach_unsupported_proofs(failures, devices)
+                self.assertNotIn("unsupported_proof", failures[0])
 
 
 class ReceiptTests(unittest.TestCase):
@@ -260,14 +275,13 @@ class ReceiptTests(unittest.TestCase):
         self.assertFalse(any(missing["census"].values()))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 
-    def test_dropping_the_candidate_storage_texture_refusal_row_fails_the_receipt(self):
-        method = "MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
-        cases = [(method, f'(command: "{command}", reason: {reason})') for command, reason in (
-            ("CreateTexture", "ComputeNotImplemented"), ("CreateShadersFromSpirv", "GraphicsShaderNotImplemented"),
-            ("CreateComputeShaderFromSpirv", "ComputeNotImplemented"))]
+    def test_dropping_a_candidate_storage_dependency_row_fails_the_receipt(self):
+        method = "BundledComputeGpuTests.DependentStorageDispatchesPreserveEarlierReadsAndWrites"
+        cases = [(method, f"(source: {source}, target: {target}, expectedFirstOutput: {first}, "
+                          f"expectedSecondOutput: {second})")
+                 for source, target, first, second in ((1, 2, 22, 23), (2, 0, 22, 32), (2, 1, 32, 32))]
         self.assertEqual([], self.replay("focused", cases)["problems"])
-        without_storage = [case for case in cases if '"CreateTexture"' not in case[1]]
-        missing = self.replay("focused", without_storage)
+        missing = self.replay("focused", cases[1:])
         self.assertFalse(any(missing["census"].values()))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 

@@ -33,7 +33,7 @@ internal static class MetalShaderNativeValidation
         throw new ShaderValidationException(ShaderValidationRefusal.MetalComputePipelineRejected,
             "The native Metal device rejected this compute pipeline: "
             + (diagnostic is null
-                ? "-newComputePipelineStateWithFunction:error: answered nil and wrote no NSError, which "
+                ? "-newComputePipelineStateWithFunction:options:reflection:error: answered nil and wrote no NSError, which "
                     + "means the failure is not a compatibility one at all."
                 : diagnostic)
             + " The function itself already compiled, so this is Metal refusing to build a pipeline out "

@@ -42,7 +42,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 18 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 19 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform and physics areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)
@@ -232,11 +232,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Ocean FFT](docs/SHADERS.md#ocean-fft)
 - Shader bundles now require format v3 with typed graphics and compute entries. Rebuild assemblies
   that embed v1 or v2. Compute entries carry validated workgroup dimensions and expose their arithmetic
-  policy as `GpuComputeProgram.PreciseMath`. For precise compute, Objective-C Metal disables fast math
+  policy as `GpuComputeProgram.PreciseMath`. For precise compute, both Metal providers disable fast math
   and Direct3D 11 enables IEEE strictness. Both Vulkan providers require float controls and report
   `GpuShaderPolicyUnsupportedException` with stage `Compute` and reason `FloatControlsUnavailable`
-  when the selected device lacks them. The headless C++ Metal candidate refuses compiled compute
-  programs with `CompiledProgramsUnavailable`.
+  when the selected device lacks them.
   [Compute precision](docs/SHADERS.md#precise-compute-math)
 - Factories serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
   must implement or forward `CreateShaders(GpuShaderProgram)`. Factories serving the FFT ocean or equipment

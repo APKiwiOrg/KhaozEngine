@@ -123,7 +123,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         {
             MTLTextureUsage result = MTLTextureUsage.Unknown;
 
-            if ((usage & GpuTextureUsage.Sampled) != 0) result |= MTLTextureUsage.ShaderRead;
+            if ((usage & (GpuTextureUsage.Sampled | GpuTextureUsage.Storage)) != 0) result |= MTLTextureUsage.ShaderRead;
             if ((usage & GpuTextureUsage.Storage) != 0) result |= MTLTextureUsage.ShaderWrite;
             if ((usage & (GpuTextureUsage.DepthStencil | GpuTextureUsage.RenderTarget)) != 0)
                 result |= MTLTextureUsage.RenderTarget;

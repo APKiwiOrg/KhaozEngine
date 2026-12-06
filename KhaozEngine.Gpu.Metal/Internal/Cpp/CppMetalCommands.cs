@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
-using static KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal;
 using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
@@ -70,11 +69,6 @@ internal sealed unsafe partial class CppMetalCommands(CppMetalDevice owner, ulon
         Check(status, in refusal, nameof(CopyBuffer), refusal.subject == targetHandle ? nameof(dst) : nameof(src), "buffer");
     }
 
-    public void SetComputePipeline(IGpuComputePipeline p) => throw Unsupported(ComputeNotImplemented);
-    public void SetComputeResourceSet(uint slot, IGpuResourceSet set) => throw Unsupported(ComputeNotImplemented);
-    public void SetComputeResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset) => throw Unsupported(ComputeNotImplemented);
-    public void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ) => throw Unsupported(ComputeNotImplemented);
-
     public void BeginTimestamps(IGpuTimestampPool pool, uint count) => throw TimestampsUnsupported();
     public void WriteTimestamp(IGpuTimestampPool pool, uint index) => throw TimestampsUnsupported();
     public void EndTimestamps(IGpuTimestampPool pool) => throw TimestampsUnsupported();
@@ -84,12 +78,5 @@ internal sealed unsafe partial class CppMetalCommands(CppMetalDevice owner, ulon
         _ = RequireHandle(command);
         Owner.RequireLive();
         return NativeGpuTimestampRefusal.Unsupported(Owner.Backend, command, "The Metal candidate does not record timestamps.");
-    }
-
-    MetalCandidateOperationUnsupportedException Unsupported(MetalCandidateOperationRefusal reason,
-        [CallerMemberName] string command = "")
-    {
-        _ = RequireHandle(command);
-        return Owner.Unsupported(reason, command);
     }
 }

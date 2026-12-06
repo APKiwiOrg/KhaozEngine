@@ -1,4 +1,3 @@
-using System;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
@@ -33,21 +32,6 @@ internal sealed unsafe partial class CppMetalFactory(CppMetalDevice device) : IG
         GpuShaderRequestObservation.Observe(device.Backend, vertGlsl, fragGlsl, vertexOptions);
         throw device.Unsupported(GraphicsShaderNotImplemented);
     }
-    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
-    {
-        device.RequireLive();
-        ArgumentNullException.ThrowIfNull(program);
-        GpuShaderRequestObservation.Observe(device.Backend, program);
-        throw CompiledProgramUnavailable(program.Id, program.Variant, nameof(CreateComputeShader));
-    }
-
-    GpuCompiledShaderUnsupportedException CompiledProgramUnavailable(string id, string variant, string command)
-        => new(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, id, variant, GetType())
-        {
-            Backend = device.Backend,
-            Command = command,
-        };
-
     public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
         => CreateComputeShaderFromSpirv(computeGlsl, default);
 
@@ -56,8 +40,7 @@ internal sealed unsafe partial class CppMetalFactory(CppMetalDevice device) : IG
         GpuShaderRequestObservation.Observe(device.Backend, computeGlsl, options);
         throw device.Unsupported(ComputeNotImplemented);
     }
-    public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
-        => throw device.Unsupported(ComputeNotImplemented);
+
     public IGpuCommandList CreateCommandList()
     {
         khaoz_gpu_refusal refusal;

@@ -41,12 +41,13 @@ $mesaRoot = Join-Path $Destination 'mesa'
 Expand-Archive $mesa $mesaRoot
 Expand-Archive $sdl (Join-Path $Destination 'sdl')
 $driver = Join-Path $mesaRoot 'bin/vulkan_lvp.dll'
-if (-not (Test-Path $driver)) { throw 'The lavapipe ICD binary is missing' }
+if (-not (Test-Path -LiteralPath $driver -PathType Leaf)) { throw 'The lavapipe ICD binary is missing' }
+$driver = (Resolve-Path -LiteralPath $driver).ProviderPath
 $icd = Join-Path $mesaRoot 'lavapipe.json'
 @{
     file_format_version = '1.0.0'
-    ICD = @{ library_path = './bin/vulkan_lvp.dll'; api_version = '1.3.0' }
-} | ConvertTo-Json -Depth 2 | Out-File -FilePath $icd -Encoding ascii
+    ICD = @{ library_path = $driver; api_version = '1.3.0' }
+} | ConvertTo-Json -Depth 2 | Out-File -FilePath $icd -Encoding utf8NoBOM
 $swiftRoot = Join-Path $Destination 'swiftshader'
 Expand-Archive $swiftshader $swiftRoot
 $swiftDriver = Join-Path $swiftRoot 'vk_swiftshader.dll'

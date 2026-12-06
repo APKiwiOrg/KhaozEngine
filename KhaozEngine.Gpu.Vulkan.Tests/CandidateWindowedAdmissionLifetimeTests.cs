@@ -12,6 +12,7 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 public sealed partial class CandidateTests
 {
     [NativeTheory]
+    [Trait("VulkanFixture", "Window")]
     [InlineData(false)]
     [InlineData(true)]
     public void ManagedWindowAdmissionReleasesBeforeRefusingPresentation(bool idleFails)
@@ -25,6 +26,7 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
+    [Trait("VulkanFixture", "Window")]
     public void ManagedWindowAdmissionKeepsEachAdapterRefusal()
     {
         WithWindowFixture(2, provider =>

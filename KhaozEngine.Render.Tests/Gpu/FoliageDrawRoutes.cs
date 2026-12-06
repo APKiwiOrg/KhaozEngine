@@ -15,7 +15,7 @@ internal sealed class FoliageDrawRoutes
     internal void RecordShader(GpuShaderProgram program, IGpuShaderSet shaders)
     {
         if (program.Id.StartsWith("foliage.", StringComparison.Ordinal)
-            && !BundledFragmentDerivativeTests.FoliageCasterIds.Contains(program.Id))
+            && !BundledRender3DFragmentKeys.FoliageCasterIds.Contains(program.Id))
             _programs[shaders] = program;
     }
 

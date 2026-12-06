@@ -17,6 +17,22 @@ internal readonly record struct PhysicsAabb(Vector3 Lower, Vector3 Upper)
         Lower.Y <= other.Upper.Y && Upper.Y >= other.Lower.Y &&
         Lower.Z <= other.Upper.Z && Upper.Z >= other.Lower.Z;
 
+    internal PhysicsAabb ExpandOutward(float amount) => amount == 0 ? this : new(
+        new(-ExpandUpper(-Lower.X, amount), -ExpandUpper(-Lower.Y, amount), -ExpandUpper(-Lower.Z, amount)),
+        new(ExpandUpper(Upper.X, amount), ExpandUpper(Upper.Y, amount), ExpandUpper(Upper.Z, amount)));
+
+    private static float ExpandUpper(float coordinate, float amount)
+    {
+        double sum = (double)coordinate + amount;
+        if (sum >= float.MaxValue) return float.MaxValue;
+        float rounded = (float)sum;
+        if (rounded != sum) return rounded < sum ? FloatUlp.Up(rounded) : rounded;
+
+        // Recover a positive residual when the double sum falls exactly on a float boundary.
+        ExactExpansion.TwoSum(coordinate, amount, out _, out double residual);
+        return residual > 0 ? FloatUlp.Up(rounded) : rounded;
+    }
+
     internal static bool Finite(Vector3 value) =>
         float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
 }

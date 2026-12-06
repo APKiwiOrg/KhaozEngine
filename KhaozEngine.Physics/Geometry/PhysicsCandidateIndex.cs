@@ -49,7 +49,7 @@ internal delegate void CandidateAdmissionAudit(ReadOnlySpan<AdmittedColliderLeaf
     PhysicsCandidateAdmission actual, PhysicsCandidateAdmission linear);
 
 /// <summary>Spatial selection of installed outward bounds with admission before any caller output.</summary>
-internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
+internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot, bool indexAuthoredBounds)
 {
     [ThreadStatic] private static CandidateAdmissionAudit? t_audit;
     private PhysicsLeafBoundsTree? _tree;
@@ -67,12 +67,12 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
         return previous;
     }
 
-    internal void Reserve(int count) => (_tree ??= new()).Reserve(count);
+    internal void Reserve(int count) => (_tree ??= new(indexAuthoredBounds)).Reserve(count);
 
     internal void Release() => _tree = null;
 
     internal void Prepare(PhysicsCandidateIndex? prior = null) =>
-        (_tree ??= new()).Prepare(snapshot.Leaves, prior?._tree);
+        (_tree ??= new(indexAuthoredBounds)).Prepare(snapshot.Leaves, prior?._tree);
 
     internal static bool IsAdmissible(in AdmittedColliderLeaf leaf) =>
         leaf.Certified && leaf.ErrorMetres <= MaximumError;

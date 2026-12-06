@@ -256,26 +256,27 @@ bool keep_primitive_error(const Dyadic& squared_distance, const Dyadic& scale, f
 
 } // namespace
 
-std::vector<float> certify_install_placement(const PreparedShape& shape, const BodyInstall& install,
-                                             const JPH::Body& body) {
+InstallPlacement certify_install_placement(const PreparedShape& shape, const BodyInstall& install,
+                                           const JPH::Body& body, khaoz_vec3 origin) {
     const auto& geometry = *shape.geometry;
+    const auto body_center = body.GetCenterOfMassPosition();
+    InstallPlacement placement{install.pose, origin, from_vec(body_center), {}};
     const bool stationary = install.mobility == KHAOZ_MOBILITY_STATIC;
     if (!stationary && std::ranges::none_of(geometry.records, is_primitive))
-        return {};
+        return placement;
     const auto source_rotation = to_quat(install.pose.orientation);
     const auto body_position = to_vec(install.pose.position);
     const auto body_rotation = body.GetRotation();
-    const auto body_center = body.GetCenterOfMassPosition();
     const auto collision_body = JPH::Mat44::sRotationTranslation(body_rotation, body_center);
     std::optional<ExactRotation> authored_body;
-    std::vector<float> errors(geometry.records.size());
+    placement.errors.resize(geometry.records.size());
     for (const auto& row : geometry.records) {
         const bool primitive = is_primitive(row);
         if (!primitive && !stationary)
             continue;
         const auto& leaf = geometry.leaves[row.leaf_id];
         const auto& source = geometry.source.leaves[row.leaf_id];
-        auto& error = errors[row.leaf_id];
+        auto& error = placement.errors[row.leaf_id];
         error = row.max_vertex_error;
         const auto local_center = primitive ? JPH::Vec3::sZero() : leaf.solver->GetCenterOfMass();
         if (source_rotation == JPH::Quat::sIdentity() && body_rotation == source_rotation &&
@@ -317,7 +318,7 @@ std::vector<float> certify_install_placement(const PreparedShape& shape, const B
                 error = std::nextafter(error, std::numeric_limits<float>::infinity());
         }
     }
-    return errors;
+    return placement;
 }
 
 bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented,

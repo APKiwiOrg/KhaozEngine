@@ -51,6 +51,36 @@ PreparedShape restore_shape(CheckpointReader& in) {
     return shape;
 }
 
+void save_installation_errors(CheckpointWriter& out, const InstallPlacement& installation) {
+    out.count(installation.errors.size());
+    for (float drift : installation.errors)
+        out(drift);
+}
+
+struct RebuiltInstallation {
+    InstallPlacement placement;
+    JPH::Quat rotation;
+};
+
+RebuiltInstallation restore_installation(CheckpointReader& in, JPH::BodyInterface& solver, const PreparedShape& shape,
+                                         const BodyInstall& install, khaoz_vec3 origin,
+                                         const khaoz_rigid_motion* motion = nullptr) {
+    if (!finite(origin))
+        throw InvalidCheckpoint{};
+    const auto count = in.count(sizeof(float), shape.geometry->records.size());
+    const auto staged = stage_body(solver, shape, install, motion);
+    auto placement = certify_install_placement(shape, install, *staged, origin);
+    if (count != placement.errors.size())
+        throw InvalidCheckpoint{};
+    for (float certified : placement.errors) {
+        float archived;
+        in(archived);
+        if (archived != certified)
+            throw InvalidCheckpoint{};
+    }
+    return {std::move(placement), staged->GetRotation()};
+}
+
 template <class Table> void save_slots(CheckpointWriter& out, const Table& table) {
     const auto layout = table.checkpoint_layout();
     out(table.first_free_slot());
@@ -153,11 +183,9 @@ void World::save_bodies(CheckpointWriter& out) const {
                                          body.GetFriction(), body.GetRestitution(), entry->mass};
         out(token, entry->id.GetIndex(), entry->insertion_order, entry->sleep_threshold);
         body_install(out, install);
-        out(entry->install_pose, entry->installation->origin);
+        out(entry->installation->pose, entry->installation->origin);
         save_shape(out, entry->shape.geometry->source);
-        out.count(entry->installation->errors.size());
-        for (float drift : entry->installation->errors)
-            out(drift);
+        save_installation_errors(out, *entry->installation);
     }
 
     JPH::BodyIDVector active;
@@ -205,27 +233,17 @@ void World::restore_bodies(CheckpointReader& in) {
         entry.layer_mask = install.layer_mask;
         entry.mass = install.mass;
         khaoz_vec3 install_origin;
-        in(entry.install_pose, install_origin);
-        if (!finite(install_origin))
-            throw InvalidCheckpoint{};
+        auto original = install;
+        in(original.pose, install_origin);
         entry.shape = restore_shape(in);
-        std::vector<float> saved_errors(in.count(sizeof(float), entry.shape.geometry->records.size()));
-        for (float& drift : saved_errors)
-            in(drift);
         const khaoz_rigid_motion motion{{}, {}, entry.sleep_threshold};
-        {
-            auto original = install;
-            original.pose = entry.install_pose;
-            const auto installed = stage_body(solver, entry.shape, original, &motion);
-            entry.installation = std::make_shared<InstallPlacement>(
-                InstallPlacement{install_origin, from_vec(installed->GetCenterOfMassPosition()),
-                                 certify_install_placement(entry.shape, original, *installed)});
-            if (entry.installation->errors != saved_errors)
-                throw InvalidCheckpoint{};
-            if (!entry.shape.geometry->partitions.empty())
-                partitioned_bodies_.push_back(
-                    {entry.logical_id, original.pose, installed->GetCenterOfMassPosition(), installed->GetRotation()});
-        }
+        auto restored = restore_installation(in, solver, entry.shape, original, install_origin, &motion);
+        if (install.mobility == KHAOZ_MOBILITY_STATIC && restored.rotation != to_quat(install.pose.orientation))
+            throw InvalidCheckpoint{};
+        if (!entry.shape.geometry->partitions.empty())
+            partitioned_bodies_.push_back(
+                {entry.logical_id, original.pose, to_vec(restored.placement.center), restored.rotation});
+        entry.installation = std::make_shared<InstallPlacement>(std::move(restored.placement));
         auto body = stage_body(solver, entry.shape, install, &motion, BodyPoseSource::checkpoint);
         if (!solver.AssignBodyID(body.get(), entry.id))
             throw InvalidCheckpoint{};
@@ -381,10 +399,8 @@ void World::save_tick(CheckpointWriter& out) const {
         if (!shared) {
             save_shape(out, placed.geometry->source);
             if (placed.installation) {
-                out(placed.installation->origin, placed.installation->center);
-                out.count(placed.installation->errors.size());
-                for (float error : placed.installation->errors)
-                    out(error);
+                out(placed.installation->origin, placed.installation->center, placed.installation->pose);
+                save_installation_errors(out, *placed.installation);
             }
         }
     }
@@ -430,29 +446,27 @@ void World::restore_tick(CheckpointReader& in) {
                 throw InvalidCheckpoint{};
             placed.geometry = live->shape.geometry;
             placed.shape_center_of_mass = live->shape.solver->GetCenterOfMass();
-            if (placed.mobility == KHAOZ_MOBILITY_STATIC)
+            const JPH::BodyLockRead lock(physics_.GetBodyLockInterfaceNoLock(), live->id);
+            if (!lock.SucceededAndIsInBroadPhase() || placed.mobility != mobility(lock.GetBody()))
+                throw InvalidCheckpoint{};
+            if (placed.mobility == KHAOZ_MOBILITY_STATIC) {
+                if (placed.rotation != lock.GetBody().GetRotation())
+                    throw InvalidCheckpoint{};
                 placed.installation = live->installation;
+            }
         } else {
             auto shape = restore_shape(in);
             placed.shape_center_of_mass = shape.solver->GetCenterOfMass();
-            placed.geometry = std::move(shape.geometry);
             if (placed.mobility == KHAOZ_MOBILITY_STATIC) {
-                InstallPlacement installation{};
-                in(installation.origin, installation.center);
-                if (!finite(installation.origin) || !finite(installation.center))
+                BodyInstall install{placed.logical_id, {}, placed.mobility, placed.layer_mask, 0, 0, 0};
+                khaoz_vec3 install_origin, saved_center;
+                in(install_origin, saved_center, install.pose);
+                auto restored = restore_installation(in, physics_.GetBodyInterface(), shape, install, install_origin);
+                if (to_vec(saved_center) != to_vec(restored.placement.center) || placed.rotation != restored.rotation)
                     throw InvalidCheckpoint{};
-                const auto& records = placed.geometry->records;
-                const auto errors = in.count(sizeof(float), records.size());
-                if (errors != records.size())
-                    throw InvalidCheckpoint{};
-                installation.errors.resize(errors);
-                for (float& error : installation.errors) {
-                    in(error);
-                    if (!(error >= 0))
-                        throw InvalidCheckpoint{};
-                }
-                placed.installation = std::make_shared<InstallPlacement>(std::move(installation));
+                placed.installation = std::make_shared<InstallPlacement>(std::move(restored.placement));
             }
+            placed.geometry = std::move(shape.geometry);
         }
         if (!capture_leaf_bounds(&tick.leaves, placed, leaf_generation, origin_))
             throw InvalidCheckpoint{};

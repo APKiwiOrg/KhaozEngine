@@ -267,11 +267,11 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         if (!bounds.IsValid)
             throw new ArgumentException("The capture bounds must be finite and ordered.", nameof(minimum));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumFeatures);
-        var input = _proofEvidence.ReadLive(Selection(view, QueryFilter.StaticsOnly), out float staticDriftMetres);
+        var input = _proofEvidence.ReadLive(Selection(view, QueryFilter.StaticsOnly));
         var workspace = _evidenceWorkspaces.Rent();
         try
         {
-            var status = workspace.Capture(input, bounds, staticDriftMetres, maximumFeatures, visitor);
+            var status = workspace.Capture(input, bounds, maximumFeatures, visitor);
             lease.AssertCurrent();
             return status;
         }

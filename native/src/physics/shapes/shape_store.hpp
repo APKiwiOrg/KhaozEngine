@@ -83,6 +83,7 @@ struct PreparedShape {
 };
 
 struct InstallPlacement {
+    khaoz_pose pose;
     khaoz_vec3 origin;
     khaoz_vec3 center;
     std::vector<float> errors;
@@ -151,8 +152,8 @@ struct PartitionedHullCook {
 
 PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, RepresentedGeometry& geometry);
 bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented, float& error);
-std::vector<float> certify_install_placement(const PreparedShape& shape, const BodyInstall& install,
-                                             const JPH::Body& body);
+InstallPlacement certify_install_placement(const PreparedShape& shape, const BodyInstall& install,
+                                           const JPH::Body& body, khaoz_vec3 origin);
 bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points, RepresentedGeometry& geometry,
                 float& error);
 bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, std::span<const uint32_t> indices,

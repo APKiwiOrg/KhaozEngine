@@ -78,7 +78,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
             contact_capacity = options.ContactCapacity,
             scratch_capacity = options.ScratchCapacity,
             worker_mode = (uint)options.WorkerMode,
-        });
+        }, evidenceReadInterceptor);
         try
         {
             return new JoltPhysicsWorld(native, evidenceReadInterceptor);

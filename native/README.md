@@ -718,9 +718,10 @@ and a short read returns the required count while leaving the destination untouc
 
 Static shapes cover boxes, spheres, capsules, base-aligned cylinders and hulls, one-sided triangle
 meshes and flattened convex compounds. Installation copies represented geometry, including authored
-leaf and feature identities, and refuses a geometry audit whose error exceeds 1 mm. Hull correspondence
+leaf and feature identities. Cooking audits shape-local correspondences within 1 mm. Hull correspondence
 bounds distance to the represented solid and includes leaf pose drift. Exact vertex matches add zero
-error. Other witnesses bound roundoff from the operations used to measure distance. Static installs
+error. Other witnesses bound roundoff from the operations used to measure distance. The primitive
+installation audit also covers the body's world placement and refuses drift above 1 mm. Static installs
 and ordered box adds validate publishable leaf bounds before assigning a body ID. Shape tokens and
 live and retained leaf bounds describe the installed representation. Rays, capsule sweeps and static
 penetration queries address a stable world generation. They filter by mobility, layer and excluded
@@ -795,10 +796,12 @@ Its closed aperture prunes before leaf filtering. Node
 visits and intersecting leaf callbacks are capped independently of the 4,096 selected candidates. Inventory
 scans, including unbounded queries, refuse when they exceed their scan budget.
 A prepared step or rebase stages the matching evidence before publishing the new generation. A live
-generation mismatch makes represented evidence unavailable. The leaf evidence records pair the placement
-with current-frame authored drift. Static bounds combine the installation audit with the change in
-represented translation, using the origin at installation to measure accumulated rounding. Shape
-geometry records retain the installation audit. Footprint reads materialize support forms for selected placements on demand, so a warmed rebase can republish validated
+generation mismatch makes represented evidence unavailable. Shape geometry records carry the
+primitive installation audit or the hull and mesh shape-local audit. Leaf evidence records pair each
+placement with its current-frame authored drift. The bound for a static hull or mesh includes
+world-pose drift and can exceed 1 mm at a far installation origin. All static bounds account for
+changes in represented translation from the original installation frame. Footprint reads materialize
+support forms for selected placements on demand, so a warmed rebase can republish validated
 bounds without rebuilding every static's support geometry.
 The transient footprint read keeps its acquisition token alongside the public result. Continuity evidence
 retains both so a later lease over the same generation cannot authenticate an earlier read.
@@ -845,10 +848,11 @@ ideal box face planes for every authored quarter turn.
 
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
-the completed tick and Jolt solver state. Schema 7 saves each body's original authored pose, its
-installation origin and its audited installation bounds. Restore stages the original pose with the
-saved shape and recomputes those bounds against Jolt's installation transforms. A mismatch refuses
-the checkpoint before world publication. The saved current solver pose and state restore independently,
+the completed tick and Jolt solver state. Schema 8 saves the authored installation pose, origin and
+audited bounds for live bodies and for statics held only by the completed tick. Restore stages the
+original pose with the saved shape and recomputes the installation bounds and static orientation.
+It also checks the saved installation centre of a detached static. Any mismatch refuses the checkpoint
+before world publication. The saved current solver pose and state restore independently,
 including after a rebase. The restored evidence derives the current bound from both placements.
 Restore accepts only trusted snapshots the engine emitted. Keep restore outside untrusted network,
 content and save ingestion. Build and schema checks establish compatibility, and the unkeyed checksum

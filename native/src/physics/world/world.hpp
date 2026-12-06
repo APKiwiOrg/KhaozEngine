@@ -92,7 +92,6 @@ struct BodyEntry {
     float sleep_threshold = -1;
     float mass = 0;
     uint64_t insertion_order = 0;
-    khaoz_pose install_pose{};
     std::shared_ptr<const InstallPlacement> installation;
 
     PlacedGeometry place(const JPH::Body& body, khaoz_token token) const;

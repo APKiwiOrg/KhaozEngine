@@ -270,6 +270,61 @@ TEST_SUITE("physics_checkpoint") {
         CHECK(rejected == 0);
     }
 
+    TEST_CASE("DetachedStaticRejectsAnInconsistentCheckpointInstallCenter") {
+        const CheckpointWorld source;
+        constexpr khaoz_vec3 install_origin{16, 0, 0};
+        REQUIRE(khaoz_physics_rebase(source.token, install_origin) == KHAOZ_OK);
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_CYLINDER, 0, 0, 0, 0, {{}, {0, 0, 0, 1}}, {0.5f, 2, 0}};
+        const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
+        const khaoz_body_install body{11, {{}, {0, 0, 0.17364818f, 0.98480775f}}, KHAOZ_MOBILITY_STATIC, 1, 1, 0, 0};
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_shape(source.token, &desc, &body, &installed, &error) == KHAOZ_OK);
+        khaoz_counts counts{};
+        khaoz_leaf_bounds initial{};
+        REQUIRE(khaoz_physics_read(source.token, installed.generation, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, &initial, 1,
+                                   &counts) == KHAOZ_OK);
+        uint64_t pending = 0, completed = 0;
+        REQUIRE(khaoz_physics_step_prepare(source.token, 1.0f / 60, 1, &pending) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_publish(source.token, pending, 1, &completed) == KHAOZ_OK);
+        source.apply(KHAOZ_OP_REMOVE_STATIC, khaoz_remove_static{{installed.body, 0, 0}, body.logical_id});
+        REQUIRE(khaoz_physics_rebase(source.token, {65552, 0, 0}) == KHAOZ_OK);
+
+        khaoz_leaf_evidence retained{}, recovered{};
+        REQUIRE(khaoz_physics_read(source.token, completed, KHAOZ_RECORD_LEAF_EVIDENCE, &retained, 1, &counts) ==
+                KHAOZ_OK);
+        auto bytes = read_checkpoint(source.token);
+        khaoz_token rebound_world = 0;
+        REQUIRE(khaoz_physics_checkpoint_restore(bytes.data(), uint32_t(bytes.size()), &rebound_world) == KHAOZ_OK);
+        const CheckpointWorld restored(rebound_world);
+        REQUIRE(khaoz_physics_read(restored.token, completed, KHAOZ_RECORD_LEAF_EVIDENCE, &recovered, 1, &counts) ==
+                KHAOZ_OK);
+        CHECK(recovered.authored_drift == retained.authored_drift);
+
+        const auto [payload, digest] = checkpoint_sections(bytes);
+        khaoz::physics::CheckpointWriter original, displaced;
+        original(install_origin, initial.pose.position);
+        const auto moved = retained.bounds.pose.position;
+        displaced(install_origin, khaoz_vec3{moved.x + 65536, moved.y, moved.z});
+        const auto placement = std::ranges::search(payload, original.bytes());
+        REQUIRE_FALSE(placement.empty());
+        REQUIRE(std::ranges::search(placement.end(), payload.end(), original.bytes().begin(), original.bytes().end())
+                    .empty());
+        REQUIRE_FALSE(std::ranges::equal(displaced.bytes(), original.bytes()));
+        std::ranges::copy(displaced.bytes(), placement.begin());
+        khaoz::physics::CheckpointWriter sealed;
+        sealed(khaoz::physics::checkpoint_checksum(payload));
+        std::ranges::copy(sealed.bytes(), digest.begin());
+        khaoz_token rejected = 0;
+        const auto status = khaoz_physics_checkpoint_restore(bytes.data(), uint32_t(bytes.size()), &rejected);
+        const auto reason = khaoz_physics_checkpoint_failure();
+        if (rejected != 0)
+            CHECK(khaoz_physics_world_destroy(rejected) == KHAOZ_OK);
+        CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(reason == KHAOZ_CHECKPOINT_CORRUPT);
+        CHECK(rejected == 0);
+    }
+
     TEST_CASE("RecorderAllocationFailureReleasesJoltBodyLocks") {
         const CheckpointWorld world;
         REQUIRE(world.add_box(11) != 0);

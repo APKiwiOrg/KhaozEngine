@@ -23,10 +23,30 @@ internal sealed class JoltWorldGate
         nameof(khaoz_physics_trace_settings),
     ];
 
-    internal static NativeWorldHandle CreateNative(khaoz_world_desc descriptor)
+    internal static unsafe NativeWorldHandle CreateNative(khaoz_world_desc descriptor,
+        JoltPhysicsWorld.EvidenceReadInterceptor? evidenceReadInterceptor)
     {
         RequireNative();
-        return NativeWorldHandle.Create(descriptor);
+        var native = NativeWorldHandle.Create(descriptor);
+        try
+        {
+            const uint kind = (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE;
+            khaoz_counts counts = default;
+            int status = native.Read(0, (khaoz_record_kind)kind, null, 0, &counts);
+            if (evidenceReadInterceptor is not null)
+                status = evidenceReadInterceptor(false, kind, null, status, ref counts);
+            if (status == 0 && counts.written == 0 && counts.required == 0)
+                return native;
+
+            var probe = NativeLibraryGate.Probe();
+            throw new PhysicsBackendUnavailableException(PhysicsBackendUnavailableReason.MissingEvidenceRecords,
+                probe.RuntimeIdentifier, probe.ExpectedAbi, probe.ActualAbi);
+        }
+        catch
+        {
+            native.Dispose();
+            throw;
+        }
     }
 
     internal static void RequireNative()

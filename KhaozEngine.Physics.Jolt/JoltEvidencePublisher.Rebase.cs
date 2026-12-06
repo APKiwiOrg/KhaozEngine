@@ -16,17 +16,12 @@ public sealed partial class JoltPhysicsWorld
             snapshot = null;
             work = default;
             int fullPlacements = 0;
-            float maximumDrift = 0;
             var leaves = _staging.Stage(generation, rows.Length);
             for (int i = 0; i < rows.Length; i++)
-            {
                 if (!TryPlace(inventory[i], rows[order[i]], out leaves[i], ref fullPlacements, rebasing: true))
                     return false;
-                maximumDrift = MathF.Max(maximumDrift, leaves[i].AuthoredDriftMetres);
-            }
             profile.PlacedEvidence = profile.Timestamp();
             _staging.Index.Prepare(_liveSnapshot.Index);
-            _stagedStaticDriftMetres = maximumDrift;
             work = new(fullPlacements, 0);
             snapshot = _staging;
             return true;

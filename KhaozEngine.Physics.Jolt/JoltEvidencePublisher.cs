@@ -21,7 +21,6 @@ public sealed partial class JoltPhysicsWorld
         private readonly RebaseInventory _rebaseInventory = new();
         private PhysicsEvidenceSnapshot _staging = PhysicsEvidenceSnapshot.CreateStaging(owner);
         private khaoz_leaf_evidence[] _pendingBounds = [];
-        private float _stagedStaticDriftMetres, _liveStaticDriftMetres;
 
         private long _liveGeneration = -1;
         private PhysicsEvidenceSnapshot _liveSnapshot = PhysicsEvidenceSnapshot.CreateStaging(owner);
@@ -84,16 +83,13 @@ public sealed partial class JoltPhysicsWorld
             return TryStageRows(rows, generation, out snapshot, out work, rebasing: true);
         }
 
-        internal PhysicsProofInput ReadLive(in PhysicsSelection selection) => ReadLive(selection, out _);
-
-        internal PhysicsProofInput ReadLive(in PhysicsSelection selection, out float staticDriftMetres)
+        internal PhysicsProofInput ReadLive(in PhysicsSelection selection)
         {
             long generation = selection.Generation;
             lock (_sync)
             {
                 if (_liveGeneration != generation)
                     CompleteLive(generation, StageLive(generation));
-                staticDriftMetres = _liveStaticDriftMetres;
                 return new(_liveAvailable ? _liveSnapshot : null, selection);
             }
         }
@@ -139,7 +135,6 @@ public sealed partial class JoltPhysicsWorld
             _rebaseInventory.Invalidate();
             _liveAvailable = false;
             _liveGeneration = generation;
-            _liveStaticDriftMetres = 0;
         }
 
         internal void Published(long generation, PhysicsEvidenceSnapshot snapshot)
@@ -150,7 +145,6 @@ public sealed partial class JoltPhysicsWorld
                 _liveGeneration = generation;
                 _liveSnapshot = snapshot;
                 _liveAvailable = true;
-                _liveStaticDriftMetres = _stagedStaticDriftMetres;
                 _rebaseInventory.Publish();
             }
         }
@@ -195,7 +189,6 @@ public sealed partial class JoltPhysicsWorld
             var leaves = _staging.Stage(generation, rows.Length);
             var inventory = _rebaseInventory.Stage(rows.Length);
             bool ordered = true;
-            float maximumDrift = 0;
             for (int i = 0; i < rows.Length; i++)
             {
                 ref readonly var row = ref rows[i].bounds;
@@ -204,7 +197,6 @@ public sealed partial class JoltPhysicsWorld
                     installed.Token != row.shape || installed.Mobility != row.mobility ||
                     !TryPlace(installed, rows[i], out leaves[i], ref fullPlacements, rebasing))
                     return false;
-                maximumDrift = MathF.Max(maximumDrift, leaves[i].AuthoredDriftMetres);
                 inventory[i] = installed;
                 if (i > 0 && ordered)
                     ordered = rows[i - 1].bounds.logical_id < row.logical_id ||
@@ -216,7 +208,6 @@ public sealed partial class JoltPhysicsWorld
                 _rebaseInventory.SortPending();
             }
             _staging.Index.Prepare(_liveSnapshot.Index);
-            _stagedStaticDriftMetres = maximumDrift;
             work = new(fullPlacements, rows.Length);
             snapshot = _staging;
             return true;

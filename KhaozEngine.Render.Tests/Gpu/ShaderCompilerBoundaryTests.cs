@@ -26,6 +26,27 @@ public sealed class ShaderCompilerBoundaryTests
         Assert.Equal(compilerName, Assert.Single(PackageableShaderCompilerBoundary.FindMetadataReferences(renderer)));
     }
 
+    [Theory]
+    [InlineData("shaderc_shared.dll", "shaderc_compile_into_spv", true)]
+    [InlineData("libspirv-cross-c-shared.so.0", "spvc_compiler_compile", true)]
+    [InlineData("libslang-compiler.dylib", "spCreateSession", true)]
+    [InlineData("d3dcompiler_47.dll", "D3DCompile", false)]
+    public void MetadataGuardRejectsDirectImportsOfSourceConversionLibraries(string library, string entryPoint, bool forbidden)
+    {
+        MetadataReference core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+        using var renderer = Emit("RenderImportProbe", $$"""
+            using System.Runtime.InteropServices;
+            internal static class Probe
+            {
+                [DllImport("{{library}}", EntryPoint = "{{entryPoint}}")]
+                internal static extern int Compile();
+            }
+            """, core);
+
+        string[] expected = forbidden ? [library] : [];
+        Assert.Equal(expected, PackageableShaderCompilerBoundary.FindMetadataReferences(renderer));
+    }
+
     static MemoryStream Emit(string name, string source, params MetadataReference[] references)
     {
         var assembly = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source)], references,

@@ -994,8 +994,8 @@ active. This covers both validation tiers and every shard without depending on l
 and non-CI warn-only sessions keep their behavior. Silk's optional extension-lookup string is a layer filter,
 so engine lookups leave it unset. A headless source sweep guards this across the Vulkan backend, including
 the surface and swapchain lookups. The separate
-[window-system probe](../native/README.md#gpu-domain) exercises candidate surface and queue admission.
-Candidate swapchain rendering still awaits native CI coverage.
+[window-system probe](../native/README.md#gpu-domain) exercises candidate surface and queue admission,
+swapchain rendering across resize and restore, and close with matching present completion.
 
 `VulkanValidationComputeGpuTests.TheNativeMessenger_ReceivesAControlledValidationError` is the native
 positive control. Its name selects it in the existing sync subset and the full strict suite's Vulkan shard.

@@ -1988,6 +1988,14 @@ single-sample color output. It binds the acquired image at recording time and us
 an earlier image raises `VulkanPresentationException` with its recorded and current publication
 sequences, even when the framebuffer object and dimensions are unchanged.
 
+The frame route coalesces resize and VSync changes, including zero extent and same-size restore.
+It uses an orphan of the same color format while the drawable is suspended or the surface is lost.
+Close retains all outstanding presentation ownership until the matching fences and graphics work
+complete. `VulkanResultRefusal.PresentationCloseInconclusive` leaves the device and host lease
+live for owner-thread retry. `GpuDeviceContext.Dispose` exposes that exception in the
+`gpu.context.dispose.native` failure of `GpuDiagnosticFailureException`. Window integration must
+keep the window alive while that close remains pending.
+
 Headless `Present()` advances the uniform segment and releases retired resources once their
 submissions complete. The next recorded uniform write uses the segment opened by `Present()`.
 The candidate leaves queued setup work alone and waits only if the next uniform segment is busy.
@@ -2219,10 +2227,11 @@ or if the version check succeeds and the loader lacks `vkCreateInstance`,
 | `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses a candidate operation when the device cannot proceed. | `Call` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses a candidate submit that uses an armed completion fence. | `Call`, `FenceHandle` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |
+| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Keeps the device and lease live when close cannot establish presentation completion. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses a swapchain after candidate surface and queue admission. | `WindowKind` |
 | `VulkanBackendCreationUnsupportedException`, `WindowInstanceExtensionMissing` | Refuses native instance creation when a required window-system extension is missing. | `WindowKind`, `RequiredExtension` |
-| `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, or `WindowSurfaceProfileUnsupported` | Identifies a missing device extension, presenting queue, or usable surface format and present mode. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the extension refusal |
+| `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, `WindowSurfaceProfileUnsupported`, or `WindowPresentCompletionUnavailable` | Identifies a missing device extension, presenting queue, usable surface format and present mode, or matching completion mechanism. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the swapchain extension refusal |
 | `VulkanBackendCreationStateException`, `WindowAdaptersRejected` or `WindowAdapterSelectionDeclined` | Identifies differing adapter surface failures or a selector decline with an admitted adapter. | `WindowKind`, candidate names and aligned `CandidateWindowRefusals` |
 | `VulkanBackendCreationUnsupportedException`, `InvalidWindowHandles`, `WindowOwnerThreadRequired`, `InvalidWindowedOptions`, or `WindowSurfaceUnavailable` | Identifies an invalid native window pair, the required owner thread, invalid startup flags or descriptors, or unavailable host surface operations. | `WindowKind` |
 | `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName`, plus `DeviceName` for resolve |

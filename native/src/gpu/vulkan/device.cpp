@@ -28,8 +28,9 @@ void require_loader_entry_point(bool available, khaoz_gpu_loader_entry_point ent
 } // namespace
 
 void device::open(const khaoz_gpu_device_desc& desc, std::unique_ptr<gpu::window_lease> lease,
-                  PFN_vkGetInstanceProcAddr injected_loader) {
+                  PFN_vkGetInstanceProcAddr injected_loader, bool enable_frames) {
     window_lease_ = std::move(lease);
+    present_fences_.required = enable_frames;
     window_extension_request wsi{};
     if (window_lease_ != nullptr) {
         const auto& host = window_lease_->host();
@@ -112,6 +113,16 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
           {"vkEnumerateInstanceExtensionProperties", "Could not enumerate instance extensions"});
 
     auto extensions = window_instance_extensions(wsi, available);
+    if (present_fences_.required && has_extension(available, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) {
+        present_fences_.khr = has_extension(available, VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+        present_fences_.ext = has_extension(available, VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+        if (present_fences_.khr || present_fences_.ext)
+            extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+        if (present_fences_.khr)
+            extensions.push_back(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+        if (present_fences_.ext)
+            extensions.push_back(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+    }
     auto desc = info<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
     if (has_extension(available, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)) {
         extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
@@ -222,7 +233,7 @@ void device::create_device() {
     desc.pEnabledFeatures = &enabled_features;
     desc.queueCreateInfoCount = split_queues ? 2u : 1u;
     desc.pQueueCreateInfos = queues.data();
-    std::array<const char*, 3> extensions{};
+    std::array<const char*, 4> extensions{};
     if (presentation)
         extensions.at(desc.enabledExtensionCount++) = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     portability_subset_features portability;
@@ -238,6 +249,14 @@ void device::create_device() {
         executable.pipelineExecutableInfo = VK_TRUE;
         features13.pNext = &executable;
         extensions.at(desc.enabledExtensionCount++) = VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME;
+    }
+    auto maintenance = info<VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR>(
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR);
+    if (presentation && presentation->fence_extension != nullptr) {
+        maintenance.swapchainMaintenance1 = VK_TRUE;
+        maintenance.pNext = features13.pNext;
+        features13.pNext = &maintenance;
+        extensions.at(desc.enabledExtensionCount++) = presentation->fence_extension;
     }
     desc.ppEnabledExtensionNames = extensions.data();
     create_handle(handle, [&](auto* out) { return instance_api_.vkCreateDevice(physical.handle, &desc, nullptr, out); },
@@ -350,28 +369,26 @@ void device::close(device_state_lock& lock) {
     require_open();
     validation_.reserve_teardown(token_);
     activity_.close_admission();
+    const bool windowed = window_frames_.framebuffer_token != 0;
+    window_frames_.close_pending = windowed;
     lock.unlock();
-    driver_call operation{"vkDeviceWaitIdle", "Could not drain the device for teardown"};
-    const VkResult result = [&] {
-        std::unique_lock queue(submission_gate);
-        if (window_frames_.generation != nullptr) {
-            const auto acquire = consume_unused_acquire();
-            if (acquire != VK_SUCCESS) {
-                operation = {"vkQueueSubmit2", "Could not consume the acquired image for teardown"};
-                return acquire;
-            }
-            queue.unlock();
+    try {
+        if (windowed) {
+            close_window_frames();
+        } else {
+            const std::unique_lock queue(submission_gate);
+            const auto result = api.vkDeviceWaitIdle(handle);
+            if (result == VK_ERROR_DEVICE_LOST)
+                publish_fault(result);
+            else
+                check(result, {"vkDeviceWaitIdle", "Could not drain the device for teardown"});
         }
-        return api.vkDeviceWaitIdle(handle);
-    }();
-    lock.lock();
-    if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST) {
+    } catch (...) {
+        lock.lock();
         cancel_close();
-        check(result, operation);
+        throw;
     }
-
-    if (result == VK_ERROR_DEVICE_LOST)
-        publish_fault(result);
+    lock.lock();
     activity_.quiesce(lock);
 }
 
@@ -389,7 +406,9 @@ void device::release() noexcept {
         detached_texture_setup_.clear();
         pending_.clear();
         window_frames_.current.reset();
+        window_frames_.orphan.reset();
         window_frames_.generation.reset();
+        window_frames_.retiring.clear();
         pipelines.clear();
         pipeline_layouts.clear();
         descriptors.clear();

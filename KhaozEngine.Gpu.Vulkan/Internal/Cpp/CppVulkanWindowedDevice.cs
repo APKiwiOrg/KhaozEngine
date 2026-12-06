@@ -59,6 +59,7 @@ internal static unsafe partial class CppVulkanWindowedDevice
         KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION => VulkanBackendCreationRefusal.WindowSwapchainExtensionMissing,
         KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE => VulkanBackendCreationRefusal.WindowPresentQueueMissing,
         KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE => VulkanBackendCreationRefusal.WindowSurfaceProfileUnsupported,
+        KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION => VulkanBackendCreationRefusal.WindowPresentCompletionUnavailable,
         KHAOZ_GPU_REASON_WINDOW_ADAPTERS_REJECTED => VulkanBackendCreationRefusal.WindowAdaptersRejected,
         KHAOZ_GPU_REASON_WINDOW_SELECTION_DECLINED => VulkanBackendCreationRefusal.WindowAdapterSelectionDeclined,
         _ => null,

@@ -41,6 +41,8 @@ struct window_driver {
     bool fail_idle{};
     bool idle_attempted{};
     bool swapchain_enabled{};
+    bool maintenance{true};
+    VkFormat window_format{VK_FORMAT_B8G8R8A8_UNORM};
     std::vector<uint32_t> queue_families;
     drawable_pixels pixels{};
     PFN_vkVoidFunction (*presentation_proc)(std::string_view){};
@@ -75,10 +77,14 @@ struct window_driver {
 
     static VKAPI_ATTR VkResult VKAPI_CALL instance_extensions(const char*, uint32_t* count,
                                                               VkExtensionProperties* out) {
-        *count = 2;
+        *count = current->maintenance ? 4u : 2u;
         if (out != nullptr) {
             extension(out[0], VK_KHR_SURFACE_EXTENSION_NAME);
             extension(out[1], "VK_KHR_xlib_surface");
+            if (current->maintenance) {
+                extension(out[2], VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+                extension(out[3], VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+            }
         }
         return VK_SUCCESS;
     }
@@ -113,6 +119,8 @@ struct window_driver {
         out->limits.bufferImageGranularity = 64;
         out->limits.nonCoherentAtomSize = 64;
         out->limits.maxSamplerAnisotropy = 1.0f;
+        out->limits.maxMemoryAllocationCount = 4096;
+        out->limits.framebufferColorSampleCounts = VK_SAMPLE_COUNT_1_BIT;
         const bool discrete = gpu == first();
         out->deviceType = discrete ? VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU : VK_PHYSICAL_DEVICE_TYPE_CPU;
         std::snprintf(out->deviceName, sizeof(out->deviceName), "%s", discrete ? "Discrete" : "llvmpipe");
@@ -125,14 +133,22 @@ struct window_driver {
     static VKAPI_ATTR void VKAPI_CALL memory(VkPhysicalDevice, VkPhysicalDeviceMemoryProperties* out) {
         *out = {};
         out->memoryTypeCount = 1;
-        out->memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+        out->memoryTypes[0].propertyFlags = abi_u32(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) |
+                                            abi_u32(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) |
+                                            abi_u32(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         out->memoryHeapCount = 1;
-        out->memoryHeaps[0].size = VkDeviceSize{1024} * 1024;
+        out->memoryHeaps[0] = {VkDeviceSize{512} * 1024 * 1024, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};
     }
 
     static VKAPI_ATTR void VKAPI_CALL features(VkPhysicalDevice, VkPhysicalDeviceFeatures* out) { *out = {}; }
 
     static VKAPI_ATTR void VKAPI_CALL features2(VkPhysicalDevice, VkPhysicalDeviceFeatures2* out) {
+        const auto* base = static_cast<const VkBaseOutStructure*>(out->pNext);
+        if (base->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR) {
+            static_cast<VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR*>(out->pNext)->swapchainMaintenance1 =
+                current->maintenance ? VK_TRUE : VK_FALSE;
+            return;
+        }
         auto* v12 = static_cast<VkPhysicalDeviceVulkan12Features*>(out->pNext);
         auto* v13 = static_cast<VkPhysicalDeviceVulkan13Features*>(v12->pNext);
         v12->timelineSemaphore = VK_TRUE;
@@ -150,9 +166,14 @@ struct window_driver {
 
     static VKAPI_ATTR VkResult VKAPI_CALL device_extensions(VkPhysicalDevice adapter, const char*, uint32_t* count,
                                                             VkExtensionProperties* out) {
-        *count = current->has_swapchain && (adapter != first() || current->first_has_swapchain) ? 1u : 0u;
-        if (out != nullptr)
+        *count = current->has_swapchain && (adapter != first() || current->first_has_swapchain)
+                     ? (current->maintenance ? 2u : 1u)
+                     : 0u;
+        if (out != nullptr) {
             extension(*out, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+            if (*count == 2)
+                extension(out[1], VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+        }
         return VK_SUCCESS;
     }
 
@@ -169,7 +190,7 @@ struct window_driver {
                                                   VkSurfaceFormatKHR* out) {
         *count = 1;
         if (out != nullptr)
-            *out = {VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+            *out = {current->window_format, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
         return VK_SUCCESS;
     }
 
@@ -183,10 +204,13 @@ struct window_driver {
 
     static VKAPI_ATTR void VKAPI_CALL format(VkPhysicalDevice, VkFormat, VkFormatProperties* out) { *out = {}; }
 
-    static VKAPI_ATTR VkResult VKAPI_CALL image_format(VkPhysicalDevice, VkFormat, VkImageType, VkImageTiling,
+    static VKAPI_ATTR VkResult VKAPI_CALL image_format(VkPhysicalDevice, VkFormat format, VkImageType, VkImageTiling,
                                                        VkImageUsageFlags, VkImageCreateFlags,
-                                                       VkImageFormatProperties*) {
-        return VK_ERROR_FORMAT_NOT_SUPPORTED;
+                                                       VkImageFormatProperties* properties) {
+        if (format != VK_FORMAT_B8G8R8A8_UNORM && format != VK_FORMAT_R8G8B8A8_UNORM)
+            return VK_ERROR_FORMAT_NOT_SUPPORTED;
+        *properties = {{2048, 2048, 1}, 1, 1, VK_SAMPLE_COUNT_1_BIT, 16'777'216};
+        return VK_SUCCESS;
     }
 
     static VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice gpu, const VkDeviceCreateInfo* desc,
@@ -336,6 +360,7 @@ struct window_driver {
                     pending.acquired();
                 },
             .release = [](const window_host&) noexcept { current->record(step::release); },
+            .drawable = [](const window_host&) { return current->pixels; },
             .vulkan = {.extensions = [](const window_host&) -> std::span<const char* const> {
                            static constexpr std::array names{VK_KHR_SURFACE_EXTENSION_NAME, "VK_KHR_xlib_surface"};
                            return names;

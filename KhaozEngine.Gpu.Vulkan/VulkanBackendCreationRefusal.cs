@@ -41,4 +41,6 @@ public enum VulkanBackendCreationRefusal
     WindowAdaptersRejected,
     /// <summary>Refuses a window request declined by its selector despite an admitted adapter.</summary>
     WindowAdapterSelectionDeclined,
+    /// <summary>Refuses a window whose adapter cannot prove matching presentation completion.</summary>
+    WindowPresentCompletionUnavailable,
 }

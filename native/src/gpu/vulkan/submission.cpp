@@ -33,6 +33,8 @@ void device::require_open() const {
 
 void device::require_live() const {
     require_open();
+    if (window_frames_.close_pending)
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The window is awaiting close", token_);
     require_unfaulted(fault());
 }
 

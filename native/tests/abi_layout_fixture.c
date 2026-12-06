@@ -15,6 +15,15 @@ _Static_assert(_Generic(&khaoz_gpu_device_read_presentation,
                    default: 0),
                "presentation snapshot signature");
 
+_Static_assert(_Generic(&khaoz_gpu_device_configure_presentation,
+                   khaoz_status(KHAOZ_CALL*)(khaoz_gpu_handle, const khaoz_gpu_presentation_config*,
+                                             khaoz_gpu_refusal*): 1,
+                   default: 0),
+               "presentation config signature");
+
+_Static_assert(_Generic(((khaoz_gpu_presentation_snapshot*)0)->driver_result, int32_t: 1, default: 0),
+               "signed presentation driver result");
+
 #include <stddef.h>
 
 typedef struct fixture_record {
@@ -162,6 +171,15 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_presentation_snapshot, height),
         offsetof(khaoz_gpu_presentation_snapshot, format),
         offsetof(khaoz_gpu_presentation_snapshot, flags),
+        offsetof(khaoz_gpu_presentation_snapshot, driver_result),
+        offsetof(khaoz_gpu_presentation_snapshot, reserved),
+        sizeof(khaoz_gpu_presentation_config),
+        offsetof(khaoz_gpu_presentation_config, size),
+        offsetof(khaoz_gpu_presentation_config, version),
+        offsetof(khaoz_gpu_presentation_config, fields),
+        offsetof(khaoz_gpu_presentation_config, width),
+        offsetof(khaoz_gpu_presentation_config, height),
+        offsetof(khaoz_gpu_presentation_config, vsync),
         sizeof(khaoz_gpu_timestamp_pool_desc),
         offsetof(khaoz_gpu_timestamp_pool_desc, size),
         offsetof(khaoz_gpu_timestamp_pool_desc, version),

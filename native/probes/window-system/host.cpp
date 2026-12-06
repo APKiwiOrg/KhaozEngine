@@ -19,7 +19,7 @@ window::window(const char* requested) {
     try {
         const char* actual = SDL_GetCurrentVideoDriver();
         require(actual != nullptr && std::string_view(actual) == requested, "SDL selected a different window system");
-        handle = SDL_CreateWindow("KhaozEngine Vulkan WSI probe", 320, 240, SDL_WINDOW_HIDDEN);
+        handle = SDL_CreateWindow("KhaozEngine Vulkan WSI probe", 320, 240, SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
         require(handle != nullptr, SDL_GetError());
         require(SDL_ShowWindow(handle), SDL_GetError());
         require(SDL_SyncWindow(handle), SDL_GetError());

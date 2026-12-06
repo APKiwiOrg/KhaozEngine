@@ -25,7 +25,7 @@ khaoz_gpu_handle open_vulkan_device(const khaoz_gpu_device_desc& request, device
     const bool windowed = lease != nullptr;
     auto device = std::make_shared<khaoz::vulkan::device>(options.frames_in_flight);
     device->freeze_pipeline_diagnostics(options.diagnostic_features);
-    device->open(request, std::move(lease), injected_loader);
+    device->open(request, std::move(lease), injected_loader, windowed && !options.window_admission_only);
     device->deliver_validation();
     if (options.window_admission_only)
         return 0;

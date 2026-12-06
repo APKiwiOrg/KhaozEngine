@@ -4,19 +4,22 @@
 #include "vulkan.hpp"
 
 #include <memory>
+#include <optional>
 
 namespace khaoz::vulkan {
 
 class device;
 class recording;
-struct surface_admission;
+struct window_options;
 
 struct swapchain_image {
     VkImage image{};
     VkImageView view{};
     VkSemaphore rendered{};
+    VkFence presented{};
     std::shared_ptr<recording> initializer;
     bool initialized{};
+    bool present_pending{};
 };
 
 struct swapchain_acquire_slot {
@@ -31,13 +34,16 @@ class swapchain_generation {
     swapchain_generation(const swapchain_generation&) = delete;
     swapchain_generation& operator=(const swapchain_generation&) = delete;
 
-    void open(const VolkInstanceTable& instance_api, VkSurfaceKHR surface, gpu::drawable_pixels pixels, bool vsync,
-              const surface_admission& queues);
+    void open(const VolkInstanceTable& instance_api, VkSurfaceKHR surface, const window_options& options,
+              std::optional<uint32_t> stable_format, swapchain_generation* old);
+    VkResult complete_presents(uint64_t timeout);
 
     VkSwapchainKHR handle{};
     VkExtent2D extent{};
     uint32_t format{};
     bool capture_supported{};
+    bool driver_retired{};
+    uint64_t graphics_through{};
     std::vector<swapchain_image> images;
     std::vector<swapchain_acquire_slot> acquires;
 

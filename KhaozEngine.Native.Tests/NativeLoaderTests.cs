@@ -199,7 +199,16 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_presentation_snapshot.width),
                  nameof(khaoz_gpu_presentation_snapshot.height),
                  nameof(khaoz_gpu_presentation_snapshot.format),
-                 nameof(khaoz_gpu_presentation_snapshot.flags)]);
+                 nameof(khaoz_gpu_presentation_snapshot.flags),
+                 nameof(khaoz_gpu_presentation_snapshot.driver_result),
+                 nameof(khaoz_gpu_presentation_snapshot.reserved)]);
+            CheckGpuLayout<khaoz_gpu_presentation_config>(native, ref member,
+                [nameof(khaoz_gpu_presentation_config.size),
+                 nameof(khaoz_gpu_presentation_config.version),
+                 nameof(khaoz_gpu_presentation_config.fields),
+                 nameof(khaoz_gpu_presentation_config.width),
+                 nameof(khaoz_gpu_presentation_config.height),
+                 nameof(khaoz_gpu_presentation_config.vsync)]);
             CheckGpuLayout<khaoz_gpu_timestamp_pool_desc>(native, ref member,
                 [nameof(khaoz_gpu_timestamp_pool_desc.size),
                  nameof(khaoz_gpu_timestamp_pool_desc.version),

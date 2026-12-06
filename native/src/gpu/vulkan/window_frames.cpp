@@ -36,32 +36,30 @@ class owner_call {
 
 } // namespace
 
-void device::configure_window_frames(bool vsync) {
-    if (window_lease_ == nullptr || !surface_ || !physical.presentation)
-        return;
-    const auto pixels = window_lease_->drawable();
-    if (!pixels.available)
-        return;
-    window_frames_.vsync = vsync;
-    auto generation = std::make_shared<swapchain_generation>(*this);
-    try {
-        generation->open(instance_api_, surface_->get(), pixels, vsync, *physical.presentation);
-    } catch (gpu::refusal_error& error) {
-        if (error.details.reason == KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE)
-            error.details.actual_kind = window_kind_;
-        throw;
-    }
-    window_frames_.generation = std::move(generation);
-}
-
 void device::start_window_frames() {
-    if (window_frames_.generation == nullptr)
+    if (!present_fences_.required)
         return;
     try {
         window_frames_.framebuffer_token =
             gpu::registry().add(token_, KHAOZ_GPU_KIND_FRAMEBUFFER, std::make_shared<framebuffer>());
         const owner_call opening{window_frames_.owner_call_active};
-        acquire_window_frame();
+        if (window_frames_.generation == nullptr) {
+            ensure_window_orphan();
+        } else {
+            const auto result = acquire_window_frame();
+            apply_window_result(result, {"vkAcquireNextImageKHR", "Could not acquire the first swapchain image"});
+            if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+                recreate_window_generation(window_frames_.requested);
+                collect_window_generations();
+                if (window_frames_.generation != nullptr)
+                    apply_window_result(acquire_window_frame(),
+                                        {"vkAcquireNextImageKHR", "Could not reacquire an image"});
+            }
+            if (window_frames_.surface_lost)
+                withdraw_window_generation();
+            if (window_frames_.generation == nullptr || window_frames_.driver_result == VK_ERROR_OUT_OF_DATE_KHR)
+                ensure_window_orphan();
+        }
     } catch (...) {
         gpu::registry().rollback_presentation({.device = token_, .framebuffer = window_frames_.framebuffer_token});
         release();
@@ -72,38 +70,53 @@ void device::start_window_frames() {
 khaoz_gpu_presentation_snapshot device::presentation_snapshot() const {
     const auto& frames = window_frames_;
     const auto& generation = frames.generation;
-    if (generation == nullptr)
+    if (frames.framebuffer_token == 0)
         return empty_snapshot();
 
     uint32_t flags{};
-    if (frames.vsync)
+    if (frames.applied.vsync)
         flags |= KHAOZ_GPU_PRESENTATION_VSYNC;
-    if (frames.current != nullptr && !abandoned_acquire_)
+    if (frames.current != nullptr && !frames.present_signal_queued && !frames.close_pending)
         flags |= KHAOZ_GPU_PRESENTATION_DRAWABLE;
-    if (generation->capture_supported)
+    if (generation != nullptr && generation->capture_supported)
         flags |= KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED;
+    if (frames.recreate_pending())
+        flags |= KHAOZ_GPU_PRESENTATION_RECREATE_PENDING;
+    if (frames.surface_lost)
+        flags |= KHAOZ_GPU_PRESENTATION_SURFACE_LOST;
+    const auto extent = frames.current != nullptr  ? frames.current->extent
+                        : frames.orphan != nullptr ? frames.orphan->extent
+                        : generation != nullptr    ? generation->extent
+                                                   : VkExtent2D{};
     return {sizeof(khaoz_gpu_presentation_snapshot),
             KHAOZ_GPU_DESCRIPTOR_VERSION,
             frames.framebuffer_token,
-            1,
+            frames.generation_id,
             frames.sequence,
             frames.acquisitions,
             frames.image_submissions,
             frames.presents,
-            generation->extent.width,
-            generation->extent.height,
-            generation->format,
-            flags};
+            extent.width,
+            extent.height,
+            frames.format.value_or(0),
+            flags,
+            frames.driver_result,
+            0};
 }
 
 std::shared_ptr<const framebuffer> device::resolve_framebuffer(khaoz_gpu_handle id) const {
     auto target = gpu::registry().get<framebuffer>(token_, id, KHAOZ_GPU_KIND_FRAMEBUFFER);
     if (!owns_presentation_framebuffer(id))
         return target;
-    if (window_frames_.current == nullptr || abandoned_acquire_)
-        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE,
-                    "The window has no acquired frame", id);
-    return window_frames_.current;
+    const auto& frames = window_frames_;
+    if (!frames.close_pending && !frames.present_signal_queued) {
+        if (frames.current != nullptr)
+            return frames.current;
+        if (frames.orphan != nullptr)
+            return frames.orphan;
+    }
+    gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE,
+                "The window has no renderable frame", id);
 }
 
 bool device::owns_presentation_framebuffer(khaoz_gpu_handle id) const noexcept {
@@ -113,7 +126,8 @@ bool device::owns_presentation_framebuffer(khaoz_gpu_handle id) const noexcept {
 void device::require_current_frame(const recording& work, khaoz_gpu_handle commands) const {
     const auto& bound = work.bound_frame();
     const auto& current = window_frames_.current;
-    if (bound != nullptr && (current == nullptr || bound != current->presentation || abandoned_acquire_)) {
+    if (bound != nullptr && (current == nullptr || bound != current->presentation ||
+                             window_frames_.present_signal_queued || window_frames_.close_pending)) {
         khaoz_gpu_refusal details{};
         details.reason = abi_u32(KHAOZ_GPU_REASON_WINDOW_FRAME_STALE);
         details.subject = commands;
@@ -140,17 +154,19 @@ void device::publish_image_writer(const recording& work, uint64_t sequence) noex
         frame.generation->acquires[frame.acquire_slot].consumed_at = sequence;
         frame.generation->images[frame.image_index].initialized = true;
     }
+    frame.generation->graphics_through = sequence;
     window_frames_.last_writer = sequence;
     ++window_frames_.image_submissions;
 }
 
-void device::acquire_window_frame() {
+VkResult device::acquire_window_frame() {
     auto& frames = window_frames_;
     const auto& generation = frames.generation;
     auto& slot = generation->acquires[frames.next_acquire];
     if (slot.consumed_at > completed()) {
         query_completion(slot.consumed_at);
-        wait_for_timeline({slot.consumed_at, std::numeric_limits<uint64_t>::max()});
+        if (!wait_for_timeline({slot.consumed_at, window_wait_ns}))
+            return VK_TIMEOUT;
     }
 
     auto frame = std::make_shared<presentation_frame>();
@@ -164,25 +180,27 @@ void device::acquire_window_frame() {
     auto result =
         api.vkAcquireNextImageKHR(handle, generation->handle, 0, slot.semaphore, VK_NULL_HANDLE, &frame->image_index);
     if (result == VK_NOT_READY) {
-        constexpr uint64_t acquire_timeout_ns = 1'000'000'000;
         auto* counter = counters_ != nullptr ? &counters_->acquires : nullptr;
         const auto start =
             counter != nullptr ? gpu::wait_counter::clock::now() : gpu::wait_counter::clock::time_point{};
-        result = api.vkAcquireNextImageKHR(handle, generation->handle, acquire_timeout_ns, slot.semaphore,
-                                           VK_NULL_HANDLE, &frame->image_index);
+        result = api.vkAcquireNextImageKHR(handle, generation->handle, window_wait_ns, slot.semaphore, VK_NULL_HANDLE,
+                                           &frame->image_index);
         if (counter != nullptr)
             counter->record(start);
     }
-    if (result == VK_NOT_READY || result == VK_TIMEOUT)
-        return;
-    if (result != VK_SUBOPTIMAL_KHR)
-        queue_check(result, {"vkAcquireNextImageKHR", "Could not acquire a swapchain image"});
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+        return result;
 
-    std::lock_guard state(mutex);
-    frames.next_acquire = (frames.next_acquire + 1) % generation->acquires.size();
-    frame->sequence = ++frames.sequence;
-    ++frames.acquisitions;
-    frames.current = std::move(target);
+    std::shared_ptr<framebuffer> orphan;
+    {
+        std::lock_guard state(mutex);
+        frames.next_acquire = (frames.next_acquire + 1) % generation->acquires.size();
+        frame->sequence = ++frames.sequence;
+        ++frames.acquisitions;
+        frames.current = std::move(target);
+        orphan = std::move(frames.orphan);
+    }
+    return result;
 }
 
 void device::require_window_call_idle() const {
@@ -200,86 +218,138 @@ void device::require_queue_available() const {
 
 bool device::queue_available() const noexcept { return !window_frames_.queue_present_active; }
 
-void device::present_window_frame() {
-    require_window_call_idle();
-    const owner_call presenting{window_frames_.owner_call_active};
-    auto& frames = window_frames_;
-    if (abandoned_acquire_)
-        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE,
-                    "The window frame was abandoned for teardown", frames.framebuffer_token);
-    if (frames.terminal_failure != VK_SUCCESS)
-        queue_check(frames.terminal_failure, {"vkQueuePresentKHR", "The window frame could not be presented"});
+VkResult device::submit_window_sync(VkSemaphore wait, uint64_t value, VkSemaphore signal) {
+    const auto prior = submitted_.load();
+    if (prior == std::numeric_limits<uint64_t>::max())
+        return VK_ERROR_UNKNOWN;
+    const auto pending = prior + 1;
+    const auto acquire = semaphore_op(wait, value);
+    const auto timeline_signal = semaphore_op(timeline_, pending);
+    const auto binary_signal = semaphore_op(signal);
+    auto batch = info<VkSubmitInfo2>(VK_STRUCTURE_TYPE_SUBMIT_INFO_2);
+    batch.signalSemaphoreInfoCount = 1;
+    batch.pSignalSemaphoreInfos = &timeline_signal;
+    std::array submissions{batch, batch};
+    submissions.front().waitSemaphoreInfoCount = 1;
+    submissions.front().pWaitSemaphoreInfos = &acquire;
+    // Signals in the same batch are unordered, so the timeline follows the binary signal in its own batch.
+    if (signal != VK_NULL_HANDLE)
+        submissions.front().pSignalSemaphoreInfos = &binary_signal;
+    const uint32_t count = signal != VK_NULL_HANDLE ? 2u : 1u;
+    const auto result = api.vkQueueSubmit2(queue_, count, submissions.data(), VK_NULL_HANDLE);
+    if (result == VK_SUCCESS)
+        submitted_.store(pending);
+    else if (result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY)
+        publish_fault(result);
+    return result;
+}
 
+VkResult device::present_acquired_frame() {
+    auto& frames = window_frames_;
     std::unique_lock queue(submission_gate);
     std::unique_lock state(mutex);
     const auto target = frames.current;
     const auto last_writer = frames.last_writer;
+    if (target == nullptr || last_writer == 0)
+        return VK_SUCCESS;
+    const auto& frame = *target->presentation;
+    auto& image = frame.generation->images[frame.image_index];
     state.unlock();
-    if (target != nullptr && last_writer == 0)
-        return;
-    if (target != nullptr) {
-        const auto& frame = *target->presentation;
-        const auto& image = frame.generation->images[frame.image_index];
-        const auto wait = semaphore_op(timeline_, last_writer);
-        const auto signal = semaphore_op(image.rendered);
-        auto submit = info<VkSubmitInfo2>(VK_STRUCTURE_TYPE_SUBMIT_INFO_2);
-        submit.waitSemaphoreInfoCount = 1;
-        submit.pWaitSemaphoreInfos = &wait;
-        submit.signalSemaphoreInfoCount = 1;
-        submit.pSignalSemaphoreInfos = &signal;
-        const auto queued = api.vkQueueSubmit2(queue_, 1, &submit, VK_NULL_HANDLE);
-        if (queued != VK_SUCCESS && queued != VK_ERROR_OUT_OF_HOST_MEMORY && queued != VK_ERROR_OUT_OF_DEVICE_MEMORY)
-            publish_fault(queued);
+    if (!frames.present_signal_queued) {
+        if (image.present_pending) {
+            const auto completed = api.vkWaitForFences(handle, 1, &image.presented, VK_TRUE, 0);
+            if (completed == VK_TIMEOUT)
+                return VK_NOT_READY;
+            queue_check(completed, {"vkWaitForFences", "Could not check the previous present of the image"});
+            image.present_pending = false;
+        }
+        queue_check(api.vkResetFences(handle, 1, &image.presented),
+                    {"vkResetFences", "Could not reset the window present fence"});
+        const auto queued = submit_window_sync(timeline_, last_writer, image.rendered);
         queue_check(queued, {"vkQueueSubmit2", "Could not signal the window presentation"});
-        auto present = info<VkPresentInfoKHR>(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
-        present.waitSemaphoreCount = 1;
-        present.pWaitSemaphores = &image.rendered;
-        present.swapchainCount = 1;
-        present.pSwapchains = &frame.generation->handle;
-        present.pImageIndices = &frame.image_index;
-
-        // Win32 presentation can reenter the host through its message pump.
         state.lock();
-        frames.queue_present_active = true;
+        frames.present_signal_queued = true;
+        frame.generation->graphics_through = submitted_.load();
+    } else {
+        state.lock();
+    }
+
+    auto fenced = info<VkSwapchainPresentFenceInfoKHR>(VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR);
+    fenced.swapchainCount = 1;
+    fenced.pFences = &image.presented;
+    auto present = info<VkPresentInfoKHR>(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
+    present.pNext = &fenced;
+    present.waitSemaphoreCount = 1;
+    present.pWaitSemaphores = &image.rendered;
+    present.swapchainCount = 1;
+    present.pSwapchains = &frame.generation->handle;
+    present.pImageIndices = &frame.image_index;
+
+    // Win32 presentation can reenter the host through its message pump.
+    frames.queue_present_active = true;
+    state.unlock();
+    queue.unlock();
+    const auto result = api.vkQueuePresentKHR(present_queue_, &present);
+    queue.lock();
+    state.lock();
+    frames.queue_present_active = false;
+    // Out-of-date and surface-lost still enqueue the present wait and its completion fence.
+    if (result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+        image.present_pending = result != VK_ERROR_DEVICE_LOST;
+        frames.present_signal_queued = false;
         frames.current.reset();
         frames.last_writer = 0;
         ++frames.sequence;
-        state.unlock();
-        queue.unlock();
-        const auto result = api.vkQueuePresentKHR(present_queue_, &present);
-        queue.lock();
-        state.lock();
-        frames.queue_present_active = false;
         if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
             ++frames.presents;
-        else
-            frames.terminal_failure = result;
-        state.unlock();
-        queue.unlock();
-        if (result != VK_SUBOPTIMAL_KHR)
-            queue_check(result, {"vkQueuePresentKHR", "Could not present the swapchain image"});
-    } else {
-        queue.unlock();
     }
-    acquire_window_frame();
+    if (result == VK_ERROR_UNKNOWN || result == VK_ERROR_VALIDATION_FAILED_EXT)
+        publish_fault(result);
+    return result;
 }
 
-VkResult device::consume_unused_acquire() {
-    const auto& target = window_frames_.current;
-    if (target == nullptr || window_frames_.last_writer != 0)
-        return VK_SUCCESS;
-    const auto& frame = *target->presentation;
-    auto& slot = frame.generation->acquires[frame.acquire_slot];
-    if (abandoned_acquire_)
-        return VK_SUCCESS;
-    const auto wait = semaphore_op(slot.semaphore);
-    auto submit = info<VkSubmitInfo2>(VK_STRUCTURE_TYPE_SUBMIT_INFO_2);
-    submit.waitSemaphoreInfoCount = 1;
-    submit.pWaitSemaphoreInfos = &wait;
-    const auto result = api.vkQueueSubmit2(queue_, 1, &submit, VK_NULL_HANDLE);
-    if (result == VK_SUCCESS)
-        abandoned_acquire_ = true;
-    return result;
+void device::present_window_frame() {
+    require_window_call_idle();
+    const owner_call presenting{window_frames_.owner_call_active};
+    auto& frames = window_frames_;
+
+    const auto pixels = window_lease_->drawable();
+    const auto request = [&] {
+        std::lock_guard state(mutex);
+        if (pixels.sequence != frames.host_sequence) {
+            frames.host_sequence = pixels.sequence;
+            const auto sequence = frames.requested.pixels.sequence + 1;
+            frames.requested.pixels = pixels;
+            frames.requested.pixels.sequence = sequence;
+        }
+        return frames.requested;
+    }();
+
+    collect_window_generations();
+    if (request.pixels.available && !frames.surface_lost)
+        apply_window_result(present_acquired_frame(), {"vkQueuePresentKHR", "Could not present the swapchain image"});
+    if (frames.surface_lost) {
+        withdraw_window_generation();
+        ensure_window_orphan();
+        return;
+    }
+
+    if (frames.invalidated || request != frames.applied)
+        recreate_window_generation(request);
+    if (frames.current == nullptr && frames.generation != nullptr) {
+        auto acquired = acquire_window_frame();
+        apply_window_result(acquired, {"vkAcquireNextImageKHR", "Could not acquire a swapchain image"});
+        if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
+            recreate_window_generation(request);
+            if (frames.generation != nullptr)
+                apply_window_result(acquire_window_frame(), {"vkAcquireNextImageKHR", "Could not reacquire an image"});
+        }
+    }
+    if (frames.surface_lost)
+        withdraw_window_generation();
+    if (frames.generation == nullptr || frames.driver_result == VK_ERROR_OUT_OF_DATE_KHR)
+        ensure_window_orphan();
+    collect_window_generations();
 }
 
 } // namespace khaoz::vulkan

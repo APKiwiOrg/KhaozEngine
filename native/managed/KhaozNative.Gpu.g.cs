@@ -148,6 +148,8 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_WINDOW_FRAME_STALE = 140,
     KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED = 141,
     KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY = 142,
+    KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION = 143,
+    KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE = 144,
 }
 
 internal enum khaoz_gpu_loader_entry_point
@@ -1455,6 +1457,7 @@ internal enum khaoz_gpu_window_adapter_failure
     KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN = 1,
     KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE = 2,
     KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE = 4,
+    KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_COMPLETION = 8,
 }
 
 internal partial struct khaoz_gpu_borrowed_window_desc
@@ -1509,6 +1512,35 @@ internal enum khaoz_gpu_presentation_flag
     KHAOZ_GPU_PRESENTATION_DRAWABLE = 2,
     KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED = 4,
     KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED = 8,
+    KHAOZ_GPU_PRESENTATION_RECREATE_PENDING = 16,
+    KHAOZ_GPU_PRESENTATION_SURFACE_LOST = 32,
+}
+
+internal enum khaoz_gpu_presentation_field
+{
+    KHAOZ_GPU_PRESENTATION_FIELD_EXTENT = 1,
+    KHAOZ_GPU_PRESENTATION_FIELD_VSYNC = 2,
+}
+
+internal partial struct khaoz_gpu_presentation_config
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint fields;
+
+    [NativeTypeName("uint32_t")]
+    public uint width;
+
+    [NativeTypeName("uint32_t")]
+    public uint height;
+
+    [NativeTypeName("uint32_t")]
+    public uint vsync;
 }
 
 internal partial struct khaoz_gpu_presentation_snapshot
@@ -1548,6 +1580,12 @@ internal partial struct khaoz_gpu_presentation_snapshot
 
     [NativeTypeName("uint32_t")]
     public uint flags;
+
+    [NativeTypeName("int32_t")]
+    public int driver_result;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal partial struct khaoz_gpu_timestamp_pool_desc
@@ -2020,6 +2058,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_device_read_presentation([NativeTypeName("khaoz_gpu_handle")] ulong device, khaoz_gpu_presentation_snapshot* snapshot, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_device_configure_presentation([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_presentation_config *")] khaoz_gpu_presentation_config* request, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

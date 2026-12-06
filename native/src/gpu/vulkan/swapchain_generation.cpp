@@ -16,22 +16,25 @@ struct window_format {
     uint32_t engine;
 };
 
-window_format choose_format(std::span<const VkSurfaceFormatKHR> formats) {
+window_format choose_format(std::span<const VkSurfaceFormatKHR> formats, std::optional<uint32_t> stable) {
     constexpr VkSurfaceFormatKHR preferred{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
     constexpr uint32_t bgra = KHAOZ_GPU_FORMAT_BGRA8_UNORM;
+    constexpr uint32_t rgba = KHAOZ_GPU_FORMAT_RGBA8_UNORM;
+    const bool keep_rgba = stable == rgba;
     if (formats.size() == 1 && formats.front().format == VK_FORMAT_UNDEFINED)
-        return {preferred, bgra};
+        return keep_rgba ? window_format{{VK_FORMAT_R8G8B8A8_UNORM, preferred.colorSpace}, rgba}
+                         : window_format{preferred, bgra};
     const auto exact = std::ranges::find_if(formats, [&](const auto& format) {
         return format.format == preferred.format && format.colorSpace == preferred.colorSpace;
     });
-    if (exact != formats.end())
+    if (!keep_rgba && exact != formats.end())
         return {*exact, bgra};
     const auto linear = std::ranges::find(formats, preferred.format, &VkSurfaceFormatKHR::format);
-    if (linear != formats.end())
+    if (!keep_rgba && linear != formats.end())
         return {*linear, bgra};
-    const auto rgba = std::ranges::find(formats, VK_FORMAT_R8G8B8A8_UNORM, &VkSurfaceFormatKHR::format);
-    if (rgba != formats.end())
-        return {*rgba, KHAOZ_GPU_FORMAT_RGBA8_UNORM};
+    const auto linear_rgba = std::ranges::find(formats, VK_FORMAT_R8G8B8A8_UNORM, &VkSurfaceFormatKHR::format);
+    if (stable != bgra && linear_rgba != formats.end())
+        return {*linear_rgba, rgba};
     gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
                 "The swapchain needs a supported color format");
 }
@@ -80,11 +83,13 @@ VkSemaphore binary_semaphore(const device& owner) {
 } // namespace
 
 void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurfaceKHR surface,
-                                gpu::drawable_pixels pixels, bool vsync, const surface_admission& queues) {
+                                const window_options& options, std::optional<uint32_t> stable_format,
+                                swapchain_generation* old) {
     const auto& api = owner_.api;
     if (instance_api.vkGetPhysicalDeviceSurfaceCapabilitiesKHR == nullptr || api.vkCreateSwapchainKHR == nullptr ||
         api.vkDestroySwapchainKHR == nullptr || api.vkGetSwapchainImagesKHR == nullptr ||
-        api.vkAcquireNextImageKHR == nullptr || api.vkQueuePresentKHR == nullptr)
+        api.vkAcquireNextImageKHR == nullptr || api.vkQueuePresentKHR == nullptr || api.vkCreateFence == nullptr ||
+        api.vkDestroyFence == nullptr || api.vkResetFences == nullptr || api.vkWaitForFences == nullptr)
         gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
                     "The Vulkan device lacks swapchain commands");
 
@@ -98,6 +103,12 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
                         return instance_api.vkGetPhysicalDeviceSurfaceFormatsKHR(adapter, surface, count, values);
                     }),
           {"vkGetPhysicalDeviceSurfaceFormatsKHR", "Could not query swapchain formats"});
+    const auto selected = choose_format(formats, stable_format);
+    format = selected.engine;
+    extent = choose_extent(caps, options.pixels);
+    if (!options.pixels.available || extent.width == 0 || extent.height == 0)
+        return;
+
     std::vector<VkPresentModeKHR> modes;
     check(enumerate(modes,
                     [&](auto* count, auto* values) {
@@ -105,14 +116,16 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
                     }),
           {"vkGetPhysicalDeviceSurfacePresentModesKHR", "Could not query swapchain present modes"});
     constexpr VkImageUsageFlags required = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    extent = choose_extent(caps, pixels);
-    if ((caps.supportedUsageFlags & required) != required || extent.width == 0 || extent.height == 0)
+    if ((caps.supportedUsageFlags & required) != required)
         gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
                     "The surface lacks the required image usage or a usable extent");
 
-    const auto selected = choose_format(formats);
-    format = selected.engine;
     capture_supported = (caps.supportedUsageFlags & abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) != 0;
+    const auto& admission = owner_.physical.presentation;
+    if (!admission)
+        gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
+                    "The device has no admitted presentation queue");
+    const auto& queues = *admission;
     const std::array families{queues.graphics_family, queues.present_family};
     const bool split = families[0] != families[1];
     const auto extra = caps.minImageCount + uint32_t{caps.minImageCount != std::numeric_limits<uint32_t>::max()};
@@ -132,10 +145,13 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
         .pQueueFamilyIndices = split ? families.data() : nullptr,
         .preTransform = caps.currentTransform,
         .compositeAlpha = choose_alpha(caps.supportedCompositeAlpha),
-        .presentMode = choose_mode(modes, vsync),
+        .presentMode = choose_mode(modes, options.vsync),
         .clipped = VK_TRUE,
-        .oldSwapchain = VK_NULL_HANDLE,
+        .oldSwapchain = old != nullptr ? old->handle : VK_NULL_HANDLE,
     };
+    // Passing oldSwapchain retires it even when creation fails.
+    if (old != nullptr)
+        old->driver_retired = true;
     create_handle(handle, [&](auto* out) { return api.vkCreateSwapchainKHR(owner_.handle, &desc, nullptr, out); },
                   {"vkCreateSwapchainKHR", "Could not create the swapchain"});
 
@@ -149,6 +165,7 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
         gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
                     "The swapchain returned no images");
     images.resize(borrowed.size());
+    const auto fence_desc = info<VkFenceCreateInfo>(VK_STRUCTURE_TYPE_FENCE_CREATE_INFO);
     for (size_t i = 0; i < images.size(); ++i) {
         auto& image = images[i];
         image.image = borrowed[i];
@@ -160,12 +177,27 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
         create_handle(image.view, [&](auto* out) { return api.vkCreateImageView(owner_.handle, &view, nullptr, out); },
                       {"vkCreateImageView", "Could not create a swapchain image view"});
         image.rendered = binary_semaphore(owner_);
+        create_handle(image.presented,
+                      [&](auto* out) { return api.vkCreateFence(owner_.handle, &fence_desc, nullptr, out); },
+                      {"vkCreateFence", "Could not create a matching present fence"});
         image.initializer = std::make_shared<recording>(owner_);
         image.initializer->initialize_presentation_image(image.image);
     }
     acquires.resize(images.size() + 1);
     for (auto& slot : acquires)
         slot.semaphore = binary_semaphore(owner_);
+}
+
+VkResult swapchain_generation::complete_presents(uint64_t timeout) {
+    for (auto& image : images) {
+        if (!image.present_pending)
+            continue;
+        const auto result = owner_.api.vkWaitForFences(owner_.handle, 1, &image.presented, VK_TRUE, timeout);
+        if (result != VK_SUCCESS)
+            return result;
+        image.present_pending = false;
+    }
+    return VK_SUCCESS;
 }
 
 swapchain_generation::~swapchain_generation() {
@@ -176,6 +208,8 @@ swapchain_generation::~swapchain_generation() {
     }
     for (auto& image : images) {
         image.initializer.reset();
+        if (image.presented != VK_NULL_HANDLE)
+            api.vkDestroyFence(owner_.handle, image.presented, nullptr);
         if (image.rendered != VK_NULL_HANDLE)
             api.vkDestroySemaphore(owner_.handle, image.rendered, nullptr);
         if (image.view != VK_NULL_HANDLE)

@@ -21,6 +21,23 @@ bool has_window_format(std::span<const VkSurfaceFormatKHR> formats) {
            });
 }
 
+const char* present_fence_extension(const VolkInstanceTable& api, const surface_candidate& candidate) {
+    const char* name{};
+    if (candidate.completion.khr && has_extension(candidate.extensions, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME))
+        name = VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME;
+    else if (candidate.completion.ext &&
+             has_extension(candidate.extensions, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME))
+        name = VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME;
+    if (name == nullptr)
+        return nullptr;
+    auto maintenance = info<VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR>(
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR);
+    auto features = info<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
+    features.pNext = &maintenance;
+    api.vkGetPhysicalDeviceFeatures2(candidate.adapter, &features);
+    return maintenance.swapchainMaintenance1 != VK_FALSE ? name : nullptr;
+}
+
 surface_admission inspect_queues(const VolkInstanceTable& api, const surface_candidate& candidate) {
     surface_admission result{.graphics_family = no_family, .present_family = no_family};
     result.support.reserve(candidate.queues.size());
@@ -104,6 +121,11 @@ surface_admission inspect_surface(const VolkInstanceTable& api, const surface_ca
     result.mode_count = static_cast<uint32_t>(modes.size());
     if (!has_window_format(formats) || modes.empty())
         result.reason = KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE;
+    else if (candidate.completion.required) {
+        result.fence_extension = present_fence_extension(api, candidate);
+        if (result.fence_extension == nullptr)
+            result.reason = KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION;
+    }
     return result;
 }
 
@@ -115,6 +137,8 @@ const char* surface_rejection(khaoz_gpu_reason reason) noexcept {
         return "No queue family presents to this surface";
     case KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE:
         return "This surface needs a usable color format and present mode";
+    case KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION:
+        return "The window needs swapchain maintenance present fences";
     default:
         return nullptr;
     }

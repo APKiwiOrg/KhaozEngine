@@ -13,7 +13,8 @@ target_sources(khaoz_native_objects PRIVATE
     presentation/window_host.cpp presentation/windowed_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
     vulkan/surface_admission.cpp vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
-    vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/window_frames.cpp vulkan/swapchain_generation.cpp vulkan/validation.cpp
+    vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/window_frames.cpp vulkan/window_recovery.cpp
+    vulkan/swapchain_generation.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/vertex_pipeline_input.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
@@ -79,7 +80,17 @@ if(BUILD_TESTING)
         WindowFramePresentsAfterTheLastImageWriterOnEitherQueue WindowFrameWaitsBeforeReusingAnAcquireSemaphore
         WindowFrameRejectsARecordedImageAfterItWasPresented
         WindowFrameCannotBindUntilItHasAnAcquiredImage WindowFrameSnapshotUsesSurfaceExtentAndKeepsItsBorrowedToken
-        WindowPresentationSnapshotRejectsAnInvalidHeader WindowFrameRejectedWriterLeavesAcquireAvailableForRetry WindowFrameHostReentryCanReadStateWhileQueueAdmissionIsReserved)
+        WindowPresentationSnapshotRejectsAnInvalidHeader WindowFrameRejectedWriterLeavesAcquireAvailableForRetry
+        WindowFrameHostReentryCanReadStateWhileQueueAdmissionIsReserved
+        WindowFrameRecoversFromAnOutOfDateFirstAcquire WindowFrameBoundsAnOutOfDateReacquireAndOffersAnOrphan
+        WindowFrameSuboptimalAcquireKeepsTheRenderableImage WindowFrameRetirementWaitsForTheMatchingPresent
+        WindowFrameZeroExtentRestoresAtTheSameSize WindowFrameHiddenHostDoesNotAcquireBeforeItsFirstConfigure
+        WindowFrameCoalescesExtentAndVsyncBeforeAcquiring
+        WindowFrameFailedReplacementNeverReusesTheRetiredOldSwapchain WindowFrameIncompatibleReplacementPreservesTheFramebufferFormat
+        WindowFrameSurfaceLossKeepsOffscreenRenderingAndEndsWsi WindowFrameDeviceLossLatchesAndReleasesTheInstanceChild
+        WindowFramePresentEnqueueFailureCanRetryTheSameSignal WindowFrameCloseIsRefusedDuringFirstAcquireAndCanRetryWhileItsSignalIsHeld
+        WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive WindowFrameFailedAttachReleasesTheWindowAndPartialGeneration
+        WindowFrameRefusesAnAdapterThatCannotProvePresentCompletion)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuVulkanWindowFrames "--test-case=${case}")
         set_tests_properties("gpu.Abi.${case}" PROPERTIES TIMEOUT 15)

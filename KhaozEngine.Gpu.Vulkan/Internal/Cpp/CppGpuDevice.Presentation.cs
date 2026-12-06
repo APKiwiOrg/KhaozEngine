@@ -1,11 +1,51 @@
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_presentation_field;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed unsafe partial class CppGpuDevice
 {
+    volatile bool _syncToVerticalBlank;
+
+    public bool SyncToVerticalBlank
+    {
+        get => _syncToVerticalBlank;
+        set
+        {
+            lock (Lifetime)
+            {
+                if (_syncToVerticalBlank == value) return;
+                if (SwapchainFramebuffer is not null)
+                    ConfigurePresentation(KHAOZ_GPU_PRESENTATION_FIELD_VSYNC, nameof(SyncToVerticalBlank), vsync: value);
+                _syncToVerticalBlank = value;
+            }
+        }
+    }
+
+    public void ResizeSwapchain(uint w, uint h)
+    {
+        if (SwapchainFramebuffer is not null)
+            ConfigurePresentation(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, nameof(ResizeSwapchain), w, h);
+    }
+
+    void ConfigurePresentation(khaoz_gpu_presentation_field field, string operation, uint width = 0, uint height = 0,
+        bool vsync = false)
+    {
+        var request = new khaoz_gpu_presentation_config
+        {
+            size = (uint)sizeof(khaoz_gpu_presentation_config),
+            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+            fields = (uint)field,
+            width = width,
+            height = height,
+            vsync = vsync ? 1u : 0u,
+        };
+        khaoz_gpu_refusal refusal;
+        Check(khaoz_gpu_device_configure_presentation(Handle, &request, &refusal), in refusal, operation);
+    }
+
     internal khaoz_gpu_presentation_snapshot ReadPresentation()
     {
         var snapshot = new khaoz_gpu_presentation_snapshot

@@ -39,7 +39,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
             var presentation = ReadPresentation();
             if (presentation.framebuffer != 0)
                 SwapchainFramebuffer = new CppGpuPresentationFramebuffer(this, in presentation);
-            SyncToVerticalBlank = (presentation.flags &
+            _syncToVerticalBlank = (presentation.flags &
                 (uint)khaoz_gpu_presentation_flag.KHAOZ_GPU_PRESENTATION_VSYNC) != 0;
         }
     }
@@ -75,7 +75,6 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
     public IGpuFramebuffer? SwapchainFramebuffer { get; }
     public IGpuSampler PointSampler { get; }
     public IGpuSampler LinearSampler { get; }
-    public bool SyncToVerticalBlank { get; set; }
 
     internal (bool Armed, uint Errors) ValidationState
     {
@@ -275,8 +274,6 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         }
         return completed != 0;
     }
-
-    public void ResizeSwapchain(uint w, uint h) { }
 
     public void Present()
     {

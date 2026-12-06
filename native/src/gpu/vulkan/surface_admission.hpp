@@ -7,11 +7,18 @@
 
 namespace khaoz::vulkan {
 
+struct present_fence_support {
+    bool required{};
+    bool khr{};
+    bool ext{};
+};
+
 struct surface_candidate {
     VkPhysicalDevice adapter;
     VkSurfaceKHR surface;
     std::span<const VkQueueFamilyProperties> queues;
     std::span<const VkExtensionProperties> extensions;
+    present_fence_support completion{};
 };
 
 struct queue_surface_support {
@@ -27,6 +34,7 @@ struct surface_admission {
     std::vector<queue_surface_support> support{};
     uint32_t format_count{};
     uint32_t mode_count{};
+    const char* fence_extension{};
 };
 
 struct window_extension_request {

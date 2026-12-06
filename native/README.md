@@ -227,20 +227,39 @@ A generation owns its swapchain, image views and synchronization, and borrows th
 If initial acquisition fails, startup revokes its reserved framebuffer and device tokens without allocating,
 then releases the generation, surface and host lease outside the registry lock.
 `khaoz_gpu_device_read_presentation` reports the borrowed device-owned framebuffer, extent, color
-format, configured VSync, drawable and capture flags, generation and publication sequence, and
-acquire, writer and present counts. Headless and admission-only devices have no presentation framebuffer.
+format, applied VSync, drawable, recovery and capture flags, generation and publication sequence,
+acquire, writer and present counts, and the last recovery result. Headless and admission-only
+devices have no presentation framebuffer. `khaoz_gpu_device_configure_presentation` publishes
+extent and VSync independently for the owner thread to apply at the next frame boundary.
 
-Binding that framebuffer retains one acquired image and its generation with the recording. Binding
-without an acquired image and submitting a recording after that image was presented give typed
-refusals. The first actual image writer waits on acquisition. Additional writers keep the same
+Binding that framebuffer retains an acquired image and its generation or the renderable orphan with
+the recording. Binding while neither exists and submitting a recording after its acquired image was
+superseded give typed refusals. The first actual image writer waits on acquisition. Additional writers keep the same
 frame until the boundary, which signals its present semaphore after the last writer's graphics
 receipt. Split families use concurrent image sharing. The window owner presents on the presenting
 queue and acquires the next image. A boundary with no image writer keeps its current acquire.
-Graphics timelines track acquire semaphore reuse and recording retirement. A render-finished
-semaphore belongs to its image so reacquire and its wait order reuse after the prior present.
+Graphics timelines track acquire semaphore reuse, recording retirement and abandoned acquisition
+waits. The frame route requires KHR or EXT swapchain maintenance with its matching instance
+dependencies and device feature. A render-finished semaphore belongs to its image. The matching
+present fence gates reuse and generation retirement alongside all graphics use and recording
+references. Out-of-date and surface-lost presents still enqueue their waits. An out-of-memory
+enqueue rejection keeps the graphics signal available for retry.
 
-The frame route is a diagnostic shakedown for fixed drawable windows. Windowed capability needs
-matching presentation completion for generation retirement and close.
+An out-of-date acquire allows one recreate and reacquire at a boundary. Suboptimal acquire keeps
+the drawable for its frame. Out-of-date and suboptimal presents request recreation. Either a zero
+surface extent or an explicit unavailable drawable suspends swapchain use and exposes a one-pixel
+render target with the same format. A positive extent or newer host drawable sequence restores the
+swapchain even at the previous size. The latest extent and VSync request wins. Passing an old
+swapchain to Vulkan retires it even on failure, and a retry omits that handle. An incompatible
+replacement format stays on the orphan path until the stable format returns. Surface loss leaves
+orphan rendering available and ends WSI for that device. Device loss latches and allows terminal
+cleanup, including the instance surface.
+
+Window close withdraws acquisition and waits for graphics and each outstanding present outside
+the device and queue gates. Inconclusive completion returns
+`KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE`, retaining the device token, surface and host lease.
+Retry destroy on the owner thread and keep the host window alive until it succeeds. Windowed
+capability stays gated by profile qualification.
 
 The private window lease belongs to the window owner thread. The GPU holds it until the instance surface and
 its dependent GPU resources have been released. A borrowed host keeps its own window alive. A window provider
@@ -262,7 +281,10 @@ Each session runs the standalone WSI probe and the engine frame probe in separat
 The standalone probe records the selected WSI extension, adapter and queues, acquire/present results,
 matching completion and validation sink evidence. The engine probe calls the windowed native export
 and records the selected adapter, actual surface support results, queue indices, format and mode
-counts, two shader-free clear and present operations, frame counters and validation status. The hosted Windows job temporarily registers one verified ICD
+counts, shader-free clears and presents across resize and restore, a minimize transition when the
+session reports one, clean close, frame counters and validation status. Headless Weston does a round
+trip resize because xdg-shell leaves unminimize to the compositor. The deterministic fixtures cover
+zero extent and same-size restore. The hosted Windows job temporarily registers one verified ICD
 manifest at a time and the pinned Khronos validation manifest in the 64-bit registry because
 the elevated loader ignores path overrides. The loader witness uses a headless instance and
 device, so it can prove the manifest, loaded driver DLL and active validation layer even when WSI
@@ -578,7 +600,7 @@ updates against earlier reads. Recorded uploads target the current segment. Publ
 copies use the supplied offsets in the underlying allocation. Shader writes are visible to a later
 staging copy. Recordings retain geometry buffers, pipelines, sets and attachments through submission completion.
 Eligible color textures support recorded mipmap generation. Depth uploads and copies use the depth
-aspect, and multisampled color attachments support explicit resolve. Windowed presentation remains unavailable.
+aspect, and multisampled color attachments support explicit resolve.
 
 Compute recording holds a per-list lock and releases the device mutex before entering Vulkan.
 The same list lock orders other commands that touch the recording.

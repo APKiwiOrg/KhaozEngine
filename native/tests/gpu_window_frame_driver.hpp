@@ -2,6 +2,7 @@
 
 #include "gpu_window_driver.hpp"
 
+#include <unordered_set>
 #include <utility>
 
 namespace khaoz::gpu::test {
@@ -47,7 +48,24 @@ struct frame_driver {
     VkQueue presented_queue{};
     VkSemaphore acquire_signal{};
     VkSemaphore present_signal{};
-    std::array<VkSemaphore, image_count> pending_present_waits{};
+    struct present_receipt {
+        VkSwapchainKHR chain{};
+        VkSemaphore waiting{};
+        bool completed{};
+    };
+    std::unordered_map<VkFence, present_receipt> present_fences;
+    std::unordered_set<VkSwapchainKHR> live_chains;
+    std::unordered_set<VkSwapchainKHR> retired_chains;
+    std::vector<VkSwapchainKHR> old_chains;
+    VkSwapchainKHR acquired_chain{};
+    VkFence held_present{};
+    VkSemaphore held_acquire{};
+    uintptr_t chain_token{99};
+    uintptr_t fence_token{1000};
+    bool hold_next_present{};
+    bool hold_next_acquire{};
+    bool lost{};
+    bool unsafe_release{};
     std::unordered_map<VkSemaphore, uint64_t> pending_acquire_waits;
     uint64_t submitted{};
     uint64_t completed{};
@@ -61,6 +79,11 @@ struct frame_driver {
     bool acquire_timeout{};
     bool poll_before_ready{};
     bool fail_writer{};
+    VkResult next_acquire_result{VK_SUCCESS};
+    VkResult next_present_result{VK_SUCCESS};
+    VkResult next_create_result{VK_SUCCESS};
+    VkResult next_view_result{VK_SUCCESS};
+    VkResult next_fence_wait{VK_SUCCESS};
     void (*on_acquire)(){};
     void (*on_present)(){};
     void (*on_timeline_wait)(uint64_t){};
@@ -68,7 +91,7 @@ struct frame_driver {
 
     frame_driver() {
         // Teardown can run while the startup fixture refuses host allocations.
-        destroyed_views.reserve(image_count);
+        destroyed_views.reserve(size_t{image_count} * 4);
         active = this;
         admission.pixels = {320, 240, true, 0};
         admission.presentation_proc = device_proc;
@@ -79,8 +102,15 @@ struct frame_driver {
     frame_driver(const frame_driver&) = delete;
     frame_driver& operator=(const frame_driver&) = delete;
 
-    static VkImage image(uint32_t index) { return window_token<VkImage>(200u + index); }
+    static VkImage image(uint32_t index, VkSwapchainKHR chain = window_token<VkSwapchainKHR>(100)) {
+        return window_token<VkImage>(200u + (std::bit_cast<uintptr_t>(chain) - 100u) * image_count + index);
+    }
     static VkImageView view(uint32_t index) { return window_token<VkImageView>(300u + index); }
+    static VkImage orphan_image() { return window_token<VkImage>(900); }
+    static VkImageView orphan_view() { return window_token<VkImageView>(1000); }
+    static VkImageView image_view(VkImage handle) {
+        return window_token<VkImageView>(std::bit_cast<uintptr_t>(handle) + 100u);
+    }
     static VkSemaphore timeline() { return window_token<VkSemaphore>(5); }
 
     static VKAPI_ATTR VkResult VKAPI_CALL capabilities(VkPhysicalDevice, VkSurfaceKHR, VkSurfaceCapabilitiesKHR* out) {
@@ -94,27 +124,42 @@ struct frame_driver {
         if (desc->queueFamilyIndexCount != 0)
             active->sharing_families.assign(desc->pQueueFamilyIndices,
                                             desc->pQueueFamilyIndices + desc->queueFamilyIndexCount);
-        *out = window_token<VkSwapchainKHR>(100);
+        active->old_chains.push_back(desc->oldSwapchain);
+        if (desc->oldSwapchain != VK_NULL_HANDLE && (!active->live_chains.contains(desc->oldSwapchain) ||
+                                                     !active->retired_chains.insert(desc->oldSwapchain).second))
+            return VK_ERROR_INITIALIZATION_FAILED;
+        const auto result = std::exchange(active->next_create_result, VK_SUCCESS);
+        if (result != VK_SUCCESS)
+            return result;
+        *out = window_token<VkSwapchainKHR>(++active->chain_token);
+        active->live_chains.insert(*out);
         return VK_SUCCESS;
     }
 
-    static VKAPI_ATTR void VKAPI_CALL destroy_swapchain(VkDevice, VkSwapchainKHR, const VkAllocationCallbacks*) {
+    static VKAPI_ATTR void VKAPI_CALL destroy_swapchain(VkDevice, VkSwapchainKHR chain, const VkAllocationCallbacks*) {
+        active->unsafe_release |=
+            !active->lost && std::ranges::any_of(active->present_fences, [&](const auto& receipt) {
+                return receipt.second.chain == chain && !receipt.second.completed;
+            });
+        active->live_chains.erase(chain);
         ++active->destroyed_chains;
     }
 
-    static VKAPI_ATTR VkResult VKAPI_CALL images(VkDevice, VkSwapchainKHR, uint32_t* count, VkImage* out) {
+    static VKAPI_ATTR VkResult VKAPI_CALL images(VkDevice, VkSwapchainKHR chain, uint32_t* count, VkImage* out) {
         *count = image_count;
         if (out != nullptr) {
             for (uint32_t index = 0; index < image_count; ++index)
-                out[index] = image(index);
+                out[index] = image(index, chain);
         }
         return VK_SUCCESS;
     }
 
     static VKAPI_ATTR VkResult VKAPI_CALL create_view(VkDevice, const VkImageViewCreateInfo* desc,
                                                       const VkAllocationCallbacks*, VkImageView* out) {
-        *out = desc->image == image(0) ? view(0) : view(1);
-        return VK_SUCCESS;
+        const auto result = std::exchange(active->next_view_result, VK_SUCCESS);
+        if (result == VK_SUCCESS)
+            *out = image_view(desc->image);
+        return result;
     }
 
     static VKAPI_ATTR void VKAPI_CALL destroy_view(VkDevice, VkImageView handle, const VkAllocationCallbacks*) {
@@ -133,6 +178,10 @@ struct frame_driver {
                                                         const VkAllocationCallbacks* alloc) {
         if (handle == timeline())
             window_driver::destroy_timeline(dev, handle, alloc);
+        active->unsafe_release |= !active->lost && (handle == active->held_acquire ||
+                                                    std::ranges::any_of(active->present_fences, [&](const auto& item) {
+                                                        return item.second.waiting == handle && !item.second.completed;
+                                                    }));
     }
 
     static VKAPI_ATTR VkResult VKAPI_CALL create_pool(VkDevice, const VkCommandPoolCreateInfo*,
@@ -182,24 +231,74 @@ struct frame_driver {
 
     static VKAPI_ATTR void VKAPI_CALL destroy_sampler(VkDevice, VkSampler, const VkAllocationCallbacks*) {}
 
-    static VKAPI_ATTR VkResult VKAPI_CALL acquire(VkDevice, VkSwapchainKHR, uint64_t timeout, VkSemaphore signal,
+    static VKAPI_ATTR VkResult VKAPI_CALL create_orphan(VkDevice, const VkImageCreateInfo*,
+                                                        const VkAllocationCallbacks*, VkImage* out) {
+        *out = orphan_image();
+        return VK_SUCCESS;
+    }
+
+    static VKAPI_ATTR void VKAPI_CALL destroy_orphan(VkDevice, VkImage, const VkAllocationCallbacks*) {}
+
+    static VKAPI_ATTR void VKAPI_CALL orphan_requirements(VkDevice, VkImage, VkMemoryRequirements* out) {
+        *out = {256, 64, 1};
+    }
+
+    static VKAPI_ATTR void VKAPI_CALL orphan_requirements2(VkDevice device, const VkImageMemoryRequirementsInfo2* info,
+                                                           VkMemoryRequirements2* out) {
+        orphan_requirements(device, info->image, &out->memoryRequirements);
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL allocate_memory(VkDevice, const VkMemoryAllocateInfo*,
+                                                          const VkAllocationCallbacks*, VkDeviceMemory* out) {
+        *out = window_token<VkDeviceMemory>(950);
+        return VK_SUCCESS;
+    }
+
+    static VKAPI_ATTR void VKAPI_CALL free_memory(VkDevice, VkDeviceMemory, const VkAllocationCallbacks*) {}
+
+    static VKAPI_ATTR VkResult VKAPI_CALL bind_orphan(VkDevice, VkImage, VkDeviceMemory, VkDeviceSize) {
+        return VK_SUCCESS;
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL bind_orphan2(VkDevice, uint32_t, const VkBindImageMemoryInfo*) {
+        return VK_SUCCESS;
+    }
+
+    static VKAPI_ATTR void VKAPI_CALL clear_orphan(VkCommandBuffer list, VkImage, VkImageLayout,
+                                                   const VkClearColorValue*, uint32_t, const VkImageSubresourceRange*) {
+        active->recordings.at(list).cleared = true;
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL acquire(VkDevice, VkSwapchainKHR chain, uint64_t timeout, VkSemaphore signal,
                                                   VkFence, uint32_t* index) {
         auto& self = *active;
-        if (self.on_acquire != nullptr)
-            self.on_acquire();
+        if (const auto callback = std::exchange(self.on_acquire, nullptr); callback != nullptr)
+            callback();
         self.acquire_timeouts.push_back(timeout);
+        const auto result = std::exchange(self.next_acquire_result, VK_SUCCESS);
+        if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+            self.lost |= result == VK_ERROR_DEVICE_LOST;
+            return result;
+        }
         if (self.acquire_timeout)
             return timeout == 0 ? VK_NOT_READY : VK_TIMEOUT;
         if (self.poll_before_ready && timeout == 0)
             return VK_NOT_READY;
         const auto pending = self.pending_acquire_waits.find(signal);
-        if (self.final_writer != 0 || self.acquire_signal != VK_NULL_HANDLE ||
+        if ((self.final_writer != 0 && chain == self.acquired_chain) || self.acquire_signal != VK_NULL_HANDLE ||
             (pending != self.pending_acquire_waits.end() && pending->second > self.completed))
             return VK_ERROR_INITIALIZATION_FAILED;
         *index = static_cast<uint32_t>(self.acquired.size() % image_count);
         self.acquired.push_back(*index);
         self.acquire_signal = signal;
-        return VK_SUCCESS;
+        if (self.acquired_chain != chain) {
+            self.final_writer = 0;
+            self.present_signal = VK_NULL_HANDLE;
+        }
+        self.acquired_chain = chain;
+        if (std::exchange(self.hold_next_acquire, false))
+            self.held_acquire = signal;
+        return result;
     }
 
     static VKAPI_ATTR VkResult VKAPI_CALL completion(VkDevice, VkSemaphore, uint64_t* value) {
@@ -212,15 +311,19 @@ struct frame_driver {
         if (wait->semaphoreCount != 1 || wait->pSemaphores[0] != timeline() || wait->pValues[0] > self.submitted)
             return VK_ERROR_INITIALIZATION_FAILED;
         const auto required = wait->pValues[0];
-        if (self.completed < required && self.on_timeline_wait != nullptr)
-            self.on_timeline_wait(required);
+        if (self.completed < required) {
+            if (const auto callback = std::exchange(self.on_timeline_wait, nullptr); callback != nullptr)
+                callback(required);
+            else if (self.held_acquire == VK_NULL_HANDLE)
+                self.completed = required;
+        }
         return self.completed >= required ? VK_SUCCESS : VK_TIMEOUT;
     }
 
     static VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSubmitInfo2* info_data,
                                                  VkFence) {
         auto& self = *active;
-        if (count != 1)
+        if (count == 0 || count > 2)
             return VK_ERROR_INITIALIZATION_FAILED;
         self.submitted_queue = queue;
         VkSemaphore waited{};
@@ -229,39 +332,52 @@ struct frame_driver {
             waited = info_data->pWaitSemaphoreInfos[0].semaphore;
             wait_value = info_data->pWaitSemaphoreInfos[0].value;
         }
-        VkSemaphore signaled{};
-        uint64_t signal_value{};
-        if (info_data->signalSemaphoreInfoCount == 1) {
-            signaled = info_data->pSignalSemaphoreInfos[0].semaphore;
-            signal_value = info_data->pSignalSemaphoreInfos[0].value;
-        }
+        const auto& tail = info_data[count - 1];
+        if (tail.signalSemaphoreInfoCount != 1 || tail.pSignalSemaphoreInfos[0].semaphore != timeline())
+            return VK_ERROR_INITIALIZATION_FAILED;
+        const auto signal_value = tail.pSignalSemaphoreInfos[0].value;
+        const auto publish = [&] {
+            self.submitted = signal_value;
+            if (self.complete_on_submit && self.held_acquire == VK_NULL_HANDLE)
+                self.completed = self.submitted;
+        };
         if (info_data->commandBufferInfoCount == 0) {
-            if (signaled != VK_NULL_HANDLE) {
-                if (waited != timeline() || wait_value == 0 || wait_value != self.final_writer ||
-                    std::ranges::find(self.pending_present_waits, signaled) != self.pending_present_waits.end())
+            if (count == 2) {
+                if (info_data->signalSemaphoreInfoCount != 1 || tail.commandBufferInfoCount != 0 ||
+                    tail.waitSemaphoreInfoCount != 0)
+                    return VK_ERROR_INITIALIZATION_FAILED;
+                const auto signaled = info_data->pSignalSemaphoreInfos[0].semaphore;
+                if (signaled == timeline() || waited != timeline() || wait_value == 0 ||
+                    wait_value != self.final_writer ||
+                    std::ranges::any_of(
+                        self.present_fences,
+                        [&](const auto& item) { return item.second.waiting == signaled && !item.second.completed; }) ||
+                    self.present_signal != VK_NULL_HANDLE)
                     return VK_ERROR_INITIALIZATION_FAILED;
                 self.present_wait = wait_value;
                 self.present_signal = signaled;
             } else if (!self.consume(waited)) {
                 return VK_ERROR_INITIALIZATION_FAILED;
             }
+            publish();
             return VK_SUCCESS;
         }
         const auto command_lists = std::span{info_data->pCommandBufferInfos, info_data->commandBufferInfoCount};
         const auto& render = self.recordings.at(command_lists.back().commandBuffer);
-        const bool window_write = render.view != VK_NULL_HANDLE;
-        if (signaled != timeline() || (window_write && self.acquired.empty()))
+        const bool window_write = render.view != VK_NULL_HANDLE && render.view != orphan_view();
+        if (window_write && self.acquired.empty())
             return VK_ERROR_INITIALIZATION_FAILED;
         if (window_write) {
             const auto index = self.acquired.back();
-            if (render.view != view(index) || render.transitioned != image(index) || !render.cleared ||
+            const auto matched_image = image(index, self.acquired_chain);
+            if (render.view != image_view(matched_image) || render.transitioned != matched_image || !render.cleared ||
                 render.final_layout != VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
                 return VK_ERROR_INITIALIZATION_FAILED;
             if (self.fail_writer)
                 return VK_ERROR_OUT_OF_HOST_MEMORY;
             const bool first_use = std::ranges::find(self.written, render.view) == self.written.end();
             if ((command_lists.size() == 2) != first_use ||
-                (first_use && self.recordings.at(command_lists.front().commandBuffer).initialized != image(index)))
+                (first_use && self.recordings.at(command_lists.front().commandBuffer).initialized != matched_image))
                 return VK_ERROR_INITIALIZATION_FAILED;
             if (self.final_writer == 0 ? !self.consume(waited) : waited != VK_NULL_HANDLE)
                 return VK_ERROR_INITIALIZATION_FAILED;
@@ -272,9 +388,7 @@ struct frame_driver {
         } else if (waited != VK_NULL_HANDLE) {
             return VK_ERROR_INITIALIZATION_FAILED;
         }
-        self.submitted = signal_value;
-        if (self.complete_on_submit)
-            self.completed = self.submitted;
+        publish();
         return VK_SUCCESS;
     }
 
@@ -282,25 +396,80 @@ struct frame_driver {
         if (waited == VK_NULL_HANDLE || waited != acquire_signal)
             return false;
         acquire_signal = VK_NULL_HANDLE;
-        pending_present_waits[acquired.back()] = VK_NULL_HANDLE;
         ++acquire_waits;
         return true;
     }
 
     static VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue queue, const VkPresentInfoKHR* desc) {
         auto& self = *active;
-        if (self.on_present != nullptr)
-            self.on_present();
+        if (const auto callback = std::exchange(self.on_present, nullptr); callback != nullptr)
+            callback();
+        const auto* fence = static_cast<const VkSwapchainPresentFenceInfoKHR*>(desc->pNext);
         if (desc->swapchainCount != 1 || desc->waitSemaphoreCount != 1 ||
             *desc->pWaitSemaphores != self.present_signal || self.present_signal == VK_NULL_HANDLE ||
-            *desc->pSwapchains != window_token<VkSwapchainKHR>(100) || *desc->pImageIndices != self.acquired.back())
+            *desc->pSwapchains != self.acquired_chain || *desc->pImageIndices != self.acquired.back() ||
+            fence == nullptr || fence->sType != VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR ||
+            fence->swapchainCount != 1)
             return VK_ERROR_INITIALIZATION_FAILED;
+        const auto result = std::exchange(self.next_present_result, VK_SUCCESS);
+        if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+            return result;
+        self.lost |= result == VK_ERROR_DEVICE_LOST;
         self.presented_queue = queue;
-        self.presented.push_back(*desc->pImageIndices);
-        self.pending_present_waits[*desc->pImageIndices] = self.present_signal;
+        if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
+            self.presented.push_back(*desc->pImageIndices);
+        if (result != VK_ERROR_DEVICE_LOST) {
+            const auto current = fence->pFences[0];
+            const bool hold = std::exchange(self.hold_next_present, false);
+            self.present_fences.at(current) = {self.acquired_chain, self.present_signal, !hold};
+            if (hold)
+                self.held_present = current;
+        }
         self.final_writer = 0;
         self.present_signal = VK_NULL_HANDLE;
+        return result;
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL create_fence(VkDevice, const VkFenceCreateInfo*, const VkAllocationCallbacks*,
+                                                       VkFence* fence) {
+        *fence = window_token<VkFence>(++active->fence_token);
+        active->present_fences.try_emplace(*fence);
         return VK_SUCCESS;
+    }
+
+    static VKAPI_ATTR void VKAPI_CALL destroy_fence(VkDevice, VkFence fence, const VkAllocationCallbacks*) {
+        const auto& old = active->present_fences.at(fence);
+        active->unsafe_release |= !active->lost && old.chain != VK_NULL_HANDLE && !old.completed;
+        active->present_fences.erase(fence);
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL reset_fence(VkDevice, uint32_t count, const VkFence* fence) {
+        for (const auto current : std::span{fence, count}) {
+            auto& receipt = active->present_fences.at(current);
+            if (receipt.chain != VK_NULL_HANDLE && !receipt.completed)
+                return VK_ERROR_INITIALIZATION_FAILED;
+            receipt = {};
+        }
+        return VK_SUCCESS;
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL wait_fence(VkDevice, uint32_t count, const VkFence* fences, VkBool32,
+                                                     uint64_t timeout) {
+        if (timeout != 0 && active->next_fence_wait != VK_SUCCESS)
+            return std::exchange(active->next_fence_wait, VK_SUCCESS);
+        for (const auto fence : std::span{fences, count}) {
+            if (!active->present_fences.at(fence).completed)
+                return VK_TIMEOUT;
+        }
+        return VK_SUCCESS;
+    }
+
+    void complete_present() { present_fences.at(std::exchange(held_present, VK_NULL_HANDLE)).completed = true; }
+
+    void complete_acquire() {
+        held_acquire = VK_NULL_HANDLE;
+        if (complete_on_submit)
+            completed = submitted;
     }
 
     static PFN_vkVoidFunction device_proc(std::string_view name) {
@@ -311,6 +480,10 @@ struct frame_driver {
             {"vkQueueSubmit2", window_driver::command(submit)},
             {"vkQueuePresentKHR", window_driver::command(present)},
             {"vkCreateSwapchainKHR", window_driver::command(create_swapchain)},
+            {"vkCreateFence", window_driver::command(create_fence)},
+            {"vkDestroyFence", window_driver::command(destroy_fence)},
+            {"vkResetFences", window_driver::command(reset_fence)},
+            {"vkWaitForFences", window_driver::command(wait_fence)},
             {"vkDestroySwapchainKHR", window_driver::command(destroy_swapchain)},
             {"vkGetSwapchainImagesKHR", window_driver::command(images)},
             {"vkCreateImageView", window_driver::command(create_view)},
@@ -327,6 +500,15 @@ struct frame_driver {
             {"vkCmdEndRendering", window_driver::command(end_rendering)},
             {"vkCreateSampler", window_driver::command(create_sampler)},
             {"vkDestroySampler", window_driver::command(destroy_sampler)},
+            {"vkCreateImage", window_driver::command(create_orphan)},
+            {"vkDestroyImage", window_driver::command(destroy_orphan)},
+            {"vkGetImageMemoryRequirements", window_driver::command(orphan_requirements)},
+            {"vkGetImageMemoryRequirements2", window_driver::command(orphan_requirements2)},
+            {"vkAllocateMemory", window_driver::command(allocate_memory)},
+            {"vkFreeMemory", window_driver::command(free_memory)},
+            {"vkBindImageMemory", window_driver::command(bind_orphan)},
+            {"vkBindImageMemory2", window_driver::command(bind_orphan2)},
+            {"vkCmdClearColorImage", window_driver::command(clear_orphan)},
         };
         const auto found = std::ranges::find(commands, name, &std::pair<std::string_view, PFN_vkVoidFunction>::first);
         return found != std::end(commands) ? found->second : nullptr;

@@ -242,7 +242,12 @@ enum khaoz_gpu_reason {
     /* subject is the framebuffer token owned by the device. */
     KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED = 141,
     /* subject is the device performing the window owner call. */
-    KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY = 142
+    KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY = 142,
+    /* A window adapter needs a matching completion mechanism. actual_kind identifies the window kind. */
+    KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION = 143,
+    /* The device and window lease remain live. */
+    /* subject is the device. actual_kind, driver_call and driver_result identify the drain failure. */
+    KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE = 144
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -1113,7 +1118,8 @@ enum khaoz_gpu_window_flag {
 enum khaoz_gpu_window_adapter_failure {
     KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN = 1,
     KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE = 2,
-    KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE = 4
+    KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE = 4,
+    KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_COMPLETION = 8
 };
 
 /* Window and display_or_module hold HWND/HINSTANCE, XID/Display, surface/display, Cocoa/zero or platform token/zero. */
@@ -1141,8 +1147,21 @@ enum khaoz_gpu_presentation_flag {
     KHAOZ_GPU_PRESENTATION_VSYNC = 1,
     KHAOZ_GPU_PRESENTATION_DRAWABLE = 2,
     KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED = 4,
-    KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED = 8
+    KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED = 8,
+    KHAOZ_GPU_PRESENTATION_RECREATE_PENDING = 16,
+    KHAOZ_GPU_PRESENTATION_SURFACE_LOST = 32
 };
+
+enum khaoz_gpu_presentation_field { KHAOZ_GPU_PRESENTATION_FIELD_EXTENT = 1, KHAOZ_GPU_PRESENTATION_FIELD_VSYNC = 2 };
+
+typedef struct khaoz_gpu_presentation_config {
+    uint32_t size;
+    uint32_t version;
+    uint32_t fields;
+    uint32_t width;
+    uint32_t height;
+    uint32_t vsync;
+} khaoz_gpu_presentation_config;
 
 /* framebuffer is borrowed. format is a khaoz_gpu_pixel_format. A zero framebuffer signals no presentation. */
 typedef struct khaoz_gpu_presentation_snapshot {
@@ -1158,6 +1177,8 @@ typedef struct khaoz_gpu_presentation_snapshot {
     uint32_t height;
     uint32_t format;
     uint32_t flags;
+    int32_t driver_result;
+    uint32_t reserved;
 } khaoz_gpu_presentation_snapshot;
 
 typedef struct khaoz_gpu_timestamp_pool_desc {
@@ -1301,6 +1322,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_dev
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_presentation(khaoz_gpu_handle device,
                                                                      khaoz_gpu_presentation_snapshot* snapshot,
                                                                      khaoz_gpu_refusal* refusal);
+/* Publishes the requested fields for the next boundary. Either zero extent axis marks drawable unavailable. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_configure_presentation(khaoz_gpu_handle device,
+                                                                          const khaoz_gpu_presentation_config* request,
+                                                                          khaoz_gpu_refusal* refusal);
 /* Call on the window owner thread and keep the borrowed handles live through device destruction. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_windowed(const khaoz_gpu_device_windowed_desc* request,
                                                                    khaoz_gpu_handle* device,

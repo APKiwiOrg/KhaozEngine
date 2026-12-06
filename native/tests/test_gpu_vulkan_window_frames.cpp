@@ -1,6 +1,7 @@
 #include "gpu_window_frame_driver.hpp"
 
 #include "gpu/presentation/windowed_api.hpp"
+#include "gpu_registry_test_access.hpp"
 
 #include <doctest/doctest.h>
 
@@ -53,7 +54,27 @@ class opened_window {
     void submit(khaoz_gpu_handle list) const {
         REQUIRE(khaoz_gpu_submit(token, list, nullptr, 0, nullptr) == KHAOZ_OK);
     }
-    void present() const { REQUIRE(khaoz_gpu_device_frame_boundary(token, nullptr) == KHAOZ_OK); }
+    void present() const {
+        khaoz_gpu_refusal refusal{};
+        const auto status = khaoz_gpu_device_frame_boundary(token, &refusal);
+        CAPTURE(refusal.reason);
+        CAPTURE(refusal.driver_result);
+        CAPTURE(std::string_view(refusal.driver_call != nullptr ? refusal.driver_call : ""));
+        REQUIRE(status == KHAOZ_OK);
+    }
+
+    void configure(khaoz_gpu_presentation_field fields, uint32_t width, uint32_t height, bool vsync = false) const {
+        const khaoz_gpu_presentation_config config{
+            sizeof(config), KHAOZ_GPU_DESCRIPTOR_VERSION, abi_u32(fields), width, height, vsync ? 1u : 0u};
+        REQUIRE(khaoz_gpu_device_configure_presentation(token, &config, nullptr) == KHAOZ_OK);
+    }
+
+    khaoz_status close(khaoz_gpu_refusal* refusal = nullptr) {
+        const auto status = khaoz_gpu_device_destroy(token, refusal);
+        if (status == KHAOZ_OK)
+            token = 0;
+        return status;
+    }
 
     khaoz_gpu_handle token;
 };
@@ -61,6 +82,369 @@ class opened_window {
 } // namespace
 
 TEST_SUITE("GpuVulkanWindowFrames") {
+    TEST_CASE("WindowFrameRecoversFromAnOutOfDateFirstAcquire") {
+        frame_driver driver;
+        driver.next_acquire_result = VK_ERROR_OUT_OF_DATE_KHR;
+        const opened_window window(driver);
+        const auto snapshot = window.snapshot();
+        CHECK((snapshot.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+        CHECK(snapshot.acquisitions == 1);
+        CHECK(driver.destroyed_chains == 1);
+    }
+
+    TEST_CASE("WindowFrameBoundsAnOutOfDateReacquireAndOffersAnOrphan") {
+        frame_driver driver;
+        const opened_window window(driver);
+        const auto initial = window.snapshot();
+        uint64_t expected_recreations = 1;
+        SUBCASE("without a pending resize") {}
+        SUBCASE("after applying a pending resize") {
+            window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, initial.width + 1, initial.height);
+            ++expected_recreations;
+        }
+        driver.next_acquire_result = VK_ERROR_OUT_OF_DATE_KHR;
+        driver.on_acquire = [] {
+            frame_driver::active->on_acquire = [] {
+                frame_driver::active->next_acquire_result = VK_ERROR_OUT_OF_DATE_KHR;
+            };
+        };
+        window.submit(window.record_clear(initial.framebuffer));
+        window.present();
+        const auto suspended = window.snapshot();
+        CHECK(suspended.acquisitions == initial.acquisitions);
+        CHECK(suspended.generation == initial.generation + expected_recreations);
+        CHECK((suspended.flags & KHAOZ_GPU_PRESENTATION_RECREATE_PENDING) != 0);
+        CHECK((suspended.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0);
+        CHECK(suspended.driver_result == VK_ERROR_OUT_OF_DATE_KHR);
+        window.submit(window.record_clear(suspended.framebuffer));
+        window.present();
+        CHECK((window.snapshot().flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+    }
+
+    TEST_CASE("WindowFrameSuboptimalAcquireKeepsTheRenderableImage") {
+        frame_driver driver;
+        driver.next_acquire_result = VK_SUBOPTIMAL_KHR;
+        const opened_window window(driver);
+        const auto initial = window.snapshot();
+        CHECK((initial.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+        CHECK((initial.flags & KHAOZ_GPU_PRESENTATION_RECREATE_PENDING) != 0);
+        window.submit(window.record_clear(initial.framebuffer));
+        window.present();
+        const auto restored = window.snapshot();
+        CHECK(restored.presents > initial.presents);
+        CHECK(restored.generation > initial.generation);
+        CHECK((restored.flags & KHAOZ_GPU_PRESENTATION_RECREATE_PENDING) == 0);
+    }
+
+    TEST_CASE("WindowFrameRetirementWaitsForTheMatchingPresent") {
+        frame_driver driver;
+        SUBCASE("accepted present") {}
+        SUBCASE("suboptimal present") { driver.next_present_result = VK_SUBOPTIMAL_KHR; }
+        SUBCASE("out-of-date present") { driver.next_present_result = VK_ERROR_OUT_OF_DATE_KHR; }
+        const opened_window window(driver);
+        const auto initial = window.snapshot();
+        const auto old = driver.acquired_chain;
+        const auto writer = window.record_clear(initial.framebuffer);
+        window.submit(writer);
+        REQUIRE(khaoz_gpu_resource_destroy(window.token, writer, nullptr) == KHAOZ_OK);
+        if (driver.next_present_result == VK_SUCCESS)
+            window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, initial.width + 1, initial.height);
+        driver.hold_next_present = true;
+        window.present();
+        const auto replacement = window.snapshot();
+        CHECK(replacement.generation > initial.generation);
+        CHECK(driver.completed == driver.submitted);
+        CHECK(driver.live_chains.contains(old));
+        CHECK(driver.destroyed_views.empty());
+        REQUIRE(driver.held_present != VK_NULL_HANDLE);
+        CHECK(std::ranges::find(driver.admission.recorded_lifecycle(), step::release) ==
+              driver.admission.recorded_lifecycle().end());
+
+        const auto successor = window.record_clear(replacement.framebuffer);
+        window.submit(successor);
+        window.present();
+        CHECK(driver.live_chains.contains(old));
+        driver.complete_present();
+        window.present();
+        CHECK_FALSE(driver.live_chains.contains(old));
+        CHECK_FALSE(driver.unsafe_release);
+        CHECK(std::ranges::find(driver.admission.recorded_lifecycle(), step::release) ==
+              driver.admission.recorded_lifecycle().end());
+    }
+
+    TEST_CASE("WindowFrameZeroExtentRestoresAtTheSameSize") {
+        frame_driver driver;
+        driver.admission.pixels.width = driver.caps.currentExtent.width;
+        driver.admission.pixels.height = driver.caps.currentExtent.height;
+        const opened_window window(driver);
+        const auto initial = window.snapshot();
+        SUBCASE("published zero extent") { window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, 0, initial.height); }
+        SUBCASE("surface zero extent") {
+            driver.caps.currentExtent = {0, 0};
+            driver.next_present_result = VK_ERROR_OUT_OF_DATE_KHR;
+            window.submit(window.record_clear(initial.framebuffer));
+        }
+        SUBCASE("host availability sequence") {
+            driver.admission.pixels.available = false;
+            ++driver.admission.pixels.sequence;
+        }
+        window.present();
+        const auto minimized = window.snapshot();
+        CHECK((minimized.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0);
+        CHECK(minimized.width > 0);
+        CHECK(minimized.height > 0);
+        CHECK(minimized.format == initial.format);
+        CHECK(minimized.framebuffer == initial.framebuffer);
+        window.submit(window.record_clear(minimized.framebuffer));
+        window.present();
+        CHECK(window.snapshot().sequence == minimized.sequence);
+        CHECK(window.snapshot().acquisitions == initial.acquisitions);
+
+        driver.caps.currentExtent = {initial.width, initial.height};
+        if (!driver.admission.pixels.available) {
+            driver.admission.pixels.available = true;
+            ++driver.admission.pixels.sequence;
+        } else {
+            window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, initial.width, initial.height);
+        }
+        window.present();
+        const auto restored = window.snapshot();
+        CHECK((restored.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+        CHECK(restored.generation > initial.generation);
+        CHECK(restored.width == initial.width);
+        CHECK(restored.height == initial.height);
+        CHECK(restored.framebuffer == initial.framebuffer);
+        CHECK(std::ranges::find(driver.destroyed_views, frame_driver::orphan_view()) != driver.destroyed_views.end());
+    }
+
+    TEST_CASE("WindowFrameHiddenHostDoesNotAcquireBeforeItsFirstConfigure") {
+        frame_driver driver;
+        driver.admission.pixels.available = false;
+        const opened_window window(driver);
+        const auto hidden = window.snapshot();
+        CHECK(hidden.acquisitions == 0);
+        CHECK(hidden.framebuffer != 0);
+        CHECK((hidden.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0);
+        window.submit(window.record_clear(hidden.framebuffer));
+        driver.admission.pixels.available = true;
+        ++driver.admission.pixels.sequence;
+        window.present();
+        const auto configured = window.snapshot();
+        CHECK(configured.framebuffer == hidden.framebuffer);
+        CHECK(configured.acquisitions > hidden.acquisitions);
+        CHECK((configured.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+    }
+
+    TEST_CASE("WindowFrameCoalescesExtentAndVsyncBeforeAcquiring") {
+        frame_driver driver;
+        driver.caps.currentExtent = {UINT32_MAX, UINT32_MAX};
+        const opened_window window(driver);
+        const auto initial = window.snapshot();
+        window.configure(KHAOZ_GPU_PRESENTATION_FIELD_VSYNC, 0, 0, false);
+        window.configure(KHAOZ_GPU_PRESENTATION_FIELD_VSYNC, 0, 0, true);
+        window.present();
+        CHECK(window.snapshot().generation == initial.generation);
+
+        window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, initial.width + 1, initial.height);
+        window.configure(KHAOZ_GPU_PRESENTATION_FIELD_VSYNC, 0, 0, false);
+        window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, initial.width + 2, initial.height + 1);
+        window.present();
+        const auto applied = window.snapshot();
+        CHECK(applied.generation == initial.generation + 1);
+        CHECK(applied.width == initial.width + 2);
+        CHECK(applied.height == initial.height + 1);
+        CHECK((applied.flags & KHAOZ_GPU_PRESENTATION_VSYNC) == 0);
+        window.configure(KHAOZ_GPU_PRESENTATION_FIELD_VSYNC, 0, 0, false);
+        window.present();
+        CHECK(window.snapshot().sequence == applied.sequence);
+        window.configure(KHAOZ_GPU_PRESENTATION_FIELD_VSYNC, 0, 0, true);
+        window.present();
+        CHECK(window.snapshot().generation > applied.generation);
+        CHECK((window.snapshot().flags & KHAOZ_GPU_PRESENTATION_VSYNC) != 0);
+    }
+
+    TEST_CASE("WindowFrameFailedReplacementNeverReusesTheRetiredOldSwapchain") {
+        frame_driver driver;
+        const opened_window window(driver);
+        const auto initial = window.snapshot();
+        const auto old = driver.acquired_chain;
+        driver.hold_next_present = true;
+        window.submit(window.record_clear(initial.framebuffer));
+        driver.next_create_result = VK_ERROR_INITIALIZATION_FAILED;
+        window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, initial.width + 1, initial.height);
+        window.present();
+        const auto failed = window.snapshot();
+        CHECK((failed.flags & KHAOZ_GPU_PRESENTATION_RECREATE_PENDING) != 0);
+        CHECK(failed.acquisitions == initial.acquisitions);
+        CHECK(driver.old_chains.back() == old);
+        CHECK(driver.live_chains.contains(old));
+        window.submit(window.record_clear(failed.framebuffer));
+        window.present();
+        CHECK(driver.old_chains.back() == VK_NULL_HANDLE);
+        CHECK((window.snapshot().flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+        driver.complete_present();
+        window.present();
+        CHECK_FALSE(driver.live_chains.contains(old));
+    }
+
+    TEST_CASE("WindowFrameIncompatibleReplacementPreservesTheFramebufferFormat") {
+        frame_driver driver;
+        const opened_window window(driver);
+        const auto initial = window.snapshot();
+        driver.admission.window_format = VK_FORMAT_R8G8B8A8_UNORM;
+        window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, initial.width + 1, initial.height);
+        window.present();
+        const auto incompatible = window.snapshot();
+        CHECK((incompatible.flags & KHAOZ_GPU_PRESENTATION_RECREATE_PENDING) != 0);
+        CHECK((incompatible.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0);
+        CHECK(incompatible.format == initial.format);
+        driver.admission.window_format = VK_FORMAT_B8G8R8A8_UNORM;
+        window.present();
+        const auto restored = window.snapshot();
+        CHECK((restored.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+        CHECK(restored.framebuffer == initial.framebuffer);
+        CHECK(restored.format == initial.format);
+    }
+
+    TEST_CASE("WindowFrameSurfaceLossKeepsOffscreenRenderingAndEndsWsi") {
+        frame_driver driver;
+        SUBCASE("acquire") { driver.next_acquire_result = VK_ERROR_SURFACE_LOST_KHR; }
+        SUBCASE("present") { driver.next_present_result = VK_ERROR_SURFACE_LOST_KHR; }
+        const bool loss_during_acquire = driver.next_acquire_result != VK_SUCCESS;
+        if (loss_during_acquire)
+            driver.next_acquire_result = VK_SUCCESS;
+        const opened_window window(driver);
+        const auto initial = window.snapshot();
+        window.submit(window.record_clear(initial.framebuffer));
+        if (loss_during_acquire)
+            driver.next_acquire_result = VK_ERROR_SURFACE_LOST_KHR;
+        window.present();
+        const auto lost = window.snapshot();
+        CHECK((lost.flags & KHAOZ_GPU_PRESENTATION_SURFACE_LOST) != 0);
+        CHECK((lost.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0);
+        CHECK(lost.driver_result == VK_ERROR_SURFACE_LOST_KHR);
+        window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, initial.width + 1, initial.height);
+        window.submit(window.record_clear(lost.framebuffer));
+        window.present();
+        CHECK(window.snapshot().generation == lost.generation);
+        CHECK(window.snapshot().acquisitions == lost.acquisitions);
+    }
+
+    TEST_CASE("WindowFrameDeviceLossLatchesAndReleasesTheInstanceChild") {
+        frame_driver driver;
+        opened_window window(driver);
+        SUBCASE("acquire") { driver.next_acquire_result = VK_ERROR_DEVICE_LOST; }
+        SUBCASE("present") { driver.next_present_result = VK_ERROR_DEVICE_LOST; }
+        const auto snapshot = window.snapshot();
+        window.submit(window.record_clear(snapshot.framebuffer));
+        window.present();
+        const auto token = window.token;
+        khaoz_gpu_device_info info{};
+        REQUIRE(khaoz_gpu_device_describe(token, &info, nullptr) == KHAOZ_OK);
+        CHECK(info.device_lost != 0);
+        REQUIRE(window.close() == KHAOZ_OK);
+        CHECK(driver.live_chains.empty());
+        const auto lifecycle = driver.admission.recorded_lifecycle();
+        CHECK(std::ranges::find(lifecycle, step::destroy_surface) != lifecycle.end());
+        CHECK(lifecycle.back() == step::release);
+        CHECK(khaoz_gpu_device_describe(token, &info, nullptr) == KHAOZ_ERROR_STALE_HANDLE);
+    }
+
+    TEST_CASE("WindowFramePresentEnqueueFailureCanRetryTheSameSignal") {
+        frame_driver driver;
+        const opened_window window(driver);
+        const auto initial = window.snapshot();
+        window.submit(window.record_clear(initial.framebuffer));
+        driver.next_present_result = VK_ERROR_OUT_OF_HOST_MEMORY;
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_frame_boundary(window.token, &refusal) == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK(refusal.driver_result == VK_ERROR_OUT_OF_HOST_MEMORY);
+        CHECK(window.snapshot().presents == initial.presents);
+        window.present();
+        CHECK(window.snapshot().presents > initial.presents);
+    }
+
+    TEST_CASE("WindowFrameCloseIsRefusedDuringFirstAcquireAndCanRetryWhileItsSignalIsHeld") {
+        frame_driver driver;
+        driver.hold_next_acquire = true;
+        driver.on_acquire = [] {
+            const auto token = registry_test_access::only_device(registry());
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_device_destroy(token, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY);
+        };
+        opened_window window(driver);
+        const auto chain = driver.acquired_chain;
+        khaoz_gpu_refusal refusal{};
+        CHECK(window.close(&refusal) == KHAOZ_ERROR_FAULTED);
+        CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+        CHECK(refusal.subject == window.token);
+        CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_XLIB);
+        CHECK(refusal.driver_result == VK_TIMEOUT);
+        CHECK(driver.live_chains.contains(chain));
+        CHECK_FALSE(driver.unsafe_release);
+        CHECK(std::ranges::find(driver.admission.recorded_lifecycle(), step::release) ==
+              driver.admission.recorded_lifecycle().end());
+        driver.complete_acquire();
+        REQUIRE(window.close() == KHAOZ_OK);
+        CHECK_FALSE(driver.live_chains.contains(chain));
+        CHECK_FALSE(driver.unsafe_release);
+        CHECK(driver.admission.recorded_lifecycle().back() == step::release);
+    }
+
+    TEST_CASE("WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive") {
+        frame_driver driver;
+        opened_window window(driver);
+        const auto initial = window.snapshot();
+        const auto chain = driver.acquired_chain;
+        window.submit(window.record_clear(initial.framebuffer));
+        driver.hold_next_present = true;
+        window.present();
+        VkResult expected = VK_TIMEOUT;
+        SUBCASE("matching fence still pending") {}
+        SUBCASE("matching fence query failed") {
+            expected = VK_ERROR_OUT_OF_HOST_MEMORY;
+            driver.next_fence_wait = expected;
+        }
+        khaoz_gpu_refusal refusal{};
+        CHECK(window.close(&refusal) == KHAOZ_ERROR_FAULTED);
+        CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+        CHECK(refusal.driver_result == expected);
+        CHECK(driver.completed == driver.submitted);
+        CHECK(driver.live_chains.contains(chain));
+        CHECK_FALSE(driver.unsafe_release);
+        CHECK(std::ranges::find(driver.admission.recorded_lifecycle(), step::release) ==
+              driver.admission.recorded_lifecycle().end());
+        driver.complete_present();
+        REQUIRE(window.close() == KHAOZ_OK);
+        CHECK_FALSE(driver.live_chains.contains(chain));
+        CHECK_FALSE(driver.unsafe_release);
+        CHECK(driver.admission.recorded_lifecycle().back() == step::release);
+    }
+
+    TEST_CASE("WindowFrameFailedAttachReleasesTheWindowAndPartialGeneration") {
+        frame_driver driver;
+        driver.next_view_result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        khaoz_gpu_refusal refusal{};
+        CHECK(call(&refusal, [&] { static_cast<void>(opened_window(driver)); }) == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK(refusal.driver_result == VK_ERROR_OUT_OF_DEVICE_MEMORY);
+        CHECK(driver.live_chains.empty());
+        const auto lifecycle = driver.admission.recorded_lifecycle();
+        CHECK(std::ranges::find(lifecycle, step::destroy_surface) != lifecycle.end());
+        CHECK(lifecycle.back() == step::release);
+    }
+
+    TEST_CASE("WindowFrameRefusesAnAdapterThatCannotProvePresentCompletion") {
+        frame_driver driver;
+        driver.admission.maintenance = false;
+        driver.admission.first_presents = true;
+        khaoz_gpu_refusal refusal{};
+        CHECK(call(&refusal, [&] { static_cast<void>(opened_window(driver)); }) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION);
+        CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_XLIB);
+        CHECK(driver.admission.recorded_lifecycle().back() == step::release);
+    }
+
     TEST_CASE("WindowFramePreservesAnUnusedAcquire") {
         frame_driver driver;
         {
@@ -151,7 +535,7 @@ TEST_SUITE("GpuVulkanWindowFrames") {
             auto& state = *frame_driver::active;
             CHECK(through == 1);
             CHECK(state.completed == 0);
-            CHECK(state.submitted == frames_to_wrap);
+            CHECK(state.submitted > through);
             state.completed = through;
         };
 

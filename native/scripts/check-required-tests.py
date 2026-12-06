@@ -57,6 +57,7 @@ REQUIRED = {
             "ManagedWindowAdmissionReleasesBeforeRefusingPresentation(idleFails: True)",
             "ManagedWindowAdmissionKeepsEachAdapterRefusal",
             "ManagedWindowPresentRoutesTheBorrowedFramebufferAndRejectsStaleRecordings",
+            "ManagedWindowClosePreservesTheDeviceForContextRetry",
             "ContextPreparesTheWin32PairOutsideTheCreationGate",
             "ResourceSetCreatesGraphicsDescriptors",
             'GraphicsLayoutAdmitsWritableDescriptors(kind: StructuredBufferReadWrite)',

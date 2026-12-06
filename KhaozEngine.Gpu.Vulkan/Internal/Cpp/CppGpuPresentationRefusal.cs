@@ -22,13 +22,15 @@ internal static class CppGpuPresentationRefusal
             SubjectHandle = refusal.subject != 0 ? refusal.subject : null,
             RecordedSequence = reason == KHAOZ_GPU_REASON_WINDOW_FRAME_STALE ? refusal.dynamic_offset.ring_base : null,
             CurrentSequence = reason == KHAOZ_GPU_REASON_WINDOW_FRAME_STALE ? refusal.limit : null,
-            WindowKind = reason == KHAOZ_GPU_REASON_WINDOW_THREAD ? (khaoz_gpu_window_kind)refusal.actual_kind switch
-            {
-                KHAOZ_GPU_WINDOW_WIN32 => GpuWindowKind.Win32,
-                KHAOZ_GPU_WINDOW_XLIB => GpuWindowKind.X11,
-                KHAOZ_GPU_WINDOW_WAYLAND => GpuWindowKind.Wayland,
-                _ => null,
-            } : null,
+            WindowKind = reason == KHAOZ_GPU_REASON_WINDOW_THREAD ? WindowKind(refusal.actual_kind) : null,
         };
     }
+
+    internal static GpuWindowKind? WindowKind(uint kind) => (khaoz_gpu_window_kind)kind switch
+    {
+        KHAOZ_GPU_WINDOW_WIN32 => GpuWindowKind.Win32,
+        KHAOZ_GPU_WINDOW_XLIB => GpuWindowKind.X11,
+        KHAOZ_GPU_WINDOW_WAYLAND => GpuWindowKind.Wayland,
+        _ => null,
+    };
 }

@@ -23,14 +23,20 @@ khaoz_gpu_handle open_fixture(const khaoz_gpu_device_windowed_desc& request, dev
 } // namespace
 
 extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_begin_window_admission(uint32_t scenario) {
-    if (scenario == 4) {
-        frames.emplace();
+    if (scenario == 4 || scenario == 5) {
+        auto& active = frames.emplace();
+        active.hold_next_acquire = scenario == 5;
         return;
     }
     auto& active = driver.emplace();
     active.fail_idle = (scenario & 1u) != 0;
     active.first_has_swapchain = (scenario & 2u) == 0;
     active.second_presents = (scenario & 2u) == 0;
+}
+
+extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_complete_window_acquire() {
+    if (frames)
+        frames->complete_acquire();
 }
 
 extern "C" KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_create_windowed(const khaoz_gpu_device_windowed_desc* request,
@@ -54,6 +60,8 @@ extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_end_window_admission() {
     if (fixture_device != 0) {
         if (driver)
             driver->fail_idle = false;
+        if (frames)
+            frames->complete_acquire();
         const auto result = khaoz_gpu_device_destroy(fixture_device, nullptr);
         if (result != KHAOZ_OK && !(frames && result == KHAOZ_ERROR_STALE_HANDLE))
             std::terminate();

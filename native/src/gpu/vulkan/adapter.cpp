@@ -41,7 +41,8 @@ const char* missing_requirement(const VolkInstanceTable& api, VkPhysicalDevice p
                : "Host-visible memory is required";
 }
 
-adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate, VkSurfaceKHR surface) {
+adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate, VkSurfaceKHR surface,
+                present_fence_support completion) {
     adapter result{};
     result.handle = candidate;
     api.vkGetPhysicalDeviceProperties(candidate, &result.properties);
@@ -99,7 +100,7 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate, VkSurf
                     }),
           {"vkEnumerateDeviceExtensionProperties", "Could not enumerate device extensions"});
     if (surface != VK_NULL_HANDLE) {
-        result.presentation = inspect_surface(api, {candidate, surface, queues, extensions});
+        result.presentation = inspect_surface(api, {candidate, surface, queues, extensions, completion});
         if (result.presentation->reason != KHAOZ_GPU_REASON_NONE) {
             result.rejection = surface_rejection(result.presentation->reason);
             return result;
@@ -200,6 +201,7 @@ void refuse_unselected_surface(const khaoz_gpu_device_desc& request, std::span<c
         failure_flag{KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION, KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN},
         failure_flag{KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE, KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE},
         failure_flag{KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE, KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE},
+        failure_flag{KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION, KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_COMPLETION},
     };
     const std::string_view name = request.adapter_name != nullptr ? request.adapter_name : "";
     uint32_t causes{};
@@ -241,7 +243,7 @@ void device::select_adapter(const khaoz_gpu_device_desc& request) {
     candidates.reserve(adapters.size());
     const auto surface = surface_ ? surface_->get() : VK_NULL_HANDLE;
     for (const auto candidate_handle : adapters)
-        candidates.push_back(inspect(instance_api_, candidate_handle, surface));
+        candidates.push_back(inspect(instance_api_, candidate_handle, surface, present_fences_));
     const auto* picked = choose(request, candidates);
     if (picked != nullptr && picked->rejection == nullptr) {
         physical = *picked;

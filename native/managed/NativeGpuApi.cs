@@ -37,6 +37,7 @@ internal static unsafe class NativeGpuApi
         nameof(khaoz_gpu_device_create_v2),
         nameof(khaoz_gpu_device_create_windowed),
         nameof(khaoz_gpu_device_read_presentation),
+        nameof(khaoz_gpu_device_configure_presentation),
         nameof(khaoz_gpu_timestamp_pool_create),
         nameof(khaoz_gpu_commands_timestamps),
         nameof(khaoz_gpu_timestamp_try_resolve),

@@ -1,4 +1,4 @@
-#include "gpu_window_driver.hpp"
+#include "gpu_window_frame_driver.hpp"
 
 #include "gpu/presentation/windowed_api.hpp"
 
@@ -83,7 +83,8 @@ TEST_SUITE("GpuVulkanWindowLifetime") {
     }
 
     TEST_CASE("WindowDeviceDestroyRequiresTheOwnerThread") {
-        window_driver driver;
+        frame_driver frames;
+        auto& driver = frames.admission;
         const auto token =
             open_windowed_gpu_device(driver.request(), {.frames_in_flight = 3}, driver.lease(), window_driver::loader);
         REQUIRE(token != 0);

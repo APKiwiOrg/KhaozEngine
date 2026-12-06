@@ -198,7 +198,7 @@ class device final : public gpu::backend_device {
     device& operator=(const device&) = delete;
 
     void open(const khaoz_gpu_device_desc& desc, std::unique_ptr<gpu::window_lease> lease = {},
-              PFN_vkGetInstanceProcAddr injected_loader = nullptr);
+              PFN_vkGetInstanceProcAddr injected_loader = nullptr, bool enable_frames = false);
     void require_window_owner() const;
     void require_window_call_idle() const;
     void require_queue_available() const;
@@ -206,6 +206,7 @@ class device final : public gpu::backend_device {
     void configure_window_frames(bool vsync);
     void start_window_frames();
     khaoz_gpu_presentation_snapshot presentation_snapshot() const;
+    void update_window_config(const khaoz_gpu_presentation_config& config);
     bool owns_presentation_framebuffer(khaoz_gpu_handle id) const noexcept;
     std::shared_ptr<const framebuffer> resolve_framebuffer(khaoz_gpu_handle id) const;
     void require_current_frame(const recording& work, khaoz_gpu_handle commands) const;
@@ -338,9 +339,17 @@ class device final : public gpu::backend_device {
     uint64_t submit_to_queue(const std::shared_ptr<recording>& work, gate_access access, frame_submit_sync sync = {});
     frame_submit_sync window_submit_sync(const recording& work) const noexcept;
     void publish_image_writer(const recording& work, uint64_t sequence) noexcept;
-    void acquire_window_frame();
+    VkResult acquire_window_frame();
+    void apply_window_result(VkResult result, driver_call call);
     void present_window_frame();
-    VkResult consume_unused_acquire();
+    VkResult present_acquired_frame();
+    VkResult submit_window_sync(VkSemaphore wait, uint64_t value, VkSemaphore signal = VK_NULL_HANDLE);
+    void recreate_window_generation(const window_options& options, bool initial = false);
+    VkResult discard_window_frame();
+    void withdraw_window_generation();
+    void collect_window_generations();
+    void ensure_window_orphan();
+    void close_window_frames();
     struct timeline_wait {
         uint64_t cutoff;
         uint64_t timeout_ns;
@@ -359,6 +368,7 @@ class device final : public gpu::backend_device {
     std::unique_ptr<gpu::window_lease> window_lease_;
     std::thread::id window_owner_;
     uint32_t window_kind_{};
+    present_fence_support present_fences_{};
     loader module_;
     PFN_vkGetInstanceProcAddr get_instance_proc_{};
     VolkInstanceTable instance_api_{};
@@ -368,7 +378,6 @@ class device final : public gpu::backend_device {
     VkQueue queue_{};
     VkQueue present_queue_{};
     window_frames window_frames_;
-    std::atomic_bool abandoned_acquire_{};
     VkSemaphore timeline_{};
     std::atomic_uint64_t submitted_{};
     std::atomic_uint64_t completed_{};

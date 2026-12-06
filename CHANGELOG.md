@@ -6,7 +6,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 25.0.0
 
-2026-12-06
+2026-12-07
 
 - **Breaking.** GPU factories accept compiled shader programs. Removed `CreateShadersFromSpirv`,
   `CreateComputeShaderFromSpirv`, `ShaderValidation.ValidatePair`, `ShaderValidation.ValidateCompute`,
@@ -33,6 +33,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Removed `Silk.NET.Shaderc`, `Silk.NET.Shaderc.Native`, `Silk.NET.SPIRV`,
   `Silk.NET.SPIRV.Cross` and `Silk.NET.SPIRV.Cross.Native` from the package graph. Slang is a build tool.
   Vulkan loads bundled SPIR-V, Direct3D 11 compiles bundled HLSL to DXBC and Metal compiles bundled MSL.
+- Bloom blur uses explicit texture gradients, and physical sky disc feathering runs in a provably uniform
+  loop. The SPIR-V derivative guard covers all bundled graphics variants.
 
 - The Metal package includes an internal headless C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3

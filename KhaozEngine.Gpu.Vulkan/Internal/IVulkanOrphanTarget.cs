@@ -1,4 +1,5 @@
 using System;
+using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
@@ -52,11 +53,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// the pair and every later one in that frame gets the default, which is no semaphores at all.
     /// </para>
     /// </summary>
-    /// <param name="Wait">The acquire semaphore this submit waits on at <c>COLOR_ATTACHMENT_OUTPUT</c>, or 0 for
-    /// none, which is the stall mode's shape and every submit after the first.</param>
-    /// <param name="Signal">The acquired image's render-finished semaphore, which the present of that image waits
-    /// on, or 0 for none.</param>
-    internal readonly record struct VulkanFrameSemaphores(ulong Wait, ulong Signal)
+    internal readonly record struct VulkanFrameSemaphores(ulong Wait, ulong Signal,
+        PipelineStageFlags WaitStage = PipelineStageFlags.ColorAttachmentOutputBit)
     {
         /// <summary>Whether this pair carries anything at all.</summary>
         internal bool IsEmpty => Wait == 0 && Signal == 0;

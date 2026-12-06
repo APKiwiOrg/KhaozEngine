@@ -552,6 +552,16 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
                 try
                 {
+                    if (_instance is not null && !_liveness.IsDead) _present?.Dispose();
+                }
+                catch
+                {
+                    _disposed = false;
+                    throw;
+                }
+
+                try
+                {
                     // THE FIRST PATH NEEDS AN INSTANCE AS MUCH AS IT NEEDS A LIVE DEVICE. Every native call in it
                     // goes through Instance, which a device the test hook built does not have.
                     if (_instance is not null && !_liveness.IsDead)
@@ -580,15 +590,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                         // does not exist, so a later Unmap is a caller error about a resource with nothing under
                         // it, and there is no vkUnmapMemory to make anyway (V-M3).
                         ReportForgottenMaps(_maps.Forget());
-
-                        // THE PRESENT BOUNDARY GOES FIRST AMONG THE DEVICE'S OWN CHILDREN, and its position is
-                        // the one edit here that could look arbitrary. It destroys the swapchain, its image
-                        // views and its binary semaphores, all of which are children of the device and none of
-                        // which the retire list holds, and it must happen while the device is still alive and
-                        // before vkDestroyDevice collects them. It runs its own drain first, which the wait
-                        // above has already made a formality. On the LOST path it is skipped entirely, for the
-                        // same reason every other destroy is: the objects went with the device.
-                        if (!lost) _present?.Dispose();
 
                         if (lost)
                         {

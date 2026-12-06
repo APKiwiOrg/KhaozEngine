@@ -192,11 +192,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 signalCount = 2;
             }
 
-            // THE WAIT IS THE ACQUIRE SEMAPHORE AT COLOR_ATTACHMENT_OUTPUT (V-W3), and that stage is the decision
-            // rather than a detail: everything before the colour write may run before the image is available, so
-            // waiting at TOP_OF_PIPE would serialise the whole frame behind the presentation engine for no reason.
             Semaphore wait = new(frame.Wait);
-            PipelineStageFlags waitStage = PipelineStageFlags.ColorAttachmentOutputBit;
+            PipelineStageFlags waitStage = frame.WaitStage;
 
             var values = new TimelineSemaphoreSubmitInfo(
                 sType: StructureType.TimelineSemaphoreSubmitInfo,

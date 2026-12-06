@@ -212,7 +212,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             pipelineDiagnostics = pipelineDiagnostics.WithConfiguration(effective);
             // An injected executable API supplies its own statistics without a driver capture flag.
             var nativeCapture = pipelineDiagnostics.HasExecutableApi ? 0 : pipelineDiagnostics.CaptureFlags;
-            Device device = CreateDevice(vk, handles[chosen], read.GraphicsQueueFamily, features, windowed, nativeCapture);
+            string? presentFenceExtension = windowed
+                ? VulkanPresentFenceSupport.FindDeviceExtension(vk, handles[chosen], instance.SurfaceMaintenance)
+                : null;
+            Device device = CreateDevice(vk, handles[chosen], read.GraphicsQueueFamily, features, windowed,
+                nativeCapture, presentFenceExtension);
             var liveness = profile.Liveness;
             var loss = profile.Loss;
 
@@ -291,7 +295,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                         ? null
                         : new VulkanWindowedParts(
                             surfaces!,
-                            new VulkanSwapchainApi(vk, instance.Handle, device, graphicsQueue, loss, liveness),
+                            new VulkanSwapchainApi(vk, instance.Handle, device, graphicsQueue, loss, liveness,
+                                presentFenceExtension is not null),
                             surface,
                             new VulkanExtent(window.Request.Width, window.Request.Height),
                             window.Request.SyncToVerticalBlank,
@@ -341,7 +346,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // incumbent's cross-family path is not reproduced because its queue-create loop writes the graphics family
         // index for every entry instead of the loop variable, which is a spec violation validation flags.
         static Device CreateDevice(Vk vk, PhysicalDevice physicalDevice, uint queueFamily,
-            in VulkanFeatureSelection features, bool windowed, PipelineCreateFlags nativeCapture)
+            in VulkanFeatureSelection features, bool windowed, PipelineCreateFlags nativeCapture,
+            string? presentFenceExtension)
         {
             float priority = 1.0f;
             var queueInfo = new DeviceQueueCreateInfo(
@@ -359,6 +365,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 pNext: capture ? &executable : null,
                 dynamicRendering: true,
                 synchronization2: true);
+
+            var maintenance = new PhysicalDeviceSwapchainMaintenance1FeaturesKHR
+            {
+                SType = StructureType.PhysicalDeviceSwapchainMaintenance1FeaturesKhr,
+                PNext = features13.PNext,
+                SwapchainMaintenance1 = true,
+            };
+            if (presentFenceExtension is not null) features13.PNext = &maintenance;
 
             var features12 = new PhysicalDeviceVulkan12Features(
                 sType: StructureType.PhysicalDeviceVulkan12Features,
@@ -384,6 +398,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             var extensions = new List<string>();
             if (windowed) extensions.Add(VulkanInstanceLayout.SwapchainDeviceExtension);
             if (capture) extensions.Add(VulkanPipelineExecutableApi.ExtensionName);
+            if (presentFenceExtension is not null) extensions.Add(presentFenceExtension);
             nint extensionNames = extensions.Count != 0 ? SilkMarshal.StringArrayToPtr(extensions.ToArray()) : 0;
 
             try

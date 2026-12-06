@@ -1620,15 +1620,10 @@ incumbent's sRGB fallback compared a variable it had already set to `VK_FORMAT_U
 format, so its intended throw was dead code. The refusal here is real. Reproducing a bug a different device WOULD
 reach is not parity.
 
-**The acquire keeps the incumbent's TIMING and replaces its SYNCHRONISATION.** Acquiring at present time for the
-next frame is a genuinely good property, because it makes the image index known before recording starts. What
-the incumbent did on top of that was block the CPU on a fence with an infinite timeout, submit with no
-image-availability wait semaphore, and present with no wait semaphore either. That last part is a specification
-violation a validation layer flags, and a design that gates on validation cannot deliberately reproduce a
-configuration validation rejects. So the acquire signals a binary semaphore the frame's FIRST submit waits on at
-`COLOR_ATTACHMENT_OUTPUT`, that submit signals the acquired image's render-finished semaphore, and the present
-waits on it. The pair is taken exactly once per frame, because a binary semaphore may be waited once per signal
-and a second wait is a hang rather than an error.
+**The next image is acquired at the present boundary**, before recording starts. The image's first layout
+transition uses the same pipeline stage as the acquire semaphore wait in the submission. A draw or clear
+starts at `COLOR_ATTACHMENT_OUTPUT`. A capture that copies the image first starts at `TRANSFER`. The
+submission signals that image's render-finished semaphore, which the present waits on.
 
 **The acquire semaphores are a ring indexed by a monotonic acquire counter, NEVER by image index.** The
 semaphore is handed to `vkAcquireNextImageKHR` before the index is known, so indexing by image index reuses one
@@ -1639,13 +1634,9 @@ the presentation engine while recording is paced by the frame loop. Render-finis
 rather than per frame, because a present of image 2 must not wait on a semaphore the submit for image 0
 signalled.
 
-**The `OUT_OF_DATE` boundary is four questions and all four are answered in one method.** The recreate runs at
-that same boundary, so the semaphore handed to the failed acquire is retired by the recreate's unconditional
-drain rather than reused while pending or destroyed while pending. ONE fresh acquire follows it before the
-boundary returns, so an ordinary boundary and a recreating one leave the device in the same state. The retry is
-ONE, so a surface mid-resize cannot spin the boundary. And an imageless frame binds a device-owned ORPHAN TARGET
-at the current extent clamped to a minimum of 1 by 1, then records, submits and completes exactly like any other
-frame with only its present skipped. A skipped present is not a skipped frame, so `FramesBegun` counts it.
+**An out-of-date acquire triggers one recreate and one fresh acquire at that boundary.** A failed acquire
+leaves its semaphore unsignalled. If the retry leaves no image, the framebuffer exposes a device-owned orphan
+target at the current extent clamped to at least one pixel. Frames still submit and count toward `FramesBegun`.
 
 **A minimised window is survivable by arithmetic rather than by a special case.** Its surface reports every
 extent as zero, the clamp against those bounds produces zero, and the resulting spec reads as not creatable, so
@@ -1659,11 +1650,12 @@ native call, nothing that can block, so a window callback on any thread is safe.
 swapchain's present mode in place, so vsync is a full recreate here rather than the argument of a present call
 it is on Direct3D 11. The incumbent ignored `vkQueuePresentKHR`'s result entirely.
 
-**Recreation drains the timeline first, unconditionally**, which is what makes retiring a possibly pending
-binary semaphore safe: there is no way to ask one whether it is pending, and destroying a pending semaphore is
-undefined behaviour drivers mostly tolerate until they do not. The new views are published onto the existing
-framebuffer wrapper BEFORE the old ones are destroyed, every time, which is the ordering that makes a
-use-after-free unreachable rather than merely unlikely.
+**Recreation and close drain graphics work and pending presents before releasing a generation's swapchain,
+image views and semaphores.** Where the windowed device supports swapchain maintenance, each present attaches
+its image's completion fence. Present results such as out-of-date and surface loss still enqueue the wait.
+Without the feature, retirement waits on the present queue. If a frame abandons a successfully acquired image,
+a queue submission consumes the acquire signal before the acquire semaphore is destroyed. A submitted frame
+that closes before present drains its render-finished signal the same way. Recreation publishes the replacement views on the same framebuffer before destroying the old views.
 
 **A creation that fails at a creatable extent takes the old generation with it, and keeping it would be the
 bug.** `vkCreateSwapchainKHR` retires the swapchain handed to it as `oldSwapchain` as an effect of the CALL
@@ -1684,7 +1676,7 @@ windowed device that cannot describe its own surface has nothing to hand back.
 
 **One process holds a headless device and a windowed one only in that ORDER: windowed first.** A live
 `VkInstance`'s extension list is fixed at creation and Vulkan offers no way to add one afterwards, and a
-windowed list is the headless one plus `VK_KHR_surface` and one platform surface extension. So a headless
+windowed list adds `VK_KHR_surface`, a platform surface extension and available surface maintenance dependencies. So a headless
 device asked for while a windowed one is live is served by that instance, which is what makes a client that
 opens a window and then takes a `Render3DSnapshot.Capture` work on Linux. The other order is a real shortfall
 and throws `VulkanInstanceUnsupportedException` with `ConfigurationIncompatible`, carrying the live

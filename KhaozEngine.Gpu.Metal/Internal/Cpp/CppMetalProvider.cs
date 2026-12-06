@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_diagnostic_feature;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
@@ -74,8 +75,7 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
             },
             backend = (uint)khaoz_gpu_backend.KHAOZ_GPU_BACKEND_METAL,
             frames_in_flight = checked((uint)framesInFlight),
-            diagnostic_features = frozen?.Diagnostics.CompilerMetadata == true
-                ? (uint)khaoz_gpu_diagnostic_feature.KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA : 0u,
+            diagnostic_features = FrozenDiagnosticFeatures(frozen),
         };
         ulong handle = 0;
         khaoz_gpu_refusal refusal;
@@ -96,6 +96,15 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
             khaoz_gpu_device_destroy(handle, &refusal);
             throw;
         }
+    }
+
+    static uint FrozenDiagnosticFeatures(MetalHeadlessDiagnosticSettings? settings)
+    {
+        if (settings is null) return 0;
+        var features = KHAOZ_GPU_DIAGNOSTIC_METAL_EXPLICIT_SETTINGS;
+        if (settings.Diagnostics.CompilerMetadata) features |= KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
+        if (settings.Diagnostics.RuntimeInvocations) features |= KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS;
+        return (uint)features;
     }
 
     [SupportedOSPlatform("macos")]

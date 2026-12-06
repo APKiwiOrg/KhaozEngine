@@ -83,6 +83,62 @@ class metal_completion_fixture {
 } // namespace
 
 TEST_SUITE("GpuMetal") {
+    TEST_CASE("MetalTimestampLossDuringClockSamplingSkipsTheCounterRead") {
+        metal_completion_fixture device;
+        const auto pool = device.timestamps();
+        if (pool == 0)
+            return;
+        device.begin();
+        device.arm_timestamp_tail(pool);
+        device.end();
+        device.submit();
+        uint32_t idle{};
+        ok(khaoz_gpu_device_wait(device.owner, forever, &idle, nullptr));
+        REQUIRE(idle == 1);
+
+        const auto owner = device_for(device.owner);
+        const auto native_pool =
+            registry().get<khaoz::gpu::timestamp_pool>(device.owner, pool, KHAOZ_GPU_KIND_TIMESTAMP_POOL);
+        completion_checkpoint_test_gate clock(owner->timestamp_checkpoints().clock_sampled);
+        completion_checkpoint_test_gate buffer(owner->timestamp_checkpoints().counter_read);
+        std::array<uint64_t, 2> ticks{23, 29};
+        const khaoz_gpu_timestamp_resolve_desc resolve{sizeof(resolve), KHAOZ_GPU_DESCRIPTOR_VERSION, device.fence,
+                                                       ticks.data(), static_cast<uint32_t>(ticks.size())};
+        khaoz_gpu_timestamp_resolve_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0};
+        khaoz_gpu_refusal refusal{};
+        auto poll = std::async(std::launch::async, [&] {
+            return khaoz_gpu_timestamp_try_resolve(device.owner, pool, &resolve, &result, &refusal);
+        });
+        const bool sampling_observed = clock.entered();
+        owner->route().publish(4);
+        clock.release();
+        CHECK(poll.get() == KHAOZ_ERROR_FAULTED);
+        REQUIRE(sampling_observed);
+        CHECK_FALSE(buffer.try_entered());
+        CHECK(native_pool->snapshot().phase == timestamp_phase::pending);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
+        CHECK((ticks == std::array<uint64_t, 2>{23, 29}));
+    }
+
+    TEST_CASE("MetalTimestampTailUsesThePoolsPreparedStageDescriptor") {
+        metal_completion_fixture device;
+        const auto owner = device_for(device.owner);
+        if (!owner->adapter().supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary))
+            return;
+        const auto pool = device.timestamps();
+        if (pool == 0)
+            return;
+        device.begin();
+        device.arm_timestamp_tail(pool);
+        completion_checkpoint_test_gate descriptor(owner->timestamp_checkpoints().descriptor_requested);
+        device.end();
+        CHECK_FALSE(descriptor.try_entered());
+        device.submit();
+        uint32_t idle{};
+        ok(khaoz_gpu_device_wait(device.owner, forever, &idle, nullptr));
+        CHECK(idle == 1);
+    }
+
     TEST_CASE("MetalTimestampTailResolvesAndRejectsCompletionLoss") {
         metal_completion_fixture device;
         const auto pool = device.timestamps();

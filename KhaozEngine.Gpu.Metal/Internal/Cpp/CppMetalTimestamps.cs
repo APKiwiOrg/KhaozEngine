@@ -84,7 +84,7 @@ internal sealed unsafe class CppMetalTimestampPool(CppMetalDevice owner, ulong h
     {
         ObjectDisposedException.ThrowIf(HandleOrZero == 0, this);
         if (Owner.HandleOrZero == 0) throw DeviceUnavailable();
-        return RequireOwner(device, command, "pool");
+        return RequireOwner(device, command, "pool", context: "timestamp pool");
     }
 
     public GpuTimestampStatus TryResolve(IGpuFence completion, Span<ulong> ticks, out double tickPeriodNanoseconds)
@@ -97,7 +97,7 @@ internal sealed unsafe class CppMetalTimestampPool(CppMetalDevice owner, ulong h
         ArgumentNullException.ThrowIfNull(completion);
         if (completion is not CppMetalFence fence)
             throw ForeignResource(completion, typeof(CppMetalFence), nameof(completion), "completion fence", "timestamp completion");
-        ulong fenceToken = fence.RequireOwner(Owner, command, nameof(completion));
+        ulong fenceToken = fence.RequireOwner(Owner, command, nameof(completion), context: "completion");
         var result = new khaoz_gpu_timestamp_resolve_result
         {
             size = (uint)sizeof(khaoz_gpu_timestamp_resolve_result),

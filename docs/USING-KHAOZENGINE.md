@@ -27796,7 +27796,8 @@ reports the selected graphics queue's counter support. Direct3D 11 probes both n
 the actual device without timing a workload. Metal probes the timestamp counter set, supported sampling
 boundaries and sample-buffer creation. The headless C++ Metal candidate uses the same probe and calibrates
 each batch against paired CPU and GPU clocks. Its bundled pipelines retain their construction identities
-after disposal and report bounded hardware metadata through cold reads. An unsupported
+after disposal and report bounded hardware metadata through cold reads. Explicit Metal settings with
+compiler metadata disabled retain compute limits and omit counter metadata. An unsupported
 `IGpuResourceFactory.CreateTimestampPool(capacity)` throws `GpuTimestampUnsupportedException` with
 `GpuTimestampRefusal.TimestampUnsupported`. It remains a `NotSupportedException`. The optional timestamp
 command defaults also throw, so existing factories and command lists stay source compatible.

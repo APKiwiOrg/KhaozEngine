@@ -16,7 +16,10 @@ struct pipeline_witness {
     uint32_t compiler_flags_bytes{};
 };
 
-pipeline_witness read_pipeline_witness(const khaoz_gpu_pipeline_witness_desc& witness);
+enum class witness_flag_encoding : uint8_t { literal, json_escaped };
+
+pipeline_witness read_pipeline_witness(const khaoz_gpu_pipeline_witness_desc& witness,
+                                       witness_flag_encoding encoding = witness_flag_encoding::literal);
 bool diagnostic_utf8(std::string_view text) noexcept;
 
 struct diagnostic_read_failure final : std::exception {

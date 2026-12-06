@@ -54,6 +54,8 @@ internal abstract unsafe class CppMetalDiagnosticPipeline(CppMetalDevice owner, 
                     ((GpuDiagnosticAvailabilityReason)result.reason).ToString(), []);
             using var snapshot = JsonDocument.Parse(bytes.AsMemory(0, checked((int)result.written_bytes)));
             var root = snapshot.RootElement;
+            if (!root.TryGetProperty("schema", out var schema) || schema.GetString() != "khaoz.metal.hardware-metadata/1")
+                return new(ConstructionIdentity, GpuDiagnosticStatus.Invalid, "The native Metal diagnostic schema is unsupported.", []);
             MetalCounterMetadata counters = ReadCounters(root);
             return diagnostics.Read(invalid: false, compute ? () => ReadLimits(root) : null, () => counters);
         }
@@ -72,6 +74,8 @@ internal abstract unsafe class CppMetalDiagnosticPipeline(CppMetalDevice owner, 
 
     static MetalCounterMetadata ReadCounters(JsonElement root)
     {
+        if (!root.TryGetProperty("timestampStatus", out var timestamp))
+            return new([], [], GpuDiagnosticStatus.Unsupported, "Cold counter metadata was not enabled on this explicit instance.");
         var sets = ImmutableArray.CreateBuilder<MetalCounterSetMetadata>();
         foreach (var set in root.GetProperty("sets").EnumerateArray())
         {
@@ -82,7 +86,7 @@ internal abstract unsafe class CppMetalDiagnosticPipeline(CppMetalDevice owner, 
         }
         var points = ImmutableArray.CreateBuilder<uint>();
         foreach (var point in root.GetProperty("points").EnumerateArray()) points.Add(point.GetUInt32());
-        var status = (GpuDiagnosticStatus)root.GetProperty("timestampStatus").GetUInt32();
+        var status = (GpuDiagnosticStatus)timestamp.GetUInt32();
         bool available = status == GpuDiagnosticStatus.Available;
         return new(sets.ToImmutable(), points.ToImmutable(),
             sets.Count == 0 ? GpuDiagnosticStatus.Unsupported : GpuDiagnosticStatus.Available,

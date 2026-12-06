@@ -62,14 +62,17 @@ captured ring segment. Encoded accesses keep that segment in use through complet
 Timestamp support requires a usable timestamp counter set, stage or blit boundary sampling and a
 successful sample-buffer probe. Pools encode pass boundaries and a completed-frame tail, then resolve
 without waiting on the submission's completion fence. The batch calibrates its tick period against paired
-CPU and GPU clock samples. Pending or invalid reads preserve the caller's ticks. Completion loss raises
+CPU and GPU clock samples. Stage-boundary descriptors belong to the pool and are reused for each
+batch, including the final marker emitted during End. Pending or invalid reads preserve the caller's ticks. Completion loss raises
 `TimestampDeviceUnavailable` even when a terminal result is cached.
 An unavailable Metal timestamp resource or encoder raises `MetalTimestampAdapterStateException` with
 `NativeTimestampResourceUnavailable` and its `ResourceKind`.
 
 Bundled graphics and compute pipelines retain their construction identity. Cold reads report bounded
 counter names, sampling points, timestamp capability and compute limits with hardware-limit provenance.
-Explicit headless settings freeze the diagnostic request and the opened adapter identity. Metal does not
+Explicit headless settings freeze the diagnostic request and the opened adapter identity. Disabling
+compiler metadata on an explicit device suppresses counter names, sampling points and the timestamp
+capability statistic while preserving compute limits. Ordinary headless devices expose the counter metadata. Metal does not
 expose runtime invocation capture, native compiler artifacts, registers, spills or achieved occupancy.
 
 Raw GLSL has typed refusals. Combined depth and stencil transfers between a Private image and a staging

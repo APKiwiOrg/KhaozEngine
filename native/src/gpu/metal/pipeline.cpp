@@ -197,7 +197,7 @@ khaoz_status khaoz::metal::legacy::graphics_pipeline_create_v2(khaoz_gpu_handle 
     return with_device(owner, refusal, [&](auto& device) {
         auto& result = output(id);
         const auto& request = descriptor(input);
-        auto construction = read_pipeline_witness(descriptor(witness));
+        auto construction = read_pipeline_witness(descriptor(witness), witness_flag_encoding::json_escaped);
         auto pipeline = std::make_shared<graphics_pipeline>(device.adapter(), owner, request);
         pipeline->witness = std::move(construction);
         result = registry().add(owner, KHAOZ_GPU_KIND_GRAPHICS_PIPELINE, pipeline);

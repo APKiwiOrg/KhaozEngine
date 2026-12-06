@@ -13,9 +13,64 @@ bool is_hex(char value) {
     return (value >= '0' && value <= '9') || (value >= 'A' && value <= 'F') || (value >= 'a' && value <= 'f');
 }
 
+std::optional<uint32_t> take_code_unit(std::string_view& text) {
+    if (text.size() < 4)
+        return std::nullopt;
+    uint32_t value{};
+    const auto* first = text.data();
+    const auto* last = first + 4;
+    const auto parsed = std::from_chars(first, last, value, 16);
+    if (parsed.ec != std::errc{} || parsed.ptr != last)
+        return std::nullopt;
+    text.remove_prefix(4);
+    return value;
+}
+
+std::optional<uint32_t> escaped_utf8_width(std::string_view& text) {
+    if (text.empty())
+        return std::nullopt;
+    const auto escape = text.front();
+    text.remove_prefix(1);
+    if (escape != 'u')
+        return 1;
+    const auto first = take_code_unit(text);
+    if (!first || (*first >= 0xdc00u && *first <= 0xdfffu))
+        return std::nullopt;
+    if (*first >= 0xd800u && *first <= 0xdbffu) {
+        if (!text.starts_with("\\u"))
+            return std::nullopt;
+        text.remove_prefix(2);
+        const auto second = take_code_unit(text);
+        return second && *second >= 0xdc00u && *second <= 0xdfffu ? std::optional<uint32_t>{4} : std::nullopt;
+    }
+    if (*first <= 0x7fu)
+        return 1;
+    return *first <= 0x7ffu ? 2u : 3u;
+}
+
+std::optional<uint32_t> flag_utf8_bytes(std::string_view text, witness_flag_encoding encoding) {
+    constexpr uint32_t maximum = 16384;
+    if (encoding == witness_flag_encoding::literal) {
+        if (text.size() > maximum || text.find('\\') != std::string_view::npos)
+            return std::nullopt;
+        return static_cast<uint32_t>(text.size());
+    }
+    uint32_t size{};
+    while (!text.empty()) {
+        const auto character = text.front();
+        text.remove_prefix(1);
+        const auto bytes = character == '\\' ? escaped_utf8_width(text) : std::optional<uint32_t>{1};
+        if (!bytes || *bytes > maximum - size)
+            return std::nullopt;
+        size += *bytes;
+    }
+    return size;
+}
+
 class witness_parser {
   public:
-    explicit witness_parser(std::string_view document) : remaining_(document) {}
+    witness_parser(std::string_view document, witness_flag_encoding encoding)
+        : remaining_(document), encoding_(encoding) {}
 
     std::optional<uint32_t> parse() {
         if (!take('{') || !object(0) || !remaining_.empty())
@@ -69,9 +124,11 @@ class witness_parser {
                 return false;
             if (depth == 0 && *key == "CompilerFlags") {
                 const auto flags = string();
-                if (!flags || flags->find('\\') != std::string_view::npos || flags->size() > 16384 || compiler_flags_)
+                if (!flags || compiler_flags_)
                     return false;
-                compiler_flags_ = static_cast<uint32_t>(flags->size());
+                compiler_flags_ = flag_utf8_bytes(*flags, encoding_);
+                if (!compiler_flags_)
+                    return false;
             } else if (!value(depth + 1)) {
                 return false;
             }
@@ -112,6 +169,7 @@ class witness_parser {
     }
 
     std::string_view remaining_;
+    witness_flag_encoding encoding_;
     std::optional<uint32_t> compiler_flags_;
 };
 
@@ -148,7 +206,7 @@ bool diagnostic_utf8(std::string_view text) noexcept {
     return remaining == 0;
 }
 
-pipeline_witness read_pipeline_witness(const khaoz_gpu_pipeline_witness_desc& witness) {
+pipeline_witness read_pipeline_witness(const khaoz_gpu_pipeline_witness_desc& witness, witness_flag_encoding encoding) {
     constexpr uint32_t maximum_bytes = 32768;
     if (witness.json_bytes == 0 || witness.json_bytes > maximum_bytes)
         gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET,
@@ -158,7 +216,7 @@ pipeline_witness read_pipeline_witness(const khaoz_gpu_pipeline_witness_desc& wi
     // The ABI provides UTF-8 bytes, and char may inspect any object representation.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     const std::string_view json{reinterpret_cast<const char*>(text.data()), text.size()};
-    const auto flags = witness_parser{json}.parse();
+    const auto flags = witness_parser{json, encoding}.parse();
     if (!flags || !diagnostic_utf8(json))
         gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid construction identity");
     return {std::string{json}, *flags};

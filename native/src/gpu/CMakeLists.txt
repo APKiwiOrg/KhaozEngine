@@ -214,8 +214,10 @@ if(BUILD_TESTING)
             MetalTextureWriteMapDoesNotWaitForUnrelatedGpuWork MetalSetupDrainDoesNotWaitForTheStateGateDuringPublication
             MetalHeldTextureCopyProtectsOnlyItsStagingRows MetalSetupRetainsRevokedNativeTextureUntilRetirement
             MetalTimestampTailResolvesAndRejectsCompletionLoss
+            MetalTimestampLossDuringClockSamplingSkipsTheCounterRead MetalTimestampTailUsesThePoolsPreparedStageDescriptor
             MetalTimestampInvalidSampleRemainsTerminal MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion
             MetalPipelineCopiesItsWitnessAndBoundsDiagnosticEnumeration
+            MetalRawAndBudgetedReadsNameTheSameFrozenHardwareSchema
             MetalSetupOnlyFlushRetiresThePreviousCompletedUpload
             MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease)
             khaoz_add_doctest("gpu.Metal.${case}" 1

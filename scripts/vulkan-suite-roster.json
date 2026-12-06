@@ -396,9 +396,11 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DiagnosticSettingsFreezeTheRequestedEvidence",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedDeviceRevokesFactoryAdmission",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ForeignDiagnosticSettingsUseTheBackendArgumentContract",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
       ]

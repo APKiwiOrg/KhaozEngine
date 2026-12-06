@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using System.Text.Json;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
@@ -36,7 +37,7 @@ internal sealed unsafe partial class CppMetalFactory
         string identityLayout = MetalPipelineIdentity.LayoutDescriptions(descriptions);
         var diagnostics = new MetalPipelineDiagnostics(shaders.Evidence,
             MetalPipelineIdentity.Graphics(shaders.Evidence, identityLayout, state), identityLayout);
-        byte[] witnessJson = JsonSerializer.SerializeToUtf8Bytes(diagnostics.ConstructionIdentity);
+        byte[] witnessJson = SerializeWitness(diagnostics.ConstructionIdentity);
 
         var bindings = Array.ConvertAll(streams, stream => new khaoz_gpu_vertex_binding
         {
@@ -109,6 +110,20 @@ internal sealed unsafe partial class CppMetalFactory
             CppMetalCall.Check(status, in refusal, command, nameof(d), "graphics pipeline");
             return new CppMetalPipeline(device, result, d.Rasterizer.ScissorTestEnabled, shaders, diagnostics);
         }
+    }
+
+    static byte[] SerializeWitness(GpuPipelineConstructionIdentity identity)
+    {
+        const int maxFlagsBytes = 16_384;
+        const int maxDocumentBytes = 32_768;
+        if (Encoding.UTF8.GetByteCount(identity.CompilerFlags) <= maxFlagsBytes)
+        {
+            byte[] document = JsonSerializer.SerializeToUtf8Bytes(identity);
+            if (document.Length <= maxDocumentBytes) return document;
+        }
+
+        var flags = GpuDiagnosticIdentityEncoding.Text(identity.CompilerFlags, "metal.compiler-flags.utf8/1");
+        return JsonSerializer.SerializeToUtf8Bytes(identity with { CompilerFlags = "metal.compiler-flags.sha256:" + flags.Sha256 });
     }
 
     static khaoz_gpu_pipeline_attachment DescribeAttachment(GpuPixelFormat format, in GpuBlendAttachment blend)

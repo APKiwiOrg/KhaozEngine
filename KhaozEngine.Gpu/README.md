@@ -918,7 +918,8 @@ Vulkan and D3D11 compiler capture require an explicitly requested diagnostic dev
 source identity and cold capability/limit evidence without enabling reflection or capture. Its native
 compiler artifact, physical register, spill and occupancy fields remain unavailable with reasons.
 The headless C++ Metal candidate exposes construction identities and cold compiler reports for bundled
-graphics and compute pipelines.
+graphics and compute pipelines. Explicit Metal settings can disable counter metadata independently of
+compute pipeline limits.
 
 `GpuDeviceContext.ResolveHeadlessDiagnosticSettings(backend, request)` uses the optional
 `IGpuHeadlessDiagnosticProvider` route to freeze backend, adapter, compiler, cache, validation,

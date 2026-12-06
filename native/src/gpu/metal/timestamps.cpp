@@ -72,7 +72,8 @@ timestamp_support timestamp_support::probe(MTL::Device& adapter) {
     return support;
 }
 
-timestamp_pool::timestamp_pool(MTL::Device& adapter, const timestamp_support& support, uint32_t count)
+timestamp_pool::timestamp_pool(MTL::Device& adapter, const timestamp_support& support, uint32_t count,
+                               const timestamp_test_checkpoints& checkpoints)
     : gpu::timestamp_pool(count),
       samples_(require(sample_buffer(adapter, *support.set.get(), count), "Timestamp.SampleBuffer")),
       result_(require(
@@ -81,9 +82,20 @@ timestamp_pool::timestamp_pool(MTL::Device& adapter, const timestamp_support& su
       source_(require(NS::TransferPtr(adapter.newBuffer(4, MTL::ResourceStorageModeShared)), "Timestamp.MarkerBuffer")),
       destination_(
           require(NS::TransferPtr(adapter.newBuffer(4, MTL::ResourceStorageModeShared)), "Timestamp.MarkerBuffer")),
-      event_(require(NS::TransferPtr(adapter.newSharedEvent()), "Timestamp.Event")), ticks_(count),
-      stage_boundary_(support.stage_boundary) {
+      event_(require(NS::TransferPtr(adapter.newSharedEvent()), "Timestamp.Event")), ticks_(count) {
     static_cast<void>(require(result_->contents(), "Timestamp.ResultContents"));
+    if (!support.stage_boundary)
+        return;
+    boundaries_.reserve(count);
+    for (uint32_t index = 0; index < count; ++index) {
+        checkpoints.descriptor_requested.signal();
+        auto pass = require(NS::TransferPtr(MTL::BlitPassDescriptor::alloc()->init()), "Timestamp.BoundaryDescriptor");
+        auto* attachment = pass->sampleBufferAttachments()->object(0);
+        attachment->setSampleBuffer(samples_.get());
+        attachment->setStartOfEncoderSampleIndex(MTL::CounterDontSample);
+        attachment->setEndOfEncoderSampleIndex(index);
+        boundaries_.push_back(std::move(pass));
+    }
 }
 
 void timestamp_pool::begin(MTL::Device& adapter, const gpu::timestamp_record_request& request,
@@ -99,20 +111,13 @@ void timestamp_pool::write(MTL::CommandBuffer& commands) {
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The Metal timestamp event is exhausted");
     const auto before = ++boundary_;
     const auto after = ++boundary_;
-    NS::SharedPtr<MTL::BlitPassDescriptor> pass;
-    if (stage_boundary_) {
-        pass = require(NS::TransferPtr(MTL::BlitPassDescriptor::alloc()->init()), "Timestamp.BoundaryDescriptor");
-        auto* attachment = pass->sampleBufferAttachments()->object(0);
-        attachment->setSampleBuffer(samples_.get());
-        attachment->setStartOfEncoderSampleIndex(MTL::CounterDontSample);
-        attachment->setEndOfEncoderSampleIndex(batch_.next);
-    }
+    const auto* pass = boundaries_.empty() ? nullptr : boundaries_[batch_.next].get();
     commands.encodeSignalEvent(event_.get(), before);
     commands.encodeWait(event_.get(), before);
-    auto* encoder = require(pass ? commands.blitCommandEncoder(pass.get()) : commands.blitCommandEncoder(),
+    auto* encoder = require(pass != nullptr ? commands.blitCommandEncoder(pass) : commands.blitCommandEncoder(),
                             "Timestamp.BlitEncoder");
     encoder->copyFromBuffer(source_.get(), 0, destination_.get(), 0, 4);
-    if (!stage_boundary_)
+    if (pass == nullptr)
         encoder->sampleCountersInBuffer(samples_.get(), batch_.next, true);
     encoder->endEncoding();
     commands.encodeSignalEvent(event_.get(), after);
@@ -135,13 +140,16 @@ gpu::timestamp_read timestamp_pool::cached() const noexcept {
     return {KHAOZ_GPU_TIMESTAMP_READY, std::span{ticks_}.first(batch_.count), period_bits_};
 }
 
-gpu::timestamp_read timestamp_pool::read(MTL::Device& adapter) noexcept {
+gpu::timestamp_read timestamp_pool::read(const timestamp_read_context& context) {
     MTL::Timestamp cpu_end{}, gpu_end{};
-    adapter.sampleTimestamps(&cpu_end, &gpu_end);
+    context.adapter.sampleTimestamps(&cpu_end, &gpu_end);
+    context.checkpoints.clock_sampled.pause();
+    context.completion.require_live();
     batch_.phase = gpu::timestamp_phase::terminal;
     if (cpu_end <= cpu_start_ || gpu_end <= gpu_start_)
         return cached();
 
+    context.checkpoints.counter_read.signal();
     const auto* contents = static_cast<const uint64_t*>(result_->contents());
     if (contents == nullptr)
         return cached();
@@ -162,7 +170,7 @@ khaoz_gpu_handle device::create_timestamp_pool(gpu::timestamp_pool_request reque
     require_call(request.owner);
     require_support(timestamps_, request.owner);
     const auto autorelease = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-    auto pool = std::make_shared<timestamp_pool>(adapter(), timestamps_, request.capacity);
+    auto pool = std::make_shared<timestamp_pool>(adapter(), timestamps_, request.capacity, timestamp_checkpoints_);
     route().require_live();
     return gpu::registry().add(request.owner, KHAOZ_GPU_KIND_TIMESTAMP_POOL,
                                std::static_pointer_cast<gpu::timestamp_pool>(pool));
@@ -238,7 +246,7 @@ gpu::timestamp_read device::try_resolve_timestamps(const gpu::timestamp_poll_req
         return {KHAOZ_GPU_TIMESTAMP_PENDING};
     lock.unlock();
     route().require_live();
-    const auto result = pool.read(adapter());
+    const auto result = pool.read({adapter(), route(), timestamp_checkpoints_});
     route().require_live();
     return result;
 }

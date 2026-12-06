@@ -621,6 +621,14 @@
   "candidate_positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted"
     ],
     [
@@ -737,6 +745,10 @@
     ]
   },
   "required_theory_rows": {
+    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity": [
+      "(oversized: False)",
+      "(oversized: True)"
+    ],
     "KhaozEngine.Tests.Gpu.MetalBundledComputeOptionsGpuTests.Bundled_compute_forwards_its_fast_math_policy_to_the_native_library_compile": [
       "(precise: False)",
       "(precise: True)"

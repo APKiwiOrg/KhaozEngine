@@ -147,7 +147,7 @@ TEST_SUITE("GpuMetal") {
         khaoz_gpu_handle shader{}, id{};
         khaoz_gpu_refusal refusal{};
         ok(program(device.owner, shader, refusal));
-        const std::string_view expected = R"({"CompilerFlags":"retained"})";
+        const std::string_view expected = R"({"CompilerFlags":"\"\n\\\u03a9\ud83d\ude00"})";
         std::vector<uint8_t> input(expected.begin(), expected.end());
         auto witness = record<khaoz_gpu_pipeline_witness_desc>();
         witness.json = input.data();
@@ -162,7 +162,7 @@ TEST_SUITE("GpuMetal") {
         request.kind = abi_u32(KHAOZ_GPU_DIAGNOSTIC_CONSTRUCTION_IDENTITY);
         request.max_executables = 1;
         request.max_text_utf8_bytes = 128;
-        request.max_compiler_flags_utf8_bytes = 128;
+        request.max_compiler_flags_utf8_bytes = 9;
         request.max_enumeration_attempts = 1;
         auto result = record<khaoz_gpu_diagnostic_read_result>();
         ok(khaoz_gpu_pipeline_read_diagnostics(device.owner, id, &request, &result, &refusal));
@@ -178,6 +178,13 @@ TEST_SUITE("GpuMetal") {
         CHECK(bytes[result.written_bytes] == 0xa5);
 
         bytes.fill(0xa5);
+        --request.max_compiler_flags_utf8_bytes;
+        ok(khaoz_gpu_pipeline_read_diagnostics(device.owner, id, &request, &result, &refusal));
+        CHECK(result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED));
+        CHECK(result.written_bytes == 0);
+        CHECK(std::ranges::all_of(bytes, [](uint8_t value) { return value == 0xa5; }));
+
+        bytes.fill(0xa5);
         request.kind = abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA);
         request.max_statistics_per_executable = 256;
         request.max_total_statistics = 256;
@@ -187,6 +194,40 @@ TEST_SUITE("GpuMetal") {
         CHECK(result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED));
         CHECK(result.written_bytes == 0);
         CHECK(std::ranges::all_of(bytes, [](uint8_t value) { return value == 0xa5; }));
+    }
+
+    TEST_CASE("MetalRawAndBudgetedReadsNameTheSameFrozenHardwareSchema") {
+        const metal_fixture device(device_open_options{0, abi_u32(KHAOZ_GPU_DIAGNOSTIC_METAL_EXPLICIT_SETTINGS)});
+        khaoz_gpu_handle shader{};
+        khaoz_gpu_refusal refusal{};
+        ok(program(device.owner, shader, refusal));
+        const auto id = pipeline(device.owner, {.shader = shader});
+
+        constexpr std::string_view schema = R"({"schema":"khaoz.metal.hardware-metadata/1"})";
+        std::array<uint8_t, 128> bytes{};
+        auto request = record<khaoz_gpu_diagnostic_read_desc>();
+        request.kind = abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA);
+        request.bytes = bytes.data();
+        request.byte_capacity = static_cast<uint32_t>(bytes.size());
+        request.max_executables = 2;
+        request.max_text_utf8_bytes = 128;
+        request.max_compiler_flags_utf8_bytes = 128;
+        request.max_enumeration_attempts = 1;
+        auto result = record<khaoz_gpu_diagnostic_read_result>();
+        ok(khaoz_gpu_pipeline_read_diagnostics(device.owner, id, &request, &result, &refusal));
+        CHECK(result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_AVAILABLE));
+        REQUIRE(result.written_bytes == schema.size());
+        CHECK(std::ranges::equal(std::span(bytes).first(result.written_bytes), schema));
+
+        bytes.fill(0xa5);
+        auto counts = record<khaoz_gpu_compiler_read_counts>();
+        ok(khaoz_gpu_pipeline_read_budgeted_diagnostics(device.owner, id, &request, &result, &counts, &refusal));
+        CHECK(result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_AVAILABLE));
+        REQUIRE(result.written_bytes == schema.size());
+        CHECK(std::ranges::equal(std::span(bytes).first(result.written_bytes), schema));
+        CHECK(bytes[result.written_bytes] == 0xa5);
+        CHECK(counts.executable_count == 2);
+        CHECK(counts.total_statistics == 0);
     }
 
     TEST_CASE("MetalMslProgramDistinguishesSourceEntryAndStage") {

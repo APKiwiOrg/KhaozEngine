@@ -1,9 +1,12 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.TestKit;
 using Xunit;
 using static KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal;
@@ -82,6 +85,84 @@ public sealed class MetalCandidateRefusalTests
         device.Submit(commands, fence);
         device.WaitForIdle();
         Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, new ulong[2], out _));
+    }
+
+    [MetalCandidateFact]
+    public void TimestampOwnershipReportsControlContextsAndCandidateOwners()
+    {
+        using var candidate = MetalTestProvider.CreateHeadless();
+        using var otherCandidate = MetalTestProvider.CreateHeadless();
+        using var withoutObservation = MetalDeviceObservation.Use(null);
+        var controlProvider = new MetalBackendProvider();
+        using var control = controlProvider.CreateHeadless().Device;
+        using var otherControl = controlProvider.CreateHeadless().Device;
+        if (!control.Capabilities.SupportsTimestamps) return;
+
+        var expected = ReadTimestampOwnershipRefusals(control, otherControl);
+        var actual = ReadTimestampOwnershipRefusals(candidate, otherCandidate);
+        Assert.Equal(("timestamp pool", "completion"), (expected.Pool.Context, expected.Fence.Context));
+        Assert.Equal((expected.Pool.Context, expected.Fence.Context), (actual.Pool.Context, actual.Fence.Context));
+        var owner = Assert.IsType<CppMetalDevice>(candidate).Identity;
+        var other = Assert.IsType<CppMetalDevice>(otherCandidate).Identity;
+        Assert.Equal((owner, other), (actual.Pool.ExpectedOwner, actual.Pool.ActualOwner));
+        Assert.Equal((owner, other), (actual.Fence.ExpectedOwner, actual.Fence.ActualOwner));
+    }
+
+    static (GpuResourceOwnershipArgumentException Pool, GpuResourceOwnershipArgumentException Fence)
+        ReadTimestampOwnershipRefusals(IGpuDevice device, IGpuDevice other)
+    {
+        using var commands = device.Factory.CreateCommandList();
+        using var pool = device.Factory.CreateTimestampPool(1);
+        using var foreignPool = other.Factory.CreateTimestampPool(1);
+        using var foreignFence = other.Factory.CreateFence();
+        commands.Begin();
+        var poolRefusal = Assert.Throws<GpuResourceOwnershipArgumentException>(() => commands.BeginTimestamps(foreignPool, 1));
+        Assert.Equal(GpuResourceOwnershipRefusal.DifferentDevice, poolRefusal.Reason);
+        commands.BeginTimestamps(pool, 1);
+        commands.WriteTimestamp(pool, 0);
+        commands.EndTimestamps(pool);
+        commands.End();
+        var fenceRefusal = Assert.Throws<GpuResourceOwnershipArgumentException>(() => pool.TryResolve(foreignFence, new ulong[1], out _));
+        Assert.Equal(GpuResourceOwnershipRefusal.DifferentDevice, fenceRefusal.Reason);
+        return (poolRefusal, fenceRefusal);
+    }
+
+    [MetalCandidateTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EscapedBundleVariantKeepsItsConstructionIdentity(bool oversized)
+    {
+        const string id = "witness\"program";
+        string variant = "quoted \"variant\" \\ \n \u03a9 \U0001f600";
+        if (oversized) variant += new string('x', 18_000);
+        var document = new
+        {
+            format = "khaoz-shader-bundle", version = 3, slangc = "2026.23",
+            programs = new[] { new {
+                id, variant, kind = "graphics", vertexPreciseMath = false, bindings = Array.Empty<object>(),
+                vertex = new { entryPoint = "triangle", spirv = "AwIjBw==", msl = "vertex float4 triangle() { return float4(0, 0, 0, 1); }", hlsl = "vertex" },
+                fragment = new { entryPoint = "shade", spirv = "AwIjBw==", msl = "fragment float4 shade() { return float4(1); }", hlsl = "fragment" },
+            } },
+        };
+        using var json = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document));
+        var program = GpuShaderBundle.Load(json, "escaped-witness").Get(id, variant);
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        using IGpuShaderSet shaders = device.Factory.CreateShaders(program);
+        using IGpuPipeline pipeline = device.Factory.CreateGraphicsPipeline(new GpuPipelineDescription
+        {
+            ShaderSet = shaders,
+            Topology = GpuPrimitiveTopology.TriangleList,
+            Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, true, false),
+            DepthStencil = GpuDepthStencilState.Disabled,
+            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
+            ResourceLayouts = [],
+            VertexLayouts = [],
+            Outputs = new(null, GpuPixelFormat.R8G8B8A8UNorm),
+        });
+        var identity = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity;
+        Assert.Equal(GpuDiagnosticStatus.Available, identity.PipelineSha256.Status);
+        Assert.Contains(id, identity.CompilerFlags, StringComparison.Ordinal);
+        Assert.Contains(variant, identity.CompilerFlags, StringComparison.Ordinal);
     }
 
     [MetalCandidateFact]
@@ -213,6 +294,20 @@ public sealed class MetalCandidateRefusalTests
         Assert.Equal(controlExecutable.MaximumThreadsPerGroup, executable.MaximumThreadsPerGroup);
         Assert.Equal(controlExecutable.Statistics.Select(CounterIdentity), executable.Statistics.Select(CounterIdentity));
 
+        using var controlReplay = new MetalBackendProvider().CreateHeadless(replaySettings).Device;
+        var disabledControl = ReadDiagnosticEvidence(controlReplay, program);
+        var disabledCandidate = ReadDiagnosticEvidence(replay, program);
+        Assert.Empty(disabledControl.Statistics);
+        Assert.Empty(disabledCandidate.Statistics);
+        Assert.Equal(controlExecutable.ExecutionWidth, disabledControl.ExecutionWidth);
+        Assert.Equal(disabledControl.ExecutionWidth, disabledCandidate.ExecutionWidth);
+        Assert.Equal(controlExecutable.MaximumThreadsPerGroup, disabledControl.MaximumThreadsPerGroup);
+        Assert.Equal(disabledControl.MaximumThreadsPerGroup, disabledCandidate.MaximumThreadsPerGroup);
+
+        using var ordinary = MetalTestProvider.CreateHeadless();
+        var ordinaryEvidence = ReadDiagnosticEvidence(ordinary, program);
+        Assert.Equal(executable.Statistics.Select(CounterIdentity), ordinaryEvidence.Statistics.Select(CounterIdentity));
+
         pipeline.Dispose();
         Assert.Equal(GpuDiagnosticStatus.Invalid, diagnostics.ReadCompilerReport().Status);
         Assert.Equal(identity, diagnostics.ReadCompilerReport().Identity);
@@ -220,6 +315,16 @@ public sealed class MetalCandidateRefusalTests
 
     static (string, GpuDiagnosticStatus, GpuDiagnosticProvenance, GpuDiagnosticValue?) CounterIdentity(GpuPipelineStatistic statistic)
         => (statistic.Name, statistic.Metric.Status, statistic.Metric.Provenance, statistic.Metric.Value);
+
+    static GpuPipelineExecutableReport ReadDiagnosticEvidence(IGpuDevice device, GpuComputeProgram program)
+    {
+        using var layout = device.Factory.CreateResourceLayout(ComputePreciseMathGpuTests.Layout);
+        using var shader = device.Factory.CreateComputeShader(program);
+        using var pipeline = device.Factory.CreateComputePipeline(new(shader, layout));
+        var report = Assert.IsAssignableFrom<IGpuPipelineDiagnostics>(pipeline).ReadCompilerReport();
+        Assert.Equal(GpuDiagnosticStatus.Unsupported, report.Status);
+        return Assert.Single(report.Executables);
+    }
 
     [MetalCandidateFact]
     public void ForeignDiagnosticSettingsUseTheBackendArgumentContract()

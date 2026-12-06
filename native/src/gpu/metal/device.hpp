@@ -71,6 +71,7 @@ class device final : public gpu::backend_device {
     std::mutex& state() noexcept { return state_; }
     uniform_upload& partial_uniform_upload() noexcept { return uniform_upload_; }
     completion_test_checkpoints& test_checkpoints() noexcept { return test_checkpoints_; }
+    timestamp_test_checkpoints& timestamp_checkpoints() noexcept { return timestamp_checkpoints_; }
 
     uint32_t claim_segment();
     uint32_t current_segment() const noexcept { return current_segment_; }
@@ -133,10 +134,12 @@ class device final : public gpu::backend_device {
     std::shared_ptr<command_slots> slots_ = std::make_shared<command_slots>();
     khaoz_gpu_device_info_v3 info_{};
     timestamp_support timestamps_;
+    bool compiler_metadata_{true};
 
     device_activity activity_;
     std::shared_ptr<completion_route> completion_ = std::make_shared<completion_route>();
     completion_test_checkpoints test_checkpoints_;
+    timestamp_test_checkpoints timestamp_checkpoints_;
     std::mutex state_;
     dispatch_semaphore_t submit_gate_{dispatch_semaphore_create(1)};
     std::condition_variable publication_changed_;

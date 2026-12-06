@@ -411,7 +411,9 @@ typedef struct khaoz_gpu_device_info_v3 {
     /* Bit values are sample counts supported across the engine's render targets. */
     uint32_t sample_count_mask;
     uint32_t timestamp_valid_bits;
-    /* Fixed IEEE binary64 nanoseconds per tick. Metal calibrates this value in each resolve result. */
+    /* Vulkan reports a fixed nonzero IEEE binary64 nanosecond period when timestamps are supported. */
+    /* Supported Metal timestamps have 64 valid bits and a zero device-wide period. */
+    /* A Ready Metal resolve carries its calibrated period. */
     uint64_t timestamp_period_bits;
     /* Nonzero when the selected device can capture pipeline executable statistics. */
     uint32_t diagnostics_available;
@@ -1035,7 +1037,9 @@ enum khaoz_gpu_backend { KHAOZ_GPU_BACKEND_VULKAN = 0, KHAOZ_GPU_BACKEND_METAL =
 
 enum khaoz_gpu_diagnostic_feature {
     KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA = 1,
-    KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS = 2
+    KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS = 2,
+    /* Metal-only. An explicit device exposes counter metadata only if COMPILER_METADATA is also set. */
+    KHAOZ_GPU_DIAGNOSTIC_METAL_EXPLICIT_SETTINGS = 4
 };
 
 typedef struct khaoz_gpu_device_diagnostic_desc {
@@ -1200,20 +1204,22 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_try_resolve(khaoz_gpu_hand
 /* Cold read into a bounded UTF-8 JSON span. Initialize both headers. */
 /* Zero byte capacity permits refusal or a size probe without materializing evidence. */
 /* Available denotes a published snapshot. A complete compiler report with no statistics can itself be Unsupported. */
+/* Metal metadata uses schema "khaoz.metal.hardware-metadata/1". Vulkan metadata uses the compiler report schema. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_handle device,
                                                                       khaoz_gpu_handle pipeline,
                                                                       const khaoz_gpu_diagnostic_read_desc* request,
                                                                       khaoz_gpu_diagnostic_read_result* result,
                                                                       khaoz_gpu_refusal* refusal);
 /* Budgeted compiler read. Initialize all three headers and select PIPELINE_METADATA. */
-/* Device loss during enumeration returns its refusal after publishing the partial snapshot and counts. */
-/* An Available snapshot can contain an Invalid report. The result reason survives a tight byte budget. */
+/* Vulkan can publish a partial report and counts before a device-loss refusal. */
+/* Vulkan's Available snapshot can contain an Invalid report. */
+/* Metal publishes complete hardware metadata and its counts together. A refused enumeration leaves bytes untouched. */
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle device,
                                                                         khaoz_gpu_device_diagnostic_info* info,
                                                                         khaoz_gpu_refusal* refusal);
-/* Copies the caller's compact UTF-8 JSON witness. The document is limited to 32 KiB and eight value levels. */
-/* The unescaped CompilerFlags string is limited to 16,384 UTF-8 bytes. */
+/* Vulkan and Metal require and copy the caller's compact UTF-8 JSON witness. Limit: 32 KiB and eight value levels. */
+/* CompilerFlags is limited to 16,384 decoded UTF-8 bytes. Vulkan requires literal flags. Metal accepts JSON escapes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create_v2(khaoz_gpu_handle device,
                                                                         const khaoz_gpu_graphics_pipeline_desc* desc,
                                                                         const khaoz_gpu_pipeline_witness_desc* witness,

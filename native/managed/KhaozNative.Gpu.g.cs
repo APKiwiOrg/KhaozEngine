@@ -1387,6 +1387,7 @@ internal enum khaoz_gpu_diagnostic_feature
 {
     KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA = 1,
     KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS = 2,
+    KHAOZ_GPU_DIAGNOSTIC_METAL_EXPLICIT_SETTINGS = 4,
 }
 
 internal partial struct khaoz_gpu_device_diagnostic_desc

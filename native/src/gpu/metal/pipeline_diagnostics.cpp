@@ -83,28 +83,33 @@ diagnostic_read read_witness(const pipeline_witness& witness, const diagnostic_r
         KHAOZ_GPU_DIAGNOSTIC_AVAILABLE, KHAOZ_GPU_DIAGNOSTIC_NONE, {witness.json.begin(), witness.json.end()}, bytes};
 }
 
-diagnostic_read read_metadata(MTL::Device& adapter, khaoz_gpu_diagnostic_status timestamp_status,
+diagnostic_read read_metadata(MTL::Device& adapter, const timestamp_support* timestamps,
                               const diagnostic_request& request, const compute_pipeline* compute) {
     const uint32_t stages = compute != nullptr ? 1u : 2u;
     require_count(stages, request.max_executables);
     const auto maximum = std::min(request.max_statistics_per_executable, request.max_total_statistics / stages);
-    require_count(1, maximum);
-    auto remaining = maximum - 1;
+    auto remaining = maximum;
 
     diagnostic_json json(request.byte_capacity);
-    json.append("{\"timestampStatus\":");
-    json.number(abi_u32(timestamp_status));
+    json.append("{\"schema\":\"khaoz.metal.hardware-metadata/1\"");
     if (compute != nullptr) {
         json.append(",\"executionWidth\":");
         json.number(compute->state->threadExecutionWidth());
         json.append(",\"maximumThreads\":");
         json.number(compute->state->maxTotalThreadsPerThreadgroup());
     }
-    json.append(",\"sets\":[");
-    write_counter_sets(json, adapter.counterSets(), request.max_text_utf8_bytes, remaining);
-    json.append("],\"points\":[");
-    write_sampling_points(json, adapter, remaining);
-    json.append("]}");
+    if (timestamps != nullptr) {
+        require_count(1, remaining);
+        --remaining;
+        json.append(",\"timestampStatus\":");
+        json.number(abi_u32(timestamps->status));
+        json.append(",\"sets\":[");
+        write_counter_sets(json, adapter.counterSets(), request.max_text_utf8_bytes, remaining);
+        json.append("],\"points\":[");
+        write_sampling_points(json, adapter, remaining);
+        json.append("]");
+    }
+    json.append("}");
 
     diagnostic_read read{KHAOZ_GPU_DIAGNOSTIC_AVAILABLE, KHAOZ_GPU_DIAGNOSTIC_NONE, json.take()};
     read.required_bytes = static_cast<uint32_t>(read.bytes.size());
@@ -121,6 +126,8 @@ diagnostic_read read_metadata(MTL::Device& adapter, khaoz_gpu_diagnostic_status 
 void device::freeze_pipeline_diagnostics(uint32_t flags) {
     if ((flags & gpu::abi_u32(KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS)) != 0)
         backend_device::freeze_pipeline_diagnostics(flags);
+    compiler_metadata_ = (flags & gpu::abi_u32(KHAOZ_GPU_DIAGNOSTIC_METAL_EXPLICIT_SETTINGS)) == 0 ||
+                         (flags & gpu::abi_u32(KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA)) != 0;
 }
 
 gpu::diagnostic_read device::read_pipeline_diagnostics(const gpu::diagnostic_request& request) {
@@ -130,13 +137,14 @@ gpu::diagnostic_read device::read_pipeline_diagnostics(const gpu::diagnostic_req
     require_call(request.owner);
     const auto autorelease = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     const auto resource = gpu::registry().inspect(request.owner, request.pipeline, static_cast<khaoz_gpu_kind>(0));
+    const auto* counters = compiler_metadata_ ? &timestamps_ : nullptr;
     try {
         if (resource.kind() == gpu::abi_u32(KHAOZ_GPU_KIND_COMPUTE_PIPELINE)) {
             const auto pipeline =
                 gpu::registry().get<compute_pipeline>(request.owner, request.pipeline, KHAOZ_GPU_KIND_COMPUTE_PIPELINE);
             if (request.kind == KHAOZ_GPU_DIAGNOSTIC_CONSTRUCTION_IDENTITY)
                 return {KHAOZ_GPU_DIAGNOSTIC_INVALID, KHAOZ_GPU_DIAGNOSTIC_CAPTURE_MISSING};
-            auto result = read_metadata(adapter(), timestamps_.status, request, pipeline.get());
+            auto result = read_metadata(adapter(), counters, request, pipeline.get());
             route().require_live();
             return result;
         }
@@ -144,7 +152,7 @@ gpu::diagnostic_read device::read_pipeline_diagnostics(const gpu::diagnostic_req
             gpu::registry().get<graphics_pipeline>(request.owner, request.pipeline, KHAOZ_GPU_KIND_GRAPHICS_PIPELINE);
         if (request.kind == KHAOZ_GPU_DIAGNOSTIC_CONSTRUCTION_IDENTITY)
             return read_witness(pipeline->witness, request);
-        auto result = read_metadata(adapter(), timestamps_.status, request, nullptr);
+        auto result = read_metadata(adapter(), counters, request, nullptr);
         route().require_live();
         return result;
     } catch (const gpu::diagnostic_read_failure& failure) {

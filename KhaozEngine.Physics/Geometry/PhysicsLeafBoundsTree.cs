@@ -15,8 +15,10 @@ internal sealed class PhysicsLeafBoundsTree
     private readonly record struct Entry(int Leaf, Vector3 Centre);
     private readonly record struct Node(int Leaf, int Right, PhysicsAabb Bounds);
 
-    private struct TraversalWork
+    private struct TraversalWork(int maximumNodes, int maximumCallbacks)
     {
+        internal readonly int MaximumNodes = maximumNodes;
+        internal readonly int MaximumCallbacks = maximumCallbacks;
         internal int Nodes;
         internal int Callbacks;
     }
@@ -80,19 +82,14 @@ internal sealed class PhysicsLeafBoundsTree
         }
     }
 
-    internal bool Admits(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsSelection selection)
-    {
-        if (_inadmissibleCount > CapsuleGeneralSweepPolicy.MaximumUnproved) return false;
-        foreach (int index in _inadmissible.AsSpan(0, _inadmissibleCount))
-            if (selection.Allows(leaves[index])) return false;
-        return true;
-    }
+    internal bool Admits(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsSelection selection) =>
+        _inadmissibleCount <= CapsuleGeneralSweepPolicy.MaximumUnproved && ExcludesUnproved(leaves, selection);
 
     internal bool TrySelect(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds, in PhysicsSelection selection,
         Span<int> candidates, int limit, out int count)
     {
         count = 0;
-        TraversalWork work = default;
+        var work = new TraversalWork(CapsuleGeneralSweepPolicy.MaximumNodes, CapsuleGeneralSweepPolicy.MaximumCallbacks);
         if (_staticRoot >= 0 && selection.Filter.Mobility != QueryMobility.Dynamics &&
             !Visit(_staticRoot, leaves, bounds, selection, candidates, limit, ref count, ref work))
             return false;
@@ -102,15 +99,42 @@ internal sealed class PhysicsLeafBoundsTree
             Visit(_dynamicRoot, leaves, bounds, selection, candidates, limit, ref count, ref work);
     }
 
+    internal bool AdmitsStaticEvidence(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsSelection selection,
+        ref int remaining)
+    {
+        if (_inadmissibleCount > remaining) return false;
+        remaining -= _inadmissibleCount;
+        return ExcludesUnproved(leaves, selection);
+    }
+
+    private bool ExcludesUnproved(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsSelection selection)
+    {
+        foreach (int index in _inadmissible.AsSpan(0, _inadmissibleCount))
+            if (selection.Allows(leaves[index])) return false;
+        return true;
+    }
+
+    internal bool TrySelectStaticEvidence(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds,
+        in PhysicsSelection selection, Span<int> candidates, ref int remaining, out int count)
+    {
+        count = 0;
+        var work = new TraversalWork(remaining, remaining);
+        bool complete = _staticRoot < 0 ||
+            Visit(_staticRoot, leaves, bounds, selection, candidates, candidates.Length, ref count, ref work);
+        remaining -= work.Nodes;
+        return complete;
+    }
+
     private bool Visit(int index, ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds,
         in PhysicsSelection selection, Span<int> candidates, int limit, ref int count, ref TraversalWork work)
     {
-        if (++work.Nodes > CapsuleGeneralSweepPolicy.MaximumNodes) return false;
+        if (work.Nodes == work.MaximumNodes) return false;
+        work.Nodes++;
         ref readonly var node = ref _nodes[index];
         if (!node.Bounds.Intersects(bounds)) return true;
         if (node.Leaf >= 0)
         {
-            if (++work.Callbacks > CapsuleGeneralSweepPolicy.MaximumCallbacks) return false;
+            if (++work.Callbacks > work.MaximumCallbacks) return false;
             if (!selection.Allows(leaves[node.Leaf])) return true;
             if (count == limit) return false;
             if (count < candidates.Length) candidates[count] = node.Leaf;

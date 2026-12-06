@@ -271,19 +271,10 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
             throw new ArgumentException("The capture bounds must be finite and ordered.", nameof(minimum));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumFeatures);
         var input = _proofEvidence.ReadLive(Selection(view, QueryFilter.StaticsOnly));
-        Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        var broadBounds = JoltStaticEvidence.Expand(bounds, PhysicsCandidateIndex.MaximumError);
-        var status = input.Collect(broadBounds, candidates, out int count);
-        if (status != PhysicsEvidenceStatus.Complete) return status;
-        if (count == 0)
-        {
-            lease.AssertCurrent();
-            return status;
-        }
         var workspace = _evidenceWorkspaces.Rent();
         try
         {
-            status = workspace.Capture(input.Leaves, candidates[..count], bounds, maximumFeatures, visitor);
+            var status = workspace.Capture(input, bounds, maximumFeatures, visitor);
             lease.AssertCurrent();
             return status;
         }
@@ -311,9 +302,8 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         feature = -1;
         var selection = Selection(view, QueryFilter.StaticsOnly);
         var input = _proofEvidence.ReadLive(selection);
-        Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        var status = input.Collect(PhysicsAabb.AllFinite, candidates, out int count);
-        if (status != PhysicsEvidenceStatus.Complete) return status;
+        int remaining = JoltStaticEvidence.MaximumWork;
+        if (!input.AdmitsStaticEvidence(ref remaining)) return PhysicsEvidenceStatus.Unresolved;
         var request = new khaoz_query
         {
             kind = (uint)khaoz_query_kind.KHAOZ_QUERY_RAY,
@@ -326,20 +316,35 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         if (ray.fields == 0) return PhysicsEvidenceStatus.Complete;
         if ((ray.fields & (uint)khaoz_hit_field.KHAOZ_HIT_IDENTITY) == 0 ||
             ray.mobility != (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC) return PhysicsEvidenceStatus.Unavailable;
-        foreach (int candidate in candidates[..count])
+        int match = FindEvidenceLeaf(input.Leaves, ray.logical_id, ray.leaf_id);
+        if (match < 0) return PhysicsEvidenceStatus.Unavailable;
+        ref readonly var source = ref input.Leaves[match];
+        if (!input.Allows(source)) return PhysicsEvidenceStatus.Unavailable;
+        if (source.Represented is SnapshotMeshShape mesh && (ray.fields & (uint)khaoz_hit_field.KHAOZ_HIT_FEATURE) != 0)
         {
-            ref readonly var source = ref input.Leaves[candidate];
-            if ((ulong)source.LogicalBodyId != ray.logical_id || (uint)source.LeafId != ray.leaf_id) continue;
-            if (source.Represented is SnapshotMeshShape mesh && (ray.fields & (uint)khaoz_hit_field.KHAOZ_HIT_FEATURE) != 0)
-            {
-                if (ray.feature_id >= (uint)(mesh.Indices.Length / 3)) return PhysicsEvidenceStatus.Unavailable;
-                feature = (int)ray.feature_id;
-            }
-            hit = new(ray.distance, Vector(ray.witness), Vector(ray.normal), new StaticHandle(source.LogicalBodyId));
-            leaf = source.LeafId;
-            return PhysicsEvidenceStatus.Complete;
+            if (ray.feature_id >= (uint)(mesh.Indices.Length / 3)) return PhysicsEvidenceStatus.Unavailable;
+            feature = (int)ray.feature_id;
         }
-        return PhysicsEvidenceStatus.Unavailable;
+        hit = new(ray.distance, Vector(ray.witness), Vector(ray.normal), new StaticHandle(source.LogicalBodyId));
+        leaf = source.LeafId;
+        return PhysicsEvidenceStatus.Complete;
+    }
+
+    private static int FindEvidenceLeaf(ReadOnlySpan<AdmittedColliderLeaf> leaves, ulong body, uint leaf)
+    {
+        // The live publisher orders leaves by body and leaf before preparing the index.
+        int first = 0, end = leaves.Length;
+        while (first < end)
+        {
+            int middle = first + (end - first) / 2;
+            ref readonly var candidate = ref leaves[middle];
+            int order = ((ulong)candidate.LogicalBodyId).CompareTo(body);
+            if (order == 0) order = ((uint)candidate.LeafId).CompareTo(leaf);
+            if (order == 0) return middle;
+            if (order < 0) first = middle + 1;
+            else end = middle;
+        }
+        return -1;
     }
 
     internal int RetainedFootprintPolygons => _footprintWorkspaces.RetainedPolygons;

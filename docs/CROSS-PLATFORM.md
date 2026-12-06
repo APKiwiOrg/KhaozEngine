@@ -1,14 +1,10 @@
 # Cross-platform desktop GPU
 
 KhaozEngine's custom stack (Render2D / Render3D) runs on the engine's own graphics backends. Each desktop OS
-gets one, and the GPU golden-snapshot net verifies rendering on each one through a CI matrix. The Veldrid
-incumbent that used to sit behind all three was deleted in `18.0.0`
-([#687](https://github.com/APKiwiOrg/KhaozEngine/issues/687)), and the shader toolchain it left behind was
-swapped out in the same release ([#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)). `Veldrid.SPIRV`
-is gone. The runtime toolchain for GLSL shaders is `Silk.NET.Shaderc` (glslang, the GLSL to SPIR-V front end)
-plus `Silk.NET.SPIRV.Cross` (the MSL and HLSL back end), confined to `KhaozEngine.Gpu`. Slang programs,
-including Render3D's lit models, shadow casters, post-processing passes and ocean FFT, compile at build time
-into bundles the owning assemblies embed. [SHADERS.md](SHADERS.md) lists the bundled programs.
+gets one, and the GPU golden-snapshot net verifies rendering on each one through a CI matrix. The
+Veldrid incumbent was removed in 18.0.0. The engine builds Slang shaders into bundles embedded in the
+owning assemblies. Vulkan consumes bundled SPIR-V, Metal compiles bundled MSL and Direct3D 11 compiles
+bundled HLSL with FXC. [Shader programs and loading](SHADERS.md) describes the shared contract.
 
 ## Equipment coverage verification boundary
 
@@ -1004,33 +1000,17 @@ A custom `renderTestFilter` can omit this control from the matrix selection, so 
 requesting a filtered strict proof. The separate sync job retains the control in its fixed subset.
 
 **A dispatch can run the whole matrix with the GPU shader caches OFF** (`disableGpuDiskCache`, default
-false). The three backends' DISK caches are one mechanism, `KhaozEngine.Gpu/Internal/GpuDiskCache`, reached through
-`KE_METAL_MSL_CACHE`, `KE_D3D11_SHADER_CACHE`, `KE_VULKAN_SPIRV_CACHE` and `KE_VULKAN_PIPELINE_CACHE`. Each takes a directory path
-verbatim, treats blank as the default location under local app data, and recognises five disable words
-(`off`, `0`, `false`, `no`, `none`, trimmed and case-insensitive), which is why anything else, a typo included,
-is read as a directory name and caches happily under it. The input sets every backend cache to `off` on every leg and on
-the sync job, so a cacheless run is uniform and nothing in it is left comparing a cacheless leg against a
-cached one. Empty is the shipped default rather than a third state, so every push, the cron and every dispatch
-that leaves the box unticked behave exactly as before the input existed.
-Since [#640](https://github.com/APKiwiOrg/KhaozEngine/issues/640) the same value also sets `KE_SPIRV_CACHE`,
-which is not a disk cache at all: it is the process-wide memo in front of glslang, so it holds nothing across
-boots and cannot serve the stale entry #614 is looking for. It is on the switch because it CAN serve one bad
-emission to every test in a process, which a cacheless A/B has to be able to rule out, and because a run
-described as cacheless that still memoized would be describing itself falsely.
+false). It disables both backend disk caches through
+`KE_D3D11_SHADER_CACHE` and `KE_VULKAN_PIPELINE_CACHE`. Both accept a directory path or one of
+`off`, `0`, `false`, `no` and `none` to disable the cache. Blank values use the default local-app-data
+location. The Vulkan pipeline cache is driver-produced data. Shader module reuse within a Vulkan device
+is keyed by the effective SPIR-V bytes.
 
-A normal Vulkan dispatch also verifies its front-end disk cache in three fresh test processes. Each requests
-the same raw vertex and fragment shader pair twice with the process memo disabled. The compiler counters
-must show two stage compiles on the first cold request, zero in the warm process, and two per request when
-the disk cache is disabled. Scene construction has its own zero-GLSL-compile checks on shared and fresh
-devices. `disableGpuDiskCache` skips the separate cache-on exercise so its requested run stays cacheless.
-The cacheless dispatch exists for [#614](https://github.com/APKiwiOrg/KhaozEngine/issues/614), where the metal-native leg fails
-roughly one varying GPU test per boot on the hosted paravirtual adapter, bit-identically wrong when it is
-wrong, while the same commit passes on real Metal locally. A warm
-cache entry read back on an unhealthy boot would be a stable wrong answer, and an adapter fault would not have
-to be, so running the same commit cacheless is what tells those apart. Measured end to end on real Metal: cold
-with the cache on writes 32 `.kemsl` entries and costs about 3 s of emission, warm costs 140 ms and writes
-nothing, and warm with `off` set costs the full 3 s again and does not touch one of the 32 entries, which is
-what "neither read nor written" looks like from outside the process.
+The prior cacheless investigation for [#614](https://github.com/APKiwiOrg/KhaozEngine/issues/614) measured
+the retired Metal source-emission cache. With its historical harness on real Metal, the cold run
+wrote 32 entries in about 3 s of emission and a warm run took 140 ms. The current Metal path
+compiles bundled MSL to native libraries. Scene construction checks validate which bundled programs
+were submitted, and native cache tests cover the DXBC and Vulkan pipeline caches.
 
 Historically the test step filtered every leg to `FullyQualifiedName~Golden`, so any `[GpuFact]` class
 without "Golden" in its name never ran on ANY backend (`Scene3DTextureUnloadTests`, `WaterQueueTests`,
@@ -1356,18 +1336,13 @@ Slang programs follow the [shader authoring rules](SHADERS.md#writing-a-program)
 Metal buffer indices and Direct3D 11 registers and graphics varyings. Bundled compute also requires the same
 literal workgroup size on all three targets.
 
-Shaderc compiles GLSL to SPIR-V for Vulkan. SPIRV-Cross translates that SPIR-V to MSL for Metal and HLSL
-for Direct3D 11, where FXC compiles the HLSL.
 The three backends do NOT fail the same way, so a shader that renders correctly on Metal can be silently wrong on
 D3D11 or Vulkan. The golden matrix above has caught the failures below.
 
-- **Keep a fragment shader's input interpolants CONTIGUOUS from location 0.** If a fragment declares an `in`
-  interpolant it never reads, SPIRV-Cross drops it and leaves a HOLE in the pixel-input signature (e.g.
-  `vWorldPos`@3 then `vTint`@5, with location 4 absent). On D3D11/WARP that gap misaligns the interpolant
-  registers and the highest live interpolant reads garbage. A gap in the legacy terrain splat shader rendered
-  the terrain flat white on WARP, while Metal and Vulkan tolerated it.
-  Declare only the interpolants the fragment uses, contiguous from 0. If the paired vertex shader emits extra
-  interpolants, number them above the fragment's live block. Disabling FXC optimization leaves the signature gap.
+- **Keep fragment input interpolants contiguous from location 0.** The legacy terrain splat shader
+  rendered flat white when the historical GLSL translator dropped an unused interpolant. A gap misaligned
+  the remaining interpolant registers on D3D11/WARP. In Slang, declare the fragment's live interpolants
+  contiguously from zero. Give any extra vertex outputs locations above the fragment's live block.
 - **Keep vertex input and fragment interpolant signatures contiguous.** A hole in the original cascade
   vertex input signature corrupted WARP draws later in the frame. Cascade and point shadow stages use
   a negligible `1e-30` scale on unused vertex attributes so FXC retains the full input layout. Inverted
@@ -1393,14 +1368,13 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
 - **Emitted MSL ends the fragment at a discard.** GLSL's `discard` terminates the invocation, but SPIRV-Cross
   emits a bare `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a
   shader grew, discarded pixels held stale memory in every colour attachment on Apple GPUs, with Metal shader
-  validation clean, and the failures moved with unrelated code (issue #1411). `MslDiscardTermination` adds an
-  entry-point return on the GLSL path, and `MslCrossCompilePin.DiscardHandling` keeps cached emissions apart.
+  validation clean, and the failures moved with unrelated code (issue #1411).
   Bundled Slang fragments discard in the entry and immediately return zero for every target. Helpers report a
   rejection to the entry. `MslDiscardTerminationTests` checks every Render3D fragment variant against an
   independent roster, including routes with zero discards. It also checks that the pulled point shadow shader
   exits its entry at every discard.
-- **Sampling textures in binding order is retired.** Native Metal authors resource indices through
-  `MslIndexRemap`. The higher-binding-first conditional pixel-readback case in
+- **Texture sampling order follows the shader.** Metal uses the argument indices stored in the bundle.
+  The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional
   and ordered as the shader needs. Existing shipped shaders may keep their historical sequence.
 - **TAA key-shadow visibility is a format and capability contract.** Key shadows use the same explicit 16-fetch
@@ -1475,17 +1449,19 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   so this is no longer a naming trap, but the underlying lesson stands: the original splat tests asserted no
   throw with no pixel readback, so the D3D11 leg ran them and still let the white-terrain bug through.
 
-When a backend-specific render bug reproduces ONLY on the CI rasterizer (WARP / lavapipe), dump the SPIRV-Cross
-output locally to read what that backend's compiler receives:
+For a backend-specific failure, inspect the payload in the owning project's generated
+`obj/Release/net10.0/khaoz.shaders.json` after a normal Release build. Select the program id and variant,
+then the affected stage. Its `hlsl` and `msl` fields contain source text, `entryPoint` names the native
+function and `spirv` contains base64-encoded bytes. Decode those bytes before passing them to
+`spirv-dis`. For example, extract the fragment HLSL for the default blit:
+
 ```bash
-KE_WRITE_SHADER_CORPUS=1 KE_SHADER_CORPUS_DUMP=/tmp/shaders dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
+jq -r '.programs[] | select(.id == "post.blit" and .variant == "") | .fragment.hlsl' KhaozEngine.Render3D/obj/Release/net10.0/khaoz.shaders.json
 ```
 
-That drops the emitted HLSL and MSL for every shipped program as files under that directory, alongside the
-SPIR-V each was cross-compiled from. It is a pure cross-compile with no device, so it runs on any OS and
-produces byte-identical text to what FXC sees on Windows, which is what lets you diff a broken shader's
-signature against a working sibling. Bisect with many cheap Windows-only `cross-platform-gpu`
-`workflow_dispatch` runs, and restore the full three-backend matrix only to verify the final fix.
+For a shipped assembly, use `GpuShaderBundle.FromAssembly` to select the same key and stage.
+The historical [shader corpus](../KhaozEngine.Render.Tests/Gpu/shader-corpus/README.md) preserves
+legacy emissions and layout comparisons. Use the bundled payload for current compiler or binding analysis.
 
 ## Remaining productization gaps
 

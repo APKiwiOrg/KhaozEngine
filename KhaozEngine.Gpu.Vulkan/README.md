@@ -1859,7 +1859,7 @@ the symlink step, and both are worth stating before somebody cites this section 
 
 The backend uses Silk.NET Vulkan bindings and the engine GPU interfaces. The public API guard checks
 the registration surface and prevents backend types from appearing in consumer signatures.
-`GpuPublicApiTests.RuntimeGpuAssemblies_DoNotReferenceSourceShaderCompilers` checks the runtime
+`GpuPublicApiTests.PackageableRuntimeAssemblies_DoNotReferenceSourceShaderCompilers` checks the runtime
 assemblies for source-compiler references.
 
 ## Layering

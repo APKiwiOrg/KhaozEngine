@@ -59,7 +59,7 @@ bool clusterForFragment(vec3 worldPos, out uint clusterIndex) {
 
 ";
 
-    internal const string UnderwaterKeyGlsl = WaterRefractionShaderSource.RefractiveIndexGlsl + @"
+    internal const string UnderwaterKeyGlsl = FrozenShaderConstants.RefractiveIndexGlsl + @"
 struct UnderwaterKey {
     bool submerged;
     float depth;

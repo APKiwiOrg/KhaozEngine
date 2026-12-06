@@ -28,22 +28,22 @@ internal static class TemporalDetailGateVariants
     internal static string Rewrite(string source, TemporalDetailGate gate)
     {
         if (gate == TemporalDetailGate.Production) gate = Selected;
-        if (gate == TemporalDetailGate.Production || !source.Contains(TemporalDetailMath.GateGlsl, StringComparison.Ordinal))
+        if (gate == TemporalDetailGate.Production || !source.Contains(FrozenTemporalDetailSource.GateGlsl, StringComparison.Ordinal))
             return source;
         string replacement = gate switch
         {
-            TemporalDetailGate.Narrower => TemporalDetailMath.GateGlsl
+            TemporalDetailGate.Narrower => FrozenTemporalDetailSource.GateGlsl
                 .Replace($"const uint distrustMask = {TemporalDetailMath.DistrustMask}u;", "const uint distrustMask = 1u;", StringComparison.Ordinal)
                 .Replace(" && !(locked && motion <= ShimmerStillPixels)", "", StringComparison.Ordinal),
-            TemporalDetailGate.Original => TemporalDetailMath.GateGlsl
+            TemporalDetailGate.Original => FrozenTemporalDetailSource.GateGlsl
                 .Replace($"const uint distrustMask = {TemporalDetailMath.DistrustMask}u;", "const uint distrustMask = 3u;", StringComparison.Ordinal),
-            TemporalDetailGate.MarksOnly => TemporalDetailMath.GateGlsl
+            TemporalDetailGate.MarksOnly => FrozenTemporalDetailSource.GateGlsl
                 .Replace($"const uint distrustMask = {TemporalDetailMath.DistrustMask}u;", "const uint distrustMask = 3u;", StringComparison.Ordinal)
                 .Replace(" && !(locked && motion <= ShimmerStillPixels)", "", StringComparison.Ordinal),
-            TemporalDetailGate.Wider => TemporalDetailMath.GateGlsl
+            TemporalDetailGate.Wider => FrozenTemporalDetailSource.GateGlsl
                 .Replace($"const uint distrustMask = {TemporalDetailMath.DistrustMask}u;", "const uint distrustMask = 31u;", StringComparison.Ordinal),
             _ => throw new ArgumentOutOfRangeException(nameof(gate)),
         };
-        return source.Replace(TemporalDetailMath.GateGlsl, replacement, StringComparison.Ordinal);
+        return source.Replace(FrozenTemporalDetailSource.GateGlsl, replacement, StringComparison.Ordinal);
     }
 }

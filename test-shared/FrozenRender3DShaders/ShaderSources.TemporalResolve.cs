@@ -99,7 +99,7 @@ layout(set=0, binding=5) uniform texture2D HistoryColor;
 layout(set=0, binding=6) uniform texture2D HistoryConfidence;
 layout(set=0, binding=7) uniform sampler LinearClamp;
 // The members are TemporalResolveUniforms.GlslMembers, documented on the struct's fields.
-layout(set=0, binding=8) uniform Resolve {" + TemporalResolveUniforms.GlslMembers + @"};
+layout(set=0, binding=8) uniform Resolve {" + FrozenTemporalUniformDeclarations.Resolve + @"};
 " + TemporalResolveVisibilityBindingsGlsl + TemporalCommonGlsl + TemporalResolveTuningGlsl + TemporalVisibilityMaskGlsl + TemporalVisibilityGlsl
             + TemporalShimmerVisibilityGlsl + TemporalNarrowBothGlsl + TemporalPrepareGlsl + TemporalShimmerGlsl;
 
@@ -182,7 +182,7 @@ layout(set=0, binding=0) uniform texture2D SceneDepth;
 layout(set=0, binding=1) uniform texture2D MotionTex;
 layout(set=0, binding=2) uniform sampler Samp;
 // The member is TemporalDepthStoreUniforms.GlslMembers, documented on the struct's field.
-layout(set=0, binding=3) uniform DepthStore {" + TemporalDepthStoreUniforms.GlslMembers + @"};
+layout(set=0, binding=3) uniform DepthStore {" + FrozenTemporalUniformDeclarations.DepthStore + @"};
 layout(location=0) in vec2 vUv;
 layout(location=0) out vec4 oDepth;
 " + TemporalCommonGlsl + @"

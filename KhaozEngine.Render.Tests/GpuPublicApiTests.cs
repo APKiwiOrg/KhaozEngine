@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests;
@@ -109,28 +110,12 @@ public class GpuPublicApiTests
             string.Join("\n", leaks));
     }
 
-    [Theory]
-    [InlineData("KhaozEngine.Gpu")]
-    [InlineData("KhaozEngine.Gpu.D3D11")]
-    [InlineData("KhaozEngine.Gpu.Vulkan")]
-    [InlineData("KhaozEngine.Gpu.Metal")]
-    public void RuntimeGpuAssemblies_DoNotReferenceSourceShaderCompilers(string assemblyName)
+    [Fact]
+    public void PackageableRuntimeAssemblies_DoNotReferenceSourceShaderCompilers()
     {
-        Assembly assembly = assemblyName switch
-        {
-            "KhaozEngine.Gpu" => typeof(KhaozEngine.Gpu.IGpuResourceFactory).Assembly,
-            "KhaozEngine.Gpu.D3D11" => typeof(KhaozEngine.Gpu.D3D11.KhaozEngineD3D11).Assembly,
-            "KhaozEngine.Gpu.Vulkan" => typeof(KhaozEngine.Gpu.Vulkan.KhaozEngineVulkan).Assembly,
-            "KhaozEngine.Gpu.Metal" => typeof(KhaozEngine.Gpu.Metal.KhaozEngineMetal).Assembly,
-            _ => throw new ArgumentOutOfRangeException(nameof(assemblyName)),
-        };
-
-        Assert.Equal(assemblyName, assembly.GetName().Name);
-        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference =>
-            reference.Name is { } name && (name.StartsWith("Veldrid", StringComparison.Ordinal)
-                || name.StartsWith("Silk.NET.Shaderc", StringComparison.Ordinal)
-                || name.StartsWith("Silk.NET.SPIRV", StringComparison.Ordinal)));
-        Assert.Null(assembly.GetType("KhaozEngine.Gpu.Internal.SpirvFrontEnd"));
+        var configuration = typeof(GpuPublicApiTests).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>();
+        Assert.NotNull(configuration);
+        PackageableShaderCompilerBoundary.AssertClean(configuration.Configuration);
     }
 
     /// <summary>

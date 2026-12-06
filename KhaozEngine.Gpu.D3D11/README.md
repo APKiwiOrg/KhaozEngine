@@ -173,14 +173,10 @@ This package references `KhaozEngine.Gpu`, `KhaozEngine.Diagnostics`, `Vortice.D
 Veldrid type, which is asserted two ways: the architecture tests reject a `Veldrid*` package reference on this
 project, and a reflection test rejects a `Veldrid*` assembly reference in the built IL.
 
-The shader path still needs SPIRV-Cross, which arrives as `Silk.NET.SPIRV.Cross` (with
-`Silk.NET.SPIRV.Cross.Native` carrying the blob and `Silk.NET.SPIRV` the enums it shares with the front end).
-That edge stays in `KhaozEngine.Gpu`, behind an internal cross-compile helper whose signatures are engine
-types, plus `InternalsVisibleTo`.
-`KhaozEngine.Gpu` already owns `ShaderValidation`, which uses precisely that static API with no device in
-existence, so the helper is at home there, and it becomes the single seat for the eventual SPIRV-Cross
-replacement. Blessing a shader-toolchain package inside a backend that deliberately declares none would be a
-bad signal that no guard would ever catch.
+The shader factory uses the HLSL and entry points from each compiled program. FXC emits DXBC
+for the selected shader model 5 profile. The cache stores that stage's DXBC under its HLSL, entry
+point, profile and effective flags. [Shader loading](../docs/SHADERS.md#loading-a-program) describes
+the compiled program contract.
 
 ## Recording, and the two drivers
 

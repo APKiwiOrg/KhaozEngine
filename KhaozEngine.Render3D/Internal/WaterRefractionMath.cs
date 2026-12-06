@@ -1,19 +1,12 @@
 using System;
-using System.Globalization;
 using System.Numerics;
 
 namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>The common air-to-water refraction constant and still-surface sun travel.</summary>
-internal static class WaterRefractionShaderSource
+internal static class WaterRefractionMath
 {
-    // The one spelling of the index: the GLSL text splices it and the CPU value parses it.
-    const string RefractiveIndexText = "1.333";
-
-    internal static readonly float RefractiveIndex = float.Parse(RefractiveIndexText, CultureInfo.InvariantCulture);
-
-    internal const string RefractiveIndexGlsl = @"
-const float UnderwaterRefractiveIndex = " + RefractiveIndexText + ";";
+    internal const float RefractiveIndex = 1.333f;
 
     /// <summary>CPU form of <c>waterSunTravel</c> for a normalized downward <paramref name="sun"/>.</summary>
     internal static Vector3 SunTravel(Vector3 sun)

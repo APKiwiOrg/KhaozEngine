@@ -15,14 +15,11 @@ public sealed class RendererPerfIdentityCheckoutTests
         var checkout = new RendererPerfCheckout(Root());
         // Include composed shader fragments and uniform declarations, not only complete programs.
         string[] sources = checkout.Git("ls-files", "-z", "--",
-            "test-shared/FrozenRender3DShaders/ShaderSources*.cs").Split('\0', StringSplitOptions.RemoveEmptyEntries);
+            "test-shared/FrozenRender3DShaders/*.cs").Split('\0', StringSplitOptions.RemoveEmptyEntries);
         Assert.NotEmpty(sources);
         string[] inputs = [.. sources,
             .. checkout.Git("ls-files", "-z", "--", "KhaozEngine.Render3D/Shaders")
                 .Split('\0', StringSplitOptions.RemoveEmptyEntries),
-            "KhaozEngine.Render3D/Internal/TemporalResolveUniforms.cs",
-            "KhaozEngine.Render3D/Internal/CascadeShadowSelectionSource.cs",
-            "KhaozEngine.Render3D/Internal/WaterRefractionShaderSource.cs",
             // Test-side frozen copies and snippets compared byte for byte against the sources above.
             "KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenD.cs",
             "KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenDMask.cs",

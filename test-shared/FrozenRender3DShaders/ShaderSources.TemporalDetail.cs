@@ -11,7 +11,7 @@ internal static partial class ShaderSources
         "#version 450\n" + DetailPrecision(precision) + TemporalResolvePreparationGlsl + @"
 layout(set=1, binding=0) uniform texture2D DetailColor;
 vec4 detailClassification;
-" + TemporalDetailMath.GateGlsl + TemporalDetailFetchGlsl + TemporalAccumulateBeforeFetchGlsl + @"
+" + FrozenTemporalDetailSource.GateGlsl + TemporalDetailFetchGlsl + TemporalAccumulateBeforeFetchGlsl + @"
         vec4 fetched = detailStill(motionPixels) ? sampleHistoryCatmullRom(previousUv, displaySize)
             : detailMeanAt(previousUv, displaySize);
 " + TemporalAccumulateAfterFetchGlsl + @"
@@ -54,7 +54,7 @@ layout(set=" + detailSet + @", binding=1) uniform texture2D DetailClassification
 ivec2 detailPixel;
 vec4 detailMean;
 vec4 detailTransport;
-" + TemporalDetailMath.GateGlsl + TemporalDetailMath.Glsl + TemporalDetailFetchGlsl + @"
+" + FrozenTemporalDetailSource.GateGlsl + FrozenTemporalDetailSource.Glsl + TemporalDetailFetchGlsl + @"
 // The halo carries validity. Only the centre's own candidate lock can require a coarse replay.
 uint detailFlags(ivec2 pixel) {
     return uint(round(texelFetch(sampler2D(DetailClassification, LinearClamp), pixel, 0).r * 255.0));

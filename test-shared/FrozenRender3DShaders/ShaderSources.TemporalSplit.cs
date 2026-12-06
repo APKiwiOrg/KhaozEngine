@@ -36,7 +36,7 @@ layout(set=0, binding=2) uniform texture2D SceneDepth;
 layout(set=0, binding=3) uniform texture2D MotionTex;
 layout(set=0, binding=4) uniform sampler LinearClamp;
 // The members are TemporalResolveUniforms.GlslMembers, documented on the struct's fields.
-layout(set=0, binding=5) uniform Resolve {" + TemporalResolveUniforms.GlslMembers + @"};
+layout(set=0, binding=5) uniform Resolve {" + FrozenTemporalUniformDeclarations.Resolve + @"};
 " + TemporalCommonGlsl + TemporalResolveTuningGlsl + TemporalNarrowCurrentGlsl + TemporalVisibilityMaskGlsl
             + TemporalPrepareGlsl + @"
 layout(location=0) in vec2 vUv;
@@ -95,7 +95,7 @@ layout(set=0, binding=8) uniform texture2D PreparedExpected;
 layout(set=0, binding=9) uniform texture2D PreparedEdge;
 layout(set=0, binding=10) uniform sampler LinearClamp;
 // The members are TemporalResolveUniforms.GlslMembers, documented on the struct's fields.
-layout(set=0, binding=11) uniform Resolve {" + TemporalResolveUniforms.GlslMembers + @"};
+layout(set=0, binding=11) uniform Resolve {" + FrozenTemporalUniformDeclarations.Resolve + @"};
 " + TemporalAccumulateVisibilityBindingsGlsl + TemporalCommonGlsl + TemporalResolveTuningGlsl + TemporalVisibilityMaskGlsl + TemporalVisibilityGlsl
             + TemporalShimmerVisibilityGlsl + TemporalNarrowBothGlsl + TemporalPrepareGlsl + TemporalShimmerGlsl + TemporalAccumulateGlsl + @"
 // The split's per-pixel resolve: its 3x3 gathered from the first pass's targets (temporalGather), its centre texel's

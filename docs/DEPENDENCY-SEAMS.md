@@ -1952,8 +1952,7 @@ by `KhaozEngine.Gpu`. Vulkan loads bundled SPIR-V, Metal compiles bundled MSL an
 bundled HLSL to FXC. Each backend uses the bundle's binding table and validated compute workgroup
 dimensions. [Shader loading](SHADERS.md#loading-a-program) covers the target-specific checks.
 
-`GpuPublicApiTests.RuntimeGpuAssemblies_DoNotReferenceSourceShaderCompilers` checks the GPU and native
-backend assemblies for runtime source-compiler references. The factory contract in
+`GpuPublicApiTests.PackageableRuntimeAssemblies_DoNotReferenceSourceShaderCompilers` checks packageable runtime assemblies for source-compiler references. The factory contract in
 `VulkanResourceCreationTests` requires the two typed shader creators.
 
 The backend packages reference their own platform libraries. Direct3D 11 calls `Vortice.D3DCompiler`

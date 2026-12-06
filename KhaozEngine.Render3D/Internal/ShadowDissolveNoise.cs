@@ -29,11 +29,6 @@ namespace KhaozEngine.Render3D.Internal
         /// unconditionally; the shadow depth pass uses it as the cap in <see cref="ScaleForCascade"/>.</summary>
         public const float BaseScale = 6f;
 
-        /// <summary>The GLSL spelling of <see cref="BaseScale"/>, concatenated into the shader sources so the number
-        /// exists once. Pinned equal to <see cref="BaseScale"/> by a headless test (a const string cannot be derived
-        /// from a float at compile time, so the pair is checked rather than computed).</summary>
-        public const string BaseScaleGlsl = "6.0";
-
         /// <summary>How many shadow-map texels a noise cell must span for the dither to survive the depth pass and
         /// the receiver's 3x3 kernel. Four is the smallest value that leaves a cell wider than the kernel is, so a
         /// tap can land wholly inside a hole or wholly inside a surviving blob.</summary>

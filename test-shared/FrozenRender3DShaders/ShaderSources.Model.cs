@@ -226,7 +226,7 @@ void main() {
     if (vDissolve.x > 0.0 || vDissolveComplement > 0.5) {
         float threshold = clamp(vDissolve.x, 0.0, 1.0);
         float edgeW = max(vDissolve.y, 1e-3);
-        float mask = dnoise((vWorldPos + RenderOrigin.xyz) * " + ShadowDissolveNoise.BaseScaleGlsl + @");
+        float mask = dnoise((vWorldPos + RenderOrigin.xyz) * " + FrozenShaderConstants.ShadowDissolveScale + @");
         bool keep = vDissolveComplement > 0.5 ? mask < threshold : mask >= threshold;
         if (!keep) discard;
         float edge = 1.0 - smoothstep(threshold, threshold + edgeW, mask);
@@ -320,7 +320,7 @@ void main() {
     if (vSpecParams.z > 0.0 && texRgba.a < vSpecParams.z) discard;
     float threshold = clamp(vDissolve.x, 0.0, 1.0);
     float edgeW = max(vDissolve.y, 1e-3);
-    float mask = dnoise((vWorldPos + RenderOrigin.xyz) * " + ShadowDissolveNoise.BaseScaleGlsl + @");   // 0..1 world-space dissolve mask
+    float mask = dnoise((vWorldPos + RenderOrigin.xyz) * " + FrozenShaderConstants.ShadowDissolveScale + @");   // 0..1 world-space dissolve mask
     bool keep = vDissolveComplement > 0.5 ? mask < threshold : mask >= threshold;
     if (!keep) discard;
 
@@ -630,7 +630,7 @@ void main() {
     if (vSpecParams.z > 0.0 && texRgba.a < vSpecParams.z) discard;
     float threshold = clamp(vDissolve.x, 0.0, 1.0);
     float edgeW = max(vDissolve.y, 1e-3);
-    float mask = dnoise((vWorldPos + RenderOrigin.xyz) * " + ShadowDissolveNoise.BaseScaleGlsl + @");
+    float mask = dnoise((vWorldPos + RenderOrigin.xyz) * " + FrozenShaderConstants.ShadowDissolveScale + @");
     bool keep = vDissolve.z > 0.5 ? mask < threshold : mask >= threshold;
     if (!keep) discard;
 

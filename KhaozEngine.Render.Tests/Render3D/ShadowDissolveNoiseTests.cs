@@ -106,7 +106,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             // The GLSL sources splice BaseScaleGlsl in as text, so the two spellings of the one number can drift.
             Assert.Equal(ShadowDissolveNoise.BaseScale,
-                float.Parse(ShadowDissolveNoise.BaseScaleGlsl, CultureInfo.InvariantCulture), 5);
+                float.Parse(FrozenShaderConstants.ShadowDissolveScale, CultureInfo.InvariantCulture), 5);
         }
 
         [Fact]

@@ -15,6 +15,7 @@ internal sealed class ContactTerrainRepresentation(PhysicsNavDescentEvidence evi
     readonly record struct Live(PhysicsEvidenceFace Face, MovementSupportKey Owner, bool Analytic, PhysicsEvidencePoint[] Points);
 
     Frozen? _frozen;
+    DescentRepresentationWitness? _read;
 
     /// <summary>Reads under its own world lease, because a movement lease cannot read the analytic statics its view excludes.</summary>
     internal bool Verify(OrdinaryMovementRegistration? registration, ref MovementRepresentationStamp? verified)
@@ -26,8 +27,11 @@ internal sealed class ContactTerrainRepresentation(PhysicsNavDescentEvidence evi
         using var lease = leases.AcquireQueryReadLease();
         var stamp = new MovementRepresentationStamp(lease);
         if (verified is { } prior && prior.Equals(stamp)) return true;
-        // The capture itself read this world's representation at its own generation and origin.
-        if (evidence.Witness?.Matches(stamp) != true && !Read(provider, lease, registration)) return false;
+        if (!Witnessed(stamp))
+        {
+            if (!Read(provider, lease, registration)) return false;
+            Volatile.Write(ref _read, new(lease));
+        }
         verified = stamp;
         return true;
     }
@@ -37,8 +41,12 @@ internal sealed class ContactTerrainRepresentation(PhysicsNavDescentEvidence evi
     {
         if (!evidence.Drifted && !support.RepresentationMayDrift) return true;
         var stamp = support.RepresentationStamp;
-        return verified is { } read && read.Equals(stamp) || evidence.Witness?.Matches(stamp) == true;
+        return verified is { } read && read.Equals(stamp) || Witnessed(stamp);
     }
+
+    // The capture read its own world state, and one later read serves every attempt until that state changes.
+    bool Witnessed(in MovementRepresentationStamp stamp) =>
+        evidence.Witness?.Matches(stamp) == true || Volatile.Read(ref _read)?.Matches(stamp) == true;
 
     bool Read(IPhysicsStaticEvidence provider, IPhysicsQueryLease lease, OrdinaryMovementRegistration registration)
     {

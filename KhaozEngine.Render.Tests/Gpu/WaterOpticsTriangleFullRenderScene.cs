@@ -28,13 +28,11 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     public const int Size = 384;
     public const float FeatherMetres = .20f;
     public static readonly Vector3 WaterRgb = new(.05f, .40f, .75f);
-    public const string OutputDirectory = "/tmp/khaozengine-water-triangles/task-2/full-render";
     static readonly Color GroundColor = new(.36f, .29f, .20f, 1);
     static readonly Vector3 FieldOrigin = new(-6, 0, -6);
     static readonly Vector2 FieldSize = new(12);
 
-    readonly string _outputRoot = Environment.GetEnvironmentVariable("KE_WATER_OPTICS_OUTPUT") is { Length: > 0 } root
-        ? Path.GetFullPath(root) : OutputDirectory;
+    readonly WaterOpticsCaptureDirectory _capturesDirectory = new("ke-water-full-render-");
     GpuDeviceContext? _gpu;
     Scene3D? _scene;
     FlyCamera3D? _camera;
@@ -52,7 +50,7 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     public double DeviceCreationMs { get; private set; }
     public double SceneConstructionIncludingShaderCompilationMs { get; private set; }
     public double FieldConstructionAndUploadMs { get; private set; }
-    public string DirectoryPath => Path.Combine(_outputRoot, Backend);
+    public string DirectoryPath => Path.Combine(_capturesDirectory.Root, Backend);
     IGpuDevice Device { get { EnsureScene(); return _gpu!.GpuDevice; } }
 
     public IReadOnlyDictionary<WaterOpticsFullRenderMode, WaterOpticsFullCapture> Captures
@@ -344,11 +342,15 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _gpu?.GpuDevice.WaitForIdle();
-        _commands?.Dispose();
-        _scene?.Dispose();
-        _framebuffer?.Dispose();
-        _target?.Dispose();
-        _gpu?.Dispose();
+        try
+        {
+            _gpu?.GpuDevice.WaitForIdle();
+            _commands?.Dispose();
+            _scene?.Dispose();
+            _framebuffer?.Dispose();
+            _target?.Dispose();
+            _gpu?.Dispose();
+        }
+        finally { _capturesDirectory.Dispose(); }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
 using Xunit;
@@ -24,6 +25,16 @@ public sealed class MetalBindingRefusalTests
         Assert.Equal("buffer", refusal.ExpectedSpace);
         Assert.Equal("texture", refusal.ActualSpace);
         Assert.Equal(0, refusal.ArgumentIndex);
+        GpuRefusalEvidence evidence = Assert.Single(GpuRefusalEvidence.Capture(refusal));
+        Assert.Equal(typeof(MetalBindRecordsStateException).FullName, evidence.Type);
+        Assert.Equal(nameof(MetalBindRecordsRefusal.IndexSpaceMismatch), evidence.Reason);
+        Assert.NotNull(evidence.Identifiers);
+        Assert.Equal("0", evidence.Identifiers[nameof(refusal.Set)].GetString());
+        Assert.Equal("0", evidence.Identifiers[nameof(refusal.Binding)].GetString());
+        Assert.Equal(nameof(GpuShaderStages.Vertex), evidence.Identifiers[nameof(refusal.Stage)].GetString());
+        Assert.Equal("buffer", evidence.Identifiers[nameof(refusal.ExpectedSpace)].GetString());
+        Assert.Equal("texture", evidence.Identifiers[nameof(refusal.ActualSpace)].GetString());
+        Assert.Equal("0", evidence.Identifiers[nameof(refusal.ArgumentIndex)].GetString());
         Assert.True(records.IsDirty(0));
         records.Record(0, MetalBindProgram.Set(set.Bindings![0] with { Space = MetalIndexSpace.Buffer }), 0);
         records.Flush(ref sink, new IntPtr(1), 1, 0);

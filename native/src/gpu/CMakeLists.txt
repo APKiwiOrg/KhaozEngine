@@ -194,7 +194,8 @@ if(BUILD_TESTING)
     if(APPLE)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_metal_buffer_queue.cpp)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_metal_completion.cpp
-            ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp)
+            ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
+            ../../tests/test_gpu_metal_compute.cpp)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
             MetalCompletionProbesDeclineAnOccupiedStateGate MetalLossLatchesTheFirstFaultAndRevokesSubmission
@@ -204,6 +205,9 @@ if(BUILD_TESTING)
             MetalReflectedArgumentsSampleMipsWithTheRecordedUniformSegment MetalWholeTextureCopyRequiresMatchingMipCounts
             MetalClearOnlyPassStoresBeforeChangingTheAttachment MetalOffscreenDrawReadsBackAfterResourcesAreRevoked
             MetalDepthClearControlsAnOffscreenDraw MetalResolvesMultisampledColorAndPreservesTheSource
+            MetalFramebufferBindsCloseComputeOnlyForAnOwedClear MetalComputeDispatchRequiresRecordingAndPipeline MetalComputePipelineChecksLocalSizeAndReflectedLayout
+            MetalComputeGuardsRequiredSetAndDynamicWindow MetalComputeHandoffsRetainStateAndOrderBlits
+            MetalComputeReadsCapturedUniformWindowsInReverseSubmitOrder MetalComputeDispatchAdmitsTheFullUnsignedGroupRange
             MetalCombinedDepthTransferRefusalIdentifiesThePrivatePlane
             MetalCombinedDepthStagingExposesFivePackedBytesPerTexel MetalStagingTextureWritesAreVisibleWithPackedPitches
             MetalStagingTextureExcludesMapsCopiesAndSubmission MetalFencedTextureMapsDeclineAnOccupiedGateAndResetTarget

@@ -270,8 +270,7 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
 
         /// <summary>
         /// An object-returning message taking ONE object and an <c>NSError**</c>, which is
-        /// <c>-[MTLDevice newRenderPipelineStateWithDescriptor:error:]</c> and
-        /// <c>-[MTLDevice newComputePipelineStateWithFunction:error:]</c>.
+        /// <c>-[MTLDevice newRenderPipelineStateWithDescriptor:error:]</c>.
         /// <para>
         /// THE ONE-OBJECT SIBLING OF <see cref="SendPtrPtrPtrOutPtr"/>, and it is here rather than that one being
         /// reused with a nil filler because the argument COUNT is part of the prototype: a caller that passed an
@@ -291,6 +290,11 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
         [LibraryImport(ObjCRuntime.Objc, EntryPoint = "objc_msgSend")]
         [SupportedOSPlatform("macos")]
         internal static partial IntPtr SendPtrPtrOutPtr(IntPtr receiver, IntPtr sel, IntPtr a, out IntPtr error);
+
+        [LibraryImport(ObjCRuntime.Objc, EntryPoint = "objc_msgSend")]
+        [SupportedOSPlatform("macos")]
+        internal static partial IntPtr SendPtrPtrNUIntOutPtrOutPtr(IntPtr receiver, IntPtr sel, IntPtr function,
+            nuint options, out IntPtr reflection, out IntPtr error);
 
         // ---- The render-pass row's shapes -------------------------------------------------------------------
         //

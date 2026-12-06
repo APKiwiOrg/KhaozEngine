@@ -1,9 +1,6 @@
-using System;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
-using static KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
@@ -25,23 +22,6 @@ internal sealed unsafe partial class CppMetalFactory(CppMetalDevice device) : IG
         Check(khaoz_gpu_buffer_create(owner, &request, &handle, &refusal), in refusal, nameof(CreateBuffer), nameof(d));
         return new CppMetalBuffer(device, handle, in d);
     }
-    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
-    {
-        device.RequireLive();
-        ArgumentNullException.ThrowIfNull(program);
-        GpuShaderRequestObservation.Observe(device.Backend, program);
-        throw CompiledProgramUnavailable(program.Id, program.Variant, nameof(CreateComputeShader));
-    }
-
-    GpuCompiledShaderUnsupportedException CompiledProgramUnavailable(string id, string variant, string command)
-        => new(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, id, variant, GetType())
-        {
-            Backend = device.Backend,
-            Command = command,
-        };
-
-    public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
-        => throw device.Unsupported(ComputeNotImplemented);
     public IGpuCommandList CreateCommandList()
     {
         khaoz_gpu_refusal refusal;

@@ -37,8 +37,18 @@ recording::recording(MTL::CommandQueue& queue, const std::shared_ptr<command_slo
                            0, "commandBuffer");
 }
 
+void recording::close_encoders() noexcept {
+    compute.close();
+    render.pass.close();
+}
+
+void recording::finish() {
+    compute.close();
+    render.pass.finish(*commands.get());
+}
+
 NS::SharedPtr<MTL::BlitCommandEncoder> recording::open_blit() {
-    end_render();
+    close_encoders();
     const auto encoder = NS::RetainPtr(commands->blitCommandEncoder());
     if (!encoder)
         gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open a Metal blit encoder", 0,

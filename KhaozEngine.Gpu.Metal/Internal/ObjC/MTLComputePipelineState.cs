@@ -6,7 +6,7 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
 {
     /// <summary>
     /// An <c>MTLComputePipelineState</c> handle. Arrives at +1 from
-    /// <c>-newComputePipelineStateWithFunction:error:</c> and is released once by its wrapper.
+    /// <c>-newComputePipelineStateWithFunction:options:reflection:error:</c> and is released once by its wrapper.
     ///
     /// <para><b>THERE IS NO <c>MTLComputePipelineDescriptor</c> IN THIS FOLDER, AND ITS ABSENCE IS AN ARGUMENT
     /// RATHER THAN A GAP.</b> Metal offers two routes to this object: from a function, and from a descriptor
@@ -40,6 +40,10 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
         /// <summary>True when the device would not make a compute pipeline state, which always comes with an
         /// <c>NSError</c>.</summary>
         internal bool IsNull => Handle == IntPtr.Zero;
+
+        [SupportedOSPlatform("macos")]
+        internal nuint MaxTotalThreadsPerThreadgroup()
+            => ObjCMsgSend.SendNUInt(Handle, ObjCRuntime.Sel("maxTotalThreadsPerThreadgroup"));
 
         /// <summary>Release this pipeline state.</summary>
         [SupportedOSPlatform("macos")]

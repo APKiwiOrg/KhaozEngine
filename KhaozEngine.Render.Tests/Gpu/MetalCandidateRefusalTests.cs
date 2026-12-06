@@ -12,16 +12,6 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MetalCandidateRefusalTests
 {
     [MetalCandidateFact]
-    public void StorageTextureRefusalReportsItsFamilyAndCommand()
-    {
-        using IGpuDevice device = MetalTestProvider.CreateHeadless();
-        var refusal = Assert.Throws<MetalCandidateOperationUnsupportedException>(() => device.Factory.CreateTexture(
-            GpuTextureDescription.Texture2D(8, 8, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Storage)));
-        Assert.Equal((ComputeNotImplemented, nameof(IGpuResourceFactory.CreateTexture), GpuBackendKind.MetalNative),
-            (refusal.Reason, refusal.Command, refusal.Backend));
-    }
-
-    [MetalCandidateFact]
     public void TimestampRefusalUsesTheSharedContract()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
@@ -38,19 +28,6 @@ public sealed class MetalCandidateRefusalTests
         IGpuResourceFactory factory = device.Factory;
         device.Dispose();
         Assert.Throws<ObjectDisposedException>(() => factory.CreateFence());
-    }
-
-    [MetalCandidateFact]
-    public void LiveCompiledComputeFactoryRefusesWithProgramAndOperationIdentity()
-    {
-        using IGpuDevice device = MetalTestProvider.CreateHeadless();
-        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(CompiledRequest(device.Factory, compute: true));
-        Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, refusal.Reason);
-        Assert.Equal("ocean.row", refusal.ProgramId);
-        Assert.Equal("n32", refusal.Variant);
-        Assert.Equal(device.Factory.GetType(), refusal.FactoryType);
-        Assert.Equal(nameof(IGpuResourceFactory.CreateComputeShader), refusal.Command);
-        Assert.Equal(GpuBackendKind.MetalNative, refusal.Backend);
     }
 
     [MetalCandidateTheory]

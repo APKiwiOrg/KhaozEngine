@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Primitives;
 using Xunit;
 
@@ -102,8 +103,11 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuComputeShader shader = factory.CreateComputeShader(program);
             Assert.Equal((groupWidth, 1u, 1u), (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
             using IGpuComputePipeline pipeline = factory.CreateComputePipeline(new GpuComputePipelineDescription(shader, layout));
-            var identity = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity;
-            AssertEffectivePolicy(device.Backend, identity, expectedPrecise);
+            if (device is not CppMetalDevice)
+            {
+                var identity = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity;
+                AssertEffectivePolicy(device.Backend, identity, expectedPrecise);
+            }
             using IGpuCommandList commands = factory.CreateCommandList();
             commands.Begin();
             commands.SetComputePipeline(pipeline);

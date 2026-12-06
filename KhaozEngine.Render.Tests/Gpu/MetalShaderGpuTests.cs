@@ -63,11 +63,69 @@ namespace KhaozEngine.Tests.Gpu
             if (!Available()) return;
 
             var program = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly)).GetCompute(id, variant);
-            using IGpuDevice device = CreateHeadless();
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
             using IGpuComputeShader shader = device.Factory.CreateComputeShader(program);
-            Assert.False(Assert.IsType<MetalComputeShader>(shader).Function.IsNull);
+            if (!MetalTestProvider.IsCandidate)
+                Assert.False(Assert.IsType<MetalComputeShader>(shader).Function.IsNull);
             Assert.Equal((program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ),
                 (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
+        }
+
+        [GpuTheory]
+        [InlineData(ShaderValidationRefusal.MetalLibraryRejected)]
+        [InlineData(ShaderValidationRefusal.MetalLibraryFunctionMissing)]
+        public void BundledComputeRefusalNamesTheStageAndEntry(ShaderValidationRefusal expected)
+        {
+            if (!Available()) return;
+
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
+            var canonical = GpuShaderBundle.FromAssembly(typeof(MetalShaderGpuTests).Assembly).GetCompute("metal-dispatch");
+            bool invalidSource = expected == ShaderValidationRefusal.MetalLibraryRejected;
+            var code = new GpuShaderStageCode(
+                invalidSource ? canonical.Compute.EntryPoint : "absentKernel",
+                canonical.Compute.Spirv, invalidSource ? "this is not Metal source" : canonical.Compute.Msl,
+                canonical.Compute.Hlsl);
+            var program = new GpuComputeProgram(canonical.Id, canonical.Variant, code, canonical.Bindings, 64, 1, 1);
+
+            var failure = Assert.Throws<ShaderValidationException>(() => device.Factory.CreateComputeShader(program));
+            Assert.Equal(expected, failure.Reason);
+            Assert.Equal(program.Id, failure.Label);
+            Assert.Equal(GpuShaderStages.Compute, failure.Stage);
+            Assert.Equal(code.EntryPoint, failure.EntryPoint);
+            if (invalidSource)
+            {
+                Assert.Equal("bundled MSL", failure.SourceOrigin);
+                Assert.False(failure.NativeDiagnosticMissing);
+                Assert.False(string.IsNullOrWhiteSpace(failure.Diagnostic));
+            }
+            else
+            {
+                Assert.Equal("M-S5", failure.Policy);
+            }
+
+            using IGpuComputeShader valid = device.Factory.CreateComputeShader(canonical);
+        }
+
+        [GpuTheory]
+        [InlineData(16384u, 1u, 0u)]
+        [InlineData(64u, 64u, 1u)]
+        public void ComputePipelineRefusesAnOversizedLocalGroup(uint x, uint y, uint axis)
+        {
+            if (!Available()) return;
+
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
+            IGpuResourceFactory factory = device.Factory;
+            var canonical = GpuShaderBundle.FromAssembly(typeof(MetalShaderGpuTests).Assembly).GetCompute("metal-dispatch");
+            var program = new GpuComputeProgram(canonical.Id, canonical.Variant, canonical.Compute, canonical.Bindings, x, y, 1);
+            using IGpuComputeShader shader = factory.CreateComputeShader(program);
+            using IGpuResourceLayout layout = factory.CreateResourceLayout(new(
+                new GpuResourceLayoutElement("Data", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
+
+            var failure = Assert.Throws<ShaderValidationArgumentException>(() => factory.CreateComputePipeline(new(shader, layout)));
+            Assert.Equal(ShaderValidationRefusal.WorkgroupDimensionInvalid, failure.Reason);
+            Assert.Equal(GpuShaderStages.Compute, failure.Stage);
+            Assert.Equal(axis, failure.WorkgroupAxis);
+            Assert.Equal(axis == 0 ? x : y, failure.RejectedValue);
         }
 
         [GpuFact]

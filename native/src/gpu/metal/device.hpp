@@ -39,6 +39,15 @@ class device final : public gpu::backend_device {
     khaoz_gpu_handle create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind kind,
                                            const gpu::shader_program_request& request) override;
 
+    khaoz_gpu_handle create_compute_pipeline(khaoz_gpu_handle owner,
+                                             const gpu::compute_pipeline_request& request) override;
+    void set_compute_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle commands, khaoz_gpu_handle pipeline) override;
+    void set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                  const gpu::resource_set_binding& binding) override;
+    gpu::dispatch_groups compute_dispatch_limits(khaoz_gpu_handle owner, khaoz_gpu_handle commands) override;
+    void dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                          const gpu::dispatch_groups& groups) override;
+
     void open(const khaoz_gpu_device_desc& request);
     void report_identity(khaoz_gpu_handle owner, const khaoz_gpu_device_desc& request) const;
     void close(khaoz_gpu_handle owner);

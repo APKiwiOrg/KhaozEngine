@@ -15,6 +15,7 @@ struct compiled_stage {
 struct shader_program {
     std::array<std::shared_ptr<const compiled_stage>, 2> stages;
     std::vector<khaoz_gpu_shader_binding_v2> bindings;
+    gpu::dispatch_groups workgroup;
 };
 
 class shader_cache {

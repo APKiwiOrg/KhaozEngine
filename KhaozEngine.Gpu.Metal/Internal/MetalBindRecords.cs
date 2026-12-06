@@ -142,7 +142,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// <summary>The index table a flush resolves through, or null when no pipeline is bound.</summary>
         internal MetalShaderIndexTable? IndexTable => _table;
 
-        /// <summary>The set recorded at a slot, default for one holding none. For a test and a diagnostic.</summary>
+        /// <summary>The set recorded at a slot, default for an unbound slot.</summary>
         internal MetalBoundSet RecordedSet(uint slot)
             => slot < (uint)_recorded ? _slots[slot].Bound : default;
 
@@ -635,34 +635,27 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 : SlotWork.Full;
         }
 
-        // THE KIND CHECK AT THE BIND, which is pin 4's question asked one layer down. Row 11 compares a
-        // pipeline's whole declared layout array against the table's reflected one at creation, and that is the
-        // right place for it. This is the same disagreement seen through ONE binding, and it costs one enum
-        // compare: the space decides which of Metal's three argument tables the resource is written into, so a
-        // disagreement puts a texture where a buffer was expected and nothing downstream reports it.
-        static void RequireSpaceAgrees(in MetalIndexTableEntry entry, in MetalBoundResource bound, int slot,
+        internal static void RequireSpaceAgrees(in MetalIndexTableEntry entry, in MetalBoundResource bound, int slot,
             int binding, MetalShaderStage stage)
         {
             if (entry.Space == bound.Space) return;
 
-            throw new MetalBindRecordsStateException(MetalBindRecordsRefusal.IndexSpaceMismatch,
-                "A native Metal bind at set " + slot.ToString(CultureInfo.InvariantCulture) + " binding "
-                + binding.ToString(CultureInfo.InvariantCulture) + " holds a resource resolved into the "
-                + bound.Space.Word() + " argument table, and the " + stage.ToString().ToLowerInvariant()
-                + " stage's binding table puts that element at [[" + entry.Space.Word() + "("
-                + entry.Index.ToString(CultureInfo.InvariantCulture) + ")]]. The set was built against a "
-                + "resource layout that disagrees with the shader's own reflection, which is what the pipeline's "
-                + "layout shape check refuses at creation. Binding it anyway would put a resource of one kind "
-                + "where another was expected, with nothing downstream to report it.")
-            {
-                Set = (uint)slot,
-                Binding = binding,
-                Stage = stage == MetalShaderStage.Vertex ? GpuShaderStages.Vertex : stage == MetalShaderStage.Fragment ? GpuShaderStages.Fragment : GpuShaderStages.Compute,
-                ExpectedSpace = entry.Space.Word(),
-                ActualSpace = bound.Space.Word(),
-                ArgumentIndex = entry.Index,
-            };
+            throw IndexSpaceMismatch((uint)slot, binding, stage.ToGpu(), entry, bound.Space);
         }
+
+        internal static MetalBindRecordsStateException IndexSpaceMismatch(uint set, int binding, GpuShaderStages stage,
+            in MetalIndexTableEntry expected, MetalIndexSpace actual)
+            => new(MetalBindRecordsRefusal.IndexSpaceMismatch,
+                $"Metal set {set}, binding {binding}, uses the {actual.Word()} namespace. "
+                + $"The {stage} shader expects {expected.Space.Word()} at argument {expected.Index}.")
+            {
+                Set = set,
+                Binding = binding,
+                Stage = stage,
+                ExpectedSpace = expected.Space.Word(),
+                ActualSpace = actual.Word(),
+                ArgumentIndex = expected.Index,
+            };
 
         MetalShaderIndexTable RequireIndexTable()
             => _table ?? throw new MetalBindRecordsStateException(MetalBindRecordsRefusal.PipelineTableMissing,

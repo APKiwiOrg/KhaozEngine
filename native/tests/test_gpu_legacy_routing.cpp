@@ -216,7 +216,8 @@ TEST_SUITE("GpuMetal") {
         CHECK(info.legacy.max_render_texture_dimension >= 4);
         CHECK(info.max_fragment_storage_buffers >= 3);
         CHECK(info.max_storage_buffer_range_bytes == 0);
-        CHECK(info.features == (abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS)));
+        CHECK(info.features == (abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS) |
+                                abi_u32(KHAOZ_GPU_FEATURE_COMPUTE)));
         CHECK((info.sample_count_mask & 5u) == 5u);
         CHECK(info.timestamp_valid_bits == 0);
         CHECK(info.timestamp_period_bits == 0);

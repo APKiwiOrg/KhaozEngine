@@ -50,7 +50,8 @@ void device::open(const khaoz_gpu_device_desc& request) {
         gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open the Metal command queue", 0,
                            "newCommandQueue");
 
-    info_.features = gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | gpu::abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS);
+    info_.features = gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | gpu::abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS) |
+                     gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPUTE);
     info_.legacy.sampler_anisotropy = 1;
     info_.legacy.max_color_attachments = color_attachment_limit;
     info_.legacy.max_render_texture_dimension = texture_extent_limit;

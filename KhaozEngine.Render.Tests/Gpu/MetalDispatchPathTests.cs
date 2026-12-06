@@ -145,7 +145,6 @@ namespace KhaozEngine.Tests.Gpu
         /// </summary>
         [Theory]
         [InlineData(2u, 3u, 5u)]
-        [InlineData(uint.MaxValue, 0u, uint.MaxValue)]
         public void ADispatchCarriesTheKernelsOwnThreadgroupSize(uint x, uint y, uint z)
         {
             (MetalCommandList list, FakeMetalEncoderCalls calls, _, _) = NewList();
@@ -159,6 +158,21 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(new FakeMetalDispatchCall(x, y, z, 8, 4, 2), calls.Dispatches[0].Call);
 
             list.End();
+        }
+
+        [Theory]
+        [InlineData(uint.MaxValue, 0u, 1u)]
+        [InlineData(1u, uint.MaxValue, 0u)]
+        [InlineData(0u, 1u, uint.MaxValue)]
+        public void AZeroGroupAxisRecordsNoDispatch(uint x, uint y, uint z)
+        {
+            (MetalCommandList list, FakeMetalEncoderCalls calls, _, _) = NewList();
+            list.Begin();
+            list.SetComputePipeline(ComputePipeline());
+            list.Dispatch(x, y, z);
+            list.End();
+
+            Assert.Empty(calls.Dispatches);
         }
 
         /// <summary>

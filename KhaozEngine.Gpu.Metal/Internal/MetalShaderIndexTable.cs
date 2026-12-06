@@ -31,6 +31,18 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// memory of it.</summary>
         internal IReadOnlyList<GpuResourceLayoutDescription> Layouts => _layouts;
 
+        internal MetalShaderIndexTable WithActiveComputeArguments(HashSet<MetalIndexTableEntry> active)
+        {
+            var entries = new Dictionary<MetalIndexTableKey, MetalIndexTableEntry>();
+            foreach (var entry in _entries)
+                if (active.Contains(entry.Value)) entries.Add(entry.Key, entry.Value);
+
+            foreach (MetalIndexTableEntry argument in active.Except(entries.Values))
+                throw MetalComputeBindingReflection.UnknownArgument((uint)argument.Index, (uint)argument.Space);
+
+            return entries.Count == _entries.Count ? this : new MetalShaderIndexTable(entries, _layouts);
+        }
+
         /// <summary>The number of binding and stage pairs recorded in the table.</summary>
         internal int Count => _entries.Count;
 

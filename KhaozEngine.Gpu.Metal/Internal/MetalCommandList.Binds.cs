@@ -30,6 +30,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// </summary>
     internal sealed partial class MetalCommandList
     {
+        internal const string ComputeSetRecordingOperation = "Binding a compute resource set";
+
         // BOTH ARMS ARE BUILT IN THE CONSTRUCTOR rather than initialised here, because they need the DEVICE's
         // reported buffer-offset alignment and a field initialiser cannot see a constructor parameter. See
         // MetalBindRecords.RequireOffsetAligned for why it is the device's number rather than M-M3's 256.
@@ -76,12 +78,12 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// not feed a draw, which is the seam's own split and Metal's too, since the two reach different
         /// encoders.</remarks>
         public void SetComputeResourceSet(uint slot, IGpuResourceSet set)
-            => RecordSet(_computeBinds, slot, set, 0, "Binding a compute resource set");
+            => RecordSet(_computeBinds, slot, set, 0, ComputeSetRecordingOperation);
 
         /// <inheritdoc/>
         /// <remarks>The compute arm of the offset-carrying overload.</remarks>
         public void SetComputeResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset)
-            => RecordSet(_computeBinds, slot, set, dynamicOffset, "Binding a compute resource set");
+            => RecordSet(_computeBinds, slot, set, dynamicOffset, ComputeSetRecordingOperation);
 
         /// <summary>
         /// THE PRE-DRAW HOOK, GRAPHICS ARM (clause 2). Flushes every dirty slot into
@@ -125,8 +127,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         // THE RECORD, in ONE place rather than at each of the four overloads, so the two arms and the two offset
         // shapes cannot drift apart by an edit to one of them. Everything it does is a type check and a store:
         // MetalResourceSet.Require refuses another backend's set, another device's, and a disposed one, and
-        // AsBound is the plain-data projection the record holds so nothing in the recorder's field graph reaches
-        // a layout or a liveness token.
+        // AsBound projects the resolved bindings and layout elements into the recorder.
         //
         // A NULL SET IS RECORDED RATHER THAN REFUSED, which is clause 6: the seam has no unbind and a caller
         // clearing a slot is saying this draw does not use it. Require would refuse null, so the null arm is

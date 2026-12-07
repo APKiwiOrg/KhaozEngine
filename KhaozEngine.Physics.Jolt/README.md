@@ -58,6 +58,8 @@ In certified sweeps, the general radius, half-length and query coordinate limits
 selected leaf requires the general proof.
 An identity-box-only selection retains its wider query domain after removal or exclusion of general
 leaves. Selected leaf coordinates still have to be within the stored coordinate limit.
+Each admitted evidence snapshot prepares its sweep eligibility once. Queries use that summary with
+their mobility and static exclusions. Warm admission work depends on problem leaves and exclusions.
 
 Static evidence reports mesh packing and placement drift in the current frame through
 `PhysicsEvidenceFace.AuthoredDriftMetres`. A rebase measures the translation from the installation

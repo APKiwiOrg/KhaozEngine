@@ -28,6 +28,7 @@ internal struct CapsuleSweepWork
 {
     private readonly int? _descendantBudget;
     internal int Descendants, Cells, Features;
+    internal int AdmissionVisits;
     internal bool Exhausted;
 
     internal CapsuleSweepWork(int descendantBudget)

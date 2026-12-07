@@ -14,7 +14,8 @@ public sealed class JoltDenseFootprintTests
     [NativeFact]
     public void CapacityRefusalReleasesDenseProposalPolygons()
     {
-        var options = JoltWorldOptions.Default;
+        // Stay within the query candidate budget so this scene reaches the footprint output limit.
+        var options = JoltWorldOptions.Default with { BodyCapacity = 4_096 };
         using var world = JoltPhysicsWorld.Create(options);
         var box = new BoxShape(new(1, .5f, 1));
         for (int i = 0; i < options.BodyCapacity; i++)

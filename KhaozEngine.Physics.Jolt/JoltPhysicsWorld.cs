@@ -14,7 +14,7 @@ public enum JoltWorkerMode
 public readonly record struct JoltWorldOptions(Vector3 Gravity, uint BodyCapacity, uint PairCapacity,
     uint ContactCapacity, uint ScratchCapacity, JoltWorkerMode WorkerMode)
 {
-    public static JoltWorldOptions Default { get; } = new(new Vector3(0f, -9.81f, 0f), 4096, 8192, 8192,
+    public static JoltWorldOptions Default { get; } = new(new Vector3(0f, -9.81f, 0f), 65_536, 8192, 8192,
         16 * 1024 * 1024, JoltWorkerMode.Single);
 }
 

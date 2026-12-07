@@ -241,32 +241,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
             if (slot >= (uint)_recorded) _recorded = (int)slot + 1;
         }
 
-        /// <summary>
-        /// CLAUSE 5, THE PIPELINE-SWITCH INVALIDATION (M-R9). Adopt <paramref name="table"/> and, when it is not
-        /// the table already current, invalidate every recorded slot.
-        ///
-        /// <para><b>THIS IS THE WIRING POINT ROW 11 CALLS</b>
-        /// (https://github.com/APKiwiOrg/KhaozEngine/issues/577), from <c>SetPipeline</c> and
-        /// <c>SetComputePipeline</c>, with the pipeline's own index table, AFTER M-R8's identity guard has
-        /// decided the pipeline really is changing. The two guards compose rather than duplicate: M-R8 skips the
-        /// whole pipeline-state block for a rebind of the pipeline already bound, and this skips the bind
-        /// invalidation for a DIFFERENT pipeline whose program maps every element to the same index. Until that
-        /// row lands, the shipped seam members refuse and this is reached by the tests alone.</para>
-        ///
-        /// <para>Reference equality is sufficient because the cache canonicalizes declared tables at shader-set
-        /// creation and reflected active graphics tables when creating the linked pipeline.</para>
-        ///
-        /// <para><b>INVALIDATION CLEARS THE EPOCH STAMP AND DOES NOT ONLY MARK DIRTY</b>, which is the one thing
-        /// this method must not get wrong. The incoming program expects each element at a DIFFERENT index, so the
-        /// resources sitting in the table are at the wrong places and the offsets-only arm would move an offset on
-        /// a binding the new program never reads. Clearing the stamp is what forces the full rebind, and it is
-        /// exactly the case <see cref="MetalEncoderMark.Clear"/> exists for.</para>
-        ///
-        /// <para><b>WITH NO TABLE PREVIOUSLY ADOPTED EVERYTHING IS INVALIDATED</b>, and that is correct rather
-        /// than conservative: nothing is bound, so nothing survives.</para>
-        /// </summary>
-        /// <param name="table">The incoming program's index table.</param>
-        /// <returns>Whether anything was invalidated, so a caller and a test can see that the switch was free.</returns>
+        /// <summary>Adopts a pipeline's index table (canonical from shader-set creation, or from linking for reflected
+        /// graphics tables) and clears every recorded slot's epoch when the table changes.</summary>
         internal bool SetIndexTable(MetalShaderIndexTable table)
         {
             ArgumentNullException.ThrowIfNull(table);

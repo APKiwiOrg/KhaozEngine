@@ -66,14 +66,10 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
     [InlineData(Feature.PointLights)]
     [InlineData(Feature.PointShadows)]
     [InlineData(Feature.Trails)]
-    [InlineData(Feature.OverlayMeshes)]
-    [InlineData(Feature.Silhouettes)]
-    [InlineData(Feature.TargetOutlines)]
     [InlineData(Feature.DepthLines)]
     [InlineData(Feature.Transition)]
     [InlineData(Feature.InteriorCut)]
     [InlineData(Feature.DebugView)]
-    [InlineData(Feature.Foliage)]
     [InlineData(Feature.TileGround)]
     [InlineData(Feature.Terrain)]
     [InlineData(Feature.Dissolve)]
@@ -90,7 +86,7 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
             renderer: RendererKind.Managed);
         scene.EnableManagedFrameDigestCapture();
         scene.Begin();
-        using var foliage = Submit(scene, feature);
+        Submit(scene, feature);
         scene.LatchFrameView(480, 320);
         AssertRequired(scene, feature);
     }
@@ -122,7 +118,129 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
         AssertRequired(fixture.Scene, Feature.Coverage);
     }
 
-    private static FoliageBatch? Submit(Scene3D scene, NativeRendererFeature feature)
+    [Theory]
+    [InlineData(Feature.OverlayMeshes)]
+    [InlineData(Feature.Silhouettes)]
+    [InlineData(Feature.TargetOutlines)]
+    [InlineData(Feature.Foliage)]
+    public void RigidEffectsRequireALiveSubmissionAfterSlotReuse(NativeRendererFeature feature)
+    {
+        Assert.Equal((false, true), (Capture(hasLiveEffect: false), Capture(hasLiveEffect: true)));
+
+        bool Capture(bool hasLiveEffect)
+        {
+            using var rig = new MotionTestScene();
+            Scene3D scene = rig.Scene;
+            scene.EnableManagedFrameDigestCapture();
+            MeshHandle mesh = scene.LoadMesh(MeshPrimitives.Box());
+            scene.Begin();
+            using var staleBatch = QueueEffect(scene, mesh, feature);
+            scene.UnloadMesh(mesh);
+            MeshHandle replacement = scene.LoadMesh(MeshPrimitives.Box());
+            Assert.Equal(mesh.Index, replacement.Index);
+            Assert.NotEqual(mesh.Generation, replacement.Generation);
+            scene.Draw(replacement, Matrix4x4.Identity);
+            using var liveBatch = hasLiveEffect ? QueueEffect(scene, replacement, feature) : null;
+
+            scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+            return RequiresFeature(scene, feature);
+        }
+    }
+
+    [Fact]
+    public void SkinnedOutlinesRequireALiveSubmissionAfterSlotReuse()
+    {
+        Assert.Equal((false, true), (Capture(hasLiveOutline: false), Capture(hasLiveOutline: true)));
+
+        static bool Capture(bool hasLiveOutline)
+        {
+            using var rig = new MotionTestScene();
+            Scene3D scene = rig.Scene;
+            scene.EnableManagedFrameDigestCapture();
+            SkinnedMeshHandle mesh = rig.LoadTube(out var tube);
+            MeshHandle rigid = scene.LoadMesh(MeshPrimitives.Box());
+            scene.Begin();
+            var group = scene.BeginMeshOutline(Color.White, 2);
+            scene.DrawSkinnedOutline(group, mesh, tube.RestPose, Matrix4x4.Identity);
+            scene.UnloadSkinnedMesh(mesh);
+            SkinnedMeshHandle replacement = scene.LoadSkinnedMesh(tube);
+            Assert.Equal(mesh.Index, replacement.Index);
+            Assert.NotEqual(mesh.Generation, replacement.Generation);
+            scene.Draw(rigid, Matrix4x4.Identity);
+            if (hasLiveOutline)
+                scene.DrawSkinnedOutline(group, replacement, tube.RestPose, Matrix4x4.Identity);
+
+            scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+            return RequiresFeature(scene, Feature.TargetOutlines);
+        }
+    }
+
+    [Fact]
+    public void CoverageRequiresALiveHostAmongQueuedActors()
+    {
+        Assert.Equal((false, true), (Capture(hasLiveActor: false), Capture(hasLiveActor: true)));
+
+        static bool Capture(bool hasLiveActor)
+        {
+            using var fixture = new CoverageMultiActorFixture();
+            Scene3D scene = fixture.Scene;
+            scene.EnableManagedFrameDigestCapture();
+            fixture.Begin();
+            fixture.Queue(fixture.First, outlines: false);
+            foreach (var mesh in fixture.First.Meshes)
+                scene.UnloadSkinnedMesh(mesh);
+            if (hasLiveActor)
+                fixture.Queue(fixture.Second, outlines: false);
+
+            scene.LatchFrameView(128, 96);
+            return RequiresFeature(scene, Feature.Coverage);
+        }
+    }
+
+    [Fact]
+    public void CoverageSkipsReleasedEquipmentAfterSlotReuse()
+    {
+        using var fixture = new CoveragePublicationFixture();
+        Scene3D scene = fixture.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        fixture.Begin();
+        fixture.Queue();
+        MeshHandle equipment = fixture.Binding.PreparedEquipmentDraws.Span[0].Rigid.Mesh;
+        fixture.Host.Cache.Dispose();
+        MeshHandle replacement = scene.LoadMesh(MeshPrimitives.Box());
+        Assert.Equal(equipment.Index, replacement.Index);
+        Assert.NotEqual(equipment.Generation, replacement.Generation);
+        scene.Draw(replacement, Matrix4x4.Identity);
+
+        scene.LatchFrameView(128, 96);
+        Assert.False(RequiresFeature(scene, Feature.Coverage));
+    }
+
+    private static FoliageBatch? QueueEffect(Scene3D scene, MeshHandle mesh, NativeRendererFeature feature)
+    {
+        switch (feature)
+        {
+            case Feature.OverlayMeshes:
+                scene.DrawOverlayMesh(mesh, Matrix4x4.Identity);
+                break;
+            case Feature.Silhouettes:
+                scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .1f);
+                break;
+            case Feature.TargetOutlines:
+                scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2);
+                break;
+            case Feature.Foliage:
+                var batch = scene.CreateFoliageBatch(
+                    [new FoliageInstance(mesh, Matrix4x4.Identity, .1f, CastsShadows: true)]);
+                Assert.True(scene.DrawFoliage(batch, Vector3.Zero, new FoliageRenderSettings()) > 0);
+                return batch;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(feature), feature, null);
+        }
+        return null;
+    }
+
+    private static void Submit(Scene3D scene, NativeRendererFeature feature)
     {
         switch (feature)
         {
@@ -159,15 +277,6 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
             case Feature.Trails:
                 scene.DrawTrail([new(Vector3.Zero, .25f, 1), new(Vector3.UnitX, .25f, 1)], TrailStyle.Default);
                 break;
-            case Feature.OverlayMeshes:
-                scene.DrawOverlayMesh(scene.LoadMesh(MeshPrimitives.Box()), Matrix4x4.Identity);
-                break;
-            case Feature.Silhouettes:
-                scene.DrawMeshSilhouette(scene.LoadMesh(MeshPrimitives.Box()), Matrix4x4.Identity, Color.White, .1f);
-                break;
-            case Feature.TargetOutlines:
-                scene.DrawMeshOutline(scene.LoadMesh(MeshPrimitives.Box()), Matrix4x4.Identity, Color.White, 2);
-                break;
             case Feature.DepthLines:
                 scene.DebugWireSphere(Vector3.Zero, 1, Color.White);
                 break;
@@ -185,11 +294,6 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
             case Feature.DebugView:
                 scene.DebugView = SceneDebugView.MotionVectors;
                 break;
-            case Feature.Foliage:
-                var mesh = scene.LoadMesh(MeshPrimitives.Box());
-                var batch = scene.CreateFoliageBatch([new FoliageInstance(mesh, Matrix4x4.Identity, .1f)]);
-                Assert.True(scene.DrawFoliage(batch, Vector3.Zero, new FoliageRenderSettings()) > 0);
-                return batch;
             case Feature.Terrain:
             case Feature.TileGround:
                 var material = scene.LoadTileGroundMaterial(1, 1, GroundLayerImages.FlatGroundLayers(1));
@@ -212,14 +316,16 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
             default:
                 throw new ArgumentOutOfRangeException(nameof(feature), feature, null);
         }
-        return null;
     }
 
-    private static void AssertRequired(Scene3D scene, NativeRendererFeature feature)
+    private static void AssertRequired(Scene3D scene, NativeRendererFeature feature) =>
+        Assert.True(RequiresFeature(scene, feature), $"Required feature {feature} is missing.");
+
+    private static bool RequiresFeature(Scene3D scene, NativeRendererFeature feature)
     {
         var packet = scene.LastManagedFramePacket;
         var block = NativeFrameSettingsTests.Block(packet, khaoz_render_block_kind.KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES);
         ulong bits = MemoryMarshal.Read<khaoz_render_required_features>(packet[(int)block.offset..]).bits;
-        Assert.True((bits & (1UL << ((int)feature - 1))) != 0, $"Required feature {feature} is missing from {bits:X}.");
+        return (bits & (1UL << ((int)feature - 1))) != 0;
     }
 }

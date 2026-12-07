@@ -272,4 +272,12 @@ void device::frame_boundary() const {
     checked(operation::frame_boundary, khaoz_gpu_device_frame_boundary, handle_.id());
 }
 
+bool device::supports_sampler_anisotropy() const {
+    khaoz_gpu_device_info_v3 info{};
+    info.size = sizeof(info);
+    info.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    checked(operation::describe_device, khaoz_gpu_device_describe_v3, handle_.id(), &info);
+    return info.legacy.sampler_anisotropy != 0;
+}
+
 } // namespace khaoz::render::gfx

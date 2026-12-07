@@ -3,12 +3,15 @@ if(NOT "gpu" IN_LIST KHAOZ_NATIVE_DOMAINS)
 endif()
 
 add_library(khaoz_render_objects OBJECT
+    asset_store.cpp
+    assets_abi.cpp
     frame_packet.cpp
     frame_packers.cpp
     rigid_packer.cpp
     program_table.cpp
     renderer_abi.cpp
     resource_registry.cpp
+    rigid_resources.cpp
     gfx/device.cpp
     gfx/readback.cpp
     gfx/recorder.cpp)
@@ -25,6 +28,7 @@ target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_rend
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_render_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_renderer.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packers.cpp"
@@ -48,6 +52,8 @@ if(BUILD_TESTING)
             set(portable PORTABLE "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake")
         endif()
 
+        khaoz_add_doctest(render.Device.Assets 9 ${portable} --test-suite=RenderAssets)
+        set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 9 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 1 ${portable} TARGET khaoz_render_frame_storage_tests
@@ -68,6 +74,9 @@ if(BUILD_TESTING)
             endif()
         endif()
         if(APPLE)
+            khaoz_add_doctest(render.Metal.Assets 1 --test-suite=RenderAssetsMetal)
+            set_tests_properties(render.Metal.Assets PROPERTIES ENVIRONMENT
+                "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
             khaoz_add_doctest(render.Metal.Gfx 1 --test-suite=RenderGfxMetal)
             set_tests_properties(render.Metal.Gfx PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")

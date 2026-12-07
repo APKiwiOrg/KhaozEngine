@@ -61,6 +61,7 @@ assert {method for _, method, _, _ in candidate} == {
     render3d + "NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
     render3d + "NativeSceneRendererTests.VulkanFramePreparesThePacketAndRefusesUnportedRecording",
     render3d + "NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
+    render3d + "NativeSceneRendererTests.VulkanSceneMirrorsSupportedAssetsAndKeepsGapLoads",
     render3d + "NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
 }, candidate
 

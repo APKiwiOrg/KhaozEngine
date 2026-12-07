@@ -1,4 +1,5 @@
 core core
+assets render
 audio audio
 checkpoint physics
 dynamics physics

@@ -806,6 +806,30 @@ RGBA readback takes the source description from the caller. Submit writes to the
 single-sample RGBA8 source before calling it between recordings. The helper copies to a staging
 texture and returns packed top-left-origin rows.
 
+The `assets` ABI area mirrors P1 textures, materials and meshes into the renderer. RGBA8 textures
+accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
+on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex
+stream, the 12-byte outline-normal stream, the original GPU index width and their material token.
+
+The default `model.rigid` registration supplies the set 0 layout through its reflected bindings.
+Each material binds its albedo or the white default alongside the shared renderer buffers and
+placeholder textures. Real albedo maps use the clamped anisotropic wrap sampler where supported.
+Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
+and returns a token for their previous sets and sampler. The host releases that token after the
+last submission that uses it completes.
+
+Frame packets identify resources by caller keys that are independent of the selected renderer.
+Mesh keys encode the scene slot and generation. Native mesh creation registers the key and
+returns a separate token for asset ownership. A duplicate live key refuses creation. Unpublishing
+a mesh makes its key stale for frame lookup and preserves its GPU resources for earlier submissions.
+An unknown or stale key resolves to an absent mesh. The recorder can skip its draw while preserving the packet row.
+
+Texture, material and mesh tokens are scoped to their renderer and generation. The host proves
+completion before release, then releases meshes before their materials, and materials before their
+textures. Destroying the renderer drains the device before freeing renderer resources. The P1
+cascade placeholder is a 1x1 sampled R32Float render target. With cascade strength zero, the shader
+returns before sampling it. The shadow phase supplies the full atlas when it enables cascades.
+
 ## Audio and image domains
 
 ### Device-free audio mixer

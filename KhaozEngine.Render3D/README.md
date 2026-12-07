@@ -34,6 +34,18 @@ Call `PrepareFrame(width, height)` before opening the host command list, then re
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission.
 
+With the native renderer selected, `LoadTexture` mirrors RGBA8 textures using `TextureMipPolicy.Full`
+or `TextureMipPolicy.None`. The ordinary rigid `LoadMesh` overloads mirror untextured geometry
+and geometry using a mirrored albedo. Shared loads use the same path. The native asset
+token has its own lifetime. At each frame boundary,
+the native material sets follow the effective `Post.Quality.MaterialAnisotropy` setting.
+Unloads retire the native resources through the scene's host-aware retirement queue.
+A texture unloaded ahead of its dependent meshes stays resident until those meshes retire.
+
+Textures with other mip policies, meshes with full surface or glTF material maps, props, skinned
+geometry, splat and tile ground, and progressive uploads still load through their existing paths.
+The native asset lookup records their unsupported resource kinds for the frame recording path.
+
 Record raises `NativeRendererException` with `Reason == FeatureUnported` and the lowest id in the
 frame's set of unported features. Frames within the current packer's scope report
 `NativeRendererFeature.FrameRecording` while native recording is pending. Prepare can succeed for

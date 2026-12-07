@@ -3,7 +3,7 @@
 
 #include "gfx/error.hpp"
 #include "khaoz/khaoz_render.h"
-#include "program_table.hpp"
+#include "renderer_state.hpp"
 
 #include <atomic>
 #include <cstring>
@@ -29,17 +29,7 @@ uint64_t thread_token() noexcept {
     return token;
 }
 
-struct renderer_state {
-    khaoz::render::gfx::device gpu;
-    khaoz::render::resource_registry resources{gpu};
-    khaoz::render::program_table programs;
-
-    explicit renderer_state(const khaoz_render_renderer_desc& desc)
-        : gpu(khaoz::render::gfx::device_handle{desc.device}),
-          programs(gpu, resources,
-                   desc.backend == KHAOZ_GPU_BACKEND_METAL ? khaoz::render::gfx::payload_kind::msl
-                                                           : khaoz::render::gfx::payload_kind::spirv) {}
-};
+using khaoz::render::renderer_state;
 
 khaoz_status retirement_failure(khaoz_renderer_token renderer, khaoz::render::gfx::device_handle device,
                                 khaoz_render_refusal* refusal, uint32_t gpu_reason = 0) noexcept {
@@ -69,14 +59,35 @@ class renderer_registry {
   public:
     ~renderer_registry() {
         for (const auto& entry : slots_) {
-            if (entry.state != nullptr)
+            if (entry.state != nullptr) {
+                entry.state->assets.abandon();
                 entry.state->resources.abandon();
+            }
         }
     }
 
     khaoz_status create(const khaoz_render_renderer_desc& desc, khaoz_renderer_token& renderer,
                         khaoz_render_refusal* refusal) {
-        auto state = std::make_unique<renderer_state>(desc);
+        std::unique_ptr<renderer_state> state;
+        try {
+            state = std::make_unique<renderer_state>(desc);
+            state->rigid.initialize();
+            state->assets.initialize();
+        } catch (const khaoz::render::gfx::error& failure) {
+            state.reset();
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_ASSETS_REASON_GPU_FAILURE;
+            details.device = desc.device;
+            details.descriptor_value = failure.refusal.reason;
+            return refuse(refusal, KHAOZ_ERROR_FAULTED, details, "The GPU refused a renderer default resource");
+        } catch (const std::bad_alloc&) {
+            state.reset();
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_ASSETS_REASON_HOST_ALLOCATION;
+            details.device = desc.device;
+            return refuse(refusal, KHAOZ_ERROR_OUT_OF_MEMORY, details,
+                          "The renderer could not allocate its default resources");
+        }
         std::lock_guard lock(mutex_);
         auto index = free_;
         if (index == capacity) {
@@ -101,6 +112,7 @@ class renderer_registry {
             try {
                 if (!entry.state->resources.drain())
                     return retirement_failure(renderer, entry.state->gpu.borrow(), refusal);
+                entry.state->assets.clear_completed();
             } catch (const khaoz::render::gfx::error& failure) {
                 return retirement_failure(renderer, entry.state->gpu.borrow(), refusal, failure.refusal.reason);
             }
@@ -208,6 +220,17 @@ khaoz_status with_program_owner(khaoz_renderer_token renderer, khaoz_render_prog
 }
 
 } // namespace
+
+khaoz_status khaoz::render::resolve_renderer(khaoz_renderer_token renderer, renderer_state*& state,
+                                             khaoz_render_refusal* refusal) {
+    state = nullptr;
+    return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
+        if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
+            return status;
+        state = entry.state.get();
+        return KHAOZ_OK;
+    });
+}
 
 khaoz_status KHAOZ_CALL khaoz_render_renderer_create(const khaoz_render_renderer_desc* desc,
                                                      khaoz_renderer_token* renderer, khaoz_render_refusal* refusal) {

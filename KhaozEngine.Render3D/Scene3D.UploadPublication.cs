@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D;
 
@@ -35,21 +36,24 @@ public sealed partial class Scene3D
             { cutout = _model.ShadowMap.CreateCutoutMaterialSet(albedo); owned.Add(cutout); }
         }
         var published = PublishMesh(source, vertices, normals, indices, material, outline, alphaCutoff: alphaCutoff,
-            tileGroundMaterial: tileGround, shadowCutout: cutout, meshOrder: meshOrder);
+            tileGroundMaterial: tileGround, shadowCutout: cutout, meshOrder: meshOrder,
+            nativeUpload: new(default, null, default, default, NativeResourceGap.ProgressiveUpload));
         try { _publishedResourceMeshes.Add(published); return published; }
         catch { DetachUploadedResource(published, null); throw; }
     }
     MeshHandle PublishMesh(GltfMesh source, IGpuBuffer vertices, IGpuBuffer normals, IGpuBuffer indices,
         IGpuResourceSet? material, IGpuResourceSet? outline, int splatMaterial = -1, float alphaCutoff = 0,
         int tileGroundMaterial = -1, IGpuResourceSet? shadowCutout = null, long meshOrder = 0,
-        TileGroundProgram tileGroundProgram = TileGroundProgram.Plain)
+        TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
+        NativeSceneAssets.MeshUpload nativeUpload = default)
         => PublishMesh(SceneUploadPublication.From(source), vertices, normals, indices, material, outline,
-            splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, meshOrder, tileGroundProgram);
+            splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, meshOrder, tileGroundProgram, nativeUpload);
 
     MeshHandle PublishMesh(SceneUploadPublication source, IGpuBuffer vertices, IGpuBuffer normals, IGpuBuffer indices,
         IGpuResourceSet? material, IGpuResourceSet? outline, int splatMaterial = -1, float alphaCutoff = 0,
         int tileGroundMaterial = -1, IGpuResourceSet? shadowCutout = null, long meshOrder = 0,
-        TileGroundProgram tileGroundProgram = TileGroundProgram.Plain)
+        TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
+        NativeSceneAssets.MeshUpload nativeUpload = default)
     {
         ArgumentNullException.ThrowIfNull(source.Coverage);
         int index = _slots.Alloc(out int generation, meshOrder);
@@ -61,7 +65,9 @@ public sealed partial class Scene3D
             _coverageUploads.Add((index, generation), source.Coverage);
             if (index < _meshes.Count) _meshes[index] = mesh;
             else _meshes.Add(mesh);
-            return new(index, generation);
+            var handle = new MeshHandle(index, generation);
+            _nativeRenderer?.Assets.Publish(handle, in nativeUpload, alphaCutoff, _retired);
+            return handle;
         }
         catch
         {
@@ -78,6 +84,7 @@ public sealed partial class Scene3D
         {
             var value = _meshes[mesh.Index]!.Value;
             _publishedResourceMeshes.Remove(mesh);
+            _nativeRenderer?.Assets.RetireMesh(mesh, _retired);
             _slots.Free(mesh.Index, mesh.Generation);
             _coverageUploads.Remove((mesh.Index, mesh.Generation));
             ForgetWaterAndInteriorRelevance(mesh); _silhouetteRelevance.Forget(mesh);

@@ -123,9 +123,12 @@ internal sealed class CppGpuFramebuffer(CppGpuDevice owner, ulong handle, GpuOut
     public uint Width { get; } = width;
     public uint Height { get; } = height;
 
-    internal static CppGpuFramebuffer RequireFramebuffer(IGpuFramebuffer? framebuffer)
-        => framebuffer as CppGpuFramebuffer
-            ?? throw new GpuResourceOwnershipArgumentException(framebuffer is null ? GpuResourceOwnershipRefusal.MissingResource
+    internal static ulong RequireHandle(IGpuFramebuffer? framebuffer)
+        => framebuffer switch
+        {
+            CppGpuFramebuffer target => target.Handle,
+            CppGpuPresentationFramebuffer target => target.Handle,
+            _ => throw new GpuResourceOwnershipArgumentException(framebuffer is null ? GpuResourceOwnershipRefusal.MissingResource
                 : GpuResourceOwnershipRefusal.ForeignBackend, "The framebuffer belongs to another backend.", nameof(framebuffer))
             {
                 ExpectedBackend = GpuBackendKind.VulkanNative,
@@ -133,5 +136,6 @@ internal sealed class CppGpuFramebuffer(CppGpuDevice owner, ulong handle, GpuOut
                 ExpectedType = typeof(CppGpuFramebuffer),
                 Context = "a native Vulkan framebuffer bind",
                 ResourceKind = "framebuffer",
-            };
+            },
+        };
 }

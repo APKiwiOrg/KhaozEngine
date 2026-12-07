@@ -32,22 +32,27 @@ namespace KhaozEngine.Gpu.Internal
                 };
             }
 
-            GpuPixelFormat format = colour[0];
-            if (destination.Width == swapchain.Width && destination.Height == swapchain.Height
-                && destination.Format == format && destination.MipLevels == 1 && destination.SampleCount == 1)
-            {
-                return;
-            }
+            RequireDestination(swapchain.Width, swapchain.Height, colour[0], destination);
+        }
 
-            throw new GpuSwapchainCopyArgumentException(GpuSwapchainCopyRefusal.DestinationShapeMismatch,
+        internal static void RequireDestination(uint width, uint height, GpuPixelFormat format, IGpuTexture destination)
+        {
+            if (destination.Width != width || destination.Height != height || destination.Format != format
+                || destination.MipLevels != 1 || destination.SampleCount != 1)
+                throw DestinationMismatch(width, height, format, destination);
+        }
+
+        internal static GpuSwapchainCopyArgumentException DestinationMismatch(uint width, uint height,
+            GpuPixelFormat format, IGpuTexture destination)
+            => new(GpuSwapchainCopyRefusal.DestinationShapeMismatch,
                 "A swapchain copy is a whole copy, so the destination must match the swapchain image exactly. The "
                 + "destination is " + Shape(destination.Width, destination.Height, destination.Format,
                     destination.MipLevels, destination.SampleCount)
-                + " and the swapchain image is " + Shape(swapchain.Width, swapchain.Height, format, 1, 1) + ".",
+                + " and the swapchain image is " + Shape(width, height, format, 1, 1) + ".",
                 nameof(destination))
             {
-                SourceWidth = swapchain.Width,
-                SourceHeight = swapchain.Height,
+                SourceWidth = width,
+                SourceHeight = height,
                 SourceFormat = format,
                 DestinationWidth = destination.Width,
                 DestinationHeight = destination.Height,
@@ -55,7 +60,6 @@ namespace KhaozEngine.Gpu.Internal
                 DestinationMipLevels = destination.MipLevels,
                 DestinationSampleCount = destination.SampleCount,
             };
-        }
 
         /// <summary>The refusal every backend gives a swapchain copy recorded in a list that never bound the
         /// swapchain framebuffer.</summary>

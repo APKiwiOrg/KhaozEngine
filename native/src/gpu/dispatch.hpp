@@ -8,15 +8,17 @@ template <class F> khaoz_status call(khaoz_gpu_refusal* refusal, F body) noexcep
     if (refusal != nullptr)
         *refusal = {};
     return abi::guard([&]() -> khaoz_status {
+        // One exit, so MSVC's C4702 stays quiet when an inlined body always refuses.
+        khaoz_status status = KHAOZ_OK;
         try {
             body();
-            return KHAOZ_OK;
         } catch (const refusal_error& error) {
             if (refusal != nullptr)
                 *refusal = error.details;
             abi::set_last_error(error.message);
-            return error.status;
+            status = error.status;
         }
+        return status;
     });
 }
 

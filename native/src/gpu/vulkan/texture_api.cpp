@@ -234,8 +234,10 @@ khaoz_status khaoz::vulkan::legacy::texture_try_map(khaoz_gpu_handle owner, khao
         if (device == nullptr)
             device = device_for(owner);
         std::unique_lock queue(device->submission_gate, std::defer_lock);
-        if (fence_id == 0)
+        if (fence_id == 0) {
             queue.lock();
+            device->require_queue_available();
+        }
         auto lock = device->lock_texture_map();
         device->require_live();
         auto target = texture_for(owner, id);

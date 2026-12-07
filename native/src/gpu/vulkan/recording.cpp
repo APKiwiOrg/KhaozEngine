@@ -1,5 +1,6 @@
 #include "buffer_copy_dependencies.hpp"
 #include "device.hpp"
+#include "swapchain_generation.hpp"
 
 #include <algorithm>
 
@@ -50,6 +51,22 @@ void recording::retain(std::shared_ptr<const void> resource) { retained_resource
 
 void recording::end() {
     prepare_end();
+    seal();
+}
+
+void recording::initialize_presentation_image(VkImage image) {
+    auto transition = info<VkImageMemoryBarrier2>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2);
+    transition.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    transition.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    transition.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    transition.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    transition.srcQueueFamilyIndex = transition.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    transition.image = image;
+    transition.subresourceRange = swapchain_color_range;
+    auto dependencies = info<VkDependencyInfo>(VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
+    dependencies.imageMemoryBarrierCount = 1;
+    dependencies.pImageMemoryBarriers = &transition;
+    owner_.api.vkCmdPipelineBarrier2(commands, &dependencies);
     seal();
 }
 

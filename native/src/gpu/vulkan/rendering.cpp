@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "swapchain_generation.hpp"
 #include "texture.hpp"
 
 #include <algorithm>
@@ -10,9 +11,9 @@ namespace {
 
 using namespace khaoz::gpu;
 
-VkRenderingAttachmentInfo attachment(const texture& image, VkImageLayout layout, bool clear, bool discard) {
+VkRenderingAttachmentInfo attachment(VkImageView view, VkImageLayout layout, bool clear, bool discard) {
     auto info = khaoz::vulkan::info<VkRenderingAttachmentInfo>(VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO);
-    info.imageView = image.attachment_view;
+    info.imageView = view;
     info.imageLayout = layout;
     info.loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
     info.storeOp = discard ? VK_ATTACHMENT_STORE_OP_DONT_CARE : VK_ATTACHMENT_STORE_OP_STORE;
@@ -20,6 +21,10 @@ VkRenderingAttachmentInfo attachment(const texture& image, VkImageLayout layout,
 }
 
 } // namespace
+
+uint32_t framebuffer::color_format(size_t index) const noexcept {
+    return presentation != nullptr ? presentation->generation->format : colors[index]->desc.format;
+}
 
 const framebuffer& recording::require_framebuffer() const {
     if (rendering_.target == nullptr)
@@ -34,7 +39,7 @@ void recording::set_framebuffer(const std::shared_ptr<const framebuffer>& target
     rendering_state next{
         .target = target,
         .stores = stores,
-        .colors = std::vector<std::optional<VkClearColorValue>>(target->colors.size()),
+        .colors = std::vector<std::optional<VkClearColorValue>>(target->color_count()),
         .depth = {},
         .scissor = {{}, target->extent},
         .viewport_dirty = true,
@@ -42,6 +47,8 @@ void recording::set_framebuffer(const std::shared_ptr<const framebuffer>& target
     };
     retain(target);
     finish_rendering();
+    if (target->presentation != nullptr)
+        bound_frame_ = target->presentation;
     rendering_ = std::move(next);
 }
 
@@ -136,14 +143,24 @@ void recording::finish_rendering() {
 void recording::begin_rendering() {
     const auto& target = *rendering_.target;
     std::vector<VkRenderingAttachmentInfo> colors;
-    colors.reserve(target.colors.size());
-    for (size_t index = 0; index < target.colors.size(); ++index) {
-        const auto& image = *target.colors[index];
+    colors.reserve(target.color_count());
+    for (size_t index = 0; index < target.color_count(); ++index) {
         const auto& clear = rendering_.colors[index];
         const auto layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        transition_texture(image, {image.aspects, 0, 1, 0, 1}, {layout, true});
+        VkImageView view{};
+        if (const auto& frame = target.presentation) {
+            const auto& image = frame->generation->images[frame->image_index];
+            layouts_.transition(commands, {image.image, swapchain_color_range, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR},
+                                {layout, true});
+            view = image.view;
+            writes_presentation_ = true;
+        } else {
+            const auto& image = *target.colors[index];
+            transition_texture(image, {image.aspects, 0, 1, 0, 1}, {layout, true});
+            view = image.attachment_view;
+        }
         const bool discard = (rendering_.stores.discard_color_mask & (uint64_t{1} << index)) != 0;
-        auto info = attachment(image, layout, clear.has_value(), discard);
+        auto info = attachment(view, layout, clear.has_value(), discard);
         if (clear)
             info.clearValue.color = *clear;
         colors.push_back(info);
@@ -161,7 +178,8 @@ void recording::begin_rendering() {
         const auto& image = *target.depth;
         const auto layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         transition_texture(image, {image.aspects, 0, 1, 0, 1}, {layout, true});
-        depth = attachment(image, layout, rendering_.depth.has_value(), rendering_.stores.discard_depth);
+        depth =
+            attachment(image.attachment_view, layout, rendering_.depth.has_value(), rendering_.stores.discard_depth);
         depth.clearValue.depthStencil = {rendering_.depth.value_or(0), 0};
         render.pDepthAttachment = &depth;
         if ((image.aspects & abi_u32(VK_IMAGE_ASPECT_STENCIL_BIT)) != 0) {

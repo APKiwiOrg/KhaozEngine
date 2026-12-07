@@ -1495,10 +1495,10 @@ retries follow it, what an imageless frame binds, what is destroyed after what, 
 counter ticks. A human at a window is the only instrument for the rest, which is why the create-info is decided
 in a pure function that a plain test can read value by value.
 
-**The create-info is reproduced from the incumbent exactly**, because it is visible only to a human eye and
-changing it buys nothing this phase is measuring: `B8G8R8A8_UNORM` in `SRGB_NONLINEAR`,
-`min(maxImageCount, minImageCount + 1)` images, `COLOR_ATTACHMENT | TRANSFER_DST` (plus `TRANSFER_SRC` while a
-capture is requested, see below), `OPAQUE` composite alpha, `clipped`, no MSAA and no depth. Present mode is `FIFO_RELAXED` then `FIFO` under a vsync request and `MAILBOX`
+**Swapchain create info.** The window uses `B8G8R8A8_UNORM` in `SRGB_NONLINEAR`,
+`min(maxImageCount, minImageCount + 1)` images, `COLOR_ATTACHMENT | TRANSFER_DST` usage,
+and `OPAQUE` composite alpha, with clipping enabled by default. It has no MSAA or depth attachment.
+Present mode is `FIFO_RELAXED` then `FIFO` under a vsync request and `MAILBOX`
 then `IMMEDIATE` then `FIFO` without one. `FIFO_RELAXED` under a vsync request permits tearing on a late frame
 and is arguably the wrong answer, and it is reproduced anyway: the pacing work
 ([#380](https://github.com/APKiwiOrg/KhaozEngine/issues/380)) is where that gets decided with a measurement, and
@@ -1510,7 +1510,9 @@ against the incumbent.
 `SwapchainCopySourceRequested` queues a swapchain recreation at the next present boundary, the same path a vsync
 change takes. The policy adds `TRANSFER_SRC` only when the request is on and the surface's `supportedUsageFlags`
 include it. Otherwise it logs that frame capture is unavailable and creates the swapchain with the base bits, so a
-request never costs the window its swapchain. `SwapchainCopyable` reads the usage the current generation was
+request never costs the window its swapchain.
+Both Vulkan providers disable clipping when they grant `TRANSFER_SRC` so every captured pixel is defined, including obscured regions.
+`SwapchainCopyable` reads the usage the current generation was
 created with, so the frame that made the request, a surface without the bit and the orphan target all read false,
 and `CopySwapchainColor` throws `InvalidOperationException` then. `SwapchainCopySupported` tells the permanent
 case apart: it is true only when the surface's `supportedUsageFlags` include `TRANSFER_SRC`, is read again with
@@ -1878,6 +1880,34 @@ refused legacy attempts at candidate factory ingress, so the textured scene's bu
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
+The candidate validates windowed requests through the native bridge. Win32, Xlib and Wayland use the
+[foreign-window admission route](../native/README.md#gpu-domain) on the window owner thread.
+The Win32 bridge resolves the actual HINSTANCE. Host preparation and native admission run outside the
+context lifecycle gate. The caller keeps the borrowed window alive, and drawable availability comes from
+the host. Hidden or unconfigured windows are unavailable even when the planned extent is positive.
+The candidate keeps successful admission within native scope and returns `CandidateHeadlessOnly`
+after releasing the surface, device and lease. Admission submits no work. The managed provider handles windowed rendering.
+The candidate's internal frame fixture exposes a stable, borrowed `SwapchainFramebuffer` with one
+single-sample color output. It binds the acquired image at recording time and uses the ordinary
+`Present()` boundary to queue presentation and acquire the next image. A sealed recording targeting
+an earlier image raises `VulkanPresentationException` with its recorded and current publication
+sequences, even when the framebuffer object and dimensions are unchanged.
+
+The frame route coalesces resize, VSync and capture requests, including zero extent and same-size restore.
+It uses an orphan of the same color format while the drawable is suspended or the surface is lost.
+Entering the suspended state refreshes capture support from the surface without creating a swapchain.
+The internal windowed device implements [`IGpuSwapchainCapture`](../KhaozEngine.Gpu/README.md#igpuswapchaincapture).
+Window frame taps request transfer source usage, then record a copy of the image bound by the frame's
+own list. The candidate materializes a pending clear before copying. A superseded binding reports
+`SwapchainNotBound`. Taps use the normal fenced staging path to read the copy.
+Close retains all outstanding presentation ownership until the matching fences and graphics work
+complete. `VulkanResultRefusal.PresentationCloseInconclusive` leaves the device and host lease
+live for owner-thread retry. `GpuDeviceContext.Dispose` exposes that exception in the
+`gpu.context.dispose.native` failure of `GpuDiagnosticFailureException`. A timeout waiting for an
+unused acquire reports `vkWaitSemaphores` and the `Timeout` result token. A post-drain registry
+allocation failure reports `detach_device` with null `ResultCode` and `ResultToken`. Window
+integration must keep the window alive while close remains pending.
+
 Headless `Present()` advances the uniform segment and releases retired resources once their
 submissions complete. The next recorded uniform write uses the segment opened by `Present()`.
 The candidate leaves queued setup work alone and waits only if the next uniform segment is busy.
@@ -2109,8 +2139,13 @@ or if the version check succeeds and the loader lacks `vkCreateInstance`,
 | `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses a candidate operation when the device cannot proceed. | `Call` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses a candidate submit that uses an armed completion fence. | `Call`, `FenceHandle` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |
+| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Keeps the device and host lease live for owner-thread retry when a window close stays incomplete, because presentation completion was not established or the post-drain detach failed. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind`. A failed detach reports `Call` `detach_device` with null `ResultCode` and `ResultToken`. |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
-| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses candidate windowed creation. | `WindowKind` |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses a swapchain after candidate surface and queue admission. | `WindowKind` |
+| `VulkanBackendCreationUnsupportedException`, `WindowInstanceExtensionMissing` | Refuses native instance creation when a required window-system extension is missing. | `WindowKind`, `RequiredExtension` |
+| `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, `WindowSurfaceProfileUnsupported`, or `WindowPresentCompletionUnavailable` | Identifies a missing device extension, presenting queue, usable surface format and present mode, or matching completion mechanism. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the swapchain extension refusal |
+| `VulkanBackendCreationStateException`, `WindowAdaptersRejected` or `WindowAdapterSelectionDeclined` | Identifies differing adapter surface failures or a selector decline with an admitted adapter. | `WindowKind`, candidate names and aligned `CandidateWindowRefusals` |
+| `VulkanBackendCreationUnsupportedException`, `InvalidWindowHandles`, `WindowOwnerThreadRequired`, `InvalidWindowedOptions`, or `WindowSurfaceUnavailable` | Identifies an invalid native window pair, the required owner thread, invalid startup flags or descriptors, or unavailable host surface operations. | `WindowKind` |
 | `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName`, plus `DeviceName` for resolve |
 | `VulkanValidationException`, `VulkanValidationRefusal.StrictErrorLatched` | Refuses continuing a strict Vulkan run after its first validation error. | `Site`, `Diagnostic`, `MessageId`, `MessageIdName` |
 | `VulkanValidationException`, `VulkanValidationRefusal.MessengerUnavailable` | Refuses validation-enabled CI instance creation without a debug-utils messenger. | `Site` |

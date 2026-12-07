@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -13,7 +12,7 @@ public sealed class CapsuleGeometryQueryTests
     [InlineData(true)]
     public void ValueQueriesPreserveExactShapeResultsAndSelectedExclusions(bool exclude)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle nearest = world.AddStatic(new BoxShape(new(0.5f)), Pose.Identity);
         world.AddStatic(new BoxShape(new(0.5f)), Pose.At(new(2, 0, 0)));
         using var view = world.CreateQueryViewExcludingStatics(exclude ? [nearest] : []);
@@ -44,7 +43,7 @@ public sealed class CapsuleGeometryQueryTests
     [Fact]
     public void ValueQueriesRetainValidationAndDisposedViewGuards()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var queries = (IPhysicsCapsuleGeometryQueries)view;
         var invalid = new CapsuleQueryDimensions(float.NaN, 1);

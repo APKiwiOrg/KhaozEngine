@@ -17,7 +17,7 @@ public sealed partial class GeneralSweepExplicitCostTests
     {
         var (scene, obstacle, direction) = ContactFollowupScenes.Plate(pitch, compound);
         using (scene)
-        using (var inner = scene.World.CreateQueryViewExcludingStatics([]))
+        using (var inner = scene.Physics.CreateQueryViewExcludingStatics([]))
         {
             var view = new CountingQueryView(inner);
             var producer = DryEnvironment(view);

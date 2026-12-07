@@ -143,7 +143,9 @@ GPU or paid runner. Dispatch it with `gh workflow run physics-rebase-perf.yml --
 followed by two round-trip rebases, and takes the median of the five per-sample rebase/step ratios.
 Each rebase duration is half the pair's duration. The fact writes every paired sample and the median ratio
 to the job summary before asserting. A median above 3x fails that job and retains its TRX artifact.
-Exactly 3x passes. A missing, skipped or unmatched measurement also fails. There are no retries or extra samples.
+Exactly 3x passes. A missing, skipped or unmatched measurement also fails. The verdict always uses the five
+samples. For a Jolt world, the report includes one separate rebase profile with native preview, inventory match,
+managed evidence staging, native commit, managed publication, allocation and GC counts.
 
 Ordinary Game.Tests keep zero managed allocation, structurally bounded engine refit call counts and the
 prohibition on `Statics.ApplyDescription`, whose overlap activation wakes sleepers. Identical final tree

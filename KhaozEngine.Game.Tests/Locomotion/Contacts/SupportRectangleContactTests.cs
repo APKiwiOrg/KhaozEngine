@@ -3,7 +3,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
@@ -135,7 +134,7 @@ public sealed class SupportRectangleContactTests
         }
         SupportCostRow row = SupportGateCostScenes.Rows().Select(r => (SupportCostRow)r[0]).Single(r => r.Name == "stairs box");
         using SupportFootprintScene scene = SupportGateCostScenes.Build(row);
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         Assert.True(FindCounts(scene, lease, row, reference: false).RectangleContact > 0);
         Assert.Equal(0, FindCounts(scene, lease, row, reference: true).RectangleContact);
     }
@@ -150,17 +149,17 @@ public sealed class SupportRectangleContactTests
             foreach (SupportCostRow row in SupportGateCostScenes.Rows().Select(r => (SupportCostRow)r[0]))
             {
                 using SupportFootprintScene scene = SupportGateCostScenes.Build(row);
-                using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+                using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
                 Func<float, float, float>? height = row.Analytic ? (x, _) => row.HeightAt(x) : null;
                 Func<float, float, Vector3>? normal = row.Analytic ? (x, _) => row.NormalAt(x) : null;
                 SupportQueryCounts before = SupportQueryDiagnostics.Snapshot();
                 SupportFootprintEquivalence.AssertMatchesReference(() =>
-                    FootSupport.Find(height, normal, scene.World, lease, row.Query), row.Name);
+                    FootSupport.Find(height, normal, scene.Physics, lease, row.Query), row.Name);
                 long hits = (SupportQueryDiagnostics.Snapshot() - before).RectangleContact;
                 if (row.Name is "stairs box" or "stairs hull") Assert.True(hits > 0, row.Name);
                 // Footprint members carry each proposal's contact mask, and the result carries both contact
                 // heights, so this compares every kernel-visible contact verdict bit for bit.
-                SupportFootprintEquivalence.AssertMatchesReference(scene.World, lease,
+                SupportFootprintEquivalence.AssertMatchesReference(Assert.IsAssignableFrom<IPhysicsSupportFootprint>(scene.Physics), lease,
                     FootSupport.DescribeFootprint(row.Query), row.Name);
             }
         }
@@ -175,8 +174,8 @@ public sealed class SupportRectangleContactTests
         try
         {
             if (reference)
-                using (SupportReferenceEvaluation.Begin()) FootSupport.Find(null, null, scene.World, lease, row.Query);
-            else FootSupport.Find(null, null, scene.World, lease, row.Query);
+                using (SupportReferenceEvaluation.Begin()) FootSupport.Find(null, null, scene.Physics, lease, row.Query);
+            else FootSupport.Find(null, null, scene.Physics, lease, row.Query);
             return SupportQueryDiagnostics.Snapshot();
         }
         finally { SupportQueryDiagnostics.Exchange(prior); }
@@ -269,8 +268,7 @@ public sealed class SupportRectangleContactTests
 
     static SupportPolygon Installed(Quaternion rotation, Vector3 translation)
     {
-        Assert.True(BepuInstalledPose.TryCreateSupport(new BepuPhysics.RigidPose(translation, rotation),
-            out InstalledPoseOperator map));
+        var map = SupportFootprintSourceFixture.Map(new(translation, rotation));
         Vector3[] local = [new(-1, 0.5f, -1), new(-1, 0.5f, 1), new(1, 0.5f, 1), new(1, 0.5f, -1)];
         var polygon = new SupportPolygon();
         polygon.Begin(new StaticHandle(42), 7, 4);

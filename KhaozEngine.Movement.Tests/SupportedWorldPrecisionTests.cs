@@ -1,6 +1,7 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System.Numerics;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using Xunit;
 
@@ -19,12 +20,12 @@ public class SupportedWorldPrecisionTests
     [InlineData(65536f, -0.00075f, 0.7495f, false)]
     public void AnalyticProducerAccountsForTheWholeWorldToPoseDisplacement(float origin, float height, float half, bool admitted)
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         physics.Rebase(new(0, origin, 0));
         var builder = OrdinaryMovementRegistration.CreateBuilder("world", physics,
             new(new(-20, -4, -20), new(20, 4, 20), height, height));
         OrdinaryMovementRegistration registration;
-        using (var read = physics.AcquireQueryReadLease()) registration = builder.Build(read);
+        using (var read = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease()) registration = builder.Build(read);
         using var view = physics.CreateQueryViewExcludingStatics([]);
         var tuning = MoveTuning.Default with
         {
@@ -37,7 +38,7 @@ public class SupportedWorldPrecisionTests
             MovementBoundary.Rectangle(-20, -20, 20, 20));
         var frame = new MovementFrameDescriptor(WorldFrame.Origin, new(0, origin, 0), 1);
         var scope = environment.CreateScope(frame);
-        using var lease = physics.AcquireQueryReadLease();
+        using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
         Assert.Equal(MovementAvailability.Known, environment.TryPinPrepared(scope, lease, out var pin));
         using var owned = Assert.IsAssignableFrom<IMovementEnvironmentPin>(pin);
         var producer = Assert.IsAssignableFrom<IMovementContactSupportPin>(owned);

@@ -1,7 +1,7 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -25,7 +25,7 @@ public class MovementMediumScopeTests
     [InlineData(2, -1, 0.3f)]
     public void MediumScopeMustContainTheUnroundedSkinnedPath(int axis, int sign, float distance)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var room = new MovementSpaceKey("world", "room");
         Vector3 direction = axis == 0 ? Vector3.UnitX : axis == 1 ? Vector3.UnitY : Vector3.UnitZ;

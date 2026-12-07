@@ -58,6 +58,7 @@ class CheckpointWriter {
             bytes_.push_back(uint8_t(uint64_t(value) >> shift));
     }
 
+    void put(double value) { put(std::bit_cast<uint64_t>(value)); }
     void put(float value) { put(std::bit_cast<uint32_t>(value)); }
     void put(khaoz_vec3 value) { (*this)(value.x, value.y, value.z); }
     void put(khaoz_quat value) { (*this)(value.x, value.y, value.z, value.w); }
@@ -98,6 +99,12 @@ class CheckpointReader {
         for (size_t index = 0; index < bytes.size(); ++index)
             bits |= uint64_t(bytes[index]) << (8 * index);
         value = T(bits);
+    }
+
+    void get(double& value) {
+        uint64_t bits;
+        get(bits);
+        value = std::bit_cast<double>(bits);
     }
 
     void get(float& value) {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
@@ -37,11 +38,11 @@ public sealed partial class CapturedStairExplicitSweepTests
             fixture.World.RemoveStatic(selected);
             if (fault == "reuse")
             {
-                using var data = CapturedStairSweepFixture.ReadCapture();
-                var part = data.RootElement.GetProperty("parts")[3];
-                var points = new Vector3[8];
-                for (int i = 0; i < points.Length; i++) points[i] = CapturedStairSweepFixture.Point(part.GetProperty("points")[i]);
-                StaticHandle replacement = fixture.World.AddStatic(new ConvexHullShape(points), Pose.Identity);
+                var tread = fixture.ReplacementTread();
+                var corners = CapturedStairSweepFixture.TopCorners(tread);
+                Vector3 top = (corners[0] + corners[2]) * 0.5f;
+                StaticHandle replacement = fixture.World.AddStatic(tread, Pose.Identity);
+                AssertReplacementTop(fixture, selected, replacement, top);
                 if (!candidate)
                 {
                     var reused = CertifiedGeneralSweepFixture.Static(fixture.Scene.World, replacement);
@@ -84,6 +85,18 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Equal(input, fixture.StateAtFeet(new(0, 0.5f, -0.25f)));
     }
 
+    static void AssertReplacementTop(CapturedStairSweepFixture fixture, StaticHandle removed,
+        StaticHandle replacement, Vector3 center)
+    {
+        var others = fixture.StairHandles.Append(fixture.Approach).Append(fixture.Landing)
+            .Where(handle => handle != removed).ToArray();
+        using var selected = fixture.World.CreateQueryViewExcludingStatics(others);
+        Assert.True(selected.Raycast(center + Vector3.UnitY, -Vector3.UnitY, 2, out var hit, QueryFilter.StaticsOnly));
+        Assert.Equal(replacement, hit.Body);
+        Assert.InRange(Vector3.Distance(hit.Point, center), 0, 0.00025f);
+        Assert.InRange(Vector3.Distance(hit.Normal, Vector3.UnitY), 0, 0.00001f);
+    }
+
     static void AssertHeld(FramedMovementState input, MovementStepResult result)
     {
         Assert.Equal(MovementStepOutcome.EnvironmentUnresolved, result.Outcome);
@@ -92,14 +105,15 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Null(result.State.Selection);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CapturedStairWarmAcquisitionRetainsOnlyNamedTokenBytes(bool compound)
+    public static IEnumerable<object[]> WarmAcquisitionLayouts() => PhysicsBackendWorlds.WithBackends([[false], [true]]);
+
+    [Theory, MemberData(nameof(WarmAcquisitionLayouts)), Trait("Category", "PhysicsParity")]
+    [Trait("Issue", "2086")]
+    public void CapturedStairWarmAcquisitionRetainsOnlyNamedTokenBytes(bool compound, bool candidate)
     {
-        var tokens = ContactLifetimeAllocationTests.Inventory();
+        var tokens = ContactLifetimeAllocationTests.Inventory(candidate);
         long ceiling = tokens.Movement + tokens.Physics + tokens.Pin;
-        using var fixture = Fixture(compound);
+        using var fixture = Fixture(compound, candidate: candidate);
         var input = fixture.StateAtFeet(new(0, 0.5f, -0.25f));
         var cold = fixture.StepTowards(input, Vector2.UnitY, Dt);
         var prime = fixture.StepTowards(input, Vector2.UnitY, Dt);
@@ -115,7 +129,6 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Equal(measured, checkedResult);
         Assert.True(fixture.Producer.Disposed);
         Assert.True(capture.Counts.GroundSubsteps > 0);
-        Assert.Equal(ceiling, bytes);
 
         fixture.RecordBindings = false;
         var acquired = fixture.Producer.Acquire();
@@ -129,8 +142,8 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Equal(borrowedCold, borrowedPrime);
         Assert.Equal(borrowedPrime, borrowed);
         Assert.Equal(measured, borrowed);
-        Assert.Equal(0, borrowedBytes);
         output.WriteLine($"Compound {compound}. Movement/release {tokens.Movement} B, physics {tokens.Physics} B, " +
             $"producer pin {tokens.Pin} B, acquired {bytes} B, borrowed {borrowedBytes} B.");
+        Assert.Equal((ceiling, 0L), (bytes, borrowedBytes));
     }
 }

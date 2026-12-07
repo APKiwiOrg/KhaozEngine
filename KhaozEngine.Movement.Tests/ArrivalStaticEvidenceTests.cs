@@ -4,6 +4,7 @@ using KhaozEngine.Movement;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -23,7 +24,8 @@ public class ArrivalStaticEvidenceTests(ITestOutputHelper output)
     {
         // #1753, #1754. Slopes and the live-trace flat path share indexed, exclusion-first clearance.
         float grade = slope ?? 0;
-        using var scene = new FlatArrivalScene(slope: slope, water: water, install: (world, builder) =>
+        using var scene = new FlatArrivalScene(slope: slope, water: water,
+            world: PhysicsBackendWorlds.Create(candidate: false, Vector3.Zero), install: (world, builder) =>
         {
             var vertices = new Vector3[32 * 32 * 6];
             var indices = new int[vertices.Length];

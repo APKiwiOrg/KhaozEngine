@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Netcode;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Sharding;
 using Xunit;
@@ -36,7 +36,7 @@ public class ShardedCellOriginTests
             PhysicsWorldFactory = onPhysicsWorld is null ? null : coord =>
             {
                 onPhysicsWorld(coord);
-                return new BepuPhysicsWorld();
+                return PhysicsBackendWorlds.CreateDefault();
             },
         };
 

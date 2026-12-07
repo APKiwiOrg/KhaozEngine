@@ -69,11 +69,11 @@ public partial class ContactLeasedQueryTests
             MoveState tick;
             using (GroundSignals.AlwaysSample())
                 tick = ContactController.Step(initial, Vector2.UnitY, 0.5f, false, false, 1f / 30,
-                    static (_, _) => -1000, Tuning, null, tickGeometry.World, null, null);
+                    static (_, _) => -1000, Tuning, null, tickGeometry.Physics, null, null);
             SupportRequestMemo? memo = SupportRequestMemo.OpenDry(geometry.Lease);
             try
             {
-                ContactQueryContext queries = new DryContactQueryContext(null, null, geometry.World,
+                ContactQueryContext queries = new DryContactQueryContext(null, null, geometry.Physics,
                     geometry.Lease, Tuning, null, memo);
                 SupportSample start = queries.FindSupport(Query(new(from.X, feet, from.Y)));
                 GroundSeatResult seat = GroundSeat.Resolve(queries, start, from, feet, to, Vector2.UnitY,
@@ -172,11 +172,11 @@ public partial class ContactLeasedQueryTests
     public void JoinedEdgeExcludedMemberIsNeverJoined()
     {
         using FootSupportScene geometry = JoinedEdgeContinuityTests.Partition("split-statics");
-        using IPhysicsWorldQueryView view = geometry.World.CreateQueryViewExcludingStatics([geometry["b"]]);
+        using IPhysicsWorldQueryView view = geometry.Physics.CreateQueryViewExcludingStatics([geometry["b"]]);
         Vector2 from = new(0.1f, -0.125f), to = new(0.1f, -0.025f);
         float feetY = (float)JoinedOracle(geometry, from).Height;
         var b = new SupportMemberKey(geometry["b"], 0);
-        using IPhysicsQueryLease lease = geometry.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)geometry.Physics).AcquireQueryReadLease();
         using var interval = new JoinedEdgeContinuityTests.OpenInterval(view, lease);
         FootSupportQuery query = Query(new(from.X, feetY, from.Y));
         SupportSample start = FootSupport.Find(null, view, lease, query, null, interval.Memo);
@@ -186,7 +186,7 @@ public partial class ContactLeasedQueryTests
         Assert.Same(view, target.Source.Result.QueryWorld);
         Assert.False(start.Joined.Contains(b));
         Assert.False(target.Joined.Contains(b));
-        SupportSample whole = FootSupport.Find(null, geometry.World, lease, query with { Axis = to }, null,
+        SupportSample whole = FootSupport.Find(null, geometry.Physics, lease, query with { Axis = to }, null,
             interval.Memo);
         Assert.Equal(b, JoinedKey(whole));
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
@@ -8,24 +9,14 @@ using BepuSim = BepuPhysics.Simulation;
 namespace KhaozEngine.Tests.Physics;
 
 // The first integrated backend domain is identity-oriented boxes. Other selected bound families refuse.
-public partial class BepuCertifiedCapsuleSweepTests
+public partial class CertifiedCapsuleSweepTests
 {
     static readonly BoxShape Box = new(new Vector3(0.5f));
     static readonly CapsuleShape Capsule = new(0.25f, 1f);
 
-    public static TheoryData<bool> SweepBackends
-    {
-        get
-        {
-            var backends = new TheoryData<bool> { false };
-            if (PhysicsBackendWorlds.CandidateEnabled) backends.Add(true);
-            return backends;
-        }
-    }
+    public static IEnumerable<object[]> SweepBackends() => PhysicsBackendWorlds.Backends();
 
-    internal static IPhysicsWorld CreateSweepWorld(bool jolt) => jolt
-        ? PhysicsBackendWorlds.Create(PhysicsBackend.Jolt)
-        : new BepuPhysicsWorld(Vector3.Zero);
+    internal static IPhysicsWorld CreateSweepWorld(bool jolt) => PhysicsBackendWorlds.Create(jolt, Vector3.Zero);
 
     internal static StaticHandle InstallOverFaceCapHull(IPhysicsWorld world, Pose pose) =>
         world is BepuPhysicsWorld bepu ? CertifiedGeneralSweepFixture.AddOverFaceCapHull(bepu, pose)

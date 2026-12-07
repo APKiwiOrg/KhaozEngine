@@ -3,8 +3,8 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
+using KhaozEngine.Tests.Physics;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 
@@ -31,7 +31,7 @@ internal sealed class WaterPrismScenario : IDisposable
         SwimSurfaceSubmersionFraction = 0.6f,
         Water = new(WaterTraversalMode.SurfaceSwimmer),
     };
-    readonly BepuPhysicsWorld _world = new(Vector3.Zero);
+    readonly IPhysicsWorld _world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
     readonly bool _contact;
     readonly TileColliderRegistration _installed;
     internal TileWorldColliders Colliders { get; }
@@ -77,7 +77,7 @@ internal sealed class WaterPrismScenario : IDisposable
                 new(107, -0.2f, -235.5f), new(115, 0, -233.5f));
         }
         OrdinaryMovementRegistration registration;
-        using (var lease = _world.AcquireQueryReadLease()) registration = builder.Build(lease);
+        using (var lease = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease()) registration = builder.Build(lease);
         Field = new(Colliders.Medium);
         var policy = water is { } mode ? new WaterTraversalPolicy(mode) : Tuning.Water;
         var tuning = Tuning with { Controller = controller, Water = _contact ? policy : default };

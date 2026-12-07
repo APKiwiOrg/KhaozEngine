@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using KhaozEngine.Locomotion;
@@ -44,7 +44,7 @@ public sealed partial class ContactLifetimeAllocationTests
     [Fact]
     public void ChangingRoundedQueryDimensionsAllocateNothing()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var producer = new EnvironmentAcquisitionFixture(view) { ContactSupportEnabled = true };
         using var lease = (MovementQueryLease)producer.Acquire().Lease!;

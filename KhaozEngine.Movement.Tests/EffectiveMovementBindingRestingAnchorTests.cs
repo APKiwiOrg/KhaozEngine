@@ -26,7 +26,7 @@ public class EffectiveMovementBindingRestingAnchorTests
         builder.Add(floor.Body!.Value, 0, int.MaxValue, new("world", "floor"), new(-8, -0.2f, -8), new(8, 0, 8));
         builder.Add(lip.Body!.Value, 0, int.MaxValue, new("world", "lip"), new(0, 0, -2), new(2, 0.025f, 2));
         OrdinaryMovementRegistration registration;
-        using (var read = world.AcquireQueryReadLease()) registration = builder.Build(read);
+        using (var read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease()) registration = builder.Build(read);
         tuning = tuning with { Controller = MovementControllerKind.Contact, Water = new(WaterTraversalMode.DryOnly) };
         using var binding = EffectiveMovementBinding.Ordinary(tuning, world, registration, (_, _) => 0, null,
             MovementBoundary.Rectangle(-20, -20, 20, 20));

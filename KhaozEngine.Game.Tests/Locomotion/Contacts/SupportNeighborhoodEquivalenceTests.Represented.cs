@@ -27,7 +27,7 @@ public partial class SupportNeighborhoodEquivalenceTests
         var counts = new SortedDictionary<string, int>();
         var unresolved = new List<string>();
         int changed = 0, protectedChanges = 0;
-        var anchors = new SupportEquivalenceQueryAnchors();
+        var anchors = new SupportEquivalenceQueryAnchors(candidate: false);
         anchors.Generate((q, world, lease) =>
         {
             var old = baseline[q.Row];

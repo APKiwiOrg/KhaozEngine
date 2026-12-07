@@ -76,7 +76,7 @@ public partial class ContactLeasedQueryTests
             var camera = new MoveCommand(direction, scenario == "commitment", 0, jump: true);
             Vector2 resolved = jump ? CharacterMovement.ResolveCameraCommand(camera, tuning).dir : direction;
             dry = ContactController.Step(dry, resolved, 1, scenario == "commitment", jump, dt,
-                Height, tuning, scenario == "ramp" ? Normal : null, geometry.World, null, null);
+                Height, tuning, scenario == "ramp" ? Normal : null, geometry.Physics, null, null);
             using var scene = new QueryScene(geometry);
             scene.Environment.OnSupport = (in MovementSupportRequest _, Span<MovementSupportCandidate> _) =>
                 new(MovementAvailability.Known, 0, 0, scene.Lease.Identity);

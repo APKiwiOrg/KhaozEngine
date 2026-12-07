@@ -12,9 +12,8 @@ public sealed class CertifiedRotatedBoxSweepTests
 {
     static readonly Quaternion Cyclic = new(0.5f, 0.5f, 0.5f, 0.5f);
 
-    static BepuPhysicsWorld BoxWorld(Vector3? half = null)
+    static T BoxWorld<T>(T world, Vector3? half = null) where T : IPhysicsWorld
     {
-        var world = new BepuPhysicsWorld(Vector3.Zero);
         world.AddStatic(new BoxShape(half ?? new(0.5f, 0.25f, 0.125f)), new Pose(Vector3.Zero, Cyclic));
         return world;
     }
@@ -22,7 +21,7 @@ public sealed class CertifiedRotatedBoxSweepTests
     [Fact]
     public void RotatedBoxFaceEntryHasAContainingMetreBracket()
     {
-        using var world = BoxWorld();
+        using var world = BoxWorld(new BepuPhysicsWorld(Vector3.Zero));
         var geometries = world.InstalledSweepStaticsForTests;
         InstalledSweepGeometry geometry = geometries[0]!;
         var native = Static(world, new StaticHandle(0));
@@ -41,14 +40,14 @@ public sealed class CertifiedRotatedBoxSweepTests
     [Fact]
     public void RotatedBoxRoundedCornerIsNotInflatedPlanes()
     {
-        using var world = BoxWorld();
+        using var world = BoxWorld(PhysicsBackendWorlds.CreateDefault(Vector3.Zero));
         Clear(Read(world, new(0.3125f, 0, 0.4375f), new(0, 0.125f, 0)), 0.125f);
     }
 
     [Fact]
     public void RotatedBoxClosedStartAndStationaryCases()
     {
-        using var world = BoxWorld();
+        using var world = BoxWorld(PhysicsBackendWorlds.CreateDefault(Vector3.Zero));
         foreach (Vector3 delta in new[] { Vector3.Zero, Vector3.UnitY, -Vector3.UnitX })
         {
             CapsuleSweepResult contact = Read(world, new(-0.375f, 0, 0), delta);
@@ -66,16 +65,16 @@ public sealed class CertifiedRotatedBoxSweepTests
     [Fact]
     public void RotatedBoxThinCrossingAndBudgetExhaustionPublishNoPrefix()
     {
-        using var world = BoxWorld(new(0.5f, 0.25f, 0.015625f));
+        using var world = BoxWorld(PhysicsBackendWorlds.CreateDefault(Vector3.Zero), new(0.5f, 0.25f, 0.015625f));
         HitContains(Read(world, new(-2, 0, 0), new(4, 0, 0)), 1.734375, 1.734375);
     }
 
     [Fact]
     public void RotatedBoxOperationalMapNeverBecomesAnExactInverse()
     {
-        using var scene = SupportFootprintScenes.HiddenCrate(FootprintPartition.Boxes);
+        using var scene = SupportFootprintScenes.HiddenCrate(FootprintPartition.Boxes, candidate: false);
         foreach ((float radius, float length) in new[] { (0.4f, 0.59999996f), (0.40000007f, 0.6000001f) })
-            Clear(Read(scene.World, new(0, 1.1010001f, 0), new(0, 0.4f, 0), radius, length, useDimensions: true), 0.4f);
+            Clear(Read(scene.Physics, new(0, 1.1010001f, 0), new(0, 0.4f, 0), radius, length, useDimensions: true), 0.4f);
         var native = Static(scene.World, new StaticHandle(2));
         var simulation = Sim(scene.World);
         simulation.Statics.GetDescription(native.Handle, out var installed);

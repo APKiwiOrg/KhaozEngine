@@ -150,12 +150,14 @@ uncertain or purely grazing neighborhoods refuse Unresolved. Thus the admitted s
 unexamined front-side clipping minimum. All feasible active-constraint minima on that subset are
 enumerated. A resolved empty candidate set proves NoFeature within the requested band.
 
-The local candidate cap is 128. Reaching it refuses the entire operation. It cannot select the
-first 128 candidates or silently omit neighbors. Selection compares every retained candidate with
-the current minimum, using exact represented-coordinate squared-distance comparison when certified
-and otherwise decisive outward intervals. Uncertain ordering refuses. Only the same exact witness
-pair on the same exact stratum can alias. Connected coplanar edge/vertex strata already encode their
-proved patch. Disconnected equal minima and distinct witness continua are Ambiguous.
+The local candidate cap is 128. Exceeding it refuses the entire operation. Jolt uses the smallest
+squared-distance upper bound to exclude candidates whose lower bound exceeds it. An undecided
+comparison against its selected minimum returns Unresolved. Bepu compares candidates with the
+running minimum in source order and returns Unresolved at the first undecided comparison.
+Both use exact represented-coordinate squared distance when certified and decisive outward
+intervals otherwise. Only the same exact witness pair on the same exact stratum can alias.
+Connected coplanar edge and vertex strata already encode their proved patch. Disconnected equal
+minima and distinct witness continua are Ambiguous.
 
 ## Additional witness incidence
 

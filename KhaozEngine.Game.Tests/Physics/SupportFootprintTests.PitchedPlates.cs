@@ -5,6 +5,7 @@ using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 
@@ -39,17 +40,17 @@ public partial class SupportFootprintTests
             SupportFootprintRequest request = FootSupport.DescribeFootprint(query);
             FootprintOracleSupport expected = SupportFootprintOracle.Select(Members(scene, request), request);
             Assert.Equal(SupportStatus.Walkable, expected.Status);
-            using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-            Check(FootSupport.Find(null, scene.World, lease, query));
-            Check(FootSupport.Find(null, scene.World, lease, query));
-            FootSupport.Find(null, scene.World, lease, query with { Axis = new(0.15f, -0.1f) });
-            Check(FootSupport.Find(null, scene.World, lease, query));
+            using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
+            Check(FootSupport.Find(null, scene.Physics, lease, query));
+            Check(FootSupport.Find(null, scene.Physics, lease, query));
+            FootSupport.Find(null, scene.Physics, lease, query with { Axis = new(0.15f, -0.1f) });
+            Check(FootSupport.Find(null, scene.Physics, lease, query));
             using (SupportReferenceEvaluation.Begin())
             {
-                Check(FootSupport.Find(null, scene.World, lease, query));
-                Check(FootSupport.Find(null, scene.World, lease, query));
-                FootSupport.Find(null, scene.World, lease, query with { Axis = new(-0.1f, 0.1f) });
-                Check(FootSupport.Find(null, scene.World, lease, query));
+                Check(FootSupport.Find(null, scene.Physics, lease, query));
+                Check(FootSupport.Find(null, scene.Physics, lease, query));
+                FootSupport.Find(null, scene.Physics, lease, query with { Axis = new(-0.1f, 0.1f) });
+                Check(FootSupport.Find(null, scene.Physics, lease, query));
             }
 
             void Check(SupportSample sample)
@@ -72,7 +73,7 @@ public partial class SupportFootprintTests
     {
         foreach (string partition in new[] { "compound", "standalone" })
         {
-            using SupportFootprintScene scene = PitchedPlate(yaw, pitch, "resting", partition);
+            using SupportFootprintScene scene = PitchedPlate(yaw, pitch, "resting", partition, candidate: false);
             FootSupportQuery query = PlateQuery();
             SupportFootprintRequest request = FootSupport.DescribeFootprint(query);
             int sideId = partition == "compound" ? 256 : 0;
@@ -131,7 +132,7 @@ public partial class SupportFootprintTests
     {
         foreach (string partition in new[] { "compound", "standalone" })
         {
-            using SupportFootprintScene scene = PitchedPlate(0.77f, 0.10471976f, "resting", partition);
+            using SupportFootprintScene scene = PitchedPlate(0.77f, 0.10471976f, "resting", partition, candidate: false);
             SupportFootprintRequest request = FootSupport.DescribeFootprint(PlateQuery());
             int sideId = partition == "compound" ? 256 : 0;
             SupportPolygon side = CapturedPolygons(scene, request)
@@ -185,31 +186,49 @@ public partial class SupportFootprintTests
 
         using var scene = new SupportFootprintScene();
         float ringX = 0.2f + 0.00005f;
-        StaticHandle slope = scene.Install(new TriangleMeshShape(
-            [new(0.1998f, 0.1f - 0.25f * 0.1998f, -0.001f),
-                new(0.1998f, 0.1f - 0.25f * 0.1998f, 0.001f),
-                new(ringX, 0.1f - 0.25f * ringX, 0)], [0, 2, 1]), Pose.Identity);
-        StaticHandle context = scene.Install(new TriangleMeshShape(
-            [new(ringX, 0.05f - 0.00001f, -0.001f), new(0.20009f, 0.05f - 0.00001f, -0.001f),
-                new(ringX, 0.05f + 0.00001f, 0.001f)], [0, 1, 2]), Pose.Identity);
+        TriangleMeshShape Slope(float halfWidth) => new(
+            [new(0.1998f, 0.1f - 0.25f * 0.1998f, -halfWidth), new(0.1998f, 0.1f - 0.25f * 0.1998f, halfWidth),
+                new(ringX, 0.1f - 0.25f * ringX, 0)], [0, 2, 1]);
+        TriangleMeshShape Context(float halfWidth) => new(
+            [new(ringX, 0.05f - 0.00001f, -halfWidth), new(0.20009f, 0.05f - 0.00001f, -halfWidth),
+                new(ringX, 0.05f + 0.00001f, halfWidth)], [0, 1, 2]);
+        float span = 0.001f;
+        if (scene.Physics is JoltPhysicsWorld jolt)
+        {
+            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Slope(span), Pose.Identity));
+            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Context(span), Pose.Identity));
+            span = 0.05f;
+        }
+        StaticHandle slope = scene.Install(Slope(span), Pose.Identity);
+        StaticHandle context = scene.Install(Context(span), Pose.Identity);
         FootSupportQuery query = PlateQuery();
         SupportFootprintRequest request = FootSupport.DescribeFootprint(query);
-        SupportPolygon ring = CapturedPolygons(scene, request).Single(p => p.Static == context);
-        Assert.NotEqual(GeometrySign.Zero, ring.Normal.Z.Sign);
-        Assert.Equal(GeometrySign.Positive, SupportProjectedPolygonSeparation.Certify(ring, zero, zero,
-            FeatureNumber.Exact(request.Radius)));
-        Assert.Equal(GeometrySign.Negative, SupportProjectedPolygonSeparation.Certify(ring, zero, zero,
-            FeatureNumber.Exact((double)request.Radius + request.ContactBand)));
+        if (scene.Physics is BepuPhysicsWorld)
+        {
+            SupportPolygon ring = CapturedPolygons(scene, request).Single(p => p.Static == context);
+            Assert.NotEqual(GeometrySign.Zero, ring.Normal.Z.Sign);
+            Assert.Equal(GeometrySign.Positive, SupportProjectedPolygonSeparation.Certify(ring, zero, zero,
+                FeatureNumber.Exact(request.Radius)));
+            Assert.Equal(GeometrySign.Negative, SupportProjectedPolygonSeparation.Certify(ring, zero, zero,
+                FeatureNumber.Exact((double)request.Radius + request.ContactBand)));
+        }
+        else
+        {
+            OracleFace ring = Assert.Single(scene.Faces, face => face.Static == context);
+            Assert.NotEqual(R.Zero, SupportFootprintExactOracle.Normal(SupportFootprintExactOracle.Vertices(ring)).Z);
+            Assert.Null(SupportFootprintExactOracle.Disc(ring, 0, 0, R.From(request.Radius)));
+            Assert.NotNull(SupportFootprintExactOracle.Disc(ring, 0, 0, R.From((double)request.Radius + request.ContactBand)));
+        }
         var expectedSupport = SupportFootprintOracle.Select(Members(scene, request), request);
         Assert.Equal(SupportStatus.Walkable, expectedSupport.Status);
         Assert.InRange(expectedSupport.Height, (double)0.05f - 1e-8, (double)0.05f + 1e-8);
         foreach (bool reference in new[] { false, true })
         {
             using IDisposable? evaluation = reference ? SupportReferenceEvaluation.Begin() : null;
-            using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+            using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
             var members = new SupportFootprintMember[256];
             var joins = new ulong[1024];
-            SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+            SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
             Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
             int contextIndex = Array.FindIndex(members, 0, result.Members, m => m.Static == context);
             int slopeIndex = Array.FindIndex(members, 0, result.Members, m => m.Static == slope);
@@ -217,7 +236,7 @@ public partial class SupportFootprintTests
             Assert.False(members[contextIndex].HasDiscMaximum);
             Assert.Equal(0, members[contextIndex].WitnessCount);
             Assert.Equal(1UL << contextIndex, joins[slopeIndex * result.JoinWordsPerRow] & (1UL << contextIndex));
-            SupportSample sample = FootSupport.Find(null, scene.World, lease, query);
+            SupportSample sample = FootSupport.Find(null, scene.Physics, lease, query);
             Assert.Equal(SupportStatus.Walkable, sample.Status);
             Assert.True((double)sample.Height - sample.HeightError <= expectedSupport.HeightLower);
             Assert.True((double)sample.Height + sample.HeightError >= expectedSupport.HeightUpper);
@@ -229,15 +248,15 @@ public partial class SupportFootprintTests
     [InlineData(true)]
     public void PitchedPlateRelevantUncertaintyStillRefusesAtomically(bool membership)
     {
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate: false);
         scene.Install(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -1, 0)));
         scene.Crate = scene.Install(new BoxShape(new(1, 0.05f, 1)), Pose.At(new(0, 0.05f, 0)));
         FootSupportQuery query = PlateQuery();
         SupportFootprintRequest request = FootSupport.DescribeFootprint(query);
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-        Assert.Equal(CapsuleFeatureStatus.Complete, Capability(scene.World).QuerySupportFootprint(lease, request,
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
+        Assert.Equal(CapsuleFeatureStatus.Complete, Capability(scene.Physics).QuerySupportFootprint(lease, request,
             new SupportFootprintMember[256], new ulong[1024]).Status);
-        Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, scene.World, lease, query).Status);
+        Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, scene.Physics, lease, query).Status);
         SupportFootprintCollector scratch = FootprintScratch(scene.World);
         int topId = scene.Faces.Single(f => f.Static == scene.Crate && f.Normal.Y > 0.5).ElementId;
         var fault = PlateUncertainFixture(membership);
@@ -264,12 +283,12 @@ public partial class SupportFootprintTests
                 var members = MemberSentinels(256);
                 var before = (SupportFootprintMember[])members.Clone();
                 var joins = Enumerable.Repeat(73UL, 1024).ToArray();
-                SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+                SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
                 Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
                 Assert.Equal(0, result.Members);
                 Assert.Equal(before, members);
                 Assert.All(joins, word => Assert.Equal(73UL, word));
-                Assert.Equal(SupportStatus.Refused, FootSupport.Find(null, scene.World, lease, query).Status);
+                Assert.Equal(SupportStatus.Refused, FootSupport.Find(null, scene.Physics, lease, query).Status);
             }
             Assert.True(injected >= 4);
         }
@@ -335,22 +354,23 @@ public partial class SupportFootprintTests
 
     static void AssertPlateQueryComplete(SupportFootprintScene scene, FootSupportQuery query)
     {
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         foreach (bool reference in new[] { false, true })
         {
             using IDisposable? evaluation = reference ? SupportReferenceEvaluation.Begin() : null;
-            Assert.Equal(CapsuleFeatureStatus.Complete, Capability(scene.World).QuerySupportFootprint(lease,
+            Assert.Equal(CapsuleFeatureStatus.Complete, Capability(scene.Physics).QuerySupportFootprint(lease,
                 FootSupport.DescribeFootprint(query), new SupportFootprintMember[256], new ulong[1024]).Status);
-            Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, scene.World, lease, query).Status);
+            Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, scene.Physics, lease, query).Status);
         }
     }
 
     static FootSupportQuery PlateQuery() => new(Vector2.Zero, 0f, 0.2f, 0.4f, 0.4f,
         MathF.Cos(MathF.PI / 4));
 
-    static SupportFootprintScene PitchedPlate(float yaw, float pitch, string placement, string partition)
+    static SupportFootprintScene PitchedPlate(float yaw, float pitch, string placement, string partition,
+        bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
-        var scene = new SupportFootprintScene();
+        var scene = new SupportFootprintScene(candidate);
         float y = placement switch
         {
             "floating" => 1.1f,

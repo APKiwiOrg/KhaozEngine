@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -25,17 +26,17 @@ public partial class SupportFootprintTests
         BepuPhysics.Collidables.Compound.GetWorldPose(new(new Vector3(0, 0.5f, 0), Quaternion.Identity),
             new(Vector3.Zero, orientation), out BepuPhysics.RigidPose lift);
         Vector3 position = capsule ? centre : centre - lift.Position;
-        StaticHandle owner = scene.Install(capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1),
             new(position, orientation));
         var request = Request(z: z, lower: -2, upper: 2, cosine: cosine);
-        var source = SupportFootprintCurvedProofOracle.Installed(scene.World, owner)[0];
+        var source = scene.CurvedParts(owner)[0];
         Assert.Equal(0, source.Centre.X.Middle);
         Assert.Equal(-0.25, source.Centre.Y.Middle);
         Assert.Equal(0, source.Centre.Z.Middle);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, new ulong[1024]);
-        _output.WriteLine(TiltedStatistics(scene.World));
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, new ulong[1024]);
+        if (scene.Physics is BepuPhysicsWorld control) _output.WriteLine(TiltedStatistics(control));
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         var member = Assert.Single(members.Take(result.Members));
         Assert.Equal(owner, member.Static);
@@ -57,17 +58,18 @@ public partial class SupportFootprintTests
     {
         using var scene = new SupportFootprintScene();
         float angle = horizontal ? MathF.BitDecrement(MathF.PI / 2) : 0.000001f;
-        StaticHandle owner = scene.Install(capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1),
             new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var request = Request(lower: -2, upper: 2, cosine: cosine);
-        var parts = SupportFootprintCurvedProofOracle.Installed(scene.World, owner);
+        var parts = scene.CurvedParts(owner);
         var expected = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))
             .OfType<FootprintOracleMember>().ToArray();
         Assert.NotEmpty(expected);
-        var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, new ulong[1024]);
-        _output.WriteLine($"capsule={capsule} horizontal={horizontal} {TiltedStatistics(scene.World)}");
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, new ulong[1024]);
+        if (scene.Physics is BepuPhysicsWorld control)
+            _output.WriteLine($"capsule={capsule} horizontal={horizontal} {TiltedStatistics(control)}");
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         var actual = members.Take(result.Members).ToArray();
         Assert.Equal(expected.Length, actual.Length);

@@ -116,22 +116,18 @@ Hit distance to make it fit.
 
 ## Evidence and remaining acceptance
 
-`BepuCertifiedCapsuleSweepTests.Domain.cs` has two facts:
+[CertifiedCapsuleSweepTests.Domain.cs](../../KhaozEngine.Game.Tests/Physics/CertifiedCapsuleSweepTests.Domain.cs)
+runs two parity theories:
 
-1. A stored maximum exactly at M passes its control. Replacing it with the next float beyond M must
-   refuse. The current implementation returns Clear at the final refusal assertion.
-2. An excluded object outside the proposed domain must still refuse the shared tree certificate.
-   The current implementation returns Clear.
+1. `StoredCoordinateDomainIncludesTheBoundaryAndRefusesTheNextFloat` checks the inclusive stored
+   maximum at M and refuses the next representable float on both backends.
+2. `StoredCoordinateLimitFollowsTheBackendSelectionBoundary` checks that both owners refuse
+   outside-domain geometry. A Bepu view also refuses after exclusion because its certificate
+   covers the shared tree. A Jolt view clears the full extent after exclusion because its
+   certificate covers selected geometry.
 
-Both were executed once after correcting the unrelated Static indexer compilation error. Their inputs
-are finite and moderate. They are desired-policy tests, not a reproduced numerical failure. No extreme
-scene, load test or stress run was used.
+Both fixtures use finite coordinates and one shape at a time.
 
-The conservative guard is accepted for code-only implementation with the corrected argument above.
-The 13 lifecycle cases and allocation regression passed in one 14-case run. The affected legacy batch
-passed 105 cases. The guarded batch then passed 48 cases, including both domain facts, all original
-32 integration cases, 13 lifecycle cases and the allocation fact. Scoped format apply and verification
-passed on the exact eleven implementation/test files. Only one initializer whitespace layout changed.
 See [the guard evidence](../verification/2026-10-08-certified-sweep-domain.json). Whole-branch review
 and native G1b remain separate gates.
 

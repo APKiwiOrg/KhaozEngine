@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -332,7 +332,7 @@ public class AirMomentumTests
     [Fact]
     public void A_wall_clips_the_carried_velocity_instead_of_carrying_it_through()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         var v = new[]
         {
             new Vector3(-20f, -10f, 8f), new Vector3(20f, -10f, 8f),

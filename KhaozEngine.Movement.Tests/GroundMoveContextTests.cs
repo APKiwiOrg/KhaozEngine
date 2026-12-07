@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -5,7 +6,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -135,7 +135,7 @@ public class GroundMoveContextTests
     [Fact]
     public void AbsoluteBoundsClampBothAxesAfterRebase()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.Rebase(RebasedOrigin);
         var context = new GroundMoveContext((_, _) => 1f, physics: world,
             clampXz: (x, z) => new Vector2(Math.Clamp(x, 102f, 103.25f), Math.Clamp(z, -77f, -75.75f)));
@@ -152,7 +152,7 @@ public class GroundMoveContextTests
     [Fact]
     public void AbsoluteNormalCanRefuseUnwalkableTerrain()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.Rebase(RebasedOrigin);
         var context = new GroundMoveContext((x, _) => x > 103.25f ? 4f : 1f,
             (x, _) => x > 103.25f ? Vector3.UnitX : Vector3.UnitY, world);
@@ -169,7 +169,7 @@ public class GroundMoveContextTests
     [InlineData(true)]
     public void CarriedAirMomentumAndFacingSurviveCoordinateTranslation(bool rebase)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         if (rebase) world.Rebase(RebasedOrigin);
         var context = new GroundMoveContext((_, _) => 1f, physics: world);
         MoveTuning tuning = Tuning with { AirMomentum = true, AirControl = 0f, FacingTurnSpeed = 0f };
@@ -200,7 +200,7 @@ public class GroundMoveContextTests
     [Fact]
     public void CarriedCommitmentAdvancesThroughCharacterMovement()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.Rebase(RebasedOrigin);
         var context = new GroundMoveContext((_, _) => 1f, physics: world);
         MoveState body = Standing(new Vector3(103f, 1.75f, -76f));
@@ -366,7 +366,7 @@ public class GroundMoveContextTests
     [Fact]
     public void ContextDoesNotAdvanceCallerOwnedPhysics()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.Rebase(RebasedOrigin);
         DynamicBodyHandle dynamic = world.AddDynamic(new BoxShape(new Vector3(0.5f)),
             Pose.At(new Vector3(30f, 30f, 30f)), DynamicBodyDescription.WithMass(1f));
@@ -379,9 +379,9 @@ public class GroundMoveContextTests
         Assert.Equal(RebasedOrigin, world.Origin);
     }
 
-    private static BepuPhysicsWorld BridgeWorld(Vector3 origin)
+    private static IPhysicsWorld BridgeWorld(Vector3 origin)
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(8f, 0.5f, 8f)), Pose.At(new Vector3(104f, 0.5f, -76f)));
         world.AddStatic(new BoxShape(new Vector3(4f, 0.25f, 4f)), Pose.At(new Vector3(104f, 3.75f, -76f)));
         if (origin != Vector3.Zero) world.Rebase(origin);

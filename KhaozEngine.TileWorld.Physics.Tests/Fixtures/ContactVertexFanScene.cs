@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 
 namespace KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 
@@ -12,31 +12,56 @@ internal sealed class ContactVertexFanScene : IDisposable
 {
     internal static PhysicsNavBakeOptions Options => new(0, -4, 0.25f, -3.75f, 0.25f, 2, 4,
         ContactTerrainScene.Tuning.MaxSlopeRadians, 4, 64);
-    readonly BepuPhysicsWorld _world = new(Vector3.Zero);
+    static readonly MovementSupportKey Ground = new("world", "ground");
+    static readonly MovementSupportKey DuplicateGround = new("world", "duplicate-ground");
+    readonly IPhysicsWorld _world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
     internal GroundMoveContext Context { get; }
 
     internal ContactVertexFanScene(string? fault = null, Vector3 origin = default)
     {
         var source = new FanSource(fault);
         var vertices = source.Installed.SelectMany(f => new[] { f.C, f.B, f.A }).ToArray();
-        var mesh = _world.AddStatic(new TriangleMeshShape(vertices, Enumerable.Range(0, vertices.Length).ToArray()), Pose.Identity);
         var builder = OrdinaryMovementRegistration.CreateBuilder("world", _world,
-            new(new(-1, -1, -5), new(1, 3, -3), -1, 3)).WithAnalyticSupport(source)
-            .Add(mesh, 0, int.MaxValue, new("world", "ground"), new(0, 0, -4), new(0.25f, 0, -3.75f)).Exclude(mesh);
+            new(new(-1, -1, -5), new(1, 3, -3), -1, 3)).WithAnalyticSupport(source);
+        if (source.SplitDuplicate)
+        {
+            // Jolt omits exact duplicates within one mesh, so give the extra incidence its own static address.
+            Install(vertices[..^3], Ground);
+            Install(vertices[^3..], DuplicateGround);
+        }
+        else Install(vertices, Ground);
         OrdinaryMovementRegistration registration;
-        using (var lease = _world.AcquireQueryReadLease()) registration = builder.Build(lease);
+        using (var lease = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease()) registration = builder.Build(lease);
         Context = new(source.Height, source.Normal, _world, null, null, null, null, registration, null);
         _world.Rebase(origin);
+        using var read = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease();
+        var status = ((IPhysicsStaticEvidence)_world).CaptureStaticEvidence(read,
+            new Vector3(0, -2, -4) - read.Origin, new Vector3(0.25f, 2, -3.75f) - read.Origin, Options.MaxLayerCells,
+            (in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> _) =>
+            {
+                source.AuthoredDriftMetres = Math.Max(source.AuthoredDriftMetres, face.AuthoredDriftMetres);
+                return true;
+            });
+        if (status != PhysicsEvidenceStatus.Complete)
+            throw new PhysicsNavDescentEvidenceException(PhysicsNavDescentEvidenceReason.BackendRefused, status);
+
+        void Install(Vector3[] points, MovementSupportKey owner)
+        {
+            var mesh = _world.AddStatic(new TriangleMeshShape(points, Enumerable.Range(0, points.Length).ToArray()), Pose.Identity);
+            builder.Add(mesh, 0, int.MaxValue, owner, new(0, 0, -4), new(0.25f, 0, -3.75f)).Exclude(mesh);
+        }
     }
 
     public void Dispose() { Context.Dispose(); _world.Dispose(); }
 
-    sealed class FanSource : IMovementAnalyticSupportSource
+    sealed class FanSource : IMovementAnalyticSupportSource, IMovementAnalyticCaptureSource
     {
         static readonly Vector2 Axis = new(0.125f, -3.875f);
         readonly MovementSurfaceFeature[] _features;
         readonly string? _fault;
         internal MovementSurfaceFeature[] Installed { get; }
+        internal bool SplitDuplicate => _fault == "duplicate" && PhysicsBackendWorlds.DefaultIsCandidate;
+        internal float AuthoredDriftMetres { get; set; }
         internal readonly Func<float, float, float> Height = (_, _) => 0;
         internal readonly Func<float, float, Vector3> Normal = (_, _) => Vector3.UnitY;
 
@@ -75,10 +100,16 @@ internal sealed class ContactVertexFanScene : IDisposable
                 feature = _features[_fault == "disconnected" ? 2 : 4];
                 return MovementAvailability.Known;
             }
+            bool found = false;
             foreach (var f in _features)
-                if (axis == new Vector2((f.A.X + f.B.X + f.C.X) / 3, (f.A.Z + f.B.Z + f.C.Z) / 3))
-                { feature = f; return MovementAvailability.Known; }
-            return MovementAvailability.Unresolved;
+            {
+                var centroid = new Vector2((f.A.X + f.B.X + f.C.X) / 3, (f.A.Z + f.B.Z + f.C.Z) / 3);
+                if (double.Hypot((double)axis.X - centroid.X, (double)axis.Y - centroid.Y) > AuthoredDriftMetres) continue;
+                if (found) return MovementAvailability.Unresolved;
+                feature = f;
+                found = true;
+            }
+            return found ? MovementAvailability.Known : MovementAvailability.Unresolved;
         }
         public MovementAvailability GetFeature(MovementSurfaceFeatureKey key, out MovementSurfaceFeature feature)
         {
@@ -92,6 +123,18 @@ internal sealed class ContactVertexFanScene : IDisposable
             if (GetFeature(a, out var x) != MovementAvailability.Known || GetFeature(b, out var y) != MovementAvailability.Known) return false;
             Vector3[] first = [x.A, x.B, x.C], second = [y.A, y.B, y.C];
             return first.Count(p => second.Contains(p)) >= 2;
+        }
+
+        public MovementAvailability VisitCaptureCandidates(MovementSupportKey installedOwner, int feature,
+            MovementAnalyticSupportCandidateVisitor visitor)
+        {
+            MovementSurfaceFeatureKey key;
+            if (SplitDuplicate && installedOwner == DuplicateGround && feature == 0)
+                key = Installed[^1].Key;
+            else if (installedOwner == Ground && (uint)feature < Installed.Length - (SplitDuplicate ? 1 : 0))
+                key = Installed[feature].Key;
+            else return MovementAvailability.Unresolved;
+            return visitor(key) ? MovementAvailability.Known : MovementAvailability.CapacityExceeded;
         }
     }
 }

@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -6,7 +7,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Netcode;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using Xunit;
 
@@ -68,7 +68,7 @@ public class StairGlideReconcileParityTests
     {
         MoveTuning tuning = Tuning();
         float halfH = tuning.CapsuleHalfHeight, speed = run ? Run : Walk;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world);
         world.Step(Dt);
         Func<float, float, float> ground = (x, z) => 0f;

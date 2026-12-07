@@ -10,6 +10,7 @@ using KhaozEngine.Physics;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using KhaozEngine.Tests.Physics;
+using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
@@ -24,6 +25,10 @@ internal sealed class CapturedStairSweepFixture : IDisposable
     readonly Dictionary<(StaticHandle, int), MovementSupportKey> registration = [];
     readonly long generation;
     readonly Quaternion yaw;
+    readonly Vector3[] replacementPoints;
+    readonly List<AuthoredTop> authoredTops = [];
+    internal IReadOnlyList<AuthoredTop> AuthoredTops => authoredTops;
+    internal readonly record struct AuthoredTop(StaticHandle Owner, Pose Pose, Vector3[] Corners);
     internal IPhysicsWorld World => Scene.Physics;
     internal long StaticGeneration => ((IPhysicsStaticGeometrySource)World).StaticGeometryGeneration;
     internal IPhysicsQueryLease Read() => ((IPhysicsQueryLeaseSource)World).AcquireQueryReadLease();
@@ -45,19 +50,32 @@ internal sealed class CapturedStairSweepFixture : IDisposable
     internal MovementAvailability LastAcquisitionStatus;
     internal MovementQueryLease? LastLease;
 
-    internal CapturedStairSweepFixture(bool compound, Quaternion yaw, Vector3 origin, bool candidate = false)
+    internal CapturedStairSweepFixture(bool compound, Quaternion yaw, Vector3 origin, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         Scene = new(candidate);
         this.yaw = yaw;
         using JsonDocument capture = ReadCapture();
-        PhysicsShape[] hulls = capture.RootElement.GetProperty("parts").EnumerateArray()
-            .Select(part => (PhysicsShape)new ConvexHullShape(part.GetProperty("points").EnumerateArray()
+        var hulls = capture.RootElement.GetProperty("parts").EnumerateArray()
+            .Select(part => new ConvexHullShape(part.GetProperty("points").EnumerateArray()
                 .Select(Point).ToArray())).ToArray();
+        var tops = Array.ConvertAll(hulls, TopCorners);
+        replacementPoints = (Vector3[])hulls[3].Points.Clone();
+        var root = new Pose(Vector3.Zero, yaw);
         if (compound)
-            StairHandles.Add(Scene.Install(new CompoundShape(hulls.Select(h => new CompoundChild(h, Pose.Identity)).ToArray()),
-                new(Vector3.Zero, yaw)));
+        {
+            StaticHandle owner = Scene.Install(new CompoundShape(hulls.Select(h => new CompoundChild(h, Pose.Identity)).ToArray()), root);
+            StairHandles.Add(owner);
+            foreach (Vector3[] top in tops) authoredTops.Add(new(owner, root, top));
+        }
         else
-            foreach (PhysicsShape hull in hulls) StairHandles.Add(Scene.Install(hull, new(Vector3.Zero, yaw)));
+        {
+            for (int child = 0; child < hulls.Length; child++)
+            {
+                StaticHandle owner = Scene.Install(hulls[child], root);
+                StairHandles.Add(owner);
+                authoredTops.Add(new(owner, root, tops[child]));
+            }
+        }
         StaticHandle approach = Approach = Pad(-1.5f, 0), landing = Landing = Pad(1.5f, 1);
         World.Rebase(origin);
         foreach (StaticHandle handle in StairHandles.Append(approach).Append(landing)) Scene.Capture(handle);
@@ -72,8 +90,34 @@ internal sealed class CapturedStairSweepFixture : IDisposable
         Producer = CreateProducer(Scope);
     }
 
-    StaticHandle Pad(float z, float top) => Scene.Install(new BoxShape(new(0.5f, 0.125f, 0.5f)),
-        new(Vector3.Transform(new Vector3(0, top - 0.125f, z), yaw), yaw));
+    StaticHandle Pad(float z, float top)
+    {
+        var half = new Vector3(0.5f, 0.125f, 0.5f);
+        var pose = new Pose(Vector3.Transform(new Vector3(0, top - 0.125f, z), yaw), yaw);
+        StaticHandle owner = Scene.Install(new BoxShape(half), pose);
+        authoredTops.Add(new(owner, pose, RectangleTop(-half, half)));
+        return owner;
+    }
+
+    internal ConvexHullShape ReplacementTread() => new((Vector3[])replacementPoints.Clone());
+
+    internal static Vector3[] TopCorners(ConvexHullShape hull)
+    {
+        var minimum = hull.Points.Aggregate(Vector3.Min);
+        var maximum = hull.Points.Aggregate(Vector3.Max);
+        Assert.Equal(8, hull.Points.Distinct().Count());
+        Assert.All(hull.Points, point =>
+        {
+            Assert.True(point.X == minimum.X || point.X == maximum.X);
+            Assert.True(point.Y == minimum.Y || point.Y == maximum.Y);
+            Assert.True(point.Z == minimum.Z || point.Z == maximum.Z);
+        });
+        return RectangleTop(minimum, maximum);
+    }
+
+    static Vector3[] RectangleTop(Vector3 minimum, Vector3 maximum) =>
+        [new(minimum.X, maximum.Y, minimum.Z), new(minimum.X, maximum.Y, maximum.Z),
+            new(maximum.X, maximum.Y, maximum.Z), new(maximum.X, maximum.Y, minimum.Z)];
 
     internal static JsonDocument ReadCapture() => JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,
         "Locomotion", "Contacts", "Fixtures", "grimhollow-stairs-collision.json")));

@@ -242,11 +242,11 @@ public class ContactNavigationInitialHoldReuseTests(ITestOutputHelper output)
         {
             ContactNavigationBaselineTests.BaselineBake reference;
             using (ContactNavigationBuildHooks.Install(new() { DisableInitialHoldReuse = true }))
-                reference = ContactNavigationBaselineTests.BuildFixture(fixture, new(degree));
+                reference = ContactNavigationBaselineTests.BuildFixture(fixture, new(degree), candidate: false);
             var off = SupportQueryDiagnostics.Snapshot();
             SupportQueryDiagnostics.Reset();
             var actual = ContactNavigationBaselineTests.BuildFixture(fixture,
-                new(degree) { UseStableContactHoldReuse = true });
+                new(degree) { UseStableContactHoldReuse = true }, candidate: false);
             var counts = SupportQueryDiagnostics.Snapshot();
             Assert.Equal(GroundNavigationBakeRoundTripTests.Write(reference.Bake), GroundNavigationBakeRoundTripTests.Write(actual.Bake));
             Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(ContactNavigationBaselineTests.NormalizeFile(actual))));

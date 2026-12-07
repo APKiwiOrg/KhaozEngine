@@ -19,7 +19,7 @@ internal static class NativeTestGate
             return;
         if (value != "1")
             throw new ArgumentOutOfRangeException(Variable, value, $"Set {Variable} to 1 or leave it unset.");
-        NativeLibraryGate.Require();
+        NativePhysicsLoadProof.WriteIfRequested(NativeLibraryGate.Require());
     }
 
     internal static ExceptionAggregator Check(string? skipReason, ExceptionAggregator parent)

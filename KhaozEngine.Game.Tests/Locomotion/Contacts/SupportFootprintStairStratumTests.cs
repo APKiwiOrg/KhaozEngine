@@ -5,7 +5,6 @@ using System.Numerics;
 using System.Text.Json;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
@@ -102,12 +101,14 @@ public sealed class SupportFootprintStairStratumTests
         Assert.Equal(reference.Extrema, optimized.Extrema);
     }
 
-    [Theory]
-    [InlineData(256)]
-    [InlineData(257)]
-    public void StairStratumKeepsCapacityAndBandVerdicts(int count)
+    public static IEnumerable<object[]> StairCapacities() => PhysicsBackendWorlds.WithBackends([[256], [257]]);
+
+    [Theory, MemberData(nameof(StairCapacities))]
+    [Trait("Category", "PhysicsParity")]
+    public void StairStratumKeepsCapacityAndBandVerdicts(int count, bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        var capability = Assert.IsAssignableFrom<IPhysicsSupportFootprint>(world);
         for (int i = 0; i < count - 1; i++)
             world.AddStatic(new BoxShape(new(2, 2, 2)), Pose.At(new(0, -2.40005f, 0)));
         // Each below-band rectangle meets this in-band slope within the released contact band. Its retained
@@ -115,21 +116,22 @@ public sealed class SupportFootprintStairStratumTests
         StaticHandle slope = world.AddStatic(new TriangleMeshShape(
             [new(-0.5f, -0.399985f, -0.5f), new(-0.5f, -0.399985f, 0.5f), new(0.5f, -0.399975f, 0)],
             [0, 2, 1]), Pose.Identity);
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world).AcquireQueryReadLease();
         SupportFootprintRequest request = SupportFootprintTests.Request(radius: 0.25f, lower: -(double)0.4f);
         SupportQueryDiagnostics.ThreadState prior = SupportQueryDiagnostics.Exchange(
             SupportQueryDiagnostics.ThreadState.Fresh(true));
         try
         {
-            SupportFootprintResult result = SupportFootprintEquivalence.AssertMatchesReference(world, lease, request);
-            Assert.True(SupportQueryDiagnostics.Snapshot().StairStratum >= 2 * (count - 1));
+            SupportFootprintResult result = SupportFootprintEquivalence.AssertMatchesReference(capability, lease, request);
+            long certificates = SupportQueryDiagnostics.Snapshot().StairStratum;
+            Assert.True(certificates >= 2 * (count - 1), $"Stair certificates: {certificates} for {count - 1} rectangles.");
             Assert.Equal(count == 256 ? CapsuleFeatureStatus.Complete : CapsuleFeatureStatus.CapacityExceeded,
                 result.Status);
             Assert.Equal(count == 256 ? count : 0, result.Members);
             if (count == 256)
             {
                 var members = new SupportFootprintMember[256];
-                world.QuerySupportFootprint(lease, request, members, new ulong[1024]);
+                capability.QuerySupportFootprint(lease, request, members, new ulong[1024]);
                 Assert.All(members.Where(m => m.Static != slope), m =>
                 {
                     Assert.True(m.HasDiscMaximum);
@@ -144,7 +146,7 @@ public sealed class SupportFootprintStairStratumTests
                 SupportFootprintMember[] members = Enumerable.Repeat(sentinel, 256).ToArray();
                 ulong[] joins = Enumerable.Repeat(99UL, 1024).ToArray();
                 Assert.Equal(CapsuleFeatureStatus.CapacityExceeded,
-                    world.QuerySupportFootprint(lease, request, members, joins).Status);
+                    capability.QuerySupportFootprint(lease, request, members, joins).Status);
                 Assert.All(members, m => Assert.Equal(sentinel, m));
                 Assert.All(joins, word => Assert.Equal(99UL, word));
             }
@@ -170,7 +172,7 @@ public sealed class SupportFootprintStairStratumTests
             foreach (SupportCostRow row in SupportGateCostScenes.Rows().Select(r => (SupportCostRow)r[0]))
             {
                 using SupportFootprintScene scene = SupportGateCostScenes.Build(row);
-                using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+                using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
                 Func<float, float, float>? height = row.Analytic ? (x, _) => row.HeightAt(x) : null;
                 Func<float, float, Vector3>? normal = row.Analytic ? (x, _) => row.NormalAt(x) : null;
                 SupportQueryDiagnostics.Reset();
@@ -178,7 +180,7 @@ public sealed class SupportFootprintStairStratumTests
                 SupportFootprintEquivalence.AssertMatchesReference(() =>
                 {
                     SupportQueryCounts before = SupportQueryDiagnostics.Snapshot();
-                    SupportSample sample = FootSupport.Find(height, normal, scene.World, lease, row.Query);
+                    SupportSample sample = FootSupport.Find(height, normal, scene.Physics, lease, row.Query);
                     runs.Add(SupportQueryDiagnostics.Snapshot() - before);
                     return sample;
                 }, row.Name);
@@ -192,7 +194,7 @@ public sealed class SupportFootprintStairStratumTests
                     Assert.True(PreStratumExtrema.TryGetValue(row.Name, out int golden), row.Name);
                     Assert.Equal(golden, runs[0].Extrema);
                 }
-                SupportFootprintEquivalence.AssertMatchesReference(scene.World, lease,
+                SupportFootprintEquivalence.AssertMatchesReference(Assert.IsAssignableFrom<IPhysicsSupportFootprint>(scene.Physics), lease,
                     FootSupport.DescribeFootprint(row.Query), row.Name);
             }
         }
@@ -231,8 +233,7 @@ public sealed class SupportFootprintStairStratumTests
 
     static SupportPolygon Installed(Quaternion rotation, Vector3 translation)
     {
-        Assert.True(BepuInstalledPose.TryCreateSupport(new BepuPhysics.RigidPose(translation, rotation),
-            out InstalledPoseOperator map));
+        var map = SupportFootprintSourceFixture.Map(new(translation, rotation));
         Vector3[] local = [new(-1, 0.5f, -1), new(-1, 0.5f, 1), new(1, 0.5f, 1), new(1, 0.5f, -1)];
         var polygon = new SupportPolygon();
         polygon.Begin(new StaticHandle(42), 7, 4);

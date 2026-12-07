@@ -78,7 +78,15 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
                     // One compiled program serves all four fixtures, so every stored byte agrees on every device.
                     for (int i = 1; i < fine.Length; i++)
                     {
-                        TemporalHistorySample.Exact(frame, $"{names[0]} vs {names[i]} fine store", fine[0], fine[i]);
+                        try
+                        {
+                            TemporalHistorySample.Exact(frame, $"{names[0]} vs {names[i]} fine store", fine[0], fine[i]);
+                        }
+                        catch (Xunit.Sdk.XunitException)
+                        {
+                            ReportFineProducers(frame, fixtures, samples, fine, i);
+                            throw;
+                        }
                         TemporalHistorySample.Exact(frame, $"{names[0]} vs {names[i]} colour", samples[0].Colour, samples[i].Colour);
                         TemporalHistorySample.Exact(frame, $"{names[0]} vs {names[i]} state", samples[0].State, samples[i].State);
                     }
@@ -230,17 +238,79 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
         }
     }
 
+    void ReportFineProducers(int frame, TemporalFixture[] fixtures, TemporalFullyLitHistoryOracle.Snapshot[] samples,
+        byte[][] fine, int divergent)
+    {
+        TemporalFixture left = fixtures[0], right = fixtures[divergent];
+        TemporalHistory leftHistory = left.Scene.TemporalHistory, rightHistory = right.Scene.TemporalHistory;
+        TemporalDetailStore leftFine = leftHistory.DetailStore!, rightFine = rightHistory.DetailStore!;
+        IGpuTexture atlas = leftFine.Color(leftHistory.WriteIndex);
+        int atlasTexelBytes = TexelBytes(atlas.Format);
+        int first = 0;
+        while (fine[0][first] == fine[divergent][first]) first++;
+        int texel = first / atlasTexelBytes;
+        int x = texel % (int)atlas.Width, y = texel / (int)atlas.Width;
+        int childIndex = (x & 1) + 2 * (y & 1);
+        IGpuTexture copySource = leftFine.ChildForTests(childIndex);
+        int childTexelBytes = TexelBytes(copySource.Format);
+        int childOffset = childTexelBytes * (y / 2 * (int)copySource.Width + x / 2);
+        output.WriteLine($"fine-producer frame={frame} target=atlas ({x},{y}) byte={first}, copy-source=child{childIndex}");
+        Pair("atlas", fine[0], fine[divergent]);
+        Pair("display colour", samples[0].Colour, samples[divergent].Colour);
+        Pair("display state", samples[0].State, samples[divergent].State);
+        Pair("depth store", samples[0].Depth, samples[divergent].Depth);
+        Pair("visibility store", samples[0].Visibility, samples[divergent].Visibility);
+        output.WriteLine($"fine-producer frame={frame} atlas slots fixture0={leftHistory.ReadIndex}/{leftHistory.WriteIndex}"
+            + $" fixture{divergent}={rightHistory.ReadIndex}/{rightHistory.WriteIndex} (read/write)");
+        if (frame > 0)
+            Pair("previous atlas", Bytes(left.Device, leftFine.Color(leftHistory.ReadIndex)),
+                Bytes(right.Device, rightFine.Color(rightHistory.ReadIndex)));
+        Pair("classification", Bytes(left.Device, leftFine.ClassificationForTests),
+            Bytes(right.Device, rightFine.ClassificationForTests));
+        for (int child = 0; child < 4; child++)
+        {
+            byte[] a = Bytes(left.Device, leftFine.ChildForTests(child));
+            byte[] b = Bytes(right.Device, rightFine.ChildForTests(child));
+            Pair($"resolve child{child}", a, b);
+            if (child != childIndex) continue;
+            Sample(0, a);
+            Sample(divergent, b);
+        }
+
+        void Pair(string plane, byte[] a, byte[] b)
+        {
+            int count = 0, firstByte = -1;
+            for (int j = 0; j < a.Length; j++)
+            {
+                if (a[j] == b[j]) continue;
+                if (firstByte < 0) firstByte = j;
+                count++;
+            }
+            output.WriteLine($"fine-producer frame={frame} plane={plane} fixture0/fixture{divergent}"
+                + $" differs={count}/{a.Length} first={firstByte}");
+        }
+
+        void Sample(int fixture, byte[] child)
+        {
+            string childValue = Convert.ToHexString(child.AsSpan(childOffset, childTexelBytes));
+            string atlasValue = Convert.ToHexString(fine[fixture].AsSpan(texel * atlasTexelBytes, atlasTexelBytes));
+            output.WriteLine($"fine-producer frame={frame} fixture{fixture} child{childIndex}={childValue} atlas={atlasValue}");
+        }
+    }
+
     TemporalFullyLitHistoryOracle Oracle(IGpuDevice device) => TemporalFullyLitHistoryOracle.For(output, device);
+
+    static int TexelBytes(GpuPixelFormat format) => format switch
+    {
+        GpuPixelFormat.R16G16B16A16Float => 8,
+        GpuPixelFormat.R16G16Float or GpuPixelFormat.R32Float => 4,
+        GpuPixelFormat.R8UNorm => 1,
+        _ => throw new InvalidOperationException($"Unexpected history format {format}"),
+    };
 
     internal static byte[] Bytes(IGpuDevice device, IGpuTexture source)
     {
-        int stride = source.Format switch
-        {
-            GpuPixelFormat.R16G16B16A16Float => 8,
-            GpuPixelFormat.R16G16Float or GpuPixelFormat.R32Float => 4,
-            GpuPixelFormat.R8UNorm => 1,
-            _ => throw new InvalidOperationException($"Unexpected history format {source.Format}"),
-        };
+        int stride = TexelBytes(source.Format);
         using IGpuTexture staging = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             source.Width, source.Height, source.Format, GpuTextureUsage.Staging));
         using IGpuCommandList commands = device.Factory.CreateCommandList();

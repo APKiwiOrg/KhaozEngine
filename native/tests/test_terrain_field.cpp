@@ -5,6 +5,7 @@
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/terrain/features.hpp"
 #include "worlddata/terrain/field.hpp"
+#include "worldstore_test_document.hpp"
 
 #include <array>
 #include <bit>
@@ -24,17 +25,8 @@ void check_normal(terrain::vec3 normal, const std::array<uint32_t, 3>& expected)
     CHECK(bits(normal.z) == expected[2]);
 }
 
-struct terrain_document {
-    terrain_document() {
-        const khaoz_worldstore_document_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION};
-        REQUIRE(khaoz_worldstore_create_document(&desc, &token) == KHAOZ_OK);
-        REQUIRE(acquire_document(token, owner) == KHAOZ_OK);
-    }
-
-    ~terrain_document() { khaoz_worldstore_destroy_document(token); }
-
-    terrain_document(const terrain_document&) = delete;
-    terrain_document& operator=(const terrain_document&) = delete;
+struct terrain_document : khaoz::test::OwnedWorldDocument {
+    terrain_document() { REQUIRE(acquire_document(token, owner) == KHAOZ_OK); }
 
     khaoz_terrain_field_sample sample(float x, float z, uint32_t channels = KHAOZ_TERRAIN_HEIGHT) const {
         khaoz_terrain_field_sample result{};
@@ -42,7 +34,6 @@ struct terrain_document {
         return result;
     }
 
-    khaoz_worldstore_token token{};
     std::shared_ptr<document> owner;
 };
 

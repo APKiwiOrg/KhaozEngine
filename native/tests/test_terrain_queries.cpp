@@ -2,6 +2,7 @@
 #include "fp_test_environment.hpp"
 #include "khaoz/khaoz_terrain.h"
 #include "worlddata/terrain/queries.hpp"
+#include "worldstore_test_document.hpp"
 
 #include <array>
 #include <bit>
@@ -9,10 +10,8 @@
 
 namespace {
 
-struct flat_terrain {
+struct flat_terrain : khaoz::test::OwnedWorldDocument {
     flat_terrain() {
-        const khaoz_worldstore_document_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION};
-        REQUIRE(khaoz_worldstore_create_document(&desc, &token) == KHAOZ_OK);
         constexpr float infinity = std::numeric_limits<float>::infinity();
         const khaoz_terrain_biome_band band{-infinity, infinity, 3, 0, 0, {}};
         khaoz_terrain_config_desc config{};
@@ -22,13 +21,6 @@ struct flat_terrain {
         config.band_count = 1;
         REQUIRE(khaoz_terrain_set_config(token, &config) == KHAOZ_OK);
     }
-
-    ~flat_terrain() { khaoz_worldstore_destroy_document(token); }
-
-    flat_terrain(const flat_terrain&) = delete;
-    flat_terrain& operator=(const flat_terrain&) = delete;
-
-    khaoz_worldstore_token token{};
 };
 
 void check_position(const khaoz_terrain_vec3& actual, const khaoz_terrain_vec3& expected) {

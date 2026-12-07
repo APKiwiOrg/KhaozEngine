@@ -34,7 +34,7 @@ void append_plain(std::string& output, std::string_view mantissa, int exponent) 
     }
 }
 
-template <typename Float> void append_float(std::string& output, Float value) {
+template <typename Float> void append_float(const fp::FpScope&, std::string& output, Float value) {
     if (!std::isfinite(value)) {
         throw std::invalid_argument("A JSON number must be finite");
     }
@@ -76,7 +76,7 @@ template <typename Float> void append_float(std::string& output, Float value) {
 
 } // namespace
 
-void append_number(const fp::FpScope&, std::string& output, float value) { append_float(output, value); }
-void append_number(const fp::FpScope&, std::string& output, double value) { append_float(output, value); }
+void append_number(const fp::FpScope& scope, std::string& output, float value) { append_float(scope, output, value); }
+void append_number(const fp::FpScope& scope, std::string& output, double value) { append_float(scope, output, value); }
 
 } // namespace khaoz::worlddata::json

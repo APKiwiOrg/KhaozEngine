@@ -10,7 +10,7 @@
 namespace khaoz::worlddata::json {
 namespace {
 
-template <typename Float> bool parse_float(std::string_view text, Float& value) noexcept {
+template <typename Float> bool parse_float(const fp::FpScope&, std::string_view text, Float& value) noexcept {
     if (text.empty()) {
         return false;
     }
@@ -91,9 +91,11 @@ bool reader::read(std::string_view text, const std::function<void(const fp::FpSc
     return true;
 }
 
-bool parse_number(const fp::FpScope&, std::string_view text, float& value) noexcept { return parse_float(text, value); }
-bool parse_number(const fp::FpScope&, std::string_view text, double& value) noexcept {
-    return parse_float(text, value);
+bool parse_number(const fp::FpScope& scope, std::string_view text, float& value) noexcept {
+    return parse_float(scope, text, value);
+}
+bool parse_number(const fp::FpScope& scope, std::string_view text, double& value) noexcept {
+    return parse_float(scope, text, value);
 }
 
 } // namespace khaoz::worlddata::json

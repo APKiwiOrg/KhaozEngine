@@ -109,6 +109,21 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         }, (scene, _) => scene.Draw(mesh, Matrix4x4.Identity), shadows: null, feature);
     }
 
+    [Trait("NativeRendererGpu", "Required")]
+    [Trait("GpuCandidate", "Required")]
+    [NativeRendererCandidateTheory]
+    [InlineData(TemporalUpscale.Performance)]
+    public void TemporalAaRefusesItsFirstRecord(TemporalUpscale preset)
+    {
+        VerifyRefusal(64, 48, (scene, _) =>
+        {
+            scene.Post.Background = BackgroundMode.Solid;
+            scene.Post.RenderScale = RenderScale.Temporal;
+            scene.Post.Temporal.Upscale = preset;
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+        }, (_, _) => { }, shadows: null, Feature.Temporal);
+    }
+
     static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,
         ShadowSettings? shadows, NativeRendererFeature feature)
     {

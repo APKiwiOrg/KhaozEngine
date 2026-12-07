@@ -161,6 +161,28 @@ public sealed class NativeRendererFirstFrameTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
+    [InlineData(TemporalUpscale.Performance)]
+    public void TemporalSizingUpscalesWithAaOff(TemporalUpscale preset)
+    {
+        const int width = 64, height = 48;
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        PairedRendererParity.Run(gpu.GpuDevice, nameof(TemporalSizingUpscalesWithAaOff), width, height, scene =>
+        {
+            scene.Post.Background = BackgroundMode.Solid;
+            scene.Post.RenderScale = RenderScale.Temporal;
+            scene.Post.Temporal.Upscale = preset;
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            scene.Camera.Frame(Vector3.Zero, new Vector3(3f));
+            MeshHandle box = scene.LoadMesh(MeshPrimitives.Box());
+            return _ => scene.Draw(box, Matrix4x4.Identity);
+        }, output, compareGolden: false, verifyNativeDraws: (scene, _) =>
+        {
+            Assert.InRange(scene.CurrentFrameView.Width, 1, width - 1);
+            Assert.InRange(scene.CurrentFrameView.Height, 1, height - 1);
+        });
+    }
+
+    [NativeRendererCandidateTheory]
     [InlineData(32)]
     public void NativeSnapshotReturnsTheSecondFrameByDefault(int width)
     {

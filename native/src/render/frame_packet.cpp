@@ -316,7 +316,6 @@ uint32_t prepared_frame::first_unported_feature() const noexcept {
     require(KHAOZ_RENDER_FEATURE_LDR, (post.flags & KHAOZ_RENDER_POST_HDR) == 0);
     require(KHAOZ_RENDER_FEATURE_COLOR_GRADE, post.grade_strength != 0.0F);
     require(KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT, post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL);
-    require(KHAOZ_RENDER_FEATURE_TEMPORAL, quality.render_scale == KHAOZ_RENDER_SCALE_TEMPORAL);
     require(KHAOZ_RENDER_FEATURE_SUPERSAMPLING,
             quality.render_scale == KHAOZ_RENDER_SCALE_MATCH_VIEWPORT &&
                 (view.internal_width > view.display_width || view.internal_height > view.display_height));

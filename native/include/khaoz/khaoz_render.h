@@ -427,8 +427,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_
 
 /* The host retains its command list and target. The target must match the declared color formats, depth */
 /* format and sample count. The GPU backend checks compatibility when the first host-target draw records. */
-/* The lowest unported feature from the declared bits and the recognized packet settings refuses before */
-/* recording uses either host token. */
+/* Recording refuses the lowest unported feature before using either host token. The feature set combines the */
+/* declared bits with Sky or Atmosphere from background, LDR when HDR is disabled, ColorGrade for nonzero */
+/* grade_strength, DirectionalIndirect for directional indirect_mode, and Supersampling for MatchViewport */
+/* when the internal extent exceeds the display extent on either axis. Temporal render_scale sets the target */
+/* size. The caller declares the Temporal feature when temporal processing runs. */
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle host_command_list,

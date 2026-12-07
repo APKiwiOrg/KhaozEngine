@@ -172,10 +172,6 @@ TEST_SUITE("RenderPacket") {
             packet.post.indirect_mode = KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
             feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT;
         }
-        SUBCASE("temporal render scale") {
-            packet.quality.render_scale = KHAOZ_RENDER_SCALE_TEMPORAL;
-            feature = KHAOZ_RENDER_FEATURE_TEMPORAL;
-        }
         SUBCASE("viewport supersampling") {
             packet.quality.render_scale = KHAOZ_RENDER_SCALE_MATCH_VIEWPORT;
             packet.view.internal_width = 128;

@@ -11,7 +11,7 @@ using KhaozEngine.Physics.Jolt;
 using IPhysicsWorld physics = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 ```
 
-The factory requires the native library, ABI 20 and the physics exports. It probes the tick, live and rebase
+The factory requires a native library with the matching ABI version and the physics exports. It probes the tick, live and rebase
 preview leaf evidence records and the live origin record on the empty world. If that probe fails it reports
 `PhysicsBackendUnavailableReason.MissingEvidenceRecords` through `PhysicsBackendUnavailableException`.
 The world supports selected query views, authenticated read leases, floating-origin rebases and certified

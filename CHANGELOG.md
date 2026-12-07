@@ -181,9 +181,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   An unavailable Jolt runtime raises `PhysicsBackendUnavailableException` with a reason, runtime
   identifier and ABI details. Product CI qualifies the Jolt CPU library with profiling and debug rendering
   disabled. [Backend selection](docs/USING-KHAOZENGINE.md#choose-a-physics-backend)
-- Jolt creation reports `PhysicsBackendUnavailableReason.MissingEvidenceRecords` when an ABI 20 library
-  fails the probe for required leaf evidence or live origin records.
-- The ABI 20 `khaoz_physics_read` adds `KHAOZ_RECORD_LEAF_EVIDENCE`, `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE`,
+- Jolt creation reports `PhysicsBackendUnavailableReason.MissingEvidenceRecords` when a native library
+  with the matching ABI version fails the probe for required leaf evidence or live origin records.
+- `khaoz_physics_read` adds `KHAOZ_RECORD_LEAF_EVIDENCE`, `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE`,
   `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` and `KHAOZ_RECORD_LIVE_ORIGIN`. The leaf selectors return
   `khaoz_leaf_evidence` rows. Rebase preview takes a `khaoz_rebase_evidence` request with the target origin
   and output buffer. [Native physics](native/README.md#physics-domain)

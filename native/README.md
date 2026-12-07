@@ -723,7 +723,7 @@ result buffer untouched. The preparing thread can inspect a pending tick before 
 A completed tick retains its body and contact records until the next successful publication,
 and a short read returns the required count while leaving the destination untouched.
 
-ABI 20 exposes the following evidence selectors through `khaoz_physics_read`. The existing body,
+`khaoz_physics_read` exposes the following evidence selectors. The existing body,
 contact and leaf-bound selectors keep their layouts.
 
 | Selector | Read key and buffer |

@@ -290,6 +290,7 @@ void World::restore_bodies(CheckpointReader& in, std::vector<StaticCheckpointPos
         if (!solver.AssignBodyID(body.get(), entry.id))
             throw InvalidCheckpoint{};
         solver.AddBody(body.release()->GetID(), JPH::EActivation::DontActivate);
+        maintain_broad_phase_after_add();
         const auto token = checkpoint_token(source);
         auto* slot = bodies_.restore_slot(token);
         if (!slot || !logical_ids_.emplace(entry.logical_id, token).second)

@@ -182,6 +182,7 @@ class World {
     void restore_tick(CheckpointReader& in);
     khaoz_token checkpoint_token(khaoz_token source) const noexcept;
     khaoz_status update(float dt, uint32_t collision_steps);
+    void maintain_broad_phase_after_add();
     khaoz_status apply_single_velocity(const khaoz_batch_view& batch, khaoz_operation_error& error);
     khaoz_status apply_single_target(const khaoz_batch_view& batch, khaoz_operation_error& error);
     void prepare_rigid_response();
@@ -226,6 +227,7 @@ class World {
     std::vector<PartitionedBody> partitioned_bodies_;
     uint32_t identity_;
     uint64_t generation_ = 0;
+    uint32_t additions_since_broad_phase_maintenance_ = 0;
     JPH::BodyIDVector body_ids_;
     uint32_t body_capacity_;
     khaoz_world_desc descriptor_;

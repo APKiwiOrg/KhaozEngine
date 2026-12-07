@@ -28,6 +28,8 @@ with `PhysicsWorldFailureReason.InsufficientCapacity`. Set the budget at creatio
 bodies, set `PairCapacity` and `ContactCapacity` for its expected simultaneous collision load.
 The Hollowmere capacity probe on engine `403a510b2` measured 5,880 bodies per installation and
 21.732 MiB of empty-world native heap at 65,536 body slots. [Capacity qualification](https://github.com/APKiwiOrg/KhaozEngine/issues/2102)
+The native world maintains Jolt's broadphase as bodies are installed, so navigation capture can
+query a dense installation before the first simulation step.
 
 Ordinary upright capsule queries use ideal aligned planes for interior box faces when the stored
 body and leaf quaternions each describe a cube rotation. An authored quarter turn qualifies only if

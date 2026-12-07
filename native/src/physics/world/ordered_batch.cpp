@@ -529,6 +529,8 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
                 error = {add->logical_key.key(), 0, index, 0};
                 status = execute_add(preflight.bodies, bodies_, logical_ids_, *add, outputs[index], body_order_,
                                      next_body_order_++);
+                if (status == KHAOZ_OK)
+                    maintain_broad_phase_after_add();
             } else if (const auto* remove = std::get_if<RemoveBody>(&entry)) {
                 error = {remove->logical_id, remove->token, index, 0};
                 if (batch.operations[index].tag == KHAOZ_OP_REMOVE_DYNAMIC)

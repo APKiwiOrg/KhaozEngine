@@ -750,6 +750,9 @@ static IDs before comparing distance or penetration depth. Ordinary capsule swee
 side of a mesh by default and report the contact normal toward the capsule. Explicit back-face
 culling tests the authored front normal against the sweep direction. Equal results prefer stable logical body,
 authored leaf and feature IDs, followed by witness and normal ordering.
+The native world bounds pending individual insertions with incremental broadphase maintenance.
+Maintenance runs during installation and checkpoint reconstruction and leaves the simulation clock
+and published geometry untouched.
 [The physics pipeline](../docs/PHYSICS-PIPELINE.md) describes upright capsule contact at box faces and
 when tangential sweeps continue past an initial touch.
 

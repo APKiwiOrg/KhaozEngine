@@ -922,7 +922,8 @@ sculpt metadata, and every tile used by the grid and its four normal taps, inclu
 absent tiles. Warm reads reuse the dependency list and allocate nothing. Readers of the
 same chunk in the same snapshot share outstanding dependency discovery. Once the input
 stamps are known, concurrent misses with matching stamps share one build across snapshots.
-Joined readers receive its result even if the originating reader releases it first.
+Readers already checking the input stamps or waiting for the build can still receive
+its result after the originating reader releases it.
 Dependency scans and builds leave other keys available for hits and builds. The cache
 retains the newest snapshot's product and keeps historical products while readers hold them.
 Render residency can retire a key without invalidating handles already held by render jobs.

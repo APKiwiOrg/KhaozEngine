@@ -59,10 +59,6 @@ class flight_wait {
 
 } // namespace
 
-uint64_t product_cache::product_request::generation(std::span<const block_key> keys) const {
-    return topology ? scan(keys, snapshot) : fixed_generation;
-}
-
 product_cache::flight::flight(const product_request& request)
     : owner(request.snapshot.owner_), topology(request.topology), source_generation(request.snapshot.generation()) {}
 
@@ -81,6 +77,29 @@ std::shared_ptr<const product_cache::cached_product> product_cache::flight::awai
     return result;
 }
 
+product_cache::flight_chain::~flight_chain() {
+    while (first)
+        take(first);
+}
+
+void product_cache::flight_chain::push(std::shared_ptr<flight> work) {
+    work->next = std::move(first);
+    first = std::move(work);
+}
+
+void product_cache::flight_chain::remove(const std::shared_ptr<flight>& work) {
+    auto* link = &first;
+    while (*link != work)
+        link = &(*link)->next;
+    take(*link);
+}
+
+std::shared_ptr<product_cache::flight> product_cache::flight_chain::take(std::shared_ptr<flight>& link) {
+    auto work = std::move(link);
+    link = std::move(work->next);
+    return work;
+}
+
 product_cache::input_list product_cache::product_history::find_inputs(const product_request& request) const {
     const auto& owner = request.snapshot.owner_;
     if (latest && latest->stamp->topology == request.topology && same_owner(latest_owner, owner))
@@ -91,89 +110,160 @@ product_cache::input_list product_cache::product_history::find_inputs(const prod
         if (const auto stamp = row.stamp.lock(); stamp && stamp->topology == request.topology)
             return stamp->inputs;
     }
-    for (const auto& work : pending) {
+    for (auto* work = flights.first.get(); work; work = work->next.get()) {
         if (work->stamp && work->topology == request.topology && same_owner(work->owner, owner))
             return work->stamp->inputs;
+    }
+    for (auto* read = validating; read; read = read->older) {
+        if (read->request.topology == request.topology && same_owner(read->request.snapshot.owner_, owner))
+            return read->inputs;
     }
     return {};
 }
 
-product_cache::product_access product_cache::find_or_reserve(product_history& history, const product_request& request,
-                                                             input_list inputs,
-                                                             const std::shared_ptr<flight>& discovery) {
-    std::shared_ptr<const cached_product> retired;
-    std::shared_ptr<flight> joined;
-    auto generation = request.fixed_generation;
-    bool needs_validation = request.topology.has_value();
-    for (;;) {
-        std::unique_lock lock(mutex_);
-        if (request.topology) {
-            if (!discovery && !joined) {
-                const auto existing =
-                    std::ranges::find_if(history.pending, [&](const auto& work) { return work->is_for(request); });
-                if (existing != history.pending.end())
-                    joined = *existing;
-            }
-            if (auto current = history.find_inputs(request); current && current != inputs) {
-                inputs = std::move(current);
-                needs_validation = true;
-            }
-            if (inputs && needs_validation) {
-                lock.unlock();
-                generation = request.generation(*inputs);
-                needs_validation = false;
-                continue;
+product_cache::validation_scope::validation_scope(product_cache& owner, product_history& row,
+                                                  const product_request& query,
+                                                  const std::shared_ptr<flight>& discovering)
+    : cache(owner), history(row), request(query), discovery(discovering) {}
+
+product_cache::validation_scope::~validation_scope() {
+    if (inputs)
+        cache.end_validation(*this);
+}
+
+product_cache::validation_scope* product_cache::validation_scope::using_inputs(validation_scope* first,
+                                                                               const input_list& keys) {
+    while (first && first->inputs != keys)
+        first = first->older;
+    return first;
+}
+
+product_cache::product_access product_cache::begin_lazy(validation_scope& validation, input_list loaded_inputs) {
+    std::scoped_lock lock(mutex_);
+    auto& history = validation.history;
+    const auto& request = validation.request;
+    if (!validation.discovery) {
+        for (auto* link = &history.flights.first; *link; link = &(*link)->next) {
+            const auto& work = *link;
+            if (!work->handoff && work->is_for(request)) {
+                validation.joined = work;
+                break;
             }
         }
+    }
 
-        const auto matches = [&](const product_stamp& candidate) {
-            if (candidate.topology != request.topology)
-                return false;
-            if (request.topology)
-                return candidate.generation == generation && candidate.inputs == inputs;
-            if (!std::ranges::equal(request.inputs, *candidate.inputs))
-                return false;
-            if (!inputs)
-                inputs = candidate.inputs;
-            return candidate.generation == generation;
-        };
+    validation.inputs = history.find_inputs(request);
+    if (!validation.inputs)
+        validation.inputs = std::move(loaded_inputs);
+    if (validation.inputs) {
+        validation.older = std::exchange(history.validating, &validation);
+        if (validation.older)
+            validation.older->newer = &validation;
+        return {};
+    }
+    if (validation.joined)
+        return {{}, validation.joined, false};
 
-        std::shared_ptr<const cached_product> hit;
-        const auto& owner = request.snapshot.owner_;
-        if (history.latest && same_owner(history.latest_owner, owner) && matches(*history.latest->stamp))
-            hit = history.latest;
+    auto work = std::make_shared<flight>(request);
+    history.flights.push(work);
+    return {{}, std::move(work), true};
+}
 
-        if (!hit) {
-            for (const auto& row : history.recorded) {
-                if (!same_owner(row.owner, owner))
+product_cache::product_access product_cache::resolve(validation_scope& validation, product_stamp stamp) {
+    flight_chain handoffs;
+    std::shared_ptr<const cached_product> retired;
+    std::scoped_lock lock(mutex_);
+    auto access = validation.history.resolve(validation, std::move(stamp), retired);
+    if (validation.inputs)
+        validation.unlink(handoffs);
+    return access;
+}
+
+product_cache::product_access product_cache::product_history::resolve(const validation_scope& validation,
+                                                                      product_stamp stamp,
+                                                                      std::shared_ptr<const cached_product>& retired) {
+    std::shared_ptr<const cached_product> hit;
+    const auto& request = validation.request;
+    const auto matches = [&](const product_stamp& candidate) {
+        if (candidate.topology != request.topology)
+            return false;
+        if (request.topology)
+            return candidate.generation == stamp.generation && candidate.inputs == stamp.inputs;
+        if (!std::ranges::equal(request.inputs, *candidate.inputs))
+            return false;
+        if (!stamp.inputs)
+            stamp.inputs = candidate.inputs;
+        return candidate.generation == stamp.generation;
+    };
+
+    const auto& owner = request.snapshot.owner_;
+    if (latest && same_owner(latest_owner, owner) && matches(*latest->stamp))
+        hit = latest;
+
+    if (!hit) {
+        for (const auto& row : recorded) {
+            if (!same_owner(row.owner, owner))
+                continue;
+            if (const auto candidate = row.stamp.lock(); candidate && matches(*candidate)) {
+                hit = row.product.lock();
+                if (hit)
+                    break;
+            }
+        }
+    }
+
+    if (hit) {
+        retired = promote(request, hit);
+        return {std::move(hit), {}, false};
+    }
+    if (validation.joined)
+        return {{}, validation.joined, false};
+    for (auto* link = &flights.first; *link; link = &(*link)->next) {
+        const auto& work = *link;
+        if (!work->handoff && work->stamp && same_owner(work->owner, owner) && matches(*work->stamp))
+            return {{}, work, false};
+    }
+    if (!stamp.inputs)
+        return {};
+
+    auto work = validation.discovery ? validation.discovery : std::make_shared<flight>(request);
+    work->stamp = std::make_shared<const product_stamp>(std::move(stamp));
+    if (!validation.discovery)
+        flights.push(work);
+    return {{}, std::move(work), true};
+}
+
+void product_cache::validation_scope::unlink(flight_chain& retired) {
+    if (newer)
+        newer->older = older;
+    else
+        history.validating = older;
+    if (older)
+        older->newer = newer;
+
+    if (history.flights.first) {
+        const auto previous = using_inputs(older, inputs);
+        for (auto* link = &history.flights.first; *link;) {
+            auto& work = **link;
+            if (work.handoff == this) {
+                // Moving the boundary toward older readers keeps later scans from extending the handoff.
+                work.handoff = previous;
+                if (!previous) {
+                    retired.push(flight_chain::take(*link));
                     continue;
-                if (const auto stamp = row.stamp.lock(); stamp && matches(*stamp)) {
-                    hit = row.product.lock();
-                    if (hit)
-                        break;
                 }
             }
+            link = &work.next;
         }
+    }
+    inputs.reset();
+}
 
-        if (hit) {
-            retired = history.promote(request, hit);
-            return {std::move(hit), {}, false};
-        }
-        if (joined)
-            return {{}, std::move(joined), false};
-        for (const auto& work : history.pending) {
-            if (work->stamp && same_owner(work->owner, owner) && matches(*work->stamp))
-                return {{}, work, false};
-        }
-        if (!inputs && !request.topology)
-            return {};
-
-        auto work = discovery ? discovery : std::make_shared<flight>(request);
-        if (inputs)
-            work->stamp = std::make_shared<const product_stamp>(inputs, request.topology, generation);
-        if (!discovery)
-            history.pending.push_back(work);
-        return {{}, std::move(work), true};
+void product_cache::end_validation(validation_scope& validation) {
+    flight_chain retired;
+    {
+        std::scoped_lock lock(mutex_);
+        validation.unlink(retired);
     }
 }
 
@@ -206,11 +296,13 @@ void product_cache::complete(product_history& history, const product_request& re
                 if (built)
                     history.record(request, work->result);
                 retired = history.promote(request, work->result);
+                work->handoff = validation_scope::using_inputs(history.validating, work->result->stamp->inputs);
             } catch (...) {
                 work->failure = std::current_exception();
             }
         }
-        std::erase(history.pending, work);
+        if (!work->handoff)
+            history.flights.remove(work);
     }
     work->ready.store(true, std::memory_order_release);
     work->ready.notify_all();

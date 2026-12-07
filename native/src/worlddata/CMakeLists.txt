@@ -67,7 +67,7 @@ if(BUILD_TESTING)
         target_compile_options(khaoz_native_worlddata_tests PRIVATE /EHsc)
     endif()
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
-    khaoz_add_doctest(worlddata.Store 21 --test-suite=worldstore)
+    khaoz_add_doctest(worlddata.Store 22 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     foreach(fixture numbers-float.txt numbers-double.txt number-read.txt member-read.txt strings.txt
                     canonical-compact.json canonical-indented.json)

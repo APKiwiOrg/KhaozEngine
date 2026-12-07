@@ -67,10 +67,10 @@ class product_cache {
         std::span<const block_key> inputs;
         std::optional<uint32_t> topology;
         uint64_t fixed_generation;
-        decltype(&product_generation) scan = product_generation;
-
-        uint64_t generation(std::span<const block_key> keys) const;
     };
+
+    struct product_access;
+    struct validation_scope;
 
     struct flight {
         explicit flight(const product_request& request);
@@ -81,10 +81,25 @@ class product_cache {
         std::weak_ptr<const version::lineage> owner;
         std::optional<uint32_t> topology;
         uint64_t source_generation;
+        validation_scope* handoff = nullptr;
+        std::shared_ptr<flight> next;
         std::thread::id builder = std::this_thread::get_id();
         std::atomic<bool> ready{false};
         std::shared_ptr<const cached_product> result;
         std::exception_ptr failure;
+    };
+
+    struct flight_chain {
+        flight_chain() = default;
+        ~flight_chain();
+        flight_chain(const flight_chain&) = delete;
+        flight_chain& operator=(const flight_chain&) = delete;
+
+        void push(std::shared_ptr<flight> work);
+        void remove(const std::shared_ptr<flight>& work);
+        static std::shared_ptr<flight> take(std::shared_ptr<flight>& link);
+
+        std::shared_ptr<flight> first;
     };
 
     struct recorded_product {
@@ -95,16 +110,39 @@ class product_cache {
 
     struct product_history {
         input_list find_inputs(const product_request& request) const;
+        product_access resolve(const validation_scope& validation, product_stamp stamp,
+                               std::shared_ptr<const cached_product>& retired);
         std::shared_ptr<const cached_product> promote(const product_request& request,
                                                       const std::shared_ptr<const cached_product>& product);
         void record(const product_request& request, const std::shared_ptr<const cached_product>& product);
 
         std::vector<recorded_product> recorded;
-        std::vector<std::shared_ptr<flight>> pending;
+        flight_chain flights;
+        validation_scope* validating = nullptr;
         std::shared_ptr<const cached_product> latest;
         std::weak_ptr<const version::lineage> latest_owner;
         uint64_t latest_generation = 0;
         std::size_t readers = 0;
+    };
+
+    struct validation_scope {
+        validation_scope(product_cache& owner, product_history& row, const product_request& query,
+                         const std::shared_ptr<flight>& discovering);
+        ~validation_scope();
+        validation_scope(const validation_scope&) = delete;
+        validation_scope& operator=(const validation_scope&) = delete;
+
+        static validation_scope* using_inputs(validation_scope* first, const input_list& keys);
+        void unlink(flight_chain& retired);
+
+        product_cache& cache;
+        product_history& history;
+        const product_request& request;
+        const std::shared_ptr<flight>& discovery;
+        input_list inputs;
+        std::shared_ptr<flight> joined;
+        validation_scope* older = nullptr;
+        validation_scope* newer = nullptr;
     };
 
     struct read_scope {
@@ -124,16 +162,17 @@ class product_cache {
         bool builds = false;
     };
 
-    template <class P, class Inputs, class Builder, class Wait = decltype(&flight::await)>
+    template <class P, auto Scan = product_generation, class Inputs, class Builder,
+              class Wait = decltype(&flight::await)>
     std::shared_ptr<const P> get_or_build(product_key key, const product_request& request, Inputs&& load_inputs,
                                           Builder&& builder, Wait&& wait = &flight::await) {
         const read_scope read(*this, {key, std::type_index(typeid(P))});
         const auto collect = [&] {
             return std::make_shared<const std::vector<block_key>>(std::invoke(std::forward<Inputs>(load_inputs)));
         };
-        auto access = find_or_reserve(*read.history, request);
+        auto access = find_or_reserve<Scan>(*read.history, request);
         if (!access.hit && !access.work)
-            access = find_or_reserve(*read.history, request, collect());
+            access = find_or_reserve<Scan>(*read.history, request, collect());
 
         auto product = std::move(access.hit);
         if (access.builds) {
@@ -141,7 +180,7 @@ class product_cache {
             std::shared_ptr<const P> value;
             try {
                 if (!work->stamp)
-                    access = find_or_reserve(*read.history, request, collect(), work);
+                    access = find_or_reserve<Scan>(*read.history, request, collect(), work);
                 if (access.builds) {
                     value = std::invoke(std::forward<Builder>(builder), request.snapshot, work->stamp->generation);
                     if (value)
@@ -167,8 +206,23 @@ class product_cache {
         return std::shared_ptr<const P>(std::move(product), value);
     }
 
+    template <auto Scan>
     product_access find_or_reserve(product_history& history, const product_request& request, input_list inputs = {},
-                                   const std::shared_ptr<flight>& discovery = {});
+                                   const std::shared_ptr<flight>& discovery = {}) {
+        validation_scope validation(*this, history, request, discovery);
+        if (!request.topology)
+            return resolve(validation, {std::move(inputs), request.topology, request.fixed_generation});
+
+        auto access = begin_lazy(validation, std::move(inputs));
+        if (!validation.inputs)
+            return access;
+        const auto generation = Scan(*validation.inputs, request.snapshot);
+        return resolve(validation, {validation.inputs, request.topology, generation});
+    }
+
+    product_access begin_lazy(validation_scope& validation, input_list loaded_inputs);
+    product_access resolve(validation_scope& validation, product_stamp stamp);
+    void end_validation(validation_scope& validation);
     void complete(product_history& history, const product_request& request, const std::shared_ptr<flight>& work,
                   bool built);
     void retain(product_history& history, const product_request& request,

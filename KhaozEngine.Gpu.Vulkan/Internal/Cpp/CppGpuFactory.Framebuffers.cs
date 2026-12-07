@@ -115,8 +115,10 @@ internal sealed unsafe partial class CppGpuFactory
 }
 
 internal sealed class CppGpuFramebuffer(CppGpuDevice owner, ulong handle, GpuOutputDescription outputs, uint width, uint height)
-    : CppGpuResource(owner, handle, "framebuffer"), IGpuFramebuffer
+    : CppGpuResource(owner, handle, "framebuffer"), IGpuFramebuffer, INativeGpuToken
 {
+    ulong INativeGpuToken.NativeToken => HandleOrZero;
+
     public GpuOutputDescription Outputs { get; } = outputs;
     public uint Width { get; } = width;
     public uint Height { get; } = height;

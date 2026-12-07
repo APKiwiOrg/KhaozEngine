@@ -687,6 +687,12 @@ namespace KhaozEngine.Game
         public void Dispose()
         {
             OnDispose();
+            DisposeHostResources();
+        }
+
+        /// <summary>Release the base app resources without calling into a derived app that failed to construct.</summary>
+        protected void DisposeHostResources()
+        {
             _hudFont?.Dispose();
             _hudWhite?.Dispose();
             _surface2D.Dispose();

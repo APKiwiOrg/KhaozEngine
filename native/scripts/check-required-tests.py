@@ -373,6 +373,12 @@ REQUIRED = {
     },
     "managed-gpu-render-packet": {
         "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesThePacketAndRefusesUnportedRecording",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
+    },
+    "managed-metal-render-packet": {
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesThePacketAndRefusesUnportedRecording",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmMetalBackHalfAllocatesNoManagedBytes",
     },
     "managed-gpu-render-programs": {
         "KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms",

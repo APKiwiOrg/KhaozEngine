@@ -1044,7 +1044,8 @@ jobs:
           fi
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
           python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET"
-          python3 -B scripts/check-native-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json"
+          python3 -B scripts/check-native-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json" \
+            "--domains=$DOMAINS" --tests
           python3 -B scripts/check-native-build-flags.py linux-x64 "out/build/$SANITIZER_PRESET/compile_commands.json" "--domains=$DOMAINS"
           git ls-files -z -- \
             'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |

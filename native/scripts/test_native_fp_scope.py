@@ -20,6 +20,7 @@ BOUNDARIES = (
 )
 ABI_VERSION = "src/abi/abi_version.cpp"
 WORKER_POOL = "src/physics/world/worker_pool.cpp"
+WORLDDATA_MATH = "src/worlddata/math/portable_math.cpp"
 ENVIRONMENT_HEADER = "src/physics/world/fp_environment.hpp"
 
 
@@ -32,8 +33,9 @@ class NativeFpScopeTests(unittest.TestCase):
         self.guard.parent.mkdir(parents=True)
         shutil.copyfile(GUARD, self.guard)
         shutil.copyfile(GUARD.with_name("compile_commands.py"), self.guard.with_name("compile_commands.py"))
+        self.write_source("areas.txt", "core core\nworld physics\nworldmath worlddata\n")
 
-        self.write_source("src/common/fp_scope.hpp", "\n")
+        self.write_source("src/common/fp_scope.hpp", 'asm volatile("msr fpcr, %0" : : "r"(value));\n')
         self.entries = {}
         for source in (*BOUNDARIES, ABI_VERSION):
             contents = '#include "common/fp_scope.hpp"\n' if source.startswith("src/physics/world/") else "\n"
@@ -51,11 +53,11 @@ class NativeFpScopeTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
 
-    def run_guard(self):
+    def run_guard(self, *selection):
         database = self.native / "compile_commands.json"
         database.write_text(json.dumps(list(self.entries.values())), encoding="utf-8")
         return subprocess.run(
-            [sys.executable, self.guard, database], text=True, capture_output=True, check=False,
+            [sys.executable, self.guard, database, *selection], text=True, capture_output=True, check=False,
         )
 
     def assert_passed(self, result):
@@ -67,6 +69,24 @@ class NativeFpScopeTests(unittest.TestCase):
 
     def test_unchanged_tree_passes(self):
         self.assert_passed(self.run_guard())
+
+    def test_worlddata_only_does_not_require_physics_boundaries(self):
+        self.write_source(WORLDDATA_MATH, '#include "common/fp_scope.hpp"\n')
+        self.entries = {
+            WORLDDATA_MATH: {
+                "directory": str(self.native),
+                "file": WORLDDATA_MATH,
+                "command": f"clang++ -I src -frounding-math -c {WORLDDATA_MATH}",
+            },
+            ABI_VERSION: self.entries[ABI_VERSION],
+        }
+        self.assert_passed(self.run_guard("--domains=worlddata", "--tests"))
+        del self.entries[WORLDDATA_MATH]
+        self.assert_rejected(self.run_guard("--domains=worlddata", "--tests"), WORLDDATA_MATH)
+
+    def test_physics_without_testing_does_not_require_test_boundaries(self):
+        self.entries = {source: entry for source, entry in self.entries.items() if not source.startswith("tests/")}
+        self.assert_passed(self.run_guard("--domains=physics", "--no-tests"))
 
     def test_new_source_including_scope_requires_access(self):
         for source in ("src/physics/shapes/geometry.cpp", "src/worlddata/math/portable_math.cpp"):
@@ -90,6 +110,35 @@ class NativeFpScopeTests(unittest.TestCase):
             "command": f"clang++ -c {source}",
         }
         self.assert_rejected(self.run_guard(), source)
+        del self.entries[source]
+        self.assert_rejected(self.run_guard("--domains=physics", "--tests"), source)
+
+    def test_worlddata_cannot_write_fpcr_outside_the_guard(self):
+        self.entries[WORLDDATA_MATH] = {
+            "directory": str(self.native),
+            "file": WORLDDATA_MATH,
+            "command": f"clang++ -c {WORLDDATA_MATH}",
+        }
+        for statement in (
+            'asm volatile("msr fpcr, %0" : : "r"(value));',
+            r'__asm__ /* note */ __volatile__("nop\n\t" "MSR\t" "FPCR, %0" : : "r"(value));',
+            '__asm(R"arm(msr fpcr, %0)arm" : : "r"(value));',
+            'asm("nop; 1: msr/* register follows */fpcr, %0" : : "r"(value));',
+        ):
+            with self.subTest(statement=statement):
+                self.write_source(WORLDDATA_MATH, f"void write_control(unsigned long value) {{ {statement} }}\n")
+                self.assert_rejected(self.run_guard(), WORLDDATA_MATH)
+
+    def test_fpcr_spelling_in_comments_and_other_strings_is_allowed(self):
+        self.write_source(WORLDDATA_MATH, r'''
+// asm volatile("msr fpcr, %0" : : "r"(value));
+/* __asm__("msr fpcr, x0"); */
+const char* example = "msr fpcr, x0";
+const char* raw_example = R"cpp()CPP" asm("msr fpcr, x0");)cpp";
+void read_control(unsigned long& value) { asm volatile("mrs %0, fpcr" : "=r"(value)); }
+void commented_instruction() { asm volatile("nop\n// msr fpcr, x0"); }
+''')
+        self.assert_passed(self.run_guard())
 
     def test_quoted_option_leaks_to_non_boundary(self):
         self.entries[ABI_VERSION]["command"] += ' "-frounding-math"'

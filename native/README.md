@@ -56,7 +56,8 @@ Physics and world data compile with precise floating-point options and contracti
 targets, Jolt and CORE-MATH, including the Windows clang-cl sub-build.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) confines direct FP environment writes
 in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test probes, and requires
-FP environment access when compiling a translation unit that uses the guard.
+FP environment access when compiling a translation unit that uses the guard. Pass the same
+semicolon-separated domains as CMake via `--domains` and use `--no-tests` for a build without testing.
 
 ### Platform domain
 

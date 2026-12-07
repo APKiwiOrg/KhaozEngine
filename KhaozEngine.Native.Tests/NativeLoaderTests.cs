@@ -164,6 +164,10 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_device_info_v3.sample_count_mask), nameof(khaoz_gpu_device_info_v3.timestamp_valid_bits),
                  nameof(khaoz_gpu_device_info_v3.timestamp_period_bits), nameof(khaoz_gpu_device_info_v3.diagnostics_available),
                  nameof(khaoz_gpu_device_info_v3.storage_texture_formats), nameof(khaoz_gpu_device_info_v3.attachment_samples)]);
+            CheckGpuLayout<khaoz_gpu_device_info_v4>(native, ref member,
+                [nameof(khaoz_gpu_device_info_v4.size), nameof(khaoz_gpu_device_info_v4.version),
+                 nameof(khaoz_gpu_device_info_v4.backend), nameof(khaoz_gpu_device_info_v4.reserved),
+                 nameof(khaoz_gpu_device_info_v4.capabilities)]);
             CheckGpuLayout<khaoz_gpu_device_diagnostic_desc>(native, ref member,
                 [nameof(khaoz_gpu_device_diagnostic_desc.size),
                  nameof(khaoz_gpu_device_diagnostic_desc.version),

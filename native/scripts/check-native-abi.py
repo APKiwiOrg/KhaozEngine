@@ -431,6 +431,9 @@ def check_gpu_call_layouts(include_root, target):
             "timestamp_valid_bits": 332, "timestamp_period_bits": 336, "diagnostics_available": 344,
             "storage_texture_formats": 348, "attachment_samples": 352,
         }),
+        "khaoz_gpu_device_info_v4": (880, {
+            "size": 0, "version": 4, "backend": 8, "reserved": 12, "capabilities": 16,
+        }),
         "khaoz_gpu_texture_resolve_desc": (32, {
             "size": 0, "version": 4, "source": 8, "destination": 16, "preserve_source": 24,
         }),
@@ -513,6 +516,13 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(_Generic(&khaoz_gpu_device_describe_v3, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_device_info_v3*, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-describe-v3-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_describe_v4, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_device_info_v4*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-describe-v4-signature");',
+        '_Static_assert(_Generic(((khaoz_gpu_device_info_v4*)0)->backend, uint32_t: 1, default: 0), '
+        '"gpu-describe-v4-backend-type");',
+        '_Static_assert(KHAOZ_GPU_BACKEND_VULKAN == 0, "gpu-describe-v4-vulkan");',
+        '_Static_assert(KHAOZ_GPU_BACKEND_METAL == 1, "gpu-describe-v4-metal");',
         '_Static_assert(_Generic(&khaoz_gpu_commands_resolve_texture, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, const khaoz_gpu_texture_resolve_desc*, khaoz_gpu_refusal*): '
         '1, default: 0), "gpu-resolve-signature");',

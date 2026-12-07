@@ -8,7 +8,7 @@ internal static unsafe class NativeGpuApi
     static readonly string[] Required =
     [
         nameof(khaoz_gpu_device_create), nameof(khaoz_gpu_device_describe), nameof(khaoz_gpu_device_describe_v2),
-        nameof(khaoz_gpu_device_describe_v3),
+        nameof(khaoz_gpu_device_describe_v3), nameof(khaoz_gpu_device_describe_v4),
         nameof(khaoz_gpu_device_frame_boundary), nameof(khaoz_gpu_device_read_counters),
         nameof(khaoz_gpu_device_wait), nameof(khaoz_gpu_device_destroy),
         nameof(khaoz_gpu_buffer_create), nameof(khaoz_gpu_buffer_update),

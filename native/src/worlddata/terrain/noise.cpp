@@ -1,6 +1,5 @@
 #include "noise.hpp"
 
-#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <limits>
@@ -11,6 +10,14 @@ float max_dotnet(float left, float right) noexcept {
     if (left == right)
         return std::signbit(left) ? right : left;
     return left > right || std::isnan(left) ? left : right;
+}
+
+float clamp_unit(float value) noexcept {
+    if (value < 0.0f)
+        return 0.0f;
+    if (value > 1.0f)
+        return 1.0f;
+    return value;
 }
 
 int32_t floor_to_int(float value) noexcept {
@@ -32,7 +39,7 @@ int32_t add_wrapping(int32_t value, uint32_t increment) noexcept {
 float smooth_step(const fp::FpScope&, float a, float b, float x) noexcept {
     if (a == b)
         return x < a ? 0.0f : 1.0f;
-    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    const float t = clamp_unit((x - a) / (b - a));
     return t * t * (3.0f - 2.0f * t);
 }
 

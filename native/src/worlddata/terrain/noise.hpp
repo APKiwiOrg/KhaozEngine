@@ -20,6 +20,7 @@ struct octave_settings {
 enum class noise_kind : uint8_t { signed_value, turbulence };
 
 float max_dotnet(float left, float right) noexcept;
+float clamp_unit(float value) noexcept;
 int32_t floor_to_int(float value) noexcept;
 int32_t add_wrapping(int32_t value, uint32_t increment) noexcept;
 

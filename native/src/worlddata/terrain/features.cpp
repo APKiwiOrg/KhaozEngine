@@ -2,7 +2,6 @@
 
 #include "worlddata/math/portable_math.hpp"
 
-#include <algorithm>
 #include <cmath>
 
 namespace khaoz::worlddata::terrain {
@@ -55,9 +54,8 @@ float pass_gate(const fp::FpScope& scope, point offset, std::span<const rim_pass
         const auto projection = project(offset, {math::cosf(pass.angle_radians), math::sinf(pass.angle_radians)});
         if (projection.along <= 0.0f)
             continue;
-        const float half_width = max_dotnet(0.0f, pass.half_width);
-        const float falloff = max_dotnet(0.001f, pass.falloff);
-        const float opening = smooth_step(scope, half_width, half_width + falloff, projection.perpendicular());
+        const float opening =
+            smooth_step(scope, pass.half_width, pass.half_width + pass.falloff, projection.perpendicular());
         if (opening < gate)
             gate = opening;
     }
@@ -114,7 +112,7 @@ feature prepare_feature(const fp::FpScope&, feature value) noexcept {
     } else if (value.kind == KHAOZ_TERRAIN_RIM) {
         auto& wall = value.data.rim;
         wall.outer_radius = max_dotnet(wall.inner_radius + 0.001f, wall.outer_radius);
-        wall.ruggedness = std::clamp(wall.ruggedness, 0.0f, 1.0f);
+        wall.ruggedness = clamp_unit(wall.ruggedness);
     }
     return value;
 }

@@ -103,6 +103,7 @@ typedef struct khaoz_terrain_feature {
     khaoz_terrain_feature_data data;
 } khaoz_terrain_feature;
 
+/* Pass widths are stored RimPass values, including zeros from a default pass. */
 typedef struct khaoz_terrain_rim_pass {
     float angle_radians;
     float half_width;

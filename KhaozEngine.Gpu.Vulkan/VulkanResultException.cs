@@ -25,4 +25,10 @@ public sealed class VulkanResultException : InvalidOperationException
 
     /// <summary>The completion fence handle associated with a fence reuse refusal.</summary>
     public ulong? FenceHandle { get; init; }
+
+    /// <summary>The device still held after an inconclusive presentation close.</summary>
+    public ulong? DeviceHandle { get; init; }
+
+    /// <summary>The window system still held after an inconclusive presentation close.</summary>
+    public GpuWindowKind? WindowKind { get; init; }
 }

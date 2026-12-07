@@ -6,13 +6,13 @@
 namespace khaoz::vulkan {
 namespace {
 
-VkBufferImageCopy staged_region(const texture& image, texture_plane plane, VkExtent2D extent, const texture& staging,
+VkBufferImageCopy staged_region(VkImageSubresourceLayers subresource, VkExtent2D extent, const texture& staging,
                                 texture_plane staging_plane) {
     const auto layout = staging.layout(staging_plane);
     VkBufferImageCopy region{};
     region.bufferOffset = layout.offset;
     region.bufferRowLength = layout.row_pitch / staging.texel_bytes();
-    region.imageSubresource = image.subresource(plane);
+    region.imageSubresource = subresource;
     region.imageExtent = {extent.width, extent.height, 1};
     return region;
 }
@@ -69,14 +69,18 @@ void recording::retain_texture(const std::shared_ptr<texture>& resource) {
 void recording::copy_texture(const texture& source, texture_plane source_plane, const texture& target,
                              texture_plane target_plane, VkExtent2D extent) {
     finish_rendering();
-    constexpr auto read = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    constexpr auto write = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    if (source.handle != VK_NULL_HANDLE)
-        transition_texture(source, source.subresource_range(source_plane), {read});
-    if (target.handle != VK_NULL_HANDLE)
-        transition_texture(target, target.subresource_range(target_plane), {write, true});
+    if (source.staging == nullptr) {
+        transition_texture(source, source.subresource_range(source_plane), {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL});
+        copy_image_to_texture(source.handle, source.subresource(source_plane), target, target_plane, extent);
+        return;
+    }
 
-    if (source.staging != nullptr && target.staging != nullptr) {
+    constexpr auto write = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    if (target.staging == nullptr) {
+        transition_texture(target, target.subresource_range(target_plane), {write, true});
+        const auto region = staged_region(target.subresource(target_plane), extent, source, source_plane);
+        owner_.api.vkCmdCopyBufferToImage(commands, source.staging->handle, target.handle, write, 1, &region);
+    } else {
         const auto a = source.layout(source_plane);
         const auto b = target.layout(target_plane);
         const auto width_bytes = extent.width * source.texel_bytes();
@@ -90,21 +94,23 @@ void recording::copy_texture(const texture& source, texture_plane source_plane, 
                 owner_.api.vkCmdCopyBuffer(commands, source.staging->handle, target.staging->handle, 1, &region);
             }
         }
-    } else if (source.staging != nullptr) {
-        const auto region = staged_region(target, target_plane, extent, source, source_plane);
-        owner_.api.vkCmdCopyBufferToImage(commands, source.staging->handle, target.handle, write, 1, &region);
-    } else if (target.staging != nullptr) {
-        const auto region = staged_region(source, source_plane, extent, target, target_plane);
-        owner_.api.vkCmdCopyImageToBuffer(commands, source.handle, read, target.staging->handle, 1, &region);
-    } else {
-        VkImageCopy region{};
-        region.srcSubresource = source.subresource(source_plane);
-        region.dstSubresource = target.subresource(target_plane);
-        region.extent = {extent.width, extent.height, 1};
-        owner_.api.vkCmdCopyImage(commands, source.handle, read, target.handle, write, 1, &region);
     }
-    if (target.staging != nullptr || source.staging != nullptr)
+    transfer_barrier();
+}
+
+void recording::copy_image_to_texture(VkImage source, VkImageSubresourceLayers source_plane, const texture& target,
+                                      texture_plane target_plane, VkExtent2D extent) {
+    constexpr auto read = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    constexpr auto write = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    if (target.staging != nullptr) {
+        const auto region = staged_region(source_plane, extent, target, target_plane);
+        owner_.api.vkCmdCopyImageToBuffer(commands, source, read, target.staging->handle, 1, &region);
         transfer_barrier();
+        return;
+    }
+    transition_texture(target, target.subresource_range(target_plane), {write, true});
+    const VkImageCopy region{source_plane, {}, target.subresource(target_plane), {}, {extent.width, extent.height, 1}};
+    owner_.api.vkCmdCopyImage(commands, source, read, target.handle, write, 1, &region);
 }
 
 } // namespace khaoz::vulkan

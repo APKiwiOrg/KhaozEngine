@@ -80,6 +80,7 @@ khaoz_status khaoz::vulkan::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu
         const auto device = device_for(owner);
         const deliver_validation_on_exit delivery{*device, true};
         std::unique_lock queue(device->submission_gate);
+        device->require_queue_available();
         std::unique_lock lock(device->mutex);
         device->require_live();
         auto target = buffer_for(owner, id);

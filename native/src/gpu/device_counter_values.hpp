@@ -40,31 +40,37 @@ class device_counter_values {
         const auto deferred = deferred_.load(order::relaxed);
         return {sizeof(khaoz_gpu_device_counters),
                 KHAOZ_GPU_DESCRIPTOR_VERSION,
-                0,
+                frames_.load(order::relaxed),
                 drains.count(),
                 drains.nanoseconds(),
                 stalls.count(),
                 stalls.nanoseconds(),
                 deferred,
                 deferred >= retired ? deferred - retired : 0,
-                0,
-                0};
+                acquires.count(),
+                acquires.nanoseconds()};
     }
 
     void reset() noexcept {
         drains.reset();
         stalls.reset();
+        acquires.reset();
+        frames_.store(0, order::release);
         deferred_.store(0, order::release);
         retired_.store(0, order::release);
     }
+
+    void begin_frame() noexcept { frames_.fetch_add(1, order::relaxed); }
 
     void defer(uint32_t count) noexcept { deferred_.fetch_add(count, order::relaxed); }
     void retire(uint32_t count) noexcept { retired_.fetch_add(count, order::relaxed); }
 
     wait_counter drains;
     wait_counter stalls;
+    wait_counter acquires;
 
   private:
+    std::atomic_uint64_t frames_{};
     std::atomic_uint64_t deferred_{};
     std::atomic_uint64_t retired_{};
 };

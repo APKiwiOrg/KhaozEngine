@@ -19,9 +19,6 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     public sealed class VulkanSwapchainCaptureTests
     {
-        const string NoTransferSrc =
-            "The surface does not support TRANSFER_SRC on swapchain images, so frame capture is unavailable.";
-
         sealed class Rig : IDisposable
         {
             internal Rig(VulkanSurfaceReport? report = null)
@@ -50,44 +47,32 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- the policy ----
 
-        [Fact]
-        public void Without_a_request_the_usage_is_unchanged()
-        {
-            VulkanSwapchainSpec spec = VulkanSwapchainPolicy.Decide(
-                FakeVulkanSurfaceApi.Desktop(), new VulkanExtent(1280, 720), syncToVerticalBlank: true,
-                srgb: false, copySource: false, out string? warning);
-
-            Assert.Equal(VulkanSwapchainSpec.ColourAndTransferDst, spec.Usage);
-            Assert.Null(warning);
-        }
-
-        [Fact]
-        public void A_request_adds_TRANSFER_SRC_when_the_surface_supports_it()
-        {
-            VulkanSwapchainSpec spec = VulkanSwapchainPolicy.Decide(
-                FakeVulkanSurfaceApi.Desktop(), new VulkanExtent(1280, 720), syncToVerticalBlank: true,
-                srgb: false, copySource: true, out string? warning);
-
-            Assert.Equal(VulkanSwapchainSpec.ColourAndTransferDst | ImageUsageFlags.TransferSrcBit, spec.Usage);
-            Assert.Equal(VulkanSwapchainSpec.ColourTransferDstAndSrc, spec.Usage);
-            Assert.Null(warning);
-        }
-
-        [Fact]
-        public void A_request_the_surface_cannot_honour_is_dropped_with_a_warning()
+        [Theory]
+        [InlineData(false, true, true)]
+        [InlineData(true, true, false)]
+        [InlineData(true, false, true)]
+        public void Capture_usage_and_clipping_follow_the_granted_transfer_source(
+            bool requested, bool supported, bool clipped)
         {
             VulkanSurfaceReport surface = FakeVulkanSurfaceApi.Desktop() with
             {
-                SupportedUsage = VulkanSwapchainSpec.ColourAndTransferDst,
+                SupportedUsage = supported
+                    ? VulkanSwapchainSpec.ColourTransferDstAndSrc
+                    : VulkanSwapchainSpec.ColourAndTransferDst,
             };
 
             VulkanSwapchainSpec spec = VulkanSwapchainPolicy.Decide(
-                surface, new VulkanExtent(1280, 720), syncToVerticalBlank: true, srgb: false, copySource: true,
-                out string? warning);
+                surface, new VulkanExtent(1280, 720), syncToVerticalBlank: true,
+                srgb: false, copySource: requested, out string? warning);
 
-            Assert.Equal(VulkanSwapchainSpec.ColourAndTransferDst, spec.Usage);
-            Assert.Equal(NoTransferSrc, warning);
-            Assert.Contains("TRANSFER_SRC", warning, StringComparison.Ordinal);
+            ImageUsageFlags expectedUsage = VulkanSwapchainSpec.ColourAndTransferDst;
+            if (requested && supported) expectedUsage |= ImageUsageFlags.TransferSrcBit;
+            Assert.Equal(expectedUsage, spec.Usage);
+            Assert.Equal(clipped, spec.Clipped);
+            if (requested && !supported)
+                Assert.Contains("TRANSFER_SRC", warning, StringComparison.Ordinal);
+            else
+                Assert.Null(warning);
         }
 
         // ---- the boundary ----

@@ -206,7 +206,54 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_METAL_FUNCTION_MISSING = 123,
     /* Metal pipeline rejection uses the same operation, diagnostic presence and error fields as library rejection. */
     /* shader_stage is zero for the whole pipeline. */
-    KHAOZ_GPU_REASON_METAL_RENDER_PIPELINE_REJECTED = 124
+    KHAOZ_GPU_REASON_METAL_RENDER_PIPELINE_REJECTED = 124,
+    /* actual_kind: window tag. invalid_value: backend at dispatch. */
+    /* Private host mismatches set expected_kind to the required kind and leave invalid_value zero. */
+    KHAOZ_GPU_REASON_WINDOW_KIND = 125,
+    /* actual_kind: window tag. invalid_value: backend. The pair is incomplete or unrepresentable. */
+    KHAOZ_GPU_REASON_WINDOW_HANDLES = 126,
+    /* actual_kind: wire window kind, invalid_value: GPU backend. */
+    KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED = 127,
+    /* actual_kind: private host kind. */
+    KHAOZ_GPU_REASON_WINDOW_THREAD = 128,
+    /* actual_kind: window tag. invalid_value: GPU backend. */
+    KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE = 129,
+    /* actual_kind: Cocoa kind. invalid_value: GPU backend at dispatch, zero for private host refusals. */
+    KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE = 130,
+    /* actual_kind: private host kind. */
+    KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE = 131,
+    /* actual_kind: platform token tag. invalid_value: GPU backend at dispatch, zero for private host refusals. */
+    KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE = 132,
+    /* actual_kind carries the window kind. invalid_value is 1 for VK_KHR_surface and 2 for platform WSI. */
+    KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION = 133,
+    /* actual_kind carries the window kind for these adapter admission refusals. */
+    KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION = 134,
+    KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE = 135,
+    KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE = 136,
+    /* actual_kind is the window kind and invalid_value is the set of khaoz_gpu_window_adapter_failure flags. */
+    KHAOZ_GPU_REASON_WINDOW_ADAPTERS_REJECTED = 137,
+    /* actual_kind is the window kind. At least one candidate admitted the surface before selection declined. */
+    KHAOZ_GPU_REASON_WINDOW_SELECTION_DECLINED = 138,
+    /* subject is the device-owned framebuffer with no acquired image. */
+    KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE = 139,
+    /* subject is the recording. dynamic_offset.ring_base is its bound sequence. */
+    /* limit is the current publication sequence. */
+    KHAOZ_GPU_REASON_WINDOW_FRAME_STALE = 140,
+    /* subject is the framebuffer token owned by the device. */
+    KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED = 141,
+    /* subject is the device performing the window owner call. */
+    KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY = 142,
+    /* A window adapter needs a matching completion mechanism. actual_kind identifies the window kind. */
+    KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION = 143,
+    /* The device and window lease remain live. */
+    /* subject is the device. actual_kind, driver_call and driver_result identify the close failure. */
+    /* After a registry allocation failure, driver_call is detach_device and driver_result is zero. */
+    KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE = 144,
+    KHAOZ_GPU_REASON_SWAPCHAIN_NOT_COPYABLE = 145,
+    /* subject is the command list that has not bound the currently acquired image. */
+    KHAOZ_GPU_REASON_SWAPCHAIN_NOT_BOUND = 146,
+    /* subject is the destination. limit, invalid_value and actual_kind are the source width, height and format. */
+    KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE = 147
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -313,10 +360,13 @@ typedef struct khaoz_gpu_adapter {
     uint8_t persistent_id[16];
     uint32_t adapter_class;
     uint32_t software_adapter;
+    /* Zero outside window admission, or the window-specific rejection for this adapter. */
+    uint32_t window_reason;
+    uint32_t reserved;
 } khaoz_gpu_adapter;
 
 /* The adapter array and its strings are borrowed only during selection. Return -1 to decline all candidates. */
-/* The selector may create another device. */
+/* A selector takes precedence over adapter_name and may create another device. */
 typedef int32_t(KHAOZ_CALL* khaoz_gpu_select_adapter)(const khaoz_gpu_adapter* adapters, uint32_t count, void* context);
 
 /* The sink and context remain valid through device destruction. */
@@ -957,7 +1007,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle 
 /* Initialize size and version before calling. Failure leaves the record untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle device, khaoz_gpu_device_info_v3* info,
                                                                khaoz_gpu_refusal* refusal);
-/* Collect completed work and recycle frame storage without submitting setup work. */
+/* Present the window frame if written, then collect completed work and recycle frame storage. */
+/* The Vulkan window owner thread runs the window frame boundary. */
+/* Host reentry may read presentation and diagnostics. */
+/* Nested boundary and destroy calls refuse with KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY. */
+/* During raw present, queue admission gives the same refusal and bounded waits succeed with completed set to zero. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);
@@ -1064,6 +1118,94 @@ typedef struct khaoz_gpu_device_diagnostic_desc {
     /* Zero selects the default of three frames. Otherwise the range is two to sixteen. */
     uint32_t frames_in_flight;
 } khaoz_gpu_device_diagnostic_desc;
+
+enum khaoz_gpu_window_kind {
+    KHAOZ_GPU_WINDOW_WIN32 = 1,
+    KHAOZ_GPU_WINDOW_XLIB = 2,
+    KHAOZ_GPU_WINDOW_WAYLAND = 3,
+    KHAOZ_GPU_WINDOW_COCOA = 4,
+    KHAOZ_GPU_WINDOW_PLATFORM = 5
+};
+
+enum khaoz_gpu_window_flag {
+    KHAOZ_GPU_WINDOW_VSYNC = 1,
+    KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE = 2,
+    /* A successful admission releases all resources before returning and leaves the device output zero. */
+    KHAOZ_GPU_WINDOW_ADMISSION_ONLY = 4
+};
+
+enum khaoz_gpu_window_adapter_failure {
+    KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN = 1,
+    KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE = 2,
+    KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE = 4,
+    KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_COMPLETION = 8
+};
+
+/* Window and display_or_module hold HWND/HINSTANCE, XID/Display, surface/display, Cocoa/zero or platform token/zero. */
+typedef struct khaoz_gpu_borrowed_window_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t kind;
+    uint32_t reserved;
+    uint64_t window;
+    uint64_t display_or_module;
+} khaoz_gpu_borrowed_window_desc;
+
+typedef struct khaoz_gpu_device_windowed_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t width;
+    uint32_t height;
+    uint32_t flags;
+    uint32_t reserved;
+    khaoz_gpu_borrowed_window_desc window;
+    khaoz_gpu_device_diagnostic_desc startup;
+} khaoz_gpu_device_windowed_desc;
+
+enum khaoz_gpu_presentation_flag {
+    KHAOZ_GPU_PRESENTATION_VSYNC = 1,
+    KHAOZ_GPU_PRESENTATION_DRAWABLE = 2,
+    KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED = 4,
+    /* The current drawable was created with transfer-source usage. */
+    KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED = 8,
+    KHAOZ_GPU_PRESENTATION_RECREATE_PENDING = 16,
+    KHAOZ_GPU_PRESENTATION_SURFACE_LOST = 32,
+    KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED = 64
+};
+
+enum khaoz_gpu_presentation_field {
+    KHAOZ_GPU_PRESENTATION_FIELD_EXTENT = 1,
+    KHAOZ_GPU_PRESENTATION_FIELD_VSYNC = 2,
+    KHAOZ_GPU_PRESENTATION_FIELD_CAPTURE = 4
+};
+
+typedef struct khaoz_gpu_presentation_config {
+    uint32_t size;
+    uint32_t version;
+    uint32_t fields;
+    uint32_t width;
+    uint32_t height;
+    uint32_t vsync;
+    uint32_t capture;
+} khaoz_gpu_presentation_config;
+
+/* framebuffer is borrowed. format is a khaoz_gpu_pixel_format. A zero framebuffer signals no presentation. */
+typedef struct khaoz_gpu_presentation_snapshot {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_handle framebuffer;
+    uint64_t generation;
+    uint64_t sequence;
+    uint64_t acquisitions;
+    uint64_t image_submissions;
+    uint64_t presents;
+    uint32_t width;
+    uint32_t height;
+    uint32_t format;
+    uint32_t flags;
+    int32_t driver_result;
+    uint32_t reserved;
+} khaoz_gpu_presentation_snapshot;
 
 typedef struct khaoz_gpu_timestamp_pool_desc {
     uint32_t size;
@@ -1202,6 +1344,23 @@ typedef struct khaoz_gpu_pipeline_witness_desc {
 /* Validate both headers. Diagnostic requests are frozen before opening the selected backend. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_diagnostic_desc* request,
                                                              khaoz_gpu_handle* device, khaoz_gpu_refusal* refusal);
+/* Initialize size and version before calling. Failure leaves the record untouched. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_presentation(khaoz_gpu_handle device,
+                                                                     khaoz_gpu_presentation_snapshot* snapshot,
+                                                                     khaoz_gpu_refusal* refusal);
+/* Publishes the requested fields for the next boundary. Either zero extent axis marks drawable unavailable. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_configure_presentation(khaoz_gpu_handle device,
+                                                                          const khaoz_gpu_presentation_config* request,
+                                                                          khaoz_gpu_refusal* refusal);
+/* Records the held frame bound by the open list into mip zero and layer zero of a matching texture. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_swapchain_color(khaoz_gpu_handle device,
+                                                                          khaoz_gpu_handle commands,
+                                                                          khaoz_gpu_handle destination,
+                                                                          khaoz_gpu_refusal* refusal);
+/* Call on the window owner thread and keep the borrowed handles live through device destruction. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_windowed(const khaoz_gpu_device_windowed_desc* request,
+                                                                   khaoz_gpu_handle* device,
+                                                                   khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_pool_create(khaoz_gpu_handle device,
                                                                   const khaoz_gpu_timestamp_pool_desc* request,
                                                                   khaoz_gpu_handle* pool, khaoz_gpu_refusal* refusal);

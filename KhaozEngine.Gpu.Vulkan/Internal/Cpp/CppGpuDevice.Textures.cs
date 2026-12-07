@@ -6,7 +6,7 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe partial class CppGpuDevice
+internal unsafe partial class CppGpuDevice
 {
     public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height)
         => UpdateTexture(texture, data, x, y, width, height, 0, 0);

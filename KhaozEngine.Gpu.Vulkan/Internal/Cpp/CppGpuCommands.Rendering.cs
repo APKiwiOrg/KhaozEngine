@@ -19,7 +19,7 @@ internal sealed unsafe partial class CppGpuCommands
         const string context = "Binding a framebuffer";
         int status = khaoz_gpu_commands_require_recording(owner, commands, &refusal);
         CheckRendering(status, in refusal, nameof(SetFramebuffer), context);
-        var target = CppGpuFramebuffer.RequireFramebuffer(fb);
+        ulong targetHandle = CppGpuFramebuffer.RequireHandle(fb);
         var desc = new khaoz_gpu_attachment_store_desc
         {
             size = (uint)sizeof(khaoz_gpu_attachment_store_desc),
@@ -28,7 +28,7 @@ internal sealed unsafe partial class CppGpuCommands
             discard_depth = stores.DiscardDepth ? 1u : 0u,
             discard_stencil = stores.DiscardStencil ? 1u : 0u,
         };
-        status = khaoz_gpu_commands_set_framebuffer(owner, commands, target.Handle, &desc, &refusal);
+        status = khaoz_gpu_commands_set_framebuffer(owner, commands, targetHandle, &desc, &refusal);
         CheckRendering(status, in refusal, nameof(SetFramebuffer), context, "framebuffer");
     }
 

@@ -812,6 +812,7 @@ on a setup list and drained before creation returns. Rigid meshes hold the 64-by
 stream, the 12-byte outline-normal stream, the original GPU index width and their material token.
 
 The default `model.rigid` registration supplies the set 0 layout through its reflected bindings.
+An incompatible binding kind refuses material creation with `KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT`.
 Each material binds its albedo or the white default alongside the shared renderer buffers and
 placeholder textures. Real albedo maps use the clamped anisotropic wrap sampler where supported.
 Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets

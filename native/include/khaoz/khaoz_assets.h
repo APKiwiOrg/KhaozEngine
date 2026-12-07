@@ -63,42 +63,46 @@ enum khaoz_assets_reason {
     KHAOZ_ASSETS_REASON_DUPLICATE_KEY = 74
 };
 
+/* Full generates the chain from level zero. None keeps level zero alone. */
 enum khaoz_assets_mip_policy { KHAOZ_ASSETS_MIPS_FULL = 0, KHAOZ_ASSETS_MIPS_NONE = 1 };
 
+/* Descriptor storage and upload bytes are caller-owned and borrowed only for the create call. */
 typedef struct khaoz_assets_texture_desc {
-    uint32_t size;
-    uint32_t version;
-    uint32_t width;
-    uint32_t height;
-    uint32_t format; /* P1 accepts only KHAOZ_GPU_FORMAT_RGBA8_UNORM. */
-    uint32_t mip_policy;
-    const void* pixels;
-    uint32_t pixel_bytes;
+    uint32_t size;        /* sizeof(khaoz_assets_texture_desc), in bytes. */
+    uint32_t version;     /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint32_t width;       /* Nonzero width in texels. */
+    uint32_t height;      /* Nonzero height in texels. */
+    uint32_t format;      /* KHAOZ_GPU_FORMAT_RGBA8_UNORM. */
+    uint32_t mip_policy;  /* khaoz_assets_mip_policy. */
+    const void* pixels;   /* Tightly packed row-major RGBA8 bytes for level zero. */
+    uint32_t pixel_bytes; /* Exactly width times height times four. */
 } khaoz_assets_texture_desc;
 
 typedef struct khaoz_assets_material_desc {
-    uint32_t size;
-    uint32_t version;
-    khaoz_render_resource_token albedo; /* Zero selects the shared white map and linear sampler. */
-    float alpha_cutoff;
+    uint32_t size;                      /* sizeof(khaoz_assets_material_desc), in bytes. */
+    uint32_t version;                   /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    khaoz_render_resource_token albedo; /* This renderer's texture token, or zero for white and linear sampling. */
+    float alpha_cutoff;                 /* Finite and in [0, 1]. Zero disables alpha masking. */
 } khaoz_assets_material_desc;
 
+/* Each model vertex is float32 position[3], normal[3], color[4], UV[2] and tangent[4], in that order. */
+/* Each outline vertex is a float32 normal[3]. Floats and indices are little-endian. */
 typedef struct khaoz_assets_mesh_desc {
-    uint32_t size;
-    uint32_t version;
-    khaoz_render_resource_token material;
-    uint64_t caller_key; /* A nonzero renderer-independent identity used by frame packets. */
-    uint32_t vertex_count;
-    uint32_t vertex_stride;
-    const void* vertices;
-    uint32_t vertex_bytes;
-    uint32_t outline_stride;
-    const void* outline_normals;
-    uint32_t outline_bytes;
-    uint32_t index_count;
-    const void* indices;
-    uint32_t index_bytes;
-    uint32_t index_format; /* khaoz_gpu_index_format */
+    uint32_t size;                        /* sizeof(khaoz_assets_mesh_desc), in bytes. */
+    uint32_t version;                     /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    khaoz_render_resource_token material; /* A live material token from this renderer. */
+    uint64_t caller_key;                  /* A nonzero renderer-independent identity used by frame packets. */
+    uint32_t vertex_count;                /* Nonzero element count in both vertex streams. */
+    uint32_t vertex_stride;               /* 64 bytes per model vertex. */
+    const void* vertices;                 /* The packed model vertex stream. */
+    uint32_t vertex_bytes;                /* Exactly vertex_count times vertex_stride. */
+    uint32_t outline_stride;              /* 12 bytes per outline normal. */
+    const void* outline_normals;          /* One packed outline normal in the same order as each model vertex. */
+    uint32_t outline_bytes;               /* Exactly vertex_count times outline_stride. */
+    uint32_t index_count;                 /* Nonzero number of indices. */
+    const void* indices;                  /* The packed unsigned index stream. */
+    uint32_t index_bytes;                 /* Exactly index_count times the format's index width in bytes. */
+    uint32_t index_format;                /* khaoz_gpu_index_format selects 2-byte or 4-byte indices. */
 } khaoz_assets_mesh_desc;
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_texture_create(khaoz_renderer_token renderer,

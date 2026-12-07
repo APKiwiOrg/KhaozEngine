@@ -115,6 +115,36 @@ template <typename T> T present(std::optional<T> view) {
     return *view;
 }
 
+void expect_stale_release(const assets_fixture& scene, khaoz_assets_kind kind, khaoz_render_resource_token token) {
+    khaoz_render_refusal refusal{};
+    CHECK(khaoz_assets_release(scene.renderer, token, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+    CHECK(refusal.reason == KHAOZ_ASSETS_REASON_STALE);
+    CHECK(refusal.expected == 0);
+    CHECK(refusal.actual == token);
+    CHECK(refusal.block_kind == kind);
+    CHECK(refusal.renderer == scene.renderer);
+    CHECK(refusal.device == resolve(scene.renderer).gpu.borrow().id());
+}
+
+void check_incompatible_layout(const assets_fixture& scene, bool metal) {
+    auto reflected = rigid_reflection();
+    auto wrong_kind = std::ranges::find(reflected, 1u, &khaoz_gpu_shader_binding_v2::binding);
+    REQUIRE(wrong_kind != reflected.end());
+    wrong_kind->kind = KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER;
+    register_rigid(scene.renderer, metal, reflected);
+
+    const khaoz_assets_material_desc desc{sizeof(desc), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 0, 0.0f};
+    khaoz_render_resource_token material = 1;
+    khaoz_render_refusal refusal{};
+    CHECK(khaoz_assets_material_create(scene.renderer, &desc, &material, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+    CHECK(refusal.reason == KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT);
+    CHECK(refusal.renderer == scene.renderer);
+    CHECK(refusal.device == resolve(scene.renderer).gpu.borrow().id());
+    CHECK(refusal.block_kind == KHAOZ_ASSETS_MATERIAL);
+    CHECK(refusal.descriptor_value == 0);
+    CHECK(material == 0);
+}
+
 struct texel_readback {
     uint32_t mip;
     uint32_t bytes_per_texel;
@@ -158,7 +188,9 @@ void expect_texel(khaoz::render::renderer_state& state, uint32_t binding, gfx::p
     CHECK(std::ranges::equal(bytes, std::as_bytes(std::span{texel})));
 }
 
-void check_textures(khaoz::render::renderer_state& state, khaoz_renderer_token renderer) {
+void check_textures(const assets_fixture& scene) {
+    auto& state = resolve(scene.renderer);
+    const auto renderer = scene.renderer;
     for (const auto policy : {KHAOZ_ASSETS_MIPS_NONE, KHAOZ_ASSETS_MIPS_FULL}) {
         const auto desc = image(policy);
         khaoz_render_resource_token token{};
@@ -173,6 +205,7 @@ void check_textures(khaoz::render::renderer_state& state, khaoz_renderer_token r
             CHECK(std::ranges::equal(last_mip, std::as_bytes(std::span{rgba}).first<4>()));
         }
         ok(khaoz_assets_release(renderer, token, nullptr));
+        expect_stale_release(scene, KHAOZ_ASSETS_TEXTURE, token);
     }
 }
 
@@ -221,6 +254,15 @@ khaoz_assets_mesh_desc mesh_request(khaoz_render_resource_token material, uint32
             format};
 }
 
+void expect_mapped_buffer(const gfx::device& gpu, gfx::buffer_handle staging, std::span<const std::byte> bytes) {
+    const auto device = gpu.borrow().id();
+    void* mapped{};
+    ok(khaoz_gpu_buffer_map(device, staging.id(), KHAOZ_GPU_MAP_READ, &mapped, nullptr));
+    REQUIRE(mapped != nullptr);
+    CHECK(std::ranges::equal(bytes, std::span{static_cast<const std::byte*>(mapped), bytes.size()}));
+    ok(khaoz_gpu_buffer_unmap(device, staging.id(), nullptr));
+}
+
 void expect_buffer(const gfx::device& gpu, gfx::buffer_handle source, std::span<const std::byte> bytes) {
     const auto size = static_cast<uint32_t>(bytes.size());
     const auto staging = gpu.create_buffer(size, gfx::buffer_usage::staging);
@@ -234,14 +276,12 @@ void expect_buffer(const gfx::device& gpu, gfx::buffer_handle source, std::span<
     gpu.submit(commands.borrow());
     REQUIRE(gpu.drain());
 
-    void* mapped{};
-    ok(khaoz_gpu_buffer_map(device, staging.borrow().id(), KHAOZ_GPU_MAP_READ, &mapped, nullptr));
-    REQUIRE(mapped != nullptr);
-    CHECK(std::ranges::equal(bytes, std::span{static_cast<const std::byte*>(mapped), bytes.size()}));
-    ok(khaoz_gpu_buffer_unmap(device, staging.borrow().id(), nullptr));
+    expect_mapped_buffer(gpu, staging.borrow(), bytes);
 }
 
-void check_materials(khaoz::render::renderer_state& state, khaoz_renderer_token renderer, bool metal) {
+void check_materials(const assets_fixture& scene, bool metal) {
+    auto& state = resolve(scene.renderer);
+    const auto renderer = scene.renderer;
     const auto reflected = rigid_reflection();
     register_rigid(renderer, metal, reflected);
     const auto desc = image(KHAOZ_ASSETS_MIPS_NONE);
@@ -285,6 +325,7 @@ void check_materials(khaoz::render::renderer_state& state, khaoz_renderer_token 
                 CHECK(replacement.material_set.id() != draw.material_set.id());
                 REQUIRE(retirement != 0);
                 ok(khaoz_assets_release(renderer, retirement, nullptr));
+                expect_stale_release(scene, KHAOZ_ASSETS_SAMPLING_RETIREMENT, retirement);
             } else {
                 CHECK(replacement.material_set.id() == draw.material_set.id());
                 CHECK(retirement == 0);
@@ -293,6 +334,7 @@ void check_materials(khaoz::render::renderer_state& state, khaoz_renderer_token 
         }
         ok(khaoz_assets_release(renderer, mesh, nullptr));
         CHECK_FALSE(state.assets.mesh(mesh));
+        expect_stale_release(scene, KHAOZ_ASSETS_MESH, mesh);
     }
     khaoz_render_refusal refusal{};
     CHECK(khaoz_assets_release(renderer, texture, &refusal) == KHAOZ_ERROR_WRONG_OWNER);
@@ -309,6 +351,7 @@ void check_materials(khaoz::render::renderer_state& state, khaoz_renderer_token 
     CHECK(refusal.actual == material);
     CHECK(invalid_material == 0);
     ok(khaoz_assets_release(renderer, material, nullptr));
+    expect_stale_release(scene, KHAOZ_ASSETS_MATERIAL, material);
 
     for (const auto [token, reason, status] :
          {std::tuple{texture, KHAOZ_ASSETS_REASON_KIND, KHAOZ_ERROR_WRONG_KIND},
@@ -330,13 +373,48 @@ void check_materials(khaoz::render::renderer_state& state, khaoz_renderer_token 
     CHECK(invalid_material == 0);
 }
 
+void check_submitted_mesh_reader(const assets_fixture& scene, bool metal) {
+    auto& state = resolve(scene.renderer);
+    const auto reflected = rigid_reflection();
+    register_rigid(scene.renderer, metal, reflected);
+    const khaoz_assets_material_desc white{sizeof(white), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 0, 0.0f};
+    khaoz_render_resource_token material{}, mesh{};
+    ok(khaoz_assets_material_create(scene.renderer, &white, &material, nullptr));
+    const auto geometry = mesh_request(material);
+    ok(khaoz_assets_mesh_create(scene.renderer, &geometry, &mesh, nullptr));
+    const auto published = present(state.assets.mesh_for_packet(geometry.caller_key));
+
+    const auto staging = state.gpu.create_buffer(sizeof(normals), gfx::buffer_usage::staging);
+    const auto commands = state.gpu.create_commands();
+    const auto fence = state.gpu.create_fence();
+    const gfx::recorder recorder{state.gpu.borrow(), commands.borrow()};
+    recorder.begin();
+    ok(khaoz_gpu_commands_copy_buffer(state.gpu.borrow().id(), commands.borrow().id(), published.outline_normals.id(),
+                                      0, staging.borrow().id(), 0, sizeof(normals), nullptr));
+    recorder.end();
+    CHECK_FALSE(state.gpu.fence_signaled(fence.borrow()));
+    state.gpu.submit(commands.borrow(), fence.borrow());
+
+    ok(khaoz_assets_mesh_unpublish(scene.renderer, mesh, nullptr));
+    CHECK_FALSE(state.assets.mesh_for_packet(geometry.caller_key));
+    const auto retained = present(state.assets.mesh(mesh));
+    CHECK(retained.outline_normals.id() == published.outline_normals.id());
+    REQUIRE(state.gpu.drain());
+    REQUIRE(state.gpu.fence_signaled(fence.borrow()));
+    ok(khaoz_assets_release(scene.renderer, mesh, nullptr));
+    CHECK_FALSE(state.assets.mesh(mesh));
+
+    expect_mapped_buffer(state.gpu, staging.borrow(), normals);
+    ok(khaoz_assets_release(scene.renderer, material, nullptr));
+}
+
 TEST_SUITE("RenderAssets") {
     TEST_CASE("UploadsBothMipPoliciesAndTheDefaultTexels") {
         khaoz::gpu::test::headless device;
         {
             const assets_fixture scene(device.id);
             auto& state = resolve(scene.renderer);
-            check_textures(state, scene.renderer);
+            check_textures(scene);
             check_placeholders(state);
         }
         device.verify_and_close();
@@ -346,7 +424,25 @@ TEST_SUITE("RenderAssets") {
         khaoz::gpu::test::headless device;
         {
             const assets_fixture scene(device.id);
-            check_materials(resolve(scene.renderer), scene.renderer, false);
+            check_materials(scene, false);
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("CompleteRigidReflectionWithTheWrongKindRefusesTheMaterial") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            check_incompatible_layout(scene, false);
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("SubmittedMeshReaderSurvivesUnpublishingUntilCompletion") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            check_submitted_mesh_reader(scene, false);
         }
         device.verify_and_close();
     }
@@ -613,24 +709,57 @@ TEST_SUITE("RenderAssets") {
     }
 }
 #if defined(__APPLE__)
-TEST_SUITE("RenderAssetsMetal") {
-    TEST_CASE("MetalCreatesRigidBindingsAndUploadsTheSameTexels") {
+struct metal_test_device {
+    khaoz_gpu_handle id{};
+
+    metal_test_device() {
         khaoz_gpu_device_diagnostic_desc request{};
         request.size = sizeof(request);
         request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
         request.backend = KHAOZ_GPU_BACKEND_METAL;
         request.legacy.size = sizeof(request.legacy);
         request.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-        khaoz_gpu_handle device{};
-        ok(khaoz_gpu_device_create_v2(&request, &device, nullptr));
-        {
-            const assets_fixture scene(device, KHAOZ_GPU_BACKEND_METAL);
-            auto& state = resolve(scene.renderer);
-            check_textures(state, scene.renderer);
-            check_placeholders(state);
-            check_materials(state, scene.renderer, true);
-        }
-        ok(khaoz_gpu_device_destroy(device, nullptr));
+        ok(khaoz_gpu_device_create_v2(&request, &id, nullptr));
+    }
+
+    ~metal_test_device() {
+        if (id != 0)
+            khaoz_gpu_device_destroy(id, nullptr);
+    }
+
+    void close() {
+        ok(khaoz_gpu_device_destroy(id, nullptr));
+        id = 0;
+    }
+
+    metal_test_device(const metal_test_device&) = delete;
+    metal_test_device& operator=(const metal_test_device&) = delete;
+};
+
+template <class Test> void on_metal(Test test) {
+    metal_test_device device;
+    {
+        const assets_fixture scene(device.id, KHAOZ_GPU_BACKEND_METAL);
+        test(scene);
+    }
+    device.close();
+}
+
+TEST_SUITE("RenderAssetsMetal") {
+    TEST_CASE("MetalCreatesRigidBindingsAndUploadsTheSameTexels") {
+        on_metal([](const assets_fixture& scene) {
+            check_textures(scene);
+            check_placeholders(resolve(scene.renderer));
+            check_materials(scene, true);
+        });
+    }
+
+    TEST_CASE("CompleteRigidReflectionWithTheWrongKindRefusesTheMaterial") {
+        on_metal([](const assets_fixture& scene) { check_incompatible_layout(scene, true); });
+    }
+
+    TEST_CASE("SubmittedMeshReaderSurvivesUnpublishingUntilCompletion") {
+        on_metal([](const assets_fixture& scene) { check_submitted_mesh_reader(scene, true); });
     }
 }
 #endif

@@ -11,6 +11,7 @@ internal sealed class NativeSceneRenderer : IDisposable
     readonly NativeFramePacketWriter _writer = new();
     readonly NativeRendererHandle _renderer;
     internal NativeSceneAssets Assets { get; }
+    internal ulong Token => _renderer.Token;
 
     internal NativeSceneRenderer(IGpuDevice device)
     {

@@ -32,6 +32,7 @@ class rigid_resources {
     std::array<resource_token, binding_count> defaults_{};
     std::vector<gfx::layout_element> elements_;
     std::array<gfx::resource_binding, binding_count> bindings_{};
+    std::array<gfx::resource_kind, binding_count> binding_kinds_{};
 };
 
 } // namespace khaoz::render

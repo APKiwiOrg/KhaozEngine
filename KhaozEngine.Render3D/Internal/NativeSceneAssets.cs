@@ -90,10 +90,15 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
             : new(resource.Mesh, resource.Gap);
     }
 
+    internal void UnpublishMesh(MeshHandle handle)
+    {
+        if (_meshes.TryGetValue(handle, out var asset) && asset.Mesh != 0)
+            renderer.UnpublishMesh(asset.Mesh);
+    }
+
     internal void RetireMesh(MeshHandle handle, GpuRetireQueue retire)
     {
         if (!_meshes.Remove(handle, out var asset) || asset.Mesh == 0) return;
-        renderer.UnpublishMesh(asset.Mesh);
         retire.Retire(new AssetRetirement(renderer, asset.Mesh, asset.Material));
         if (asset.Texture is { } texture && --texture.References == 0 && texture.Unloaded)
             retire.Retire(new AssetRetirement(renderer, texture.Token));

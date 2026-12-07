@@ -46,6 +46,19 @@ namespace KhaozEngine.Render3D
         /// </summary>
         public void UnloadMesh(MeshHandle h)
         {
+            UnpublishNativeMeshForUnload(h);
+            UnloadMeshCore(h);
+        }
+
+        void UnpublishNativeMeshForUnload(MeshHandle h)
+        {
+            if (_nativeRenderer is { } native && !_disposalComplete &&
+                _slots.IsValid(h.Index, h.Generation) && !_publishedResourceMeshes.Contains(h))
+                native.Assets.UnpublishMesh(h);
+        }
+
+        void UnloadMeshCore(MeshHandle h)
+        {
             if (_disposalComplete) return;
             if (_publishedResourceMeshes.Contains(h))
                 throw new System.InvalidOperationException("A published resource mesh is borrowed. Use ReleaseResource.");

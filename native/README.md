@@ -644,6 +644,28 @@ and local transform. Render3D writes the packet into a pinned arena that grows a
 The digest excludes the header, table and alignment gaps. Record returns a typed frame-recording
 refusal with the renderer and device identifiers.
 
+The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
+Use the host's recording thread and keep its borrowed device, command and target tokens live
+through their use. The renderer releases the resources it creates while the device is live.
+Use checked reset at explicit retirement boundaries. Move assignment also checks release before
+transferring ownership and preserves both wrappers' tokens if release refuses. The noexcept
+destructor makes a best-effort release.
+Validation sinks must return before calling the render ABI. Nested GPU refusals retain their
+operation, status and structured fields independently of the thread-local diagnostic.
+
+Shader entry points name the compiled payload's entry. Slang SPIR-V uses `main`, and MSL
+uses the bundle's source entry name. Precise SPIR-V must already carry the binary32 float-controls
+declaration before program creation.
+
+Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
+The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
+A device drain waits on submitted work and returns the GPU ABI's completion result. A fence-specific
+blocking wait requires GPU ABI support.
+The explicit frame-boundary operation follows GPU ABI support, which currently covers Vulkan.
+RGBA readback takes the source description from the caller. Submit writes to the single-level,
+single-sample RGBA8 source before calling it between recordings. The helper copies to a staging
+texture and returns packed top-left-origin rows.
+
 ## Audio and image domains
 
 ### Device-free audio mixer
@@ -951,9 +973,11 @@ The required GPU roster is independent of CTest registration. Both ABI and drive
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
 When `render` is selected, driver-free jobs require `render.Abi.Descriptors`, and the staged and
-sanitized Vulkan driver jobs require `render.Device.Lifetime`, `render.Device.FramePacket` and
-`render.Device.Loss`. The managed GPU candidate job also requires the Render3D packet digest round trip
-against the staged native library with the regular Vulkan loader.
+sanitized Vulkan driver jobs require `render.Device.Lifetime`, `render.Device.FramePacket`,
+`render.Device.Loss` and `render.Device.Gfx`. The managed GPU candidate job also requires the Render3D
+packet digest round trip against the staged native library with the regular Vulkan loader.
+The macOS native suite also runs the graphics fixture on Metal as `render.Metal.Gfx`.
+Its isolated process requires an API validation device and treats validation errors as fatal through teardown.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory

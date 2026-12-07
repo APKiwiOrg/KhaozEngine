@@ -244,14 +244,15 @@ class NativeCiTests(unittest.TestCase):
             declaration.parent.mkdir(parents=True)
             declaration.write_text(f"{abi}\n{driver}\n", encoding="utf-8")
             render_abi = "render.Abi.Descriptors"
-            render_driver = "render.Device.Lifetime"
-            (declaration.parent / "render.txt").write_text(f"{render_abi}\n{render_driver}\n", encoding="utf-8")
+            render_drivers = ["render.Device.Lifetime", "render.Device.Gfx"]
+            (declaration.parent / "render.txt").write_text(
+                "\n".join([render_abi, *render_drivers]) + "\n", encoding="utf-8")
             for suite, domains, names, required in (
                 ("ctest", "gpu", CTEST_NAMES + [abi], abi),
                 ("ctest-gpu-abi", "", [abi], abi),
                 ("ctest-gpu", "", [driver], driver),
                 ("ctest-gpu", "gpu", [driver], driver),
-                ("ctest-gpu", "gpu;render", [driver, render_driver], render_driver),
+                *(("ctest-gpu", "gpu;render", [driver, *render_drivers], case) for case in render_drivers),
                 ("ctest", "gpu;render", CTEST_NAMES + [abi, render_abi], render_abi),
             ):
                 with self.subTest(suite=suite, domains=domains):

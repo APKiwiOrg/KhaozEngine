@@ -147,6 +147,7 @@ namespace KhaozEngine.Tests.Gpu
         /// visible here too, as a missing red rather than as a missing green.</para>
         /// </summary>
         [GpuFact]
+        [Trait("Regression", "https://github.com/APKiwiOrg/KhaozEngine/issues/2105")]
         public void ASecondUniformBufferReadByTheFragmentStageAloneIsRead()
         {
             if (!MetalDormancy.NativeDeviceAvailable(_out)) return;
@@ -288,6 +289,12 @@ namespace KhaozEngine.Tests.Gpu
                 Outputs = fb.Outputs,
             });
 
+            if (pipeline is MetalGraphicsPipeline metal)
+            {
+                RequireStageBindings(metal.Table, 0, firstStages);
+                RequireStageBindings(metal.Table, 1, secondStages);
+            }
+
             Vector4 firstValue = FirstValue;
             Vector4 secondValue = SecondValue;
             gd.UpdateBuffer(first, 0, in firstValue);
@@ -321,6 +328,14 @@ namespace KhaozEngine.Tests.Gpu
             int at = (((int)Size / 2) * (int)Size + ((int)Size / 2)) * 4;
             return new Color(pixels[at] / 255f, pixels[at + 1] / 255f, pixels[at + 2] / 255f,
                 pixels[at + 3] / 255f);
+        }
+
+        static void RequireStageBindings(MetalShaderIndexTable table, int slot, GpuShaderStages expected)
+        {
+            Assert.Equal(expected.HasFlag(GpuShaderStages.Vertex),
+                table.TryGetIndex(slot, 0, MetalShaderStage.Vertex, out _));
+            Assert.Equal(expected.HasFlag(GpuShaderStages.Fragment),
+                table.TryGetIndex(slot, 0, MetalShaderStage.Fragment, out _));
         }
 
         // WHAT A COLOUR MEANS, so a failure reports a diagnosis rather than three floats. Every arm names a

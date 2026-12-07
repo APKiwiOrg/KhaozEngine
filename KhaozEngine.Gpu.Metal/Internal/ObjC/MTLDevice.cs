@@ -177,25 +177,16 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
             => new(ObjCMsgSend.SendPtr(Handle, ObjCRuntime.Sel("newSamplerStateWithDescriptor:"),
                 descriptor.Handle));
 
-        /// <summary>
-        /// <c>-newRenderPipelineStateWithDescriptor:error:</c>: a +1 pipeline state the caller releases, or nil
-        /// with <paramref name="error"/> describing why.
-        /// <para>
-        /// THIS IS THE COMPILE THAT VALIDATES THE SHADER AGAINST THE PIPELINE. Metal rejects a descriptor whose
-        /// vertex layout, attachment formats or sample count disagree with the compiled functions, and the
-        /// <c>NSError</c> names which. A caller that ignored it would turn "the fragment function writes two
-        /// colour outputs and the pipeline declares three" into an unexplained nil at load time. The error is
-        /// autoreleased, so it is read into a managed string inside the enclosing pool.
-        /// </para>
-        /// </summary>
+        /// <summary>Creates a +1 render pipeline state and returns its borrowed binding reflection.</summary>
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal MTLRenderPipelineState NewRenderPipelineState(MTLRenderPipelineDescriptor descriptor,
-            out NSError error)
+            out IntPtr reflection, out NSError error)
         {
-            IntPtr state = ObjCMsgSend.SendPtrPtrOutPtr(Handle,
-                ObjCRuntime.Sel("newRenderPipelineStateWithDescriptor:error:"), descriptor.Handle,
-                out IntPtr raw);
+            const nuint bindingInfo = 1;
+            IntPtr state = ObjCMsgSend.SendPtrPtrNUIntOutPtrOutPtr(Handle,
+                ObjCRuntime.Sel("newRenderPipelineStateWithDescriptor:options:reflection:error:"),
+                descriptor.Handle, bindingInfo, out reflection, out IntPtr raw);
 
             error = new NSError(raw);
             return new MTLRenderPipelineState(state);

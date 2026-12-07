@@ -8,6 +8,7 @@
     "KhaozEngine.WorldMap.Gui.Tests"
   ],
   "candidate_prefixes": [
+    "KhaozEngine.Tests.Gpu.TemporalDetailExactCostGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.",
     "KhaozEngine.Tests.Gpu.ComputeBufferOrderingGpuTests.",
     "KhaozEngine.Tests.Gpu.OceanFftGoldenTests.",
@@ -71,8 +72,6 @@
       "MetalEarlyFrameSubmissionGpuTests",
       "MetalRecordingAllocationGpuTests",
       "MetalPipelineGpuTests",
-      "MetalShaderGpuTests.MslMetalRejects_CarriesMetalsOwnDiagnostic",
-      "MetalShaderGpuTests.AnEntryPointNameTheLibraryDoesNotCarry_IsItsOwnFailure",
       "MetalShaderGpuTests.ADisposedShaderSet_RefusesRatherThanHandingBackAReleasedFunction",
       "MetalResourceGpuTests.EightDeviceLevelTextureUploads_ShareOneSetupCommandBuffer",
       "MetalResourceGpuTests.MapFlushesThePendingSetupBatchBeforeItDrains",
@@ -381,6 +380,46 @@
     "render-1": [
       [
         "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalDetailExactCostGpuTests.Shipped_fine_programs_store_and_present_what_the_frozen_programs_do"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalDetailExactCostGpuTests.FineQualificationRejectsProductionUpdateUnderTheFrozenKeyAtTheSubmittedDraw"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalDetailExactCostGpuTests.The_aged_shared_view_matches_a_fresh_view_at_the_same_phase_after_a_reset"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalVisibilityResolveAbGpuTests.ProductionResolveWritesTheFrozenDHistoryEveryFrame"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalVisibilityResolveAbGpuTests.ThresholdTilesWriteTheFrozenDHistoryAtTheReleaseThreshold"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalVisibilityResolveAbGpuTests.LargeThresholdFramesWriteTheFrozenDHistoryAcrossPowerOfTwoColumns"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalVisibilityGatherGpuTests.EveryGatherComponentEqualsLoadBits"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalVisibilityGatherGpuTests.SlangGatherComponentsKeepTheLegacyLoadBits"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalVisibilityEquivalenceGpuTests.SlangDecisionMatchesMaterializedDOnOrdinaryAndBinadeCases"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalVisibilitySlangMathGpuTests.SlangMathKeepsLockRoundingHalfPackingAndBinadeBits"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.TemporalFollowLinesGpuTests.A_still_line_keeps_its_energy_beside_a_box_the_orthographic_camera_follows"
       ]
     ],
@@ -388,6 +427,18 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.MixedRegionCopiesRequireEqualPackedTexelWidths"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalLockReleaseProbeGpuTests.BarrierReleaseMatchesItsTwinWithPreciseReported"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.VertexKeepsSeparateMultiplyAdd"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.VertexMultiplyAddPreservesNegativeZero"
       ],
       [
         "KhaozEngine.Render.Tests",
@@ -506,8 +557,7 @@
       "family": "foliage",
       "owner": "T6 S7",
       "reason": [
-        "CompiledProgramsUnavailable",
-        "ComputeNotImplemented"
+        "CompiledProgramsUnavailable"
       ],
       "operation": [
         "CreateShaders",
@@ -537,16 +587,14 @@
         "KhaozEngine.Render3D.Rendering.PointShadowRenderer.CreateFoliagePreparation"
       ],
       "reason": [
-        "CompiledProgramsUnavailable",
-        "ComputeNotImplemented"
+        "CompiledProgramsUnavailable"
       ]
     },
     {
       "family": "temporal",
       "owner": "T6 S7",
       "reason": [
-        "CompiledProgramsUnavailable",
-        "ComputeNotImplemented"
+        "CompiledProgramsUnavailable"
       ],
       "operation": [
         "CreateShaders",
@@ -560,8 +608,7 @@
       "family": "coverage",
       "owner": "T6 S7",
       "reason": [
-        "CompiledProgramsUnavailable",
-        "ComputeNotImplemented"
+        "CompiledProgramsUnavailable"
       ],
       "operation": [
         "CreateShaders",
@@ -594,31 +641,6 @@
     },
     {
       "reason": [
-        "GraphicsResourcesNotImplemented"
-      ],
-      "family": "bundled-graphics",
-      "owner": "T6 S3"
-    },
-    {
-      "reason": [
-        "TextureTransferNotImplemented"
-      ],
-      "family": "texture-transfer",
-      "owner": "T6 S4"
-    },
-    {
-      "reason": [
-        "ComputeNotImplemented"
-      ],
-      "operation": [
-        "CreateTexture",
-        "CreateResourceSet"
-      ],
-      "family": "compute",
-      "owner": "T6 S5"
-    },
-    {
-      "reason": [
         "TimestampUnsupported"
       ],
       "family": "timestamps-and-diagnostics",
@@ -626,19 +648,6 @@
     },
     {
       "reason": [
-        "PresentationNotImplemented"
-      ],
-      "operation": [
-        "Present",
-        "ResizeSwapchain",
-        "SyncToVerticalBlank"
-      ],
-      "family": "headless-presentation",
-      "owner": "T6 S4"
-    },
-    {
-      "reason": [
-        "PresentationNotImplemented",
         "CandidateHeadlessOnly"
       ],
       "family": "window-and-presentation",
@@ -743,6 +752,13 @@
     ]
   },
   "candidate_methods": [
+    "KhaozEngine.Tests.Gpu.TemporalVisibilityGatherGpuTests.EveryGatherComponentEqualsLoadBits",
+    "KhaozEngine.Tests.Gpu.TemporalVisibilityGatherGpuTests.SlangGatherComponentsKeepTheLegacyLoadBits",
+    "KhaozEngine.Tests.Gpu.TemporalVisibilityEquivalenceGpuTests.SlangDecisionMatchesMaterializedDOnOrdinaryAndBinadeCases",
+    "KhaozEngine.Tests.Gpu.TemporalVisibilitySlangMathGpuTests.SlangMathKeepsLockRoundingHalfPackingAndBinadeBits",
+    "KhaozEngine.Tests.Gpu.TemporalLockReleaseProbeGpuTests.BarrierReleaseMatchesItsTwinWithPreciseReported",
+    "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.VertexKeepsSeparateMultiplyAdd",
+    "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.VertexMultiplyAddPreservesNegativeZero",
     "KhaozEngine.Tests.Gpu.TemporalVisibilityEquivalenceGpuTests.ProductionDecisionsMatchFrozenDOnEveryCase",
     "KhaozEngine.Tests.Gpu.TemporalVisibilityEquivalenceGpuTests.BinadeCasesTakeDsPathUnderPositiveJitterAndTheFastPathOtherwise",
     "KhaozEngine.Tests.Gpu.TemporalVisibilityGatherArithmeticGpuTests.EnabledGatherSubstitutionsMatchFrozenD",
@@ -798,6 +814,46 @@
     ]
   },
   "required_theory_rows": {
+    "KhaozEngine.Tests.Gpu.TemporalDetailExactCostGpuTests.Shipped_fine_programs_store_and_present_what_the_frozen_programs_do": [
+      "(preset: Native, shadowed: False, path: Moving)",
+      "(preset: Native, shadowed: False, path: Still)",
+      "(preset: Native, shadowed: False, path: SlowPan)",
+      "(preset: Native, shadowed: False, path: ThirdPan)",
+      "(preset: Native, shadowed: True, path: Moving)",
+      "(preset: Native, shadowed: True, path: Still)",
+      "(preset: Native, shadowed: True, path: SlowPan)",
+      "(preset: Native, shadowed: True, path: ThirdPan)",
+      "(preset: Quality, shadowed: False, path: Moving)",
+      "(preset: Quality, shadowed: False, path: Still)",
+      "(preset: Quality, shadowed: False, path: SlowPan)",
+      "(preset: Quality, shadowed: False, path: ThirdPan)",
+      "(preset: Quality, shadowed: True, path: Moving)",
+      "(preset: Quality, shadowed: True, path: Still)",
+      "(preset: Quality, shadowed: True, path: SlowPan)",
+      "(preset: Quality, shadowed: True, path: ThirdPan)"
+    ],
+    "KhaozEngine.Tests.Gpu.TemporalVisibilityGatherGpuTests.EveryGatherComponentEqualsLoadBits": [
+      "(width: 2560, height: 1440, depth: False)",
+      "(width: 2560, height: 1440, depth: True)",
+      "(width: 1707, height: 960, depth: False)",
+      "(width: 1707, height: 960, depth: True)",
+      "(width: 3342, height: 2160, depth: False)",
+      "(width: 3342, height: 2160, depth: True)"
+    ],
+    "KhaozEngine.Tests.Gpu.TemporalVisibilityGatherGpuTests.SlangGatherComponentsKeepTheLegacyLoadBits": [
+      "(depth: False)",
+      "(depth: True)"
+    ],
+    "KhaozEngine.Tests.Gpu.TemporalVisibilityEquivalenceGpuTests.SlangDecisionMatchesMaterializedDOnOrdinaryAndBinadeCases": [
+      "(binade: False, slowOnly: False)",
+      "(binade: True, slowOnly: False)",
+      "(binade: False, slowOnly: True)"
+    ],
+    "KhaozEngine.Tests.Gpu.TemporalVisibilitySlangMathGpuTests.SlangMathKeepsLockRoundingHalfPackingAndBinadeBits": [
+      "(value: 0.916015625, motion: 1.23456705, reactive: 0.157000005, edge: 0.500244141, column: 2048, jitter: 0.25)",
+      "(value: 0.21875, motion: 2.11299992, reactive: 0.181999996, edge: -3.05175781E-05, column: 2048, jitter: -0.25)",
+      "(value: 0.6875, motion: 1.72399998, reactive: 0.0419999994, edge: 0.125, column: 2048, jitter: 1.40129846E-45)"
+    ],
     "KhaozEngine.Tests.Gpu.PreparedFoliageMotionGpuTests.PreparedFoliageMatchesWorldSpaceMotionThroughAnOriginStepAndCameraCut": [
       "(opaque: False)",
       "(opaque: True)"

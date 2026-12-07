@@ -166,6 +166,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// headroom the depth buys. See <see cref="MetalFramesInFlight"/> for what that is in frames.</summary>
         internal int FramesInFlight { get; }
 
+        internal Action? BeforeSegmentWaitForTests { get; set; }
+
         /// <summary>
         /// THE DEVICE-LEVEL NOTION OF CURRENT: the segment the most recent <see cref="BeginRecording"/> claimed.
         /// Read by <see cref="UpdateBuffer"/> and by <c>Map</c> on a ring-backed buffer, and by NOTHING that
@@ -278,13 +280,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                     long start = Stopwatch.GetTimestamp();
                     try
                     {
-                        // THE BACKPRESSURE WAIT, and MM4's only source. It blocks on the shared event rather than
-                        // spinning, like the Vulkan sibling and unlike the Direct3D 11 one, and the difference is
-                        // the primitive rather than a preference. There a completion poll on the fallback
-                        // mechanism re-enters the submit lock, so a sleeping wait would shut out the submission
-                        // that would end it. Here the wait holds no lock at all and
-                        // waitUntilSignaledValue:timeoutMS: is a real blocking form, so burning a core to avoid a
-                        // syscall would trade the one resource a stalled frame still needs.
+                        BeforeSegmentWaitForTests?.Invoke();
                         _timeline.WaitForValue(target);
                     }
                     finally

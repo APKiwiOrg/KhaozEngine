@@ -4,6 +4,9 @@
 
 #include <doctest/doctest.h>
 
+#include <cstring>
+#include <span>
+
 namespace {
 
 using namespace khaoz::gpu;
@@ -73,6 +76,7 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         SUBCASE("out-of-date present") { driver.next_present_result = VK_ERROR_OUT_OF_DATE_KHR; }
         const opened_window window(driver);
         const auto initial = window.snapshot();
+        const auto expected_present = driver.next_present_result;
         const auto old = driver.acquired_chain;
         const auto writer = window.record_clear(initial.framebuffer);
         window.submit(writer);
@@ -82,6 +86,13 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         driver.hold_next_present = true;
         window.present();
         const auto replacement = window.snapshot();
+        khaoz_gpu_presentation_snapshot_v2 observation{};
+        observation.legacy.size = sizeof(observation);
+        observation.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        REQUIRE(khaoz_gpu_device_read_presentation(window.token, &observation.legacy, nullptr) == KHAOZ_OK);
+        CHECK(observation.present_attempts == 1);
+        CHECK(observation.present_result == expected_present);
+        CHECK(observation.legacy.generation == replacement.generation);
         CHECK(replacement.generation > initial.generation);
         CHECK(driver.completed == driver.submitted);
         CHECK(driver.live_chains.contains(old));
@@ -610,16 +621,67 @@ TEST_SUITE("GpuVulkanWindowFrames") {
     TEST_CASE("WindowPresentationSnapshotRejectsAnInvalidHeader") {
         frame_driver driver;
         const opened_window window(driver);
-        auto snapshot = window.snapshot();
-        SUBCASE("size") { --snapshot.size; }
-        SUBCASE("version") { ++snapshot.version; }
-        constexpr uint64_t unchanged = 42;
-        snapshot.presents = unchanged;
+        const auto initial = window.snapshot();
+        struct guarded_snapshot {
+            khaoz_gpu_presentation_snapshot_v2 output;
+            uint64_t end;
+        };
+        constexpr uint64_t canary = 0x123456789abcdef0;
+        guarded_snapshot buffer{};
+        buffer.end = canary;
+        auto& output = buffer.output;
+        output.legacy.size = sizeof(output);
+        output.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        output.present_attempts = canary;
+        bool extended = true;
+        bool valid = true;
+        SUBCASE("legacy callers only supply the prefix") {
+            output.legacy.size = sizeof(output.legacy);
+            extended = false;
+        }
+        SUBCASE("extended callers supply the entire record") {}
+        SUBCASE("unknown legacy size") {
+            output.legacy.size = sizeof(output.legacy) - 1;
+            valid = false;
+        }
+        SUBCASE("unknown extended size") {
+            --output.legacy.size;
+            valid = false;
+        }
+        SUBCASE("unknown legacy version") {
+            output.legacy.size = sizeof(output.legacy);
+            ++output.legacy.version;
+            valid = false;
+        }
+        SUBCASE("unknown extended version") {
+            ++output.legacy.version;
+            valid = false;
+        }
+        unsigned char before[sizeof(buffer)];
+        std::memcpy(before, &buffer, sizeof(buffer));
         khaoz_gpu_refusal refusal{};
-        CHECK(khaoz_gpu_device_read_presentation(window.token, &snapshot, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-        CHECK(refusal.reason == KHAOZ_GPU_REASON_DESCRIPTOR);
-        CHECK(snapshot.presents == unchanged);
-        CHECK(window.snapshot().presents == 0);
+        const auto status = khaoz_gpu_device_read_presentation(window.token, &output.legacy, &refusal);
+        if (valid) {
+            REQUIRE(status == KHAOZ_OK);
+            CHECK(output.legacy.framebuffer == initial.framebuffer);
+            CHECK(buffer.end == canary);
+            if (extended) {
+                CHECK(output.present_attempts == 0);
+                CHECK(output.present_mode == VK_PRESENT_MODE_FIFO_KHR);
+                CHECK(output.supported_mode_count == 1);
+                CHECK(output.supported_modes[0] == VK_PRESENT_MODE_FIFO_KHR);
+                CHECK(output.instance_api_version == VK_API_VERSION_1_3);
+                CHECK((output.instance_features & KHAOZ_GPU_WINDOW_INSTANCE_SURFACE) != 0);
+                CHECK((output.device_features & KHAOZ_GPU_WINDOW_DEVICE_SWAPCHAIN) != 0);
+            } else {
+                const auto suffix = std::as_bytes(std::span{&buffer, 1}).subspan(sizeof(output.legacy));
+                CHECK(std::memcmp(suffix.data(), before + sizeof(output.legacy), suffix.size()) == 0);
+            }
+        } else {
+            CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_DESCRIPTOR);
+            CHECK(std::memcmp(&buffer, before, sizeof(buffer)) == 0);
+        }
     }
 
     TEST_CASE("WindowFrameRejectedWriterLeavesAcquireAvailableForRetry") {

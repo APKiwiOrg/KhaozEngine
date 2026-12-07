@@ -504,7 +504,9 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
           file=sys.stderr)
     if provenance is not None:
         provenance.update(repository=REPO, workflow=WORKFLOW, run=run["databaseId"],
-                          attempt=pack_job["run_attempt"])
+                          attempt=pack_job["run_attempt"],
+                          rid_artifacts={name: {"id": artifact_id, "sha256": digest}
+                                         for name, (artifact_id, digest) in artifacts.items()})
     return match
 
 
@@ -580,14 +582,14 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
     raise StageUnavailable(f"No successful Product CI run has an available stage for {source['native_inputs']}.")
 
 
-def resolve(explicit, *, hosted_only=False, gpu_suite=None):
+def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None):
     source = pack_source_identity()
     domains = domain_set(subprocess.check_output(
         [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
     ).strip())
     if hosted_only:
         destination = Path(tempfile.mkdtemp(prefix="verified-native-stage-")) / "stage"
-        return hosted_stage(destination, domains, source, verify_repository=True, gpu_suite=gpu_suite)
+        return hosted_stage(destination, domains, source, verify_repository=True, gpu_suite=gpu_suite, rid=rid)
     if explicit:
         return check_stage(Path(explicit).resolve(strict=True), domains, source)
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -612,12 +614,15 @@ def main():
     parser.add_argument("--allow-local-build", action="store_true", help="Use a qualified local build on a hosted miss")
     parser.add_argument("--gpu-suite-rid", choices=LIBRARIES)
     parser.add_argument("--gpu-suite-qualification", type=Path)
+    parser.add_argument("--single-rid", action="store_true", help="Download only the GPU suite's verified RID part")
     args = parser.parse_args()
     if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build) and not args.host:
         parser.error("Host options require --host")
     if bool(args.gpu_suite_rid) != bool(args.gpu_suite_qualification) or args.gpu_suite_rid and not args.hosted_only:
         parser.error("GPU suite qualification requires its RID, output path and --hosted-only")
     gpu_suite = (args.gpu_suite_rid, args.gpu_suite_qualification) if args.gpu_suite_rid else None
+    if args.single_rid and gpu_suite is None:
+        parser.error("--single-rid requires GPU suite qualification")
     explicit = os.environ.get("KHAOZ_NATIVE_STAGE")
     if args.explicit_only and not explicit:
         print("native-stage: set KHAOZ_NATIVE_STAGE to a verified four-RID stage.", file=sys.stderr)
@@ -632,7 +637,9 @@ def main():
                 print(f"native-stage: {error}", file=sys.stderr)
                 return error.code
         else:
-            print(resolve(explicit, hosted_only=args.hosted_only, gpu_suite=gpu_suite))
+            stage = resolve(explicit, hosted_only=args.hosted_only, gpu_suite=gpu_suite,
+                            rid=args.gpu_suite_rid if args.single_rid else None)
+            print(stage.as_posix())
     except GitHubTransientFailure as error:
         print(f"native-stage: {error}", file=sys.stderr)
         return 26

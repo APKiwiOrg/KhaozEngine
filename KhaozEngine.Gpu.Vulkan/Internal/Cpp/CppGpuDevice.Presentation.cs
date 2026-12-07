@@ -47,6 +47,17 @@ internal unsafe partial class CppGpuDevice
         Check(khaoz_gpu_device_configure_presentation(Handle, &request, &refusal), in refusal, operation);
     }
 
+    internal khaoz_gpu_presentation_snapshot_v2 ReadPresentationObservation()
+    {
+        var snapshot = new khaoz_gpu_presentation_snapshot_v2();
+        snapshot.legacy.size = (uint)sizeof(khaoz_gpu_presentation_snapshot_v2);
+        snapshot.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        khaoz_gpu_refusal refusal;
+        Check(khaoz_gpu_device_read_presentation(Handle, &snapshot.legacy, &refusal), in refusal,
+            nameof(ReadPresentationObservation));
+        return snapshot;
+    }
+
     internal khaoz_gpu_presentation_snapshot ReadPresentation()
     {
         var snapshot = new khaoz_gpu_presentation_snapshot

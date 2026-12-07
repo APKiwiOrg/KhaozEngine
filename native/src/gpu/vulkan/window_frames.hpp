@@ -47,6 +47,8 @@ struct window_frames {
     uint64_t acquisitions{};
     uint64_t image_submissions{};
     uint64_t presents{};
+    uint64_t present_attempts{};
+    VkResult present_result{VK_SUCCESS};
     uint64_t last_writer{};
     size_t next_acquire{};
     VkResult driver_result{VK_SUCCESS};

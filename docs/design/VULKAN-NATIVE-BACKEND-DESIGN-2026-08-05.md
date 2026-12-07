@@ -91,7 +91,7 @@ what was rejected from both.
 | V-F7 | Barriers | Every texture has a CANONICAL RESTING LAYOUT derived from its usage bits, and every command list restores it before `End`. That is what makes lists composable in any submit order, which is what the seam promises and what record-time layout tracking on the texture object cannot deliver | B |
 | V-F8 | Barriers | A transition FROM `VK_IMAGE_LAYOUT_UNDEFINED` DISCARDS contents, so it appears as an old layout in exactly two places: a texture's first-ever transition, and a swapchain image being reacquired for a frame that will fully overwrite it. Both asserted at the point of use. This is a determinism rule, not a nicety | B |
 | V-F9 | Barriers | Resource disposal is DEFERRED behind the timeline value of the last submit that referenced the resource, which converts the mid-life-disposal-racing-queued-work defect class from convention-safe to structurally safe | B |
-| V-F10 | Liveness | The `DeviceLiveness` latch is reproduced exactly (X3 precedent). Device destruction calls `vkDeviceWaitIdle` FIRST, unlike the incumbent, which destroys the memory manager and pools and then waits | Both, converged |
+| V-F10 | Liveness | Operational liveness stops work after loss. Managed windowed close retains native ownership through presentation drain and device teardown. | Both, converged |
 | V-W1 | Swapchain | Present-path semantics are reproduced from the incumbent exactly where they are visible only to a human: surface format and colour space, present-mode preference order including `FIFO_RELAXED` under a vsync request, image count, base usage, composite alpha and default clipping. W1's lesson applied where it actually binds | Both, converged |
 | V-W2 | Swapchain | Two deliberate departures from that reproduction, both bugs rather than behaviours: `preTransform` reads `currentTransform` rather than being hardcoded to `IDENTITY`, and the sRGB fallback that compares an already-`Undefined` format is not reproduced | Both, converged |
 | V-W3 | Swapchain | The every-frame CPU acquire stall is NOT reproduced. Acquire signals a binary semaphore the frame's submit waits on at `COLOR_ATTACHMENT_OUTPUT`, and the submit signals a render-finished semaphore the present waits on. Behind `KE_VULKAN_ACQUIRE=stall`. Section 2.6 shows this is FORCED by V-T4 rather than merely preferred | Both, judge's argument |
@@ -1491,10 +1491,10 @@ disposal racing queued async work", one of the four defects the CI workflow head
 engine-side, from convention-safe into a structural property of the backend. The engine's own `WaitForIdle`
 calls stay, because they are the portable seam's contract.
 
-**Liveness (V-F10).** The `DeviceLiveness` latch is reproduced exactly: a shared volatile token flipped inside
-the lifecycle lock before the real device is destroyed, every wrapper's `Dispose` gated on it,
-`IGpuFence.Signaled` reading true after death, `WaitForIdle` a no-op after death. Device destruction calls
-`vkDeviceWaitIdle` FIRST, unlike the incumbent, which destroys the memory manager and pools and then waits.
+**Liveness (V-F10).** The operational liveness token flips when loss is observed or before device destruction.
+`IGpuFence.Signaled` then reads true and ordinary `WaitForIdle` returns immediately. The managed windowed
+device tracks its native ownership separately. Its terminal close drains presentation and calls
+`vkDeviceWaitIdle` before releasing device-owned children, the device, the surface and the instance lease.
 
 ---
 
@@ -1940,11 +1940,11 @@ MesaLlvmpipe` and lands in the EXISTING `softwareAdapter` telemetry field.
 `vkAcquireNextImageKHR`, `vkWaitSemaphores`, `vkGetSemaphoreCounterValue`, `vkMapMemory`, `vkDeviceWaitIdle` and
 every creation call. Every result is checked in EVERY configuration, because the incumbent's `CheckResult` is
 `[Conditional("DEBUG")]` and a latch built on that shape would never fire in Release. On loss the call name and
-result are latched IMMEDIATELY at the fault site, the liveness token flips so all subsequent disposals are
-no-ops, and the reason surfaces through the existing `deviceLossReason` header field. Where `VK_EXT_device_fault`
-is present its address and vendor information are appended. That closes #427 for the Vulkan leg on the day the
-backend lands, which is the correct time, because retrofitting the reporting after the first field crash wastes
-the crash.
+result are latched at the fault site and the operational liveness token flips. Mapping then refuses the
+lost device. The windowed device tracks native ownership separately so terminal close can destroy its
+native objects. An unresolved mandatory child keeps the device and borrowed window live, as required
+by the [managed windowed close contract](../../KhaozEngine.Gpu.Vulkan/README.md). The loss reason
+surfaces in the `deviceLossReason` header field. Where `VK_EXT_device_fault` is present its address and vendor information are appended.
 
 **Validation and debug utils (V-G3, V-G5).** `KE_VULKAN_VALIDATION` takes `0` (default), `1`
 (`VK_LAYER_KHRONOS_validation` plus a `VK_EXT_debug_utils` messenger pumping into the engine logger through a

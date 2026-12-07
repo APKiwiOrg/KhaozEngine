@@ -24,6 +24,7 @@
     <InternalsVisibleTo Include="PhysicsTrace" />
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Native" />
     <InternalsVisibleTo Include="NativeSmoke" />
+    <InternalsVisibleTo Include="VulkanWindowSmoke" />
     <InternalsVisibleTo Include="KhaozEngine.Render2D" />
     <InternalsVisibleTo Include="KhaozEngine.Render3D" />
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />

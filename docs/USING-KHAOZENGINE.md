@@ -21880,9 +21880,9 @@ with a WARN.
 second job running the golden and compute subset under `sync`. What that leg CANNOT see is the whole of the
 presentation path: a headless Vulkan device enables no surface extension at all, which is what lets the golden
 suite run on a machine with no display server, so every resize, present-mode change and fullscreen toggle is
-validated separately. The dispatch-only window-system probe records whether the hosted software driver can
-create a surface, present, and observe matching completion. Windowed engine behavior still needs its own
-evidence. See the [native probe reference](../native/README.md#gpu-domain).
+validated separately. The dispatch-only window-system probe records surface admission, present and matching
+completion on the hosted software drivers. It also compares capture, resize, VSync and close receipts from the
+two providers through AppWindow. See [window-system qualification](CROSS-PLATFORM.md#vulkan-window-system-qualification).
 
 Call it unconditionally anyway, and on every OS. Unlike `KhaozEngine.Gpu.D3D11` there is no platform guard to
 read first and none to add: Vulkan is not a Windows API, the same managed code runs everywhere, the loader is

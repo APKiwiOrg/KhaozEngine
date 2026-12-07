@@ -1,8 +1,11 @@
 using System;
+using System.Diagnostics;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Physics.Jolt;
+
+internal readonly record struct JoltRebaseWork(int FullPlacements, int InventoryLeaves);
 
 public sealed partial class JoltPhysicsWorld
 {
@@ -20,8 +23,30 @@ public sealed partial class JoltPhysicsWorld
         }
     }
 
-    public unsafe void Rebase(Vector3 newOrigin)
+    public void Rebase(Vector3 newOrigin)
     {
+        JoltRebaseProfile profile = default;
+        RebaseCore(newOrigin, ref profile, out _);
+    }
+
+    internal JoltRebaseWork RebaseWithWorkForTests(Vector3 newOrigin)
+    {
+        JoltRebaseProfile profile = default;
+        RebaseCore(newOrigin, ref profile, out var work);
+        return work;
+    }
+
+    internal JoltRebaseProfile ProfileRebase(Vector3 newOrigin)
+    {
+        var profile = new JoltRebaseProfile { Started = Stopwatch.GetTimestamp() };
+        RebaseCore(newOrigin, ref profile, out var work);
+        profile.Work = work;
+        return profile;
+    }
+
+    private unsafe void RebaseCore(Vector3 newOrigin, ref JoltRebaseProfile profile, out JoltRebaseWork work)
+    {
+        work = default;
         using var write = _gate.EnterWrite();
         RequireLive();
         Vector3 delta = _origin - newOrigin;
@@ -31,9 +56,9 @@ public sealed partial class JoltPhysicsWorld
             return;
 
         long generation = checked(_geometryGeneration + 1);
-        long staticGeneration = checked(_staticGeneration + 1);
-        if (!_proofEvidence.TryStageRebase(newOrigin, generation, out var proof))
+        if (!_proofEvidence.TryStageRebase(newOrigin, generation, ref profile, out var proof, out work))
             throw new PhysicsEvidencePublicationException(pendingTick: null, generation);
+        profile.StagedEvidence = profile.Timestamp();
         _pendingReadback.Reserve(_evidence.Bodies.Length, _evidence.Contacts.Length);
         var bodies = _pendingReadback.Bodies.AsMemory(0, _evidence.Bodies.Length);
         var contacts = _pendingReadback.Contacts.AsMemory(0, _evidence.Contacts.Length);
@@ -48,12 +73,13 @@ public sealed partial class JoltPhysicsWorld
             RefreshFaultState();
             PhysicsBatch.Check(status);
         }
+        profile.CommittedNative = profile.Timestamp();
 
         _proofEvidence.Published(generation, proof);
         (_completedReadback, _pendingReadback) = (_pendingReadback, _completedReadback);
         _evidence = new TickEvidence(_evidence.Tick, bodies, contacts);
         _geometryGeneration = generation;
-        _staticGeneration = staticGeneration;
         _origin = newOrigin;
+        profile.PublishedEvidence = profile.Timestamp();
     }
 }

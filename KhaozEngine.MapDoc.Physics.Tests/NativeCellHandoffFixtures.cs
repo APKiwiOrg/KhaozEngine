@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -17,7 +18,6 @@ using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Support;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Replication;
 using KhaozEngine.Sharding;
 using KhaozEngine.Tests.MapDoc.Scene;
@@ -168,7 +168,7 @@ internal static class NativeCellHandoffFixtures
         var registry = new ReplicationRegistry();
         registry.Register<Actor>(1, (v, w) => { w.Write(v.Position.X); w.Write(v.Position.Y); w.Write(v.Position.Z); },
             r => new() { Position = new(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()) });
-        return new(64, 0.1f, registry, 64, 4, Locate, physicsFactory: _ => new BepuPhysicsWorld());
+        return new(64, 0.1f, registry, 64, 4, Locate, physicsFactory: _ => PhysicsBackendWorlds.CreateDefault());
     }
 
     static bool Locate(World world, Entity entity, out float x, out float z)

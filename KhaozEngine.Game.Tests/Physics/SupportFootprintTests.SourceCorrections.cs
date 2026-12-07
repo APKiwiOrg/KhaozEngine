@@ -11,24 +11,27 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    [Theory]
-    [InlineData(FootprintPartition.Boxes)]
-    [InlineData(FootprintPartition.Hulls)]
-    [InlineData(FootprintPartition.Mesh)]
-    public void YawRotatedCrateEdgeKeepsVerticalWallsInCompleteQuery(FootprintPartition partition)
+    public static IEnumerable<object[]> YawCrateRows() => PhysicsBackendWorlds.WithBackends(
+        new object[][] { new object[] { FootprintPartition.Boxes }, new object[] { FootprintPartition.Hulls },
+            new object[] { FootprintPartition.Mesh } });
+
+    [Theory, MemberData(nameof(YawCrateRows)), Trait("Category", "PhysicsParity")]
+    public void YawRotatedCrateEdgeKeepsVerticalWallsInCompleteQuery(FootprintPartition partition, bool candidate)
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate);
         Vector3 axis = InstallYawCrate(scene, partition);
         var request = Request(x: axis.X, z: axis.Z);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
         CheckQueryOracle(scene, request, result, members, joins);
         Assert.Equal(SupportProposalStatus.Contact, result.FootVerdict.Status);
         Assert.Contains(members.Take(result.Members), m => !m.HasDiscMaximum);
         Assert.Contains(members.Take(result.Members), m => m.HasDiscMaximum && m.DiscHeightLower <= 0.25 && m.DiscHeightUpper >= 0.25);
+        Assert.Equal(!candidate, scene.Physics is BepuPhysicsWorld);
+        if (candidate) return;
         var walls = CapturedPolygons(scene, request).Where(p =>
         {
             OracleFace face = scene.Faces.Single(f => f.Static == p.Static && f.ElementId == p.ElementId);
@@ -50,7 +53,7 @@ public partial class SupportFootprintTests
     public void ProposalInteriorKeepsEveryDecidedFastEdge(bool boundary)
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate: false);
         scene.Install(new TriangleMeshShape([new(-2, 0, -2), new(2, 0, -2), new(2, 0, 2)], [0, 1, 2]),
             new(new(0, 0.125f, 0), Quaternion.CreateFromAxisAngle(boundary ? Vector3.UnitY : Vector3.UnitZ, 0.65f)));
         var request = Request();
@@ -78,7 +81,7 @@ public partial class SupportFootprintTests
     public void WarmRepresentedSourceInteriorKeepsScratchBounded(bool general)
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate: false);
         Vector3 Local(float x, float z) => new(x, 0.25f * x + 0.125f * z, z);
         Quaternion rotation = general ? Quaternion.CreateFromYawPitchRoll(0.3f, 0.2f, 0.65f) :
             Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f);

@@ -7,7 +7,9 @@ using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Movement.ContactNavigationBaselineTests;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
@@ -16,36 +18,40 @@ namespace KhaozEngine.Tests.Movement;
 
 public class ParallelContactBakeTests
 {
-    public static TheoryData<string> Fixtures => new(Hashes.Keys);
+    public static IEnumerable<object[]> Fixtures =>
+        PhysicsBackendWorlds.WithBackends(Hashes.Keys.Select(fixture => new object[] { fixture }));
 
     static Dictionary<string, string> Hashes => ContactNavigationBaselineTests.Baselines
         .ToDictionary(row => (string)row[0], row => (string)row[1]);
 
-    [Theory]
+    [Theory, Trait("Category", "PhysicsParity")]
     [MemberData(nameof(Fixtures))]
-    public void EveryDegreeMatchesTheSerialBaseline(string fixture)
+    public void EveryDegreeMatchesTheSerialBaseline(string fixture, bool candidate)
     {
-        BaselineBake serial = BuildFixture(fixture);
+        BaselineBake serial = BuildFixture(fixture, candidate: candidate);
         foreach (int degree in new[] { 1, 2, 3, 8 })
-            AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(degree)));
+            AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(degree), candidate), candidate);
     }
 
-    [Fact]
-    public void DegreeAboveTheRowCountMatchesTheBaseline()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void DegreeAboveTheRowCountMatchesTheBaseline(bool candidate)
     {
         const string fixture = "multi-layer-row-bands";
-        BaselineBake serial = BuildFixture(fixture);
+        BaselineBake serial = BuildFixture(fixture, candidate: candidate);
         Assert.True(serial.Bake.GetProfile("player").Space.Layers[0].Height < 16);
-        AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(16)));
+        AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(16), candidate), candidate);
     }
 
-    static void AssertMatchesBaseline(string fixture, BaselineBake serial, BaselineBake parallel)
+    static void AssertMatchesBaseline(string fixture, BaselineBake serial, BaselineBake parallel, bool candidate)
     {
         Assert.Equal(serial.Bake.ProfileNames, parallel.Bake.ProfileNames);
         foreach (string name in serial.Bake.ProfileNames)
             SameGraphBits(serial.Bake.GetProfile(name), parallel.Bake.GetProfile(name));
         AssertFixture(fixture, parallel);
-        Assert.Equal(Hashes[fixture], Convert.ToHexStringLower(SHA256.HashData(NormalizeFile(parallel))));
+        byte[] bytes = NormalizeFile(parallel);
+        if (candidate) Assert.Equal(NormalizeFile(serial), bytes);
+        else Assert.Equal(Hashes[fixture], Convert.ToHexStringLower(SHA256.HashData(bytes)));
     }
 
     [Fact]
@@ -75,9 +81,8 @@ public class ParallelContactBakeTests
 
             int workers = serial.Space.Layers[0].Height;
             Assert.Equal(workers, workerRecorders.Count(recorder => recorder is not null));
-            // Every proof counts the same. Each extra worker adds one first pin. The workers bind the world forms
-            // the serial build published, since no static changed between the builds.
-            Assert.True(serialCounts.WorldFormBuilds > 0);
+            if (scene.Physics is BepuPhysicsWorld) Assert.True(serialCounts.WorldFormBuilds > 0);
+            else Assert.Equal(0, serialCounts.WorldFormBuilds);
             Assert.Equal(0, parallelCounts.WorldFormBuilds);
             Assert.Equal(serialCounts with { PhysicsLeases = 0, MovementLeases = 0, ProducerPins = 0, WorldFormBuilds = 0 },
                 parallelCounts with { PhysicsLeases = 0, MovementLeases = 0, ProducerPins = 0 });

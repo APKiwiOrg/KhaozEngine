@@ -70,7 +70,7 @@ internal static class DescentGeometry
         { var a = polygon[i]; var b = polygon[(i + 1) % polygon.Count]; area += a.X * b.Z - b.X * a.Z; }
         return area.Sign < 0 ? default(DescentNumber) - area : area;
     }
-    static DescentNumber Cross(DescentPoint a, DescentPoint b, DescentPoint p) =>
+    internal static DescentNumber Cross(DescentPoint a, DescentPoint b, DescentPoint p) =>
         (b.X - a.X) * (p.Z - a.Z) - (b.Z - a.Z) * (p.X - a.X);
     internal static List<DescentPoint> Clip(List<DescentPoint> input, DescentPoint a, DescentPoint b)
     {
@@ -108,6 +108,13 @@ internal static class DescentGeometry
             result = signed.Sign >= 0 ? Clip(result, a, b) : Clip(result, b, a);
         }
         return result;
+    }
+    internal static bool SameFromVertex(ReadOnlySpan<PhysicsEvidencePoint> first, ReadOnlySpan<PhysicsEvidencePoint> second, int start)
+    {
+        if (first.Length != second.Length) return false;
+        for (int i = 0; i < first.Length; i++)
+            if (first[i] != second[(i + start) % second.Length]) return false;
+        return true;
     }
     internal static bool Contains(ReadOnlySpan<PhysicsEvidencePoint> points, double x, double z) =>
         ContainsPoint(Project(points), new(x, z));

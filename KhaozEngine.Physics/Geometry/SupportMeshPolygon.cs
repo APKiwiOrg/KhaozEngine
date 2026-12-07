@@ -7,7 +7,17 @@ internal static class SupportMeshPolygon
     internal static CapsuleFeatureStatus Capture(Vector3 a, Vector3 b, Vector3 c, StaticHandle owner, int id,
         in InstalledPoseOperator transform, SupportPolygonPool pool, bool exactZeroProducts, out SupportPolygon? polygon)
     {
-        polygon = null;
+        var candidate = pool.Rent();
+        var status = CaptureInto(a, b, c, owner, id, transform, candidate, exactZeroProducts, out bool admitted);
+        if (!admitted) pool.ReturnLast();
+        polygon = admitted ? candidate : null;
+        return status;
+    }
+
+    internal static CapsuleFeatureStatus CaptureInto(Vector3 a, Vector3 b, Vector3 c, StaticHandle owner, int id,
+        in InstalledPoseOperator transform, SupportPolygon polygon, bool exactZeroProducts, out bool admitted)
+    {
+        admitted = false;
         if (CapsuleFeatureTopology.TransformVertex(a, transform, out FeaturePoint worldA, exactZeroProducts) !=
                 CapsuleFeatureStatus.Complete ||
             CapsuleFeatureTopology.TransformVertex(b, transform, out FeaturePoint worldB, exactZeroProducts) !=
@@ -20,7 +30,6 @@ internal static class SupportMeshPolygon
         // as Cross(ac, ab), as CapsuleFeatureMesh does. Wound A, C, B, the polygon's inside convention carries it.
         FeaturePoint ac = transform.Edge(a, c, exactZeroProducts), ab = transform.Edge(a, b, exactZeroProducts);
         FeaturePoint normal = FeaturePoint.Cross(ac, ab, exactZeroProducts);
-        polygon = pool.Rent();
         polygon.Begin(owner, id, 3);
         polygon.BeginSource(transform);
         polygon.SetSource(0, a);
@@ -33,12 +42,7 @@ internal static class SupportMeshPolygon
         // A sliver keeps its bounded normal. A triangle whose normal cannot be bounded away from zero has no
         // certifiable surface and no area to stand on, and its edges belong to its neighbours, so like an exactly
         // degenerate one it is not a member.
-        if (!polygon.NormalLength.IsResolved || !(polygon.NormalLength.Lower > 0))
-        {
-            pool.ReturnLast();
-            polygon = null;
-            return CapsuleFeatureStatus.Complete;
-        }
+        admitted = polygon.NormalLength.IsResolved && polygon.NormalLength.Lower > 0;
         return CapsuleFeatureStatus.Complete;
     }
 

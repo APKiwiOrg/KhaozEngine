@@ -34,8 +34,8 @@ public class ShellMotionTests
         Vector3 feet = Vector3.Zero;
         Vector2 move = new(0.15f, 0.05f);
 
-        float lift = ShellMotion.LiftWithQueries(DryQueries.For(null, null, scene.World, null, Tuning), feet, Tuning);
-        ShellSweep sweep = Sweep(scene.World, feet, move, lift);
+        float lift = ShellMotion.LiftWithQueries(DryQueries.For(null, null, scene.Physics, null, Tuning), feet, Tuning);
+        ShellSweep sweep = Sweep(scene.Physics, feet, move, lift);
 
         Assert.Equal(Tuning.StepHeight, lift);
         Assert.Equal(move, sweep.Achieved);
@@ -47,7 +47,7 @@ public class ShellMotionTests
     {
         using FootSupportScene scene = Wall();
 
-        ShellSweep sweep = Sweep(scene.World, new Vector3(0.39f, 0, 0), new Vector2(0.3f, 0));
+        ShellSweep sweep = Sweep(scene.Physics, new Vector3(0.39f, 0, 0), new Vector2(0.3f, 0));
 
         Assert.Equal(1f - 0.4f - 0.001f - 0.39f, sweep.Achieved.X, 1e-5f);
         Assert.Equal(0f, sweep.Achieved.Y, 1e-6f);
@@ -64,7 +64,7 @@ public class ShellMotionTests
         float angle = FootSupportScenes.Radians(degrees);
         Vector2 move = new(0.3f * MathF.Cos(angle), 0.3f * MathF.Sin(angle));
 
-        ShellSweep sweep = Sweep(scene.World, new Vector3(0.5f, 0, 0), move);
+        ShellSweep sweep = Sweep(scene.Physics, new Vector3(0.5f, 0, 0), move);
 
         Assert.True(sweep.Blocked);
         Assert.InRange(sweep.Achieved.X, 0.1f - 2 * Skin, 0.1f);
@@ -79,23 +79,25 @@ public class ShellMotionTests
         // (0.6, 0.6), 0.1 from each face.
         using FootSupportScene scene = Floor().Flat("wallX", 1, 2, -5, 2, 3).Flat("wallZ", -4, 2, 1, 2, 3);
 
-        ShellSweep sweep = Sweep(scene.World, new Vector3(0.5f, 0, 0.5f), new Vector2(0.3f, 0.3f));
+        ShellSweep sweep = Sweep(scene.Physics, new Vector3(0.5f, 0, 0.5f), new Vector2(0.3f, 0.3f));
 
         Assert.True(sweep.Blocked);
         Assert.InRange(sweep.Achieved.X, 0.1f - 2 * Skin, 0.1f);
         Assert.InRange(sweep.Achieved.Y, 0.1f - 2 * Skin, 0.1f);
     }
 
-    // A gap of 0 starts exactly touching, where the sweep reports distance 0 with a zero normal.
+    // The face at one capsule radius gives exact tangency at x = 0.
     [Theory]
     [InlineData(Skin)]
     [InlineData(0f)]
     public void MovingParallelAlongAWallKeepsFullSpeed(float gap)
     {
-        using FootSupportScene scene = Wall();
+        float radius = Tuning.CapsuleRadius;
+        using FootSupportScene scene = Floor().Add("wall", new BoxShape(new(radius, 1.5f, 5)),
+            Pose.At(new(2 * radius, 1.5f, 0)));
         Vector2 move = new(0, 0.3f);
 
-        ShellSweep sweep = Sweep(scene.World, new Vector3(1f - 0.4f - gap, 0, -1), move);
+        ShellSweep sweep = Sweep(scene.Physics, new Vector3(-gap, 0, -1), move);
 
         Assert.Equal(move, sweep.Achieved);
         Assert.False(sweep.Blocked);
@@ -108,7 +110,7 @@ public class ShellMotionTests
         using FootSupportScene scene = Floor().Flat("crate", 0.5f, 1.5f, -1, 1, FootSupportScenes.CrateTop);
         Vector2 move = new(0.3f, 0);
 
-        ShellSweep sweep = Sweep(scene.World, Vector3.Zero, move);
+        ShellSweep sweep = Sweep(scene.Physics, Vector3.Zero, move);
 
         Assert.Equal(move, sweep.Achieved);
         Assert.False(sweep.Blocked);
@@ -120,7 +122,7 @@ public class ShellMotionTests
         // The ceiling underside is 0.1 above the shell top at 1.8.
         using FootSupportScene scene = Floor().Slab("ceiling", new Vector3(0, 2.1f, 0), 0, 3, 3, 0.2f);
 
-        float lift = ShellMotion.LiftWithQueries(DryQueries.For(null, null, scene.World, null, Tuning), Vector3.Zero, Tuning);
+        float lift = ShellMotion.LiftWithQueries(DryQueries.For(null, null, scene.Physics, null, Tuning), Vector3.Zero, Tuning);
 
         Assert.Equal(0.1f - Skin, lift, 1e-5f);
     }
@@ -130,13 +132,13 @@ public class ShellMotionTests
     {
         // The box face at x 0.35 is 0.05 inside the shell side at x 0.4.
         using FootSupportScene scene = Floor().Flat("box", 0.35f, 1.35f, -1, 1, 3);
-        Assert.True(Overlaps(scene.World, Vector3.Zero));
+        Assert.True(Overlaps(scene.Physics, Vector3.Zero));
 
-        Vector3 feet = ShellMotion.RecoverWithQueries(DryQueries.For(null, null, scene.World, null, Tuning), Vector3.Zero,
+        Vector3 feet = ShellMotion.RecoverWithQueries(DryQueries.For(null, null, scene.Physics, null, Tuning), Vector3.Zero,
             Tuning, out bool cleared);
 
         Assert.True(cleared);
-        Assert.False(Overlaps(scene.World, feet));
+        Assert.False(Overlaps(scene.Physics, feet));
         Assert.InRange(feet.X, -0.05f - 2 * Skin, -0.05f);
         Assert.Equal(0f, feet.Y, 1e-5f);
         Assert.Equal(0f, feet.Z, 1e-5f);
@@ -149,7 +151,7 @@ public class ShellMotionTests
         // into the other: an overlap of 0.1, then 0.201 on alternating sides for every later pass.
         using FootSupportScene scene = Floor().Flat("left", -2, -0.3f, -1, 1, 3).Flat("right", 0.3f, 2, -1, 1, 3);
 
-        Vector3 feet = ShellMotion.RecoverWithQueries(DryQueries.For(null, null, scene.World, null, Tuning), Vector3.Zero,
+        Vector3 feet = ShellMotion.RecoverWithQueries(DryQueries.For(null, null, scene.Physics, null, Tuning), Vector3.Zero,
             Tuning, out bool cleared);
 
         Assert.False(cleared, $"Recovered to {feet}");
@@ -162,12 +164,12 @@ public class ShellMotionTests
         // The block encloses the whole shell. Its true MTV is the 1.4 m exit through a side face.
         using FootSupportScene scene = Floor().Flat("block", -1, 1, -1, 1, 3);
 
-        Vector3 feet = ShellMotion.RecoverWithQueries(DryQueries.For(null, null, scene.World, null, Tuning), Vector3.Zero,
+        Vector3 feet = ShellMotion.RecoverWithQueries(DryQueries.For(null, null, scene.Physics, null, Tuning), Vector3.Zero,
             Tuning, out bool cleared);
 
         Assert.True(cleared, $"Recovered to {feet}");
         Assert.True(float.IsFinite(feet.X) && float.IsFinite(feet.Y) && float.IsFinite(feet.Z), $"{feet}");
-        Assert.False(Overlaps(scene.World, feet));
+        Assert.False(Overlaps(scene.Physics, feet));
         Assert.True(MathF.Max(MathF.Abs(feet.X), MathF.Abs(feet.Z)) >= 1.4f, $"{feet}");
     }
 

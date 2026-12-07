@@ -8,7 +8,9 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.NetWorld.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
 
@@ -26,15 +28,16 @@ internal sealed class ContactNavigationReuseFixture : IDisposable
         DisableInitialHoldReuse = mode != ContactNavigationReuseMode.Combined,
     };
 
-    internal static ContactNavigationBaselineTests.BaselineBake Build(string fixture, ContactNavigationReuseMode mode, int degree)
+    internal static ContactNavigationBaselineTests.BaselineBake Build(string fixture, ContactNavigationReuseMode mode, int degree,
+        bool candidate)
     {
         using var hooks = ContactNavigationBuildHooks.Install(Hooks(mode));
         var execution = new NavBakeExecution(degree) { UseStableContactHoldReuse = mode == ContactNavigationReuseMode.Combined };
         return fixture switch
         {
-            "wide-lip-576" => ContactNavigationReuseWorkFixtures.WideLip(execution),
-            "single-flat" => ContactNavigationReuseWorkFixtures.SingleFlat(execution),
-            _ => ContactNavigationBaselineTests.BuildFixture(fixture, execution),
+            "wide-lip-576" => ContactNavigationReuseWorkFixtures.WideLip(execution, candidate),
+            "single-flat" => ContactNavigationReuseWorkFixtures.SingleFlat(execution, candidate),
+            _ => ContactNavigationBaselineTests.BuildFixture(fixture, execution, candidate),
         };
     }
 
@@ -131,7 +134,7 @@ internal sealed class ContactNavigationReuseFixture : IDisposable
     readonly IPhysicsWorldQueryView? _unsupported;
 
     internal ContactNavigationReuseFixture(bool physicsWins = false, bool unsupported = false, bool skippedFloor = false,
-        int maxSteps = 160, bool candidate = false)
+        int maxSteps = 160, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         float top = skippedFloor ? 1 : physicsWins ? 0.125f : 0;
         From = new(-0.075f, top, 0.125f);
@@ -179,10 +182,11 @@ internal sealed class ContactNavigationReuseFixture : IDisposable
 
     // Lower the existing backend memo limit before its first publication.
     internal static void LimitSession(object session, int capacity) =>
-        ((KhaozEngine.Physics.Bepu.BepuPhysicsWorld.FootprintReuseSession)session).LimitMemoForTests(capacity);
+        ((BepuPhysicsWorld.FootprintReuseSession)session).LimitMemoForTests(capacity);
 
     internal IEnumerable<(object Session, SupportFootprintReuseDomain Domain)> ActiveSessions() =>
-        Scene.Physics.CurrentThreadReuseSessionsForTests.Select(session => ((object)session, session.DomainForTests));
+        Assert.IsType<BepuPhysicsWorld>(Scene.World).CurrentThreadReuseSessionsForTests
+            .Select(session => ((object)session, session.DomainForTests));
 
     internal byte[] Build(NavBakeExecution? execution = null) => ContactBakeFile.Write(GroundNavigationBake.Create(
         Bake, ContactBakeFile.Sources(), [new("player", Tuning, default)], execution));

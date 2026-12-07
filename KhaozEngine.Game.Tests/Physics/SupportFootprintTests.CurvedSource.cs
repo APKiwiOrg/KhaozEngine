@@ -1,8 +1,6 @@
 using System;
 using System.Numerics;
-using BepuPhysics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
@@ -78,7 +76,7 @@ public partial class SupportFootprintTests
     [InlineData(0.2692306339740753f, 0.6538458466529846f, -0.3125f, 0.75f, 0.8125f)]
     public void CurvedFiniteAxisOnCoreBoundingCircleKeepsBothRoles(float y, float w, float x, float z, float half)
     {
-        var pose = new RigidPose(new(0, -0.25f, 0), new Quaternion(0.5f, y, 0.5f, w));
+        var pose = new Pose(new(0, -0.25f, 0), new Quaternion(0.5f, y, 0.5f, w));
         var leaf = RepresentedLeaf(SupportCurvedShape.Cylinder, pose, 0.25, half);
         var kernel = new SupportFootprintCurved(NewCurvedWork());
         var request = Request(x: x, z: z, lower: -2, upper: 2);
@@ -105,7 +103,7 @@ public partial class SupportFootprintTests
     [InlineData(-0.15625f, 0.375f)]
     public void CurvedCapsuleEnclosingCoreLineKeepsBothRoles(float x, float z)
     {
-        var pose = new RigidPose(new(0, -0.25f, 0),
+        var pose = new Pose(new(0, -0.25f, 0),
             new Quaternion(0.5f, 0.2692306339740753f, 0.5f, 0.6538458466529846f));
         CheckCurvedCoreLine(SupportCurvedShape.Capsule, pose, 0.8125f, 0, x, z);
     }
@@ -115,7 +113,7 @@ public partial class SupportFootprintTests
     [InlineData(-0.1875f, -0.078125f)]
     public void CurvedCapsuleCrestOnDiscBoundaryKeepsSignedAxisAndFootprint(float x, float z)
     {
-        var pose = new RigidPose(new(0, -0.25f, 0),
+        var pose = new Pose(new(0, -0.25f, 0),
             new Quaternion(0.5f, 0.2692306339740753f, 0.5f, 0.6538458466529846f));
         CheckCurvedCoreLine(SupportCurvedShape.Capsule, pose, 0.8125f, 0, x, z, 0.203125f);
     }
@@ -138,7 +136,7 @@ public partial class SupportFootprintTests
             stratum == "cylinder-side" ? 0.25f : 0.2f);
     }
 
-    static void CheckCurvedCoreLine(SupportCurvedShape shape, RigidPose pose, float half, int part,
+    static void CheckCurvedCoreLine(SupportCurvedShape shape, Pose pose, float half, int part,
         float x, float z, float footRadius = 0.2f)
     {
         var leaf = RepresentedLeaf(shape, pose, 0.25, half);
@@ -184,10 +182,9 @@ public partial class SupportFootprintTests
     }
 
     // A synthetic leaf at the represented support column of an admitted pose.
-    static SupportCurvedLeaf RepresentedLeaf(SupportCurvedShape shape, RigidPose pose, double radius, double half)
+    static SupportCurvedLeaf RepresentedLeaf(SupportCurvedShape shape, Pose pose, double radius, double half)
     {
-        Assert.True(BepuInstalledPose.TryCreateSupport(pose, out var map));
-        Vector3 column = InstalledSupportPoseTests.Point(map.Y);
+        Vector3 column = InstalledPoseOracle.Represented(pose.Orientation).Y.AsSingle();
         return new SupportCurvedLeaf(0, shape, FeaturePoint.Exact(pose.Position).Bounds,
             GeometryVectorOperations.Normalize(FeaturePoint.Exact(column).Bounds), radius, half, default, default,
             default, column);

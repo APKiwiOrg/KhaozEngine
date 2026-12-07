@@ -1,8 +1,9 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System;
 using System.IO;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
 
@@ -14,7 +15,7 @@ public class ContactNavigationRefusalTests
     static NavBakeSources Sources() => new NavBakeSources().AddHashOf("fixture", new byte[] { 1 });
     static ExplicitMovementProfile Profile(MoveTuning tuning, WaterTraversalPolicy water) =>
         new("fixture", tuning, water, Sources());
-    static PhysicsNavBake Capture(BepuPhysicsWorld world) => PhysicsNavBake.Capture(
+    static PhysicsNavBake Capture(IPhysicsWorld world) => PhysicsNavBake.Capture(
         new GroundMoveContext((_, _) => 0, physics: world),
         new PhysicsNavBakeOptions(0, 0, 1, 1, 1, 2, 4, MoveTuning.Default.MaxSlopeRadians, 4, 4), _ => 0);
     static MoveTuning ValidContact => OrdinaryContactScene.DefaultTuning;
@@ -42,7 +43,7 @@ public class ContactNavigationRefusalTests
     [InlineData(true)]
     public void ContactGeometryValidationPrecedesCapabilityRefusal(bool optionsOverload)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using PhysicsNavBake capture = Capture(world);
         MoveTuning tuning = ValidContact with { StepHeight = 2f };
         var failure = Assert.Throws<ArgumentException>(() => optionsOverload
@@ -63,7 +64,7 @@ public class ContactNavigationRefusalTests
     [InlineData(true)]
     public void ContactAquaticRefusesAtEveryDoor(bool contactFirst)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using PhysicsNavBake capture = Capture(world);
         NavBakeProfile legacy = new("legacy", MoveTuning.Default, default);
         MoveTuning tuning = ValidContact with { Water = new(WaterTraversalMode.SurfaceSwimmer) };
@@ -96,7 +97,7 @@ public class ContactNavigationRefusalTests
     [InlineData(true)]
     public void MalformedContactSelectionThrowsArgumentBeforeStreamRead(bool aquatic)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using PhysicsNavBake capture = Capture(world);
         MoveTuning tuning = ValidContact with { Water = default };
         NavBakeProfile profile = new("contact", tuning, default) { Aquatic = aquatic };
@@ -115,7 +116,7 @@ public class ContactNavigationRefusalTests
     [Fact]
     public void LegacyConstructedContextRefusesContactProfile()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using PhysicsNavBake capture = Capture(world);
         var failure = Assert.Throws<GroundContactCapabilityException>(() => capture.BuildProfile(ValidContact, default));
         Assert.Equal(GroundContactCapabilityRefusal.OrdinaryContextRequired, failure.Reason);
@@ -137,7 +138,7 @@ public class ContactNavigationRefusalTests
     [InlineData(2)]
     public void UndefinedSelectorsRefuseBeforeNavigationEncoding(int selector)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using PhysicsNavBake capture = Capture(world);
         MoveTuning tuning = MoveTuning.Default with { Controller = (MovementControllerKind)selector };
         Assert.Throws<ArgumentOutOfRangeException>(() => capture.BuildProfile(tuning, default));
@@ -149,7 +150,7 @@ public class ContactNavigationRefusalTests
     [Fact]
     public void NullBakeProfilePreservesTheIdentityArgumentRefusal()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using PhysicsNavBake capture = Capture(world);
         Assert.Throws<ArgumentException>(() => GroundNavigationBake.Create(capture,
             Sources(), [new("legacy", MoveTuning.Default, default), null!]));

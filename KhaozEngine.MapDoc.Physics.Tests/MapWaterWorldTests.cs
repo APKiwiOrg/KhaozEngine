@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Physics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Physics;
@@ -23,7 +23,7 @@ public class MapWaterWorldTests
     {
         MapBuiltWorld world = NativeWorldFixtures.BuildBridgeOverRiver();
         Assert.DoesNotContain(world.Statics, s => s.OwnerId == "river");
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var registration = MapPhysicsRegistration.Register(world, physics);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
         Assert.Equal(world.Statics.Count, registration.Handles.Count);

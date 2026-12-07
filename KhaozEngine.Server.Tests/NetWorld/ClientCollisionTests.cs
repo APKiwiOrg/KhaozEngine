@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Netcode;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using Xunit.Sdk;
 
@@ -92,11 +92,11 @@ public class ClientCollisionTests
         const float wallZ = -3f;
         const float wallFaceZ = wallZ + 0.125f; // box half-extent Z = 0.125
 
-        using IPhysicsWorld serverPhysics = new BepuPhysicsWorld();
+        using IPhysicsWorld serverPhysics = PhysicsBackendWorlds.CreateDefault();
         serverPhysics.AddStatic(new BoxShape(new Vector3(5f, 3f, 0.125f)), Pose.At(new Vector3(0f, 1.5f, wallZ)));
         serverPhysics.Step(Dt);
 
-        using IPhysicsWorld clientPhysics = new BepuPhysicsWorld();
+        using IPhysicsWorld clientPhysics = PhysicsBackendWorlds.CreateDefault();
         clientPhysics.AddStatic(new BoxShape(new Vector3(5f, 3f, 0.125f)), Pose.At(new Vector3(0f, 1.5f, wallZ)));
         clientPhysics.Step(Dt);
 

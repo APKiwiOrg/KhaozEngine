@@ -3,6 +3,7 @@ using System.Linq;
 using System.Numerics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
+using StaticHandle = KhaozEngine.Physics.StaticHandle;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
 using Xunit;
@@ -114,19 +115,35 @@ public partial class SupportFootprintTests
         Assert.NotSame(afterRemoval, afterRebase);
     }
 
-    [Fact]
-    public void WarmInstalledGeometryRechecksSelectedExclusionsAndRebasesBeforeReuse()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void WarmInstalledGeometryRechecksSelectedExclusionsAndRebasesBeforeReuse(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var owner = world.AddStatic(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -1, 0)));
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
+        var source = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world);
         using var excluded = world.CreateQueryViewExcludingStatics([owner]);
-        using (var lease = world.AcquireQueryReadLease())
+        using (var lease = source.AcquireQueryReadLease())
         {
-            Assert.Equal(1, Capability(world).QuerySupportFootprint(lease, Request(), members, joins).Members);
-            Assert.Equal(0, Capability(excluded).QuerySupportFootprint(lease, Request(), members, joins).Members);
-            Assert.Equal(1, Capability(world).QuerySupportFootprint(lease, Request(), members, joins).Members);
+            CheckTop(owner, 0, Capability(world).QuerySupportFootprint(lease, Request(), members, joins));
+            if (!candidate)
+            {
+                Assert.Equal(0, Capability(excluded).QuerySupportFootprint(lease, Request(), members, joins).Members);
+                CheckTop(owner, 0, Capability(world).QuerySupportFootprint(lease, Request(), members, joins));
+            }
+        }
+        if (candidate)
+        {
+            using (var hiddenLease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(excluded).AcquireQueryReadLease())
+            {
+                var hidden = Capability(excluded).QuerySupportFootprint(hiddenLease, Request(), members, joins);
+                Assert.Equal(CapsuleFeatureStatus.Complete, hidden.Status);
+                Assert.Equal(0, hidden.Members);
+            }
+            using var lease = source.AcquireQueryReadLease();
+            CheckTop(owner, 0, Capability(world).QuerySupportFootprint(lease, Request(), members, joins));
         }
         world.Rebase(new(0, 0.125f, 0));
         int validations = 0;
@@ -136,19 +153,26 @@ public partial class SupportFootprintTests
         });
         try
         {
-            using var lease = world.AcquireQueryReadLease();
+            using var lease = source.AcquireQueryReadLease();
             var rebased = Capability(world).QuerySupportFootprint(lease, Request(), members, joins);
-            Assert.Equal(CapsuleFeatureStatus.Complete, rebased.Status);
-            Assert.True(validations > 0);
-            Assert.Equal(-0.125, members.Take(rebased.Members).Single(m => m.HasDiscMaximum).DiscHeightUpper);
+            if (!candidate) Assert.True(validations > 0);
+            CheckTop(owner, -0.125, rebased);
         }
         finally { ContactAllocationDiagnostics.SetObserver(null); }
         world.RemoveStatic(owner);
         var replacement = world.AddStatic(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -0.875f, 0)));
-        using var next = world.AcquireQueryReadLease();
+        using var next = source.AcquireQueryReadLease();
         var replaced = Capability(world).QuerySupportFootprint(next, Request(), members, joins);
-        Assert.Equal(CapsuleFeatureStatus.Complete, replaced.Status);
-        Assert.All(members.Take(replaced.Members), m => Assert.Equal(replacement, m.Static));
-        Assert.Equal(0.125, members.Take(replaced.Members).Single(m => m.HasDiscMaximum).DiscHeightUpper);
+        CheckTop(replacement, 0.125, replaced);
+
+        void CheckTop(StaticHandle expectedOwner, double expectedHeight, SupportFootprintResult result)
+        {
+            Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+            var top = Assert.Single(members.Take(result.Members));
+            Assert.Equal(expectedOwner, top.Static);
+            Assert.True(top.HasDiscMaximum);
+            Assert.True(top.DiscHeightLower <= expectedHeight);
+            Assert.Equal(expectedHeight, top.DiscHeightUpper);
+        }
     }
 }

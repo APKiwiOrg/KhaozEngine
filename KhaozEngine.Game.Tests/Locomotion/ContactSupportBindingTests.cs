@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -21,12 +21,12 @@ public class ContactSupportBindingTests
     [Fact]
     public void B3FootprintBindsBankBeforeAxisReachesItsEdgeWithoutMovingTheSample()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new BoxShape(new(8, 0.125f, 8)), Pose.At(new(0, -0.125f, 0)));
         StaticHandle bank = world.AddStatic(new BoxShape(new(2, 0.125f, 4)), Pose.At(new(3, 0.125f, 0)));
         using var view = world.CreateQueryViewExcludingStatics([]);
         SupportSample sample;
-        using (var physics = world.AcquireQueryReadLease())
+        using (var physics = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             sample = FootSupport.Find(null, null, view, physics, new(new(0.9f, 0), 0, 0.125f, 0.4f, 0, 0.7f));
         Assert.Equal(SupportStatus.Walkable, sample.Status);
         Assert.InRange(sample.Height, 0.24995f, 0.25005f);
@@ -248,7 +248,7 @@ public class ContactSupportBindingTests
     {
         using var scene = new Scene();
         AssertKnown(scene);
-        using var otherWorld = new BepuPhysicsWorld(Vector3.Zero);
+        using var otherWorld = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = otherWorld.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view);
         using var lease = Acquire(environment);
@@ -333,7 +333,7 @@ public class ContactSupportBindingTests
 
     sealed class Scene : IDisposable
     {
-        readonly BepuPhysicsWorld world = new(Vector3.Zero);
+        readonly IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         readonly IPhysicsWorldQueryView view;
         public IPhysicsWorldQueryView OtherView { get; }
         public EnvironmentAcquisitionFixture Environment { get; }

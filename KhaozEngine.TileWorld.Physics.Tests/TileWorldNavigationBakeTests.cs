@@ -62,13 +62,22 @@ public class TileWorldNavigationBakeTests
         foreach (string name in loaded.ProfileNames)
             AssertSameAnswers(fresh.GetProfile(name), loaded.GetProfile(name), bridgeQueries);
 
-        GroundNavigation player = loaded.GetProfile("player"), wide = loaded.GetProfile("wide");
+        AssertDeckDoorAdmissions(loaded);
+    }
+
+    internal static void AssertDeckDoorAdmissions(GroundNavigationBake bake)
+    {
+        AssertPlayerDeckDoorAdmissions(bake.GetProfile("player"));
+        Assert.NotEqual(NavPathStatus.Complete, Route(bake.GetProfile("wide"), DoorNorth, DoorSouth).Status);
+    }
+
+    internal static void AssertPlayerDeckDoorAdmissions(GroundNavigation player)
+    {
         Assert.True(player.AllowsSegment(Deck, Deck));
         Assert.False(player.AllowsSegment(Bed, Bed));
         Assert.Equal(NavPathStatus.Complete, Route(player, DeckWest, DeckEast).Status);
         Assert.Equal(NavPathStatus.Complete, Route(player, DoorNorth, DoorSouth).Status);
         Assert.True(player.AllowsSegment(DoorIn, DoorOut));
-        Assert.NotEqual(NavPathStatus.Complete, Route(wide, DoorNorth, DoorSouth).Status);
         AssertNoSurface(player, Hole);
         Assert.False(player.AllowsSegment(Hole, Hole));
         Assert.Equal(NavPathStatus.Unreachable, Route(player, DoorNorth, Hole).Status);

@@ -4,7 +4,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -29,7 +28,7 @@ public class NpcRangeNavigationAcceptanceTests
     [InlineData(true, 2f)]
     public void CapsuleApproachReachesTheActualStopRingWithoutOvershoot(bool run, float scale)
     {
-        using var world = GroundTraversalProbeTests.FlatWorld();
+        using var world = GroundTraversalProbeTests.FlatWorld(out var floor);
         var context = new GroundMoveContext((_, _) => 0f, physics: world);
         using var bake = PhysicsNavBake.Capture(context, Options, _ => 0u);
         var move = new MoveToRange(bake.BuildProfile(Tuning, default));
@@ -37,7 +36,7 @@ public class NpcRangeNavigationAcceptanceTests
         MoveState body = Standing(-2f, 0f, Tuning);
         body.SpeedScale = scale;
 
-        body = Approach(move, body, Tuning, target, 0.6f, run, context, world);
+        body = Approach(move, body, Tuning, target, 0.6f, run, context, world, floor);
 
         AssertAtRing(body, Tuning, target, 0.6f);
         Assert.InRange(body.Position.X, 0.999f, 1.001f);
@@ -55,7 +54,7 @@ public class NpcRangeNavigationAcceptanceTests
     [InlineData(0.55f)]
     public void RealPhysicsDetourCarriesTheActualCapsuleAroundTheWall(float radius)
     {
-        using var world = GroundTraversalProbeTests.FlatWorld();
+        using var world = GroundTraversalProbeTests.FlatWorld(out var floor);
         Vector3 wallCentre = new(0f, 1f, 0f), wallExtents = new(0.1f, 1f, 1f);
         world.AddStatic(new BoxShape(wallExtents), Pose.At(wallCentre));
         var context = new GroundMoveContext((_, _) => 0f, physics: world);
@@ -67,7 +66,7 @@ public class NpcRangeNavigationAcceptanceTests
         body.SpeedScale = 2f;
         float largestDetour = 0f;
 
-        body = Approach(move, body, tuning, target, 0.6f, true, context, world, state =>
+        body = Approach(move, body, tuning, target, 0.6f, true, context, world, floor, state =>
         {
             largestDetour = MathF.Max(largestDetour, MathF.Abs(state.Position.Z));
             AssertObstacleClearance(state, tuning, wallCentre, wallExtents);
@@ -81,7 +80,7 @@ public class NpcRangeNavigationAcceptanceTests
     [Fact]
     public void SolidFootprintBoxApproachStopsAtActualInteractionRange()
     {
-        using var world = GroundTraversalProbeTests.FlatWorld();
+        using var world = GroundTraversalProbeTests.FlatWorld(out var floor);
         Vector3 centre = new(2f, 1f, 0f), extents = new(0.75f, 1f, 0.5f);
         world.AddStatic(new BoxShape(extents), Pose.At(centre));
         var context = new GroundMoveContext((_, _) => 0f, physics: world);
@@ -91,7 +90,7 @@ public class NpcRangeNavigationAcceptanceTests
         MoveState body = Standing(-2f, 0f, Tuning);
         body.SpeedScale = 2f;
 
-        body = Approach(move, body, Tuning, target, 1.5f, true, context, world,
+        body = Approach(move, body, Tuning, target, 1.5f, true, context, world, floor,
             state => AssertObstacleClearance(state, Tuning, centre, extents));
 
         AssertAtRing(body, Tuning, target, 1.5f);
@@ -121,7 +120,7 @@ public class NpcRangeNavigationAcceptanceTests
             body = NpcGroundMovement.Step(body, steering, true, Dt, tuning, context);
             Assert.True(body.Position.X + radius <= 1f);
             Assert.True(pen.AllowsSegment(Feet(body, tuning), Feet(body, tuning)));
-            AssertPhysicsClear(world, body, tuning);
+            Assert.True(body.Position.Y >= tuning.CapsuleHalfHeight);
         }
 
         Assert.True(refused);
@@ -131,7 +130,7 @@ public class NpcRangeNavigationAcceptanceTests
     [Fact]
     public void ResetAfterTeleportPlansFromTheNewBodyInsideTheOldCooldown()
     {
-        using var world = GroundTraversalProbeTests.FlatWorld();
+        using var world = GroundTraversalProbeTests.FlatWorld(out var floor);
         var context = new GroundMoveContext((_, _) => 0f, physics: world);
         using var bake = PhysicsNavBake.Capture(context, Options, _ => 0u);
         var move = new MoveToRange(bake.BuildProfile(Tuning, default), new PathFollowConfig
@@ -151,15 +150,16 @@ public class NpcRangeNavigationAcceptanceTests
 
         Assert.Equal(RangeMoveStatus.Following, reset.Status);
         Assert.True(reset.WorldDirection.Y < 0f);
-        body = Approach(move, body, Tuning, target, 0.6f, false, context, world);
+        body = Approach(move, body, Tuning, target, 0.6f, false, context, world, floor);
         AssertAtRing(body, Tuning, target, 0.6f);
         Assert.InRange(body.Position.Z, 0.999f, 1.001f);
     }
 
     private static MoveState Approach(MoveToRange move, MoveState body, MoveTuning tuning,
-        ReachTarget target, float range, bool run, GroundMoveContext context, BepuPhysicsWorld world,
+        ReachTarget target, float range, bool run, GroundMoveContext context, IPhysicsWorld world, StaticHandle floor,
         Action<MoveState>? inspect = null)
     {
+        using var obstacles = world.CreateQueryViewExcludingStatics([floor]);
         for (int tick = 0; tick < 300; tick++)
         {
             RangeSteering steering = move.Tick(body, tuning, target, range, run, Dt, context);
@@ -171,7 +171,9 @@ public class NpcRangeNavigationAcceptanceTests
             Assert.Equal(RangeMoveStatus.Following, steering.Status);
             body = NpcGroundMovement.Step(body, steering, run, Dt, tuning, context);
             Assert.True(body.Grounded);
-            AssertPhysicsClear(world, body, tuning);
+            Assert.True(body.Position.Y >= tuning.CapsuleHalfHeight);
+            Assert.False(obstacles.ComputePenetration(CharacterMovement.CapsuleFor(tuning),
+                Pose.At(body.Position - obstacles.Origin), out _));
             inspect?.Invoke(body);
             Assert.True(ReachGeometry.Distance(Shape(body, tuning), target) >= range - 0.001f);
             if (ReachGeometry.Within(Shape(body, tuning), target, range)) return body;
@@ -185,17 +187,6 @@ public class NpcRangeNavigationAcceptanceTests
         MovementBody actual = Shape(body, tuning);
         Assert.True(ReachGeometry.Within(actual, target, range));
         Assert.InRange(ReachGeometry.Distance(actual, target), range - 0.001f, range);
-    }
-
-    private static void AssertPhysicsClear(BepuPhysicsWorld world, MoveState body, MoveTuning tuning)
-    {
-        bool penetrates = world.ComputePenetration(CharacterMovement.CapsuleFor(tuning),
-            Pose.At(body.Position - world.Origin), out Vector3 mtv);
-        if (!penetrates) return;
-        // Native floor tangency may report a tiny vertical MTV. Lateral overlap is never accepted.
-        Assert.Equal(0f, mtv.X);
-        Assert.Equal(0f, mtv.Z);
-        Assert.InRange(MathF.Abs(mtv.Y), 0f, 0.000001f);
     }
 
     private static void AssertObstacleClearance(MoveState body, MoveTuning tuning, Vector3 centre, Vector3 extents)

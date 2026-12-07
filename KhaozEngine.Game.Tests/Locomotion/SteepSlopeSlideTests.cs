@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -685,7 +685,7 @@ public class SteepSlopeSlideTests
         // Nothing here may reach the prop step-up. A 0.3 m riser on flat analytic terrain (the way the demos feed a
         // ground normal) is inside StepHeight, so the swept step-up mounts it exactly as before.
         var t = Tuning;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(Riser(0.3f), Pose.At(Vector3.Zero));
         world.Step(Dt);
 

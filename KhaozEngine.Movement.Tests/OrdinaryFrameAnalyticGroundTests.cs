@@ -1,7 +1,8 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using Xunit;
 
@@ -15,11 +16,11 @@ public class OrdinaryFrameAnalyticGroundTests
     [InlineData("local-y", 4f)]
     public void FrameGroundFactsAndCompleteStatesEqualTheDirectFramedDryPath(string row, float originY)
     {
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3 origin = new(256, originY, 128);
         physics.Rebase(origin);
         OrdinaryMovementRegistration registration;
-        using (var lease = physics.AcquireQueryReadLease())
+        using (var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease())
             registration = OrdinaryMovementRegistration.CreateBuilder("world", physics,
                 new(new(236, -8, 108), new(276, 8, 148), originY - 1, originY + 1)).Build(lease);
         Vector2 heightAxis = default, normalAxis = default;

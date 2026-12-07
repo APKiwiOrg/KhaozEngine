@@ -4,7 +4,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
@@ -116,14 +115,14 @@ public sealed class ContactFollowupTraversalTests(ITestOutputHelper output)
             for (int tick = 0; tick < 60; tick++)
             {
                 Vector2 move = Command(feet, target);
-                GroundStepResult result = DryTick(scene.World, feet, move, false);
+                GroundStepResult result = DryTick(scene.Physics, feet, move, false);
                 inputs.Add(move);
                 results.Add(result);
                 Assert.Equal(GroundFooting.Walkable, result.Footing);
                 Assert.Equal(0f, result.Feet.Y);
                 Assert.Equal(0f, result.StepRise);
                 Assert.False(OnObstacle(result.Support, obstacle, 0));
-                Assert.False(scene.World.ComputePenetration(ShellGeometry.Shape(Tuning),
+                Assert.False(scene.Physics.ComputePenetration(ShellGeometry.Shape(Tuning),
                     Pose.At(ShellGeometry.Centre(result.Feet, Tuning)), out _), $"The shell overlaps at {result}");
                 // Once the shell meets the log, every later tick stays blocked at that contact.
                 double reached = Vector2.Dot(new Vector2(result.Feet.X, result.Feet.Z), -along);
@@ -141,7 +140,7 @@ public sealed class ContactFollowupTraversalTests(ITestOutputHelper output)
             feet = start;
             for (int i = 0; i < inputs.Count; i++)
             {
-                GroundStepResult replay = DryTick(scene.World, feet, inputs[i], false);
+                GroundStepResult replay = DryTick(scene.Physics, feet, inputs[i], false);
                 LocomotionStateBits.AssertEqual(results[i], replay, LocomotionStateBits.Policy.ExcludeContinuityHandle);
                 feet = replay.Feet;
             }
@@ -175,8 +174,8 @@ public sealed class ContactFollowupTraversalTests(ITestOutputHelper output)
 
     static SupportSample Find(FootSupportScene scene, in FootSupportQuery query)
     {
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-        return FootSupport.Find(null, scene.World, lease, query);
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
+        return FootSupport.Find(null, scene.Physics, lease, query);
     }
 
     void Traverse(FootSupportScene scene, StaticHandle obstacle, int obstacleFeatures, Vector2 start, float startY,
@@ -192,7 +191,7 @@ public sealed class ContactFollowupTraversalTests(ITestOutputHelper output)
         {
             Vector2 move = Command(feet, target);
             GroundStepResult previous = result;
-            result = DryTick(scene.World, feet, move, stepping);
+            result = DryTick(scene.Physics, feet, move, stepping);
             inputs.Add((move, stepping));
             results.Add(result);
             ticks++;
@@ -236,7 +235,7 @@ public sealed class ContactFollowupTraversalTests(ITestOutputHelper output)
         feet = new Vector3(start.X, startY, start.Y);
         for (int i = 0; i < inputs.Count; i++)
         {
-            GroundStepResult replay = DryTick(scene.World, feet, inputs[i].Move, inputs[i].Stepping);
+            GroundStepResult replay = DryTick(scene.Physics, feet, inputs[i].Move, inputs[i].Stepping);
             LocomotionStateBits.AssertEqual(results[i], replay, LocomotionStateBits.Policy.ExcludeContinuityHandle);
             feet = replay.Feet;
         }
@@ -261,9 +260,9 @@ public sealed class ContactFollowupTraversalTests(ITestOutputHelper output)
         Math.Abs((double)result.Feet.Y - result.Support.Height) <= result.Support.HeightError;
 
     // The dry tick's own interval, as ContactController.Step opens it: one read lease and the thread's dry memo.
-    static GroundStepResult DryTick(BepuPhysicsWorld world, Vector3 feet, Vector2 move, bool stepping)
+    static GroundStepResult DryTick(IPhysicsWorld world, Vector3 feet, Vector2 move, bool stepping)
     {
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         SupportRequestMemo? memo = SupportRequestMemo.OpenDry(lease);
         Assert.NotNull(memo);
         try

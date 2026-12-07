@@ -24,7 +24,7 @@ public sealed partial class TileWorldColliders
     {
         Colliders = Array.AsReadOnly(colliders);
         _hash = hash;
-        _analyticSupport = new TileAnalyticSupportSource(captured, worldId);
+        _analyticSupport = new TileAnalyticSupportSource(captured, worldId, provenance);
         Ground = ground;
         Medium = medium;
         _provenance = provenance;

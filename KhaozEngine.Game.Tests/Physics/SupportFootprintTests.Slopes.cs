@@ -12,17 +12,26 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    [Theory]
-    [InlineData(FootprintPartition.Boxes)]
-    [InlineData(FootprintPartition.Hulls)]
-    [InlineData(FootprintPartition.Compound)]
-    [InlineData(FootprintPartition.Mesh)]
-    public void InstalledSlopedFacesResolveAcrossPartitions(FootprintPartition partition)
+    public static IEnumerable<object[]> SlopedPartitions() => PhysicsBackendWorlds.WithBackends(
+        [[FootprintPartition.Boxes], [FootprintPartition.Hulls], [FootprintPartition.Compound], [FootprintPartition.Mesh]]);
+
+    [Theory, MemberData(nameof(SlopedPartitions))]
+    [Trait("Category", "PhysicsParity")]
+    public void InstalledSlopedFacesResolveAcrossPartitions(FootprintPartition partition, bool candidate)
     {
         foreach (float slope in new[] { 50f, 60f, 70f })
         {
-            using var scene = SupportFootprintScenes.HiddenCrate(partition, slope: slope);
+            using var scene = SupportFootprintScenes.HiddenCrate(partition, slope: slope, candidate: candidate);
             var request = Request();
+            if (candidate)
+            {
+                using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
+                var members = new SupportFootprintMember[256];
+                var joins = new ulong[1024];
+                var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
+                CheckQueryOracle(scene, request, result, members, joins);
+                continue;
+            }
             foreach (SupportPolygon polygon in CapturedPolygons(scene, request))
             {
                 OracleFace face = scene.Faces.Find(f => f.Static == polygon.Static && f.ElementId == polygon.ElementId)!;

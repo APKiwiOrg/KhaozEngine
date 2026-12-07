@@ -14,6 +14,44 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 public sealed class BackendUnavailableTests
 {
     [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WorldCreationRequiresEvidenceRecordSupport(bool supported) =>
+        CheckEvidenceSupport(supported ? null : khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE);
+
+    [NativeTheory]
+    [InlineData((int)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_EVIDENCE)]
+    [InlineData((int)khaoz_leaf_record_kind.KHAOZ_RECORD_REBASE_LEAF_EVIDENCE)]
+    [InlineData((int)khaoz_record_kind.KHAOZ_RECORD_LIVE_ORIGIN)]
+    public void WorldCreationRequiresTickAndPreviewEvidence(int missing) =>
+        CheckEvidenceSupport((khaoz_leaf_record_kind)missing);
+
+    private static unsafe void CheckEvidenceSupport(khaoz_leaf_record_kind? missing)
+    {
+        JoltPhysicsWorld Create() => JoltPhysicsWorld.Create(JoltWorldOptions.Default,
+            (bool shape, uint kind, void* destination, int status, ref khaoz_counts counts) =>
+                !shape && kind == (uint?)missing
+                    ? (int)khaoz_status_code.KHAOZ_ERROR_UNSUPPORTED : status);
+
+        if (missing.HasValue)
+        {
+            var refusal = Assert.Throws<PhysicsBackendUnavailableException>(() =>
+            {
+                using var world = Create();
+            });
+            Assert.Equal(PhysicsBackendUnavailableReason.MissingEvidenceRecords, refusal.Reason);
+            Assert.Equal(RuntimeInformation.RuntimeIdentifier, refusal.RuntimeIdentifier);
+            Assert.Equal(KhaozNative.KHAOZ_NATIVE_ABI_VERSION, refusal.ExpectedAbi);
+            Assert.Equal(refusal.ExpectedAbi, refusal.ActualAbi);
+            return;
+        }
+
+        using var control = Create();
+        control.Step(1f / 60);
+        Assert.NotEqual(0UL, control.CompletedTick);
+    }
+
+    [NativeTheory]
     [InlineData("missing", null)]
     [InlineData("stale", "khaoz_native_stale_abi_fixture")]
     [InlineData("missing-export", "khaoz_native_world_partial_fixture")]

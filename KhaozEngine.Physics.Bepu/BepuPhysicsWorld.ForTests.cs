@@ -70,7 +70,7 @@ public sealed partial class BepuPhysicsWorld
     /// <summary>Lets StaticMutationLeaseTests hold an ordinary query interval independently of explicit read leases.</summary>
     internal IDisposable EnterQueryForTests() => EnterQuery();
 
-    /// <summary>Lets BepuCertifiedCapsuleSweepTests model a mutation that missed sweep publication bookkeeping.</summary>
+    /// <summary>Models a missed publication for CertifiedCapsuleSweepTests.UnhandledGenerationCannotBeHealedByLaterRegistration.</summary>
     internal void AdvanceUnhandledGenerationForTests()
     {
         using QueryOperation operation = EnterMutation();

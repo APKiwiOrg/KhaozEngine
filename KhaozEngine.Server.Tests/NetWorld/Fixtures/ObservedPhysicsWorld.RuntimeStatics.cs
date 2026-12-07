@@ -6,7 +6,7 @@ namespace KhaozEngine.Tests.NetWorld.Fixtures;
 internal sealed partial class ObservedPhysicsWorld : IPhysicsStaticMutationSource
 {
     public IPhysicsStaticMutationLease AcquireStaticMutationLease() =>
-        new StaticMutation(this, Backend.AcquireStaticMutationLease());
+        new StaticMutation(this, ((IPhysicsStaticMutationSource)Backend).AcquireStaticMutationLease());
 
     sealed class StaticMutation(ObservedPhysicsWorld owner, IPhysicsStaticMutationLease inner) : IPhysicsStaticMutationLease
     {

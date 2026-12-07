@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -5,7 +6,6 @@ using System.Numerics;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -52,7 +52,7 @@ public class PhysicsNavCaptureTests
     [Fact]
     public void MissingOuterColumnStaysBlocked()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(0.4f, 0.1f, 0.4f)), Pose.At(new Vector3(-1f, -0.1f, 0f)));
         PhysicsNavBakeOptions options = Options with
         {
@@ -76,7 +76,7 @@ public class PhysicsNavCaptureTests
     [Fact]
     public void ExactMeshOuterEdgeKeepsThePhysicsProbeResult()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new TriangleMeshShape(
             [new(0f, 0f, 0f), new(0f, 0f, 1f), new(1f, 0f, 0f)], [0, 1, 2]), Pose.At(Vector3.Zero));
         PhysicsNavBakeOptions options = Options with
@@ -172,12 +172,12 @@ public class PhysicsNavCaptureTests
         using var bake = PhysicsNavBake.Capture(context, Options with { MaxSurfacesPerColumn = 2 }, _ => 0x01u);
 
         Assert.Equal(2, bake.Columns.GetColumn(0, 0).Length);
-        using var oneSurface = new BepuPhysicsWorld();
+        using var oneSurface = PhysicsBackendWorlds.CreateDefault();
         oneSurface.AddStatic(new BoxShape(new Vector3(4f, 0.1f, 4f)), Pose.At(new Vector3(103f, 0.9f, -76f)));
         using var atReportedLimit = PhysicsNavBake.Capture(PhysicsOnly(oneSurface),
             Options with { MaxSurfacesPerColumn = 1 }, _ => 0);
         Assert.Single(atReportedLimit.Columns.GetColumn(0, 0).ToArray());
-        using var empty = new BepuPhysicsWorld();
+        using var empty = PhysicsBackendWorlds.CreateDefault();
         using var belowReportedLimit = PhysicsNavBake.Capture(PhysicsOnly(empty),
             Options with { MaxSurfacesPerColumn = 1 }, _ => 0);
         Assert.Empty(belowReportedLimit.Columns.GetColumn(0, 0).ToArray());
@@ -212,7 +212,7 @@ public class PhysicsNavCaptureTests
         }));
         // Rebase advances geometry too, so the original predicate's generation branch wins first.
         Assert.Equal(NavigationBuildRefusal.CaptureGeometryChanged, failure.Reason);
-        using (var current = world.AcquireQueryReadLease())
+        using (var current = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             Assert.Equal(current.GeometryGeneration, failure.ActualGeneration);
         using var repaired = PhysicsNavBake.Capture(PhysicsOnly(world), Options, _ => 0);
         Assert.NotEmpty(repaired.Columns.GetColumn(0, 0).ToArray());
@@ -302,7 +302,7 @@ public class PhysicsNavCaptureTests
     [Fact]
     public void CaptureRejectsNonfiniteLocalProbeCoordinates()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.Rebase(new Vector3(-float.MaxValue, 0f, 0f));
         PhysicsNavBakeOptions options = Options with
         {
@@ -382,18 +382,18 @@ public class PhysicsNavCaptureTests
         }
     }
 
-    private static BepuPhysicsWorld BridgeWorld(Vector3 origin)
+    private static IPhysicsWorld BridgeWorld(Vector3 origin)
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(4f, 0.1f, 4f)), Pose.At(new Vector3(103f, 0.9f, -76f)));
         world.AddStatic(new BoxShape(new Vector3(4f, 0.25f, 4f)), Pose.At(new Vector3(103f, 3.75f, -76f)));
         if (origin != Vector3.Zero) world.Rebase(origin);
         return world;
     }
 
-    private static BepuPhysicsWorld FlatWorld()
+    private static IPhysicsWorld FlatWorld()
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(8f, 0.1f, 8f)), Pose.At(new Vector3(0f, -0.1f, 0f)));
         return world;
     }

@@ -80,6 +80,19 @@ public sealed partial class SupportProposalAdmissionTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void QuaternionNormUpperEndpointIsClosed(bool outside)
+    {
+        const float endpoint = 1f / 1024;
+        var q = new Quaternion(1, outside ? MathF.BitIncrement(endpoint) : endpoint, 0, 0);
+        using var capture = new SupportProposalAdmissionCapture();
+        Assert.Equal(!outside, Check(new(new(2, -4, 8), q)));
+        Assert.Equal(1, capture.Bypasses);
+        Assert.Equal(0, capture.Hits + capture.Misses);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ReferenceAndUnavailableReaderAlwaysRecompute(bool reference)
     {
         Assert.True(Check(Pose.Identity));

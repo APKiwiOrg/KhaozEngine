@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
 using static KhaozEngine.Tests.TileWorld.Physics.TileWorldPhysicsQueryTests;
@@ -18,7 +18,7 @@ public class FilteredTileInstallationTests
     {
         var colliders = Build();
         Vector3 origin = new(40.5f, 3.25f, -24.75f);
-        using var world = new RecordingWorld(new BepuPhysicsWorld());
+        using var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault());
         world.Rebase(origin);
         var visited = new List<TileCollider>();
         using var installed = colliders.AddTo(world, collider =>
@@ -39,7 +39,7 @@ public class FilteredTileInstallationTests
     {
         var colliders = Build();
         int[] selected = [1, 3, 6, 8];
-        using var world = new RecordingWorld(new BepuPhysicsWorld());
+        using var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault());
         int next = 0;
         var installed = colliders.AddTo(world, _ => selected.Contains(next++));
         Assert.Equal(selected, installed.ColliderIndices);
@@ -60,8 +60,8 @@ public class FilteredTileInstallationTests
     public void EmptyAndGroundOnlySelectionsRetainResidentExtent(bool groundOnly)
     {
         var colliders = Build();
-        using var world = new BepuPhysicsWorld();
-        long generation = world.StaticGeometryGeneration;
+        using var world = PhysicsBackendWorlds.CreateDefault();
+        long generation = ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration;
         using var installed = colliders.AddTo(world, c => groundOnly && c.Kind == TileColliderKind.Ground);
         var registration = installed.CreateMovementRegistration("tiles");
         Assert.Equal(colliders.MovementExtent, registration.Extent);
@@ -80,7 +80,7 @@ public class FilteredTileInstallationTests
             Assert.Empty(installed.ColliderIndices);
             Assert.Empty(registration.ExcludedStatics);
             installed.Remove();
-            Assert.Equal(generation, world.StaticGeometryGeneration);
+            Assert.Equal(generation, ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration);
         }
     }
 
@@ -90,7 +90,7 @@ public class FilteredTileInstallationTests
         var colliders = Build();
         Assert.Throws<ArgumentNullException>(() => colliders.AddTo(null!));
         Assert.Throws<ArgumentNullException>(() => colliders.AddTo(null!, _ => true));
-        using var world = new RecordingWorld(new BepuPhysicsWorld());
+        using var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault());
         Assert.Throws<ArgumentNullException>(() => colliders.AddTo(world, null!));
         var failure = new InvalidOperationException("policy refused");
         int calls = 0;
@@ -110,7 +110,7 @@ public class FilteredTileInstallationTests
     {
         var colliders = Build();
         var failure = new InvalidOperationException("selected add refused");
-        var backend = new BepuPhysicsWorld();
+        var backend = PhysicsBackendWorlds.CreateDefault();
         StaticHandle survivor = backend.AddStatic(new BoxShape(Vector3.One), Pose.At(new(-10, 2, -10)));
         using var world = new RecordingWorld(backend) { FailAddAt = 2, AddFailure = failure };
         int index = 0;
@@ -130,7 +130,7 @@ public class FilteredTileInstallationTests
         var colliders = Build();
         var addFailure = new InvalidOperationException("add refused");
         var cleanupFailure = new InvalidOperationException("cleanup refused");
-        using (var world = new RecordingWorld(new BepuPhysicsWorld()) { FailAddAt = 2, AddFailure = addFailure })
+        using (var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault()) { FailAddAt = 2, AddFailure = addFailure })
         {
             world.FailAddedRemovalOnce.Add(0, cleanupFailure);
             int index = 0;
@@ -140,7 +140,7 @@ public class FilteredTileInstallationTests
             Assert.Equal(world.Added.Skip(1), world.Removed);
         }
 
-        using var retryWorld = new RecordingWorld(new BepuPhysicsWorld());
+        using var retryWorld = new RecordingWorld(PhysicsBackendWorlds.CreateDefault());
         int next = 0;
         using var installed = colliders.AddTo(retryWorld, _ => next++ % 2 == 1);
         StaticHandle first = installed.Handles[0], last = installed.Handles[^1];

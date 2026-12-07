@@ -1,7 +1,7 @@
+using KhaozEngine.Tests.Physics;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.NetWorld;
@@ -15,13 +15,13 @@ public class OrdinaryContactPrerequisiteTests
     [InlineData(true, 96f)]
     public void ColdOrdinaryPlacementSeatsOnTheRegisteredFloorWithoutAnyNetworkAdapter(bool grounded, float radius)
     {
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var floor = physics.AddStatic(new BoxShape(new(radius, 0.125f, radius)), Pose.At(new(0, -0.125f, 0)));
         var builder = OrdinaryMovementRegistration.CreateBuilder("world", physics,
             new(new(-radius, -8, -radius), new(radius, 8, radius), 0, 0));
         builder.Add(floor, 0, int.MaxValue, new("world", "floor"), new(-radius, -0.25f, -radius), new(radius, 0, radius));
         OrdinaryMovementRegistration registration;
-        using (var read = physics.AcquireQueryReadLease()) registration = builder.Build(read);
+        using (var read = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease()) registration = builder.Build(read);
         var tuning = MoveTuning.Default with
         {
             Controller = MovementControllerKind.Contact,

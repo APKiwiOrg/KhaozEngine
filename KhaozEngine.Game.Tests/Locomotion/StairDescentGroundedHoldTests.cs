@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Game;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using Xunit;
 
@@ -37,7 +37,7 @@ public class StairDescentGroundedHoldTests
     static List<Tick> StepDown(float riser)
     {
         MoveTuning t = Tuning(); float halfH = t.CapsuleHalfHeight, dt = 1f / 30f;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(20f, riser * 0.5f, 6f)), Pose.At(new Vector3(0f, riser * 0.5f, -6f)));
         world.Step(dt);
         float Ground(float x, float z) => 0f;

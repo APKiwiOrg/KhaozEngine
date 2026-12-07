@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -135,7 +135,7 @@ public class ExplicitContactPlacementTests
 
     sealed class Scene : IDisposable
     {
-        readonly BepuPhysicsWorld world = new(Vector3.Zero);
+        readonly IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         readonly IPhysicsWorldQueryView view;
         public EnvironmentAcquisitionFixture Environment { get; }
         public MovementQueryLease Lease { get; }

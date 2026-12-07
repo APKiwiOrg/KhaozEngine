@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
 using Xunit;
@@ -111,7 +110,7 @@ public class TerrainMeshCollisionTests
     [InlineData(20f)]
     public void DynamicBox_RestsOnTerrainSurface_AtMultipleHeights(float terrainY)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         TriangleMeshShape mesh = TerrainChunkCollision.Build(FlatChunk(terrainY))!;
         world.AddStatic(mesh, Pose.Identity);
 
@@ -142,7 +141,7 @@ public class TerrainMeshCollisionTests
     [Fact]
     public void UnloadChunk_RemovesCollision_BodyFallsThrough()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         TriangleMeshShape mesh = TerrainChunkCollision.Build(FlatChunk(height: 10f))!;
         StaticHandle terrain = world.AddStatic(mesh, Pose.Identity);
 
@@ -169,7 +168,7 @@ public class TerrainMeshCollisionTests
     [Fact]
     public void ChurnManyRegisterUnregisterCycles_NoThrow_WorldEmptyAfter()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero); // static-only, isolate the mesh pool churn
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero); // static-only, isolate the mesh pool churn
 
         // Register a terrain chunk mesh, verify a ray hits it, remove it, verify the ray misses - many times.
         // This exercises the Bepu Mesh BufferPool ownership: RemoveStatic -> RecursivelyRemoveAndDispose returns
@@ -220,7 +219,7 @@ public class TerrainMeshCollisionTests
     [Fact]
     public void ChunkTerrainCollision_EmptyChunk_AddsNothing_RemoveIsNoOp()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var mesh = new GltfMesh(new[] { new ModelVertex(Vector3.Zero, Vector3.UnitY, Vector4.One) }, Array.Empty<uint>());
         var empty = new TerrainChunkMesh(mesh, Array.Empty<TerrainSplatWeights>(),
             new TerrainChunkBounds(Vector3.Zero, Vector3.Zero), 0,
@@ -234,7 +233,7 @@ public class TerrainMeshCollisionTests
     [Fact]
     public void ChunkTerrainCollision_Churn_ThroughHelper_NoThrow()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         for (int cycle = 0; cycle < 100; cycle++)
         {
             float y = 2f + (cycle % 5);
@@ -355,18 +354,19 @@ public class TerrainMeshCollisionTests
             $"the chunk at 100 km answers {atRange:F6} m where the same chunk at the origin answers {atOrigin:F6} m");
     }
 
-    [Fact]
-    public void Grazing_capsule_probe_compares_chunk_local_and_old_absolute_bakes_at_origin_and_100km()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void Grazing_capsule_probe_compares_chunk_local_and_old_absolute_bakes_at_origin_and_100km(bool candidate)
     {
         const float far = 100_000f;
         const float slope = 0.05f;
 
-        static float Measure(float origin, bool oldAbsolute)
+        float Measure(float origin, bool oldAbsolute)
         {
             var region = new TerrainChunkRegion { OriginX = origin, OriginZ = origin, Size = 60f };
             TerrainChunkMesh chunk = TerrainChunkBuilder.Build(RampField(origin, slope), region, lod: 0);
             TriangleMeshShape local = TerrainChunkCollision.Build(chunk)!;
-            using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+            using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
             if (oldAbsolute)
             {
                 var absolute = new Vector3[local.Vertices.Length];
@@ -399,8 +399,9 @@ public class TerrainMeshCollisionTests
 
         Assert.True(MathF.Abs(localFar - localOrigin) < 0.0005f,
             $"the chunk-local bake drifted {MathF.Abs(localFar - localOrigin) * 1000f:F4} mm at 100 km");
-        Assert.True(MathF.Abs(oldFar - oldOrigin) > 0.001f,
-            $"the old absolute bake moved only {MathF.Abs(oldFar - oldOrigin) * 1000f:F4} mm in this grazing probe");
+        if (!candidate)
+            Assert.True(MathF.Abs(oldFar - oldOrigin) > 0.001f,
+                $"the Bepu absolute bake moved only {MathF.Abs(oldFar - oldOrigin) * 1000f:F4} mm in this grazing probe");
         Assert.InRange(localOrigin, 0f, 40f);
         Assert.InRange(localFar, 0f, 40f);
         Assert.InRange(oldOrigin, 0f, 40f);
@@ -416,7 +417,7 @@ public class TerrainMeshCollisionTests
     {
         static Vector3 Run()
         {
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             world.AddStatic(TerrainChunkCollision.Build(FlatChunk(height: 4f))!, Pose.Identity);
             DynamicBodyHandle h = world.AddDynamic(new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)),
                 Pose.At(new Vector3(4f, 10f, 4f)), DynamicBodyDescription.WithMass(1f));

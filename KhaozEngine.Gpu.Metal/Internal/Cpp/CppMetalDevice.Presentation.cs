@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -8,6 +9,8 @@ namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 internal sealed unsafe partial class CppMetalDevice
 {
     CppMetalPresentationFramebuffer? _presentation;
+    int _presentationOwnerThread;
+    bool _presentationDisposing;
 
     public IGpuFramebuffer? SwapchainFramebuffer => _presentation;
 
@@ -32,8 +35,32 @@ internal sealed unsafe partial class CppMetalDevice
     {
         var snapshot = ReadPresentation();
         if (snapshot.framebuffer == 0)
-            throw new System.InvalidOperationException("The Metal window fixture did not publish a framebuffer.");
+            throw new InvalidOperationException("The Metal window fixture did not publish a framebuffer.");
+        _presentationOwnerThread = Environment.CurrentManagedThreadId;
         _presentation = new(this, in snapshot);
+    }
+
+    void DisposePresentation(Action? beforeDestroy)
+    {
+        lock (_lifetime)
+        {
+            if (!_presentationDisposing && _handle == 0)
+                return;
+            if (Environment.CurrentManagedThreadId != _presentationOwnerThread)
+                throw new MetalPresentationException(MetalPresentationRefusal.OwnerThreadRequired, nameof(Dispose),
+                    "Cocoa presentation requires the AppKit main thread.");
+            if (_presentationDisposing)
+                throw new MetalPresentationException(MetalPresentationRefusal.QueueBusy, nameof(Dispose),
+                    "The Metal window device is already closing.") { SubjectHandle = Identity };
+            _presentationDisposing = true;
+        }
+
+        try { Destroy(beforeDestroy); }
+        finally
+        {
+            lock (_lifetime)
+                _presentationDisposing = false;
+        }
     }
 
     internal khaoz_gpu_presentation_snapshot ReadPresentation()

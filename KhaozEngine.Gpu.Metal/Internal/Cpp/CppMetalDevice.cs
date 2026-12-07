@@ -98,7 +98,7 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
     {
         if (_presentation is not null)
         {
-            Destroy(beforeDestroy);
+            DisposePresentation(beforeDestroy);
             return;
         }
         lock (_lifetime)

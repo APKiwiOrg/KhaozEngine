@@ -2,7 +2,7 @@ using System;
 
 namespace KhaozEngine.Gpu.Metal;
 
-public enum MetalPresentationRefusal
+internal enum MetalPresentationRefusal
 {
     DrawableUnavailable,
     StaleFrame,
@@ -11,7 +11,7 @@ public enum MetalPresentationRefusal
     OwnerThreadRequired,
 }
 
-public sealed class MetalPresentationException(MetalPresentationRefusal reason, string command, string message)
+internal sealed class MetalPresentationException(MetalPresentationRefusal reason, string command, string message)
     : InvalidOperationException(message)
 {
     public MetalPresentationRefusal Reason { get; } = reason;

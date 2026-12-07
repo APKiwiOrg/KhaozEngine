@@ -98,8 +98,9 @@ reports its own `MetalBackendCreationRefusal`. After a successful attachment che
 `CreateForWindow` reports `CandidateHeadlessOnly` while the candidate's close path is provisional.
 The internal first-frame fixture exercises the candidate's stable borrowed framebuffer, lazy drawable
 acquire, split recording and present through the ordinary managed command and device operations.
-`MetalPresentationException` carries the presentation reason and operation, plus the affected token
-when applicable. `StaleFrame` includes the recorded and current frame sequences.
+The fixture's typed presentation refusals carry the affected token when available. A stale
+frame includes the recorded and current sequences. Windowed disposal checks the AppKit owner
+thread before withdrawing the device handle.
 Platform-owned AppWindow hosts require their own platform lease. See the
 [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 

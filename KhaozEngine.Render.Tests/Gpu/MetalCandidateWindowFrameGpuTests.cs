@@ -8,6 +8,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Metal.Internal.ObjC;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Native;
 using Xunit;
@@ -29,6 +30,9 @@ public sealed class MetalCandidateWindowFrameGpuTests
     [MetalWindowFixtureFact]
     public Task SplitAndUnsplitDrawableBytesAgreeWithTheSharedRingProtected() => Run("split");
 
+    [MetalWindowFixtureFact]
+    public Task WorkerDisposeCannotWithdrawTheOwnersWindow() => Run("dispose");
+
     static Task Run(string scenario) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
         new Dictionary<string, string?> { ["KE_METAL_FRAMES_IN_FLIGHT"] = "2" },
         MetalWindowFixtureFactAttribute.Fixture, "metal-window-frame", scenario);
@@ -45,6 +49,7 @@ public sealed class MetalCandidateWindowFrameGpuTests
                 break;
             case "configuration": VerifyConfiguration(host); break;
             case "last-writer": VerifyLastWriter(host); break;
+            case "dispose": VerifyOwnerDispose(host); break;
             case "split":
                 byte[][] unsplit = Render(host, split: false);
                 byte[][] split = Render(host, split: true);
@@ -178,6 +183,52 @@ public sealed class MetalCandidateWindowFrameGpuTests
             Assert.Equal(recorded, completed.ReportedDrawable);
         Assert.Equal(2ul, device.ReadPresentation().image_submissions);
         Assert.All(ReadDrawable(device, framebuffer, readDrawable), b => Assert.Equal(byte.MaxValue, b));
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyOwnerDispose(MetalWindowFrameFixture host)
+    {
+        using var device = host.Open();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var worker = Task.Run(() => Record.Exception(() => device.Dispose(() =>
+        {
+            entered.SetResult();
+            release.Task.GetAwaiter().GetResult();
+        })));
+
+        try
+        {
+            Task.WhenAny(entered.Task, worker).GetAwaiter().GetResult();
+            device.Dispose(() =>
+            {
+                var nested = Assert.Throws<MetalPresentationException>(device.Dispose);
+                Assert.Equal(MetalPresentationRefusal.QueueBusy, nested.Reason);
+                Assert.Equal(device.Identity, nested.SubjectHandle);
+            });
+            Assert.Equal(khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE, NativePresentationStatus(device.Identity));
+        }
+        finally
+        {
+            release.SetResult();
+            worker.GetAwaiter().GetResult();
+        }
+
+        var refusal = Assert.IsType<MetalPresentationException>(worker.Result);
+        Assert.Equal(MetalPresentationRefusal.OwnerThreadRequired, refusal.Reason);
+        Assert.Equal(nameof(device.Dispose), refusal.Command);
+        Assert.Equal(GpuWindowKind.Cocoa, refusal.WindowKind);
+        Assert.False(entered.Task.IsCompleted);
+    }
+
+    static unsafe khaoz_status_code NativePresentationStatus(ulong token)
+    {
+        var snapshot = new khaoz_gpu_presentation_snapshot
+        {
+            size = (uint)sizeof(khaoz_gpu_presentation_snapshot),
+            version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
+        };
+        return (khaoz_status_code)KhaozNative.khaoz_gpu_device_read_presentation(token, &snapshot, null);
     }
 
     [SupportedOSPlatform("macos")]

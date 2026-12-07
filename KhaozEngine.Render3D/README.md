@@ -29,7 +29,8 @@ The native path sends a frame packet with the view, internal and display sizes, 
 display lines, post and quality settings, and the frame's required features. Settings blocks
 have independent revisions that change with their bytes. The packet identifies meshes by scene
 slot and generation. A stale mesh keeps its instance row and skips draw recording.
-Prepare packs shader upload images, which are available through the native ABI's [packed image diagnostics](../native/README.md#render-domain).
+Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
+Prepare packs shader upload images for the native ABI's [packed image diagnostics](../native/README.md#render-domain).
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission.

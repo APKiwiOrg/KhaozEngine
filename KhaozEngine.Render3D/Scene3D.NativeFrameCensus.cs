@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using KhaozEngine.Render3D.Internal;
 using static KhaozEngine.Render3D.NativeRendererFeature;
 
@@ -67,8 +68,8 @@ public sealed partial class Scene3D
     void AddGeometryFeatures(ref NativeFrameFeatures features)
     {
         AddSkinnedFeatures(ref features);
-        features.AddWhen(HasQueuedCoverage(), Coverage);
-        features.AddWhen(_foliageDraws.Count > 0 || _foliageShadowDraws.Count > 0, Foliage);
+        features.AddWhen(HasLiveCoverage(), Coverage);
+        features.AddWhen(HasLiveFoliage(_foliageDraws) || HasLiveFoliage(_foliageShadowDraws), Foliage);
         features.AddWhen(InteriorCut is not null, NativeRendererFeature.InteriorCut);
 
         var items = _instances.Items;
@@ -101,7 +102,7 @@ public sealed partial class Scene3D
         }
     }
 
-    bool HasQueuedCoverage()
+    bool HasLiveCoverage()
     {
         ulong generation = _coverageArena.Generation;
         if (generation == 0) return false;
@@ -110,7 +111,8 @@ public sealed partial class Scene3D
             var request = host.Request;
             bool accepted = request.Generation == generation && !request.TokenFree;
             bool rawFallback = request.PublicationGeneration == generation && request.Raw;
-            if (!accepted && !rawFallback) continue;
+            if ((!accepted && !rawFallback) || !CoverageHostsLive(host) ||
+                (!request.Raw && !CompleteCoverageEquipment(request))) continue;
             for (int i = 0; i < request.Draws.Length; i++)
                 if (request.Draws[i] is not null || request.Outlines[i] is not null) return true;
         }
@@ -127,11 +129,49 @@ public sealed partial class Scene3D
         features.AddWhen(_texBillboardItems.Count > 0, TexturedBillboards);
         features.AddWhen(_beamItems.Count > 0, Beams);
         features.AddWhen(_trailItems.Count > 0, Trails);
-        features.AddWhen(_overlayMeshDraws.Count > 0, OverlayMeshes);
-        features.AddWhen(_silhouetteDraws.Count > 0, Silhouettes);
-        features.AddWhen(_meshOutlinePartCount > 0, TargetOutlines);
+        features.AddWhen(HasLiveOverlayMeshes(), OverlayMeshes);
+        features.AddWhen(HasLiveSilhouettes(), Silhouettes);
+        features.AddWhen(HasLiveTargetOutlines(), TargetOutlines);
         features.AddWhen(_fillVerts.Count > 0, DisplayFills);
         features.AddWhen(_depthLineVerts.Count > 0, DepthLines);
         features.AddWhen(ScreenTransition is { IsActive: true }, NativeRendererFeature.Transition);
     }
+
+    bool HasLiveFoliage(List<FoliageDraw> draws)
+    {
+        foreach (var draw in draws)
+            if (FoliageDrawValid(draw)) return true;
+        return false;
+    }
+
+    bool HasLiveOverlayMeshes()
+    {
+        foreach (var draw in _overlayMeshDraws)
+            if (HasLiveMesh(draw.Mesh)) return true;
+        return false;
+    }
+
+    bool HasLiveSilhouettes()
+    {
+        foreach (var draw in _silhouetteDraws)
+            if (HasLiveMesh(draw.Mesh)) return true;
+        return false;
+    }
+
+    bool HasLiveTargetOutlines()
+    {
+        foreach (var group in _meshOutlineGroups)
+            foreach (var part in group.Parts)
+            {
+                bool live = part.Kind == MeshOutlinePartKind.Rigid
+                    ? HasLiveMesh(part.Mesh)
+                    : _skinnedSlots.IsValid(part.SkinnedMesh.Index, part.SkinnedMesh.Generation)
+                        && _skinnedMeshes[part.SkinnedMesh.Index] is not null;
+                if (live) return true;
+            }
+        return false;
+    }
+
+    bool HasLiveMesh(MeshHandle mesh) =>
+        _slots.IsValid(mesh.Index, mesh.Generation) && _meshes[mesh.Index] is not null;
 }

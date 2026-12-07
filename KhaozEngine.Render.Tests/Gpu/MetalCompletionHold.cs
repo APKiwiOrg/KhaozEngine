@@ -26,7 +26,7 @@ internal sealed class MetalCompletionHold : IDisposable
         ObjCMsgSend.SendVoidPtrULong(commandBuffer, ObjCRuntime.Sel("encodeWaitForEvent:value:"), _event.Handle, 1);
     }
 
-    void Release()
+    internal void Release()
     {
         if (_released) return;
 

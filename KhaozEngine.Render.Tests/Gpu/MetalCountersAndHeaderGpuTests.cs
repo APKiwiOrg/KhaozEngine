@@ -117,6 +117,7 @@ namespace KhaozEngine.Tests.Gpu
             device.UpdateBuffer(uniforms, 0, payload);
             list.Begin();
             list.End();
+            completion.Release();
             device.WaitForIdle();
         }
 

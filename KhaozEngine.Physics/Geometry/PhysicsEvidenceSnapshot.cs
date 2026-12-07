@@ -31,6 +31,7 @@ internal sealed class PhysicsEvidenceSnapshot
     internal void Reserve(int count)
     {
         Index.Reserve(count);
+        (_sweepEligibility ??= new()).Reserve(count);
         if (_leaves.Length < count)
             Array.Resize(ref _leaves, count);
     }

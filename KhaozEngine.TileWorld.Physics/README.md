@@ -4,8 +4,8 @@ Turns an authored [KhaozEngine.TileWorld](../KhaozEngine.TileWorld) world into s
 [KhaozEngine.Physics](../KhaozEngine.Physics) world, plus a floor sampler and a water medium sampler for
 [KhaozEngine.Locomotion](../KhaozEngine.Locomotion).
 
-It references exactly those three packages. It carries no renderer and no physics backend, so the caller picks the
-`IPhysicsWorld` (add [KhaozEngine.Physics.Bepu](../KhaozEngine.Physics.Bepu) explicitly for the shipped one).
+It references exactly those three packages and has no renderer. The caller supplies the `IPhysicsWorld` using
+[Bepu](../KhaozEngine.Physics.Bepu) by default or the opt-in [Jolt](../KhaozEngine.Physics.Jolt) backend.
 
 The package is opt-in and in no umbrella. A tile world needs no physics to walk, render or serve.
 Add it explicitly when a game needs physics under its tile world, together with its chosen backend.
@@ -79,6 +79,9 @@ lattice fingerprint. It uses the same drawn-triangle selector as the field. Shar
 original integer half-tile lattice, including partial edge joins at corner cuts. It does not join faces by height.
 Keys survive a rebase and are independent of local handles. Editing the source document cannot mutate the captured
 identity. Rebuilding edited geometry produces new provenance. No authored file format changes are needed.
+The installed analytic source implements `IMovementAnalyticCaptureSource`. Its `VisitCaptureCandidates` maps
+the ground-region owner and authored mesh feature index to the canonical key in collider triangle order. This
+lets Jolt terrain capture resolve the source even when mesh cooking moves a represented triangle.
 
 Holes, clamped exterior samples, unknown keys and a partial installation that omits any ground collider supply no
 analytic identity. Ordinary movement and its existing fallback sampling remain unchanged. Only an identity consumer

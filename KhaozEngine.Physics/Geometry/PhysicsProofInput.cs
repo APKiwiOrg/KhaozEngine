@@ -19,4 +19,15 @@ internal readonly ref struct PhysicsProofInput(PhysicsEvidenceSnapshot? snapshot
 
     internal PhysicsEvidenceStatus Collect(in PhysicsAabb bounds, Span<int> candidates, out int required) =>
         PhysicsCandidateIndex.Collect(snapshot, bounds, selection, candidates, out required);
+
+    internal PhysicsEvidenceStatus CollectStaticEvidence(in PhysicsAabb bounds, Span<int> candidates,
+        ref int remaining, out int count)
+    {
+        count = 0;
+        return snapshot is null ? PhysicsEvidenceStatus.Unresolved :
+            snapshot.Index.CollectStaticEvidence(bounds, selection, candidates, ref remaining, out count);
+    }
+
+    internal bool AdmitsStaticEvidence(ref int remaining) =>
+        snapshot is not null && snapshot.Index.AdmitsStaticEvidence(selection, ref remaining);
 }

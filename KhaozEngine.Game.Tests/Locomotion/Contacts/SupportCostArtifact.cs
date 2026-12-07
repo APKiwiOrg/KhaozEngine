@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 internal sealed record SupportCostSample(string Operation, string Scene, bool GeometryPassed, string Outcome,
     double Height, double HeightError, Vector3 AchievedMotion, int Substeps, SupportQueryCounts Counts,
     long ColdBytes, long WarmBytes, double ColdMicroseconds, double WarmMicroseconds,
-    long ScratchHighWaterBytes, int StackBytes)
+    long? ScratchHighWaterBytes, int StackBytes)
 {
     public QueryCounts Queries { get; init; }
     public QueryCounts ColdQueries { get; init; }

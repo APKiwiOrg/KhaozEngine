@@ -24,10 +24,10 @@ public class FootSupportCompletenessTests(ITestOutputHelper output)
         foreach (float height in new[] { -0.4005f, 0f })
         {
             using FootSupportScene scene = FootSupportScenes.OverCapacityFan(new(0, height, 0));
-            SupportSample released = FootSupport.Find(null, null, scene.World, scene.Lease, query);
+            SupportSample released = FootSupport.Find(null, null, scene.Physics, scene.Lease, query);
             Array.Fill(members, untouched);
             Array.Fill(joins, ulong.MaxValue);
-            SupportFootprintResult complete = scene.World.QuerySupportFootprint(scene.Lease, request, members,
+            SupportFootprintResult complete = ((IPhysicsSupportFootprint)scene.Physics).QuerySupportFootprint(scene.Lease, request, members,
                 joins, QueryFilter.StaticsOnly);
             output.WriteLine($"Fan Y={height:R}, released={released.Status}, footprint={complete.Status}, " +
                 $"required={complete.RequiredElements}, members={complete.Members}, witnesses={complete.Witnesses}, " +
@@ -76,8 +76,8 @@ public class FootSupportCompletenessTests(ITestOutputHelper output)
         using SupportFootprintScene scene = SupportFootprintScenes.HiddenCrate(partition, reverse);
         double installedCrateTop = scene.Faces.Find(f => f.Static == scene.Crate && f.Normal.Y > 0.999 && Math.Abs(f.Vertices[0].Y - 0.1) < 0.000001)!.Vertices[0].Y;
         var query = new FootSupportQuery(Vector2.Zero, 0, 0.2f, 0.4f, 0.4f, MathF.Cos(MathF.PI / 4));
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-        SupportSample sample = FootSupport.Find(null, null, scene.World, lease, query);
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
+        SupportSample sample = FootSupport.Find(null, null, scene.Physics, lease, query);
         Assert.Equal(SupportStatus.Walkable, sample.Status);
         Assert.Equal(scene.Crate, sample.Static);
         Assert.True(Math.Abs(sample.Height - installedCrateTop) <= sample.HeightError);

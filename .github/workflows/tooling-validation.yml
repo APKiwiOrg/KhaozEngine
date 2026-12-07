@@ -27,123 +27,7 @@ on:
       - 'scripts/gpu-test-shards.py'
       - 'scripts/tests/gpu-test-shards.test.sh'
       - '.github/workflows/cross-platform-gpu.yml'
-      - 'tools/NavCapture.Research.Tests/**'
-      - 'KhaozEngine.Movement/AssemblyInfo.cs'
-      - 'KhaozEngine.Movement/PhysicsNav*.cs'
-      - 'tools/Items.Benchmark.Tests/**'
-      - 'KhaozEngine.Benchmarks/Items/**'
-      - 'KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj'
-      - 'KhaozEngine.Benchmarks/Baselines/items-*.json'
-      - 'test-shared/ItemsBenchmarkFields.cs'
-      - 'test-shared/ItemsBenchmarkFixtureDirectory.cs'
-      - 'KhaozEngine.Server.Tests/AllocSensitiveCollection.cs'
-      - 'tools/Renderer.Perf.Tooling.Tests/**'
-      - 'tools/Renderer.Perf.Verify/**'
-      - 'tools/Renderer.Perf.Tests/**'
-      - 'scripts/renderer-perf-*.ps1'
-      - 'scripts/renderer-tooling-selection.py'
-      - 'scripts/tests/renderer-tooling-selection.test.py'
-      - 'scripts/build-release-tests.sh'
-      - 'scripts/tests/build-release-tests.test.sh'
-      - '.github/workflows/gpu-hosted-bench.yml'
-      - '.github/workflows/tooling-validation.yml'
-      - 'test-shared/RendererPerfShared.props'
-      - 'test-shared/RendererPerfSceneInputs.cs'
-      - 'test-shared/AllocationMeasurement.props'
-      - 'test-shared/AllocationRegion.cs'
-      - 'test-shared/AllocationMeasurement.cs'
-      - 'test-shared/SerializedReportingTestFramework.cs'
-      - 'test-shared/AllocationIsolationContractTests.cs'
-      - 'KhaozEngine.Render.Tests/Assets/Roboto-Regular.ttf'
-      - '.gitattributes'
-      - '.testhealth-baseline'
-      - '.filesize-baseline'
-      - 'Directory.Build.props'
-      - 'Directory.Build.targets'
-      - 'Directory.Packages.props'
-      - 'nuget.config'
-      - 'global.json'
-      - '.config/dotnet-tools.json'
-      - 'docs/RENDERER-PERFORMANCE.md'
-      - 'docs/CONTRIBUTOR-RULES.md'
-      - 'docs/CROSS-PLATFORM.md'
-      - 'KhaozEngine.Render.Tests/Gpu/CommandTallyGpuCommandList.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/CountingGpuTexture.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/CoveragePerf/D3D11TimestampEndFixture.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/D3D11TimestampTestApi.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/D3D11TimestampTestEmitter.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/D3D11TraceResources.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeD3D11InfoQueue.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeD3D11Ring.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeGpuDevice.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeMetalEncoderSink.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeMetalRenderApi.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeMetalSetupNative.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeMetalSharedEvent.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeMetalStaging.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanBarrierRecorder.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanCommandApi.MemoryRelease.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanCommandApi.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanDescriptorApi.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanDeviceMemoryApi.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanDrawEmitter.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanPipelineApi.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanPipelineBinder.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanRenderApi.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanResourceApi.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanSetupSink.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanShaderApi.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanTimelineSemaphore.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/FakeVulkanTransferSink.cs'
-      - 'test-shared/IlCallGraph.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/MetalBindFixtures.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/MetalRingHarness.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/MetalSwapchainFakes.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/MetalTimestampTestNative.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/OpenListTrackingGpuDevice.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/Performance/GpuPerfTimestampFakes.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/Performance/GpuPerfTimestampRing.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/RecordingGpuCommandList.Bindings.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/RecordingGpuCommandList.Commands.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/RecordingGpuCommandList.Draws.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/RecordingGpuCommandList.Reads.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/RecordingGpuCommandList.Steps.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/RecordingGpuCommandList.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/SpyGpuDevice.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/SubmissionTestDevice.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/UniformWindowIndex.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/VulkanDeviceHarness.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/VulkanResourceHarness.cs'
-      - 'KhaozEngine.Render.Tests/Render3D/HeadlessSceneRig.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/BackendProviderScope.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/VulkanDescriptorCapture.cs'
-      - 'KhaozEngine.Render.Tests/AllocSensitiveCollection.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/GpuBackendProvidersCollection.cs'
-  pull_request:
-    types: [opened, synchronize, reopened, unlabeled]
-    paths:
-      - 'tools/PhysicsTrace/**'
-      - 'tools/PhysicsTrace.Tests/**'
-      - 'KhaozEngine.Physics.Jolt/**'
-      - 'KhaozEngine.Physics/**'
-      - 'native/KhaozEngine.Native.csproj'
-      - 'native/managed/**'
-      - 'build/StageNativeAssets.targets'
-      - 'tools/Coverage.Verify/**'
-      - 'tools/Coverage.Verify.Tests/**'
-      - 'build/FloatUlp.cs'
-      - 'build/FloatUlp.targets'
-      - 'KhaozEngine.Render3D/Coverage/**'
-      - 'KhaozEngine.Render3D/Models/GltfLoader*.cs'
-      - 'KhaozEngine.Render3D/Scene3D.Coverage*.cs'
-      - 'KhaozEngine.Attachments/EquipmentCoverage*.cs'
-      - 'KhaozEngine.Attachments.Render3D/HostCoverageBinding*.cs'
-      - 'KhaozEngine.Render.Tests/Render3D/CoverageFixture.cs'
-      - 'KhaozEngine.Render.Tests/Gpu/CoverageRecession*.cs'
-      - 'test-shared/SkinnedAttachmentGlbFixture.cs'
-      - 'scripts/gpu-test-shards.py'
-      - 'scripts/tests/gpu-test-shards.test.sh'
-      - '.github/workflows/cross-platform-gpu.yml'
+      - '.github/workflows/gpu-vulkan-sync.yml'
       - 'tools/NavCapture.Research.Tests/**'
       - 'KhaozEngine.Movement/AssemblyInfo.cs'
       - 'KhaozEngine.Movement/PhysicsNav*.cs'
@@ -256,28 +140,27 @@ on:
         description: Immutable trusted workflow implementation SHA
         type: string
         required: true
+      product-pr:
+        description: Use the suites selected by Product CI Scope.
+        type: boolean
+        default: false
+      product-pr-suites:
+        description: JSON array of suites selected by Product CI Scope.
+        type: string
+        default: '[]'
+      pr-stage-source:
+        description: Current or retained Product CI navigation stage.
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  # Use a dedicated prefix because a reusable workflow sees the caller's github.workflow.
-  # Reruns keep their old commit. Label-removal events can come from unrelated labels.
-  group: >-
-    ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' &&
-        inputs.ref == '' && inputs.trusted-ref == '' && github.run_attempt == 1 &&
-        format('tooling-validation-pr-{0}', github.event.pull_request.number) ||
-        format('tooling-validation-run-{0}', github.run_id) }}
-  cancel-in-progress: >-
-    ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' &&
-        inputs.ref == '' && inputs.trusted-ref == '' && github.run_attempt == 1 }}
+  group: ${{ format('tooling-validation-{0}-{1}', github.run_id, github.run_attempt) }}
 
 jobs:
   select:
-    if: >-
-      github.event_name != 'pull_request' || inputs.ref != '' || inputs.trusted-ref != '' ||
-      (!contains(github.event.pull_request.labels.*.name, 'ci/product-only') &&
-       (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only'))
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
@@ -302,6 +185,10 @@ jobs:
         shell: bash
         env:
           SELECTION_EVENT: ${{ (inputs.ref != '' || inputs.trusted-ref != '') && 'workflow_call' || github.event_name }}
+          CALLER_EVENT: ${{ github.event_name }}
+          PRODUCT_PR: ${{ inputs.product-pr }}
+          PRODUCT_PR_SUITES: ${{ inputs.product-pr-suites }}
+          PR_STAGE_SOURCE: ${{ inputs.pr-stage-source }}
           SUITE: ${{ inputs.suite || 'renderer' }}
           REQUESTED_SHA: ${{ github.sha }}
           CALL_SHA: ${{ inputs.ref }}
@@ -310,19 +197,33 @@ jobs:
         run: |
           set -euo pipefail
           case "$SUITE" in renderer|items|nav|coverage|physics-trace) ;; *) echo 'Unknown tooling suite' >&2; exit 1 ;; esac
+          if [[ "$PRODUCT_PR" == true ]]; then
+            [[ "$CALLER_EVENT" == pull_request && "$CALL_SHA" == "$REQUESTED_SHA" && "$TRUSTED_SHA" == "$REQUESTED_SHA" ]]
+            case "$PR_STAGE_SOURCE" in
+              current|retained|unavailable) ;;
+              *) echo 'Invalid Product CI stage source' >&2; exit 1 ;;
+            esac
+            jq -e 'type == "array" and length > 0 and length == (unique | length) and
+              all(.[]; IN("renderer", "items", "nav", "coverage", "physics-trace"))' <<< "$PRODUCT_PR_SUITES" > /dev/null
+            SELECTION_EVENT=workflow_call
+          fi
           if [[ "$SELECTION_EVENT" == workflow_call ]]; then REQUESTED_SHA=$CALL_SHA; fi
           args=(--event "$SELECTION_EVENT" --ref "$REQUESTED_SHA" --trusted-ref "$TRUSTED_SHA")
           if [[ "$SELECTION_EVENT" == push || "$SELECTION_EVENT" == pull_request ]]; then
             if [[ -z "$BASE_SHA" ]] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
               args+=(--unknown-diff)
             else
-              git diff --name-only "$BASE_SHA" "$REQUESTED_SHA" > "$RUNNER_TEMP/tooling-changed.txt"
-              args+=(--changed-file "$RUNNER_TEMP/tooling-changed.txt")
+              git diff --name-only --no-renames -z "$BASE_SHA" "$REQUESTED_SHA" > "$RUNNER_TEMP/tooling-changed"
+              args+=(--changed-file "$RUNNER_TEMP/tooling-changed")
             fi
           fi
           for suite in renderer items nav coverage physics-trace; do
             matrix='{"include":[]}'
-            if [[ "$SELECTION_EVENT" == push || "$SELECTION_EVENT" == pull_request || "$SUITE" == "$suite" ]]; then
+            if [[ "$PRODUCT_PR" == true ]]; then
+              if jq -e --arg suite "$suite" 'index($suite) != null' <<< "$PRODUCT_PR_SUITES" > /dev/null; then
+                matrix=$(python3 scripts/renderer-tooling-selection.py "${args[@]}" --suite "$suite")
+              fi
+            elif [[ "$SELECTION_EVENT" == push || "$SELECTION_EVENT" == pull_request || "$SUITE" == "$suite" ]]; then
               matrix=$(python3 scripts/renderer-tooling-selection.py "${args[@]}" --suite "$suite")
             fi
             key=matrix
@@ -421,7 +322,8 @@ jobs:
         with:
           name: renderer-tooling-${{ matrix.os }}-${{ matrix.ref }}
           path: TestResults/*.trx
-          if-no-files-found: warn
+          if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
 
   items:
     needs: select
@@ -466,7 +368,8 @@ jobs:
         with:
           name: items-benchmark-${{ matrix.ref }}
           path: TestResults/items.trx
-          if-no-files-found: warn
+          if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
 
   nav:
     needs: select
@@ -493,7 +396,7 @@ jobs:
           dotnet-version: '10.0.x'
       - id: nav-physics
         name: Identify navigation staging support
-        if: github.event_name != 'pull_request' || inputs.trusted-ref != ''
+        if: ${{ !inputs.product-pr }}
         shell: bash
         run: |
           project=tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj
@@ -526,6 +429,12 @@ jobs:
         if: steps.nav-physics.outputs.required == 'true'
         with:
           checkout: ${{ github.workspace }}
+      - uses: ./.github/actions/physics-test-stage
+        if: inputs.product-pr
+        with:
+          source: ${{ inputs.pr-stage-source }}
+          rid: linux-x64
+          attest: 'true'
       - name: Build
         shell: bash
         run: |
@@ -535,6 +444,10 @@ jobs:
         if: steps.nav-physics.outputs.required == 'true'
         shell: bash
         run: sh nav-stage-tools/scripts/test-native-physics-stage.sh
+      - name: 'Test: pull request navigation physics canary'
+        if: inputs.product-pr
+        shell: bash
+        run: sh scripts/test-native-physics-stage.sh
       - name: 'Test: nav'
         shell: pwsh
         run: |
@@ -563,7 +476,8 @@ jobs:
         with:
           name: nav-capture-research-${{ matrix.ref }}
           path: TestResults/nav.trx
-          if-no-files-found: warn
+          if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
 
   coverage:
     needs: select
@@ -622,6 +536,7 @@ jobs:
             coverage-inventory.txt
             TestResults/coverage.trx
           if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
 
   physics-trace:
     needs: select
@@ -643,11 +558,25 @@ jobs:
         shell: bash
         run: |
           mkdir -p local-feed
-          dotnet test tools/PhysicsTrace.Tests/PhysicsTrace.Tests.csproj -c Release
+          dotnet test tools/PhysicsTrace.Tests/PhysicsTrace.Tests.csproj -c Release --logger 'trx;LogFileName=physics-trace.trx' --results-directory TestResults
+      - name: Require executed physics trace tests
+        shell: pwsh
+        run: |
+          [xml]$trx = Get-Content -Raw TestResults/physics-trace.trx
+          $counts = @($trx.SelectNodes('//*[local-name()="Counters"]'))
+          if ($counts.Count -ne 1 -or [int]$counts[0].executed -le 0) { throw 'Physics Trace tooling requires at least one executed test' }
+      - name: Upload physics trace tooling results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tooling-physics-trace-${{ matrix.ref }}
+          path: TestResults/physics-trace.trx
+          if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
 
   renderer-result:
-    needs: [select, renderer]
-    if: always() && needs.select.result != 'skipped'
+    needs: [select, renderer, items, nav, coverage, physics-trace]
+    if: always() && (inputs.product-pr || needs.select.result != 'skipped')
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
@@ -655,10 +584,22 @@ jobs:
         shell: bash
         env:
           REQUIRED: ${{ (inputs.suite == 'renderer' && (github.event_name == 'workflow_dispatch' || inputs.trusted-ref != '')) || needs.select.outputs.renderer == 'true' }}
+          PRODUCT_PR: ${{ inputs.product-pr }}
+          PRODUCT_PR_SUITES: ${{ inputs.product-pr-suites }}
           SELECT_RESULT: ${{ needs.select.result }}
           RENDERER_RESULT: ${{ needs.renderer.result }}
+          SELECTED: ${{ toJSON(needs.select.outputs) }}
+          RESULTS: ${{ toJSON(needs) }}
         run: |
           test "$SELECT_RESULT" = success
+          if [ "$PRODUCT_PR" = true ]; then
+            jq -e --argjson results "$RESULTS" '
+              type == "array" and length > 0 and all(.[]; $results[.].result == "success")' <<< "$PRODUCT_PR_SUITES"
+            exit
+          fi
           if [ "$REQUIRED" = true ]; then
             test "$RENDERER_RESULT" = success
           fi
+          jq -en --argjson selected "$SELECTED" --argjson results "$RESULTS" '
+            ["items", "nav", "coverage", "physics-trace"] |
+            all(.[]; . as $suite | $selected[$suite] != "true" or $results[$suite].result == "success")'

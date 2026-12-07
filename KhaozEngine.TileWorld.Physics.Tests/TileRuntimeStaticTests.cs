@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
 
@@ -21,7 +21,7 @@ public class TileRuntimeStaticTests
         var catalogs = TileWorldPhysicsTestData.Catalogs();
         var colliders = TileWorldColliders.Build(document, catalogs, "tiles");
         var hash = colliders.Hash;
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var installed = colliders.AddTo(physics);
         var handles = installed.Handles.ToArray();
         var grounds = installed.GroundHandles.ToArray();
@@ -30,7 +30,7 @@ public class TileRuntimeStaticTests
         OrdinaryMovementRegistration movement;
         var extent = new OrdinaryMovementExtent(Vector3.Min(colliders.MovementExtent.Minimum, new(0, -4, 0)),
             Vector3.Max(colliders.MovementExtent.Maximum, new(20, 4, 20)), 0, 0);
-        using (var read = physics.AcquireQueryReadLease())
+        using (var read = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease())
             movement = installed.CreateMovementRegistrationBuilder("tiles", extent).Build(read);
         var tuning = MoveTuning.Default with
         {
@@ -48,7 +48,7 @@ public class TileRuntimeStaticTests
         movement.ApplyRuntimeStatics([RuntimeStaticChange.Set(new("tiles", "runtime/wall"),
             new BoxShape(new(0.2f, 1, 3)), Pose.At(new(10, 1, 10)))]);
         Assert.True(legacyView.Raycast(new(5, 1, 10), Vector3.UnitX, 10, out var hit));
-        using (var read = physics.AcquireQueryReadLease())
+        using (var read = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease())
         {
             Assert.Equal(MovementAvailability.Known, movement.TryBind(read, hit.Body!.Value, 0, out var owner));
             Assert.Equal(new MovementSupportKey("tiles", "runtime/wall"), owner);
@@ -77,12 +77,12 @@ public class TileRuntimeStaticTests
     public void RuntimeMeshAndCompoundHaveIndependentRemovalAndWorldLifetime(bool mesh)
     {
         var colliders = TileWorldColliders.Build(TileWorldPhysicsTestData.FlatWorld(), TileWorldPhysicsTestData.Catalogs(), "tiles");
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var installed = colliders.AddTo(physics);
         var extent = new OrdinaryMovementExtent(Vector3.Min(colliders.MovementExtent.Minimum, new(-4)),
             Vector3.Max(colliders.MovementExtent.Maximum, new(68, 4, 68)), 0, 0);
         OrdinaryMovementRegistration movement;
-        using (var read = physics.AcquireQueryReadLease()) movement = installed.CreateMovementRegistrationBuilder("tiles", extent).Build(read);
+        using (var read = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease()) movement = installed.CreateMovementRegistrationBuilder("tiles", extent).Build(read);
         using var view = installed.CreateMovementQueryView();
         PhysicsShape shape = mesh
             ? new TriangleMeshShape([new(0, -1, -1), new(0, 1, -1), new(0, 0, 1)], [0, 1, 2])
@@ -99,20 +99,20 @@ public class TileRuntimeStaticTests
         Assert.True(view.Raycast(new(5, 1, 10), Vector3.UnitX, 10, out _));
         view.Dispose();
         physics.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => physics.AcquireQueryReadLease());
+        Assert.Throws<ObjectDisposedException>(() => ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease());
     }
 
     [Fact]
     public void FlatTileExtentDoesNotAutomaticallyGrowToAdmitATallRuntimeWall()
     {
         var colliders = TileWorldColliders.Build(TileWorldPhysicsTestData.FlatWorld(), TileWorldPhysicsTestData.Catalogs(), "tiles");
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var installed = colliders.AddTo(physics);
         var movement = installed.CreateMovementRegistration("tiles");
-        long before = physics.StaticGeometryGeneration;
+        long before = ((IPhysicsStaticGeometrySource)physics).StaticGeometryGeneration;
         Assert.Throws<ArgumentException>(() => movement.ApplyRuntimeStatics([RuntimeStaticChange.Set(new("tiles", "wall"),
             new BoxShape(new(0.2f, 1, 3)), Pose.At(new(10, 1, 10)))]));
-        Assert.Equal(before, physics.StaticGeometryGeneration);
+        Assert.Equal(before, ((IPhysicsStaticGeometrySource)physics).StaticGeometryGeneration);
         Assert.Equal(colliders.MovementExtent, movement.Extent);
     }
 }

@@ -7,6 +7,7 @@ namespace KhaozEngine.Movement;
 internal sealed class DescentCaptureIndexBudget
 {
     readonly long _maximumBytes;
+    int _reservedReferences;
     internal DescentCaptureIndexBudget() : this(Array.MaxLength) { }
     internal DescentCaptureIndexBudget(long maximumBytes) => _maximumBytes = maximumBytes;
     internal long UsedBytes { get; private set; }
@@ -18,5 +19,18 @@ internal sealed class DescentCaptureIndexBudget
         if (count < 0 || bytesPerRecord < 0 || required > _maximumBytes)
             throw new PhysicsNavDescentEvidenceException(required, _maximumBytes);
         UsedBytes = required;
+    }
+
+    internal void ReserveReferences(int count)
+    {
+        Reserve(count, DescentReferenceBudget.ReferenceBytes);
+        _reservedReferences += count;
+    }
+
+    /// <summary>Charges only references the producer has yet to reserve.</summary>
+    internal void CompleteReferenceReservation(int count)
+    {
+        Reserve(count - _reservedReferences, DescentReferenceBudget.ReferenceBytes);
+        _reservedReferences = 0;
     }
 }

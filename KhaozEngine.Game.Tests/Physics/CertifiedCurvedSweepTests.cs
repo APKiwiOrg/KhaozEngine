@@ -39,7 +39,9 @@ public sealed class CertifiedCurvedSweepTests
         SameBits(result, Read(world, new(-2, 0, 0), new(4, 0, 0), length: 0, useDimensions: true));
     }
 
-    public static IEnumerable<object[]> Rows()
+    public static IEnumerable<object[]> Rows() => PhysicsBackendWorlds.WithBackends(CurvedCases());
+
+    static IEnumerable<object[]> CurvedCases()
     {
         foreach (string family in new[] { "sphere", "capsule", "cylinder" })
             foreach (float radius in new[] { 0.1f, 0.15f, 0.3f })
@@ -68,18 +70,19 @@ public sealed class CertifiedCurvedSweepTests
         new(centre - (family == "cylinder" ? Vector3.Transform(new(0, length * 0.5f, 0), rotation) : Vector3.Zero), rotation);
 
     [Theory]
-    [MemberData(nameof(Rows))]
-    public void CurvedLeavesSweepMatchesIndependentOracle(string family, float radius, int turn)
+    [MemberData(nameof(Rows)), Trait("Category", "PhysicsParity")]
+    public void CurvedLeavesSweepMatchesIndependentOracle(string family, float radius, int turn, bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         Quaternion rotation = Turn(turn);
-        var handle = world.AddStatic(Shape(family, radius), Centred(family, 1, rotation));
+        PhysicsShape shape = Shape(family, radius);
+        world.AddStatic(shape, Centred(family, 1, rotation));
         Vector3 axis = Vector3.Transform(Vector3.UnitY, rotation);
         Vector3 across = axis.X == 0 ? Vector3.UnitX : Vector3.UnitZ;
         foreach (Vector3 direction in new[] { across, axis, Vector3.UnitY })
         {
             Vector3 start = -2 * direction, delta = 4 * direction;
-            var oracle = CertifiedSweepExactOracle.CurvedEntry(world, handle, start, 0.25f, delta);
+            var oracle = CertifiedSweepExactOracle.CurvedEntry(shape, new(Vector3.Zero, rotation), start, 0.25f, delta);
             HitContains(Read(world, start, delta, length: 0), oracle.Lower, oracle.Upper);
             SameBits(Read(world, start, delta, length: 0), Read(world, start, delta, length: 0, useDimensions: true));
         }
@@ -90,13 +93,13 @@ public sealed class CertifiedCurvedSweepTests
             2 - (double)radius - 0.25, 2 - (double)radius - 0.25);
     }
 
-    [Theory]
-    [InlineData("sphere")]
-    [InlineData("capsule")]
-    [InlineData("cylinder")]
-    public void CurvedClosedTangenciesAndImmediateSeparatedNeighbors(string family)
+    public static IEnumerable<object[]> TangentFamilies() => PhysicsBackendWorlds.WithBackends(
+        [["sphere"], ["capsule"], ["cylinder"]]);
+
+    [Theory, MemberData(nameof(TangentFamilies)), Trait("Category", "PhysicsParity")]
+    public void CurvedClosedTangenciesAndImmediateSeparatedNeighbors(string family, bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         world.AddStatic(Shape(family, 0.25f), Centred(family, 1, Quaternion.Identity));
         HitContains(Read(world, new(0.5f, 0, 0), Vector3.Zero, length: 0), 0, 0);
         HitContains(Read(world, new(0.5f, 0, 0), Vector3.UnitX, length: 0), 0, 0);
@@ -106,11 +109,13 @@ public sealed class CertifiedCurvedSweepTests
         HitContains(Read(world, new(-1, 0, 0), new(0.5f, 0, 0), length: 0), 0.5, 0.5);
     }
 
-    [Fact]
-    public void CylinderRimAndCapFeaturesAreComplete()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CylinderRimAndCapFeaturesAreComplete(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        var handle = world.AddStatic(new CylinderShape(0.5f, 1), Pose.At(new(0, -0.5f, 0)));
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        var cylinder = new CylinderShape(0.5f, 1);
+        world.AddStatic(cylinder, Pose.At(new(0, -0.5f, 0)));
         // The first enters only the top cap. The second enters only the circular rim's
         // rounded configuration-space surface, outside both the disc and the finite side.
         foreach ((Vector3 start, Vector3 delta) in new[]
@@ -119,7 +124,7 @@ public sealed class CertifiedCurvedSweepTests
             (new Vector3(0.65f, 2, 0), new Vector3(0, -4, 0))
         })
         {
-            var oracle = CertifiedSweepExactOracle.CurvedEntry(world, handle, start, 0.25f, delta);
+            var oracle = CertifiedSweepExactOracle.CurvedEntry(cylinder, Pose.Identity, start, 0.25f, delta);
             HitContains(Read(world, start, delta, length: 0), oracle.Lower, oracle.Upper);
         }
         // A Pythagorean rim contact is exact, not a polygon vertex proposal.

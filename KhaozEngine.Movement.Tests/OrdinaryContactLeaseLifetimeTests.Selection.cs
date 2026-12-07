@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -109,7 +109,7 @@ public partial class OrdinaryContactLeaseLifetimeTests
     sealed class SelectionScene : IDisposable
     {
         internal static readonly MovementSpaceKey Room = new("world", "room");
-        readonly BepuPhysicsWorld _world = new(Vector3.Zero);
+        readonly IPhysicsWorld _world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         readonly IPhysicsWorldQueryView _view;
         internal EnvironmentAcquisitionFixture Environment { get; }
         internal MovementQueryLease Lease { get; }

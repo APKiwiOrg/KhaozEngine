@@ -33,7 +33,7 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
     public static IEnumerable<object[]> Traversals() => Installations()
         .SelectMany(row => new[] { row.Concat(new object[] { false }).ToArray(), row.Concat(new object[] { true }).ToArray() });
 
-    static CapturedStairSweepFixture Fixture(bool compound, bool rotated = false, bool translated = false, bool candidate = false) => new(compound,
+    static CapturedStairSweepFixture Fixture(bool compound, bool rotated = false, bool translated = false, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) => new(compound,
         rotated ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2) : Quaternion.Identity,
         translated ? new(16, 8, -16) : Vector3.Zero, candidate);
 
@@ -130,10 +130,15 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
             var edge = new CapturedStairEdgeOracle(fixture);
             if (candidate)
             {
-                var boundary = FrozenAcquiredBoundary(compound, command, capture);
+                var boundary = FrozenAcquiredBoundary(compound, capture);
                 AssertCandidateBoundary(fixture, boundary);
             }
-            else edge.AssertRepresentedDisagreement(capture.Footprints.First(f => edge.HasMapDisagreement(f.Request)).Request);
+            else
+            {
+                var boundary = capture.Footprints.First(f => edge.HasMapDisagreement(f.Request)).Request;
+                edge.AssertRepresentedDisagreement(boundary);
+                AssertRecordedBoundary(compound, boundary);
+            }
         }
         if (offTangency) new CapturedStairEdgeOracle(fixture).AssertSeparated(capture.Footprints.Select(f => f.Request));
         AssertAccepted(fixture, state, result, capture.Reads);

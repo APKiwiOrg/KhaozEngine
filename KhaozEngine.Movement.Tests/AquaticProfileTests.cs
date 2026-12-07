@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -6,7 +7,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -27,7 +27,7 @@ public class AquaticProfileTests
     [Fact]
     public void SteepChannelRoutesAcrossTheFloatLayer()
     {
-        using BepuPhysicsWorld world = ChannelWorld();
+        using IPhysicsWorld world = ChannelWorld();
         using PhysicsNavBake capture = PhysicsNavBake.Capture(ChannelContext(world), Wet, _ => 0u);
         GroundNavigation ground = capture.BuildProfile(Duck, default);
         GroundNavigation aquatic = capture.BuildProfile(Duck, default, AquaticOptions);
@@ -49,7 +49,7 @@ public class AquaticProfileTests
     [Fact]
     public void GroundProfileIgnoresWaterEntries()
     {
-        using BepuPhysicsWorld world = ChannelWorld();
+        using IPhysicsWorld world = ChannelWorld();
         GroundMoveContext context = ChannelContext(world);
         using PhysicsNavBake dry = PhysicsNavBake.Capture(context, Wet with { SampleWater = false }, _ => 0u);
         using PhysicsNavBake wet = PhysicsNavBake.Capture(context, Wet, _ => 0u);
@@ -63,7 +63,7 @@ public class AquaticProfileTests
     [Fact]
     public void AquaticProfileRequiresSampledWater()
     {
-        using BepuPhysicsWorld world = ChannelWorld();
+        using IPhysicsWorld world = ChannelWorld();
         using PhysicsNavBake dry = PhysicsNavBake.Capture(ChannelContext(world), Wet with { SampleWater = false }, _ => 0u);
 
         Assert.False(GroundProfileOptions.Default.Aquatic);
@@ -80,7 +80,7 @@ public class AquaticProfileTests
     [InlineData(0.7f)]
     public void AquaticProfileRefusesSwimFractionsOutOfOrder(float submersion)
     {
-        using BepuPhysicsWorld world = ChannelWorld();
+        using IPhysicsWorld world = ChannelWorld();
         using PhysicsNavBake capture = PhysicsNavBake.Capture(ChannelContext(world), Wet, _ => 0u);
         MoveTuning tuning = Duck with { SwimSurfaceSubmersionFraction = submersion };
 
@@ -102,7 +102,7 @@ public class AquaticProfileTests
     [Fact]
     public void SubmergedOverhangClampsHeadroomToZero()
     {
-        using BepuPhysicsWorld world = ChannelWorld();
+        using IPhysicsWorld world = ChannelWorld();
         // Underside at -1, between the bed at -2 and the float line, top above the water over x in [-0.25, 0.25].
         world.AddStatic(new BoxShape(new Vector3(0.25f, 0.6f, 4f)), Pose.At(new Vector3(0f, -0.4f, 0f)));
         using PhysicsNavBake capture = PhysicsNavBake.Capture(ChannelContext(world), Wet, _ => 0u);
@@ -123,7 +123,7 @@ public class AquaticProfileTests
     [Fact]
     public void FloatNodesAreIdentifiedAfterLayering()
     {
-        using BepuPhysicsWorld world = ChannelWorld();
+        using IPhysicsWorld world = ChannelWorld();
         // A dry deck over the shelf, top at 1, underside at 0.6, over x in [-1.75, -0.75].
         world.AddStatic(new BoxShape(new Vector3(0.5f, 0.2f, 4f)), Pose.At(new Vector3(-1.25f, 0.8f, 0f)));
         var sampled = new List<Vector3>();
@@ -147,7 +147,7 @@ public class AquaticProfileTests
     [Fact]
     public void FloatingFeetResolveOntoTheGraph()
     {
-        using BepuPhysicsWorld world = ChannelWorld();
+        using IPhysicsWorld world = ChannelWorld();
         using PhysicsNavBake capture = PhysicsNavBake.Capture(ChannelContext(world), Wet, _ => 0u);
         GroundNavigation ground = capture.BuildProfile(Duck, default);
         GroundNavigation aquatic = capture.BuildProfile(Duck, default, AquaticOptions);
@@ -161,7 +161,7 @@ public class AquaticProfileTests
     [Fact]
     public void SwimFractionMismatchIsRefused()
     {
-        using BepuPhysicsWorld world = ChannelWorld();
+        using IPhysicsWorld world = ChannelWorld();
         using PhysicsNavBake capture = PhysicsNavBake.Capture(ChannelContext(world), Wet, _ => 0u);
         GroundNavigation ground = capture.BuildProfile(Duck, default);
         GroundNavigation aquatic = capture.BuildProfile(Duck, default, AquaticOptions);
@@ -191,7 +191,7 @@ public class AquaticProfileTests
     [Fact]
     public void BankConnectsLandToTheFloatLayer()
     {
-        using BepuPhysicsWorld world = SwimTraversalProbeTests.RampWorld();
+        using IPhysicsWorld world = SwimTraversalProbeTests.RampWorld();
         using PhysicsNavBake capture = PhysicsNavBake.Capture(SwimTraversalProbeTests.RampContext(world), Bank, _ => 0u);
         GroundNavigation aquatic = capture.BuildProfile(Duck, default, AquaticOptions);
 
@@ -211,7 +211,7 @@ public class AquaticProfileTests
         // A slow zone: wading and swimming at a fifth of their pace. Dry edges need about 12 steps and float edges
         // along an axis, like the shoreward swim onto a bank node, about 16. Wading out to the float layer needs
         // several times that, so at 20 steps only the wading direction runs past the budget.
-        using BepuPhysicsWorld world = SwimTraversalProbeTests.RampWorld();
+        using IPhysicsWorld world = SwimTraversalProbeTests.RampWorld();
         GroundMoveContext context = SwimTraversalProbeTests.RampContext(world, zoneScale: 0.2f);
         using PhysicsNavBake tight = PhysicsNavBake.Capture(context, Bank with { MaxEdgeProbeSteps = 20 }, _ => 0u);
         using PhysicsNavBake ample = PhysicsNavBake.Capture(context, Bank with { MaxEdgeProbeSteps = 400 }, _ => 0u);
@@ -237,7 +237,7 @@ public class AquaticProfileTests
     {
         // Submersion and exit 0 put the float height on the water surface, here exactly the deck top.
         MoveTuning tuning = Duck with { SwimSurfaceSubmersionFraction = 0f, SwimExitDepthFraction = 0f };
-        using BepuPhysicsWorld world = SwimTraversalProbeTests.PoolWorld();
+        using IPhysicsWorld world = SwimTraversalProbeTests.PoolWorld();
         world.AddStatic(new BoxShape(new Vector3(1f, 0.1f, 1f)), Pose.At(new Vector3(0f, -1f, 0f)));
         var probe = new PhysicsColumnProbe(world)
         {
@@ -360,9 +360,9 @@ public class AquaticProfileTests
 
     /// <summary>Water at 0 over shelves at -0.5 and a 1 m wide channel along Z whose vertical walls drop to a bed at
     /// -2. Every column is swim-deep for the duck.</summary>
-    internal static BepuPhysicsWorld ChannelWorld()
+    internal static IPhysicsWorld ChannelWorld()
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(3.75f, 0.1f, 8f)), Pose.At(new Vector3(-4.25f, -0.6f, 0f)));
         world.AddStatic(new BoxShape(new Vector3(3.75f, 0.1f, 8f)), Pose.At(new Vector3(4.25f, -0.6f, 0f)));
         world.AddStatic(new BoxShape(new Vector3(0.5f, 0.1f, 8f)), Pose.At(new Vector3(0f, -2.1f, 0f)));

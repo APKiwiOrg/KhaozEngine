@@ -92,13 +92,26 @@ internal static class PhysicsRepresentedBounds
         v.Lower <= 0 && v.Upper >= 0 ? 0 : Math.Min(Math.Abs(v.Lower), Math.Abs(v.Upper)),
         Math.Max(Math.Abs(v.Lower), Math.Abs(v.Upper)));
 
-    static GeometryVector World(GeometryVector center, GeometryVector x, GeometryVector y, GeometryVector z, Vector3 point)
+    internal static bool MayIntersect(in PhysicsAabb local, in InstalledPoseOperator map, in PhysicsAabb aperture)
     {
-        GeometryInterval px = GeometryInterval.Exact(point.X), py = GeometryInterval.Exact(point.Y), pz = GeometryInterval.Exact(point.Z);
-        return new(x.X.Multiply(px).Add(y.X.Multiply(py)).Add(z.X.Multiply(pz)).Add(center.X),
+        var world = World(map.Translation.Bounds, map.X.Bounds, map.Y.Bounds, map.Z.Bounds,
+            GeometryInterval.Enclose(local.Lower.X, local.Upper.X),
+            GeometryInterval.Enclose(local.Lower.Y, local.Upper.Y),
+            GeometryInterval.Enclose(local.Lower.Z, local.Upper.Z));
+        return !world.IsResolved || (world.X.Lower <= aperture.Upper.X && world.X.Upper >= aperture.Lower.X &&
+            world.Y.Lower <= aperture.Upper.Y && world.Y.Upper >= aperture.Lower.Y &&
+            world.Z.Lower <= aperture.Upper.Z && world.Z.Upper >= aperture.Lower.Z);
+    }
+
+    static GeometryVector World(GeometryVector center, GeometryVector x, GeometryVector y, GeometryVector z, Vector3 point) =>
+        World(center, x, y, z, GeometryInterval.Exact(point.X), GeometryInterval.Exact(point.Y),
+            GeometryInterval.Exact(point.Z));
+
+    static GeometryVector World(GeometryVector center, GeometryVector x, GeometryVector y, GeometryVector z,
+        GeometryInterval px, GeometryInterval py, GeometryInterval pz) =>
+        new(x.X.Multiply(px).Add(y.X.Multiply(py)).Add(z.X.Multiply(pz)).Add(center.X),
             x.Y.Multiply(px).Add(y.Y.Multiply(py)).Add(z.Y.Multiply(pz)).Add(center.Y),
             x.Z.Multiply(px).Add(y.Z.Multiply(py)).Add(z.Z.Multiply(pz)).Add(center.Z));
-    }
 
     static bool Contains(in AdmittedColliderLeaf leaf, GeometryVector point, GeometryInterval extent) =>
         AxisContains(extent, point.X, leaf.Bounds.Lower.X, leaf.Bounds.Upper.X, leaf.ErrorMetres) &&

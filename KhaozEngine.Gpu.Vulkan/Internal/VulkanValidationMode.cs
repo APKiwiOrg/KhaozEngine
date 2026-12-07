@@ -15,7 +15,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// hazard it found, because a hazard hunt that halts on the first hazard hides the rest and costs one full
     /// run per finding. So a <see cref="Sync"/> session logs an error-severity message and carries on, and what
     /// fails on it is the CI job that reads the log afterwards rather than the engine (the gate step of the
-    /// <c>gpu-vulkan-sync</c> job in <c>.github/workflows/cross-platform-gpu.yml</c>).
+    /// <c>sync</c> job in <c>.github/workflows/gpu-vulkan-sync.yml</c>).
     /// </para></summary>
     internal enum VulkanValidationMode
     {

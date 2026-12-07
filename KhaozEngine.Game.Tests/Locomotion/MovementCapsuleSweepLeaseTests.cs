@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -182,7 +182,7 @@ public class MovementCapsuleSweepLeaseTests
 
     sealed class Scene : IDisposable
     {
-        public readonly BepuPhysicsWorld World = new(Vector3.Zero);
+        public readonly IPhysicsWorld World = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         public readonly SweepQueryView View;
         public readonly EnvironmentAcquisitionFixture Environment;
         public readonly MovementQueryLease Lease;

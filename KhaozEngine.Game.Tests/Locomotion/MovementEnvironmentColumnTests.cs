@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -176,7 +176,7 @@ public class MovementEnvironmentColumnTests
     sealed record Capture(MovementCoverageResult Result, MovementDomainContact[] Contacts);
     sealed class Scene : IDisposable
     {
-        readonly BepuPhysicsWorld _world = new(Vector3.Zero);
+        readonly IPhysicsWorld _world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         readonly IPhysicsWorldQueryView _view;
         public EnvironmentAcquisitionFixture Environment { get; }
         public MovementQueryLease Lease { get; }

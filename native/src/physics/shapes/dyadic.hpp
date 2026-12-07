@@ -29,12 +29,14 @@ class Dyadic {
 
     int sign() const { return sign_; }
 
-    float divided_by(const Dyadic& denominator) const {
+    double approximate_quotient(const Dyadic& denominator) const {
         if (!sign_)
             return 0;
         const int scale = high_word_exponent() - denominator.high_word_exponent();
-        return float(std::ldexp(leading_words() / denominator.leading_words(), 32 * scale));
+        return std::ldexp(leading_words() / denominator.leading_words(), 32 * scale);
     }
+
+    float divided_by(const Dyadic& denominator) const { return float(approximate_quotient(denominator)); }
 
     friend Dyadic operator*(const Dyadic& a, const Dyadic& b) {
         Dyadic out;

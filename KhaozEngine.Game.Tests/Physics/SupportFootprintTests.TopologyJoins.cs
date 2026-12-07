@@ -62,9 +62,9 @@ public partial class SupportFootprintTests
         // Two box statics whose top faces meet along the edge x = 0 and whose facing sides coincide.
         StaticHandle left = scene.Install(new BoxShape(new(0.5f, 0.5f, 0.5f)), Pose.At(new(-0.5f, -0.5f, 0)));
         StaticHandle right = scene.Install(new BoxShape(new(0.5f, 0.5f, 0.5f)), Pose.At(new(0.5f, -0.5f, 0)));
-        IPhysicsSupportFootprint footprint = Capability(scene.World);
+        IPhysicsSupportFootprint footprint = Capability(scene.Physics);
         SupportFootprintRequest request = Request();
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];
         var joins = new ulong[1024];
 
@@ -93,8 +93,9 @@ public partial class SupportFootprintTests
         Assert.True(crossStatic > 0 && sameStatic > 0, $"{sameStatic} same-static and {crossStatic} cross-static joins.");
         // Box faces join only where they share an edge, so every same-static join is a topology join and every
         // join across the two statics stays geometric.
-        Assert.Equal(sameStatic, warm.TopologyJoins);
-        Assert.Equal(crossStatic, warm.JoinsProved);
+        bool retainedTopology = scene.Physics is BepuPhysicsWorld;
+        Assert.Equal(retainedTopology ? sameStatic : 0, warm.TopologyJoins);
+        Assert.Equal(retainedTopology ? crossStatic : sameStatic + crossStatic, warm.JoinsProved);
         Assert.Equal(cold with { WorldFormBuilds = 0 }, warm);
 
         SupportQueryDiagnostics.Reset();
@@ -115,9 +116,9 @@ public partial class SupportFootprintTests
         StaticHandle owner = scene.Install(new CompoundShape([
             new(new BoxShape(new(0.5f, 0.5f, 0.5f)), Pose.At(new(-0.5f, -0.5f, 0))),
             new(new BoxShape(new(0.5f, 0.5f, 0.5f)), Pose.At(new(0.5f, -0.5f, 0)))]), Pose.Identity);
-        IPhysicsSupportFootprint footprint = Capability(scene.World);
+        IPhysicsSupportFootprint footprint = Capability(scene.Physics);
         SupportFootprintRequest request = Request();
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];
         var joins = new ulong[1024];
 
@@ -148,8 +149,9 @@ public partial class SupportFootprintTests
         Assert.True(topsJoined, "The two top faces meeting along x = 0 are not joined.");
         Assert.True(crossLeaf > 0 && sameLeaf > 0, $"{sameLeaf} same-leaf and {crossLeaf} cross-leaf joins.");
         // Every same-leaf join comes from the leaf's captured topology, and no join across the two leaves does.
-        Assert.Equal(sameLeaf, warm.TopologyJoins);
-        Assert.Equal(crossLeaf, warm.JoinsProved);
+        bool retainedTopology = scene.Physics is BepuPhysicsWorld;
+        Assert.Equal(retainedTopology ? sameLeaf : 0, warm.TopologyJoins);
+        Assert.Equal(retainedTopology ? crossLeaf : sameLeaf + crossLeaf, warm.JoinsProved);
         Assert.Equal(cold with { WorldFormBuilds = 0 }, warm);
 
         SupportQueryDiagnostics.Reset();

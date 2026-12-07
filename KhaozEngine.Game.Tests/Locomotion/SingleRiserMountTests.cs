@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -58,7 +58,7 @@ public class SingleRiserMountTests
     // at half-height), the way the walkable slice / building demos feed terrain (the step is the only physics body).
     static float[] DriveY(in MoveTuning tuning, TriangleMeshShape step, int ticks)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(step, Pose.At(Vector3.Zero));
         world.Step(Dt);   // prime the broad phase (statics don't move, so one step is enough)
 

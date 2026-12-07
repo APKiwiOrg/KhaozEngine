@@ -19,7 +19,7 @@ public sealed class SupportCostAttributionTests(ITestOutputHelper output) : IDis
         SupportQueryDiagnostics.Enable(true);
         var recorder = new PhaseRecorder(false);
         ContactAllocationDiagnostics.SetObserver(recorder.Observe);
-        SupportCostSample sample = new SupportCostSampler(false)
+        SupportCostSample sample = new SupportCostSampler(false, candidate: false)
         { BeforeWarm = recorder.Reset, IsolateAllocations = true }.Measure(Row("flat box"), "Find")[0];
         Assert.True(sample.GeometryMatchesOracle);
         Assert.Equal(6, sample.Counts.Polygons);
@@ -33,7 +33,7 @@ public sealed class SupportCostAttributionTests(ITestOutputHelper output) : IDis
         SupportQueryDiagnostics.Enable(true);
         var recorder = new PhaseRecorder(false);
         ContactAllocationDiagnostics.SetObserver(recorder.Observe);
-        SupportCostSample sample = new SupportCostSampler(false)
+        SupportCostSample sample = new SupportCostSampler(false, candidate: false)
         { BeforeWarm = recorder.Reset, IsolateAllocations = true }.Measure(Row("flat box"), "Find")[0];
         Assert.True(sample.GeometryMatchesOracle);
         Assert.Equal(0, recorder.Depth);
@@ -64,7 +64,7 @@ public sealed class SupportCostAttributionTests(ITestOutputHelper output) : IDis
     {
         var recorder = new PhaseRecorder(false);
         ContactAllocationDiagnostics.SetObserver(recorder.Observe);
-        return new SupportCostSampler(false)
+        return new SupportCostSampler(false, candidate: false)
         { BeforeWarm = recorder.Reset, IsolateAllocations = true }.Measure(Row(name), "Find")[0];
     }
 
@@ -95,7 +95,7 @@ public sealed class SupportCostAttributionTests(ITestOutputHelper output) : IDis
         {
             var recorder = new PhaseRecorder(true);
             ContactAllocationDiagnostics.SetObserver(recorder.Observe);
-            SupportCostSample sample = new SupportCostSampler(false)
+            SupportCostSample sample = new SupportCostSampler(false, candidate: false)
             { BeforeWarm = recorder.Reset, IsolateAllocations = true }.Measure(Row(name), operation)[0];
             var phases = recorder.Rows();
             measurements.Add(new

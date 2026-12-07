@@ -45,10 +45,10 @@ public partial class SupportFootprintTests
         Assert.Equal(0, optimized.CandidateCountForTests);
 
         using var scene = SupportFootprintScenes.Fan(count);
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease, Request(), members, joins);
+        SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, Request(), members, joins);
         Assert.Equal(count, result.Members);
         CheckQueryOracle(scene, Request(), result, members, joins);
     }
@@ -99,10 +99,10 @@ public partial class SupportFootprintTests
         using var split = new SupportFootprintScene();
         split.Install(new TriangleMeshShape(first, [0, 1, 2]), Pose.Identity);
         split.Install(new TriangleMeshShape(rows[0], [0, 1, 2]), Pose.Identity);
-        using IPhysicsQueryLease lease = split.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)split.Physics).AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        SupportFootprintResult result = Capability(split.World).QuerySupportFootprint(lease, Request(), members, joins);
+        SupportFootprintResult result = Capability(split.Physics).QuerySupportFootprint(lease, Request(), members, joins);
         CheckQueryOracle(split, Request(), result, members, joins);
         Assert.Equal(2, result.Members);
         Assert.NotEqual(members[0].Static, members[1].Static);
@@ -120,13 +120,13 @@ public partial class SupportFootprintTests
         {
             using var scene = SupportFootprintScenes.HiddenCrate(partition);
             using var rebuilt = SupportFootprintScenes.HiddenCrate(partition);
-            using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-            using IPhysicsQueryLease rebuiltLease = rebuilt.World.AcquireQueryReadLease();
-            SupportSample cold = FootSupport.Find(null, null, scene.World, lease, query);
-            SupportSample warm = FootSupport.Find(null, null, scene.World, lease, query);
-            FootSupport.Find(null, null, scene.World, lease, query with { Axis = new(0.18f, 0.02f) });
-            SupportSample interleaved = FootSupport.Find(null, null, scene.World, lease, query);
-            SupportSample fresh = FootSupport.Find(null, null, rebuilt.World, rebuiltLease, query);
+            using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
+            using IPhysicsQueryLease rebuiltLease = ((IPhysicsQueryLeaseSource)rebuilt.Physics).AcquireQueryReadLease();
+            SupportSample cold = FootSupport.Find(null, null, scene.Physics, lease, query);
+            SupportSample warm = FootSupport.Find(null, null, scene.Physics, lease, query);
+            FootSupport.Find(null, null, scene.Physics, lease, query with { Axis = new(0.18f, 0.02f) });
+            SupportSample interleaved = FootSupport.Find(null, null, scene.Physics, lease, query);
+            SupportSample fresh = FootSupport.Find(null, null, rebuilt.Physics, rebuiltLease, query);
             Assert.Equal(cold, warm);
             Assert.Equal(cold, interleaved);
             Assert.Equal(cold, fresh);
@@ -145,11 +145,11 @@ public partial class SupportFootprintTests
 
             var members = new SupportFootprintMember[256];
             var joins = new ulong[1024];
-            SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease, Request(), members, joins);
+            SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, Request(), members, joins);
             var savedMembers = members.Take(result.Members).ToArray();
             var savedJoins = joins.Take(result.Members * result.JoinWordsPerRow).ToArray();
-            Capability(scene.World).QuerySupportFootprint(lease, Request(x: 0.18f), members, joins);
-            SupportFootprintResult replay = Capability(scene.World).QuerySupportFootprint(lease, Request(), members, joins);
+            Capability(scene.Physics).QuerySupportFootprint(lease, Request(x: 0.18f), members, joins);
+            SupportFootprintResult replay = Capability(scene.Physics).QuerySupportFootprint(lease, Request(), members, joins);
             Assert.Equal(result, replay);
             Assert.Equal(savedMembers, members.Take(replay.Members));
             Assert.Equal(savedJoins, joins.Take(replay.Members * replay.JoinWordsPerRow));

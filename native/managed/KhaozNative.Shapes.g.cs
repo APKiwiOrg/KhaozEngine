@@ -42,6 +42,9 @@ internal enum khaoz_leaf_record_kind
 {
     KHAOZ_RECORD_LEAF_BOUNDS = 3,
     KHAOZ_RECORD_LIVE_LEAF_BOUNDS = 4,
+    KHAOZ_RECORD_LEAF_EVIDENCE = 5,
+    KHAOZ_RECORD_LIVE_LEAF_EVIDENCE = 6,
+    KHAOZ_RECORD_REBASE_LEAF_EVIDENCE = 7,
 }
 
 internal enum khaoz_query_kind
@@ -237,6 +240,23 @@ internal partial struct khaoz_leaf_bounds
 
     [NativeTypeName("uint32_t")]
     public uint layer_mask;
+}
+
+internal partial struct khaoz_leaf_evidence
+{
+    public khaoz_leaf_bounds bounds;
+
+    public float authored_drift;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal unsafe partial struct khaoz_rebase_evidence
+{
+    public khaoz_vec3 origin;
+
+    public khaoz_leaf_evidence* rows;
 }
 
 internal unsafe partial struct khaoz_selection

@@ -1,4 +1,5 @@
 using System.Numerics;
+using KhaozEngine.Physics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.NetWorld.Fixtures;
@@ -12,7 +13,7 @@ public class ExplicitPlayerContactSupportTests
     public void CapturedServerFloorBindsItsInstalledTopToTheCanonicalOwner()
     {
         using var environment = new ExplicitPlayerEnvironment();
-        using var physics = environment.Physics.AcquireQueryReadLease();
+        using var physics = ((IPhysicsQueryLeaseSource)environment.Physics).AcquireQueryReadLease();
         var scope = environment.Scope(ExplicitPlayerEnvironment.Initial, WorldFrame.Origin);
         Assert.Equal(MovementAvailability.Known, environment.TryPinPrepared(scope, physics, out var pin));
         using (pin)
@@ -36,7 +37,7 @@ public class ExplicitPlayerContactSupportTests
     public void CapturedServerRoomCertifiesAnalyticAbsence()
     {
         using var environment = new ExplicitPlayerEnvironment();
-        using var physics = environment.Physics.AcquireQueryReadLease();
+        using var physics = ((IPhysicsQueryLeaseSource)environment.Physics).AcquireQueryReadLease();
         var scope = environment.Scope(ExplicitPlayerEnvironment.Initial, WorldFrame.Origin);
         Assert.Equal(MovementAvailability.Known, environment.TryPinPrepared(scope, physics, out var pin));
         using (pin)

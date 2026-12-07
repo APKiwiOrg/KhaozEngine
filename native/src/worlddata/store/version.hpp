@@ -9,8 +9,6 @@
 
 namespace khaoz::worlddata {
 
-struct cached_product;
-
 struct version_entry {
     block_key key;
     const block* value;
@@ -33,7 +31,7 @@ class version {
     friend std::vector<change_entry> diff(const version& from, const version& to);
     friend uint64_t product_generation(std::span<const block_key> inputs, const version& snapshot);
 
-    struct lineage;
+    struct lineage {};
     struct block_state {
         version_entry entry;
         change_cause cause;
@@ -41,16 +39,10 @@ class version {
 
     version(std::shared_ptr<const lineage> owner, uint64_t generation, std::vector<block_state> states);
 
-    static std::shared_ptr<const version> initial();
-    std::shared_ptr<const version> successor(uint64_t generation, std::vector<block_state> states) const;
-    void retain_product(const std::shared_ptr<const cached_product>& product,
-                        std::vector<std::shared_ptr<const version>>& observed) const;
-
     std::shared_ptr<const lineage> owner_;
     uint64_t generation_;
     std::vector<block_state> states_;
     std::vector<version_entry> entries_;
-    mutable std::vector<std::shared_ptr<const cached_product>> products_;
 };
 
 class version_lease {

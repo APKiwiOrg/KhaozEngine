@@ -25,6 +25,7 @@ struct cached_product {
 
 class product_cache {
   public:
+    // Build from the borrowed snapshot and return a product independent of version leases.
     template <class P, class Builder>
     std::shared_ptr<const P> get_or_build(product_key key, std::span<const block_key> inputs, const version& snapshot,
                                           Builder&& builder) {
@@ -37,7 +38,7 @@ class product_cache {
         }
 
         const auto* value = static_cast<const P*>(product->value.get());
-        // An issued product keeps its cache record reachable after its last matching version is released.
+        // The returned alias keeps the weak history entry usable for the lifetime of the product handle.
         return std::shared_ptr<const P>(std::move(product), value);
     }
 

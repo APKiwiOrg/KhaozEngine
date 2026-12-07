@@ -17,7 +17,7 @@ endif()
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_worldstore.cpp")
-    khaoz_add_doctest(worlddata.Store 10 --test-suite=worldstore)
+    khaoz_add_doctest(worlddata.Store 12 --test-suite=worldstore)
 
     add_executable(khaoz_native_worldstore_layout_fixture "${PROJECT_SOURCE_DIR}/tests/worldstore_layout_fixture.c")
     target_link_libraries(khaoz_native_worldstore_layout_fixture PRIVATE khaoz_native khaoz_native_warnings)

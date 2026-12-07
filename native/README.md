@@ -835,9 +835,11 @@ requested direction and the generation and cause of the latest change to that ke
 An absent block keeps its last removal generation in the version. Product generations
 take the maximum last-change generation of the declared input keys, counting zero for
 a key that has never appeared. This invalidates products when an input disappears,
-including when it was older than the other inputs. Historical products stay reusable
-while a version with the matching lineage and ordered input stamp is live or a reader
-holds the product. The cache also retains the latest product for each typed key.
+including when it was older than the other inputs. The cache retains the newest
+product for each product key and type. A matching historical product stays reusable
+while a caller holds it and can be rebuilt on the next request after release.
+Builders use the borrowed snapshot during the call and return products independent
+of version leases.
 
 Create a document with a sized descriptor carrying the library ABI version.
 `khaoz_worldstore_lease_current` returns a lease token and its generation.

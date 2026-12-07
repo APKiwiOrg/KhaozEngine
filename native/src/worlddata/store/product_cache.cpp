@@ -40,7 +40,6 @@ std::shared_ptr<const cached_product> product_cache::remember(const product_requ
     const auto stamp = std::make_shared<const product_stamp>(std::vector(request.inputs.begin(), request.inputs.end()),
                                                              request.generation);
     auto candidate = std::make_shared<const cached_product>(stamp, std::move(value));
-    std::vector<std::shared_ptr<const version>> observed;
     std::shared_ptr<const cached_product> retired;
     {
         std::scoped_lock lock(mutex_);
@@ -51,12 +50,6 @@ std::shared_ptr<const cached_product> product_cache::remember(const product_requ
         std::erase_if(history.recorded, [](const auto& row) { return row.product.expired(); });
         const auto& owner = request.snapshot.owner_;
         history.recorded.push_back({owner, stamp, candidate});
-        try {
-            request.snapshot.retain_product(candidate, observed);
-        } catch (...) {
-            history.recorded.pop_back();
-            throw;
-        }
 
         if (!history.latest || !same_owner(history.latest_owner, owner) ||
             history.latest->stamp->generation <= request.generation) {

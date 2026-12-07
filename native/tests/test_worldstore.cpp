@@ -244,45 +244,82 @@ TEST_SUITE("worldstore") {
         };
         doc.draft<sample_block>(center, change_cause::edit).value = 3;
         doc.draft<sample_block>(neighbour, change_cause::edit).value = 4;
-        auto base = doc.publish();
-        auto same_stamp = doc.publish();
-        auto first = cache.get_or_build<int>(product, inputs, *same_stamp, build);
+        const auto base = doc.publish();
+        auto first = cache.get_or_build<int>(product, inputs, *base, build);
         REQUIRE(first != nullptr);
         CHECK(*first == 7);
 
         doc.draft<sample_block>(unrelated, change_cause::edit).value = 100;
-        auto with_unrelated = doc.publish();
-        auto unrequested = doc.publish();
+        const auto with_unrelated = doc.publish();
         CHECK(cache.get_or_build<int>(product, inputs, *with_unrelated, build) == first);
 
         doc.draft<sample_block>(neighbour, change_cause::edit).value = 8;
         auto changed = doc.publish();
-        auto rebuilt = cache.get_or_build<int>(product, inputs, *changed, build);
-        REQUIRE(rebuilt != nullptr);
-        CHECK(*rebuilt == 11);
+        auto latest = cache.get_or_build<int>(product, inputs, *changed, build);
+        REQUIRE(latest != nullptr);
+        CHECK(*latest == 11);
         CHECK(cache.get_or_build<int>(product, inputs, *base, build) == first);
-        CHECK(cache.get_or_build<int>(product, inputs, *same_stamp, build) == first);
         CHECK(cache.get_or_build<int>(product, inputs, *with_unrelated, build) == first);
 
         const std::weak_ptr<const int> historical = first;
         first.reset();
-        base = {};
-        same_stamp = {};
-        with_unrelated = {};
-        REQUIRE_FALSE(historical.expired());
-        auto holder = cache.get_or_build<int>(product, inputs, *unrequested, build);
-        CHECK(holder == historical.lock());
-        unrequested = {};
-        CHECK_FALSE(historical.expired());
-        holder.reset();
         CHECK(historical.expired());
 
-        const std::weak_ptr<const int> newest = rebuilt;
+        const std::weak_ptr<const int> newest = latest;
+        latest.reset();
+        auto rebuilt = cache.get_or_build<int>(product, inputs, *base, build);
+        REQUIRE(rebuilt != nullptr);
+        CHECK(*rebuilt == 7);
+        CHECK(cache.get_or_build<int>(product, inputs, *with_unrelated, build) == rebuilt);
+        const std::weak_ptr<const int> rebuilt_history = rebuilt;
         rebuilt.reset();
+        CHECK(rebuilt_history.expired());
+
         changed = {};
         doc.draft<sample_block>(center, change_cause::edit).value = 10;
         doc.publish();
         CHECK_FALSE(newest.expired());
+    }
+
+    TEST_CASE("DestroyingCacheReleasesProductsWhileVersionsLive") {
+        document doc;
+        constexpr std::array inputs{center};
+        doc.draft<sample_block>(center, change_cause::edit).value = 7;
+        const auto snapshot = doc.publish();
+        std::weak_ptr<const int> cached;
+        {
+            product_cache cache;
+            const auto held = cache.get_or_build<int>(product, inputs, *snapshot, [](const version& source) {
+                return std::make_shared<const int>(sample_at(source, center).value);
+            });
+            REQUIRE(held != nullptr);
+            cached = held;
+        }
+        CHECK(cached.expired());
+        const auto successor = doc.publish();
+        CHECK(product_generation(inputs, *successor) == product_generation(inputs, *snapshot));
+        CHECK(cached.expired());
+    }
+
+    TEST_CASE("LeaseOwningProductReleasesWithExternalOwners") {
+        struct leased_product {
+            version_lease snapshot;
+        };
+        std::weak_ptr<const leased_product> built_product;
+        {
+            document doc;
+            product_cache cache;
+            constexpr std::array inputs{center};
+            const auto snapshot = doc.lease_current();
+            const auto held = cache.get_or_build<leased_product>(product, inputs, *snapshot, [&](const version&) {
+                auto value = std::make_shared<const leased_product>(doc.lease_current());
+                built_product = value;
+                return value;
+            });
+            REQUIRE(held != nullptr);
+            CHECK(held->snapshot.get() == snapshot.get());
+        }
+        CHECK(built_product.expired());
     }
 
     TEST_CASE("AbiChangesShortReadReportsRequiredCount") {

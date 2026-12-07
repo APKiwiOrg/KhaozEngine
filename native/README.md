@@ -883,7 +883,9 @@ latest requested snapshot within the document, even when that snapshot reuses an
 A matching historical product stays reusable while a caller holds it and can be rebuilt on the
 next request after release.
 Builders use the borrowed snapshot during the call and return products independent
-of version leases.
+of version leases. Concurrent readers of a product key and type wait for its current
+build. Other keys can build independently. Retiring a key drops its cache retention.
+A build already using the retired entry can finish for its readers.
 
 Create a document with a sized descriptor carrying the library ABI version.
 `khaoz_worldstore_lease_current` returns a lease token and its generation.
@@ -905,6 +907,20 @@ defaults. The normal step is 1 m for analytic terrain or the cell size when tile
 present. Terrain arithmetic runs at round-to-nearest with subnormals enabled and restores
 the caller's FP controls and status flags.
 
+Native render jobs can read a chunk through
+[`khaoz/worlddata/terrain_read.hpp`](src/worlddata/include/khaoz/worlddata/terrain_read.hpp).
+A cache accepts one document lineage and one origin-cell scale in metres. The request
+identifies a chunk by its integer X/Z origin cell and the number of intervals per axis.
+The product owns `(resolution + 1)²` samples in Z-major order, with separate spans for
+height, +Y-up normal, and biome shares with the dominant biome. Mesh X/Z coordinates
+are local to the chunk, at `float(i) / resolution * scale`. Heights are in metres
+relative to zero. Field lookups add each local offset to the float32 origin, matching
+the managed chunk builder.
+
+A chunk read takes a configured snapshot. The product generation includes config,
+sculpt metadata, and every tile used by the grid and its four normal taps, including
+absent tiles. Warm reads reuse the dependency list and allocate nothing. Render residency
+can retire a key without invalidating product handles already held by render jobs.
 
 `khaoz_terrain_ground` selects height, normal and walkability independently on one
 version. Walkability compares the correctly rounded angle from +Y against an inclusive

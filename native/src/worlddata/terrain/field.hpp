@@ -1,7 +1,10 @@
 #pragma once
 
 #include "biomes.hpp"
+#include "noise.hpp"
 #include "worlddata/store/version.hpp"
+
+#include <array>
 
 namespace khaoz::worlddata {
 class document;
@@ -21,6 +24,7 @@ float sample_water_level(const version& snapshot);
 float sample_height(const fp::FpScope& scope, const version& snapshot, float x, float z);
 vec3 sample_normal(const fp::FpScope& scope, const version& snapshot, float x, float z);
 biome_weights sample_biomes(const fp::FpScope& scope, const version& snapshot, float z);
+std::array<point, 4> normal_taps(point position, float step) noexcept;
 float length_squared_dotnet(vec3 value) noexcept;
 vec3 normalize_dotnet(vec3 value) noexcept;
 

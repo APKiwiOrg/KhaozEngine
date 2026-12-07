@@ -327,6 +327,44 @@ TEST_SUITE("worldstore") {
               retained_fallback.get());
     }
 
+    TEST_CASE("RetiringAnInFlightProductDetachesItsRetention") {
+        document doc;
+        product_cache cache;
+        constexpr std::array inputs{center};
+        doc.draft<sample_block>(center, change_cause::edit).value = 7;
+        const auto snapshot = doc.publish();
+        std::latch entered(1);
+        std::latch finish(1);
+        std::shared_ptr<const int> retired;
+        std::shared_ptr<const int> replacement;
+        {
+            const std::jthread worker([&] {
+                retired = cache.get_or_build<int>(test_product, inputs, *snapshot, [&](const version& source) {
+                    entered.count_down();
+                    finish.wait();
+                    return std::make_shared<const int>(static_cast<const sample_block&>(*source.find(center)).value);
+                });
+            });
+            entered.wait();
+            cache.retire<int>(test_product);
+            finish.count_down();
+            replacement = cache.get_or_build<int>(test_product, inputs, *snapshot, [](const version& source) {
+                return std::make_shared<const int>(sample_at(source, center).value);
+            });
+        }
+        REQUIRE(retired.get() != nullptr);
+        REQUIRE(replacement.get() != nullptr);
+        CHECK(*retired == 7);
+        CHECK(*replacement == 7);
+        CHECK(retired.get() != replacement.get());
+        CHECK(cache
+                  .get_or_build<int>(test_product, inputs, *snapshot,
+                                     [](const version& source) {
+                                         return std::make_shared<const int>(sample_at(source, center).value);
+                                     })
+                  .get() == replacement.get());
+    }
+
     TEST_CASE("DestroyingCacheReleasesProductsWhileVersionsLive") {
         document doc;
         constexpr std::array inputs{center};

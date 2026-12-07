@@ -10,6 +10,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     store/product_cache.cpp
     store/version.cpp
     terrain/biomes.cpp
+    terrain/chunk_samples.cpp
     terrain/cover.cpp
     terrain/features.cpp
     terrain/field.cpp
@@ -18,7 +19,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     terrain/scatter.cpp
     terrain/sculpt.cpp)
 set_target_properties(khaoz_native_worlddata_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(khaoz_native_worlddata_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+target_include_directories(khaoz_native_worlddata_objects PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_native_warnings Threads::Threads)
 target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_worlddata_objects>)
 target_include_directories(khaoz_native_objects INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -32,7 +34,8 @@ else()
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
-    json/json_reader.cpp json/json_writer.cpp "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
+    json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
+    "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
@@ -64,7 +67,7 @@ if(BUILD_TESTING)
         target_compile_options(khaoz_native_worlddata_tests PRIVATE /EHsc)
     endif()
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
-    khaoz_add_doctest(worlddata.Store 13 --test-suite=worldstore)
+    khaoz_add_doctest(worlddata.Store 14 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     foreach(fixture numbers-float.txt numbers-double.txt number-read.txt member-read.txt strings.txt
                     canonical-compact.json canonical-indented.json)
@@ -86,6 +89,19 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TerrainField 5 --test-suite=terrain_field)
     khaoz_add_doctest(worlddata.TerrainQueries 2 --test-suite=terrain_queries)
     khaoz_add_doctest(worlddata.TerrainScatter 3 --test-suite=terrain_scatter)
+
+    add_executable(khaoz_native_terrain_chunk_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")
+    target_include_directories(khaoz_native_terrain_chunk_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_terrain_chunk_tests PRIVATE
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+    target_compile_options(khaoz_native_terrain_chunk_tests PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_terrain_chunk_tests PRIVATE /EHsc)
+    endif()
+    khaoz_add_doctest(worlddata.TerrainChunkSamples 9 TARGET khaoz_native_terrain_chunk_tests
+        --test-suite=terrain_chunk_samples)
+
     add_executable(khaoz_native_terrain_layout_fixture "${PROJECT_SOURCE_DIR}/tests/terrain_layout_fixture.c")
     target_link_libraries(khaoz_native_terrain_layout_fixture PRIVATE khaoz_native khaoz_native_warnings)
     if(CMAKE_CXX_FLAGS MATCHES "(^| )-fsanitize=([^ ]*,)?undefined(,| |$)")

@@ -50,10 +50,29 @@ float cell_delta(const version& snapshot, cell_axis x, cell_axis z) {
     return tile ? tile->deltas.at(z.local * tile_size + x.local) : 0.0f;
 }
 
-sculpt_corners cell_corners(const version& snapshot, cell_coord lower) {
-    const auto x = split_cell(lower.x);
-    const auto z = split_cell(lower.z);
-    if (x.local < tile_size - 1 && z.local < tile_size - 1) {
+struct sculpt_cell {
+    cell_coord lower;
+    cell_axis x;
+    cell_axis z;
+
+    bool within_tile() const noexcept { return x.local < tile_size - 1 && z.local < tile_size - 1; }
+    cell_axis next_x() const noexcept { return split_cell(add_wrapping(lower.x, 1u)); }
+    cell_axis next_z() const noexcept { return split_cell(add_wrapping(lower.z, 1u)); }
+};
+
+point grid_position(point position, float cell_size) noexcept {
+    return {position.x / cell_size, position.z / cell_size};
+}
+
+sculpt_cell cell_at(point grid) noexcept {
+    const cell_coord lower{floor_to_int(grid.x), floor_to_int(grid.z)};
+    return {lower, split_cell(lower.x), split_cell(lower.z)};
+}
+
+sculpt_corners cell_corners(const version& snapshot, const sculpt_cell& cell) {
+    const auto x = cell.x;
+    const auto z = cell.z;
+    if (cell.within_tile()) {
         const auto* tile = find_tile(snapshot, x, z);
         if (!tile)
             return {};
@@ -62,8 +81,8 @@ sculpt_corners cell_corners(const version& snapshot, cell_coord lower) {
                 tile->deltas[base + tile_size + 1]};
     }
 
-    const auto next_x = split_cell(add_wrapping(lower.x, 1u));
-    const auto next_z = split_cell(add_wrapping(lower.z, 1u));
+    const auto next_x = cell.next_x();
+    const auto next_z = cell.next_z();
     return {cell_delta(snapshot, x, z), cell_delta(snapshot, next_x, z), cell_delta(snapshot, x, next_z),
             cell_delta(snapshot, next_x, next_z)};
 }
@@ -119,11 +138,23 @@ float sculpt_cell_size(const version& snapshot) {
     return metadata ? metadata->cell_size : 0.0f;
 }
 
+std::array<block_key, 4> sculpt_input_tiles(point position, float cell_size) noexcept {
+    const auto cell = cell_at(grid_position(position, cell_size));
+    const auto first = sculpt_tile_key({cell.x.tile, cell.z.tile});
+    if (cell.within_tile())
+        return {first, first, first, first};
+
+    const auto next_x = cell.next_x().tile;
+    const auto next_z = cell.next_z().tile;
+    return {first, sculpt_tile_key({next_x, cell.z.tile}), sculpt_tile_key({cell.x.tile, next_z}),
+            sculpt_tile_key({next_x, next_z})};
+}
+
 float sample_sculpt(const fp::FpScope& scope, const version& snapshot, point position, float cell_size) {
-    const point grid{position.x / cell_size, position.z / cell_size};
-    const cell_coord lower{floor_to_int(grid.x), floor_to_int(grid.z)};
-    const point fraction{grid.x - static_cast<float>(lower.x), grid.z - static_cast<float>(lower.z)};
-    return interpolate_sculpt(scope, fraction, cell_corners(snapshot, lower));
+    const auto grid = grid_position(position, cell_size);
+    const auto cell = cell_at(grid);
+    const point fraction{grid.x - static_cast<float>(cell.lower.x), grid.z - static_cast<float>(cell.lower.z)};
+    return interpolate_sculpt(scope, fraction, cell_corners(snapshot, cell));
 }
 
 float interpolate_sculpt(const fp::FpScope&, point fraction, sculpt_corners corners) noexcept {

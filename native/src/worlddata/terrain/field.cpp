@@ -95,15 +95,21 @@ vec3 sample_normal(const fp::FpScope& scope, const version& snapshot, float x, f
     const auto& config = config_at(snapshot);
     const float cell_size = sculpt_cell_size(snapshot);
     const float step = cell_size > 0.0f ? cell_size : 1.0f;
-    const float hxp = height_at(scope, snapshot, config, {x + step, z}, cell_size);
-    const float hxm = height_at(scope, snapshot, config, {x - step, z}, cell_size);
-    const float hzp = height_at(scope, snapshot, config, {x, z + step}, cell_size);
-    const float hzm = height_at(scope, snapshot, config, {x, z - step}, cell_size);
+    const auto [xp, xm, zp, zm] = normal_taps({x, z}, step);
+    const float hxp = height_at(scope, snapshot, config, xp, cell_size);
+    const float hxm = height_at(scope, snapshot, config, xm, cell_size);
+    const float hzp = height_at(scope, snapshot, config, zp, cell_size);
+    const float hzm = height_at(scope, snapshot, config, zm, cell_size);
     return normalize_dotnet({-(hxp - hxm) / (2.0f * step), 1.0f, -(hzp - hzm) / (2.0f * step)});
 }
 
 biome_weights sample_biomes(const fp::FpScope& scope, const version& snapshot, float z) {
     return weights_at(scope, config_at(snapshot).biomes(), z);
+}
+
+std::array<point, 4> normal_taps(point position, float step) noexcept {
+    const auto [x, z] = position;
+    return {{{x + step, z}, {x - step, z}, {x, z + step}, {x, z - step}}};
 }
 
 float length_squared_dotnet(vec3 value) noexcept {

@@ -436,9 +436,11 @@ sys.exit(main())
         path = self.resolve("--physics-qualification", str(receipt), FIXTURE_HOSTED="true")
         qualification = json.loads(receipt.read_text())
         self.assertEqual(qualification["sha256"], sha256(path / LIBRARIES[RID]))
+        archive = sha256(self.hosted / f"actions_artifacts_{artifact}_zip")
         self.assertEqual(qualification["producer"], dict(
             repository="APKiwiOrg/KhaozEngine", workflow="product-ci.yml", run=42, attempt=1,
-            job=job, artifact=artifact, archive_sha256=sha256(self.hosted / f"actions_artifacts_{artifact}_zip"),
+            job=job, artifact=artifact, archive_sha256=archive,
+            rid_artifacts={f"khaoz-native-stage-{RID}": dict(id=artifact, sha256=archive)},
         ))
 
     def test_partial_retry_uses_only_the_same_runs_latest_rid_producer(self):
@@ -470,10 +472,11 @@ sys.exit(main())
     def test_expired_stage_on_retry_qualifies_another_producer_or_refuses(self):
         job = self.publish(run_id=42)[f"Build: native-{RID}"]
         fallback = self.publish(run_id=41)[f"Build: native-{RID}"]
+        fallback_archive = sha256(self.hosted / f"actions_artifacts_{fallback + 100}_zip")
         expected_producer = dict(
             repository="APKiwiOrg/KhaozEngine", workflow="product-ci.yml", run=41, attempt=1,
-            job=fallback, artifact=fallback + 100,
-            archive_sha256=sha256(self.hosted / f"actions_artifacts_{fallback + 100}_zip"),
+            job=fallback, artifact=fallback + 100, archive_sha256=fallback_archive,
+            rid_artifacts={f"khaoz-native-stage-{RID}": dict(id=fallback + 100, sha256=fallback_archive)},
         )
         qualified = self.temp / "hosted-qualification.json"
         self.resolve("--physics-qualification", str(qualified), FIXTURE_HOSTED="true", FIXTURE_RUNS="[41]")

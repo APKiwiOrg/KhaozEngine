@@ -602,6 +602,7 @@ public sealed partial class AppWindowDisposalTests
     [NativeTheory]
     [InlineData("disposal-from-prepare")]
     [InlineData("disposal-from-record")]
+    [InlineData("disposal-from-filter")]
     public Task Native_disposal_refuses_frame_callbacks_before_teardown(string scenario) => Run(scenario);
 
     [NativeFact]
@@ -682,13 +683,26 @@ public sealed partial class AppWindowDisposalTests
         Assert.Equal(0u, Initialized());
     }
 
-    internal static void ReplayNativeFrameDisposal(bool prepare)
+    internal static void ReplayNativeFrameDisposal(string phase)
     {
         const string title = "frame disposal replay";
         bool gpuAlive = true;
+        bool firstFrame = true;
+        bool refused = false;
         var window = CreateWindow(title, new FakeGpuDevice { OnDispose = () => gpuAlive = false });
         uint id = Window(title);
-        window.Run(prepare ? _ => { } : Check, prepare ? Check : null);
+        if (phase == "filter") window.InputFilter = input =>
+        {
+            if (!firstFrame) Check();
+            return input;
+        };
+        window.Run(_ =>
+        {
+            if (phase == "record") Check();
+            if (!firstFrame && !refused) window.Close();
+            firstFrame = false;
+        }, phase == "prepare" ? _ => Check() : null);
+        Assert.True(refused);
         Assert.False(window.Exists);
         Assert.Equal(id, FindWindow(title));
 
@@ -696,9 +710,10 @@ public sealed partial class AppWindowDisposalTests
         Assert.False(gpuAlive);
         Assert.Equal(0u, FindWindow(title));
 
-        void Check(Frame frame)
+        void Check()
         {
             Assert.Throws<InvalidOperationException>(window.Dispose);
+            refused = true;
             Assert.True(gpuAlive);
             Assert.Equal(id, FindWindow(title));
             window.Close();

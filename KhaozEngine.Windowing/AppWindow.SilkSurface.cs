@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.ExceptionServices;
 using KhaozEngine.Gpu;
 using Silk.NET.Input;
 using Silk.NET.Windowing;
@@ -46,16 +47,27 @@ public sealed partial class AppWindow
         finally { SilkWindow.IsVisible = false; }
     }
 
-    void RunSilkLoop()
+    void RunSilkLoop(Func<ExceptionDispatchInfo?> getFrameFailure)
     {
         // Silk's default loop resets the GLFW window before the GPU releases its borrowed handle.
+        bool stepActive = false;
         SilkWindow.Run(() =>
         {
-            SilkWindow.DoEvents();
-            if (!SilkWindow.IsClosing) SilkWindow.DoUpdate();
-            if (!SilkWindow.IsClosing) SilkWindow.DoRender();
+            // GLFW refresh re-enters this step while processing native events.
+            // https://github.com/dotnet/Silk.NET/blob/v2.23.0/src/Windowing/Silk.NET.Windowing.Glfw/GlfwWindow.cs#L649
+            bool nested = stepActive;
+            stepActive = true;
+            try
+            {
+                if (getFrameFailure() is null) SilkWindow.DoEvents();
+                if (getFrameFailure() is null && !SilkWindow.IsClosing) SilkWindow.DoUpdate();
+                if (getFrameFailure() is null && !SilkWindow.IsClosing) SilkWindow.DoRender();
+            }
+            finally { stepActive = nested; }
+            if (!nested) getFrameFailure()?.Throw();
         });
         SilkWindow.DoEvents();
+        getFrameFailure()?.Throw();
     }
 
     internal static Action<double> CreateSilkFrameHandler(Action<double> render)

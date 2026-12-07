@@ -13,18 +13,28 @@ namespace KhaozEngine.Tests.Windowing;
 
 public sealed class SilkWindowLifecycleTests
 {
-    [Fact]
-    public void RunKeepsTheBorrowedWindowUntilGpuClose()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FrameFailureSurfacesFromRunAndLeavesTheBorrowedWindowDisposable(bool refreshDuringEvents)
     {
-        var host = new Host();
-        using (var window = host.Open())
-        {
-            window.Run(_ => throw new InvalidOperationException());
-            Assert.True(host.Alive);
-        }
+        var host = new Host { RenderOneFrame = true, RefreshDuringEvents = refreshDuringEvents };
+        var window = host.Open();
+        window.RendererInitializesSwapchain = true;
+        var failure = new InvalidOperationException();
 
+        var thrown = Assert.Throws<InvalidOperationException>(() => window.Run(ThrowFrameFailure));
+        Assert.Same(failure, thrown);
+        Assert.Contains(nameof(ThrowFrameFailure), thrown.StackTrace);
+        Assert.True(window.Exists);
+        Assert.True(host.Alive);
+
+        window.Dispose();
         Assert.True(host.GpuClosedWhileWindowAlive);
         Assert.False(host.Alive);
+        if (refreshDuringEvents) Assert.True(host.RefreshReturned);
+
+        void ThrowFrameFailure(Frame frame) => throw failure;
     }
 
     [Theory]
@@ -94,22 +104,24 @@ public sealed class SilkWindowLifecycleTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SilkDisposeRefusesFrameCallbacksBeforeTeardown(bool prepare)
+    [InlineData("record")]
+    [InlineData("prepare")]
+    [InlineData("filter")]
+    public void SilkDisposeRefusesFrameCallbacksBeforeTeardown(string phase)
     {
         var host = new Host { RenderOneFrame = true };
         var window = host.Open();
         window.RendererInitializesSwapchain = true;
         window.BackgroundThrottle = BackgroundThrottlePolicy.Disabled;
-        window.Run(prepare ? _ => { } : Check, prepare ? Check : null);
+        if (phase == "filter") window.InputFilter = input => { Check(); return input; };
+        window.Run(phase == "record" ? _ => Check() : _ => { }, phase == "prepare" ? _ => Check() : null);
         Assert.False(window.Exists);
         Assert.True(host.Alive);
 
         window.Dispose();
         Assert.False(host.Alive);
 
-        void Check(Frame frame)
+        void Check()
         {
             Assert.Throws<InvalidOperationException>(window.Dispose);
             Assert.True(host.Alive);
@@ -185,6 +197,9 @@ public sealed class SilkWindowLifecycleTests
     sealed class Host : IGpuDevice
     {
         bool _closing;
+        bool _inRenderLoop;
+        bool _refreshing;
+        Action? _loopStep;
         Action<double>? _render;
         Action<Vector2D<int>>? _framebufferResize;
         internal bool Alive { get; private set; } = true;
@@ -197,6 +212,8 @@ public sealed class SilkWindowLifecycleTests
         internal GpuBackendKind Backend { get; init; } = GpuBackendKind.VulkanNative;
         internal bool HideFails { get; init; }
         internal bool RenderOneFrame { get; init; }
+        internal bool RefreshDuringEvents { get; init; }
+        internal bool RefreshReturned { get; private set; }
         internal WindowState State { get; set; }
         internal Exception? GpuCloseFailure { get; set; }
         internal Exception? WindowDestroyFailure { get; set; }
@@ -228,13 +245,36 @@ public sealed class SilkWindowLifecycleTests
                     if (!visible && HideFails) throw new InvalidOperationException();
                     if (visible || State != WindowState.Fullscreen) Visible = visible;
                     return null;
-                case "Run": ((Action)args[0]!)(); return null;
+                case "Run":
+                    _loopStep = (Action)args[0]!;
+                    try
+                    {
+                        _loopStep();
+                        if (!_closing) throw new InvalidOperationException("The fixture loop did not stop after its frame.");
+                    }
+                    finally { _loopStep = null; }
+                    return null;
                 case "Close": _closing = true; return null;
-                case "DoEvents": if (!RenderOneFrame) _closing = true; return null;
-                case "DoRender": _render?.Invoke(0); return null;
+                case "DoEvents":
+                    _inRenderLoop = true;
+                    if (RefreshDuringEvents && !_refreshing && _loopStep is not null)
+                    {
+                        _refreshing = true;
+                        try { _loopStep(); RefreshReturned = true; }
+                        finally { _refreshing = false; }
+                    }
+                    if (!RenderOneFrame) _closing = true;
+                    _inRenderLoop = false;
+                    return null;
+                case "DoRender":
+                    _inRenderLoop = true;
+                    _render?.Invoke(0);
+                    _inRenderLoop = false;
+                    return null;
                 case "DoUpdate": return null;
                 case "Reset":
                 case "Dispose":
+                    if (_inRenderLoop) throw new InvalidOperationException();
                     if (GpuHoldsWindow) throw new InvalidOperationException();
                     if (WindowDestroyFailure is not null) throw WindowDestroyFailure;
                     Alive = false;

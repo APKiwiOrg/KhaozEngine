@@ -35,7 +35,7 @@ Subclass it and override `OnLoad` / `OnUpdate(dt)` / `OnDraw2D(batch)` / `OnResi
 `Quit()` to close. Construct with `GameAppOptions.For(title, w, h)` (set `DesignWidth/Height`,
 `ScaleMode`, `ClearColor` as needed).
 
-Call `GameApp.Dispose()` on the window's UI owner thread after `Run()` returns. It applies the
+Call `GameApp.Dispose()` on the window's UI owner thread after `Run()` ends. It applies the
 [window disposal refusals](../KhaozEngine.Windowing/README.md#retrying-window-disposal) before releasing
 any resources. `OnDispose()` and each facade cleanup step run once, even if a step throws. The first
 saved error surfaces after the window is destroyed. An inconclusive GPU close or failed window

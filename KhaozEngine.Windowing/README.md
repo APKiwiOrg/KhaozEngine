@@ -441,10 +441,12 @@ recording intact and the regular loop renders at the updated size.
 
 ## Retrying window disposal
 
-Call `AppWindow.Dispose()` on the window's UI owner thread after `Run()` returns. From a prepare or
-record callback, call `Close()` to end the loop. Disposal from either callback throws
+Call `AppWindow.Dispose()` on the window's UI owner thread after `Run()` ends. From an input filter,
+prepare or record callback, call `Close()` to end the loop. Disposal from a frame callback throws
 `InvalidOperationException` before teardown. On a different thread, Silk throws `InvalidOperationException`
 and SDL throws `NativeWindowException` with reason `WindowPlatformFailureReason.WrongOwner`.
+When a Silk frame fails, `Run()` propagates the failure after the host callback returns so the owner
+thread can still dispose the window.
 
 If the GPU cannot confirm that presentation has finished, disposal attempts to hide the window, retains its
 native handle and GPU context, and throws the backend's close exception. Exclusive fullscreen windows

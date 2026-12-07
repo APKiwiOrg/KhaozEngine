@@ -8,8 +8,10 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed unsafe partial class CppGpuCommands(CppGpuDevice owner, ulong handle)
-    : CppGpuResource(owner, handle, "command list"), IGpuCommandList
+    : CppGpuResource(owner, handle, "command list"), IGpuCommandList, INativeGpuToken
 {
+    ulong INativeGpuToken.NativeToken => HandleOrZero;
+
     public void Begin()
     {
         khaoz_gpu_refusal refusal;

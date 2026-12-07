@@ -79,27 +79,34 @@ def check_physics_stage_routing(matcher, rules, scratch):
     fake.write_text(
         '#!/bin/sh\n'
         'case "$*" in\n'
-        '    "--host --rid linux-x64") ;;\n'
+        '    "--host --rid linux-x64"|"--host --rid osx-arm64") ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
         'if [ "$FIXTURE_RETAINED" = no ]; then exit 22; fi\n'
-        'printf "%s\\n" "$FIXTURE_STAGE/lib/linux-x64"\n'
+        'printf "%s\\n" "$FIXTURE_STAGE/lib/$3"\n'
     )
     fake.chmod(0o755)
     stage = scratch / 'verified-stage'
     (stage / 'lib/linux-x64').mkdir(parents=True)
+    (stage / 'lib/osx-arm64').mkdir()
     (stage / 'inventory.json').touch()
-    for retained in ('yes', 'no'):
-        destination = scratch / f'retained-{retained}'
-        result = subprocess.run(
-            ['bash', 'scripts/ci-product-physics-stage.sh', str(destination)],
-            input=json.dumps(linux), text=True, capture_output=True, cwd=ROOT,
-            env={**os.environ, 'KE_NATIVE_STAGE_RESOLVER': str(fake),
-                 'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': retained},
-        )
-        assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout)['native'] == (retained == 'no')
-        assert (destination / 'linux-x64/inventory.json').is_file() == (retained == 'yes')
+    candidate = dict(linux, candidate=True, physics_rids=[])
+    for name, selected, rids in (
+        ('physics', linux, ('linux-x64',)),
+        ('candidate', candidate, ('linux-x64', 'osx-arm64')),
+    ):
+        for retained in ('yes', 'no'):
+            destination = scratch / f'{name}-retained-{retained}'
+            result = subprocess.run(
+                ['bash', 'scripts/ci-product-physics-stage.sh', str(destination)],
+                input=json.dumps(selected), text=True, capture_output=True, cwd=ROOT,
+                env={**os.environ, 'KE_NATIVE_STAGE_RESOLVER': str(fake),
+                     'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': retained},
+            )
+            assert result.returncode == 0, result.stderr
+            assert json.loads(result.stdout)['native'] == (retained == 'no')
+            found = {path.parent.name for path in destination.glob('*/inventory.json')}
+            assert found == (set(rids) if retained == 'yes' else set())
 
 
 def check_bench_physics_staging(workflow, graph):

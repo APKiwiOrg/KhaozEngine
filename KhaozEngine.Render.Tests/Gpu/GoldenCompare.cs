@@ -204,6 +204,9 @@ namespace KhaozEngine.Tests.Gpu
             string goldenDir, string evidenceDir, string backend, bool updateGoldens,
             string? bakeRefusal = null)
         {
+            if (updateGoldens)
+                KhaozEngine.Render3D.Internal.RendererSelection.RequireManagedForGoldenBake(
+                    KhaozEngine.Render3D.Internal.RendererSelection.Resolve(null));
             float[] grid = Downsample(rgba, w, h);
             string path = Path.Combine(goldenDir, name + "." + backend + ".txt");
             if (updateGoldens)

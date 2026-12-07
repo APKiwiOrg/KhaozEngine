@@ -15,6 +15,27 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
 The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3D passes, including effects,
   overlays, ground decals and AO blob shadows.
 
+### Renderer selection
+
+`GameAppOptions.Renderer` and `new Render3DSurface(window, shadows, renderer)` accept a
+`KhaozEngine.Gpu.RendererKind`. An explicit choice takes precedence over `KE_RENDERER=managed|native`.
+The default is `Managed`. This selection is separate from the GPU backend choice. The native renderer
+requires a C++ candidate GPU device. Creating a scene on another provider with `Native` selected raises
+`NativeRendererException` with `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
+
+The native path latches the view and sends the view and queued rigid draws to native preparation.
+Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
+Create, prepare, record and dispose the native scene on the same thread. The host still owns the device,
+command list, framebuffer and submission.
+
+Native record currently raises `NativeRendererException` with `Reason == FeatureUnported` and
+`Feature == NativeRendererFeature.FrameRecording`. The exception carries typed refusal details for
+other failures, including the native renderer and device tokens or the offending packet block when
+the failure identifies them. `Scene3D.LastFrameRenderer` starts at null and identifies the latest
+record attempt, including a native refusal. A golden bake requires the managed renderer.
+
+### Cameras and scene features
+
 - `IsoCamera3D` provides orthographic projection, `ScreenToRay` and `ScreenToGround` picking, and
   `Frame` to fit bounds. At the default azimuth and elevation, each ground axis rises about 0.447
   pixels per horizontal pixel. Set `Elevation = MathF.PI / 6f` at the default 45 degree azimuth

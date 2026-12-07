@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Render3D;
@@ -25,6 +26,10 @@ internal static class Render3DSnapshotRunner
         Action<Scene3D, int> drawFrame, int frames, Action<int, Render3DCapture> onFrame,
         int firstReadbackFrame, ShadowSettings? shadows)
     {
+        RendererKind renderer = RendererSelection.Resolve(null);
+        if (Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1")
+            RendererSelection.RequireManagedForGoldenBake(renderer);
+
         // A headless host has no AppWindow to register the native backend. Keep providers already seated by
         // the caller, and register both the resolved backend and the platform's fallback only when absent.
         GpuBackends.RegisterResolvedIfUnregistered();
@@ -36,7 +41,7 @@ internal static class Render3DSnapshotRunner
             (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm,
             GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using IGpuFramebuffer framebuffer = factory.CreateFramebuffer(null, target);
-        using var scene = new Scene3D(gd, framebuffer.Outputs, shadows);
+        using var scene = new Scene3D(gd, framebuffer.Outputs, shadows, renderer: renderer);
         using IGpuCommandList commands = factory.CreateCommandList();
         try
         {

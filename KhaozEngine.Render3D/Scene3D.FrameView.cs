@@ -90,7 +90,10 @@ namespace KhaozEngine.Render3D
         /// <paramref name="displayHeight"/>, which joins the history key, and its jitter cycle, which that display size
         /// sets under temporal anti-aliasing (<see cref="DisplayOverInternalRatio"/>).
         /// </summary>
-        internal void LatchFrameView(int displayWidth = 0, int displayHeight = 0)
+        internal void LatchFrameView(int displayWidth = 0, int displayHeight = 0) =>
+            LatchFrameViewAtSize(displayWidth, displayHeight, _res.Width, _res.Height);
+
+        void LatchFrameViewAtSize(int displayWidth, int displayHeight, int internalWidth, int internalHeight)
         {
             // A later render inside the frame keeps the frame's display size. A call without a size keeps the last one.
             if (!_frameViewLatchedThisFrame && displayWidth > 0 && displayHeight > 0)
@@ -113,8 +116,8 @@ namespace KhaozEngine.Render3D
             bool jittered = temporal && !(_frameViewLatchedThisFrame && _frameResolves);
             Vector2 jitter = jittered ? TemporalJitter.Offset(_frameIndex, phaseCount) : Vector2.Zero;
             _currentFrameView = new FrameView(view, cam.Projection, viewProjection, FrameAbsoluteViewProjection(),
-                _frameOrigin, _res.Width, _res.Height, _frameIndex, jitter);
-            PrepareInteriorCut();
+                _frameOrigin, internalWidth, internalHeight, _frameIndex, jitter);
+            if (_nativeRenderer is null) PrepareInteriorCut();
             // History moves on a frame's first render only. A second render inside the same frame (an offscreen
             // capture, possibly at another size) latches matrices for its own viewport but keeps the frame's index,
             // temporal state, jitter, previous view and history state (Scene3D.Temporal.cs). Under the resolve it keeps
@@ -126,7 +129,7 @@ namespace KhaozEngine.Render3D
             _frameDisplayOverInternal = displayOverInternal;
             _frameDebugView = _debugView;
             _frameHasDisplayArea = displayWidth > 0 && displayHeight > 0;
-            AdvanceTemporalHistory();
+            if (_nativeRenderer is null) AdvanceTemporalHistory();
         }
     }
 }

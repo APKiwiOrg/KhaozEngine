@@ -53,18 +53,22 @@ namespace KhaozEngine.Render3D
         {
             if (viewportWidth <= 0) throw new ArgumentOutOfRangeException(nameof(viewportWidth));
             if (viewportHeight <= 0) throw new ArgumentOutOfRangeException(nameof(viewportHeight));
+            if (_nativeRenderer is { } native)
+            {
+                PrepareNativeFrame(native, viewportWidth, viewportHeight);
+                return;
+            }
+            PrepareManagedFrame(viewportWidth, viewportHeight);
+        }
+
+        void PrepareManagedFrame(int viewportWidth, int viewportHeight)
+        {
             if (_framePrepared)
             {
                 if (_waterViewportPrepared && HasBoundWater()) VerifyPreparedWaterTargets(viewportWidth, viewportHeight);
                 return;
             }
-            if (GpuRecording.OpenOwner(_gd) is { } owner)
-                throw new GpuNestedRecordingException(GpuNestedRecordingRefusal.RecordingAlreadyOpen,
-                    GpuNestedRecordingException.BuildMessage(owner, "scene viewport preparation"))
-                {
-                    Owner = owner,
-                    Attempted = "scene viewport preparation",
-                };
+            RequireClosedForPreparation();
             _waterViewportPrepared = false;
             EnsureSize(viewportWidth, viewportHeight, out _);
             _res.EnsureDistortion(_distortionSprites.Count > 0, DistortionQuality == DistortionQuality.Full ? 2 : 4);
@@ -75,11 +79,22 @@ namespace KhaozEngine.Render3D
             _framePrepared = true;
         }
 
+        void RequireClosedForPreparation()
+        {
+            if (GpuRecording.OpenOwner(_gd) is { } owner)
+                throw new GpuNestedRecordingException(GpuNestedRecordingRefusal.RecordingAlreadyOpen,
+                    GpuNestedRecordingException.BuildMessage(owner, "scene viewport preparation"))
+                {
+                    Owner = owner,
+                    Attempted = "scene viewport preparation",
+                };
+        }
+
         /// <summary>Prepare legacy scene-depth water and other frame producers. Bound water requires the
         /// viewport overload in the host's pre-record callback, so targets are final before sets are created.</summary>
         public void PrepareFrame()
         {
-            if (_framePrepared) return;
+            if (_framePrepared || _nativeRenderer is not null) return;
             if (HasBoundWater()) throw MissingWaterViewport();
             _waterViewportPrepared = false;
             PrepareSubsystems(optics: false);

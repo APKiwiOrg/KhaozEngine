@@ -633,6 +633,14 @@ in `OnPrepareWorld`, leaving
 frame already prepared and no-ops, which is exactly what its documented idempotency is for. Override
 `OnPrepareWorld` yourself only if you have per-frame GPU work of your own that needs its own command list.
 
+**3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
+`Render3DSurface` constructor. An explicit choice overrides `KE_RENDERER=managed|native`, and the
+default is managed. The native path requires a C++ candidate GPU provider and currently refuses
+recording with `NativeRendererException` and `NativeRendererRefusal.FeatureUnported`. Read
+`Scene3D.LastFrameRenderer` to identify the latest record attempt. See the
+[3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) for refusal details
+and the native frame lifecycle.
+
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
 comes from a `Stopwatch`-style timer that does not reliably advance across an OS sleep/S3/hibernate, so a game
 that leaves the process running while the machine suspends gets no signal that hours of real time just passed.

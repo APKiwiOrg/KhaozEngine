@@ -31,12 +31,6 @@ public sealed partial class Scene3D
     /// A successful render with a callback failure throws after recording. An original render exception wins.</summary>
     public Exception? PassObserverFailure => _profiling?.Failure;
 
-    internal void RenderInternal(IGpuCommandList cl, int viewportW, int viewportH, IGpuFramebuffer target)
-    {
-        RenderCore(cl, viewportW, viewportH, target);
-        _profiling?.ThrowIfFailed();
-    }
-
     RenderProfilingScope ProfilePass(IGpuCommandList cl, string id, int occurrence = 0,
         bool executed = true, bool fusedMotion = false) =>
         _profiling?.Pass(cl, id, occurrence, executed, fusedMotion) ?? default;

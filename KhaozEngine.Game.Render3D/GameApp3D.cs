@@ -30,7 +30,15 @@ namespace KhaozEngine.Game
         /// = 4 })</c>. All other shadow tuning stays runtime-mutable on <see cref="Scene"/>.Post.</summary>
         protected GameApp3D(in GameAppOptions options, ShadowSettings? initialShadows = null) : base(options)
         {
-            _surface3D = new Render3DSurface(Window, initialShadows);
+            try
+            {
+                _surface3D = new Render3DSurface(Window, initialShadows, options.Renderer);
+            }
+            catch (NativeRendererException)
+            {
+                DisposeHostResources();
+                throw;
+            }
             _drawWorld = OnDraw3D;
         }
 

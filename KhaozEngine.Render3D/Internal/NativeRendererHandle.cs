@@ -1,0 +1,122 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+
+namespace KhaozEngine.Render3D.Internal;
+
+internal sealed unsafe class NativeRendererHandle : SafeHandle
+{
+    readonly Thread _owner = Thread.CurrentThread;
+    readonly IGpuDevice _device;
+    readonly ulong _deviceToken;
+
+    private NativeRendererHandle(IGpuDevice device, ulong deviceToken) : base(IntPtr.Zero, ownsHandle: true)
+    {
+        _device = device;
+        _deviceToken = deviceToken;
+    }
+
+    public override bool IsInvalid => handle == IntPtr.Zero;
+    ulong Token => unchecked((ulong)handle);
+    internal GpuBackendKind Backend => _device.Backend;
+
+    internal static NativeRendererHandle Create(IGpuDevice device)
+    {
+        if (device is not INativeGpuToken gpu)
+            throw new NativeRendererException(NativeRendererRefusal.ProviderNotNative,
+                "Native scene rendering requires a C++ candidate GPU provider.") { Backend = device.Backend };
+
+        var owner = new NativeRendererHandle(device, gpu.NativeToken);
+        var desc = new khaoz_render_renderer_desc
+        {
+            size = (uint)sizeof(khaoz_render_renderer_desc),
+            version = KhaozNative.KHAOZ_RENDER_DESCRIPTOR_VERSION,
+            device = owner._deviceToken,
+        };
+        try
+        {
+            ulong token;
+            khaoz_render_refusal refusal;
+            int status = KhaozNative.khaoz_render_renderer_create(&desc, &token, &refusal);
+            new NativeRenderFailure(status, refusal, device.Backend).ThrowIfFailed();
+            owner.SetHandle(unchecked((nint)token));
+            return owner;
+        }
+        catch (Exception error) when (error is NativeLibraryUnavailableException or EntryPointNotFoundException)
+        {
+            owner.Dispose();
+            throw new NativeRendererException(NativeRendererRefusal.NativeLibraryUnavailable,
+                "The loaded native runtime does not provide the renderer.", error)
+            { Backend = device.Backend, DeviceToken = desc.device };
+        }
+        finally
+        {
+            GC.KeepAlive(device);
+        }
+    }
+
+    internal void RequireOwnerThread()
+    {
+        if (Thread.CurrentThread != _owner)
+            throw CreateRefusal(NativeRendererRefusal.WrongThread, "Use the native renderer on its creating thread.");
+    }
+
+    internal ulong Prepare(ReadOnlySpan<byte> packet)
+    {
+        ObjectDisposedException.ThrowIf(IsClosed, this);
+        khaoz_render_prepare_results results;
+        khaoz_render_refusal refusal;
+        int status;
+        fixed (byte* bytes = packet)
+            status = KhaozNative.khaoz_render_prepare(Token, bytes, (uint)packet.Length, &results, &refusal);
+        GC.KeepAlive(this);
+        new NativeRenderFailure(status, refusal, Backend).ThrowIfFailed();
+        return results.packet_digest;
+    }
+
+    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target)
+    {
+        ObjectDisposedException.ThrowIf(IsClosed, this);
+        ulong list = BorrowToken(commands, nameof(commands));
+        ulong framebuffer = BorrowToken(target, nameof(target));
+        khaoz_render_record_results results;
+        khaoz_render_refusal refusal;
+        int status = KhaozNative.khaoz_render_record(Token, list, framebuffer, &results, &refusal);
+        GC.KeepAlive(commands);
+        GC.KeepAlive(target);
+        GC.KeepAlive(this);
+        return new(status, refusal, Backend);
+    }
+
+    ulong BorrowToken(object host, string parameter)
+    {
+        ulong token = (host as INativeGpuToken)?.NativeToken ?? 0;
+        if (token != 0) return token;
+
+        throw new NativeRendererException(NativeRendererRefusal.HostTokenUnavailable,
+            $"The native renderer requires a live host token for {parameter}.")
+        { Backend = Backend, RendererToken = Token, DeviceToken = _deviceToken, HostParameter = parameter };
+    }
+
+    internal NativeRendererException CreateRefusal(NativeRendererRefusal reason, string message) =>
+        new(reason, message) { Backend = Backend, DeviceToken = _deviceToken, RendererToken = Token };
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && !IsClosed && !IsInvalid)
+        {
+            RequireOwnerThread();
+            khaoz_render_refusal refusal;
+            int status = KhaozNative.khaoz_render_renderer_destroy(Token, &refusal);
+            new NativeRenderFailure(status, refusal, Backend).ThrowIfFailed();
+            SetHandleAsInvalid();
+        }
+        base.Dispose(disposing);
+    }
+
+    // The ABI only admits destruction on the creating thread, so a finalizer cannot release this token.
+    protected override bool ReleaseHandle() =>
+        Thread.CurrentThread == _owner && KhaozNative.khaoz_render_renderer_destroy(Token, null) == 0;
+}

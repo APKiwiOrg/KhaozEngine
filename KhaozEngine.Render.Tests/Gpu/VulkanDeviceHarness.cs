@@ -34,7 +34,8 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>A fixture device with optional non-coherent readback, windowing, loss and staging maps.</summary>
         internal VulkanDeviceFixture(int framesInFlight = 3, bool nonCoherentReadback = false,
             VulkanWindowedParts? windowed = null, DeviceLiveness? liveness = null, VulkanDeviceLossLatch? loss = null,
-            VulkanStagingMaps? stagingMaps = null)
+            VulkanStagingMaps? stagingMaps = null, VulkanInstanceLease<VulkanInstance>? instance = null,
+            Silk.NET.Vulkan.Device device = default)
         {
             FramesInFlight = framesInFlight;
 
@@ -60,7 +61,7 @@ namespace KhaozEngine.Tests.Gpu
             Device = VulkanGpuDevice.CreateOverSeams(
                 Liveness, Timeline, MemoryApi, facts, CommandApi, ResourceApi, SetupSink, DescriptorApi,
                 ShaderApi, PipelineApi, Capabilities, framesInFlight, windowed: windowed, loss: loss,
-                stagingMaps: stagingMaps);
+                stagingMaps: stagingMaps, instance: instance, device: device);
         }
 
         /// <summary>The device under test: a real one, wired exactly as the shipped constructor wires it.</summary>

@@ -73,6 +73,7 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate, VkSurf
     result.llvmpipe =
         driver.driverID == VK_DRIVER_ID_MESA_LLVMPIPE || contains(result.properties.deviceName, "llvmpipe");
     std::ranges::copy(id.deviceUUID, result.persistent_id.begin());
+    std::ranges::copy(id.driverUUID, result.driver_uuid.begin());
     result.rejection = missing_requirement(api, candidate);
     if (result.rejection != nullptr)
         return result;

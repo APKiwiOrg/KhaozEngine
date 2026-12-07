@@ -14,14 +14,17 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly Device _device;
         readonly VulkanDeviceLossLatch _loss;
         readonly IDeviceLiveness _liveness;
+        readonly IDeviceLiveness _ownership;
         ulong[] _results = [];
 
-        internal VulkanTimestampApi(Vk vk, Device device, VulkanDeviceLossLatch loss, IDeviceLiveness liveness)
+        internal VulkanTimestampApi(Vk vk, Device device, VulkanDeviceLossLatch loss,
+            IDeviceLiveness liveness, IDeviceLiveness? ownership = null)
         {
             _vk = vk ?? throw new ArgumentNullException(nameof(vk));
             _device = device;
             _loss = loss ?? throw new ArgumentNullException(nameof(loss));
             _liveness = liveness ?? throw new ArgumentNullException(nameof(liveness));
+            _ownership = ownership ?? liveness;
         }
 
         public ulong CreatePool(uint capacity)
@@ -41,7 +44,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         public void DestroyPool(ulong pool)
         {
-            if (_liveness.IsDead) return;
+            if (_ownership.IsDead) return;
             _vk.DestroyQueryPool(_device, new QueryPool(pool), null);
         }
 

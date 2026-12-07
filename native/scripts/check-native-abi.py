@@ -369,6 +369,12 @@ def check_gpu_call_layouts(include_root, target):
             "image_submissions": 40, "presents": 48, "width": 56, "height": 60, "format": 64, "flags": 68,
             "driver_result": 72, "reserved": 76,
         }),
+        "khaoz_gpu_presentation_snapshot_v2": (176, {
+            "legacy": 0, "present_attempts": 80, "present_result": 88, "graphics_queue_family": 92,
+            "present_queue_family": 96, "driver_id": 100, "api_version": 104, "present_mode": 108, "driver_uuid": 112,
+            "instance_api_version": 128, "instance_features": 132, "device_features": 136,
+            "supported_mode_count": 140, "supported_modes": 144,
+        }),
         "khaoz_gpu_presentation_config": (28, {
             "size": 0, "version": 4, "fields": 8, "width": 12, "height": 16, "vsync": 20, "capture": 24,
         }),
@@ -484,6 +490,10 @@ def check_gpu_call_layouts(include_root, target):
         '"gpu-presentation-config-capture-type");',
         '_Static_assert(_Generic(((khaoz_gpu_presentation_snapshot*)0)->driver_result, int32_t: 1, default: 0), '
         '"gpu-presentation-driver-result-signed");',
+        '_Static_assert(_Generic(((khaoz_gpu_presentation_snapshot_v2*)0)->present_result, '
+        'int32_t: 1, default: 0), "gpu-presentation-result-signed");',
+        '_Static_assert(_Generic(&((khaoz_gpu_presentation_snapshot_v2*)0)->driver_uuid, '
+        'uint8_t(*)[16]: 1, default: 0), "gpu-presentation-driver-uuid-type");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE == 139, "gpu-reason-window-frame-unavailable");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_FRAME_STALE == 140, "gpu-reason-window-frame-stale");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED == 141, "gpu-reason-window-framebuffer-owned");',

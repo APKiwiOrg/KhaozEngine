@@ -1634,6 +1634,81 @@ internal partial struct khaoz_gpu_presentation_snapshot
     public uint reserved;
 }
 
+internal enum khaoz_gpu_window_instance_feature
+{
+    KHAOZ_GPU_WINDOW_INSTANCE_SURFACE = 1,
+    KHAOZ_GPU_WINDOW_INSTANCE_WIN32 = 2,
+    KHAOZ_GPU_WINDOW_INSTANCE_XLIB = 4,
+    KHAOZ_GPU_WINDOW_INSTANCE_WAYLAND = 8,
+    KHAOZ_GPU_WINDOW_INSTANCE_SYNC_VALIDATION = 16,
+}
+
+internal enum khaoz_gpu_window_device_feature
+{
+    KHAOZ_GPU_WINDOW_DEVICE_SWAPCHAIN = 1,
+    KHAOZ_GPU_WINDOW_DEVICE_DYNAMIC_RENDERING = 2,
+    KHAOZ_GPU_WINDOW_DEVICE_SYNCHRONIZATION_2 = 4,
+    KHAOZ_GPU_WINDOW_DEVICE_TIMELINE_SEMAPHORE = 8,
+    KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE = 16,
+    KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE = 32,
+}
+
+internal partial struct khaoz_gpu_presentation_snapshot_v2
+{
+    public khaoz_gpu_presentation_snapshot legacy;
+
+    [NativeTypeName("uint64_t")]
+    public ulong present_attempts;
+
+    [NativeTypeName("int32_t")]
+    public int present_result;
+
+    [NativeTypeName("uint32_t")]
+    public uint graphics_queue_family;
+
+    [NativeTypeName("uint32_t")]
+    public uint present_queue_family;
+
+    [NativeTypeName("uint32_t")]
+    public uint driver_id;
+
+    [NativeTypeName("uint32_t")]
+    public uint api_version;
+
+    [NativeTypeName("uint32_t")]
+    public uint present_mode;
+
+    [NativeTypeName("uint8_t[16]")]
+    public _driver_uuid_e__FixedBuffer driver_uuid;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_api_version;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_features;
+
+    [NativeTypeName("uint32_t")]
+    public uint device_features;
+
+    [NativeTypeName("uint32_t")]
+    public uint supported_mode_count;
+
+    [NativeTypeName("uint32_t[8]")]
+    public _supported_modes_e__FixedBuffer supported_modes;
+
+    [InlineArray(16)]
+    public partial struct _driver_uuid_e__FixedBuffer
+    {
+        public byte e0;
+    }
+
+    [InlineArray(8)]
+    public partial struct _supported_modes_e__FixedBuffer
+    {
+        public uint e0;
+    }
+}
+
 internal partial struct khaoz_gpu_timestamp_pool_desc
 {
     [NativeTypeName("uint32_t")]
@@ -2158,6 +2233,9 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES 255u")]
     public const uint KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES = 255U;
+
+    [NativeTypeName("#define KHAOZ_GPU_PRESENTATION_MODE_CAPACITY 8")]
+    public const int KHAOZ_GPU_PRESENTATION_MODE_CAPACITY = 8;
 
     [NativeTypeName("#define KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES 1048576u")]
     public const uint KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES = 1048576U;

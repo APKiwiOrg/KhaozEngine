@@ -342,25 +342,15 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             }
         }
 
-        /// <summary>
-        /// Destroy the semaphore, ONCE, and only while the device is still alive. Called from the device's
-        /// teardown after its <c>vkDeviceWaitIdle</c> and before the liveness flip, which is the only window in
-        /// which destroying a child object of the device is legal at all.
-        /// <para>
-        /// A DEAD DEVICE SKIPS THE NATIVE DESTROY, because <c>vkDestroyDevice</c> already destroyed every object
-        /// made from it and calling into the loader afterwards aborts the process on the Vulkan path rather than
-        /// failing quietly. Outstanding <see cref="VulkanGpuFence"/> instances hold no device object of their own,
-        /// so they simply stop being able to observe anything new.
-        /// </para>
-        /// </summary>
-        public void Dispose()
+        /// <summary>Releases the timeline semaphore while its device still exists.</summary>
+        public void Dispose() => Dispose(releaseOwnedSemaphore: !_liveness.IsDead);
+
+        internal void Dispose(bool releaseOwnedSemaphore)
         {
             if (_disposed) return;
             _disposed = true;
 
-            if (_liveness.IsDead) return;
-
-            _semaphore.Dispose();
+            if (releaseOwnedSemaphore) _semaphore.Dispose();
         }
     }
 }

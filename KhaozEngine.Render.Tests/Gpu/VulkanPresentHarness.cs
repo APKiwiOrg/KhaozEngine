@@ -105,7 +105,13 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <inheritdoc/>
-        public void DestroySurface(ulong surface) => Destroyed.Add(surface);
+        internal Action? OnDestroySurface { get; init; }
+
+        public void DestroySurface(ulong surface)
+        {
+            OnDestroySurface?.Invoke();
+            Destroyed.Add(surface);
+        }
     }
 
     /// <summary>
@@ -118,6 +124,18 @@ namespace KhaozEngine.Tests.Gpu
     {
         readonly Queue<VulkanPresentOutcome> _acquireScript = new();
         readonly Queue<VulkanPresentOutcome> _presentScript = new();
+        readonly Dictionary<ulong, ulong> _viewImages = new();
+        readonly List<(ulong Swapchain, ulong Wait, ulong Fence)> _queuedPresents = new();
+        readonly HashSet<ulong> _completedFences = new();
+        ulong _nextFence = 0x400;
+
+        internal bool HoldPresentation { get; set; }
+        public bool SupportsPresentFences { get; set; }
+        internal Action? BeforeDestroyImageView { get; set; }
+        internal List<ulong> DestroyedWhileInUse { get; } = new();
+        internal HashSet<ulong> LivePresentFences { get; } = new();
+        internal bool MissingPresentFence { get; private set; }
+        internal ulong PendingAbandonedSemaphore { private get; set; }
 
         ulong _nextSwapchain = 0x100;
         ulong _nextView = 0x200;
@@ -227,6 +245,8 @@ namespace KhaozEngine.Tests.Gpu
         /// <inheritdoc/>
         public void DestroySwapchain(ulong swapchain)
         {
+            if (_queuedPresents.Exists(present => present.Swapchain == swapchain))
+                DestroyedWhileInUse.Add(swapchain);
             LiveSwapchains.Remove(swapchain);
             Events.Add($"DestroySwapchain({swapchain:x})");
         }
@@ -236,6 +256,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             ulong view = _nextView++;
             LiveViews.Add(view);
+            _viewImages.Add(view, image);
             Events.Add($"CreateImageView({image:x}) -> {view:x}");
             return view;
         }
@@ -243,6 +264,10 @@ namespace KhaozEngine.Tests.Gpu
         /// <inheritdoc/>
         public void DestroyImageView(ulong view)
         {
+            BeforeDestroyImageView?.Invoke();
+            if (_viewImages.Remove(view, out ulong image)
+                && _queuedPresents.Exists(present => present.Swapchain == image >> 8))
+                DestroyedWhileInUse.Add(view);
             LiveViews.Remove(view);
             Events.Add($"DestroyImageView({view:x})");
         }
@@ -259,6 +284,8 @@ namespace KhaozEngine.Tests.Gpu
         /// <inheritdoc/>
         public void DestroySemaphore(ulong semaphore)
         {
+            if (PendingAbandonedSemaphore == semaphore || _queuedPresents.Exists(present => present.Wait == semaphore))
+                DestroyedWhileInUse.Add(semaphore);
             LiveSemaphores.Remove(semaphore);
             Events.Add($"DestroySemaphore({semaphore:x})");
         }
@@ -295,12 +322,47 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <inheritdoc/>
-        public VulkanPresentOutcome Present(ulong swapchain, uint imageIndex, ulong waitSemaphore)
+        public VulkanPresentOutcome Present(ulong swapchain, uint imageIndex, ulong waitSemaphore, ulong completionFence)
         {
             Presents.Add((swapchain, imageIndex, waitSemaphore));
             VulkanPresentOutcome outcome = Next(_presentScript);
+            if (SupportsPresentFences && completionFence == 0) MissingPresentFence = true;
+            if (HoldPresentation && outcome is (VulkanPresentOutcome.Success or VulkanPresentOutcome.Suboptimal
+                or VulkanPresentOutcome.OutOfDate or VulkanPresentOutcome.SurfaceLost))
+                _queuedPresents.Add((swapchain, waitSemaphore, completionFence));
             Events.Add($"Present({swapchain:x},{imageIndex},wait={waitSemaphore:x}) -> {outcome}");
             return outcome;
+        }
+
+        public ulong CreatePresentFence()
+        {
+            ulong fence = _nextFence++;
+            LivePresentFences.Add(fence);
+            return fence;
+        }
+
+        public void WaitForPresentFence(ulong fence)
+        {
+            if (_queuedPresents.RemoveAll(present => present.Fence == fence) > 0) _completedFences.Add(fence);
+            if (HoldPresentation && !_completedFences.Contains(fence))
+                throw new InvalidOperationException("No presentation can signal this fence.");
+        }
+
+        public void ResetPresentFence(ulong fence) => _completedFences.Remove(fence);
+
+        public void DestroyPresentFence(ulong fence)
+        {
+            if (_queuedPresents.Exists(present => present.Fence == fence))
+                DestroyedWhileInUse.Add(fence);
+            LivePresentFences.Remove(fence);
+            _completedFences.Remove(fence);
+        }
+
+        public void WaitForPresentQueueIdle() => _queuedPresents.RemoveAll(present => present.Fence == 0);
+
+        public void ConsumeAbandonedSemaphore(ulong semaphore, bool releaseFence = true)
+        {
+            if (PendingAbandonedSemaphore == semaphore) PendingAbandonedSemaphore = 0;
         }
 
         uint NextImageIndex()

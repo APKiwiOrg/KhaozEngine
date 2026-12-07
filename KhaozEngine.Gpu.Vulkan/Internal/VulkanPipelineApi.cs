@@ -42,10 +42,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly Device _device;
         readonly VulkanDeviceLossLatch _loss;
         readonly IDeviceLiveness _liveness;
+        readonly IDeviceLiveness _ownership;
 
         /// <summary>Binds the pipeline driver and the capture flags enabled on its logical device.</summary>
         internal VulkanPipelineApi(Vk vk, Device device, VulkanDeviceLossLatch loss,
-            IDeviceLiveness liveness, VulkanPipelineDiagnostics diagnostics, PipelineCreateFlags nativeCapture)
+            IDeviceLiveness liveness, VulkanPipelineDiagnostics diagnostics, PipelineCreateFlags nativeCapture, IDeviceLiveness? ownership = null)
         {
             ArgumentNullException.ThrowIfNull(vk);
             ArgumentNullException.ThrowIfNull(loss);
@@ -55,6 +56,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _device = device;
             _loss = loss;
             _liveness = liveness;
+            _ownership = ownership ?? liveness;
             Diagnostics = diagnostics;
             _nativeCapture = nativeCapture;
         }
@@ -89,9 +91,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             var handle = new PipelineCache(cache);
 
+            const string call = "vkGetPipelineCacheData";
             nuint size = 0;
             Result sized = _vk.GetPipelineCacheData(_device, handle, ref size, null);
-            if (sized != Result.Success || size == 0) return [];
+            if (_loss.Check(sized, call) || sized != Result.Success || size == 0 || size > (nuint)Array.MaxLength)
+                return [];
 
             var blob = new byte[(int)size];
             fixed (byte* target = blob)
@@ -102,7 +106,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // VK_INCOMPLETE means the cache grew between the two calls, which hands back a buffer with a tail
                 // nothing wrote. Answering an empty array there costs one launch's worth of warm start and is the
                 // alternative to persisting a blob that is a header plus garbage.
-                if (read != Result.Success || filled != size) return [];
+                if (_loss.Check(read, call) || read != Result.Success || filled != size) return [];
             }
 
             return blob;
@@ -111,7 +115,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public void DestroyCache(ulong cache)
         {
-            if (cache == 0 || _liveness.IsDead) return;
+            if (cache == 0 || _ownership.IsDead) return;
 
             _vk.DestroyPipelineCache(_device, new PipelineCache(cache), null);
         }
@@ -270,7 +274,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public void DestroyPipeline(ulong pipeline)
         {
-            if (pipeline == 0 || _liveness.IsDead) return;
+            if (pipeline == 0 || _ownership.IsDead) return;
 
             _vk.DestroyPipeline(_device, new Pipeline(pipeline), null);
         }

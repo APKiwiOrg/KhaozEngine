@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <utility>
 
 namespace khaoz::vulkan {
 namespace {
@@ -161,6 +162,9 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
         old->driver_retired = true;
     create_handle(handle, [&](auto* out) { return api.vkCreateSwapchainKHR(owner_.handle, &desc, nullptr, out); },
                   {"vkCreateSwapchainKHR", "Could not create the swapchain"});
+
+    present_mode = desc.presentMode;
+    supported_modes = std::move(modes);
 
     std::vector<VkImage> borrowed;
     check(enumerate(borrowed,

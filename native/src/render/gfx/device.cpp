@@ -49,6 +49,19 @@ token create_spirv_program(device_handle device, const shader_code& vertex, cons
     return create(operation::create_program, khaoz_gpu_shader_program_create, device, &wire);
 }
 
+auto pack_shader_bindings(std::span<const shader_binding> bindings) {
+    return pack(bindings, [](const shader_binding& binding) {
+        return khaoz_gpu_shader_binding_v2{sizeof(khaoz_gpu_shader_binding_v2),
+                                           KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                           binding.set,
+                                           binding.binding,
+                                           value(binding.kind),
+                                           value(binding.stages),
+                                           binding.argument_index,
+                                           value(binding.space)};
+    });
+}
+
 auto destroy(device_handle device, token id) noexcept {
     return detail::call(operation::destroy_resource, khaoz_gpu_resource_destroy, device.id(), id);
 }
@@ -107,20 +120,27 @@ owned_handle<object_kind::program> device::create_program(const shader_code& ver
 
     const auto vertex_wire = payload(vertex);
     const auto fragment_wire = payload(fragment);
-    const auto reflected = pack(bindings, [](const shader_binding& binding) {
-        return khaoz_gpu_shader_binding_v2{sizeof(khaoz_gpu_shader_binding_v2),
-                                           KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                           binding.set,
-                                           binding.binding,
-                                           value(binding.kind),
-                                           value(binding.stages),
-                                           binding.argument_index,
-                                           value(binding.space)};
-    });
+    const auto reflected = pack_shader_bindings(bindings);
     const khaoz_gpu_graphics_program_desc wire{sizeof(wire),     KHAOZ_GPU_DESCRIPTOR_VERSION,
                                                &vertex_wire,     &fragment_wire,
                                                reflected.data(), count(reflected.size())};
     return {handle_, create(operation::create_program, khaoz_gpu_graphics_program_create, handle_, &wire)};
+}
+
+owned_handle<object_kind::compute_program>
+device::create_compute_program(const shader_code& shader, std::span<const shader_binding> bindings,
+                               const std::array<uint32_t, 3>& workgroup) const {
+    const auto shader_wire = payload(shader);
+    const auto reflected = pack_shader_bindings(bindings);
+    const khaoz_gpu_compute_program_desc wire{sizeof(wire),
+                                              KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                              &shader_wire,
+                                              reflected.data(),
+                                              count(reflected.size()),
+                                              workgroup[0],
+                                              workgroup[1],
+                                              workgroup[2]};
+    return {handle_, create(operation::create_program, khaoz_gpu_compute_program_create, handle_, &wire)};
 }
 
 owned_handle<object_kind::resource_layout> device::create_layout(std::span<const layout_element> elements) const {

@@ -529,6 +529,25 @@ public sealed class NativeLoaderTests
             CheckNativeLayout<khaoz_render_record_results>(native, ref member,
                 [nameof(khaoz_render_record_results.recorded_pass_count),
                  nameof(khaoz_render_record_results.recorded_draw_count)]);
+            CheckNativeLayout<khaoz_render_program_key>(native, ref member,
+                [nameof(khaoz_render_program_key.id), nameof(khaoz_render_program_key.variant),
+                 nameof(khaoz_render_program_key.id_bytes), nameof(khaoz_render_program_key.variant_bytes)]);
+            CheckNativeLayout<khaoz_render_program_record>(native, ref member,
+                [nameof(khaoz_render_program_record.key), nameof(khaoz_render_program_record.vertex),
+                 nameof(khaoz_render_program_record.fragment), nameof(khaoz_render_program_record.compute),
+                 nameof(khaoz_render_program_record.bindings), nameof(khaoz_render_program_record.binding_count),
+                 nameof(khaoz_render_program_record.workgroup_x), nameof(khaoz_render_program_record.workgroup_y),
+                 nameof(khaoz_render_program_record.workgroup_z)]);
+            CheckNativeLayout<khaoz_render_program_table>(native, ref member,
+                [nameof(khaoz_render_program_table.size), nameof(khaoz_render_program_table.version),
+                 nameof(khaoz_render_program_table.programs), nameof(khaoz_render_program_table.program_count),
+                 nameof(khaoz_render_program_table.payload_kind), nameof(khaoz_render_program_table.options)]);
+            CheckNativeLayout<khaoz_render_program_refusal>(native, ref member,
+                [nameof(khaoz_render_program_refusal.render), nameof(khaoz_render_program_refusal.program_key),
+                 nameof(khaoz_render_program_refusal.program_index), nameof(khaoz_render_program_refusal.gpu_status),
+                 nameof(khaoz_render_program_refusal.gpu_refusal)]);
+            CheckNativeLayout<khaoz_render_program_result>(native, ref member,
+                [nameof(khaoz_render_program_result.program), nameof(khaoz_render_program_result.refusal)]);
             Assert.Equal(uint.MaxValue, native(member));
         }
         finally

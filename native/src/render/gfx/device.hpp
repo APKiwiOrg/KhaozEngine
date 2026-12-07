@@ -4,6 +4,10 @@
 
 #include <utility>
 
+namespace khaoz::render {
+class resource_registry;
+}
+
 namespace khaoz::render::gfx {
 
 class device;
@@ -23,6 +27,7 @@ class resource_owner {
     [[nodiscard]] token id() const noexcept { return id_; }
 
   private:
+    friend class khaoz::render::resource_registry;
     device_handle device_;
     token id_{};
 };
@@ -36,6 +41,7 @@ template <object_kind Kind> class owned_handle : private resource_owner {
 
   private:
     friend class device;
+    friend class khaoz::render::resource_registry;
     owned_handle(device_handle device, token id) noexcept : resource_owner(device, id) {}
 };
 
@@ -49,6 +55,9 @@ class device {
     [[nodiscard]] owned_handle<object_kind::program>
     create_program(const shader_code& vertex, const shader_code& fragment,
                    std::span<const shader_binding> bindings = {}) const;
+    [[nodiscard]] owned_handle<object_kind::compute_program>
+    create_compute_program(const shader_code& shader, std::span<const shader_binding> bindings,
+                           const std::array<uint32_t, 3>& workgroup) const;
     [[nodiscard]] owned_handle<object_kind::resource_layout>
     create_layout(std::span<const layout_element> elements) const;
     [[nodiscard]] owned_handle<object_kind::resource_set> create_set(layout_handle layout,

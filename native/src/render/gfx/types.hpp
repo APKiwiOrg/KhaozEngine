@@ -22,6 +22,7 @@ enum class object_kind : uint8_t {
     texture = KHAOZ_GPU_KIND_TEXTURE,
     sampler = KHAOZ_GPU_KIND_SAMPLER,
     program = KHAOZ_GPU_KIND_SHADER_PROGRAM,
+    compute_program = KHAOZ_GPU_KIND_COMPUTE_PROGRAM,
     resource_layout = KHAOZ_GPU_KIND_RESOURCE_LAYOUT,
     resource_set = KHAOZ_GPU_KIND_RESOURCE_SET,
     pipeline = KHAOZ_GPU_KIND_GRAPHICS_PIPELINE,

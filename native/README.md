@@ -633,9 +633,9 @@ objects at destruction. Host-memory paths reached only through the managed host 
 ## Render domain
 
 The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) supports multiple
-renderers on one live GPU device. The creating thread owns prepare, record and destroy, and can
-destroy a renderer after device teardown. Prepare and record report a lost device as unavailable
-with the renderer and device identifiers.
+renderers on one live GPU device. The creating thread owns registration, lookup, prepare, record
+and destroy. It can destroy a renderer after device teardown. Renderer operations that require a
+live device report loss as unavailable with the renderer and device identifiers.
 
 Prepare borrows a version 1 frame packet, validates the full block table, then latches the view and
 returns the rigid instance count and an FNV-1a digest of the payloads in table order. One view is
@@ -646,16 +646,23 @@ refusal with the renderer and device identifiers.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live
-through their use. The renderer releases the resources it creates while the device is live.
-Use checked reset at explicit retirement boundaries. Move assignment also checks release before
+through their use. The renderer registry owns resources created for it and checks generation,
+owner and kind on lookup. Retirement revokes the tokens immediately and retains the GPU resources
+until their dedicated final-use fence signals. Prepare probes the fence without blocking. Destroy
+drains submitted work before releasing remaining owned resources. Use checked reset at explicit
+retirement boundaries. Move assignment also checks release before
 transferring ownership and preserves both wrappers' tokens if release refuses. The noexcept
 destructor makes a best-effort release.
 Validation sinks must return before calling the render ABI. Nested GPU refusals retain their
 operation, status and structured fields independently of the thread-local diagnostic.
 
-Shader entry points name the compiled payload's entry. Slang SPIR-V uses `main`, and MSL
-uses the bundle's source entry name. Precise SPIR-V must already carry the binary32 float-controls
-declaration before program creation.
+Render3D registers typed program records for the device's shader format. The renderer copies each
+record, keyed by program id and variant, and creates its shader objects on first lookup. Eager
+registration attempts every record and reports the token or typed GPU creation refusal for each
+row. A malformed or duplicate record leaves the entire table unregistered.
+Shader entry points name the compiled payload's entry. Render3D passes `main` for Slang SPIR-V and
+adds the binary32 float-controls declaration to precise stages. It keeps the compiled MSL entry
+names and passes the stage precision options to Metal.
 
 Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
@@ -886,10 +893,12 @@ dummy driver, which supports relative mouse mode.
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Add `physics` after a path to select it only when the job stages the physics domain.
 Each native RID job runs its selected projects against the staged shipping library.
-It sets `KE_NATIVE_TESTS=1` and uses the filter `(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required`.
+It sets `KE_NATIVE_TESTS=1` and uses the filter
+`(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required&GpuCandidate!=Required`.
 When the job sets `KE_NATIVE_PHYSICS=1`, parity theories include Jolt and the Showcase project's
 staged Jolt selection must pass. The Linux Vulkan candidate
-gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. An empty
+gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
+and macOS Metal candidate steps require a passing real-bundle renderer warm-up. An empty
 registration runs no managed tests. Each listed project must produce a passing, nonempty result
 with no skips. The loader suite additionally requires its named cases.
 

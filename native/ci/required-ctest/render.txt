@@ -3,3 +3,5 @@ render.Device.Lifetime
 render.Device.FramePacket
 render.Device.Loss
 render.Device.Gfx
+render.Device.Programs
+render.Device.Resources

@@ -364,6 +364,15 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, [case], skipped=case), suite)
 
+    def test_managed_renderer_candidate_requires_the_bundle_program_case(self):
+        suite = "managed-gpu-render-programs"
+        case = "KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms"
+        self.assertEqual(CHECK_RESULTS(results(suite, [case]), suite), 1)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, ["unrelated passing case"]), suite)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, [case], skipped=case), suite)
+
     def test_showcase_registration_requires_physics_and_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
         project = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
@@ -375,15 +384,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, ["unrelated passing case"]), suite)
 
-    def test_registered_project_leaves_vulkan_fixture_cases_to_the_candidate_gate(self):
+    def test_registered_project_leaves_candidate_only_cases_to_the_candidate_gates(self):
         run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
 
         def vstest(args, **_):
             clauses = set(args[args.index("--filter") + 1].split("&"))
             report = results("managed", ["shipping library case"])
-            if "VulkanFixture!=Required" not in clauses:
-                report.find("Counters").set("total", "2")
-                ET.SubElement(report, "UnitTestResult", testName="Vulkan fixture case", outcome="Failed")
+            for required in ("VulkanFixture", "GpuCandidate"):
+                if f"{required}!=Required" not in clauses:
+                    count = report.find("Counters")
+                    count.set("total", str(int(count.attrib["total"]) + 1))
+                    ET.SubElement(report, "UnitTestResult", testName=f"{required} case", outcome="Failed")
             directory = Path(args[args.index("--results-directory") + 1])
             directory.mkdir()
             ET.ElementTree(report).write(directory / "native.trx")

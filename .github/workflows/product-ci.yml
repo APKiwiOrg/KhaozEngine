@@ -555,6 +555,18 @@ jobs:
         env:
           KE_NATIVE_PHYSICS: ${{ contains(format(';{0};', env.DOMAINS), ';physics;') && '1' || '0' }}
         run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
+      - name: 'Test: native Metal renderer programs'
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          KE_NATIVE_TESTS: '1'
+          KE_METAL_TEST_PROVIDER: candidate
+        run: |
+          tests=KhaozEngine.Render.Tests/bin/Release/net10.0/KhaozEngine.Render.Tests.dll
+          case_filter='FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms'
+          dotnet vstest "$tests" "/TestCaseFilter:$case_filter" \
+            "/ResultsDirectory:$RUNNER_TEMP" '/Logger:trx;LogFileName=render-programs-metal.trx'
+          python3 -B native/scripts/check-required-tests.py "$RUNNER_TEMP/render-programs-metal.trx" --suite managed-gpu-render-programs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: khaoz-native-stage-${{ matrix.rid }}
@@ -891,6 +903,17 @@ jobs:
             "/TestCaseFilter:$packet" \
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-packet.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-packet.trx" --suite managed-gpu-render-packet
+
+      - name: 'Test: native Vulkan renderer programs'
+        env:
+          KE_VULKAN_TEST_PROVIDER: candidate
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          case_filter='FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms'
+          dotnet vstest "$render/KhaozEngine.Render.Tests.dll" "/TestCaseFilter:$case_filter" \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-programs-vulkan.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-programs-vulkan.trx" --suite managed-gpu-render-programs
 
       - name: 'Test: textured Vulkan golden on the control and candidate'
         env:

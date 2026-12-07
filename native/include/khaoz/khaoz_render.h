@@ -12,8 +12,10 @@ extern "C" {
 #define KHAOZ_RENDER_PACKET_VERSION 1u
 #define KHAOZ_RENDER_PACKET_ALIGNMENT 8u
 #define KHAOZ_RENDER_PACKET_NO_BLOCK 0xffffffffu
+#define KHAOZ_RENDER_NO_PROGRAM_INDEX 0xffffffffu
 
 typedef uint64_t khaoz_renderer_token;
+typedef uint64_t khaoz_render_resource_token;
 
 enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_NONE = 0,
@@ -41,7 +43,12 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_BLOCK_DUPLICATE = 23,
     KHAOZ_RENDER_REASON_BLOCK_OVERLAP = 24,
     KHAOZ_RENDER_REASON_BLOCK_MISSING = 25,
-    KHAOZ_RENDER_REASON_FEATURE_UNPORTED = 26
+    KHAOZ_RENDER_REASON_FEATURE_UNPORTED = 26,
+    KHAOZ_RENDER_REASON_PROGRAM_MALFORMED = 27,
+    KHAOZ_RENDER_REASON_PROGRAM_DUPLICATE = 28,
+    KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN = 29,
+    KHAOZ_RENDER_REASON_PROGRAM_CREATION = 30,
+    KHAOZ_RENDER_REASON_RESOURCE_RETIREMENT = 31
 };
 
 enum khaoz_render_feature {
@@ -151,9 +158,43 @@ typedef struct khaoz_render_record_results {
     uint32_t recorded_draw_count;
 } khaoz_render_record_results;
 
+enum khaoz_render_program_options { KHAOZ_RENDER_PROGRAM_EAGER = 1u };
+
+/* UTF-8 byte spans without terminators. The id must be nonempty. An empty variant names the default. */
+typedef struct khaoz_render_program_key {
+    const char* id;
+    const char* variant;
+    uint32_t id_bytes;
+    uint32_t variant_bytes;
+} khaoz_render_program_key;
+
+/* Graphics records supply vertex and fragment with zero workgroup dimensions. */
+/* Compute records supply only compute with three nonzero workgroup dimensions. */
+typedef struct khaoz_render_program_record {
+    khaoz_render_program_key key;
+    const khaoz_gpu_shader_payload* vertex;
+    const khaoz_gpu_shader_payload* fragment;
+    const khaoz_gpu_shader_payload* compute;
+    const khaoz_gpu_shader_binding_v2* bindings;
+    uint32_t binding_count;
+    uint32_t workgroup_x;
+    uint32_t workgroup_y;
+    uint32_t workgroup_z;
+} khaoz_render_program_record;
+
+/* payload_kind identifies the GPU device's shader format for this table. */
+typedef struct khaoz_render_program_table {
+    uint32_t size;
+    uint32_t version;
+    const khaoz_render_program_record* programs;
+    uint32_t program_count;
+    uint32_t payload_kind;
+    uint32_t options;
+} khaoz_render_program_table;
+
 /* Descriptor refusals report the supplied size or version in descriptor_value. */
 /* Device refusals set device and the renderer if available. Renderer token refusals set renderer. */
-/* Wrong-thread refusals set both. */
+/* Wrong-thread refusals set both. RESOURCE_RETIREMENT sets both and the GPU reason in descriptor_value. */
 /* FEATURE_UNPORTED sets feature, device and renderer. Packet refusals set renderer, block_kind (0 if */
 /* inapplicable), and a zero-based block_index (PACKET_NO_BLOCK if there is no offending table entry). */
 /* Expected and actual values for packet refusals: */
@@ -182,6 +223,21 @@ typedef struct khaoz_render_refusal {
     uint32_t reserved;
 } khaoz_render_refusal;
 
+/* Render refusal identifies the owner. The GPU refusal is set only for PROGRAM_CREATION. */
+typedef struct khaoz_render_program_refusal {
+    khaoz_render_refusal render;
+    khaoz_render_program_key program_key;
+    uint32_t program_index;
+    int32_t gpu_status;
+    khaoz_gpu_refusal gpu_refusal;
+} khaoz_render_program_refusal;
+
+/* Success supplies a renderer-owned token. Failure supplies a refusal for this input row. */
+typedef struct khaoz_render_program_result {
+    khaoz_render_resource_token program;
+    khaoz_render_program_refusal refusal;
+} khaoz_render_program_result;
+
 /* Renderer use requires a live GPU device. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_renderer_create(const khaoz_render_renderer_desc* desc,
                                                                khaoz_renderer_token* renderer,
@@ -190,6 +246,23 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_renderer_create(const khaoz_rende
 /* The creating thread can destroy the renderer after device teardown. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_renderer_destroy(khaoz_renderer_token renderer,
                                                                 khaoz_render_refusal* refusal);
+
+/* Register atomically with respect to malformed or duplicate records. All input spans are copied. */
+/* EAGER requires an output slot per record and attempts every program. A GPU creation failure is reported */
+/* in its row, with the table still registered. Refusal keys borrow the corresponding input key spans. */
+/* Without EAGER, results must be NULL and result_count zero. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_programs_register(khaoz_renderer_token renderer,
+                                                                 const khaoz_render_program_table* table,
+                                                                 khaoz_render_program_result* results,
+                                                                 uint32_t result_count,
+                                                                 khaoz_render_program_refusal* refusal);
+
+/* Resolve creates the shader on first use and returns the same renderer-owned token on later calls. */
+/* A program refusal borrows key spans for identification and sets program_index to NO_PROGRAM_INDEX. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_token renderer,
+                                                               const khaoz_render_program_key* key,
+                                                               khaoz_render_resource_token* program,
+                                                               khaoz_render_program_refusal* refusal);
 
 /* The packet and each block start must satisfy PACKET_ALIGNMENT. Version 1 requires one frame view and */
 /* permits one rigid stream, including an empty stream. The settings kinds are reserved. Metadata is checked */

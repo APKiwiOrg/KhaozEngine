@@ -31,6 +31,11 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_BLOCK_OVERLAP = 24,
     KHAOZ_RENDER_REASON_BLOCK_MISSING = 25,
     KHAOZ_RENDER_REASON_FEATURE_UNPORTED = 26,
+    KHAOZ_RENDER_REASON_PROGRAM_MALFORMED = 27,
+    KHAOZ_RENDER_REASON_PROGRAM_DUPLICATE = 28,
+    KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN = 29,
+    KHAOZ_RENDER_REASON_PROGRAM_CREATION = 30,
+    KHAOZ_RENDER_REASON_RESOURCE_RETIREMENT = 31,
 }
 
 internal enum khaoz_render_feature
@@ -306,6 +311,76 @@ internal partial struct khaoz_render_record_results
     public uint recorded_draw_count;
 }
 
+internal enum khaoz_render_program_options
+{
+    KHAOZ_RENDER_PROGRAM_EAGER = ((int)(1U)),
+}
+
+internal unsafe partial struct khaoz_render_program_key
+{
+    [NativeTypeName("const char *")]
+    public sbyte* id;
+
+    [NativeTypeName("const char *")]
+    public sbyte* variant;
+
+    [NativeTypeName("uint32_t")]
+    public uint id_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint variant_bytes;
+}
+
+internal unsafe partial struct khaoz_render_program_record
+{
+    public khaoz_render_program_key key;
+
+    [NativeTypeName("const khaoz_gpu_shader_payload *")]
+    public khaoz_gpu_shader_payload* vertex;
+
+    [NativeTypeName("const khaoz_gpu_shader_payload *")]
+    public khaoz_gpu_shader_payload* fragment;
+
+    [NativeTypeName("const khaoz_gpu_shader_payload *")]
+    public khaoz_gpu_shader_payload* compute;
+
+    [NativeTypeName("const khaoz_gpu_shader_binding_v2 *")]
+    public khaoz_gpu_shader_binding_v2* bindings;
+
+    [NativeTypeName("uint32_t")]
+    public uint binding_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint workgroup_x;
+
+    [NativeTypeName("uint32_t")]
+    public uint workgroup_y;
+
+    [NativeTypeName("uint32_t")]
+    public uint workgroup_z;
+}
+
+internal unsafe partial struct khaoz_render_program_table
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("const khaoz_render_program_record *")]
+    public khaoz_render_program_record* programs;
+
+    [NativeTypeName("uint32_t")]
+    public uint program_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint payload_kind;
+
+    [NativeTypeName("uint32_t")]
+    public uint options;
+}
+
 internal partial struct khaoz_render_refusal
 {
     [NativeTypeName("uint32_t")]
@@ -339,6 +414,29 @@ internal partial struct khaoz_render_refusal
     public uint reserved;
 }
 
+internal partial struct khaoz_render_program_refusal
+{
+    public khaoz_render_refusal render;
+
+    public khaoz_render_program_key program_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint program_index;
+
+    [NativeTypeName("int32_t")]
+    public int gpu_status;
+
+    public khaoz_gpu_refusal gpu_refusal;
+}
+
+internal partial struct khaoz_render_program_result
+{
+    [NativeTypeName("khaoz_render_resource_token")]
+    public ulong program;
+
+    public khaoz_render_program_refusal refusal;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -348,6 +446,14 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_render_renderer_destroy([NativeTypeName("khaoz_renderer_token")] ulong renderer, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_render_programs_register([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_render_program_table *")] khaoz_render_program_table* table, khaoz_render_program_result* results, [NativeTypeName("uint32_t")] uint result_count, khaoz_render_program_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_render_program_resolve([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_render_program_key *")] khaoz_render_program_key* key, [NativeTypeName("khaoz_render_resource_token *")] ulong* program, khaoz_render_program_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
@@ -368,4 +474,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_PACKET_NO_BLOCK 0xffffffffu")]
     public const uint KHAOZ_RENDER_PACKET_NO_BLOCK = 0xffffffffU;
+
+    [NativeTypeName("#define KHAOZ_RENDER_NO_PROGRAM_INDEX 0xffffffffu")]
+    public const uint KHAOZ_RENDER_NO_PROGRAM_INDEX = 0xffffffffU;
 }

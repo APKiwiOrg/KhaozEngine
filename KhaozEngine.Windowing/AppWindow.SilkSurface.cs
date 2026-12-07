@@ -54,7 +54,7 @@ public sealed partial class AppWindow
         SilkWindow.Run(() =>
         {
             // GLFW refresh re-enters this step while processing native events.
-            // https://github.com/dotnet/Silk.NET/blob/v2.23.0/src/Windowing/Silk.NET.Windowing.Glfw/GlfwWindow.cs#L649
+            // https://github.com/dotnet/Silk.NET/blob/v2.23.0/src/Windowing/Silk.NET.Windowing.Glfw/GlfwWindow.cs#L704
             bool nested = stepActive;
             stepActive = true;
             try

@@ -23,6 +23,7 @@
   "compile-map-doc-oracle-harness": {"role": "compile", "roots": ["KhaozEngine.MapDoc.OracleHarness.Tests/KhaozEngine.MapDoc.OracleHarness.Tests.csproj"]},
   "compile-vulkan-candidate-tests": {"role": "compile", "roots": ["KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj"]},
   "compile-vulkan-window-smoke": {"role": "compile", "roots": ["native/probes/window-system/managed/VulkanWindowSmoke.csproj"]},
+  "compile-metal-window-probe": {"role": "compile", "roots": ["native/probes/metal-window-system/MetalWindowSystemProbe.csproj"]},
   "compile-native": {"role": "compile", "roots": ["native/KhaozEngine.Native.csproj"]},
   "compile-native-smoke": {"role": "compile", "roots": ["native/smoke/NativeSmoke.csproj"]},
   "compile-native-tests": {"role": "compile", "roots": ["KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"]},

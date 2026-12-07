@@ -1,0 +1,66 @@
+name: Metal window-system probe
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe Metal / macos-26
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      MTL_DEBUG_LAYER: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        shell: bash
+        run: |
+          probe=native/probes/metal-window-system
+          output="$RUNNER_TEMP/metal-window-bin"
+          receipt="$RUNNER_TEMP/metal-window-receipt"
+          mkdir -p local-feed "$output" "$receipt"
+          {
+            printf 'image=%s imageVersion=%s sha=%s runnerArch=%s\n' \
+              "${ImageOS:-unknown}" "${ImageVersion:-unknown}" "$GITHUB_SHA" "$RUNNER_ARCH"
+            sw_vers
+            uname -m
+            xcrun clang++ --version
+            dotnet --version
+          } | tee "$receipt/profile.txt"
+          xcrun clang++ -std=c++20 -mmacosx-version-min=15.0 -fobjc-arc -Wall -Wextra -Wpedantic -Werror \
+            -framework AppKit -framework CoreGraphics -framework Metal -framework QuartzCore \
+            -dynamiclib "$probe/CocoaProbe.mm" -o "$output/libcocoa_probe.dylib"
+          dotnet build "$probe/MetalWindowSystemProbe.csproj" -c Release -o "$output"
+          shasum -a 256 "$output/libcocoa_probe.dylib" "$output/KhaozEngine.Gpu.Metal.dll" | tee -a "$receipt/profile.txt"
+      - name: "Test: Cocoa presentation"
+        shell: bash
+        run: |
+          receipt="$RUNNER_TEMP/metal-window-receipt"
+          status=0
+          perl -e 'alarm shift; exec @ARGV or die $!' 45 \
+            dotnet "$RUNNER_TEMP/metal-window-bin/MetalWindowSystemProbe.dll" \
+            2>&1 | tee "$receipt/presentation.log" || status=$?
+          printf 'probeExit=%s\n' "$status" | tee -a "$receipt/presentation.log"
+          if [ "$status" -eq 0 ]; then
+            printf 'Cocoa presentation observed on macos-26.\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'Cocoa presentation unqualified on macos-26 (exit %s). See the receipt for the last stage.\n' \
+              "$status" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+      - name: Upload probe receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: metal-window-system-macos-26
+          path: ${{ runner.temp }}/metal-window-receipt
+          retention-days: 7

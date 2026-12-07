@@ -239,8 +239,9 @@ name: cross-platform-gpu
 concurrency:
   # A rerun keeps its old commit, so keep it out of the group for the current PR head.
   group: >-
-    ${{ (github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe' &&
-        format('vulkan-window-system-probe-{0}', github.run_id)) ||
+    ${{ (github.event_name == 'workflow_dispatch' &&
+        (inputs.legs == 'vulkan-window-system-probe' || inputs.legs == 'metal-window-system-probe') &&
+        format('{0}-{1}', inputs.legs, github.run_id)) ||
         (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
         format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
         (github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 &&
@@ -272,10 +273,10 @@ on:
       # `metal` is just another hosted leg here now that it runs on macos-26, so a metal dispatch carries no
       # machine access with it, and starting any dispatch already needs write access to this repo.
       legs:
-        description: 'Pick a backend, "all" for the full matrix, or the diagnostic Vulkan window-system probe.'
+        description: 'Pick a backend, "all" for the full matrix, or a diagnostic window-system probe.'
         type: choice
         default: all
-        options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe]
+        options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe, metal-window-system-probe]
       vulkanImplementation:
         description: 'Vulkan implementation for the vulkan-native leg. Candidate and both compare against checked-in goldens.'
         type: choice
@@ -382,11 +383,16 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe'
     uses: ./.github/workflows/vulkan-window-system-probe.yml
 
+  metal-window-system-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.legs == 'metal-window-system-probe'
+    uses: ./.github/workflows/metal-window-system-probe.yml
+
   # The leg table supplies the backend and shard combinations. The Scope step on push and pull_request
   # publishes whether the matrix should run. GitHub evaluates the job condition before expanding the matrix.
   legs:
     if: >-
-      !(github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe') &&
+      !(github.event_name == 'workflow_dispatch' &&
+        (inputs.legs == 'vulkan-window-system-probe' || inputs.legs == 'metal-window-system-probe')) &&
       (github.event_name != 'pull_request' ||
       (!contains(github.event.pull_request.labels.*.name, 'ci/product-only') &&
        !contains(github.event.pull_request.labels.*.name, 'ci/gpu-by-dispatch') &&

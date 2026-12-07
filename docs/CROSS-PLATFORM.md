@@ -570,6 +570,15 @@ The launch tier controls the instrument. `push` requires the API debug wrapper, 
 that wrapper with shader validation armed. `capture` requires the capture wrapper. The receipt
 classifies the Objective-C class held by each observed device to check the tier.
 
+### Metal Cocoa window-system probe
+
+Select `legs=metal-window-system-probe` in the GPU workflow to check the hosted macos-26
+profile. The probe opens a real Cocoa window on the AppKit main thread and attaches a
+tracked CAMetalLayer for the Objective-C control. Each of two window lifetimes must produce
+the known-color readback and a presented handler for the same drawable with a positive
+presentation timestamp. The receipt identifies the device class, validation tier and last
+reached operation. It is a capability observation for the hosted profile.
+
 ### Vulkan window-system qualification
 
 The dispatch-only [window-system probe](../.github/workflows/vulkan-window-system-probe.yml) pins the

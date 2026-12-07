@@ -72,10 +72,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 22 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 23 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform and physics areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)
+- The public `khaoz_gpu_device_describe_v4` call reports the owning Vulkan or Metal backend and the
+  v3 device capabilities in a sized record. [Native device description](native/README.md#gpu-domain)
 - Compute dispatches above a backend's workgroup count limit now report the rejected axis and count
   before changing the recording. [GPU command lists](KhaozEngine.Gpu/README.md#refusals)
 - The opt-in C++ Vulkan candidate records compute work and reports `SupportsCompute`. It supports dynamic

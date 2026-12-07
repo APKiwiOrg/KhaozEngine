@@ -9,47 +9,60 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal static class PairedRendererParity
 {
-    internal static void Run(IGpuDevice device, string name, int width, int height, Func<Scene3D, Action<int>> setup,
-        ITestOutputHelper output, bool compareGolden = true, int frames = 1, ShadowSettings? shadows = null)
+    internal static PairedPixelComparison Run(IGpuDevice device, string name, int width, int height, Func<Scene3D, Action<int>> setup,
+        ITestOutputHelper output, bool compareGolden = true, int frames = 1, ShadowSettings? shadows = null,
+        RendererKind comparisonRenderer = RendererKind.Native)
     {
         Render3DSnapshotRunner.Validate(width, height, frames, warmupFrames: 0);
-        RendererSelection.RequireManagedForGoldenBake(RendererKind.Native);
+        RendererSelection.RequireManagedForGoldenBake(comparisonRenderer);
         var factory = device.Factory;
         var target = GpuTextureDescription.Texture2D((uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm,
             GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled);
         using var managedTexture = factory.CreateTexture(target);
-        using var nativeTexture = factory.CreateTexture(target);
+        using var comparisonTexture = factory.CreateTexture(target);
         using var managedTarget = factory.CreateFramebuffer(null, managedTexture);
-        using var nativeTarget = factory.CreateFramebuffer(null, nativeTexture);
+        using var comparisonTarget = factory.CreateFramebuffer(null, comparisonTexture);
         using var managedScene = new Scene3D(device, managedTarget.Outputs, shadows, renderer: RendererKind.Managed);
-        using var nativeScene = new Scene3D(device, nativeTarget.Outputs, shadows, renderer: RendererKind.Native);
+        using var comparisonScene = new Scene3D(device, comparisonTarget.Outputs, shadows, renderer: comparisonRenderer);
         using var commands = factory.CreateCommandList();
         managedScene.EnableManagedFrameDigestCapture();
+        if (comparisonRenderer == RendererKind.Managed)
+            comparisonScene.EnableManagedFrameDigestCapture();
 
         try
         {
             var drawManaged = setup(managedScene);
-            var drawNative = setup(nativeScene);
-            ulong managedDigest = 0, nativeDigest = 0;
+            var drawComparison = setup(comparisonScene);
+            ulong managedDigest = 0, comparisonDigest = 0;
             for (int frame = 0; frame < frames; frame++)
             {
                 Prepare(managedScene, drawManaged, frame);
                 Record(managedScene, managedTarget);
 
-                Prepare(nativeScene, drawNative, frame);
+                Prepare(comparisonScene, drawComparison, frame);
                 managedDigest = Assert.IsType<ulong>(managedScene.LastManagedPacketDigest);
-                nativeDigest = Assert.IsType<ulong>(nativeScene.LastNativePacketDigest);
-                PairedPixelComparison.RequireMatchingPackets(managedDigest, nativeDigest);
-                Record(nativeScene, nativeTarget);
+                if (comparisonRenderer == RendererKind.Native)
+                {
+                    comparisonDigest = Assert.IsType<ulong>(comparisonScene.LastNativePacketDigest);
+                    PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
+                }
+                Record(comparisonScene, comparisonTarget);
+                if (comparisonRenderer == RendererKind.Managed)
+                {
+                    comparisonDigest = Assert.IsType<ulong>(comparisonScene.LastManagedPacketDigest);
+                    PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
+                }
             }
 
             Assert.Equal(RendererKind.Managed, managedScene.LastFrameRenderer);
-            Assert.Equal(RendererKind.Native, nativeScene.LastFrameRenderer);
+            Assert.Equal(comparisonRenderer, comparisonScene.LastFrameRenderer);
             byte[] managed = GpuReadback.ToRgba(device, managedTexture, width, height);
-            byte[] native = GpuReadback.ToRgba(device, nativeTexture, width, height);
-            PairedPixelComparison.AssertWithinBar(managedDigest, nativeDigest, managed, native, width, height,
-                name, GoldenCompare.GoldenBackendToken(device.Backend), GoldenCompare.EvidenceDir(), output);
-            if (compareGolden) GoldenCompare.AssertAgainstFamily(name, native, width, height, device.Backend);
+            byte[] comparison = GpuReadback.ToRgba(device, comparisonTexture, width, height);
+            var result = PairedPixelComparison.AssertWithinBar(managedDigest, comparisonDigest, managed, comparison,
+                width, height, name, GoldenCompare.GoldenBackendToken(device.Backend), GoldenCompare.EvidenceDir(), output,
+                comparisonRenderer == RendererKind.Native ? "native" : "control");
+            if (compareGolden) GoldenCompare.AssertAgainstFamily(name, comparison, width, height, device.Backend);
+            return result;
         }
         finally
         {

@@ -18,6 +18,7 @@ namespace KhaozEngine.Render3D
             {
                 _nativeRenderer = construction.Own(new NativeSceneRenderer(gd));
                 LitReceiverRequirements.RequireSupportedDevice(gd);
+                _nativeRenderer.RegisterPrograms();
             }
             var postShaders = construction.Own(PreparedPostShaders.Create(gd.Factory));
             _alphaCutoffLookup = AlphaCutoffFor;

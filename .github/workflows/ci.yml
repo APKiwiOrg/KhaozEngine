@@ -265,7 +265,7 @@ jobs:
       # headlessly by LoopbackTransport. Run them locally with the full (unfiltered) test command.
       - name: Test (full)
         if: (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && env.REUSED_GATE != 'true'
-        run: dotnet test -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
+        run: dotnet test -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic&NativeRendererGpu!=Required"
       # Determinism guard: the FP-scope tests must stay byte-identical under both JIT tiering modes.
       # (The default run above covers ambient tiering. These pin the two extremes explicitly.) The
       # DeterministicFp tests that keep the default environment live in KhaozEngine.Foundation.Tests. The ones

@@ -15,6 +15,8 @@ namespace KhaozEngine.Tests.Render3D;
 public sealed class NativeFramePacketTests
 {
     [NativeFact]
+    [Trait("NativeRendererGpu", "Required")]
+    [Trait("GpuCandidate", "Required")]
     public unsafe void WriterRoundTripsThroughNativePrepare()
     {
         var desc = new khaoz_gpu_device_desc

@@ -41,28 +41,31 @@ internal readonly record struct PairedPixelComparison(int MaxChannelDifference, 
         return new(worst, aboveOne, aboveBar, worstPixel, passed);
     }
 
-    internal static void AssertWithinBar(ulong managedDigest, ulong nativeDigest, byte[] managed, byte[] native,
-        int width, int height, string name, string backend, string evidenceDir, ITestOutputHelper output)
+    internal static PairedPixelComparison AssertWithinBar(ulong managedDigest, ulong comparisonDigest, byte[] managed, byte[] comparison,
+        int width, int height, string name, string backend, string evidenceDir, ITestOutputHelper output,
+        string comparisonLabel = "native")
     {
-        var result = Compare(managedDigest, nativeDigest, managed, native, width, height);
+        var result = Compare(managedDigest, comparisonDigest, managed, comparison, width, height);
         string statistics = $"{name} on {backend}. Maximum channel difference {result.MaxChannelDifference}/255. " +
             $"{result.PixelsAboveOne}/{width * height} pixels above 1/255, " +
             $"{result.PixelsAboveBar} above {ChannelLimit}/255. Worst pixel {result.WorstPixel?.ToString() ?? "none"}.";
         output.WriteLine(statistics);
-        if (result.Passed) return;
+        if (result.Passed) return result;
 
         byte[] difference = new byte[managed.Length];
         for (int offset = 0; offset < difference.Length; offset += 4)
         {
-            byte delta = (byte)PixelDifference(managed, native, offset);
+            byte delta = (byte)PixelDifference(managed, comparison, offset);
             difference[offset] = difference[offset + 1] = difference[offset + 2] = delta;
             difference[offset + 3] = byte.MaxValue;
         }
 
         string managedPath = GoldenCompare.WriteEvidence(evidenceDir, name, backend, "paired-managed", managed, width, height);
-        string nativePath = GoldenCompare.WriteEvidence(evidenceDir, name, backend, "paired-native", native, width, height);
+        string comparisonPath = GoldenCompare.WriteEvidence(evidenceDir, name, backend, $"paired-{comparisonLabel}",
+            comparison, width, height);
         string diffPath = GoldenCompare.WriteEvidence(evidenceDir, name, backend, "paired-diff", difference, width, height);
-        Assert.True(result.Passed, $"{statistics}\nEvidence: {managedPath}\n{nativePath}\n{diffPath}");
+        Assert.True(result.Passed, $"{statistics}\nEvidence: {managedPath}\n{comparisonPath}\n{diffPath}");
+        return result;
     }
 
     static int PixelDifference(ReadOnlySpan<byte> managed, ReadOnlySpan<byte> native, int offset)

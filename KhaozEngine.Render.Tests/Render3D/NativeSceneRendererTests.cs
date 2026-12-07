@@ -4,6 +4,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
@@ -13,6 +14,8 @@ using Xunit;
 namespace KhaozEngine.Tests.Render3D;
 
 [Collection("GraphicsBackendGlobalState")]
+[Trait("NativeRendererGpu", "Required")]
+[Trait("GpuCandidate", "Required")]
 public sealed class NativeSceneRendererTests
 {
     const int Width = 64;
@@ -33,9 +36,21 @@ public sealed class NativeSceneRendererTests
     }
 
     [MetalCandidateFact]
-    public void MetalFrameRendererAcceptsTheMetalBundle()
+    public void MetalSceneResolvesItsRegisteredProgram()
     {
         using var device = new CppMetalProvider().CreateHeadless().Device;
+        AssertSceneProgram(device);
+    }
+
+    [NativeFact]
+    public void VulkanSceneResolvesItsRegisteredProgram()
+    {
+        using var device = KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device;
+        AssertSceneProgram(device);
+    }
+
+    static unsafe void AssertSceneProgram(IGpuDevice device)
+    {
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var commands = device.Factory.CreateCommandList();
@@ -44,13 +59,20 @@ public sealed class NativeSceneRendererTests
         scene.PrepareFrame(Width, Height);
 
         ulong renderer;
-        using (GpuRecording.Open(device, commands, nameof(MetalFrameRendererAcceptsTheMetalBundle)))
-        {
-            var refusal = Assert.Throws<NativeRendererException>(() => scene.RenderInternal(commands, Width, Height, target));
-            renderer = refusal.RendererToken;
-        }
+        using (GpuRecording.Open(device, commands, nameof(AssertSceneProgram)))
+            renderer = Assert.Throws<NativeRendererException>(
+                () => scene.RenderInternal(commands, Width, Height, target)).RendererToken;
 
-        NativeBundlePrograms.Register(renderer, GpuBackendKind.MetalNative);
+        ReadOnlySpan<byte> id = "model.rigid"u8;
+        fixed (byte* name = id)
+        {
+            var key = new khaoz_render_program_key { id = (sbyte*)name, id_bytes = (uint)id.Length };
+            ulong program;
+            khaoz_render_program_refusal refusal;
+            int status = KhaozNative.khaoz_render_program_resolve(renderer, &key, &program, &refusal);
+            Assert.Equal(0, status);
+            Assert.NotEqual(0ul, program);
+        }
     }
 
     [NativeFact]

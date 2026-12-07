@@ -901,7 +901,7 @@ jobs:
           results="$RUNNER_TEMP/gpu-results"
           packet='FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare'
           env -u KHAOZ_NATIVE_VULKAN_LOADER dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
-            "/TestCaseFilter:$packet|FullyQualifiedName~NativeSceneRendererTests.VulkanFrame|FullyQualifiedName~NativeSceneRendererTests.WarmVulkan" \
+            "/TestCaseFilter:($packet|FullyQualifiedName~NativeSceneRendererTests.Vulkan|FullyQualifiedName~NativeSceneRendererTests.WarmVulkan)&GpuCandidate=Required" \
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-packet.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-packet.trx" --suite managed-gpu-render-packet
 
@@ -983,12 +983,35 @@ jobs:
             '/Logger:trx;LogFileName=textured-sanitized.trx' '/Logger:console;verbosity=detailed'
           python3 -B native/scripts/check-required-tests.py "$results/textured-sanitized.trx" \
             --suite vulkan-textured-candidate
+      - name: 'Test: paired Vulkan renderer with ASan and UBSan'
+        if: needs.scope.outputs.native == 'true'
+        env:
+          KE_GRAPHICS_BACKEND: vulkan-native
+          KE_VULKAN_VALIDATION: strict
+          KE_NATIVE_RENDER_TESTS: '1'
+          KE_VULKAN_TEST_PROVIDER: candidate
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          cmp "$PWD/native/out/build/$SANITIZER_PRESET/libkhaoz_native.so" \
+            "$render/runtimes/linux-x64/native/libkhaoz_native.so"
+          asan="$("$CC" -print-file-name=libclang_rt.asan-x86_64.so)"
+          test -f "$asan"
+          LD_PRELOAD="$asan" ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
+            KE_GOLDEN_EVIDENCE_DIR="$results/paired-evidence" dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName~NativeRendererParityTests' \
+            "/ResultsDirectory:$results" \
+            '/Logger:trx;LogFileName=paired-sanitized.trx' '/Logger:console;verbosity=detailed'
+          python3 -B native/scripts/check-required-tests.py "$results/paired-sanitized.trx" \
+            --suite vulkan-paired-renderer
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
           name: vulkan-textured-results
           path: |
             ${{ runner.temp }}/gpu-results/textured-*.trx
+            ${{ runner.temp }}/gpu-results/paired-sanitized.trx
+            ${{ runner.temp }}/gpu-results/paired-evidence/
             ${{ runner.temp }}/gpu-results/sanitized-gpu-driver.xml
           if-no-files-found: ignore
           retention-days: 7
@@ -1036,7 +1059,7 @@ jobs:
             -property:RuntimeIdentifier=osx-arm64 -property:KhaozNativeLibPath="$RUNNER_TEMP/native-stage/lib/osx-arm64" \
             -property:StageImageCodecAbiFixture=false
           dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
-            '/TestCaseFilter:FullyQualifiedName~NativeSceneRendererTests.MetalFrame|FullyQualifiedName~NativeSceneRendererTests.WarmMetal' \
+            '/TestCaseFilter:(FullyQualifiedName~NativeSceneRendererTests.Metal|FullyQualifiedName~NativeSceneRendererTests.WarmMetal)&GpuCandidate=Required' \
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-packet.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-packet.trx" --suite managed-metal-render-packet
 

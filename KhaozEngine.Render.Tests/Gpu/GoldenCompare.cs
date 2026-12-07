@@ -92,8 +92,9 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         internal static void AssertAgainstFamily(string name, byte[] rgba, int w, int h,
-            KhaozEngine.Gpu.GpuBackendKind kind)
-            => AssertOrUpdate(name, rgba, w, h, GoldenDir(), EvidenceDir(), GoldenBackendToken(kind), updateGoldens: false);
+            KhaozEngine.Gpu.GpuBackendKind kind, string? goldenDir = null, string? evidenceDir = null)
+            => AssertOrUpdate(name, rgba, w, h, goldenDir ?? GoldenDir(), evidenceDir ?? EvidenceDir(),
+                GoldenBackendToken(kind), updateGoldens: false);
 
         /// <summary>The env var that lets a bake write into a golden family the running backend does not OWN.</summary>
         public const string FamilyOverrideEnvVar = "KE_GOLDEN_FAMILY_OVERRIDE";

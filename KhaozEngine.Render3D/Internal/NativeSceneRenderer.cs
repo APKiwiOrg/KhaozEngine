@@ -12,6 +12,8 @@ internal sealed class NativeSceneRenderer(IGpuDevice device) : IDisposable
 
     internal ulong? LastPacketDigest { get; private set; }
 
+    internal void RegisterPrograms() => _renderer.RegisterPrograms();
+
     internal void RequireOwnerThread() => _renderer.RequireOwnerThread();
 
     internal void Prepare(in FrameView view, in NativeFrameViewInputs inputs,

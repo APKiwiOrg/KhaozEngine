@@ -22,6 +22,14 @@ TEXTURED_GOLDEN_CASES = {
 REQUIRED = {
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
+    "vulkan-paired-renderer": {
+        f"KhaozEngine.Tests.Gpu.NativeRendererParityTests.{method}({argument}: {value})"
+        for method, argument in (
+            ("ManagedCaptureControlReachesFullResolutionComparison", "differentBackground"),
+            ("PairedCaptureChecksTheRealPacketsBeforeRecordingNative", "changeNativeInput"),
+        )
+        for value in ("False", "True")
+    },
     "loader": {
         LOADER_CLASS + case for case in (
             "LoaderRefusesUninstalledLibrary",
@@ -384,10 +392,12 @@ REQUIRED = {
     "managed-gpu-render-packet": {
         "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesThePacketAndRefusesUnportedRecording",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
     },
     "managed-metal-render-packet": {
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesThePacketAndRefusesUnportedRecording",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmMetalBackHalfAllocatesNoManagedBytes",
     },
     "managed-gpu-render-programs": {

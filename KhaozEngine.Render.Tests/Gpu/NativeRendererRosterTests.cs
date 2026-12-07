@@ -44,7 +44,10 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     ];
 
     public static IEnumerable<object[]> UnportedScenes =>
-        UnportedSceneNames.Select(name => new object[] { name });
+        UnportedSceneNames.SelectMany(name => name is nameof(GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene)
+            or nameof(GoldenSnapshotTests.Golden3D_OutlineToggle_DoesNotFlip)
+                ? new[] { new object[] { name, false }, new object[] { name, true } }
+                : new[] { new object[] { name, false } });
 
     [Fact]
     public void EveryGoldenSnapshot3DSceneHasAnL0RefusalRow()
@@ -57,30 +60,50 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             UnportedSceneNames.Order(StringComparer.Ordinal));
     }
 
+    [Trait("NativeRendererGpu", "Required")]
+    [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
     [MemberData(nameof(UnportedScenes))]
-    public void UnportedSceneRefusesBeforeAFrameIsReturned(string name)
+    public void UnportedSceneRefusesItsFirstRecord(string name, bool alternate)
     {
-        var scene = new GoldenSnapshotTests(output);
-        Action capture = typeof(GoldenSnapshotTests).GetMethod(name)!.CreateDelegate<Action>(scene);
-        var renderer = Environment.GetEnvironmentVariable("KE_RENDERER");
-        var bake = Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS");
-        try
+        var scene = new GoldenSnapshotTests(output) { VerifyFirstRecord = VerifyRefusal };
+        Action capture = name switch
         {
-            Environment.SetEnvironmentVariable("KE_RENDERER", "native");
-            Environment.SetEnvironmentVariable("KE_UPDATE_GOLDENS", null);
+            nameof(GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene) => () => scene.CaptureAtmosphereOffScene(alternate),
+            nameof(GoldenSnapshotTests.Golden3D_OutlineToggle_DoesNotFlip) => () => scene.CaptureOutlineScene(alternate),
+            _ => typeof(GoldenSnapshotTests).GetMethod(name)!.CreateDelegate<Action>(scene),
+        };
+        Assert.Throws<CaptureVerified>(capture);
+    }
 
-            var refusal = Assert.Throws<NativeRendererException>(capture);
+    static void VerifyRefusal(int width, int height, Action<Scene3D> setup, Action<Scene3D, int> draw,
+        ShadowSettings? shadows)
+    {
+        using var gpu = GpuDeviceContext.CreateHeadless();
+        var device = gpu.GpuDevice;
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm,
+            GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native);
+        using var commands = device.Factory.CreateCommandList();
+        setup(scene);
+        scene.Begin();
+        draw(scene, 0);
+        scene.PrepareFrame(width, height);
 
+        using (GpuRecording.Open(device, commands, nameof(VerifyRefusal)))
+        {
+            Assert.False(scene.TryRecordNativeFrame(commands, width, height, target, out var failure));
+            Assert.Equal(0u, failure.RecordResults.recorded_pass_count);
+            Assert.Equal(0u, failure.RecordResults.recorded_draw_count);
+            var refusal = failure.ToException();
             Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
             Assert.Equal(NativeRendererFeature.FrameRecording, refusal.Feature);
-            Assert.Equal(GpuBackendSelector.Select(), refusal.Backend);
-            Assert.NotEqual(0ul, refusal.RendererToken);
+            Assert.Equal(device.Backend, refusal.Backend);
         }
-        finally
-        {
-            Environment.SetEnvironmentVariable("KE_RENDERER", renderer);
-            Environment.SetEnvironmentVariable("KE_UPDATE_GOLDENS", bake);
-        }
+        throw new CaptureVerified();
     }
+
+    sealed class CaptureVerified : Exception { }
 }

@@ -10,10 +10,14 @@ the GPU strategy rationale (the engine-owned backends, author-once shaders) see
 `RendererKind.Managed` is the default. Set `GameAppOptions.Renderer`, pass a renderer to
 `Render3DSurface`, or set `KE_RENDERER=native` to select the experimental native renderer.
 An explicit option takes precedence over the environment. The GPU backend is selected separately.
-Native rendering requires a headless C++ Vulkan or Metal candidate device. Other providers
-raise `NativeRendererException` with `NativeRendererRefusal.ProviderNotNative`.
+Native rendering requires a GPU provider with native device, command list and framebuffer tokens.
+The current native renderer test legs use headless C++ Vulkan and Metal. An internal windowed Vulkan
+fixture supplies the same tokens for presentation tests. Public windowed GPU provider selection
+is separate from renderer selection. Providers without a native device token raise
+`NativeRendererException` with `NativeRendererRefusal.ProviderNotNative`.
 
-Both renderers use the `Scene3D` front end for scene submission and the frame view. For native,
+Both renderers use the `Scene3D` front end for scene submission and the frame view. A native scene
+registers the Render3D shader bundle during construction and creates each shader on first use.
 `PrepareFrame(width, height)` latches the view and writes packet v1 in a reusable pinned arena.
 The packet carries the viewport, camera and transforms, frame timing inputs and the live rigid draw
 stream. Native prepare validates the packet, retains the inputs it needs and returns a digest of

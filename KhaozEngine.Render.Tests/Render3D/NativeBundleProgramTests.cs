@@ -19,6 +19,7 @@ public sealed class NativeBundleProgramTests
 {
     [NativeFact]
     [Trait("GpuCandidate", "Required")]
+    [Trait("NativeRendererGpu", "Required")]
     public unsafe void RealBundleWarmsRigidAndPrecisePrograms()
     {
         var (backend, device, handle) = OpenCandidate();

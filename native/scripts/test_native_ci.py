@@ -360,6 +360,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         case = "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare"
         scene_cases = [
             "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesThePacketAndRefusesUnportedRecording",
+            "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
             "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
         ]
         names = [case, *scene_cases]
@@ -368,6 +369,21 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             CHECK_RESULTS(results(suite, ["unrelated passing case", *scene_cases]), suite)
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, names, skipped=case), suite)
+
+    def test_sanitized_renderer_requires_all_four_paired_cases(self):
+        suite = "vulkan-paired-renderer"
+        prefix = "KhaozEngine.Tests.Gpu.NativeRendererParityTests."
+        cases = [
+            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentBackground: False)",
+            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentBackground: True)",
+            prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: False)",
+            prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: True)",
+        ]
+        self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, cases[1:]), suite)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, cases, skipped=cases[0]), suite)
 
     def test_managed_renderer_candidate_requires_the_bundle_program_case(self):
         suite = "managed-gpu-render-programs"

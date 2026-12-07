@@ -65,6 +65,20 @@ internal sealed unsafe class NativeRendererHandle : SafeHandle
             throw CreateRefusal(NativeRendererRefusal.WrongThread, "Use the native renderer on its creating thread.");
     }
 
+    internal void RegisterPrograms()
+    {
+        try
+        {
+            NativeBundlePrograms.Register(Token, Backend);
+        }
+        catch (Exception error) when (error is NativeLibraryUnavailableException or EntryPointNotFoundException)
+        {
+            throw new NativeRendererException(NativeRendererRefusal.NativeLibraryUnavailable,
+                "The loaded native runtime does not provide renderer program registration.", error)
+            { Backend = Backend, DeviceToken = _deviceToken, RendererToken = Token };
+        }
+    }
+
     internal ulong Prepare(ReadOnlySpan<byte> packet)
     {
         ObjectDisposedException.ThrowIf(IsClosed, this);
@@ -89,7 +103,7 @@ internal sealed unsafe class NativeRendererHandle : SafeHandle
         GC.KeepAlive(commands);
         GC.KeepAlive(target);
         GC.KeepAlive(this);
-        return new(status, refusal, Backend);
+        return new(status, refusal, Backend) { RecordResults = results };
     }
 
     ulong BorrowToken(object host, string parameter)

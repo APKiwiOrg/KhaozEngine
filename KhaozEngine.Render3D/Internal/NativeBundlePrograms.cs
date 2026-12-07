@@ -16,18 +16,6 @@ namespace KhaozEngine.Render3D.Internal;
 internal readonly record struct NativeBundleProgramResult(string Id, string Variant, ulong Program,
     khaoz_render_reason Reason, int GpuStatus, khaoz_gpu_reason GpuReason);
 
-internal sealed class NativeProgramRegistrationException(int status, khaoz_render_program_refusal refusal,
-    string? id, string? variant) : InvalidOperationException(NativeGpuApi.Message("Register renderer programs"))
-{
-    internal int Status { get; } = status;
-    internal khaoz_render_reason Reason { get; } = (khaoz_render_reason)refusal.render.reason;
-    internal ulong Device { get; } = refusal.render.device;
-    internal ulong Renderer { get; } = refusal.render.renderer;
-    internal uint ProgramIndex { get; } = refusal.program_index;
-    internal string? Id { get; } = id;
-    internal string? Variant { get; } = variant;
-}
-
 internal static unsafe class NativeBundlePrograms
 {
     static readonly byte[] SpirvEntry = "main"u8.ToArray();
@@ -90,10 +78,11 @@ internal static unsafe class NativeBundlePrograms
             int status = khaoz_render_programs_register(renderer, &table, resultData, (uint)results.Length, &refusal);
             if (status != 0)
             {
-                var (id, variant) = refusal.program_index < records.Length
-                    ? ProgramKey(bundle, (int)refusal.program_index)
+                uint? index = refusal.program_index < records.Length ? refusal.program_index : null;
+                var (id, variant) = index.HasValue
+                    ? ProgramKey(bundle, (int)index.Value)
                     : ((string?)null, (string?)null);
-                throw new NativeProgramRegistrationException(status, refusal, id, variant);
+                throw new NativeRenderFailure(status, refusal.render, backend).ToException(index, id, variant);
             }
         }
 

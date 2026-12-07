@@ -24,6 +24,14 @@ public enum NativeRendererRefusal
     HostTokenUnavailable,
     FrameNotPrepared,
     GoldenBakeRequiresManaged,
+    DescriptorBackend,
+    ResourceRetirement,
+    ProgramMalformed,
+    ProgramDuplicate,
+    ProgramUnknown,
+    ProgramCreation,
+    ProgramBackendMismatch,
+    ProgramHostAllocation,
 }
 
 /// <summary>A feature identified by a native renderer refusal.</summary>
@@ -54,4 +62,7 @@ public sealed class NativeRendererException : InvalidOperationException
     public ulong? Expected { get; internal init; }
     public ulong? Actual { get; internal init; }
     public string? HostParameter { get; internal init; }
+    public uint? ProgramIndex { get; internal init; }
+    public string? ProgramId { get; internal init; }
+    public string? ProgramVariant { get; internal init; }
 }

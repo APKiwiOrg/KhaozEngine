@@ -1483,10 +1483,7 @@ jobs:
           if [ "$KE_NATIVE_RENDER_TESTS" = 1 ]; then
             unset KE_METAL_SUITE_EVIDENCE KE_VULKAN_SUITE_EVIDENCE
             export KE_NATIVE_TESTS=1
-            filter='FullyQualifiedName~PairedPixelComparisonTests|FullyQualifiedName~NativeRendererParityTests|FullyQualifiedName~NativeRendererRosterTests|FullyQualifiedName~NativeSceneRendererTests|FullyQualifiedName~NativeFramePacketTests|FullyQualifiedName~NativeBundleProgramTests|FullyQualifiedName~SceneRendererSelectionTests'
-            if [ "$KE_GRAPHICS_BACKEND" = metal-native ]; then
-              filter="($filter)&FullyQualifiedName!~NativeSceneRendererTests.Vulkan&FullyQualifiedName!~NativeSceneRendererTests.WarmVulkan&FullyQualifiedName!~NativeFramePacketTests.WriterRoundTripsThroughNativePrepare"
-            fi
+            filter=$(python3 scripts/gpu-test-shards.py native-renderer-filter "$KE_GRAPHICS_BACKEND") || exit $?
             dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build \
               --filter "$filter" --logger trx --logger 'console;verbosity=detailed' \
               --results-directory TestResults 2>&1 | tee TestResults/suite-output.log
@@ -1506,10 +1503,12 @@ jobs:
           read -r -a extra_args <<< "$KE_TEST_EXTRA_ARGS"
           suite_filter="$KE_TEST_FILTER"
           run_suite() {
-            local filter="$suite_filter"
+            local filter
             if [ -n "$KE_VULKAN_SUITE_EVIDENCE" ]; then
-              filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$filter") || return
+              filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$suite_filter") || return
               sh scripts/vulkan-suite-discover.sh TestResults/vulkan-discovery.jsonl "$filter" "$@" "${build_args[@]}" || return
+            else
+              filter=$(python3 scripts/gpu-test-shards.py managed-renderer-filter "$suite_filter") || return
             fi
             if [ -n "$KE_METAL_SUITE_EVIDENCE" ]; then
               if [ "$KE_METAL_TEST_PROVIDER" = candidate ]; then
@@ -1536,7 +1535,7 @@ jobs:
             rm TestResults/KhaozEngine.NonRender.slnx
           elif [ -n "$KE_TEST_SHARD" ]; then
             render=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
-            dotnet test "$render" -c Release --no-build --list-tests > TestResults/render-tests.list 2>&1 \
+            dotnet test "$render" -c Release --no-build --filter 'NativeRendererGpu!=Required' --list-tests > TestResults/render-tests.list 2>&1 \
               || { tail -n 40 TestResults/render-tests.list; echo "::error::listing Render.Tests failed"; exit 1; }
             python3 scripts/gpu-test-shards.py check-render "$KE_GRAPHICS_BACKEND" TestResults/render-tests.list
             slice=$(python3 scripts/gpu-test-shards.py filter "$KE_GRAPHICS_BACKEND" "$KE_TEST_SHARD")
@@ -2229,6 +2228,8 @@ jobs:
           if [ "$VULKAN_SUITE" = 1 ]; then
             filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$filter")
             sh scripts/vulkan-suite-discover.sh TestResults/vulkan-discovery.jsonl "$filter" || exit $?
+          else
+            filter=$(python3 scripts/gpu-test-shards.py managed-renderer-filter "$filter") || exit $?
           fi
           blame=(--blame)
           if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then

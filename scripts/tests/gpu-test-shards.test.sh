@@ -84,6 +84,18 @@ windows_legs='[{"os":"windows-latest","backend":"direct3d11-native","fullSuite":
 check "native mode refuses a selection without candidate legs" 1 \
   "$(rc=0; native_matrix native false "$windows_legs" || rc=$?; echo "$rc")"
 
+echo "renderer filters"
+check "Vulkan comparison excludes driver fixtures and opt-in renderer rows" \
+  '(Category!=Diagnostic)&VulkanFixture!=Required&NativeRendererGpu!=Required' \
+  "$(python3 "$PLAN" comparison-filter 'Category!=Diagnostic' 2>/dev/null || true)"
+check "managed selection excludes opt-in renderer rows" \
+  '(Category!=Diagnostic)&NativeRendererGpu!=Required' \
+  "$(python3 "$PLAN" managed-renderer-filter 'Category!=Diagnostic' 2>/dev/null || true)"
+check "native selection includes the opt-in renderer trait" 1 \
+  "$(python3 "$PLAN" native-renderer-filter vulkan-native 2>/dev/null | grep -c 'NativeRendererGpu=Required' || true)"
+check "Metal native selection excludes the Vulkan-only frame facts" 1 \
+  "$(python3 "$PLAN" native-renderer-filter metal-native 2>/dev/null | grep -c 'NativeSceneRendererTests.WarmVulkan' || true)"
+
 echo "check-render: every backend's slices partition a listing exactly once"
 G=KhaozEngine.Tests.Gpu
 cat > "$TMPROOT/list.txt" <<EOF

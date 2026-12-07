@@ -2,6 +2,7 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
 using Xunit.Abstractions;
@@ -10,16 +11,42 @@ using Xunit.Sdk;
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
+[Trait("NativeRendererGpu", "Required")]
+[Trait("GpuCandidate", "Required")]
 public sealed class NativeRendererParityTests(ITestOutputHelper output)
 {
     [NativeRendererCandidateTheory]
     [InlineData(false)]
     [InlineData(true)]
+    public void ManagedCaptureControlReachesFullResolutionComparison(bool differentBackground)
+    {
+        using var gpu = OpenCandidate();
+        int scenes = 0;
+        PairedPixelComparison Capture() => PairedRendererParity.Run(gpu.GpuDevice, "paired_control", 64, 48, scene =>
+        {
+            scene.Post.Starfield = false;
+            scene.Post.BackgroundColor = ++scenes == 2 && differentBackground ? Color.White : Color.Black;
+            return _ => { };
+        }, output, compareGolden: false, comparisonRenderer: RendererKind.Managed);
+
+        if (differentBackground)
+            Assert.Throws<TrueException>(() => Capture());
+        else
+        {
+            var comparison = Capture();
+            Assert.Equal(0, comparison.MaxChannelDifference);
+            Assert.Equal(0, comparison.PixelsAboveOne);
+            Assert.Null(comparison.WorstPixel);
+        }
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void PairedCaptureChecksTheRealPacketsBeforeRecordingNative(bool changeNativeInput)
     {
-        using var gpu = GpuDeviceContext.CreateHeadless();
+        using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
-        Assert.True(device is CppGpuDevice or CppMetalDevice, $"Expected a C++ candidate, got {device.GetType()}.");
 
         int scenes = 0;
         void Capture() => PairedRendererParity.Run(device, "paired_rigid", 64, 48, scene =>
@@ -42,5 +69,15 @@ public sealed class NativeRendererParityTests(ITestOutputHelper output)
             Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
             Assert.Equal(NativeRendererFeature.FrameRecording, refusal.Feature);
         }
+    }
+
+    static GpuDeviceContext OpenCandidate()
+    {
+        var gpu = GpuDeviceContext.CreateHeadless();
+        if (gpu.GpuDevice is CppGpuDevice or CppMetalDevice) return gpu;
+
+        var actual = gpu.GpuDevice.GetType();
+        gpu.Dispose();
+        throw new XunitException($"Expected a C++ candidate, got {actual}.");
     }
 }

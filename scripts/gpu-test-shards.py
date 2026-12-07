@@ -643,13 +643,38 @@ def cmd_summarize(args):
         sys.exit(1)
 
 
+MANAGED_RENDERER = "NativeRendererGpu!=Required"
+
+
+def cmd_managed_renderer_filter(args):
+    [selection] = args
+    print(f"({selection})&{MANAGED_RENDERER}")
+
+
 def cmd_comparison_filter(args):
     [selection] = args
-    print(f"({selection})&VulkanFixture!=Required")
+    print(f"({selection})&VulkanFixture!=Required&{MANAGED_RENDERER}")
+
+
+def cmd_native_renderer_filter(args):
+    [backend] = args
+    if backend not in ("metal-native", "vulkan-native"):
+        fail(f"no native renderer tests for {backend}")
+    headless = ("PairedPixelComparisonTests", "NativeRendererGoldenFamilyTests", "NativeRendererRefusalTests",
+                "NativeFramePacketTests.WarmWriterAllocatesNoManagedBytes",
+                "NativeRendererRosterTests.EveryGoldenSnapshot3DSceneHasAnL0RefusalRow", "SceneRendererSelectionTests")
+    selection = "|".join(("NativeRendererGpu=Required", *(f"FullyQualifiedName~{name}" for name in headless)))
+    if backend == "metal-native":
+        selection = (f"({selection})&FullyQualifiedName!~NativeSceneRendererTests.Vulkan"
+                     "&FullyQualifiedName!~NativeSceneRendererTests.WarmVulkan"
+                     "&FullyQualifiedName!~NativeFramePacketTests.WriterRoundTripsThroughNativePrepare")
+    print(selection)
 
 
 COMMANDS = {
     "comparison-filter": cmd_comparison_filter,
+    "managed-renderer-filter": cmd_managed_renderer_filter,
+    "native-renderer-filter": cmd_native_renderer_filter,
     "expand": cmd_expand,
     "filter": cmd_filter,
     "solution": cmd_solution,

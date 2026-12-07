@@ -46,7 +46,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Select it with `RendererKind` through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
   or set `KE_RENDERER=native`. Render3D now references `KhaozEngine.Native` for the render ABI.
   Native preparation validates and digests the frame packet. Recording currently raises
-  `NativeRendererException` with `NativeRendererRefusal.FeatureUnported`.
+  `NativeRendererException` with `NativeRendererRefusal.FeatureUnported` and
+  `NativeRendererFeature.FrameRecording`. `Scene3D.LastFrameRenderer` identifies the most recent
+  recording attempt, including a refusal.
 - Managed Vulkan disables swapchain clipping when capture is granted, so captures include defined pixels
   in obscured regions.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow

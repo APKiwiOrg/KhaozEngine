@@ -25,7 +25,9 @@ first-frame upload images and returns a digest of each block's kind, byte size a
 
 Prepare before opening the host command list. Record on the same thread with the prepared viewport
 and the host's command list and framebuffer. The host owns submission. Native record refuses with
-`NativeRendererRefusal.FeatureUnported` and identifies the lowest required unported feature.
+`NativeRendererRefusal.FeatureUnported` and identifies the lowest unported feature from the
+declared requirements and the packet settings. The facade marks rigid rows that fail main-pass
+frustum culling so the native renderer can keep their instance data and record only visible spans.
 For the supported rigid scene, native recording starts with the opaque attachment clears, draws
 rigid geometry, and fills the far-depth background when starfield is enabled. HDR tonemap and
 optional edge passes write the internal ping targets. The final blit and display lines write the

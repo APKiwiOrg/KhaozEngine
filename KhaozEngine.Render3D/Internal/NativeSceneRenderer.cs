@@ -29,10 +29,10 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal void RequireOwnerThread() => _renderer.RequireOwnerThread();
 
     internal void Prepare(in FrameView view, in NativeFrameViewInputs inputs,
-        IReadOnlyList<SceneInstances.Instance> instances, ReadOnlySpan<bool> retained,
+        IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines)
     {
-        var packet = _writer.Write(in view, in inputs, instances, retained, in settings, features, lines, out _);
+        var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines, out _);
         LastPacketDigest = _renderer.Prepare(packet);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }

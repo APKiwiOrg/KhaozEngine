@@ -132,7 +132,9 @@ enum khaoz_render_rigid_flags {
     KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW = 1u << 4u,
     KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS = 1u << 5u,
     /* Retains the key's first-seen run position and omits this row from the upload. */
-    KHAOZ_RENDER_RIGID_EARLY_CULLED = 1u << 6u
+    KHAOZ_RENDER_RIGID_EARLY_CULLED = 1u << 6u,
+    /* Keeps the upload row and omits it from main-pass draws. */
+    KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED = 1u << 7u
 };
 
 typedef struct khaoz_render_renderer_desc {
@@ -221,7 +223,8 @@ enum khaoz_render_post_flags {
 enum khaoz_render_background {
     KHAOZ_RENDER_BACKGROUND_SOLID = 0,
     KHAOZ_RENDER_BACKGROUND_STARFIELD = 1,
-    KHAOZ_RENDER_BACKGROUND_SKY = 2
+    KHAOZ_RENDER_BACKGROUND_SKY = 2,
+    KHAOZ_RENDER_BACKGROUND_ATMOSPHERE = 3
 };
 
 enum khaoz_render_scale {
@@ -229,6 +232,8 @@ enum khaoz_render_scale {
     KHAOZ_RENDER_SCALE_MATCH_VIEWPORT = 1,
     KHAOZ_RENDER_SCALE_TEMPORAL = 2
 };
+
+enum khaoz_render_indirect_mode { KHAOZ_RENDER_INDIRECT_UNIFORM = 0, KHAOZ_RENDER_INDIRECT_DIRECTIONAL = 1 };
 
 /* Directions are normalized by the producer with System.Numerics before writing. Colours are RGBA. */
 typedef struct khaoz_render_post_settings {
@@ -422,7 +427,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_
 
 /* The host retains its command list and target. The target must match the declared color formats, depth */
 /* format and sample count. The GPU backend checks compatibility when the first host-target draw records. */
-/* An unsupported required feature refuses before using either token, with the lowest required unported id. */
+/* The lowest unported feature from the declared bits and the recognized packet settings refuses before */
+/* recording uses either host token. */
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle host_command_list,

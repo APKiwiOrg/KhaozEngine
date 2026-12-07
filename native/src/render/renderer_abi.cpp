@@ -418,8 +418,6 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Prepare a frame before recording it");
             }
             details.feature = entry.frame.first_unported_feature();
-            if (details.feature == 0 && !entry.frame.images.has_tone)
-                details.feature = KHAOZ_RENDER_FEATURE_LDR;
             if (details.feature != 0) {
                 details.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED;
                 return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details,

@@ -11,7 +11,7 @@ internal static class PairedRendererParity
 {
     internal static PairedPixelComparison Run(IGpuDevice device, string name, int width, int height, Func<Scene3D, Action<int>> setup,
         ITestOutputHelper output, bool compareGolden = true, int frames = 1, ShadowSettings? shadows = null,
-        RendererKind comparisonRenderer = RendererKind.Native)
+        RendererKind comparisonRenderer = RendererKind.Native, Action<Scene3D, uint>? verifyNativeDraws = null)
     {
         Render3DSnapshotRunner.Validate(width, height, frames, warmupFrames: 0);
         RendererSelection.RequireManagedForGoldenBake(comparisonRenderer);
@@ -78,9 +78,21 @@ internal static class PairedRendererParity
 
         void Record(Scene3D scene, IGpuFramebuffer framebuffer)
         {
+            uint? nativeDraws = null;
             using (GpuRecording.Open(device, commands, nameof(PairedRendererParity)))
-                scene.RenderInternal(commands, width, height, framebuffer);
+            {
+                if (verifyNativeDraws is not null && ReferenceEquals(scene, comparisonScene))
+                {
+                    if (!scene.TryRecordNativeFrame(commands, width, height, framebuffer, out var result))
+                        throw result.ToException();
+                    nativeDraws = result.RecordResults.recorded_draw_count;
+                }
+                else
+                    scene.RenderInternal(commands, width, height, framebuffer);
+            }
             device.Submit(commands);
+            if (nativeDraws is { } count)
+                verifyNativeDraws!(scene, count);
         }
     }
 }

@@ -45,7 +45,9 @@ internal readonly struct NativeFrameSettings
             outline_fade_end = settings.OutlineFadeEnd,
             cel_bands = settings.CelBands,
             indirect_mode = (uint)settings.IndirectDiffuse,
-            background = (uint)settings.Background,
+            background = settings.Atmosphere.Enabled
+                ? (uint)khaoz_render_background.KHAOZ_RENDER_BACKGROUND_ATMOSPHERE
+                : (uint)settings.Background,
         };
         Copy(packed.key_direction, Vector3.Normalize(settings.LightDirection));
         Copy(packed.fill_direction, Vector3.Normalize(settings.FillLightDirection));

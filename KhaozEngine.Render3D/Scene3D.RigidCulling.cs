@@ -1,13 +1,43 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D
 {
     public sealed partial class Scene3D
     {
         bool[] _retainedInstances = Array.Empty<bool>();
+        bool[] _packetMainPass = Array.Empty<bool>();
         int _earlyCulledInstances;
+
+        NativeRigidVisibility CapturePacketVisibility()
+        {
+            if (!FrustumCulling) return default;
+
+            FrustumPlanes frustum = FrustumPlanes.Extract(_currentFrameView.AbsoluteViewProjection);
+            ReadOnlySpan<bool> retained = CullOptedOutInstances(frustum);
+            var items = _instances.Items;
+            if (_packetMainPass.Length < items.Count)
+                _packetMainPass = new bool[Math.Max(items.Count, _packetMainPass.Length * 2)];
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                var instance = items[i];
+                bool inside = retained[i];
+                var handle = instance.Mesh;
+                if (inside && ClassifyCaster(in instance) != ShadowCastKind.None
+                    && _slots.IsValid(handle.Index, handle.Generation)
+                    && _meshes[handle.Index] is { } mesh)
+                {
+                    bool ground = mesh.SplatMaterial >= 0 || mesh.TileGroundMaterial >= 0;
+                    inside = IntersectsMainPass(mesh.Bounds, instance.World, ground, frustum);
+                }
+                _packetMainPass[i] = ClassifyMainPassSlot(instance.ShadowOnly, inside) == MainPassSlot.Drawn;
+            }
+
+            return new(retained, _packetMainPass.AsSpan(0, items.Count));
+        }
 
         /// <summary>This frame's main-pass visibility, one entry per grouped instance. Test seam for the proof that
         /// temporal jitter never reaches the cull (TemporalCpuIsolationTests).</summary>

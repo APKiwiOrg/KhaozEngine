@@ -37,7 +37,7 @@ public sealed partial class Scene3D
         var inputs = FramePacketInputs(width, height);
         var settings = new NativeFrameSettings(Post);
         var features = CaptureNativeFrameFeatures(width, height);
-        packet.Write(in _currentFrameView, in inputs, _instances.Items, PacketRetention(), in settings,
+        packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest);
         LastManagedPacketDigest = digest;
     }
@@ -72,15 +72,11 @@ public sealed partial class Scene3D
         var inputs = FramePacketInputs(width, height);
         var settings = new NativeFrameSettings(Post);
         var features = CaptureNativeFrameFeatures(width, height);
-        native.Prepare(in _currentFrameView, in inputs, _instances.Items, PacketRetention(), in settings,
+        native.Prepare(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts));
         _cameraCutRequested = false;
         _framePrepared = true;
     }
-
-    ReadOnlySpan<bool> PacketRetention() => FrustumCulling
-        ? CullOptedOutInstances(FrustumPlanes.Extract(_currentFrameView.AbsoluteViewProjection))
-        : default;
 
     internal bool TryRecordNativeFrame(IGpuCommandList commands, int width, int height, IGpuFramebuffer target,
         out NativeRenderFailure failure)

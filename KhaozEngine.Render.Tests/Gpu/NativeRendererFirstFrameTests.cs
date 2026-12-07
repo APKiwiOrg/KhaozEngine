@@ -1,10 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Rendering;
 using Xunit;
 using Xunit.Abstractions;
+using static KhaozEngine.Native.Interop.khaoz_render_image_kind;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -126,6 +130,61 @@ public sealed class NativeRendererFirstFrameTests(ITestOutputHelper output)
             Assert.Equal(((INativeGpuToken)actual).NativeToken, refusal.HostTargetToken);
             Assert.Equal(((INativeGpuToken)commands).NativeToken, refusal.HostCommandListToken);
             Assert.Equal(device.Backend, refusal.Backend);
+        }
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OffscreenCasterStaysInUpload(bool frustumCulling)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        PairedRendererParity.Run(gpu.GpuDevice, $"offscreen_caster_{frustumCulling}", 64, 48, scene =>
+        {
+            scene.Post.Background = BackgroundMode.Solid;
+            scene.Post.RenderScale = RenderScale.MatchViewport;
+            scene.FrustumCulling = frustumCulling;
+            scene.Camera.Frame(Vector3.Zero, new Vector3(5f));
+            MeshHandle box = scene.LoadMesh(MeshPrimitives.Box());
+            return _ =>
+            {
+                scene.Draw(box, Matrix4x4.CreateTranslation(-1f, 0f, 0f));
+                scene.Draw(box, Matrix4x4.CreateTranslation(10_000f, 0f, 0f));
+                scene.Draw(box, Matrix4x4.CreateTranslation(1f, 0f, 0f));
+            };
+        }, output, compareGolden: false, verifyNativeDraws: (scene, draws) =>
+        {
+            Assert.Equal(3 * (int)ModelRenderer.InstanceData.SizeInBytes,
+                scene.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_RIGID_INSTANCES, []));
+            Assert.Equal(frustumCulling ? 4u : 3u, draws);
+        });
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData(32)]
+    public void NativeSnapshotReturnsTheSecondFrameByDefault(int width)
+    {
+        string? previous = Environment.GetEnvironmentVariable("KE_RENDERER");
+        Environment.SetEnvironmentVariable("KE_RENDERER", "native");
+        try
+        {
+            bool firstFrame = true;
+            byte[] rgba = Render3DSnapshot.Capture(width, 24, scene =>
+            {
+                scene.Post.Background = BackgroundMode.Solid;
+                scene.Post.RenderScale = RenderScale.MatchViewport;
+            }, scene =>
+            {
+                scene.Post.BackgroundColor = firstFrame ? new Color(1f, 0f, 0f, 1f) : new Color(0f, 0f, 1f, 1f);
+                firstFrame = false;
+            });
+
+            int center = 4 * (width * 12 + width / 2);
+            Assert.True(rgba[center + 2] > rgba[center]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("KE_RENDERER", previous);
         }
     }
 }

@@ -571,7 +571,9 @@ folder. Native golden checks read the same committed grids as the managed render
 The first native frames cover textured rigid meshes, the asymmetric scene with display lines,
 perspective edges, both outline modes and the atmosphere-off captures. Other 3D snapshot scenes
 remain in `NativeRendererRosterTests`. They refuse the first recording attempt with the specific
-`NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. Golden bakes use
+`NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. The
+candidate roster also verifies asset-gap refusals, main-pass culling parity and the final-frame
+snapshot's two-frame minimum. Golden bakes use
 `renderer=managed`. A 3D bake with the native
 renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
 

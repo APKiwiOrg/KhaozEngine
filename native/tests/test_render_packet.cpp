@@ -96,16 +96,20 @@ TEST_SUITE("RenderPacket") {
     TEST_CASE("RecordRefusesTheLowestRequiredFeatureAfterSuccessfulPrepare") {
         renderer_fixture renderer;
         struct census_packet {
-            khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(census_packet), 2};
-            std::array<khaoz_render_packet_block, 2> blocks{{
+            khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(census_packet), 3};
+            std::array<khaoz_render_packet_block, 3> blocks{{
                 {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(census_packet, view), sizeof(khaoz_render_frame_view), 1,
                  sizeof(khaoz_render_frame_view), 0},
+                {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(census_packet, post), sizeof(khaoz_render_post_settings), 1,
+                 sizeof(khaoz_render_post_settings), 0},
                 {KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, offsetof(census_packet, required),
                  sizeof(khaoz_render_required_features), 1, sizeof(khaoz_render_required_features), 0},
             }};
             khaoz_render_frame_view view{};
+            khaoz_render_post_settings post{};
             khaoz_render_required_features required{};
         } packet;
+        packet.post.flags = KHAOZ_RENDER_POST_HDR;
         packet.required.bits = (UINT64_C(1) << (KHAOZ_RENDER_FEATURE_DISTORTION - 1U)) |
                                (UINT64_C(1) << (KHAOZ_RENDER_FEATURE_COLOR_GRADE - 1U));
 
@@ -123,10 +127,71 @@ TEST_SUITE("RenderPacket") {
             CHECK(record.recorded_draw_count == 0);
         };
         verify(KHAOZ_RENDER_FEATURE_COLOR_GRADE);
+        packet.post.background = KHAOZ_RENDER_BACKGROUND_SKY;
+        verify(KHAOZ_RENDER_FEATURE_SKY);
+        packet.post.background = KHAOZ_RENDER_BACKGROUND_SOLID;
         packet.required.bits = UINT64_C(1) << 63U;
         verify(64);
+        packet.post.flags = 0;
+        verify(KHAOZ_RENDER_FEATURE_LDR);
         packet.required.bits = 0;
         verify(KHAOZ_RENDER_FEATURE_LDR);
+    }
+
+    TEST_CASE("RecordRefusesUnsupportedSettingsWithoutAFeatureBlock") {
+        renderer_fixture renderer;
+        struct settings_packet {
+            khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(settings_packet), 3};
+            std::array<khaoz_render_packet_block, 3> blocks{{
+                {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(settings_packet, view), sizeof(khaoz_render_frame_view), 1,
+                 sizeof(khaoz_render_frame_view), 0},
+                {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(settings_packet, post), sizeof(khaoz_render_post_settings),
+                 1, sizeof(khaoz_render_post_settings), 0},
+                {KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, offsetof(settings_packet, quality),
+                 sizeof(khaoz_render_quality_settings), 1, sizeof(khaoz_render_quality_settings), 0},
+            }};
+            khaoz_render_frame_view view{};
+            khaoz_render_post_settings post{};
+            khaoz_render_quality_settings quality{};
+        } packet;
+        packet.post.flags = KHAOZ_RENDER_POST_HDR;
+        uint32_t feature{};
+        SUBCASE("sky") {
+            packet.post.background = KHAOZ_RENDER_BACKGROUND_SKY;
+            feature = KHAOZ_RENDER_FEATURE_SKY;
+        }
+        SUBCASE("atmosphere") {
+            packet.post.background = KHAOZ_RENDER_BACKGROUND_ATMOSPHERE;
+            feature = KHAOZ_RENDER_FEATURE_ATMOSPHERE;
+        }
+        SUBCASE("color grade") {
+            packet.post.grade_strength = 0.5F;
+            feature = KHAOZ_RENDER_FEATURE_COLOR_GRADE;
+        }
+        SUBCASE("directional indirect light") {
+            packet.post.indirect_mode = KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
+            feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT;
+        }
+        SUBCASE("temporal render scale") {
+            packet.quality.render_scale = KHAOZ_RENDER_SCALE_TEMPORAL;
+            feature = KHAOZ_RENDER_FEATURE_TEMPORAL;
+        }
+        SUBCASE("viewport supersampling") {
+            packet.quality.render_scale = KHAOZ_RENDER_SCALE_MATCH_VIEWPORT;
+            packet.view.internal_width = 128;
+            packet.view.internal_height = 96;
+            packet.view.display_width = 64;
+            packet.view.display_height = 48;
+            feature = KHAOZ_RENDER_FEATURE_SUPERSAMPLING;
+        }
+        REQUIRE(feature != 0);
+        khaoz_render_prepare_results prepared{};
+        REQUIRE(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr) == KHAOZ_OK);
+        khaoz_render_record_results results{};
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_record(renderer.id, 0, 0, &results, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_FEATURE_UNPORTED);
+        CHECK(refusal.feature == feature);
     }
 
     TEST_CASE("PackedImageReadbackIdentifiesKindAndRequiredCapacity") {

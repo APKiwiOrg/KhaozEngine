@@ -28,7 +28,9 @@ another provider with `Native` selected raises `NativeRendererException` with
 The native path sends a frame packet with the view, internal and display sizes, rigid draws,
 display lines, post and quality settings, and the frame's required features. Settings blocks
 have independent revisions that change with their bytes. The packet identifies meshes by scene
-slot and generation. A stale mesh keeps its instance row and skips draw recording.
+slot and generation. The facade supplies main-pass visibility using the scene's frustum culling.
+With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
+Stale meshes also keep their instance rows and skip draws.
 Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
 Prepare packs shader upload images for the native ABI's [packed image diagnostics](../native/README.md#render-domain).
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
@@ -56,7 +58,7 @@ the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismat
 recording and identifies the field and host target token.
 
 Record raises `NativeRendererException` with `Reason == FeatureUnported` and the lowest id in the
-frame's set of unported features, including gaps reported by live mesh assets. Prepare can
+frame's set of unported features, including packet settings and gaps reported by live mesh assets. Prepare can
 succeed for a frame that record refuses. `Scene3D.LastFrameRenderer` starts at null and identifies
 the latest recording attempt, including a native refusal. Native final-image snapshots record at
 least two frames and read the last one. A 3D golden bake requires the managed renderer.

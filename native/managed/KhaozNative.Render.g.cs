@@ -120,6 +120,7 @@ internal enum khaoz_render_rigid_flags
     KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW = ((int)(1U << 4)),
     KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS = ((int)(1U << 5)),
     KHAOZ_RENDER_RIGID_EARLY_CULLED = ((int)(1U << 6)),
+    KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED = ((int)(1U << 7)),
 }
 
 internal partial struct khaoz_render_renderer_desc
@@ -378,6 +379,7 @@ internal enum khaoz_render_background
     KHAOZ_RENDER_BACKGROUND_SOLID = 0,
     KHAOZ_RENDER_BACKGROUND_STARFIELD = 1,
     KHAOZ_RENDER_BACKGROUND_SKY = 2,
+    KHAOZ_RENDER_BACKGROUND_ATMOSPHERE = 3,
 }
 
 internal enum khaoz_render_scale
@@ -385,6 +387,12 @@ internal enum khaoz_render_scale
     KHAOZ_RENDER_SCALE_FIXED_INTERNAL = 0,
     KHAOZ_RENDER_SCALE_MATCH_VIEWPORT = 1,
     KHAOZ_RENDER_SCALE_TEMPORAL = 2,
+}
+
+internal enum khaoz_render_indirect_mode
+{
+    KHAOZ_RENDER_INDIRECT_UNIFORM = 0,
+    KHAOZ_RENDER_INDIRECT_DIRECTIONAL = 1,
 }
 
 internal partial struct khaoz_render_post_settings

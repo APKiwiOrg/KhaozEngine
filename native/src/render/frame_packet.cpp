@@ -306,9 +306,21 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
 }
 
 uint32_t prepared_frame::first_unported_feature() const noexcept {
-    if (required_features == 0)
-        return 0;
-    return static_cast<uint32_t>(std::countr_zero(required_features) + 1);
+    uint64_t features = required_features;
+    const auto require = [&](khaoz_render_feature feature, bool enabled) {
+        if (enabled)
+            features |= UINT64_C(1) << (static_cast<uint32_t>(feature) - 1U);
+    };
+    require(KHAOZ_RENDER_FEATURE_SKY, post.background == KHAOZ_RENDER_BACKGROUND_SKY);
+    require(KHAOZ_RENDER_FEATURE_ATMOSPHERE, post.background == KHAOZ_RENDER_BACKGROUND_ATMOSPHERE);
+    require(KHAOZ_RENDER_FEATURE_LDR, (post.flags & KHAOZ_RENDER_POST_HDR) == 0);
+    require(KHAOZ_RENDER_FEATURE_COLOR_GRADE, post.grade_strength != 0.0F);
+    require(KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT, post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL);
+    require(KHAOZ_RENDER_FEATURE_TEMPORAL, quality.render_scale == KHAOZ_RENDER_SCALE_TEMPORAL);
+    require(KHAOZ_RENDER_FEATURE_SUPERSAMPLING,
+            quality.render_scale == KHAOZ_RENDER_SCALE_MATCH_VIEWPORT &&
+                (view.internal_width > view.display_width || view.internal_height > view.display_height));
+    return features == 0 ? 0 : static_cast<uint32_t>(std::countr_zero(features) + 1);
 }
 
 } // namespace khaoz::render

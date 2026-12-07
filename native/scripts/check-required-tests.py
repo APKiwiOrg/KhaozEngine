@@ -84,6 +84,13 @@ P1_FRAME_CASES = {
     for name in P1_NATIVE_RENDERER_SCENES
 } | {
     P1_FRAME_CLASS + "HostTargetMismatchRefusesBeforeRecording(format: B8G8R8A8UNorm)",
+    P1_FRAME_CLASS + "NativeSnapshotReturnsTheSecondFrameByDefault(width: 32)",
+} | {
+    P1_FRAME_CLASS + f"OffscreenCasterStaysInUpload(frustumCulling: {enabled})"
+    for enabled in ("True", "False")
+} | {
+    f"KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(feature: {feature})"
+    for feature in ("Texture", "Prop", "ProgressiveUpload")
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'

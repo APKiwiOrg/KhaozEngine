@@ -14,8 +14,14 @@ namespace KhaozEngine.Render3D.Internal;
 internal readonly record struct NativeFrameViewInputs(int ViewportX, int ViewportY, int ViewportWidth, int ViewportHeight,
     int DisplayWidth, int DisplayHeight, Vector3 CameraPosition, bool CameraCut, float EffectTimeSeconds);
 
+internal readonly ref struct NativeRigidVisibility(ReadOnlySpan<bool> retained, ReadOnlySpan<bool> mainPass)
+{
+    internal ReadOnlySpan<bool> Retained { get; } = retained;
+    internal ReadOnlySpan<bool> MainPass { get; } = mainPass;
+}
+
 internal readonly record struct NativeRigidDraw(ulong MeshKey, RigidInstanceDraw Draw, RenderAnchor? Anchor = null,
-    bool EarlyCulled = false);
+    bool EarlyCulled = false, bool MainPassCulled = false);
 
 internal sealed unsafe class NativeFramePacketWriter
 {
@@ -39,7 +45,7 @@ internal sealed unsafe class NativeFramePacketWriter
     internal ReadOnlySpan<byte> Packet => MemoryMarshal.AsBytes(_arena.AsSpan())[.._packetBytes];
 
     internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
-        IReadOnlyList<SceneInstances.Instance> instances, ReadOnlySpan<bool> retained,
+        IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         out ulong digest)
     {
@@ -65,7 +71,10 @@ internal sealed unsafe class NativeFramePacketWriter
                 CutInsideInteriors = instance.CutInsideInteriors,
             };
             ulong meshKey = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
-            _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, !retained.IsEmpty && !retained[i]));
+            bool earlyCulled = !visibility.Retained.IsEmpty && !visibility.Retained[i];
+            bool mainPassCulled = !earlyCulled && !draw.ShadowOnly
+                && !visibility.MainPass.IsEmpty && !visibility.MainPass[i];
+            _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, earlyCulled, mainPassCulled));
         }
 
         return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), out digest, settings, features, lines);
@@ -169,6 +178,7 @@ internal sealed unsafe class NativeFramePacketWriter
         if (draw.ShadowMobility == ShadowCasterMobility.Dynamic) flags |= KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW;
         if (draw.CutInsideInteriors) flags |= KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS;
         if (input.EarlyCulled) flags |= KHAOZ_RENDER_RIGID_EARLY_CULLED;
+        if (input.MainPassCulled) flags |= KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED;
 
         var packed = new khaoz_render_rigid_instance
         {

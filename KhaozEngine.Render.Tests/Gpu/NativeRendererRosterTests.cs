@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.MapDoc;
 using Xunit;
 using Xunit.Abstractions;
 using Feature = KhaozEngine.Render3D.NativeRendererFeature;
@@ -60,12 +63,53 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         var scene = new GoldenSnapshotTests(output)
         {
             VerifyFirstRecord = (width, height, setup, draw, shadows) =>
-                VerifyRefusal(width, height, setup, draw, shadows, SceneFeatures[name]),
+            {
+                VerifyRefusal(width, height, (fixture, _) => setup(fixture), draw, shadows, SceneFeatures[name]);
+                throw new NativeGoldenCapture.Verified();
+            },
         };
         Assert.Throws<NativeGoldenCapture.Verified>(() => NativeGoldenCapture.Run(scene, name, alternate: false));
     }
 
-    static void VerifyRefusal(int width, int height, Action<Scene3D> setup, Action<Scene3D, int> draw,
+    [Trait("NativeRendererGpu", "Required")]
+    [Trait("GpuCandidate", "Required")]
+    [NativeRendererCandidateTheory]
+    [InlineData(Feature.Texture)]
+    [InlineData(Feature.Prop)]
+    [InlineData(Feature.ProgressiveUpload)]
+    public void AssetGapRefusesItsFirstRecord(NativeRendererFeature feature)
+    {
+        MeshHandle mesh = default;
+        VerifyRefusal(32, 24, (scene, device) =>
+        {
+            scene.Post.RenderScale = RenderScale.MatchViewport;
+            var box = MeshPrimitives.Box();
+            byte[] white = [255, 255, 255, 255];
+            switch (feature)
+            {
+                case Feature.Texture:
+                    mesh = scene.LoadMesh(box, scene.LoadTexture(white, 1, 1, TextureMipPolicy.AtlasGrid(1, 1)));
+                    break;
+                case Feature.Prop:
+                    var maps = new GltfMaterialMaps(new DecodedImage(white, 1, 1), null, null);
+                    mesh = Assert.Single(scene.LoadPropMeshes([new(box, maps)]));
+                    break;
+                case Feature.ProgressiveUpload:
+                    var data = new SceneUploadData(box, null, null, default);
+                    using (var upload = scene.PrepareResourceUpload(data, new NativeUploadReservation(scene.MeasureResourceUpload(data))))
+                    {
+                        upload.Advance(long.MaxValue);
+                        device.WaitForIdle();
+                        mesh = scene.ResourceMesh(upload.Publish());
+                    }
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(feature));
+            }
+        }, (scene, _) => scene.Draw(mesh, Matrix4x4.Identity), shadows: null, feature);
+    }
+
+    static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,
         ShadowSettings? shadows, NativeRendererFeature feature)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
@@ -76,7 +120,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native);
         using var commands = device.Factory.CreateCommandList();
-        setup(scene);
+        setup(scene, device);
         scene.Begin();
         draw(scene, 0);
         scene.PrepareFrame(width, height);
@@ -91,7 +135,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             Assert.Equal(feature, refusal.Feature);
             Assert.Equal(device.Backend, refusal.Backend);
         }
-        throw new NativeGoldenCapture.Verified();
     }
 
 }

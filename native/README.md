@@ -709,7 +709,8 @@ error at creation, submission or wait. The native error count remains available 
 The internal Vulkan candidate uses the existing managed provider slot. The package's public
 registration selects the managed Vulkan provider. The candidate requires the shared native
 package at the engine version and reports the RID and both ABI values when its runtime is
-unavailable. The headless candidate reports `DriverCommandLists=true`,
+unavailable. The candidate prelinks its required CoreCLR imports at startup so native library
+resolution stays outside the frame path. The headless candidate reports `DriverCommandLists=true`,
 `DriverConcurrentCreates=false` and completion fences. It reports timestamps when the selected
 graphics queue has 1 to 64 valid counter bits and the physical device supplies a finite positive
 tick period. A Vulkan recording retains its pools through completion. Resolving uses preallocated

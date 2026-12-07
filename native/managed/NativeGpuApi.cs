@@ -1,3 +1,5 @@
+using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static KhaozEngine.Native.Interop.KhaozNative;
 
@@ -49,13 +51,27 @@ internal static unsafe class NativeGpuApi
         nameof(khaoz_gpu_graphics_pipeline_create_v2),
     ];
 
-    internal static void Require()
+    static readonly Lazy<bool> PrelinkedImports = new(PrelinkImports);
+
+    internal static void Require(bool prelink = false)
     {
         nint library = NativeLibraryGate.Require();
         foreach (string symbol in Required)
             if (!NativeLibrary.TryGetExport(library, symbol, out _))
                 throw new NativeLibraryUnavailableException(
                     NativeLibraryGate.Probe() with { Status = NativeProbeStatus.MissingExport });
+
+        if (prelink && RuntimeFeature.IsDynamicCodeSupported)
+            _ = PrelinkedImports.Value;
+    }
+
+    static bool PrelinkImports()
+    {
+        Type imports = typeof(KhaozNative);
+        RuntimeHelpers.RunClassConstructor(imports.TypeHandle);
+        foreach (string symbol in Required)
+            Marshal.Prelink(imports.GetMethod(symbol)!);
+        return true;
     }
 
     internal static bool IsUnsupported(int status, in khaoz_gpu_refusal refusal)

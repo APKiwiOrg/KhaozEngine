@@ -460,6 +460,27 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
         ok(khaoz_gpu_commands_end(owner, list, nullptr));
     }
 
+    TEST_CASE("MetalAttachmentClearStateRequiresAnOpenOrSealedRecording") {
+        metal_fixture device;
+        const auto owner = device.owner;
+        const auto list = device.list();
+        auto state = record<khaoz_gpu_attachment_clear_state>();
+        state.consumed_batches = 0xcafeu;
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_commands_read_attachment_clear_state(owner, list, &state, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_NOT_RECORDING));
+        CHECK(refusal.subject == list);
+        CHECK(state.consumed_batches == 0xcafeu);
+
+        ok(khaoz_gpu_commands_begin(owner, list, nullptr));
+        ok(khaoz_gpu_commands_end(owner, list, nullptr));
+        ok(khaoz_gpu_commands_read_attachment_clear_state(owner, list, &state, nullptr));
+        CHECK(state.consumed_batches == 0);
+        CHECK(state.pending_color_mask == 0);
+        CHECK(state.pending_depth_stencil == 0);
+    }
+
     TEST_CASE("MetalClearOnlyPassStoresBeforeChangingTheAttachment") {
         metal_fixture device;
         const auto owner = device.owner;
@@ -474,12 +495,22 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
         auto clear = record<khaoz_gpu_color_clear_desc>();
         clear.red = clear.alpha = 1;
         ok(khaoz_gpu_commands_clear_color(owner, list, &clear, nullptr));
+        auto state = record<khaoz_gpu_attachment_clear_state>();
+        ok(khaoz_gpu_commands_read_attachment_clear_state(owner, list, &state, nullptr));
+        CHECK(state.consumed_batches == 0);
+        CHECK(state.pending_color_mask == 1);
         ok(khaoz_gpu_commands_set_framebuffer(owner, list, second_fb, nullptr, nullptr));
+        ok(khaoz_gpu_commands_read_attachment_clear_state(owner, list, &state, nullptr));
+        CHECK(state.consumed_batches == 1);
+        CHECK(state.pending_color_mask == 0);
         clear.red = 0;
         clear.green = 1;
         ok(khaoz_gpu_commands_clear_color(owner, list, &clear, nullptr));
         ok(khaoz_gpu_commands_copy_texture(owner, list, first, staging, nullptr, nullptr));
         ok(khaoz_gpu_commands_end(owner, list, nullptr));
+        ok(khaoz_gpu_commands_read_attachment_clear_state(owner, list, &state, nullptr));
+        CHECK(state.consumed_batches == 2);
+        CHECK(state.pending_color_mask == 0);
         ok(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr));
         check_pixels(owner, staging, {255, 0, 0, 255});
     }
@@ -505,6 +536,11 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
         ok(khaoz_gpu_commands_set_pipeline(owner, list, pso, nullptr));
         draw_triangle(owner, list);
         ok(khaoz_gpu_commands_copy_texture(owner, list, target, staging, nullptr, nullptr));
+        draw_triangle(owner, list);
+        auto state = record<khaoz_gpu_attachment_clear_state>();
+        ok(khaoz_gpu_commands_read_attachment_clear_state(owner, list, &state, nullptr));
+        CHECK(state.consumed_batches == 1);
+        CHECK(state.pending_color_mask == 0);
         ok(khaoz_gpu_commands_end(owner, list, nullptr));
         for (auto id : {pso, fb, target})
             ok(khaoz_gpu_resource_destroy(owner, id, nullptr));

@@ -47,9 +47,11 @@ internal sealed unsafe partial class CppMetalFactory
 }
 
 internal sealed class CppMetalShaderSet(CppMetalDevice owner, ulong handle, GpuShaderProgram program,
-    MetalShaderIndexTable table, ImmutableArray<MetalShaderEvidence> evidence) : CppMetalResource(owner, handle, "shader set"), IGpuShaderSet
+    MetalShaderIndexTable table, ImmutableArray<MetalShaderEvidence> evidence)
+    : CppMetalResource(owner, handle, "shader set"), IGpuShaderSetProgram
 {
     internal GpuShaderProgram Program { get; } = program;
+    GpuShaderProgram? IGpuShaderSetProgram.Program => Program;
     internal MetalShaderIndexTable Table { get; } = table;
     internal ImmutableArray<MetalShaderEvidence> Evidence { get; } = evidence;
 

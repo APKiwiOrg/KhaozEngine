@@ -72,101 +72,6 @@ namespace KhaozEngine.Tests.Gpu
         public MetalBindFlushGpuTests(ITestOutputHelper output) => _output = output;
 
         /// <summary>
-        /// THE PARTIAL-STAGE ACTIVATION ON A REAL RENDER ENCODER: <c>setVertexBuffers:offsets:withRange:</c>,
-        /// <c>setFragmentBuffers:offsets:withRange:</c>, <c>setFragmentTextures:withRange:</c> and
-        /// <c>setFragmentSamplerStates:withRange:</c>, at the indices a real index table read out of a real MSL
-        /// emission put the elements at, over real <c>MTLBuffer</c>, <c>MTLTexture</c> and <c>MTLSamplerState</c>
-        /// objects, with offsets composed against a real uniform ring. The vertex stage of this fixture reads one
-        /// buffer, which is what makes it the partial-stage row and also what leaves the two vertex-stage
-        /// selectors to <see cref="TheVertexStageTextureAndSamplerSettersAreAcceptedByARealEncoder"/>.
-        /// <para>
-        /// THE OFFSET IS ALIGNED AND THAT IS LOAD-BEARING RATHER THAN INCIDENTAL. An unaligned buffer offset is a
-        /// validation error under the debug layer M-T7 arms on every run and undefined behaviour without it,
-        /// which is one of this row's three named regressions. The composition is a 256-byte segment base plus a
-        /// 256-byte caller offset, so what reaches the driver here is aligned by construction.
-        /// </para>
-        /// </summary>
-        [GpuFact]
-        public void EveryRenderArgumentTableSetterIsAcceptedByARealEncoder()
-        {
-            if (!Available()) return;
-
-            using MetalGpuDevice device = CreateHeadless();
-            IGpuResourceFactory factory = device.Factory;
-
-            MetalShaderIndexTable table = MetalShaderBuild.Pair(
-                MetalBindProgram.VertexGlsl, MetalBindProgram.FragmentGlsl, null, "MetalBindProgram").Table;
-
-            using IGpuResourceLayout layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
-                Element("Frame", GpuResourceKind.UniformBuffer, dynamic: true),
-                Element("Material", GpuResourceKind.UniformBuffer),
-                Element("Albedo", GpuResourceKind.TextureReadOnly),
-                Element("Samp", GpuResourceKind.Sampler)));
-
-            // The shape check row 11 runs at pipeline creation, run here instead, because the whole point of
-            // binding through the table is that the declared array and the reflected one describe one thing.
-            table.RequireLayoutShape([((MetalResourceLayout)layout).Description], "MetalBindProgram");
-
-            using IGpuBuffer frame = factory.CreateBuffer(
-                new GpuBufferDescription(1024, GpuBufferUsage.UniformBuffer));
-            using IGpuBuffer material = factory.CreateBuffer(
-                new GpuBufferDescription(256, GpuBufferUsage.UniformBuffer));
-            using IGpuTexture albedo = factory.CreateTexture(GpuTextureDescription.Texture2D(
-                16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
-            using IGpuSampler sampler = factory.CreateSampler(GpuSamplerDescription.Linear);
-
-            // THE DYNAMIC ELEMENT IS BOUND AS A WINDOW AND NOT AS THE WHOLE BUFFER, and that is a REQUIREMENT
-            // rather than a preference. A bare-buffer binding takes the buffer's logical size as its range, and
-            // the ring stride is that size rounded up, so range == stride and M-M4 leaves no room for a caller
-            // offset of any size at all. The device run caught this file asking for exactly that, which is the
-            // refusal firing on the live path with the caller's real offset in hand, where the same shared check
-            // at set creation passes a zero and cannot fire.
-            using IGpuResourceSet set = factory.CreateResourceSet(new GpuResourceSetDescription(
-                layout, new GpuBufferRange(frame, 0, 256), material, albedo, sampler));
-
-            using IGpuTexture colour = Target(device);
-            using IGpuFramebuffer fb = factory.CreateFramebuffer(null, colour);
-            using IGpuBuffer stream = factory.CreateBuffer(
-                new GpuBufferDescription(256, GpuBufferUsage.VertexBuffer));
-
-            var sink = new MetalEncoderSink();
-
-            using (MetalCommandList list = device.CreateCommandList())
-            {
-                list.Begin();
-                list.SetFramebuffer(fb);
-                list.ClearColorTarget(0, Blue);
-
-                // What row 11 does at SetPipeline, which is the seam this row defines and that row wires.
-                list.GraphicsBinds.SetIndexTable(table);
-                list.SetGraphicsResourceSet(0, set, 256);
-
-                IntPtr encoder = list.Passes.PrepareDraw();
-                Assert.NotEqual(IntPtr.Zero, encoder);
-
-                list.FlushGraphicsBinds(ref sink, encoder);
-
-                // AND THE VERTEX STREAM, which goes through the SAME array setter at the top of the buffer
-                // table (M-B2). What row 14 wires is SetVertexBuffer, and the cache underneath is this row's.
-                list.VertexStreams.Record(0, ((MetalBuffer)stream).Handle.Handle, 0);
-                list.FlushVertexStreams(ref sink, encoder);
-
-                // The offsets-only path, which is a different selector rather than a cheaper variant (M-R7).
-                list.SetGraphicsResourceSet(0, set, 512);
-                list.FlushGraphicsBinds(ref sink, encoder);
-
-                list.End();
-                device.Submit(list);
-            }
-
-            device.WaitForIdle();
-
-            Assert.Null(device.Diagnostics.DeviceLossReason);
-            _output.WriteLine("the four render argument-table setters and the two offset setters were accepted "
-                + "by a real MTLRenderCommandEncoder, and the buffer completed with no error.");
-        }
-
-        /// <summary>
         /// THE VERTEX STAGE'S TEXTURE AND SAMPLER TABLES, WHICH NOTHING HAD EVER WRITTEN INTO ON A DEVICE.
         /// <c>setVertexTextures:withRange:</c> and <c>setVertexSamplerStates:withRange:</c> were declared, called
         /// by the flush for any program that references them, and unreachable from every fixture this row had:
@@ -194,12 +99,19 @@ namespace KhaozEngine.Tests.Gpu
             using MetalGpuDevice device = CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
 
-            MetalShaderIndexTable table = MetalShaderBuild.Pair(
-                MetalVertexSamplingProgram.VertexGlsl, MetalVertexSamplingProgram.FragmentGlsl, null,
-                "MetalVertexSamplingProgram").Table;
+            var program = MetalVertexSamplingProgram.BundledProgram();
+            Assert.Equal(new[] { (0u, 0u), (0u, 2u), (0u, 3u) },
+                new SpirvStageLayout(program.Vertex.Spirv.Span).ActiveBindings());
+            Assert.Equal(
+                [
+                    new EmittedArgument("texture", 0, "Albedo"),
+                    new EmittedArgument("buffer", 0, "Frame"),
+                    new EmittedArgument("sampler", 0, "Samp"),
+                ],
+                MslEntryPointArguments.ParseBundled(program.Vertex, "vertex"));
+            using IGpuShaderSet shaders = factory.CreateShaders(program);
+            MetalShaderIndexTable table = ((MetalShaderSet)shaders).Table;
 
-            // THE PREMISE, READ OFF THE TABLE: the vertex function really does reference a texture and a
-            // sampler, so the flush really will reach the two selectors this row exists for.
             Assert.True(table.TryGetIndex(0, MetalVertexSamplingProgram.TextureBinding, MetalShaderStage.Vertex,
                 out _));
             Assert.True(table.TryGetIndex(0, MetalVertexSamplingProgram.SamplerBinding, MetalShaderStage.Vertex,
@@ -290,8 +202,10 @@ namespace KhaozEngine.Tests.Gpu
             using MetalGpuDevice device = CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
 
-            (MetalMslProgram program, _, _, _) = MetalShaderBuild.Compute(ComputeGlsl, null, "MetalBindCompute");
-            MetalShaderIndexTable table = program.Table;
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalBindFlushGpuTests).Assembly)
+                .GetCompute("landing12Metal.bind-compute");
+            using IGpuComputeShader shader = factory.CreateComputeShader(program);
+            MetalShaderIndexTable table = ((MetalComputeShader)shader).Table;
 
             using IGpuResourceLayout layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute,
@@ -341,21 +255,6 @@ namespace KhaozEngine.Tests.Gpu
             _output.WriteLine("the three compute array setters and setBufferOffset:atIndex: were accepted by a "
                 + "real MTLComputeCommandEncoder, and the buffer completed with no error.");
         }
-
-        // A COMPUTE KERNEL THAT REFERENCES ALL FOUR ELEMENTS, so the emission puts all four into the one stage's
-        // tables and the flush has something to write into each of the three. It writes a texel so nothing is
-        // optimised away, and nothing dispatches it: the dispatch is row 14's.
-        const string ComputeGlsl = @"#version 450
-layout(local_size_x = 8, local_size_y = 8) in;
-layout(set = 0, binding = 0) uniform Params { vec4 Tint; };
-layout(set = 0, binding = 1, rgba8) uniform writeonly image2D Out;
-layout(set = 0, binding = 2) uniform texture2D Src;
-layout(set = 0, binding = 3) uniform sampler Samp;
-void main() {
-    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
-    imageStore(Out, at, texture(sampler2D(Src, Samp), vec2(0.5)) * Tint);
-}
-";
 
         // HOW MANY CALLS OF ONE (stage, space) THE DRIVER ACTUALLY TOOK, off the recording sink's log.
         static int Sent(FakeMetalEncoderCalls calls, MetalShaderStage stage, MetalIndexSpace space)

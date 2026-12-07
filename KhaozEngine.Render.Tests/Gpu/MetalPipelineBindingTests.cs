@@ -446,6 +446,6 @@ namespace KhaozEngine.Tests.Gpu
         // A table over NO layouts and no entries, which is what a shader that references nothing reflects. It is
         // the shape RequireLayoutShape accepts an empty declared array against.
         static MetalShaderIndexTable EmptyTable()
-            => MetalShaderIndexTable.Build([], [], "hand-built");
+            => MetalShaderIndexTable.FromEntries([], "hand-built");
     }
 }

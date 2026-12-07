@@ -108,11 +108,7 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.Equal(expected, VulkanDescriptorPolicy.TypeFor(E("x", kind)));
         }
 
-        /// <summary>
-        /// AN IMAGE AND ITS SAMPLER ARE TWO DESCRIPTORS AND NEVER A <c>COMBINED_IMAGE_SAMPLER</c>, which the
-        /// engine's shared GLSL sources already assume by declaring <c>texture2D</c> and <c>sampler</c>
-        /// separately. A combined type here would make every fragment shader in the engine fail to link.
-        /// </summary>
+        /// <summary>Checks separate Vulkan descriptors for the Slang texture and sampler bindings.</summary>
         [Fact]
         public void ASampledImageAndItsSampler_AreSeparateDescriptors()
         {

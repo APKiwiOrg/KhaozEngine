@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
-using Silk.NET.SPIRV;
+using Op = KhaozEngine.Tests.Gpu.SpirvOpcode;
 
 namespace KhaozEngine.Tests.Gpu;
 

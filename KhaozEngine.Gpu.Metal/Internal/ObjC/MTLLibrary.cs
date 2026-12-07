@@ -30,29 +30,7 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
         }
     }
 
-    /// <summary>
-    /// An <c>MTLLibrary</c> handle: one compiled translation unit, and the only thing a function can be got out
-    /// of. One per STAGE on this backend, because SPIRV-Cross emits each stage as its own translation unit and
-    /// names both entry points <c>main0</c>, which is a duplicate-symbol error if the two texts are compiled
-    /// together.
-    ///
-    /// <para>
-    /// OWNERSHIP IS PART OF THE SIGNATURE, because Objective-C's is a naming convention rather than a type. Both
-    /// members here follow the <c>new</c> rule and hand back a +1 object the caller <see cref="Release"/>s.
-    /// </para>
-    /// <para>
-    /// <b>THERE IS NO SERIALIZE MEMBER, AND THAT IS A MEASURED ABSENCE RATHER THAN AN OMISSION.</b> Decision M-S7
-    /// specified a per-program <c>.metallib</c> written to disk and reloaded through <c>newLibraryWithData:</c>,
-    /// and no public API can produce those bytes for a library compiled from source. The private
-    /// <c>_MTLLibrary</c> selectors <c>-libraryDataContents</c> and <c>-serializeToURL:error:</c> exist on the
-    /// concrete class and are in no SDK header. The public route, compiling with
-    /// <c>MTLLibraryTypeDynamic</c> and serializing an <c>MTLDynamicLibrary</c>, produces a library whose
-    /// functions are UNQUALIFIED by Apple's own documentation, and asking the reloaded library for one aborts the
-    /// process on a <c>validateMTLFunctionType</c> assertion. Section 12.5 carries the measurement and what
-    /// replaced the cache. Do not add a serialize member here without re-reading it.
-    /// </para>
-    /// </summary>
-    /// <param name="Handle">The Objective-C object, or <see cref="IntPtr.Zero"/> for nil.</param>
+    /// <summary>Wraps one compiled Metal translation unit.</summary>
     internal readonly record struct MTLLibrary(IntPtr Handle)
     {
         /// <summary>True when there is no library, which is what a failed compile answers alongside its
@@ -95,15 +73,7 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
             return new MTLLibrary(library);
         }
 
-        /// <summary>
-        /// <c>-newFunctionWithName:</c>: a +1 function the caller releases, or nil when this library carries no
-        /// entry point of that name.
-        /// <para>
-        /// THE NAME IS THE ONE READ OUT OF THE EMISSION (M-S5), never a hardcoded <c>main0</c>. SPIRV-Cross
-        /// renames the GLSL <c>main</c> because <c>main</c> is reserved in MSL, and the incumbent got the name
-        /// from a Veldrid layer this backend does not have.
-        /// </para>
-        /// </summary>
+        /// <summary>Returns an owned function or nil if the library lacks the named bundle entry point.</summary>
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal MTLFunction NewFunction(NSString name)

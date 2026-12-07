@@ -1,63 +1,145 @@
+using System;
+using System.IO;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu.D3D11;
+using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Gpu.TestKit;
+using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Render3D;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>Requires zero GLSL source compiles when constructing scenes on shared and fresh devices.</summary>
-[Collection("SpirvCompileCacheSerial")]
-public sealed class Scene3DConstructionCostGpuTests(ITestOutputHelper output)
+[Collection("NativeDeviceLifecycle")]
+public sealed class Scene3DConstructionCostGpuTests
 {
-    const uint W = 64, H = 64;
+    const string ModelProgram = "model.rigid";
 
-    [GpuFact]
-    public void A_second_scene_on_the_same_device_compiles_nothing_new()
+    [SceneShaderReuseControlGpuFact]
+    public void A_second_scene_on_the_same_device_reuses_compiled_shader_inputs()
     {
-        using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
-        IGpuDevice gd = gpu.GpuDevice;
-        using IGpuTexture target = gd.Factory.CreateTexture(GpuTextureDescription.Texture2D(
-            W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
-        using IGpuFramebuffer framebuffer = gd.Factory.CreateFramebuffer(null, target);
+        using var devices = new ConstructionDevices();
+        using var gpu = devices.Create();
+        var first = BuildScene(gpu);
+        var second = BuildScene(gpu);
 
-        long initial = SpirvCompileCache.Shared.CompileCount;
-        using (var first = new Scene3D(gd, framebuffer.Outputs, null)) { }
-
-        long afterFirst = SpirvCompileCache.Shared.CompileCount;
-        using (var second = new Scene3D(gd, framebuffer.Outputs, null)) { }
-
-        AssertNoGlslCompiles(initial, afterFirst);
+        Assert.Same(first.Program, second.Program);
+        switch (first.Shaders)
+        {
+            case VulkanShaderSet vulkan:
+                var nextVulkan = Assert.IsType<VulkanShaderSet>(second.Shaders);
+                Assert.NotEqual(0UL, vulkan.VertexModule);
+                Assert.NotEqual(0UL, vulkan.FragmentModule);
+                Assert.Equal(vulkan.VertexModule, nextVulkan.VertexModule);
+                Assert.Equal(vulkan.FragmentModule, nextVulkan.FragmentModule);
+                break;
+            case MetalShaderSet metal:
+                Assert.Same(metal.Table, Assert.IsType<MetalShaderSet>(second.Shaders).Table);
+                break;
+            case D3D11ShaderSet:
+                AssertReusedDxbc(first, second);
+                break;
+        }
     }
 
-    [GpuFact]
-    public void A_scene_on_a_FRESH_device_compiles_nothing_new_either()
+    [SceneShaderReuseControlGpuFact]
+    public void A_fresh_device_reuses_bundled_programs_with_its_own_pipelines()
     {
-        long initial = SpirvCompileCache.Shared.CompileCount;
-        BuildSceneOnFreshDevice();
+        using var devices = new ConstructionDevices();
+        Construction first;
+        using (var firstGpu = devices.Create())
+            first = BuildScene(firstGpu);
+        using var secondGpu = devices.Create();
+        var second = BuildScene(secondGpu);
 
-        long afterFirst = SpirvCompileCache.Shared.CompileCount;
-        BuildSceneOnFreshDevice();
-
-        AssertNoGlslCompiles(initial, afterFirst);
+        Assert.Same(first.Program, second.Program);
+        Assert.NotSame(first.Shaders, second.Shaders);
+        Assert.NotSame(first.Pipeline, second.Pipeline);
+        if (first.Shaders is MetalShaderSet metal)
+            Assert.NotSame(metal.Table, Assert.IsType<MetalShaderSet>(second.Shaders).Table);
+        if (first.Shaders is D3D11ShaderSet)
+            AssertReusedDxbc(first, second);
     }
 
-    void AssertNoGlslCompiles(long initial, long afterFirst)
+    static Construction BuildScene(GpuDeviceContext context)
     {
-        long firstCompiles = afterFirst - initial;
-        long secondCompiles = SpirvCompileCache.Shared.CompileCount - afterFirst;
-        output.WriteLine($"Initial scene GLSL compiles: {firstCompiles}. Second scene GLSL compiles: {secondCompiles}.");
-        Assert.Equal(0L, firstCompiles);
-        Assert.Equal(0L, secondCompiles);
+        IGpuDevice gpu = context.GpuDevice;
+        using var target = gpu.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            64, 64, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
+        using var framebuffer = gpu.Factory.CreateFramebuffer(null, target);
+        var device = new CoverageRecessionObservedDevice(gpu);
+        var trace = new CompiledSceneShaderTrace(gpu.Backend);
+        var diagnostics = new D3D11ShaderCompileDiagnostics();
+        Construction? result = null;
+        using (diagnostics.Use())
+        {
+            trace.Run(() =>
+            {
+                using var scene = new Scene3D(device, framebuffer.Outputs, null);
+                var pipeline = Assert.Single(device.Pipelines, entry =>
+                    device.CompiledGraphics.TryGetValue(entry.Value.ShaderSet, out var program)
+                    && program.Id == ModelProgram && program.Variant.Length == 0);
+                IGpuShaderSet shaders = pipeline.Value.ShaderSet;
+                Assert.True(shaders is VulkanShaderSet or MetalShaderSet or D3D11ShaderSet,
+                    $"Scene shader reuse requires a control shader set. Received {shaders.GetType().Name}.");
+                shaders.EnsureCompilationReady();
+                result = new(device.CompiledGraphics[shaders], shaders, pipeline.Key, diagnostics.GetRecords());
+            });
+        }
+        return Assert.IsType<Construction>(result);
     }
 
-    static void BuildSceneOnFreshDevice()
+    static void AssertReusedDxbc(Construction first, Construction second)
     {
-        using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
-        IGpuDevice gd = gpu.GpuDevice;
-        using IGpuTexture target = gd.Factory.CreateTexture(GpuTextureDescription.Texture2D(
-            W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
-        using IGpuFramebuffer framebuffer = gd.Factory.CreateFramebuffer(null, target);
-        using var scene = new Scene3D(gd, framebuffer.Outputs, null);
+        AssertReusedStage(GpuShaderStages.Vertex, "vertex");
+        AssertReusedStage(GpuShaderStages.Fragment, "fragment");
+
+        void AssertReusedStage(GpuShaderStages stage, string label)
+        {
+            var warm = Assert.Single(second.Dxbc, record => record.Stage == stage
+                && (record.Program == ModelProgram || record.Program == $"{ModelProgram} [{label}]"));
+            Assert.True(warm.CacheHit);
+            Assert.Contains(first.Dxbc, record => record.Stage == stage && record.SourceKey == warm.SourceKey && !record.CacheHit);
+        }
+    }
+
+    sealed record Construction(GpuShaderProgram Program, IGpuShaderSet Shaders, IGpuPipeline Pipeline,
+        D3D11ShaderCompileRecord[] Dxbc);
+
+    sealed class ConstructionDevices : IDisposable
+    {
+        DirectoryInfo? cacheDirectory;
+
+        internal GpuDeviceContext Create()
+        {
+            var selection = GpuBackendSelector.Resolve();
+            if (selection.Backend != GpuBackendKind.Direct3D11Native) return GpuDeviceContext.CreateHeadless(selection);
+
+            cacheDirectory ??= Directory.CreateTempSubdirectory("ke-scene-dxbc-");
+            var settings = (D3D11HeadlessDiagnosticSettings)GpuDeviceContext.ResolveHeadlessDiagnosticSettings(
+                selection.Backend, new(false, false));
+            var attempt = GpuDeviceContext.CreateHeadlessAttempt(selection.Backend, settings with { ShaderCache = cacheDirectory.FullName });
+            return attempt.Context ?? throw new GpuDiagnosticFailureException(attempt.Failures);
+        }
+
+        public void Dispose() => cacheDirectory?.Delete(recursive: true);
+    }
+}
+
+public sealed class SceneShaderReuseControlGpuFactAttribute : FactAttribute
+{
+    public SceneShaderReuseControlGpuFactAttribute()
+    {
+        Skip = GpuTestGate.SkipReason();
+        if (Skip is not null) return;
+
+        bool candidate = GpuBackendSelector.Resolve().Backend switch
+        {
+            GpuBackendKind.VulkanNative => VulkanTestProvider.ExplicitMode == "candidate",
+            GpuBackendKind.MetalNative => MetalTestProvider.IsCandidate,
+            _ => false,
+        };
+        if (candidate) Skip = "Scene shader reuse checks require the control provider's shader cache evidence.";
     }
 }

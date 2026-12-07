@@ -1,6 +1,6 @@
 using System;
-using Silk.NET.SPIRV;
 using Xunit;
+using Op = KhaozEngine.Tests.Gpu.SpirvOpcode;
 
 namespace KhaozEngine.Tests.Gpu;
 

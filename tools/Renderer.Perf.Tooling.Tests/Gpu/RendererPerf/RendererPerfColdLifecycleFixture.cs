@@ -138,8 +138,8 @@ internal sealed class RendererPerfColdLifecycleFixture : IDisposable
                 GpuTextureUsage.RenderTarget));
             Target = device.Factory.CreateFramebuffer(null, _texture);
             // Both recipes are actual captured factory calls, including created-but-unused occurrences.
-            string source = "#version 450\nlayout(local_size_x=" + (block.SceneId.StartsWith("control:", StringComparison.Ordinal) ? "4" : "8") + ") in; void main() {}";
-            _shader = device.Factory.CreateComputeShaderFromSpirv(source);
+            var program = RendererPerfToolPrograms.Compute(block.SceneId.StartsWith("control:", StringComparison.Ordinal) ? "grid-4" : "grid-8");
+            _shader = device.Factory.CreateComputeShader(program);
             _layout = device.Factory.CreateResourceLayout(new GpuResourceLayoutDescription([]));
             _pipeline = device.Factory.CreateComputePipeline(new(_shader, _layout));
         }

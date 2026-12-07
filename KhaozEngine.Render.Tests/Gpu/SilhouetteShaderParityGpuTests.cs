@@ -10,30 +10,33 @@ using static KhaozEngine.Tests.Gpu.OutlineShaderParityInputs;
 
 namespace KhaozEngine.Tests.Gpu;
 
+[Collection("NativeDeviceLifecycle")]
 public sealed class SilhouetteShaderParityGpuTests
 {
     [GpuTheory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void HullColorAndPreservedAttachmentsMatchGlsl(bool motion, bool visibility)
+    [InlineData(false, false, "outline.silhouette", "landing12Graphics.outline-silhouette", "")]
+    [InlineData(false, true, "outline.silhouette", "landing12Graphics.outline-silhouette", "visibility3")]
+    [InlineData(true, false, "outline.silhouette-motion", "landing12Graphics.outline-silhouette-motion", "")]
+    [InlineData(true, true, "outline.silhouette-motion", "landing12Graphics.outline-silhouette-motion", "visibility4")]
+    public void HullColorAndPreservedAttachmentsMatchTheIndependentReference(bool motion, bool visibility,
+        string productionId, string referenceId, string expectedVariant)
     {
         using var context = GpuDeviceContext.CreateHeadless();
-        var legacy = Capture(context.GpuDevice, bundled: false, motion, visibility);
-        var compiled = Capture(context.GpuDevice, bundled: true, motion, visibility);
-        Assert.Contains((byte)0, legacy.Color);
-        Assert.Contains((byte)255, legacy.Color);
-        Assert.Equal(legacy.Color, compiled.Color);
+        var reference = Capture(context.GpuDevice, useProduction: false, motion, visibility, (referenceId, expectedVariant));
+        var compiled = Capture(context.GpuDevice, useProduction: true, motion, visibility, (productionId, expectedVariant));
+        Assert.Contains((byte)0, reference.Color);
+        Assert.Contains((byte)255, reference.Color);
+        Assert.Equal(reference.Color, compiled.Color);
         Assert.All(compiled.Normal, value => Assert.Equal((byte)255, value));
         Assert.All(compiled.Depth, value => Assert.Equal(0.25f, value));
         if (motion) Assert.All(compiled.Motion, value => Assert.Equal(0.5f, value));
         if (visibility) Assert.All(compiled.Visibility, value => Assert.Equal((byte)255, value));
     }
 
-    static Frame Capture(IGpuDevice native, bool bundled, bool motion, bool visibility)
+    static Frame Capture(IGpuDevice native, bool useProduction, bool motion, bool visibility,
+        (string Id, string Variant) expected)
     {
-        using var device = new OutlineShaderFixtureDevice(native, bundled);
+        using var device = new OutlineShaderFixtureDevice(native, useProduction);
         using var resources = new RenderResources(device, Size, Size, hdrColor: false);
         resources.Resize(Size, Size, mipped: false, sampleCount: 1, bloomEnabled: false, hdrColor: false,
             motion: motion, pings: false, visibility: visibility);
@@ -52,7 +55,7 @@ public sealed class SilhouetteShaderParityGpuTests
         silhouette.Enqueue(positions, normals, indices, bothWindings.Length, GpuIndexFormat.UInt16, 0,
             Matrix4x4.CreateTranslation(0.0625f, 0f, 0f), new Color(1f, 0f, 0f, 1f), 0.125f, cutInsideInteriors: true);
 
-        using var commands = device.Factory.CreateCommandList();
+        using var commands = new RecordingGpuCommandList(device.Factory.CreateCommandList()) { Steps = [] };
         using (GpuRecording.Open(device, commands, nameof(SilhouetteShaderParityGpuTests)))
         {
             commands.SetFramebuffer(resources.ModelFB);
@@ -64,11 +67,9 @@ public sealed class SilhouetteShaderParityGpuTests
             if (visibility) commands.ClearColorTarget((uint)ShadowVisibilityTargets.Attachment(motion), Color.White);
             silhouette.Flush(commands);
         }
-        Submit(device, commands);
+        Submit(device, commands.Inner);
 
-        if (bundled)
-            Assert.Equal((motion ? "outline.silhouette-motion" : "outline.silhouette",
-                visibility ? motion ? "visibility4" : "visibility3" : ""), Assert.Single(device.CompiledPipelines));
+        Assert.Equal(expected, Assert.Single(device.DrawPrograms(commands.Steps!).Select(draw => draw.Program).Distinct()));
 
         return new(
             GpuReadback.ToRgba(device, resources.ColorTex, Size, Size),

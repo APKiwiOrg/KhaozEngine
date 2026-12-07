@@ -7,19 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// THE RUN CUTTING (M-R6), DRIVEN DIRECTLY. <see cref="MetalArgumentBatch"/> is what turns a set of
-    /// (index, object, offset) triples into array calls, and the two things it can be wrong about are invisible
-    /// through the flush above it: a run that swallows a hole would unbind something, and two entries at one
-    /// index would write one and then overwrite it.
-    ///
-    /// <para>
-    /// DRIVEN HERE RATHER THAN THROUGH A PROGRAM, because arranging a non-contiguous index run out of a real MSL
-    /// emission would mean writing a shader whose emission happens to skip an index, which is a fact about
-    /// SPIRV-Cross rather than about this type and would stop being true on a package bump. The flush's own tests
-    /// bind through a real table and this one owns the arithmetic.
-    /// </para>
-    /// </summary>
+    /// <summary>Checks that Metal argument writes split at gaps and reject duplicate indices.</summary>
     public sealed class MetalArgumentBatchTests
     {
         /// <summary>

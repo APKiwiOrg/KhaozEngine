@@ -25,9 +25,8 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void TheCompiledMaterialDiscoveryIncludesExactlyTheFullFoliageVariants()
         {
-            var full = BundledFragmentDerivativeTests.FragmentKeys()
-                .Where(row => (string)row[0] is "foliage.lit" or "foliage.lit-motion" or "foliage.prepared-lit" or "foliage.prepared-lit-motion")
-                .Select(row => ((string)row[0], (string)row[1]));
+            var full = BundledRender3DFragmentKeys.FoliageKeys()
+                .Where(key => key.Id is "foliage.lit" or "foliage.lit-motion" or "foliage.prepared-lit" or "foliage.prepared-lit-motion");
             var guarded = CompiledMaterialKeys()
                 .Where(row => ((string)row[0]).StartsWith("foliage.", StringComparison.Ordinal))
                 .Select(row => ((string)row[0], (string)row[1]));

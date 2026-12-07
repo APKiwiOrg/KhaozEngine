@@ -101,8 +101,6 @@ public sealed class D3D11CompiledProgramPipelineTests
     sealed class ShaderApi : ID3D11ShaderCompilerApi
     {
         internal List<D3D11ShaderStage> Created { get; } = [];
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
         public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache) => new([1, 2, 3], [4, 5, 6]);
         public object CreateShader(byte[] dxbc, D3D11ShaderStage stage)
         {

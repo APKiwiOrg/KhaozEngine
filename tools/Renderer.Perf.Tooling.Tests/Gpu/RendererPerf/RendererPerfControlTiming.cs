@@ -33,7 +33,7 @@ internal static class RendererPerfControlTiming
                 || AcceptsZero(frame, control.Control.Id, admittedPeriod))
             && (!samples.Any(frame => frame.GpuFrame.Status == RendererPerfMetricStatus.BelowResolution)
                 || control.Control.Id is >= 1 and <= 3 && control.Control.Version == "1"
-                && control.Control.WorkSha256 == RendererPerfControls.Definition(control.Control.Id).WorkSha256
+                && control.Control.WorkSha256 == RendererPerfHistoricalControls.RecordedOrLive(control.Control).WorkSha256
                 && control.Metrics.TryGetValue("control.outputValidated", out var output)
                 && output.Status == RendererPerfMetricStatus.Available && output.Unit == "count" && output.Value == 1);
     }

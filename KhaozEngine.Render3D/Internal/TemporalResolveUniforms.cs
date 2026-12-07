@@ -9,16 +9,6 @@ namespace KhaozEngine.Render3D.Internal
     {
         public const uint SizeInBytes = 256;
 
-        /// <summary>The archived GLSL resolve members used by the historical inputs and layout tests.</summary>
-        public const string GlslMembers = @"
-    mat4 CurrentToPrevious;
-    mat4 BackgroundToPrevious;
-    mat4 PreviousProjection;
-    vec4 Sizes;
-    vec4 Jitter;
-    vec4 CurrentDepth;
-    vec4 Params;
-";
 
         /// <summary>This frame's surface point to last frame's view space, render-relative, the previous view already
         /// rebased to this frame's origin. The shader multiplies <c>(ndc.x * w, ndc.y * w, linear depth, 1)</c>, with the
@@ -59,10 +49,6 @@ namespace KhaozEngine.Render3D.Internal
     {
         public const uint SizeInBytes = 16;
 
-        /// <summary>The archived GLSL depth-store members used by the historical inputs and layout tests.</summary>
-        public const string GlslMembers = @"
-    vec4 CurrentDepth;
-";
 
         /// <summary>(1 for a perspective projection else 0, near, far, 0) of this frame.</summary>
         public Vector4 CurrentDepth;

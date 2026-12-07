@@ -154,17 +154,6 @@ namespace KhaozEngine.Gpu
         IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d);
         /// <summary>Create a resource set.</summary>
         IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d);
-        /// <summary>Cross-compile GLSL 450 SPIR-V vertex + fragment sources (entry point <c>main</c>) into a
-        /// backend shader set. Every backend compiles through the shared <c>SpirvFrontEnd</c>, and through
-        /// <c>SpirvCrossCompile</c> where its API wants HLSL or MSL (until 18.0.0 the incumbent wrapped
-        /// <c>Veldrid.SPIRV.CreateFromSpirv</c> instead).</summary>
-        IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl);
-        /// <summary>Compile a graphics pair with per-vertex arithmetic policy. Fragment compilation stays at
-        /// its default policy. Implementations without precision support refuse a precise request.</summary>
-        IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
-            => vertexOptions.PreciseMath
-                ? throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.PreciseMathUnavailable, GpuShaderStages.Vertex)
-                : CreateShadersFromSpirv(vertGlsl, fragGlsl);
         /// <summary>Create a backend shader set from a compiled program, such as one read from a <see cref="GpuShaderBundle"/>.</summary>
         IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
@@ -179,25 +168,6 @@ namespace KhaozEngine.Gpu
             throw new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
                 program.Id, program.Variant, GetType()) { Command = nameof(CreateComputeShader) };
         }
-        /// <summary>Cross-compile a GLSL 450 SPIR-V COMPUTE source (entry point <c>main</c>) into a backend compute
-        /// shader, by the same front end and cross-compile path as the graphics pair. The workgroup size is read
-        /// back off the compiled module and surfaced on <see cref="IGpuComputeShader.ThreadGroupSizeX"/>, which is
-        /// also what the compute pipeline is built with, so there is no second copy to keep in sync.
-        /// <para>DECLARE <c>layout(local_size_x = N) in;</c> in the source. Omitting it is not an error: GLSL's
-        /// default workgroup size is 1x1x1 and that is what gets compiled in, so a dispatch runs ONE invocation per
-        /// group and the shader is silently a few hundred times slower than intended rather than broken. Nothing
-        /// can catch that for you, because a deliberate 1x1x1 is legal.</para>
-        /// Validate the source device-free first with <see cref="ShaderValidation.ValidateCompute(string, string?)"/>. Throws
-        /// <see cref="NotSupportedException"/> on a device whose <see cref="GpuCapabilities.SupportsCompute"/> is
-        /// false, so a caller that forgot to gate fails loudly instead of at dispatch, and
-        /// <see cref="ShaderValidationException"/> when the source does not compile.</summary>
-        IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl);
-        /// <summary>Compile a compute shader with per-shader arithmetic policy. Implementations without
-        /// precision support refuse a precise request.</summary>
-        IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
-            => options.PreciseMath
-                ? throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.PreciseMathUnavailable, GpuShaderStages.Compute)
-                : CreateComputeShaderFromSpirv(computeGlsl);
         /// <summary>Create a graphics pipeline.</summary>
         IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d);
         /// <summary>Create a compute pipeline. Throws <see cref="NotSupportedException"/> when the device does not

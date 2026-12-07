@@ -1,0 +1,11 @@
+{
+  "programs": [
+    { "id": "landing12Water.atmosphere-dense-suffix", "source": "atmosphereDenseSuffix.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "prefix3", "defines": { "PREFIX_COUNT": "3" } },
+        { "name": "prefix4", "defines": { "PREFIX_COUNT": "4" } },
+        { "name": "prefix7", "defines": { "PREFIX_COUNT": "7" } },
+        { "name": "prefix11", "defines": { "PREFIX_COUNT": "11" } }
+      ] }
+  ]
+}

@@ -192,10 +192,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             IVulkanDeviceMemoryApi memoryApi, VulkanMemoryFacts memoryFacts, IVulkanCommandApi commands,
             IVulkanResourceApi resourceApi, IVulkanSetupSink setupSink, IVulkanDescriptorApi descriptorApi,
             IVulkanShaderApi shaderApi, IVulkanPipelineApi pipelineApi,
-            VulkanPipelineCacheFile? pipelineCache, SpirvBytesCache? spirvBytes,
+            VulkanPipelineCacheFile? pipelineCache,
             uint maxDynamicUniformBuffers, int framesInFlight, GpuDispatchLimits dispatchLimits,
             VulkanWindowedParts? windowed, Func<IVulkanTimestampApi>? createTimestampApi = null,
-            VulkanTimestampSupport timestamps = default, SpirvCompileCache? compileCache = null,
+            VulkanTimestampSupport timestamps = default,
             VulkanStagingMaps? stagingMaps = null)
         {
             _instance = instance;
@@ -280,7 +280,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             _factory = new VulkanResourceFactory(_resources, _rings, _setup, _descriptors, _modules, _pipelines,
                 () => CreateCommandList(), () => _timeline.CreateFence(), capabilities,
-                memoryFacts.MinUniformBufferOffsetAlignment, spirvBytes, createTimestampApi, timestamps, compileCache);
+                memoryFacts.MinUniformBufferOffsetAlignment, createTimestampApi, timestamps);
 
             // THE SHARED PAIR WRAPS ON ALL THREE AXES (section 14), built from VulkanSharedSamplers and NOT from
             // the identically named GpuSamplerDescription statics, which default every axis to CLAMP. Neither

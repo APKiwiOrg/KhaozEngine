@@ -124,12 +124,6 @@ jobs:
           fi
           [ "$rc" -le 1 ]
 
-  # Runs on GitHub-hosted x64 ubuntu, NOT the self-hosted arm64 container. The engine test suite needs
-  # x64-only native deps (notably libveldrid-spirv, which the Veldrid.SPIRV package ships for linux-x64
-  # but NOT linux-arm64 - the SPIRV shader-source tests DllNotFound on the arm64 fleet). That constraint
-  # is about the natives, not about cost, so it outlived the repo going public: the arm64 fleet still
-  # cannot run this suite. Cost is no longer a factor either way, because a public repo's GitHub-hosted
-  # standard runners are free. Every leg of cross-platform-gpu.yml is hosted now too, Metal included.
   build-test-pack:
     needs: prior-gate
     if: ${{ !cancelled() }}

@@ -32,22 +32,25 @@ float3 physicalSky(float2 ndc, int discCount)
     float3 direction = Atmosphere.Res.z > 0.5 ? -normalize(Atmosphere.Back.xyz)
         : normalize(v.x * Atmosphere.Right.xyz + v.y * Atmosphere.Up.xyz - Atmosphere.Back.xyz);
     float3 color = atmosphereSkyValue(Atmosphere, AtmoSkyView, AtmoSkySampler, direction);
-    for (int i = 0; i < 8 && i < discCount; i++)
+    for (int i = 0; i < 8; i++)
     {
-        if (Sky.DiscHalo[i].y > 0.5)
+        if (i < discCount)
         {
-            color += atmosphereSunDisc(Atmosphere, direction);
-        }
-        else
-        {
-            float3 body = normalize(Sky.DiscDirection[i].xyz);
-            float angle = atan2(length(cross(direction, body)), clamp(dot(direction, body), -1.0, 1.0));
-            float feather = max(fwidth(angle), 1e-6);
-            float radius = Sky.DiscDirection[i].w;
-            float edge = 1.0 - smoothstep(radius - feather * 0.5, radius + feather * 0.5, angle);
-            float3 p = float3(0.0, Atmosphere.Planet.x + max(Atmosphere.Camera.w, 0.0), 0.0);
-            if (!atmospherePlanetOccludes(Atmosphere, p, direction))
-                color += Sky.DiscColor[i].rgb * (edge * saturate(Sky.DiscColor[i].a));
+            if (Sky.DiscHalo[i].y > 0.5)
+            {
+                color += atmosphereSunDisc(Atmosphere, direction);
+            }
+            else
+            {
+                float3 body = normalize(Sky.DiscDirection[i].xyz);
+                float angle = atan2(length(cross(direction, body)), clamp(dot(direction, body), -1.0, 1.0));
+                float feather = max(fwidth(angle), 1e-6);
+                float radius = Sky.DiscDirection[i].w;
+                float edge = 1.0 - smoothstep(radius - feather * 0.5, radius + feather * 0.5, angle);
+                float3 p = float3(0.0, Atmosphere.Planet.x + max(Atmosphere.Camera.w, 0.0), 0.0);
+                if (!atmospherePlanetOccludes(Atmosphere, p, direction))
+                    color += Sky.DiscColor[i].rgb * (edge * saturate(Sky.DiscColor[i].a));
+            }
         }
     }
     return color;

@@ -21,12 +21,23 @@
     <KhaozShaderStrictDiagnostics>true</KhaozShaderStrictDiagnostics>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="KhaozFullPackageBoundary" Value="true" Condition="'$(SolutionFileName)' == 'KhaozEngine.slnx'" />
+    <Compile Include="../test-shared/FrozenRender3DShaders/*.cs" Link="FrozenRender3DShaders/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../KhaozEngine.TestSupport.Gpu/VulkanSuiteTestHost.cs" Link="VulkanSuiteTestHost.cs" />
     <Compile Include="../native/probes/window-system/managed/SmokeClose.cs" Link="Gpu/SmokeClose.cs" />
     <Compile Include="../native/probes/window-system/managed/SmokeRun.cs" Link="Gpu/SmokeRun.cs" />
     <RenderShaderFixture Include="Gpu/Shaders/**/*.slang;Gpu/Shaders/**/programs.json">
       <FixturePath>%(RecursiveDir)%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
+    <RenderShaderReferenceModule Include="landing12Graphics/outlineComposite.slang;landing12Graphics/outlineMasks.slang;landing12Graphics/outlineHull.slang;landing12Graphics/outlineReference.slang" />
+    <RenderShaderReferenceModule Include="landing12Scene/gatherOracle.slang" />
+    <RenderShaderReferenceModule Include="temporalVisibilityProbe/classifier.slang" />
+    <RenderShaderReferenceModule Include="temporalVisibilityProbe/gatherOracle.slang" />
+    <RenderShaderReferenceModule Include="temporalVisibilityProbe/halfMoment.slang" />
+    <RenderShaderReferenceModule Include="temporalVisibilityProbe/preciseLock.slang" />
+    <RenderShaderReferenceModule Include="temporalVisibilityProbe/referenceFullscreen.slang" />
     <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/atmosphere.slang;../KhaozEngine.Render3D/Shaders/khaoz/fullscreen.slang">
       <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
@@ -63,6 +74,7 @@
     </RenderShaderFixture>
     <None Update="Fixtures/water-optics-frozen/*.glsl.gz" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/water-optics-dxbc/*.fxcasm" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/spirv-footprint/*.spv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/temporalLockRelease.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalPrecision.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalVisibility.generated.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalVisibility.slang">

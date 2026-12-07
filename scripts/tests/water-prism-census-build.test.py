@@ -65,7 +65,8 @@ with tempfile.TemporaryDirectory(prefix='khaozengine-census-build-') as temporar
         (root / f'{name}.csproj').write_text(
             f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsPackable>{packable}</IsPackable></PropertyGroup></Project>')
     (root / 'KhaozEngine.slnx').write_text('<Solution><Project Path="Library.csproj" /><Project Path="Tests.csproj" /></Solution>')
-    for name in ('pack-packages.sh', 'pack-local-feed.sh', 'pack-standard.sh', 'tag-standard.sh'):
+    for name in ('pack-packages.sh', 'pack-local-feed.sh', 'pack-standard.sh', 'tag-standard.sh',
+                 'check-shader-package-graph.py'):
         shutil.copy2(ROOT / 'scripts' / name, root / 'scripts' / name)
     (root / 'scripts/check-doc-versions.sh').touch()
     fixture = ROOT / 'scripts/tests/pack-stage-fixture.py'

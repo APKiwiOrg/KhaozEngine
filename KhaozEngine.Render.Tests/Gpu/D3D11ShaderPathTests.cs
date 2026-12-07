@@ -93,52 +93,12 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- the cache key (S4) --------------------------------------------------------------------------
 
-        const string VertGlsl = "#version 450\nlayout(location=0) in vec3 P;\nvoid main(){gl_Position=vec4(P,1);}";
-        const string FragGlsl = "#version 450\nlayout(location=0) out vec4 C;\nvoid main(){C=vec4(1);}";
-
-        [Fact]
-        public void AShaderKey_IsStableAndIsALowercaseHexSha256()
-        {
-            string a = D3D11ShaderKey.For(D3D11ShaderStage.Vertex, 0x8000u, VertGlsl, FragGlsl);
-            string b = D3D11ShaderKey.For(D3D11ShaderStage.Vertex, 0x8000u, VertGlsl, FragGlsl);
-
-            Assert.Equal(a, b);
-            Assert.Equal(64, a.Length);
-            Assert.All(a, c => Assert.True(char.IsAsciiDigit(c) || (c >= 'a' && c <= 'f'), $"'{c}' is not hex"));
-        }
-
-        /// <summary>
-        /// THE KEY COVERS THE WHOLE PROGRAM, not just the stage's own source. A pair is cross-compiled together,
-        /// so the emitted VERTEX HLSL is a function of the fragment source too: SPIRV-Cross assigns registers
-        /// across both stages at once. A key that ignored the sibling source would serve stale vertex bytes the
-        /// moment a fragment change renumbered a register, which renders wrongly and fails nothing.
-        /// </summary>
-        [Fact]
-        public void AShaderKey_ChangesWhenTheOtherStagesSourceChanges()
-        {
-            string original = D3D11ShaderKey.For(D3D11ShaderStage.Vertex, 0u, VertGlsl, FragGlsl);
-            string sibling = D3D11ShaderKey.For(
-                D3D11ShaderStage.Vertex, 0u, VertGlsl, FragGlsl + "\n// a fragment-side edit");
-
-            Assert.NotEqual(original, sibling);
-        }
-
-        [Fact]
-        public void AShaderKey_ChangesWithTheStageAndWithTheCompileFlags()
-        {
-            string vertex = D3D11ShaderKey.For(D3D11ShaderStage.Vertex, 0u, VertGlsl, FragGlsl);
-            string fragment = D3D11ShaderKey.For(D3D11ShaderStage.Fragment, 0u, VertGlsl, FragGlsl);
-            string debug = D3D11ShaderKey.For(D3D11ShaderStage.Vertex, D3D11ShaderDebug.DebugBuild,
-                VertGlsl, FragGlsl);
-
-            Assert.NotEqual(vertex, fragment);
-            Assert.NotEqual(vertex, debug);
-        }
 
         [Theory]
         [InlineData("hlsl")]
         [InlineData("entry point")]
         [InlineData("precise vertex")]
+        [InlineData("profile")]
         [InlineData("flags")]
         public void ABundledStageKey_ChangesWithEachInputItsDxbcDependsOn(string changed)
         {
@@ -147,6 +107,7 @@ namespace KhaozEngine.Tests.Gpu
             string variant = changed switch
             {
                 "hlsl" => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, default, "vertexMain", hlsl + "\n"),
+                "profile" => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Fragment, 0u, default, "vertexMain", hlsl),
                 "entry point" => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, default, "otherMain", hlsl),
                 "precise vertex" => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, new GpuShaderCompileOptions(true), "vertexMain", hlsl),
                 _ => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, D3D11ShaderDebug.DebugBuild, default, "vertexMain", hlsl),
@@ -154,26 +115,7 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Equal(original, D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, default, "vertexMain", hlsl));
             Assert.NotEqual(original, variant);
-            Assert.NotEqual(original, D3D11ShaderKey.For(D3D11ShaderStage.Vertex, 0u, hlsl));
         }
-
-        /// <summary>
-        /// Sources are LENGTH-PREFIXED into the key, so moving the boundary between two of them cannot produce
-        /// the same digest. A plain separator would be forgeable by a source that contained the separator.
-        /// </summary>
-        [Fact]
-        public void AShaderKey_CannotBeForgedByMovingTheBoundaryBetweenSources()
-        {
-            string split = D3D11ShaderKey.For(D3D11ShaderStage.Vertex, 0u, "abc", "def");
-            string moved = D3D11ShaderKey.For(D3D11ShaderStage.Vertex, 0u, "ab", "cdef");
-
-            Assert.NotEqual(split, moved);
-        }
-
-        [Fact]
-        public void AShaderKey_NeedsAtLeastOneSource()
-            => Assert.Throws<ArgumentException>(
-                () => D3D11ShaderKey.For(D3D11ShaderStage.Vertex, 0u, Array.Empty<string>()));
 
         /// <summary>The engine version rides the key AND the cache directory, so an upgrade cannot inherit a
         /// stale compiled module however complete the rest of the key is.</summary>
@@ -279,11 +221,7 @@ namespace KhaozEngine.Tests.Gpu
         public void AnEmptySignature_Passes()
             => Assert.Null(D3D11ShaderSignature.DescribeHole(Array.Empty<D3D11ShaderInputSemantic>()));
 
-        /// <summary>
-        /// THE SHADOW INCIDENT'S EXACT SHAPE. The shadow depth vertex reads only Position and IModel0 to 3, so
-        /// without its sink SPIRV-Cross drops locations 1 to 4 and 9 to 11 and emits TEXCOORD0 then TEXCOORD5 to
-        /// 8. Building that pipeline corrupted WARP so the main model and splat passes rendered no colour.
-        /// </summary>
+        /// <summary>The historical shadow signature had holes that corrupted WARP, so its bundled replacement keeps contiguous TEXCOORD inputs.</summary>
         [Fact]
         public void TheShadowIncidentsHoledSignature_IsRejectedAndDiagnosed()
         {
@@ -300,7 +238,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal("ShadowDepth", ex.Label);
             Assert.Equal("TEXCOORD", ex.Semantic);
             Assert.Equal(1, ex.FirstMissingIndex);
-            Assert.Equal(new[] { "ShaderSources.Shadow.cs", "Shaders/ground/splat.slang" }, ex.RepairSourcePaths);
+            Assert.Equal(new[] { "Shaders/shadow/cascade.slang", "Shaders/ground/splat.slang" }, ex.RepairSourcePaths);
         }
 
         /// <summary>A hole anywhere fails, including one that only misses the last index of a run.</summary>
@@ -351,7 +289,7 @@ namespace KhaozEngine.Tests.Gpu
             _ = D3D11ShaderDebug.Resolve("1", out _);
             _ = D3D11ShaderDebug.Optimized;
             _ = D3D11ShaderDebug.DebugBuild;
-            _ = D3D11ShaderKey.For(D3D11ShaderStage.Vertex, D3D11ShaderDebug.Optimized, VertGlsl, FragGlsl);
+            _ = D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, D3D11ShaderDebug.Optimized, default, "vertexMain", "float4 vertexMain() : SV_Position { return 0; }");
             _ = D3D11DxbcCache.Resolve("off");
             using (var temp = new TempCacheDirectory())
             {
@@ -364,81 +302,7 @@ namespace KhaozEngine.Tests.Gpu
             D3D11InteropLoad.AssertNotLoaded();
         }
 
-        /// <summary>
-        /// The validation entry points are reachable everywhere and say what to do off Windows rather than
-        /// failing inside the interop. Asking them loads nothing, which is what lets a game call them from a
-        /// cross-platform test suite behind the platform guard.
-        /// </summary>
-        [Fact]
-        public void OffWindows_TheValidationEntryPointsExplainThemselvesAndLoadNothing()
-        {
-            if (KhaozEngineD3D11.IsPlatformSupported) return;
-
-            D3D11ShaderPlatformException pair = Assert.Throws<D3D11ShaderPlatformException>(
-                () => KhaozEngineD3D11.ValidateShaderPair(VertGlsl, FragGlsl, "anything"));
-            D3D11ShaderPlatformException compute = Assert.Throws<D3D11ShaderPlatformException>(
-                () => KhaozEngineD3D11.ValidateComputeShader("#version 450\nvoid main(){}", "anything"));
-
-            foreach (D3D11ShaderPlatformException ex in new[] { pair, compute })
-            {
-                Assert.IsAssignableFrom<PlatformNotSupportedException>(ex);
-                Assert.Equal(D3D11ShaderPlatformRefusal.FxcUnavailableOnPlatform, ex.Reason);
-                Assert.Equal("d3dcompiler", ex.Compiler);
-                Assert.Equal("Windows", ex.RequiredOperatingSystem);
-                Assert.Equal("KhaozEngineD3D11.IsPlatformSupported", ex.SupportProbe);
-                Assert.Equal("ShaderValidation", ex.PortableValidator);
-            }
-
-            D3D11InteropLoad.AssertNotLoaded();
-        }
-
         // ---- the pinned cross-compile options (S3) -------------------------------------------------------
-
-        /// <summary>
-        /// The pinned values, stated here as well as in the pin, so flipping one is a two-file change with a
-        /// visible diff rather than an edit inside a doc comment. The identity string is what a cache key uses to
-        /// tell entries emitted under one set from entries emitted under another, so it MUST move when a value
-        /// does, and it is DERIVED from the four values for exactly that reason.
-        /// <para>
-        /// The whole token is asserted, not just its parts, because it is a live cache key: entries on developer
-        /// machines are already filed under this exact string, so a rendering change that means the same thing
-        /// (an added field, a reordered pair, <c>true</c> for <c>1</c>) silently orphans every one of them. The
-        /// literal below is the value the shipped keys were built with. Change it only alongside a value above,
-        /// which is the case where orphaning warm entries is the POINT.
-        /// </para>
-        /// </summary>
-        [Fact]
-        public void TheCrossCompileOptions_ArePinnedToTheLibraryDefaults()
-        {
-            Assert.False(HlslCrossCompilePin.FixClipSpaceZ);
-            Assert.False(HlslCrossCompilePin.InvertVertexOutputY);
-            Assert.False(HlslCrossCompilePin.NormalizeResourceNames);
-            Assert.Equal(0, HlslCrossCompilePin.SpecializationConstantCount);
-            Assert.Equal("perFile", HlslCrossCompilePin.RegisterNumbering);
-
-            Assert.Equal(
-                "spirv-cross/hlsl;fixClipSpaceZ=0;invertVertexOutputY=0;normalizeResourceNames=0"
-                + ";specializations=0;registers=perFile",
-                HlslCrossCompilePin.Identity);
-
-            Assert.Contains("fixClipSpaceZ=0", HlslCrossCompilePin.Identity, StringComparison.Ordinal);
-            Assert.Contains("invertVertexOutputY=0", HlslCrossCompilePin.Identity, StringComparison.Ordinal);
-            Assert.Contains("normalizeResourceNames=0", HlslCrossCompilePin.Identity, StringComparison.Ordinal);
-            Assert.Contains("registers=perFile", HlslCrossCompilePin.Identity, StringComparison.Ordinal);
-        }
-
-        /// <summary>
-        /// The identity string goes into a cache key line by line, so it has to BE one line: a value carrying a
-        /// newline would split the key's own framing and let two different option sets hash the same.
-        /// </summary>
-        [Fact]
-        public void ThePinnedOptionsIdentity_IsASingleLineToken()
-        {
-            Assert.NotEmpty(HlslCrossCompilePin.Identity);
-            Assert.DoesNotContain('\n', HlslCrossCompilePin.Identity);
-            Assert.DoesNotContain('\r', HlslCrossCompilePin.Identity);
-            Assert.StartsWith("spirv-cross/hlsl", HlslCrossCompilePin.Identity, StringComparison.Ordinal);
-        }
 
         static D3D11ShaderInputSemantic[] Texcoords(params uint[] indices)
             => indices.Select(i => new D3D11ShaderInputSemantic("TEXCOORD", i)).ToArray();

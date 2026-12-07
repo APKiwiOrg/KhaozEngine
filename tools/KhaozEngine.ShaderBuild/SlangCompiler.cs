@@ -128,7 +128,8 @@ public sealed class SlangCompiler
         if (exitCode != 0)
             throw new ShaderBuildException(
                 ShaderBuildFailure.CompileFailed,
-                $"slangc failed compiling {entryPoint} ({stage}) for {target}:\n{text.TrimEnd()}");
+                $"slangc failed compiling {entryPoint} ({stage}) for {target}:\n{text.TrimEnd()}")
+            { EntryPoint = entryPoint };
         return text;
     }
 

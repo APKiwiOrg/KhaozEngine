@@ -205,10 +205,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 vk, handles[chosen], instance.ValidationConfiguration, settings?.Diagnostics.CompilerMetadata));
             VulkanPipelineDiagnostics pipelineDiagnostics = profile.Diagnostics;
             var explicitPipelineCache = settings is null ? null : VulkanPipelineCacheFile.Open(settings.PipelineCache, read.PipelineCacheIdentity);
-            var explicitSpirvCache = settings is null ? null : SpirvBytesCache.Open(settings.SpirvCache);
             GpuEffectiveDiagnosticConfiguration? effective = settings is null ? null
                 : EffectiveConfiguration(vk, handles[chosen], read, settings, pipelineDiagnostics, instance.ValidationConfiguration,
-                    explicitPipelineCache?.Path, explicitSpirvCache?.DirectoryPath);
+                    explicitPipelineCache?.Path);
             pipelineDiagnostics = pipelineDiagnostics.WithConfiguration(effective);
             // An injected executable API supplies its own statistics without a driver capture flag.
             var nativeCapture = pipelineDiagnostics.HasExecutableApi ? 0 : pipelineDiagnostics.CaptureFlags;
@@ -281,10 +280,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     // fake seams by the test hook passes null and sweeps nothing.
                     settings is null ? VulkanPipelineCacheFile.FromEnvironment(read.PipelineCacheIdentity)
                         : explicitPipelineCache,
-                    // THE DEVICE-FREE SPIR-V CACHE, opened beside the device cache for the same reason: opening
-                    // prunes old version folders, so fake-seam devices and resource-factory tests pass null and
-                    // cannot sweep a developer's cache as a side effect.
-                    settings is null ? SpirvBytesCache.FromEnvironment() : explicitSpirvCache,
                     // The device's own maxDescriptorSetUniformBuffersDynamic, read off the SAME physical-device
                     // read the support probe gated on, so 8.3's third and fourth defences measure against one
                     // number rather than two reads that can disagree.
@@ -304,8 +299,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                             window.Request.SyncToVerticalBlank,
                             window.Acquire, window.Request.Window.Kind, ownership),
                     createTimestampApi: () => new VulkanTimestampApi(vk, device, loss, liveness, ownership),
-                    timestamps: new VulkanTimestampSupport(read.TimestampValidBits, read.TimestampPeriodNanoseconds),
-                    compileCache: settings is null ? null : new SpirvCompileCache(settings.CompileCache, SpirvCompileCache.DefaultCapacity));
+                    timestamps: new VulkanTimestampSupport(read.TimestampValidBits, read.TimestampPeriodNanoseconds));
 
                 pipelineDiagnostics.BindOwner(created.RequireCompilerOwner);
                 if (window is not null && VulkanValidationPump.TestPumps is not null)

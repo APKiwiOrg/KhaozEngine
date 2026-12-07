@@ -168,21 +168,22 @@ public sealed class D3D11ShaderCompilationTests
     [Fact]
     public void WindowsWorkers_PreserveTheSynchronousGraphicsAndComputeDxbc()
     {
+        var bundle = GpuShaderBundle.FromAssembly(typeof(D3D11ShaderCompilationTests).Assembly);
+        var graphics = bundle.Get("landing12Vulkan.graphics");
+        var compute = bundle.GetCompute("landing12D3D11.worker-compute");
+        Assert.Equal((2u, 3u, 4u), (compute.ThreadGroupSizeX, compute.ThreadGroupSizeY, compute.ThreadGroupSizeZ));
         if (!KhaozEngineD3D11.IsPlatformSupported) return;
-        VerifyWindowsWorkerDxbc();
+        VerifyWindowsWorkerDxbc(graphics, compute);
     }
 
     [SupportedOSPlatform("windows")]
-    static void VerifyWindowsWorkerDxbc()
+    static void VerifyWindowsWorkerDxbc(GpuShaderProgram graphics, GpuComputeProgram compute)
     {
-        const string vertex = "#version 450\nlayout(location=0) in vec3 P; void main(){gl_Position=vec4(P,1);}";
-        const string fragment = "#version 450\nlayout(location=0) out vec4 C; void main(){C=vec4(1);}";
-        const string compute = "#version 450\nlayout(local_size_x=2,local_size_y=3,local_size_z=4) in; void main(){}";
         const uint flags = D3D11ShaderDebug.Optimized;
-        var baselinePair = D3D11ShaderBuild.Pair(vertex, fragment, flags, null);
+        var baselinePair = D3D11ShaderBuild.Program(graphics, flags, null);
         var baselineCompute = D3D11ShaderBuild.Compute(compute, flags, null);
         var pair = D3D11ShaderCompilation<D3D11CompiledPair>.Start(
-            () => D3D11ShaderBuild.Pair(vertex, fragment, flags, null));
+            () => D3D11ShaderBuild.Program(graphics, flags, null));
         var kernel = D3D11ShaderCompilation<D3D11CompiledCompute>.Start(
             () => D3D11ShaderBuild.Compute(compute, flags, null));
 

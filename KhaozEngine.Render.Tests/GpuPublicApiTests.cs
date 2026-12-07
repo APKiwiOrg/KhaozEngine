@@ -2,24 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests;
 
-/// <summary>
-/// Reflection guard on the GPU seam's no-leak property: nothing an outside assembly can see on the public
-/// surface of <c>KhaozEngine.Gpu</c> may be a toolchain type. The seam keeps the shader toolchain inside method
-/// bodies and exposes only engine value types / interfaces, so a toolchain type reaching a public or protected
-/// signature is an accidental seam breach the compiler would not catch.
-/// <para>
-/// THE <c>Veldrid</c> ROWS ARE KEPT ON PURPOSE AND CANNOT FAIL ANY MORE. Nothing named Veldrid is left in the
-/// graph: the incumbent backend was deleted in 18.0.0 and the toolchain it left behind was swapped for
-/// <c>Silk.NET.Shaderc</c> plus <c>Silk.NET.SPIRV.Cross</c> in the same release. The walk is kept as the
-/// pattern a future toolchain leak is caught by, because rewriting it from scratch later is the expensive
-/// half, and <c>docs/DEPENDENCY-SEAMS.md</c> carries that reasoning. The half that can still fail is
-/// <c>ArchitectureTests.NoTwoShaderToolchains</c>, which refuses the package rather than the type.
-/// </para>
-/// </summary>
+/// <summary>Checks the public GPU contract and runtime assembly boundaries.</summary>
 public class GpuPublicApiTests
 {
     [Fact]
@@ -122,49 +110,15 @@ public class GpuPublicApiTests
             string.Join("\n", leaks));
     }
 
-    /// <summary>
-    /// The IL half of the no-toolchain-edge guard (decisions P2, V-P3 and M-P3), and the half that actually
-    /// binds. <c>ArchitectureTests</c> asserts each backend declares no toolchain <c>PackageReference</c>, which
-    /// catches a deliberate edit to the project file. It cannot catch the subtler failure: a backend reaches the
-    /// toolchain through <c>KhaozEngine.Gpu</c>'s transitive closure whatever the project file says, so an
-    /// INTERNAL helper signature that mentioned one of its types would compile, would put that assembly
-    /// reference in the backend's IL, and would be invisible to every public-surface scan there is. That is
-    /// precisely why the cross-compile helper's signatures are engine types, and this is what proves it.
-    /// <para>
-    /// The rows below name <c>Veldrid</c>, which no longer exists in the graph, and they are kept for the
-    /// reason the class summary gives: the walk is the pattern, not the vendor.
-    /// </para>
-    /// </summary>
-    [Theory]
-    [InlineData("KhaozEngine.Gpu.D3D11")]
-    [InlineData("KhaozEngine.Gpu.Vulkan")]
-    [InlineData("KhaozEngine.Gpu.Metal")]
-    public void NativeGpuBackend_ReferencesNoVeldridAssembly(string backendAssemblyName)
+    [Fact]
+    public void PackageableRuntimeAssemblies_DoNotReferenceSourceShaderCompilers()
     {
-        Assembly backend = backendAssemblyName switch
-        {
-            "KhaozEngine.Gpu.D3D11" => typeof(KhaozEngine.Gpu.D3D11.KhaozEngineD3D11).Assembly,
-            "KhaozEngine.Gpu.Vulkan" => typeof(KhaozEngine.Gpu.Vulkan.KhaozEngineVulkan).Assembly,
-            _ => typeof(KhaozEngine.Gpu.Metal.KhaozEngineMetal).Assembly,
-        };
-
-        // Asserted rather than assumed: the ternary above is the one place the theory rows and the assemblies
-        // they name could drift apart, and a silent mismatch would run one row twice and the other never.
-        Assert.Equal(backendAssemblyName, backend.GetName().Name);
-
-        string[] veldrid = backend.GetReferencedAssemblies()
-            .Select(a => a.Name ?? "")
-            .Where(n => n.StartsWith("Veldrid", StringComparison.Ordinal))
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(n => n, StringComparer.Ordinal)
-            .ToArray();
-
-        bool clean = veldrid.Length == 0;
-        Assert.True(clean,
-            backendAssemblyName + " names a type from a Veldrid assembly: [" + string.Join(", ", veldrid) + "]. " +
-            "The SPIRV-Cross edge stays behind KhaozEngine.Gpu's internal SpirvCrossCompile helper, whose " +
-            "signatures are engine types (CrossCompiledPair / ShaderReflection over GpuVertexElement and " +
-            "GpuResourceLayoutDescription) exactly so calling it adds no Veldrid reference here.");
+        var tests = typeof(GpuPublicApiTests).Assembly;
+        var configuration = tests.GetCustomAttribute<AssemblyConfigurationAttribute>();
+        Assert.NotNull(configuration);
+        bool fullSolution = tests.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Any(attribute => attribute is { Key: "KhaozFullPackageBoundary", Value: "true" });
+        PackageableShaderCompilerBoundary.AssertClean(configuration.Configuration, fullSolution);
     }
 
     /// <summary>
@@ -184,7 +138,7 @@ public class GpuPublicApiTests
     {
         string[] approvedMembers =
         {
-            "IsPlatformSupported", "Register", "ValidateComputeShader", "ValidateShaderPair",
+            "IsPlatformSupported", "Register",
         };
 
         Type entryPoint = typeof(KhaozEngine.Gpu.D3D11.KhaozEngineD3D11);
@@ -224,8 +178,6 @@ public class GpuPublicApiTests
             "KhaozEngine.Gpu.D3D11.D3D11MapResultRefusal",
             "KhaozEngine.Gpu.D3D11.D3D11ObjectPlatformException",
             "KhaozEngine.Gpu.D3D11.D3D11ObjectPlatformRefusal",
-            "KhaozEngine.Gpu.D3D11.D3D11ShaderPlatformException",
-            "KhaozEngine.Gpu.D3D11.D3D11ShaderPlatformRefusal",
             "KhaozEngine.Gpu.D3D11.D3D11TimestampAdapterException",
             "KhaozEngine.Gpu.D3D11.D3D11TimestampAdapterRefusal",
             "KhaozEngine.Gpu.D3D11.D3D11WaitPolicyException",
@@ -420,7 +372,7 @@ public class GpuPublicApiTests
         var leaks = new List<string>();
 
         // GetExportedTypes returns exactly the types visible outside the assembly, including nested public types.
-        // A genuinely internal type (e.g. SpirvFrontEnd) is absent, and a public type in an Internal namespace
+        // An internal type is absent, and a public type in an Internal namespace
         // is present and therefore still checked.
         foreach (Type t in assembly.GetExportedTypes())
         {

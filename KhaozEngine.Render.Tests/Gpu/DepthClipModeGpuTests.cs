@@ -17,14 +17,6 @@ namespace KhaozEngine.Tests.Gpu
         const int NearHalfColumn = 8;
         const int FarHalfColumn = 24;
 
-        const string Vert = @"#version 450
-layout(location=0) in vec3 Pos;
-void main() { gl_Position = vec4(Pos, 1.0); }";
-
-        const string Frag = @"#version 450
-layout(location=0) out vec4 o;
-void main() { o = vec4(0.0, 1.0, 0.0, 1.0); }";
-
         /// <summary>
         /// <c>DepthClipEnabled = false</c> MEANS CLAMP, so the half of the quad in front of the near plane still
         /// rasterizes, with its depth pinned to the near value rather than discarded.
@@ -180,7 +172,9 @@ void main() { o = vec4(0.0, 1.0, 0.0, 1.0); }";
             using IGpuTexture staging = f.CreateTexture(GpuTextureDescription.Texture2D(
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Staging));
 
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(Vert, Frag);
+            var program = GpuShaderBundle.FromAssembly(typeof(DepthClipModeGpuTests).Assembly)
+                .Get("landing12Graphics.depth-clip");
+            using IGpuShaderSet shaders = f.CreateShaders(program);
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription());
 
             var pd = new GpuPipelineDescription
@@ -205,10 +199,6 @@ void main() { o = vec4(0.0, 1.0, 0.0, 1.0); }";
                 },
                 ShaderSet = shaders,
 
-                // Declared empty rather than dropped, and bound below: the native Metal backend requires the
-                // declared layout array to be the same shape as the reflection, and Veldrid's Metal backend
-                // dereferenced a null at the draw when a declared layout had no set bound. Both halves are the
-                // same requirement GpuDeviceSmokeTests documents at length.
                 ResourceLayouts = new[] { layout },
                 Outputs = fb.Outputs,
             };

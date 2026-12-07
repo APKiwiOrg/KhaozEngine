@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Tests.Gpu.RendererPerf;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -18,7 +19,7 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
         var reflection = new ReflectionApi();
         var compiler = new D3D11ShaderCompiler(live, native, null, 0x8000,
             new(true, D3D11RecordMode.Deferred, false, false), reflection);
-        using var shaders = (D3D11ShaderSet)compiler.CreateShaderSet("vertex", "pixel");
+        using var shaders = (D3D11ShaderSet)compiler.CreateShaderSet(RendererPerfToolPrograms.Graphics());
         var graphics = new GraphicsApi();
         using var pipeline = new D3D11GraphicsPipeline(live,
             new GpuPipelineDescription { ShaderSet = shaders }, graphics);
@@ -65,7 +66,7 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
         var live = new DeviceLiveness();
         var compiler = new D3D11ShaderCompiler(live, new CompilerApi(), null, 0x8000,
             new(true, D3D11RecordMode.Deferred, false, false), new ReflectionApi());
-        using var shaders = (D3D11ShaderSet)compiler.CreateShaderSet("vertex", "pixel");
+        using var shaders = (D3D11ShaderSet)compiler.CreateShaderSet(RendererPerfToolPrograms.Graphics());
         using var unspecified = new D3D11GraphicsPipeline(live,
             new GpuPipelineDescription { ShaderSet = shaders }, new GraphicsApi());
         using var single = new D3D11GraphicsPipeline(live, new GpuPipelineDescription
@@ -88,8 +89,8 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
         {
             release.Wait();
             return new(new([1, 2, 3], [1, 2, 3]),
-                D3D11ShaderEvidence.Capture("vertex", new byte[] { 1, 2, 3 }, "vertex", 0, options, reflection),
-                D3D11ShaderEvidence.Capture("pixel", new byte[] { 1, 2, 3 }, "pixel", 0, options, reflection));
+                D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "vertex"), new byte[] { 1, 2, 3 }, "vertex", 0, options, reflection),
+                D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "pixel"), new byte[] { 1, 2, 3 }, "pixel", 0, options, reflection));
         });
         using var shaders = new D3D11ShaderSet(live, preparation,
             _ => new(new NativeHandle(), new NativeHandle()));

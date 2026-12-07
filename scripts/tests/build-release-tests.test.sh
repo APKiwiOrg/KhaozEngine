@@ -48,12 +48,13 @@ chmod +x "$task_tmp/bin/dotnet" "$task_tmp/bin/git"
 export PATH="$task_tmp/bin:$PATH"
 export GITHUB_ACTIONS=true
 cd "$root"
+release_references=' -p:ShouldUnsetParentConfigurationAndPlatform=false'
 selected_only() {
-  [ "$(sed -n '1p' "$PREREQUISITE_COMMANDS")" = "dotnet build $1 -c Release --no-restore${2:-}" ]
+  [ "$(sed -n '1p' "$PREREQUISITE_COMMANDS")" = "dotnet build $1 -c Release --no-restore$release_references" ]
   [ "$(wc -l < "$PREREQUISITE_COMMANDS" | tr -d ' ')" -eq 1 ]
 }
 with_verifier() {
-  [ "$(sed -n '1p' "$PREREQUISITE_COMMANDS")" = "dotnet build $1 -c Release --no-restore" ]
+  [ "$(sed -n '1p' "$PREREQUISITE_COMMANDS")" = "dotnet build $1 -c Release --no-restore$release_references" ]
   [ "$(sed -n '2p' "$PREREQUISITE_COMMANDS")" = 'dotnet build tools/Renderer.Perf.Verify/Renderer.Perf.Verify.csproj -c Release' ]
   [ "$(wc -l < "$PREREQUISITE_COMMANDS" | tr -d ' ')" -eq 2 ]
 }
@@ -206,7 +207,7 @@ for shard in render-2 rest; do
   python3 scripts/gpu-test-shards.py build-solution metal-native "$shard" KhaozEngine.slnx "$BUILD_TARGET"
   : > "$PREREQUISITE_COMMANDS"
   bash -e -c "$native_build"
-  selected_only "$BUILD_TARGET" ' -p:ShouldUnsetParentConfigurationAndPlatform=false'
+  selected_only "$BUILD_TARGET"
 done
 export SHARD='' BUILD_TARGET=KhaozEngine.slnx
 : > "$PREREQUISITE_COMMANDS"

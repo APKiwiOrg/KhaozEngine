@@ -46,8 +46,8 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void The_GLSL_members_declare_the_fields_in_order_with_their_types_and_sizes()
         {
-            AssertMirrors<TemporalResolveUniforms>(TemporalResolveUniforms.GlslMembers, TemporalResolveUniforms.SizeInBytes);
-            AssertMirrors<TemporalDepthStoreUniforms>(TemporalDepthStoreUniforms.GlslMembers, TemporalDepthStoreUniforms.SizeInBytes);
+            AssertMirrors<TemporalResolveUniforms>(FrozenTemporalUniformDeclarations.Resolve, TemporalResolveUniforms.SizeInBytes);
+            AssertMirrors<TemporalDepthStoreUniforms>(FrozenTemporalUniformDeclarations.DepthStore, TemporalDepthStoreUniforms.SizeInBytes);
         }
 
         [Fact]
@@ -56,7 +56,7 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(16u, TemporalVisibilityUniforms.SizeInBytes);
             Assert.Equal(16, Marshal.SizeOf<TemporalVisibilityUniforms>());
             Assert.Equal(0, Offset<TemporalVisibilityUniforms>(nameof(TemporalVisibilityUniforms.PreviousJitter)));
-            AssertMirrors<TemporalVisibilityUniforms>(TemporalVisibilityUniforms.GlslMembers, 16);
+            AssertMirrors<TemporalVisibilityUniforms>(FrozenTemporalUniformDeclarations.Visibility, 16);
         }
 
         [Fact]

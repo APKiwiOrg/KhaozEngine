@@ -2,7 +2,8 @@
 
 This non-packable project owns the renderer measurement implementation, offline analysis and their
 contract tests. It stays outside `KhaozEngine.slnx` and no engine project references it. Declared
-`KhaozEngine.Tests.*` namespaces and embedded control resource names are preserved. The separately
+`KhaozEngine.Tests.*` namespaces are preserved. The build embeds the compiled Slang control and
+construction fixtures from `Gpu/RendererPerf/Shaders/programs.json`. The separately
 authorized one-fact project remains `tools/Renderer.Perf.Tests`.
 
 Run the complete headless suite from the repository root with `KE_GPU_TESTS` and
@@ -54,7 +55,9 @@ shared helper paths, allocation support, build inputs and the living contract do
 use an explicit diff selector. Manual and reusable calls select this suite explicitly. The free
 Ubuntu lavapipe, Windows D3D11 WARP and macOS Metal matrix first runs every test headlessly, then
 requires `RendererPerfWaterOpticsRecipeTests.Fft_surface_stays_within_its_bound` to pass with zero skips.
-No authorized measurement fact runs in this workflow.
+The control gate requires nine untimed device cases to pass with zero skips on direct and trusted
+workflow refs. A separate requested authorization ref runs the gate when its checkout carries the
+control tests. No authorized measurement fact runs in this workflow.
 
 After the existing free admission job resolves authorization B, `gpu-hosted-bench.yml` calls this
 validation with both B and the trusted workflow SHA. Equal refs are tested once. `renderer-bench`

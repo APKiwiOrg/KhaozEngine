@@ -22,13 +22,10 @@ public sealed class PreservingResolveGoldenTests(ITestOutputHelper output)
         using IGpuTexture early = Target(factory);
         using IGpuTexture final = Target(factory);
         using IGpuFramebuffer framebuffer = factory.CreateFramebuffer(null, msaa);
-        using IGpuShaderSet red = device.Backend == GpuBackendKind.MetalNative
-            ? MetalShader(factory, MetalVertex, MetalRed)
-            : factory.CreateShadersFromSpirv(Vertex, Red);
+        var bundle = GpuShaderBundle.FromAssembly(typeof(PreservingResolveGoldenTests).Assembly);
+        using IGpuShaderSet red = factory.CreateShaders(bundle.Get("landing12Metal.resolve-red"));
         // Bound green by geometry because a scissor edge under MSAA is not pixel exact on lavapipe.
-        using IGpuShaderSet green = device.Backend == GpuBackendKind.MetalNative
-            ? MetalShader(factory, MetalRightHalfVertex, MetalGreen)
-            : factory.CreateShadersFromSpirv(RightHalfVertex, Green);
+        using IGpuShaderSet green = factory.CreateShaders(bundle.Get("landing12Metal.resolve-green"));
         using IGpuPipeline redPipeline = Pipeline(factory, framebuffer, red);
         using IGpuPipeline greenPipeline = Pipeline(factory, framebuffer, green);
         using IGpuCommandList commands = factory.CreateCommandList();
@@ -93,61 +90,4 @@ public sealed class PreservingResolveGoldenTests(ITestOutputHelper output)
             Topology = GpuPrimitiveTopology.TriangleList,
             Outputs = framebuffer.Outputs,
         });
-
-    static IGpuShaderSet MetalShader(IGpuResourceFactory factory, string vertex, string fragment)
-        => factory.CreateShaders(new GpuShaderProgram("preserving-resolve-test", "", false,
-            new GpuShaderStageCode("triangle", default, vertex, ""),
-            new GpuShaderStageCode("shade", default, fragment, ""), []));
-
-    const string MetalVertex = """
-        #include <metal_stdlib>
-        using namespace metal;
-        vertex float4 triangle(uint id [[vertex_id]]) {
-            const float2 corners[] = { float2(-1, -1), float2(3, -1), float2(-1, 3) };
-            return float4(corners[id], 0, 1);
-        }
-        """;
-    const string MetalRightHalfVertex = """
-        #include <metal_stdlib>
-        using namespace metal;
-        vertex float4 triangle(uint id [[vertex_id]]) {
-            const float2 corners[] = { float2(0, -1), float2(2, -1), float2(0, 3) };
-            return float4(corners[id], 0, 1);
-        }
-        """;
-    const string MetalRed = """
-        #include <metal_stdlib>
-        using namespace metal;
-        fragment float4 shade() { return float4(1, 0, 0, 1); }
-        """;
-    const string MetalGreen = """
-        #include <metal_stdlib>
-        using namespace metal;
-        fragment float4 shade() { return float4(0, 1, 0, 1); }
-        """;
-
-    const string Vertex = """
-        #version 450
-        void main() {
-            vec2 p = vec2(float((gl_VertexIndex << 1) & 2), float(gl_VertexIndex & 2));
-            gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-        }
-        """;
-    const string Red = """
-        #version 450
-        layout(location=0) out vec4 Color;
-        void main() { Color = vec4(1, 0, 0, 1); }
-        """;
-    const string RightHalfVertex = """
-        #version 450
-        void main() {
-            vec2 p = vec2(float((gl_VertexIndex << 1) & 2), float(gl_VertexIndex & 2));
-            gl_Position = vec4(p.x, p.y * 2.0 - 1.0, 0.0, 1.0);
-        }
-        """;
-    const string Green = """
-        #version 450
-        layout(location=0) out vec4 Color;
-        void main() { Color = vec4(0, 1, 0, 1); }
-        """;
 }

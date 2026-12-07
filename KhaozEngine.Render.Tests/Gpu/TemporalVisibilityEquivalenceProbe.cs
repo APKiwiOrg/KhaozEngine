@@ -95,7 +95,6 @@ void main() {
     readonly List<IDisposable> _owned = [];
     readonly IGpuResourceLayout _caseLayout, _layout;
     readonly Pass _case, _d, _production, _classifier, _unruled;
-    readonly Pass? _legacyD, _materializedD;
     readonly IGpuBuffer _uniforms;
     readonly IGpuTexture[] _caseTargets;
     internal IGpuDevice Device => _gpu.GpuDevice;
@@ -106,7 +105,7 @@ void main() {
     /// <summary>A probe drawing <paramref name="hardwareSize"/> squared cases a draw, or
     /// <paramref name="softwareSize"/> squared on a software adapter.</summary>
     internal TemporalVisibilityEquivalenceProbe(int hardwareSize, int softwareSize,
-        string decisionVariant = "", bool qualifyFrozenD = false, bool slowOnly = false,
+        string decisionVariant = "", bool slowOnly = false,
         Action<IGpuDevice>? beforeShader = null)
     {
         try
@@ -128,13 +127,7 @@ void main() {
             beforeShader?.Invoke(Device);
             _case = MakeBundled("case", _caseLayout, CaseTargets.Length);
             _caseTargets = _case.Targets;
-            _d = MakePass("translated D", "", _layout, 2, compiled: TemporalFrozenOraclePrograms.DecisionProgram);
-            if (qualifyFrozenD)
-            {
-                _legacyD = MakePass("legacy D", DSource, _layout, 2);
-                _materializedD = MakePass("materialized D", TemporalVisibilityFrozenDClosure.Decision, _layout, 2,
-                    vertex: TemporalVisibilityFrozenDClosure.FullscreenVertex);
-            }
+            _d = MakePass("translated D", TemporalFrozenOraclePrograms.DecisionProgram, _layout, 2, f);
             _production = MakeBundled(slowOnly ? "decisionSlow" : "decision", _layout, 2, decisionVariant);
             _classifier = MakeBundled("classifier", _layout, 2);
             _unruled = MakeBundled("unruled", _layout, 2);
@@ -147,19 +140,16 @@ void main() {
     }
 
     Pass MakeBundled(string role, IGpuResourceLayout layout, int targets, string variant = "") =>
-        MakePass(role, "", layout, targets, compiled: TemporalVisibilityProbePrograms.Program(role, variant));
+        MakePass(role, TemporalVisibilityProbePrograms.Program(role, variant), layout, targets, Device.Factory);
 
-    Pass MakePass(string name, string source, IGpuResourceLayout layout, int targets,
-        GpuShaderProgram? compiled = null, string? vertex = null)
+    Pass MakePass(string name, GpuShaderProgram program, IGpuResourceLayout layout, int targets, IGpuResourceFactory f)
     {
-        IGpuResourceFactory f = Device.Factory;
         var textures = new IGpuTexture[targets];
         for (int i = 0; i < targets; i++)
             textures[i] = Own(f.CreateTexture(GpuTextureDescription.Texture2D((uint)Size, (uint)Size,
                 GpuPixelFormat.R32Float, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
         IGpuFramebuffer framebuffer = Own(f.CreateFramebuffer(null, textures));
-        IGpuShaderSet shaders = Own(compiled is null ? f.CreateShadersFromSpirv(vertex ?? ShaderSources.FullscreenVert, source)
-            : f.CreateShaders(compiled));
+        IGpuShaderSet shaders = Own(f.CreateShaders(program));
         IGpuPipeline pipeline = Own(f.CreateGraphicsPipeline(new GpuPipelineDescription
         {
             BlendAttachments = Enumerable.Repeat(GpuBlendAttachment.OverrideBlend, targets).ToArray(),
@@ -243,21 +233,6 @@ void main() {
         Draw(_d, set, TemporalDecisionDrawIdentity.Bundled(Device.Backend, TemporalFrozenOraclePrograms.DecisionProgram));
         float[] dFlags = TemporalTextureIo.Read(Device, _d.Targets[0]);
         float[] dChange = TemporalTextureIo.Read(Device, _d.Targets[1]);
-        if (_legacyD is not null && _materializedD is not null)
-        {
-            Draw(_materializedD, set, TemporalDecisionDrawIdentity.Legacy(Device.Backend,
-                TemporalVisibilityFrozenDClosure.FullscreenVertex, TemporalVisibilityFrozenDClosure.Decision));
-            float[] frozenFlags = TemporalTextureIo.Read(Device, _materializedD.Targets[0]);
-            float[] frozenChange = TemporalTextureIo.Read(Device, _materializedD.Targets[1]);
-            Assert.NotSame(_materializedD.Pipeline, _legacyD.Pipeline);
-            Draw(_legacyD, set, TemporalDecisionDrawIdentity.Legacy(Device.Backend, ShaderSources.FullscreenVert, DSource));
-            Assert.Equal(TemporalTextureIo.Read(Device, _legacyD.Targets[0]), frozenFlags);
-            float[] legacyChange = TemporalTextureIo.Read(Device, _legacyD.Targets[1]);
-            Assert.True(MemoryMarshal.AsBytes(legacyChange.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(frozenChange.AsSpan())),
-                "The materialized D decision changed the legacy oracle's change bits.");
-            TemporalHistorySample.Exact(seed, "translated D decision flags", frozenFlags, dFlags);
-            TemporalHistorySample.Exact(seed, "translated D signed change", frozenChange, dChange);
-        }
         Draw(_production, set, FixtureIdentity(expectSlowOnly ? "decisionSlow" : "decision", expectedDecisionVariant));
         Draw(_classifier, set, FixtureIdentity("classifier"));
         if (binade) Draw(_unruled, set, FixtureIdentity("unruled"));

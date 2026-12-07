@@ -417,8 +417,6 @@ namespace KhaozEngine.Tests.Gpu
             public IGpuSampler CreateSampler(in GpuSamplerDescription d) => throw new NotSupportedException();
             public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d) => throw new NotSupportedException();
             public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => throw new NotSupportedException();
-            public IGpuShaderSet CreateShadersFromSpirv(string v, string f) => throw new NotSupportedException();
-            public IGpuComputeShader CreateComputeShaderFromSpirv(string c) => throw new NotSupportedException();
             public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => throw new NotSupportedException();
             public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => throw new NotSupportedException();
             public IGpuCommandList CreateCommandList() => throw new NotSupportedException();

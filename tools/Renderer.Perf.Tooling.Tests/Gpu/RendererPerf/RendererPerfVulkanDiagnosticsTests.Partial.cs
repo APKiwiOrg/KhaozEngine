@@ -1,5 +1,7 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Tests.Gpu.RendererPerf;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using Silk.NET.Vulkan;
 using Xunit;
@@ -63,14 +65,20 @@ public sealed partial class RendererPerfVulkanDiagnosticsTests
     }
 
     [Fact]
-    public void Raw_flags_hard_bound_is_enforced_before_shader_identity_retention()
+    public void Bundle_flags_hard_bound_is_enforced_before_shader_identity_retention()
     {
-        int prefix = KhaozEngine.Gpu.Internal.GpuDiagnosticIdentityEncoding.Utf8.GetByteCount(
-            KhaozEngine.Gpu.Internal.SpirvFrontEnd.OptionsIdentity(""));
-        var accepted = VulkanShaderIdentity.Compute("source", new byte[] { 1, 2, 3 }, new('x', 16384 - prefix));
-        Assert.Equal(16384, KhaozEngine.Gpu.Internal.GpuDiagnosticIdentityEncoding.Utf8.GetByteCount(accepted.CompilerFlags));
-        var refusal = Assert.Throws<GpuDiagnosticFailureException>(() =>
-            VulkanShaderIdentity.Compute("source", new byte[] { 1, 2, 3 }, new('x', 16385 - prefix)));
+        var program = RendererPerfToolPrograms.Compute("grid-8");
+        var original = VulkanShaderIdentity.Program(program, program.Compute.Spirv.Span);
+        int prefix = GpuDiagnosticIdentityEncoding.Utf8.GetByteCount(original.CompilerFlags) - program.Id.Length;
+        VulkanShaderIdentity IdentityWithLabel(int bytes)
+        {
+            var labelled = new GpuComputeProgram(new('x', bytes - prefix), program.Variant, program.Compute, program.Bindings,
+                program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
+            return VulkanShaderIdentity.Program(labelled, labelled.Compute.Spirv.Span);
+        }
+
+        Assert.Equal(16384, GpuDiagnosticIdentityEncoding.Utf8.GetByteCount(IdentityWithLabel(16384).CompilerFlags));
+        var refusal = Assert.Throws<GpuDiagnosticFailureException>(() => IdentityWithLabel(16385));
         Assert.Single(refusal.Failures);
     }
 

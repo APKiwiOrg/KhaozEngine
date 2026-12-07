@@ -233,10 +233,10 @@ namespace KhaozEngine.Tests.Gpu
             Func<int, int, Vector2>? jitterOf = null, bool precisionFloor = false)
         {
             int dw = preset == TemporalUpscale.Native ? iw : iw * 3 / 2, dh = preset == TemporalUpscale.Native ? ih : ih * 3 / 2;
-            using var production = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc);
+            var submitted = new TemporalSubmittedPrograms();
+            using var production = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, submittedPrograms: submitted);
             bool nvidia = TemporalDeviceClass.IsHardwareNvidiaD3D11(production.Device);
             var oracle = nvidia ? new TemporalNvidiaHistoryOracle(output) : null;
-            var submitted = new TemporalSubmittedPrograms();
             TemporalProgramResolver Ordered(IGpuDevice device) => TemporalTestResolve.Frozen(device, D.Lock.Ordered, precisionFloor);
             using var otherD = nvidia ? new TemporalResolveRig(iw, ih, dw, dh, SceneNdc,
                 programs: Ordered, submittedPrograms: submitted) : null;
@@ -289,25 +289,30 @@ namespace KhaozEngine.Tests.Gpu
                         rig.BeginFrame();
                         if (frame > 0) rig.FillHistory(f.HistoryColour, f.HistoryState, (x, y) => f.PreviousDepth[y * iw + x]);
                         string? export = ReferenceEquals(rig, exported) ? "reasons" : ReferenceEquals(rig, kept) ? "decision" : null;
-                        List<RecordingGpuCommandList.Step>? steps = ReferenceEquals(rig, production) ? null : [];
+                        var steps = new List<RecordingGpuCommandList.Step>();
                         TemporalResolveEntry expected = ReferenceEquals(rig, otherD)
                             ? entry == TemporalResolveEntry.Fused ? TemporalResolveEntry.Split : TemporalResolveEntry.Fused
                             : entry;
                         rig.Resolve(uniforms, signals[r], submittedSteps: steps);
-                        if (export is not null)
+                        if (ReferenceEquals(rig, production))
+                        {
+                            submitted.RequireEntry(steps, expected, dw != iw || dh != ih, rig.Device.Backend,
+                                frozen: false, certified: false);
+                        }
+                        else if (export is not null)
                         {
                             string pass = TemporalDetailFixturePrograms.Prefix + (entry == TemporalResolveEntry.Fused
                                 ? "paths-resolve" : preset == TemporalUpscale.Native ? "paths-accumulate-display" : "paths-accumulate");
-                            submitted.RequirePasses(steps!, entry == TemporalResolveEntry.Fused
+                            submitted.RequirePasses(steps, entry == TemporalResolveEntry.Fused
                                 ? [(pass, export), ("temporal.depth-store", "")]
                                 : [("temporal.prepare", ""), (pass, export)]);
                         }
-                        else if (steps is not null)
+                        else
                         {
                             D.Lock release = ReferenceEquals(rig, shippedD) ? D.Lock.Precise : D.Lock.Ordered;
                             var referencePrograms = TemporalTestResolve.FrozenEntryPrograms(rig.Device.Backend, expected,
                                 dw != iw || dh != ih, release, precisionFloor, neverReleases: ReferenceEquals(rig, mutant));
-                            submitted.RequireFrozenPasses(steps, rig.Device.Backend, referencePrograms);
+                            submitted.RequireProgramPasses(steps, rig.Device.Backend, referencePrograms);
                         }
                         Assert.True(uniforms.Equals(rig.Renderer.LastUniforms),
                             $"frame {frame}: the resolve did not receive the shared uniforms");

@@ -8,7 +8,6 @@ namespace KhaozEngine.Gpu.Internal;
 internal enum GpuShaderRequestRoute
 {
     Bundled,
-    LegacyGlsl,
 }
 
 internal readonly record struct GpuShaderRequestStage(GpuShaderStages Stage, string EntryPoint, GpuDiagnosticDigest Payload);
@@ -40,28 +39,9 @@ internal static class GpuShaderRequestObservation
     {
         var observer = Observer;
         if (observer is null) return;
-        observer(new(backend, GpuShaderRequestRoute.Bundled, program.Id, program.Variant, default,
+        observer(new(backend, GpuShaderRequestRoute.Bundled, program.Id, program.Variant, new GpuShaderCompileOptions(program.PreciseMath),
             [BundleStage(backend, GpuShaderStages.Compute, program.Compute)]));
     }
-
-    internal static void Observe(GpuBackendKind backend, string vertexGlsl, string fragmentGlsl, GpuShaderCompileOptions options)
-    {
-        var observer = Observer;
-        if (observer is null) return;
-        observer(new(backend, GpuShaderRequestRoute.LegacyGlsl, null, null, options,
-            [LegacyStage(GpuShaderStages.Vertex, vertexGlsl), LegacyStage(GpuShaderStages.Fragment, fragmentGlsl)]));
-    }
-
-    internal static void Observe(GpuBackendKind backend, string computeGlsl, GpuShaderCompileOptions options)
-    {
-        var observer = Observer;
-        if (observer is null) return;
-        observer(new(backend, GpuShaderRequestRoute.LegacyGlsl, null, null, options,
-            [LegacyStage(GpuShaderStages.Compute, computeGlsl)]));
-    }
-
-    static GpuShaderRequestStage LegacyStage(GpuShaderStages stage, string? text)
-        => new(stage, "main", GpuDiagnosticIdentityEncoding.Bytes(Encoding.UTF8.GetBytes(text ?? ""), "glsl.utf8/1"));
 
     internal static GpuShaderRequestStage BundleStage(GpuBackendKind backend, GpuShaderStages stage, GpuShaderStageCode code)
         => backend switch

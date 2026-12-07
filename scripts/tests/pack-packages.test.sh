@@ -6,11 +6,14 @@ trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/bin"
 export PACK_COMMANDS="$fixture/commands"
 export PACK_STAGES="$fixture/stages"
+export PACK_OUTPUT="$fixture/artifact output"
 cat > "$fixture/bin/dotnet" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" >> "$PACK_COMMANDS"
 printf '%s\n' "$KHAOZ_NATIVE_STAGE" >> "$PACK_STAGES"
-exit "${PACK_FAIL:-0}"
+[ "${PACK_FAIL:-0}" = 0 ] || exit "$PACK_FAIL"
+mkdir -p "$PACK_OUTPUT"
+cp "$PACK_ARTIFACT" "$PACK_OUTPUT/Fixture.1.0.0.nupkg"
 STUB
 chmod +x "$fixture/bin/dotnet"
 export PATH="$fixture/bin:$PATH"
@@ -22,9 +25,23 @@ pack() {
   code=0
   stage_arg=$1
   shift
-  KHAOZ_NATIVE_STAGE=$stage_arg sh "$root/scripts/pack-packages.sh" -c Release -o artifact-output --no-build "$@" || code=$?
+  PACK_ARTIFACT=${PACK_ARTIFACT:-"$fixture/runtime.nupkg"} KHAOZ_NATIVE_STAGE=$stage_arg \
+    sh "$root/scripts/pack-packages.sh" -c Release -o "$PACK_OUTPUT" --no-build "$@" || code=$?
 }
 
+archive() {
+  python3 -B - "$@" <<'PY'
+import sys
+from zipfile import ZipFile
+
+with ZipFile(sys.argv[1], "w") as package:
+    package.writestr("Fixture.nuspec", "<package><metadata><id>Fixture</id><version>1.0.0</version></metadata></package>")
+    for artifact in sys.argv[2:]:
+        package.writestr(artifact, b"fixture payload")
+PY
+}
+
+archive "$fixture/runtime.nupkg" lib/net10.0/Vortice.D3DCompiler.dll runtimes/linux-x64/native/libkhaoz_native.so
 stage="$fixture/verified stage"
 python3 -B "$root/scripts/tests/pack-stage-fixture.py" stage "$root" "$stage"
 stage=$(cd "$stage" && pwd -P)
@@ -34,9 +51,9 @@ pack "$relative_stage"
 expected_domains=$(awk '$2 != "core" { print $2 }' "$root/native/areas.txt" | LC_ALL=C sort -u | paste -sd ';' -)
 expected_domains=$(printf '%s' "$expected_domains" | sed 's/;/%3B/g')
 cat > "$fixture/expected" <<EOF
-pack KhaozEngine.slnx -c Release -o artifact-output --no-build
-pack tools/Coverage.Verify/Coverage.Verify.csproj -c Release -o artifact-output --no-build
-pack native/KhaozEngine.Native.csproj -c Release -o artifact-output --no-build -p:KhaozNativeStage=$stage -p:KhaozNativeDomains=$expected_domains
+pack KhaozEngine.slnx -c Release -o $PACK_OUTPUT --no-build -p:ShouldUnsetParentConfigurationAndPlatform=false
+pack tools/Coverage.Verify/Coverage.Verify.csproj -c Release -o $PACK_OUTPUT --no-build
+pack native/KhaozEngine.Native.csproj -c Release -o $PACK_OUTPUT --no-build -p:KhaozNativeStage=$stage -p:KhaozNativeDomains=$expected_domains
 EOF
 if [ "$code" != 0 ] || ! cmp "$fixture/expected" "$PACK_COMMANDS"; then
   echo "FAIL: complete stage, expected the full pack inventory (exit $code)"
@@ -74,8 +91,19 @@ for fault in absent missing-rid wrong-rid wrong-digest stale-inputs wrong-image 
   fi
 done
 
+for artifact in lib/net10.0/KhaozEngine.ShaderBuild.dll lib/net10.0/Silk.NET.SPIRV.Cross.dll \
+    runtimes/win-x64/native/shaderc_shared.dll runtimes/linux-x64/native/libspirv-cross.so.1 \
+    tools/osx-arm64/native/libslang-compiler.dylib; do
+  archive "$fixture/compiler.nupkg" "$artifact"
+  PACK_ARTIFACT="$fixture/compiler.nupkg" pack "$stage"
+  if [ "$code" != 1 ]; then
+    echo "FAIL: compiler payload $artifact, expected exit 1, got $code"
+    failures=$((failures + 1))
+  fi
+done
+
 PACK_FAIL=17 pack "$stage"
 [ "$code" = 17 ]
 [ "$(wc -l < "$PACK_COMMANDS" | tr -d ' ')" = 1 ]
 [ "$failures" = 0 ]
-printf '%s\n' 'pack-packages: argument forwarding, verified stage, refusal before pack and failure propagation passed'
+printf '%s\n' 'pack-packages: argument forwarding, stage validation, compiler payload refusal and failure propagation passed'

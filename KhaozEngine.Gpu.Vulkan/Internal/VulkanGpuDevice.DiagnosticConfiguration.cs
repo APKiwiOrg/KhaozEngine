@@ -36,14 +36,13 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDeviceDiagnosticConfi
     }
     static GpuEffectiveDiagnosticConfiguration EffectiveConfiguration(Vk vk, PhysicalDevice device,
         VulkanPhysicalDeviceRead read, VulkanHeadlessDiagnosticSettings settings, VulkanPipelineDiagnostics diagnostics,
-        VulkanInstanceValidation validation, string? pipelineCache, string? spirvCache)
+        VulkanInstanceValidation validation, string? pipelineCache)
         => new(GpuBackendKind.VulkanNative, AdapterKey(vk, device),
             "VkPhysicalDeviceProperties.driverVersion=" + read.PipelineCacheIdentity.DriverVersion.ToString(CultureInfo.InvariantCulture),
             settings.Diagnostics, diagnostics.CaptureFlags != 0, false, false, !validation.EnabledLayers.IsEmpty,
             diagnostics.StatisticsSupported, diagnostics.CaptureFlags != 0, (uint)diagnostics.CaptureFlags,
-            [new("frontend", SpirvFrontEndPin.Identity), new("toolchain", SpirvToolchainVersion.Identity)],
-            [new("cache.pipeline", pipelineCache ?? "disabled"), new("cache.spirv", spirvCache ?? "disabled"),
-             new("cache.spirv.memo", settings.CompileCache.ToString()), new("drain", "timeline"),
+            [new("frontend", "khaozengine.shader-bundle/1")],
+            [new("cache.pipeline", pipelineCache ?? "disabled"), new("drain", "timeline"),
              new("frames-in-flight", settings.FramesInFlight.ToString(CultureInfo.InvariantCulture)), new("recording", "vulkan-native"),
              new("validation.actual", validation.DiagnosticConfiguration)]);
 }

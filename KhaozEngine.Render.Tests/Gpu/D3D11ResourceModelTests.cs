@@ -140,12 +140,7 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- structured buffers stay RAW (C2) ------------------------------------------------------------
 
-        /// <summary>
-        /// DECISION C2. Both structured kinds get a full-range RAW byte-address view over a plain default-usage
-        /// buffer, because SPIRV-Cross emits a GLSL storage block as a <c>ByteAddressBuffer</c> and a
-        /// stride-shaped structured view would not be what the compiled shader reads. A read-write block is still
-        /// readable, so it takes both views.
-        /// </summary>
+        /// <summary>Checks the RAW views used by bundled HLSL storage buffers.</summary>
         [Fact]
         public void StructuredBuffers_TakeRawViews()
         {
@@ -448,12 +443,7 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- the input layout ----------------------------------------------------------------------------
 
-        /// <summary>
-        /// Every vertex element is a <c>TEXCOORD</c> and the INDEX carries all the meaning, counted across all
-        /// buffer slots in order rather than restarting per slot. That is what the cross-compiled HLSL declares,
-        /// because SPIRV-Cross emits each GLSL location as <c>TEXCOORD&lt;location&gt;</c>, and a per-slot restart
-        /// would collide slot 1's first element with slot 0's.
-        /// </summary>
+        /// <summary>Checks that the input layout assigns consecutive TEXCOORD indices across slots.</summary>
         [Fact]
         public void SemanticIndices_RunContiguouslyFromZeroAcrossSlots()
         {

@@ -4,7 +4,6 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
-using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -33,41 +32,22 @@ public sealed class TemporalVisibilityGatherGpuTests(ITestOutputHelper output)
     // pinned by the asymmetric Task 2 quad: x (0,1), y (1,1), z (1,0), w (0,0).
     static readonly (int X, int Y)[] Offsets = [(0, 1), (1, 1), (1, 0), (0, 0)];
 
-    internal static string Program(bool gather) => @"#version 450
-layout(set=0,binding=0) uniform texture2D Source;
-layout(set=0,binding=1) uniform sampler LinearClamp;
-layout(location=0) out vec4 oX;
-layout(location=1) out vec4 oY;
-layout(location=2) out vec4 oZ;
-layout(location=3) out vec4 oW;
-vec4 bytes(uint bits) {
-    return vec4(float(bits & 255u), float((bits >> 8) & 255u), float((bits >> 16) & 255u),
-        float(bits >> 24)) / 255.0;
-}
-void main() {
-    ivec2 at = ivec2(gl_FragCoord.xy);
-    vec4 values = " + (gather
-        ? "textureGather(sampler2D(Source, LinearClamp), vec2(at + ivec2(1)) / vec2(textureSize(sampler2D(Source, LinearClamp), 0)), 0)"
-        : @"vec4(texelFetch(sampler2D(Source, LinearClamp), at + ivec2(0, 1), 0).r,
-        texelFetch(sampler2D(Source, LinearClamp), at + ivec2(1, 1), 0).r,
-        texelFetch(sampler2D(Source, LinearClamp), at + ivec2(1, 0), 0).r,
-        texelFetch(sampler2D(Source, LinearClamp), at, 0).r)") + @";
-    uvec4 bits = floatBitsToUint(values);
-    oX = bytes(bits.x); oY = bytes(bits.y); oZ = bytes(bits.z); oW = bytes(bits.w);
-}
-";
-
-    [Fact]
-    public void BothOracleProgramsCompileForEveryBackend()
+    [Theory]
+    [InlineData("gather", true)]
+    [InlineData("load", false)]
+    public void BothOracleProgramsCompileForEveryBackend(string variant, bool gather)
     {
-        ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, Program(true), "visibility gather bits");
-        ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, Program(false), "visibility load bits");
+        var program = TemporalVisibilityProbePrograms.Program("gather-oracle", variant);
+        Assert.Collection(program.Bindings,
+            source => Assert.Equal((0, 0, GpuResourceKind.TextureReadOnly), (source.Set, source.Binding, source.Kind)),
+            sampler => Assert.Equal((0, 1, GpuResourceKind.Sampler), (sampler.Set, sampler.Binding, sampler.Kind)));
+        TemporalShadowGatherCompileTests.RequireVisibilityOracleSampling(program.Fragment, gather);
     }
 
     [GpuTheory]
     [MemberData(nameof(Cases))]
     public void EveryGatherComponentEqualsLoadBits(int width, int height, bool depth)
-        => CheckGather(width, height, depth, null);
+        => CheckGather(width, height, depth, TemporalVisibilityProbePrograms.Program("gather-oracle", "gather"));
 
     [GpuTheory]
     [InlineData(false)]
@@ -75,7 +55,7 @@ void main() {
     public void SlangGatherComponentsKeepTheLegacyLoadBits(bool depth)
         => CheckGather(1707, 960, depth, TemporalVisibilityProbePrograms.Program("gather"));
 
-    void CheckGather(int width, int height, bool depth, GpuShaderProgram? compiled)
+    void CheckGather(int width, int height, bool depth, GpuShaderProgram gather)
     {
         using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
         IGpuDevice device = gpu.GpuDevice;
@@ -84,8 +64,8 @@ void main() {
         using IGpuTexture source = device.Factory.CreateTexture(GpuTextureDescription.Texture2D((uint)width,
             (uint)height, format, GpuTextureUsage.Sampled));
         device.UpdateTexture(source, input, 0, 0, (uint)width, (uint)height);
-        byte[][] gathered = Render(device, source, Program(true), compiled);
-        byte[][] loaded = Render(device, source, Program(false));
+        byte[][] gathered = Render(device, source, gather);
+        byte[][] loaded = Render(device, source, TemporalVisibilityProbePrograms.Program("gather-oracle", "load"));
         var misses = new long[4];
         var seen = new bool[4, 256];
         var examples = new List<string>();
@@ -172,7 +152,7 @@ void main() {
         return MemoryMarshal.AsBytes(bits.AsSpan()).ToArray();
     }
 
-    static byte[][] Render(IGpuDevice device, IGpuTexture source, string fragment, GpuShaderProgram? compiled = null)
+    static byte[][] Render(IGpuDevice device, IGpuTexture source, GpuShaderProgram program)
     {
         var owned = new List<IDisposable>();
         T Own<T>(T item) where T : IDisposable { owned.Add(item); return item; }
@@ -186,9 +166,7 @@ void main() {
             IGpuResourceLayout layout = Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Source", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
-            IGpuShaderSet shaders = Own(compiled is null
-                ? factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert, fragment)
-                : factory.CreateShaders(compiled));
+            IGpuShaderSet shaders = Own(factory.CreateShaders(program));
             IGpuPipeline pipeline = Own(factory.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendAttachments = Enumerable.Repeat(GpuBlendAttachment.OverrideBlend, 4).ToArray(),

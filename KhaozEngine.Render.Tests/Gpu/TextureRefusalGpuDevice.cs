@@ -48,9 +48,7 @@ internal sealed class TextureRefusalGpuDevice(IGpuDevice inner, uint width, uint
     public IGpuSampler CreateSampler(in GpuSamplerDescription d) => inner.Factory.CreateSampler(d);
     public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d) => inner.Factory.CreateResourceLayout(d);
     public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => inner.Factory.CreateResourceSet(d);
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => inner.Factory.CreateShadersFromSpirv(vertex, fragment);
     public IGpuShaderSet CreateShaders(GpuShaderProgram program) => inner.Factory.CreateShaders(program);
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => inner.Factory.CreateComputeShaderFromSpirv(source);
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => inner.Factory.CreateGraphicsPipeline(d);
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => inner.Factory.CreateComputePipeline(d);
     public IGpuCommandList CreateCommandList() => inner.Factory.CreateCommandList();

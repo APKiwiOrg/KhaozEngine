@@ -468,6 +468,13 @@ Dispatch checks the bound layout for each reflected active set before encoding.
 A storage image binds the entire Private texture, including all array slices, with shader read and write access.
 The candidate advertises compute in its feature mask.
 
+`khaoz_gpu_commands_read_attachment_clear_state` reads the open or sealed Metal recording on its
+recording thread. Initialize `size` and `version` in `khaoz_gpu_attachment_clear_state` before calling.
+The count advances when a render encoder successfully begins with queued clears. The pending color
+mask and depth/stencil flag describe the clears still queued. The query performs no encoding or GPU
+wait. A new recording starts with an empty snapshot. Reads validate owner, command kind and record
+header. Refusals preserve the caller's record. Vulkan reports the typed unsupported reason.
+
 The Vulkan candidate reads the limits from the selected physical device. Compute recording
 ends rendering before dispatch. Storage writes and read-only buffer accesses are tracked for
 the sets reachable through the current pipeline layout. A conflicting draw or dispatch emits

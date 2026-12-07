@@ -672,11 +672,10 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(GpuResourceOwnershipRefusal.MissingResource, missingGraphics.Reason);
             Assert.Equal(GpuFramebufferRefusal.NoAttachments, noAttachments.Reason);
 
-            if (!MetalTestProvider.IsCandidate)
-            {
-                var malformed = Assert.Throws<ShaderValidationException>(() => factory.CreateShadersFromSpirv("", ""));
-                Assert.Equal(ShaderValidationRefusal.FrontEndCompileFailed, malformed.Reason);
-            }
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalResourceGpuTests).Assembly).Get("msaa-solid");
+            using IGpuShaderSet shaders = factory.CreateShaders(program);
+            shaders.EnsureCompilationReady();
+
         }
 
         [GpuFact]
@@ -691,11 +690,6 @@ namespace KhaozEngine.Tests.Gpu
             var missing = Assert.Throws<GpuResourceOwnershipArgumentException>(
                 () => device.Factory.CreateComputePipeline(default));
             Assert.Equal(GpuResourceOwnershipRefusal.MissingResource, missing.Reason);
-            if (!MetalTestProvider.IsCandidate)
-            {
-                var malformed = Assert.Throws<ShaderValidationException>(() => device.Factory.CreateComputeShaderFromSpirv(""));
-                Assert.Equal(ShaderValidationRefusal.FrontEndCompileFailed, malformed.Reason);
-            }
         }
 
         [GpuFact]

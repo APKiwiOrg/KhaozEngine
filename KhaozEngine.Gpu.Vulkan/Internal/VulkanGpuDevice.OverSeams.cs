@@ -49,7 +49,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 shaderApi,
                 pipelineApi,
                 pipelineCache: null,
-                spirvBytes: null,
                 maxDynamicUniformBuffers,
                 framesInFlight, GpuDispatchLimits.FullUIntRange,
                 windowed, stagingMaps: stagingMaps);

@@ -83,8 +83,8 @@ evidence, rather than scope-name matching or inferred tick gaps. Parent annotati
 `UnscopedDeferredClears`. False availability identifies absent backend provenance, not zero deferral.
 Read these annotations before calling an interval draw work. Deferred loads, encoder-ending stores and
 state re-emission remain part of the native bracket. Explicit resolves complete their encoder sequence
-within their scope but leave pending clears untouched. Texture copies flush those clears and are labelled
-when they consume them. Buffer copies, dispatches and mip generation leave them pending. The full
+within their scope but leave pending clears untouched. The coverage guide lists the
+[commands that consume a pending clear](EQUIPMENT-COVERAGE.md#verification-boundaries). The full
 [boundary semantics](EQUIPMENT-COVERAGE.md#verification-boundaries) describe those cases.
 The counting wrapper retains its existing default framebuffer-store fallback. These measurements do not
 cover the scene owner's dead-attachment discard optimization, and the new provenance does not alter it.
@@ -303,14 +303,14 @@ held per-pass frame by the 2 GiB unit budget divided by 16,944 frames.
 The recorder builds its metric keys once per recorder, and the codec encodes each layout's sorted order once,
 so report bytes are identical to encoding the same metrics as a map.
 
-Shader identities hash the exact UTF-8 bytes of the GLSL sources, including composed programs and shared
-fragments, and the raw embedded bundle bytes for SpriteBatch (`bundle.KhaozEngine.Render2D`) and Render3D
-(`bundle.KhaozEngine.Render3D`), including the model and shadow programs. This ties authorizations to the
-shader inputs the measurement uses. Multiline C# literals retain their source file's checkout line endings
-when compiled.
-GLSL providers and temporal uniform declarations use `text eol=lf` in `.gitattributes`, alongside embedded
-control shaders and approvals. The `*.slang` rule and the build step's LF normalization make the bundle bytes
-match across hosts.
+Shader identities hash the exact UTF-8 bytes of the recorded source witnesses and live Slang control sources
+and the raw embedded bundle bytes for SpriteBatch (`bundle.KhaozEngine.Render2D`), Render3D
+(`bundle.KhaozEngine.Render3D`) and the renderer tooling assembly. The tooling bundle owns the executable
+control programs and the construction and replay fixtures. Each live control work hash includes its
+corpus digest, which records the Slang sources and the selected SPIR-V, HLSL and MSL payloads.
+Multiline C# literals retain their source file's checkout line endings when compiled.
+Frozen shader witnesses, temporal uniform declarations and approvals use `text eol=lf` in `.gitattributes`.
+The `*.slang` rule and the build step's LF normalization make the bundle bytes match across hosts.
 Normalizing only the hash would hide source changes and detach the identity from the compiler input.
 New exact-byte providers must join the attributes and `RendererPerfIdentityCheckoutTests` inventory.
 That class also refuses any string hashed into `ShaderSha256` that carries a carriage return, so a provider
@@ -642,7 +642,7 @@ share this codec and its production-to-replay correspondence checks.
 Bundled recipes retain the program id, variant and backend in their content identity. Cold replay
 resolves that key from the Render3D or sprite bundle and verifies each entry point and its decoded
 SPIR-V bytes or exact MSL or HLSL text before creating the shader. For compute, it also verifies all
-three workgroup dimensions. GLSL recipes omit the bundle reference and retain their existing identity.
+three workgroup dimensions. Archived GLSL recipes use their original identity without a bundle reference.
 
 `GpuDiagnosticDigest` carries a nullable SHA-256, provenance, status and reason. Available identities
 require a lowercase 64-digit hash of actual nonempty bytes. Unsupported or Invalid identities require
@@ -677,6 +677,14 @@ immutable verified artifact. The control corpus contains exactly `chain.comp`, `
 `fma.comp`, `dependent.comp`, `fullscreen` and `depth-read`. Compute local sizes are 1, 256, 64
 and 64. Both graphics pairs use zero. Every record retains its four shader hashes, positive store
 count and nonnegative instruction counts.
+
+The GLSL-era control corpus and definitions are retained as frozen evidence. Historical tests check
+each published unit's exact authorization manifest and archived control sidecars against its summary.
+A separate test runs the public directory verifier with the archived Linux T4 manifest and control
+sidecars, plus synthetic receipt, timing and compiler evidence. The repository does not retain the
+original run directories. The verifier checks historical control definitions against their recorded
+corpus and work hashes independently of the current bundle. Captured GLSL recipes remain readable as
+data. Replay requires a resolved compiled program and refuses legacy source with a typed reason.
 
 The verified artifact retains actual handle identities and no-follow directory-entry
 identities, refuses hard-link aliases, and rechecks all retained files and parent directories at the
@@ -959,6 +967,9 @@ compact invariant-culture output. JSON and the retained inputs remain the reprod
 Summary Markdown revalidates the retained raw report and references before computing eligibility,
 reasons and distributions. Cached success cannot override failed raw evidence at publication.
 A changed recipe, driver or protocol starts a new baseline series with the prior result retained.
+The Slang control bundle starts a new series because it changes the authorized control work hashes.
+Comparisons across the GLSL and Slang series refuse. A bundle-era baseline uses new units and fresh
+authorizations.
 
 
 ## Publishing a baseline
@@ -1021,8 +1032,8 @@ Keep earlier files and publish new units under new names. An I/O failure can lea
 which remains evidence of that failed publication rather than permission to overwrite it.
 
 Store reviewed summaries under `docs/performance/renderer/`, and profile publications under
-`docs/performance/water-optics/`, with the original received artifacts retained in their workflow run. The publisher does not commit files or dispatch follow-up work.
-The current pair is [index-full-linux-t4-baseline-full-windows-t4-baseline](performance/renderer/index-full-linux-t4-baseline-full-windows-t4-baseline.md):
+`docs/performance/water-optics/`, with the corresponding workflow run as the source of the original artifacts. The publisher does not commit files or dispatch follow-up work.
+The GLSL-era T4 baseline pair is [index-full-linux-t4-baseline-full-windows-t4-baseline](performance/renderer/index-full-linux-t4-baseline-full-windows-t4-baseline.md):
 Tesla T4 Linux Vulkan and Windows D3D11 full units at workload `4b72a73f9` on `gpu-t4-linux` and `gpu-t4-windows`, with the
 graphics clock locked at 1,095 MHz. The first pair, at workload `2243d40a7`, stays in
 [docs/performance/renderer/](performance/renderer/index-full-linux-full-windows.md), and its

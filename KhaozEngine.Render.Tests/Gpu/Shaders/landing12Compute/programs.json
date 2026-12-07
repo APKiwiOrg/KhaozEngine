@@ -1,0 +1,19 @@
+{
+  "programs": [
+    { "id": "landing12Compute.fft-stage", "source": "fftStage.slang", "compute": "computeMain" },
+    { "id": "landing12Compute.image-sample", "source": "imageSample.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "landing12Compute.image-write", "source": "imageWrite.slang", "compute": "computeMain" },
+    { "id": "landing12Compute.reduce", "source": "reduce.slang", "compute": "computeMain" },
+    { "id": "landing12Compute.scalar-default", "source": "multiplyAdd.slang", "compute": "computeMain",
+      "variants": [{ "name": "", "defines": { "COMPUTE": "1" } }, { "name": "unqualified", "defines": { "COMPUTE": "1", "UNQUALIFIED": "1" } }] },
+    { "id": "landing12Compute.scalar-precise", "source": "multiplyAdd.slang", "compute": "computeMain", "computePreciseMath": true,
+      "variants": [{ "name": "", "defines": { "COMPUTE": "1" } }] },
+    { "id": "landing12Compute.timestamp", "source": "timestamp.slang", "compute": "computeMain" },
+    { "id": "landing12Compute.uniform-alias", "source": "uniformAlias.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "landing12Compute.vertex-default", "source": "multiplyAdd.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "" }, { "name": "unqualified", "defines": { "UNQUALIFIED": "1" } }] },
+    { "id": "landing12Compute.vertex-precise", "source": "multiplyAdd.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true },
+    { "id": "landing12Compute.vertex-pull", "source": "vertexPull.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "landing12Compute.vertex-recolour", "source": "vertexRecolour.slang", "compute": "computeMain" }
+  ]
+}

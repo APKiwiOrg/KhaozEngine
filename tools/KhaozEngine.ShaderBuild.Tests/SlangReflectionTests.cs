@@ -122,6 +122,7 @@ public sealed class SlangReflectionTests
     }
 
     [Theory]
+    [InlineData("Image", """{ "kind": "resource", "baseShape": "texture2D", "feedback": true }""")]
     [InlineData("Source", """{ "kind": "resource", "baseShape": "textureBuffer" }""")]
     [InlineData("Image", """{ "kind": "resource", "baseShape": "texture2D", "array": true, "multisample": true, "access": "write" }""")]
     [InlineData("Image", """{ "kind": "resource", "baseShape": "texture3D", "array": true, "access": "write" }""")]
@@ -133,8 +134,8 @@ public sealed class SlangReflectionTests
 
         var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(StorageProgramId, Changed("spirv"), Changed("metal"), Changed("hlsl")));
 
-        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
-        Assert.Equal(parameter, refusal.Parameter);
+        Assert.Equal((ShaderBuildFailure.ResourceKindUnsupported, StorageProgramId, parameter),
+            (refusal.Failure, refusal.ProgramId, refusal.Parameter));
     }
 
     [Theory]

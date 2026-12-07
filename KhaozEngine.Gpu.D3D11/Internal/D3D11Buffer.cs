@@ -7,37 +7,7 @@ using Vortice.DXGI;
 
 namespace KhaozEngine.Gpu.D3D11.Internal
 {
-    /// <summary>
-    /// <see cref="IGpuBuffer"/> for the native Direct3D 11 backend: one <c>ID3D11Buffer</c> plus the EAGER views
-    /// its declared usage earns, created here at construction and never on the draw path (decision X1).
-    /// <para>
-    /// A UNIFORM BUFFER IS RING-BACKED, AND ITS IDENTITY STILL NEVER CHANGES (decisions U1 and U3). The native
-    /// buffer is created <c>DYNAMIC</c> plus <c>CPU_ACCESS_WRITE</c> at its 256-aligned size times the frame count
-    /// rather than at the size the caller asked for, and <see cref="Ring"/> is what every write to it goes
-    /// through. <see cref="SizeInBytes"/> stays the LOGICAL size the seam asked for, because that is the number a
-    /// resource set's pinned <see cref="GpuBufferRange"/> was resolved against and the number a range check has to
-    /// use. Nothing above this type ever learns the buffer is larger.
-    /// </para>
-    /// <para>
-    /// STRUCTURED BUFFERS ARE RAW, AND THAT IS DECISION C2 RATHER THAN A SHORTCUT. Both structured kinds get a
-    /// <c>DEFAULT</c>-usage buffer with <c>BufferAllowRawViews</c> and a FULL-RANGE byte-address view, and
-    /// <see cref="GpuBufferDescription.StructureByteStride"/> stays advisory. SPIRV-Cross emits a GLSL storage
-    /// block as a <c>ByteAddressBuffer</c> or an <c>RWByteAddressBuffer</c>, so a stride-shaped structured view
-    /// would not be what the compiled shader reads. Keeping this identical to the incumbent was why the ocean
-    /// compute kernels keep working.
-    /// </para>
-    /// <para>
-    /// FULL RANGE, not a per-binding window. The incumbent cached one view per distinct offset and size pair,
-    /// which is the lazy-creation shape decision X1 exists to remove. The seam never binds a sub-range of a
-    /// structured buffer (only a uniform buffer takes a <see cref="GpuBufferRange"/>, and a constant-buffer bind
-    /// carries its window in the bind call rather than in a view), so one view over the whole buffer is the entire
-    /// requirement.
-    /// </para>
-    /// <para>
-    /// Disposal is gated on <see cref="DeviceLiveness"/>, decision X3: destroying the device already freed
-    /// every child object, so a wrapper disposed afterwards must do nothing rather than release twice.
-    /// </para>
-    /// </summary>
+    /// <summary>Owns a Direct3D 11 buffer with a logical size independent of uniform-ring backing.</summary>
     internal sealed class D3D11Buffer : IGpuBuffer, ID3D11RingBacked, ID3D11BindableViews, ID3D11ReadableStaging
     {
         readonly DeviceLiveness _liveness;

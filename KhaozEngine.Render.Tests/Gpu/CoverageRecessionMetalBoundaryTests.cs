@@ -6,11 +6,93 @@ using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D.Diagnostics;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu;
 
-public sealed class CoverageRecessionMetalBoundaryTests
+public sealed class CoverageRecessionMetalBoundaryTests(ITestOutputHelper output)
 {
+    [GpuTheory]
+    [InlineData("draw")]
+    [InlineData("copy")]
+    [InlineData("mipmap")]
+    [InlineData("rebind")]
+    [InlineData("end")]
+    public void Native_recording_attributes_the_last_clear_to_its_consumer(string consumer)
+    {
+        if (!MetalDormancy.NativeDeviceAvailable(output)) return;
+        using var device = MetalTestProvider.CreateHeadless();
+        var factory = device.Factory;
+        var description = new GpuTextureDescription(4, 4, GpuPixelFormat.R8G8B8A8UNorm,
+            GpuTextureUsage.RenderTarget | GpuTextureUsage.GenerateMipmaps, mipLevels: 2);
+        using var colour = factory.CreateTexture(description);
+        using var replacement = factory.CreateTexture(description);
+        using var depth = factory.CreateTexture(GpuTextureDescription.Texture2D(4, 4, GpuPixelFormat.D32FloatS8UInt, GpuTextureUsage.DepthStencil));
+        using var framebuffer = factory.CreateFramebuffer(depth, colour);
+        using var replacementFramebuffer = factory.CreateFramebuffer(null, replacement);
+        using var shaders = factory.CreateShaders(GpuShaderBundle.FromAssembly(typeof(CoverageRecessionMetalBoundaryTests).Assembly).Get("msaa-solid"));
+        using var pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
+        {
+            ShaderSet = shaders,
+            ResourceLayouts = [],
+            VertexLayouts = [],
+            Outputs = framebuffer.Outputs,
+            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
+            DepthStencil = GpuDepthStencilState.Disabled,
+            Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, false, false),
+            Topology = GpuPrimitiveTopology.TriangleList,
+        });
+        using var commands = new CommandTallyGpuCommandList(factory.CreateCommandList());
+        int scope = 0;
+        var observed = new CoverageRecessionDeferredClears(() => scope);
+        commands.ClearObserver = attachment => observed.Cleared(commands.Inner, attachment);
+        commands.CommandCompletedObserver = () => observed.Observe(commands.Inner);
+
+        observed.Discover();
+        commands.Begin();
+        Record();
+        observed.Freeze(1);
+        commands.Begin();
+        observed.BeginFrame(commands.Inner, 0);
+        Record();
+        device.Submit(commands.Inner);
+        device.WaitForIdle();
+
+        Assert.True(observed.Available(0));
+        int consumingScope = consumer == "end" ? -1 : 4;
+        var consumptions = observed.For(0).ToArray();
+        Assert.Equal(2, consumptions.Length);
+        Assert.Contains(new CoverageRecessionDeferredClears.Consumption(new(2, 1, 0), consumingScope), consumptions);
+        Assert.Contains(new CoverageRecessionDeferredClears.Consumption(new(3, 2, -1), consumingScope), consumptions);
+
+        void Record()
+        {
+            commands.SetFramebuffer(framebuffer);
+            scope = 0;
+            commands.ClearColorTarget(0, Color.Black);
+            scope = 1;
+            commands.ClearColorTarget(0, Color.White);
+            scope = 2;
+            commands.ClearDepthStencil(1f);
+            scope = 3;
+            var refusal = Assert.Throws<GpuRecordingStateException>(() => commands.Draw(3));
+            Assert.Equal(GpuRecordingStateRefusal.GraphicsPipelineNotBound, refusal.Reason);
+            observed.Observe(commands.Inner);
+            scope = 4;
+            if (consumer == "copy") commands.CopyTexture(colour, replacement);
+            else if (consumer == "mipmap") commands.GenerateMipmaps(colour);
+            else if (consumer == "rebind") commands.SetFramebuffer(replacementFramebuffer);
+            else if (consumer == "draw")
+            {
+                commands.SetPipeline(pipeline);
+                commands.Draw(3);
+            }
+            scope = -1;
+            commands.End();
+            observed.Observe(commands.Inner);
+        }
+    }
+
     [Theory]
     [InlineData("setup.writer", "mesh.reader", false, "draw")]
     [InlineData("unrelated.A", "unrelated.B", true, "draw")]
@@ -94,7 +176,7 @@ public sealed class CoverageRecessionMetalBoundaryTests
 
     internal static MetalGraphicsPipeline Pipeline(MetalRingHarness harness, GpuOutputDescription outputs)
     {
-        var table = MetalShaderIndexTable.Build([], [], "clear-attribution");
+        var table = MetalShaderIndexTable.FromEntries([], "clear-attribution");
         var shaders = new MetalShaderSet(harness.Liveness,
             [new(MetalShaderStage.Vertex, default, default), new(MetalShaderStage.Fragment, default, default)], table);
         var description = new GpuPipelineDescription

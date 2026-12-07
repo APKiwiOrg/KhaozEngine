@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
-using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
@@ -13,6 +13,8 @@ namespace KhaozEngine.Tests.Render3D;
 /// The production twin deliberately retains the original ordered arithmetic.</summary>
 public sealed class TemporalLockZeroBypassTests
 {
+    const string HlslReleaseCall = @"\btemporalReleaseLock_\d+\s*\(";
+
     public static IEnumerable<object[]> ReleasePrograms() => HistoricalTemporalVisibilityPrograms.GraphicsPrograms()
         .Where(p => p.FragmentGlsl.Contains(ShaderSources.TemporalLockReleaseGlsl, StringComparison.Ordinal))
         .Select(p => new object[] { p.Name });
@@ -29,6 +31,10 @@ public sealed class TemporalLockZeroBypassTests
         Assert.Equal(expected.SelectMany(name => new[] { name, name + "FullyLit" })
                 .Concat(TemporalLockReleaseSpirv.DetailIncluders).OrderBy(name => name, StringComparer.Ordinal),
             ReleasePrograms().Select(row => (string)row[0]).OrderBy(name => name, StringComparer.Ordinal));
+        foreach (var program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms()
+            .Where(p => p.FragmentGlsl.Contains(ShaderSources.TemporalLockReleaseGlsl, StringComparison.Ordinal)))
+            Assert.StartsWith("#version 450\n#extension GL_EXT_control_flow_attributes : require\n", program.FragmentGlsl,
+                StringComparison.Ordinal);
     }
 
     [Fact]
@@ -49,55 +55,54 @@ public sealed class TemporalLockZeroBypassTests
     }
 
     [Theory]
-    [MemberData(nameof(ReleasePrograms))]
-    public void EveryCompiledReleaseKeepsAllTwelveBarriersInsideOneFallbackBranch(string programName)
+    [MemberData(nameof(TemporalLockReleaseCompiledTests.BundledPrograms), MemberType = typeof(TemporalLockReleaseCompiledTests))]
+    public void EveryCompiledReleaseKeepsAllTwelveBarriersInsideOneFallbackBranch(string id, string variant, int releases)
     {
-        ShippedGraphicsProgram program = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().Single(p => p.Name == programName);
-        var instructions = TemporalLockReleaseSpirv.Instructions(
-            TemporalLockReleaseSpirv.Fragment(program.FragmentGlsl)).ToArray();
-        var thirtyOne = instructions.Where(i => i.Op == 43 && i.Words.Length == 4 && i.Words[3] == 31)
-            .Select(i => i.Words[2]).ToHashSet();
-        var shifts = instructions.Where(i => i.Op == 194 && thirtyOne.Contains(i.Words[4]))
-            .Select(i => i.Words[2]).ToHashSet();
-        int[] barriers = Enumerable.Range(0, instructions.Length).Where(n => instructions[n].Op == 197
-            && (shifts.Contains(instructions[n].Words[3]) || shifts.Contains(instructions[n].Words[4]))).ToArray();
-        int releases = TemporalLockReleaseSpirv.Releases(program.Name);
-        Assert.Equal(12 * releases, barriers.Length);
-        // Each release's twelve barriers share one block, and that block is the whole fallback of its own branch.
-        var blocks = barriers.GroupBy(n => Array.FindLastIndex(instructions, n, i => i.Op == 248)).ToArray();
-        Assert.Equal(releases, blocks.Length);
-        foreach (var block in blocks)
-        {
-            int label = block.Key;
-            int nextLabel = Array.FindIndex(instructions, label + 1, i => i.Op == 248);
-            Assert.True(block.Count() == 12 && block.All(n => n < nextLabel), program.Name + " barriers escaped their block");
-            Assert.Equal(247, instructions[label - 2].Op); // OpSelectionMerge
-            Assert.Equal(2u, instructions[label - 2].Words[2]); // SelectionControl DontFlatten
-            Assert.Equal(250, instructions[label - 1].Op); // OpBranchConditional
-            uint fallback = instructions[label].Words[1], merge = instructions[label - 2].Words[1];
-            uint[] branch = instructions[label - 1].Words;
-            Assert.True(branch[2] == fallback && branch[3] == merge || branch[3] == fallback && branch[2] == merge,
-                program.Name + " does not branch around the entire ordered release");
-        }
+        var program = Render3DShaderBundle.Get(id, variant);
+        Assert.Equal(releases, TemporalArtifactRoles.Work(program).Releases);
+        var failures = TemporalBundledSpirv.Inspect(program, program.Fragment.Spirv.Span);
+        Assert.DoesNotContain(TemporalBundledSpirv.Failure.LockBarriers, failures);
+        Assert.DoesNotContain(TemporalBundledSpirv.Failure.LockGuard, failures);
     }
 
     [Theory]
-    [MemberData(nameof(ReleasePrograms))]
-    public void EveryReleaseEmitsAnHlslBranchAroundAllTwelveBarriers(string programName)
+    [MemberData(nameof(TemporalLockReleaseCompiledTests.BundledPrograms), MemberType = typeof(TemporalLockReleaseCompiledTests))]
+    public void EveryReleaseEmitsAnHlslBranchAroundAllTwelveBarriers(string id, string variant, int releases)
     {
-        ShippedGraphicsProgram program = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().Single(p => p.Name == programName);
-        Assert.StartsWith("#version 450\n#extension GL_EXT_control_flow_attributes : require\n", program.FragmentGlsl,
-            StringComparison.Ordinal);
-        string hlsl = SpirvCrossCompile.GlslPairToHlsl(program.VertexGlsl, program.FragmentGlsl, program.Name).FragmentSource;
-        // The fine still gate's early return is hinted too, so a release's branch is one that holds barrier ORs.
-        Match[] branches = Regex.Matches(hlsl, @"\[branch\]\s+if\s*\([^{}]*\)\s*\{(?<release>[^{}]*)\}")
-            .Where(branch => Regex.IsMatch(branch.Groups["release"].Value, @"(?<!\|)\|(?!\|)")).ToArray();
-        Assert.Equal(TemporalLockReleaseSpirv.Releases(program.Name), branches.Length);
-        foreach (Match branch in branches)
-            Assert.Equal(12, Regex.Matches(branch.Groups["release"].Value, @"(?<!\|)\|(?!\|)").Count);
-        string unhinted = program.FragmentGlsl.Replace("[[dont_flatten]] ", "", StringComparison.Ordinal);
-        Assert.DoesNotContain("[branch]", SpirvCrossCompile.GlslPairToHlsl(program.VertexGlsl, unhinted,
-            program.Name + " unhinted").FragmentSource, StringComparison.Ordinal);
+        string hlsl = Render3DShaderBundle.Get(id, variant).Fragment.Hlsl;
+        AssertHlslReleaseBranches(hlsl, releases, hinted: true);
+    }
+
+    [Fact]
+    public void UnhintedLockControlOmitsTheHlslBranchHint()
+    {
+        var bundle = GpuShaderBundle.FromAssembly(typeof(TemporalLockZeroBypassTests).Assembly);
+        var unhinted = bundle.Get("temporalVisibilityProbe.lock-unhinted");
+        var hinted = bundle.Get("temporalVisibilityProbe.lock");
+        Assert.Equal(hinted.Bindings.ToArray(), unhinted.Bindings.ToArray());
+        AssertHlslReleaseBranches(hinted.Fragment.Hlsl, 1, hinted: true);
+        AssertHlslReleaseBranches(unhinted.Fragment.Hlsl, 1, hinted: false);
+        Assert.DoesNotContain("[branch]", unhinted.Fragment.Hlsl, StringComparison.Ordinal);
+    }
+
+    static void AssertHlslReleaseBranches(string hlsl, int releases, bool hinted)
+    {
+        // Fine calls the same guarded lock helper from its candidate and history paths.
+        int fineCalls = Regex.Matches(hlsl, @"=\s*detailEvaluateLock_\d+\s*\(").Count;
+        Assert.Equal(releases == 2 ? releases : 0, fineCalls);
+        int guardedCalls = Math.Min(releases, 1);
+        var calls = Regex.Matches(hlsl, @"=\s*" + HlslReleaseCall);
+        Assert.Equal(guardedCalls, calls.Count);
+        var branches = Regex.Matches(hlsl, @"(?<hint>\[branch\]\s+)?\bif\s*\([^{}]*\)\s*\{\s*\w+\s*=\s*" + HlslReleaseCall);
+        Assert.Equal(guardedCalls, branches.Count);
+        Assert.All(branches, branch => Assert.Equal(hinted, branch.Groups["hint"].Success));
+        if (releases == 0) return;
+
+        var release = Assert.Single(Regex.Matches(hlsl, @"\bfloat\s+" + HlslReleaseCall + @"[^{}]*\{(?<body>[^{}]*)\}"));
+        Assert.Equal(TemporalLockReleaseSpirv.BarriersPerRelease,
+            Regex.Matches(release.Groups["body"].Value, @"\bordered_\d+\s*\(").Count);
+        Assert.Matches(@"\bfloat\s+ordered_\d+\([^{}]*\)\s*\{\s*return\s+asfloat\([^{}]*?(?<!\|)\|(?!\|)",
+            hlsl);
     }
 
     [Fact]

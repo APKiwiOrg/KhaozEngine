@@ -7,27 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests;
 
-/// <summary>
-/// Guards the shipped Linux host-native flatten (issue 722). Silk.NET reaches GLFW, OpenAL Soft,
-/// <c>libshaderc_shared</c> and <c>libspirv-cross</c> through its own path resolver rather than
-/// <c>[DllImport]</c>, and on Linux that resolver probes <c>runtimes/&lt;DISTRO rid&gt;/native</c> while the
-/// packages ship under the portable rid, so nothing loads until the natives sit FLAT beside the assemblies.
-/// The rule is an MSBuild asset, so the contract is asserted against the on-disk files the way
-/// <see cref="CetCompatDefaultTests"/> does. Four separate silent failure modes are covered: the file being
-/// renamed out of the import, the csproj forgetting to pack it, an umbrella
-/// <c>ProjectReference</c> suppressing the Build asset so it never reaches a consumer at all, and a
-/// native-carrying package shipping without a copy of its own.
-/// <para>
-/// THE LAST ONE IS ISSUE 723. The 722 fix ships the rule in <c>KhaozEngine.Foundation</c> only, and
-/// <c>Foundation</c> is not in the dependency closure of <c>KhaozEngine.Gpu</c>, <c>KhaozEngine.Windowing</c> or
-/// <c>KhaozEngine.Audio</c>. A project that references one of those on its own and takes no umbrella, say a
-/// Linux shader tool on <c>Gpu</c> alone, got nothing and still died with "Could not load from any of the
-/// possible library names". The three packages that carry the natives now pack the SAME physical file under
-/// their own <c>&lt;PackageId&gt;.targets</c> name, which NuGet auto-imports with no <c>Import</c> line needed.
-/// Landing two copies in one build is an override rather than an error, because the target definitions are
-/// byte-identical, and it changes asset flow nowhere: no <c>PrivateAssets</c> moved.
-/// </para>
-/// </summary>
+/// <summary>Guards the Linux native asset flattening needed by GLFW and OpenAL Soft.</summary>
 public class HostNativesFlattenTests
 {
     const string RuleFile = "KhaozEngine.HostNatives.targets";
@@ -179,8 +159,6 @@ public class HostNativesFlattenTests
     /// case Foundation cannot reach, because Foundation is in none of their dependency closures.
     /// </summary>
     [Theory]
-    [InlineData("KhaozEngine.Gpu", "build")]
-    [InlineData("KhaozEngine.Gpu", "buildTransitive")]
     [InlineData("KhaozEngine.Windowing", "build")]
     [InlineData("KhaozEngine.Windowing", "buildTransitive")]
     [InlineData("KhaozEngine.Audio", "build")]
@@ -200,11 +178,6 @@ public class HostNativesFlattenTests
             + "consumer that references it without an umbrella gets the Linux flatten (issue 723)");
     }
 
-    /// <summary>
-    /// AND THERE IS STILL EXACTLY ONE PHYSICAL COPY OF THE RULE. Six more pack entries is the cheap half of
-    /// issue 723 only while they all point at the same file: a second copy on disk is the drift this whole
-    /// class exists to stop, and it would be invisible until the two behaved differently on someone's Linux box.
-    /// </summary>
     [Fact]
     public void Rule_file_scan_skips_nested_git_worktrees()
     {

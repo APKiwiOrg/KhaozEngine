@@ -174,8 +174,6 @@ namespace KhaozEngine.Tests.Gpu
             public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d)
                 => Inner.CreateResourceLayout(d);
             public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => Inner.CreateResourceSet(d);
-            public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-                => Inner.CreateShadersFromSpirv(vertGlsl, fragGlsl);
             public IGpuShaderSet CreateShaders(GpuShaderProgram program) => Inner.CreateShaders(program);
             public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => Inner.CreateGraphicsPipeline(d);
             public IGpuCommandList CreateCommandList()
@@ -184,8 +182,6 @@ namespace KhaozEngine.Tests.Gpu
                 CommandLists.Add(cl);
                 return cl;
             }
-            public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
-                => Inner.CreateComputeShaderFromSpirv(computeGlsl);
             public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
                 => Inner.CreateComputePipeline(d);
             public IGpuFence CreateFence()

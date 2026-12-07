@@ -86,7 +86,7 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
         {
             var configuration = frozen?.EffectiveConfiguration(
                 identity.RegistryId ?? throw new InvalidOperationException("The Metal provider did not report its registry ID."),
-                identity.DeviceClass?.Contains("Debug", StringComparison.Ordinal) == true, "device-memory", compileCache: false);
+                identity.DeviceClass?.Contains("Debug", StringComparison.Ordinal) == true, stageCache: "device-memory");
             var device = new CppMetalDevice(handle, configuration);
             if (observe) MetalDeviceObservation.ReportCreated(device, identity, DeviceLog);
             return new(device, null, null);

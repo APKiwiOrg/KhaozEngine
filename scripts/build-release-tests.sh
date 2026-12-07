@@ -17,7 +17,9 @@ if [ "${GITHUB_ACTIONS:-}" != true ] && [ -z "${KhaozNativeLibPath:-}" ] && [ -d
     printf 'Native physics stage unavailable (exit %s). Building Release tests without it.\n' "$status" >&2
   fi
 fi
-dotnet build "$target" -c Release "$@"
+# MSBuild unsets Configuration on references the built solution does not list, so they would build in Debug.
+# https://learn.microsoft.com/dotnet/api/microsoft.build.tasks.assignprojectconfiguration.shouldunsetparentconfigurationandplatform
+dotnet build "$target" -c Release "$@" -p:ShouldUnsetParentConfigurationAndPlatform=false
 normalized_target=$target
 case "${OS:-}" in
   Windows_NT) normalized_target=$(printf '%s\n' "$target" | tr '\\' '/') ;;

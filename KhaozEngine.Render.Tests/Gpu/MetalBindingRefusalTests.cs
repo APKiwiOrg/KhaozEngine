@@ -13,7 +13,7 @@ public sealed class MetalBindingRefusalTests
     public void FlushRefusesAResourceInTheWrongArgumentSpace()
     {
         var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
-        records.SetIndexTable(MetalBindProgram.Table());
+        records.SetIndexTable(MetalBindProgram.BundledTable());
         var set = MetalBindProgram.Set(new MetalBoundResource(MetalIndexSpace.Texture, new FakeMetalBindable(1), 0, 0, false));
         records.Record(0, set, 0);
         var sink = new FakeMetalEncoderSink(new FakeMetalEncoderCalls());

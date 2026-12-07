@@ -6,35 +6,14 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// Proof test (c) for the compute seam: a 2D radix-2 Stockham FFT on the GPU, checked three ways.
-    ///
-    /// This one is deliberate rather than incidental. The FFT ocean program that consumes this seam is built on
-    /// exactly this kernel, so validating it here means the algorithm is proved on Metal, Direct3D11 and Vulkan
-    /// before any ocean code exists, and a later failure can be attributed to the ocean rather than to the transform
-    /// or the compute plumbing under it. <see cref="ComputeShaders.FftStage"/> is the seed pattern.
-    ///
-    /// The three checks build on each other:
-    /// <list type="number">
-    ///   <item>A CPU reference implementation of the same Stockham butterfly transforms an impulse into a flat
-    ///   spectrum, the textbook pair. That is what makes the reference trustworthy (a plain <c>[Fact]</c>, so it runs
-    ///   in the fast GPU-free lane too).</item>
-    ///   <item>The GPU forward transform of a deterministic pseudo-random grid matches that reference elementwise.</item>
-    ///   <item>Forward then inverse returns the original grid, which catches a sign or normalization error that a
-    ///   self-consistent forward pass alone would not.</item>
-    /// </list>
-    ///
-    /// Every stage uses its own submit + drain, exercising explicit cross-list ordering. Dependent storage-buffer
-    /// dispatches in one command list are also ordered by <see cref="IGpuCommandList"/>, without an intermediate
-    /// drain. N stays at 64 (12 dispatches per 2D transform) to keep the native software-rasterizer proof small.
-    /// </summary>
+    /// <summary>Checks the bundled Stockham compute seam used by the shipped ocean.row and ocean.column programs against an independent CPU oracle.</summary>
     public sealed class ComputeFftGpuTests
     {
         const int N = 64;                     // transform size per axis; 64x64 complex grid
         const int Stages = 6;                 // log2(N)
-        const uint GroupSize = 64;            // matches ComputeShaders.FftStage's local_size_x
+        const uint GroupSize = 64;
 
-        /// <summary>A complex value, laid out to match the GLSL <c>struct Complex { vec2 v; }</c>.</summary>
+        /// <summary>One complex value occupying eight bytes in the FFT storage buffers.</summary>
         [StructLayout(LayoutKind.Sequential)]
         struct Cx
         {
@@ -42,8 +21,7 @@ namespace KhaozEngine.Tests.Gpu
             public Cx(float r, float i) { R = r; I = i; }
         }
 
-        /// <summary>One stage's parameter block, matching the std140 uniform in <see cref="ComputeShaders.FftStage"/>
-        /// (four uints then two floats; the block rounds up to 32 bytes).</summary>
+        /// <summary>One Stockham stage's 32-byte parameter block.</summary>
         [StructLayout(LayoutKind.Sequential)]
         struct FftParams
         {
@@ -116,7 +94,8 @@ namespace KhaozEngine.Tests.Gpu
                 _dev = dev;
                 IGpuResourceFactory f = dev.Factory;
 
-                var shader = f.CreateComputeShaderFromSpirv(ComputeShaders.FftStage);
+                var program = GpuShaderBundle.FromAssembly(typeof(ComputeFftGpuTests).Assembly).GetCompute("landing12Compute.fft-stage");
+                var shader = f.CreateComputeShader(program);
                 _owned.Add(shader);
                 Assert.Equal(GroupSize, shader.ThreadGroupSizeX);
 
@@ -129,7 +108,7 @@ namespace KhaozEngine.Tests.Gpu
                 _pipeline = f.CreateComputePipeline(new GpuComputePipelineDescription(shader, _layout));
                 _owned.Add(_pipeline);
 
-                uint stride = (uint)Marshal.SizeOf<Cx>();   // 8: the GLSL std430 stride of a Complex element
+                uint stride = (uint)Marshal.SizeOf<Cx>();
                 uint bytes = (uint)(N * N) * stride;
                 _a = f.CreateBuffer(new GpuBufferDescription(bytes, GpuBufferUsage.StructuredBufferReadWrite, stride));
                 _b = f.CreateBuffer(new GpuBufferDescription(bytes, GpuBufferUsage.StructuredBufferReadWrite, stride));
@@ -197,7 +176,6 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
-        // ---- CPU reference implementation (same butterfly as ComputeShaders.FftStage) ----
 
         static Cx[] CpuFft2D(Cx[] grid, bool inverse)
         {

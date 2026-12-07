@@ -28,7 +28,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// on <c>(set, binding, stage)</c> where <c>binding</c> is the element's POSITION in this array and
     /// <c>set</c> is this layout's position in the pipeline's array. That positional assumption is the same one
     /// <c>VulkanDescriptorPolicy.BindingsFor</c> ships on, it is checked from both ends
-    /// (<see cref="MetalShaderIndexTable.Build"/> refuses a decorated pair outside the declared arrays, and
+    /// (the compiled index table checks binding positions, and
     /// <see cref="MetalShaderIndexTable.RequireLayoutShape"/> refuses a pipeline whose declared array is a
     /// different shape), and holding the elements in order is the whole of what this type owes it.</para>
     ///

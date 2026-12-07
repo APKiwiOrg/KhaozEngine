@@ -54,7 +54,7 @@
 # shard name. Every push and pull_request path, a bake dispatch and a renderTestFilter dispatch stay one job
 # per leg.
 # Sharded jobs restore and build only their assigned test projects and their references (#1472). Rest also
-# builds Render.Tests on Windows for FXC validation and on Vulkan for shader-cache verification. Unsharded
+# builds Render.Tests on Windows for FXC validation. Unsharded
 # paths still build KhaozEngine.slnx. Reduced solutions explicitly preserve Release on project references
 # and reject Debug output. The build selection does not change test selection or coverage guards.
 #
@@ -206,12 +206,7 @@
 #      is that test, and each leg's artifact is now committed as it comes.
 #   4. After that, the push/PR legs VERIFY what was baked, each leg against its own family.
 #
-# Running the matrix WITHOUT the GPU shader disk caches (#614):
-#   Dispatch with disableGpuDiskCache = true. Every leg's test step and the sync job then set all backend
-#   cache variables to `off`, plus KE_SPIRV_CACHE for the in-memory front-end memo (#640), so no backend
-#   reads or writes an entry and nothing is compiled once and reused for the whole run. That is the A/B
-#   for a flake that could be a warm cache entry read back wrong: the same commit, cacheless. Every other
-#   trigger leaves the variables blank, which is the default location and the shipped behaviour.
+# The disableGpuDiskCache input disables the Direct3D 11 DXBC and Vulkan driver pipeline caches.
 #
 # Software rasterizers (the Windows and Linux runners have no real GPU):
 #   * Linux uses Mesa lavapipe (software Vulkan). The workflow looks the lavapipe ICD manifest up in the
@@ -353,23 +348,9 @@ on:
         type: choice
         default: push
         options: [deep, push, capture]
-      # THE DISCRIMINATING KNOB FOR #614, and the reason it is an INPUT rather than a branch edit is that the
-      # thing it has to split is per-boot. The metal-native leg fails roughly one varying GPU test per boot on
-      # the hosted paravirtual adapter, deterministically wrong when it is wrong, and one hypothesis is the
-      # shader disk caches: a warm entry read back on an unhealthy boot is a stable wrong answer, where an
-      # adapter fault would be expected to vary. Splitting those needs the SAME commit run with the caches off,
-      # which a workflow input gives and a code change does not.
-      #
-      # ALL THREE LEGS, not the metal one, which is what keeps the A/B honest. The three backends' caches are one
-      # mechanism (KhaozEngine.Gpu/Internal/GpuDiskCache), so a dispatch that disabled one leg's cache would
-      # compare a cacheless macOS run against cached Windows and Linux runs and could not say whether a
-      # difference belonged to the cache or to the leg. Every leg reads the same value from the workflow-level
-      # GPU_DISK_CACHE below.
-      #
-      # Default false, so every unattended dispatch, the cron and every push run exactly as before: blank is the
-      # shipped default (the cache in its default location), not a third state.
+      # The same switch reaches the main matrix and the Vulkan sync-validation job.
       disableGpuDiskCache:
-        description: 'Run with the GPU shader disk caches OFF on every leg (the #614 cache-vs-adapter split)'
+        description: 'Disable the Direct3D 11 DXBC and Vulkan pipeline disk caches.'
         type: boolean
         default: false
       renderTestFilter:
@@ -389,20 +370,7 @@ on:
 permissions:
   contents: read
 
-# WHAT THE THREE BACKENDS' CACHE VARIABLES READ, as ONE expression, at the WORKFLOW level rather than per job.
-# The other shared predicates in this file (VULKAN_VALIDATION_ARMED, METAL_DEEP_TIER) are job-level because
-# they read `matrix`, which does not exist above a job. This one reads only the event and the input, and it has
-# readers in TWO jobs: the matrix legs' test step and the sync job's. A copy per job is exactly how the pair
-# would stop agreeing, and a dispatch where one job still cached would make the run's own name false.
-#
-# `off` is one of GpuDiskCache.ResolveDirectory's five disable words (off / 0 / false / no / none, trimmed and
-# case-insensitive). Anything else is taken as a DIRECTORY PATH verbatim, which is why the disable side has to
-# be a word from that set and not, say, an empty path: a typo lands the cache in a directory named after the
-# typo and the run reads as cacheless while caching.
-#
-# EMPTY IS THE SHIPPED DEFAULT AND NOT A THIRD STATE. A blank value resolves to the default location under
-# local-app-data exactly as an unset variable does, so every non-dispatch trigger is byte-identical to before
-# this input existed.
+# GpuDiskCache resolves a blank value to the platform default path.
 env:
   GPU_DISK_CACHE: ${{ (github.event_name == 'workflow_dispatch' && inputs.disableGpuDiskCache) && 'off' || '' }}
 
@@ -1055,22 +1023,6 @@ jobs:
         shell: bash
         run: sh scripts/test-native-physics-stage.sh
 
-      # TRIPWIRE for the Linux native load path. Silk.NET resolves its natives through its OWN path resolver,
-      # which on Linux asks for the distro rid (ubuntu.24.04-x64) and so never looks under runtimes/linux-x64,
-      # where the packages ship them. Directory.Build.targets copies the host rid's natives flat into the output
-      # for exactly that reason, and the comment there carries the full story. When that copy stops happening the
-      # symptom is hundreds of tests failing inside a shaderc type initializer, which reads like a shader bug and
-      # is not one, so assert the files are where the resolver looks instead.
-      - name: Assert the host natives landed beside the assemblies (Linux)
-        if: matrix.os == 'ubuntu-latest' && !startsWith(matrix.shard, 'projects-')
-        shell: bash
-        run: |
-          out=KhaozEngine.Render.Tests/bin/Release/net10.0
-          for lib in libshaderc_shared.so libspirv-cross.so; do
-            test -f "$out/$lib" || { echo "MISSING: $out/$lib"; ls -l "$out" | head -40; exit 1; }
-          done
-          ls -l "$out"/*.so
-
       - name: Prepare Vulkan provider evidence
         if: matrix.vulkanEvidence
         uses: ./.github/actions/vulkan-suite-setup
@@ -1282,40 +1234,6 @@ jobs:
       # guest leg, because a guest owned no family and could only have verified references being replaced
       # mid-run. From 17.41.0 every leg owns the family it reads (row 2 of #683), so every leg is a bake leg
       # and the condition is gone with the goldenGuest column it read.
-      # Once per leg, on the primary entry, which is the `rest` shard when the full suite is sharded (#1438).
-      - name: Vulkan shader cache cold warm and disabled verification
-        if: github.event_name == 'workflow_dispatch' && matrix.backend == 'vulkan-native' && matrix.primary == '1' && matrix.provider != 'candidate' && !inputs.disableGpuDiskCache
-        env:
-          KE_GPU_TESTS: '1'
-          KE_GRAPHICS_BACKEND: vulkan-native
-          KE_SPIRV_CACHE: 'off'
-          KE_VULKAN_PIPELINE_CACHE: 'off'
-        shell: bash
-        run: |
-          set -o pipefail
-          mkdir -p TestResults
-          spirv_probe_cache=$(mktemp -d)
-          trap 'rm -rf "$spirv_probe_cache"' EXIT
-          probe() {
-            dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build --no-restore --filter FullyQualifiedName~Repeated_raw_shader_requests_report_glsl_compiles --logger "console;verbosity=detailed" 2>&1 | tee "TestResults/spirv-cache-$1.log"
-          }
-          for pass in cold warm; do
-            KE_VULKAN_SPIRV_CACHE="$spirv_probe_cache" probe "$pass"
-          done
-          KE_VULKAN_SPIRV_CACHE=off probe disabled
-          python3 - <<'PY'
-          import pathlib, re
-          def counts(mode):
-              output = pathlib.Path(f"TestResults/spirv-cache-{mode}.log").read_text()
-              match = re.search(r"Initial raw shader GLSL compiles: (\d+)\. Second raw shader GLSL compiles: (\d+)\.", output)
-              assert match, f"Missing compiler counters for {mode}"
-              return tuple(map(int, match.groups()))
-          cold, warm, disabled = counts("cold"), counts("warm"), counts("disabled")
-          assert cold == (2, 0), ("cold", cold)
-          assert warm == (0, 0), ("warm", warm)
-          assert disabled == (2, 2), ("disabled", disabled)
-          print(f"SPIR-V compile counters: cold={cold}, warm={warm}, disabled={disabled}")
-          PY
 
       - name: Run test suite
         # Named, because the shard report below records this step's outcome and the per-backend `full suite`
@@ -1501,23 +1419,8 @@ jobs:
           KE_POOL_WATCH_DIR: ${{ github.workspace }}/TestResults/pool-watch
           # Logging must not suspend the test host. Dumps belong to an explicit diagnostic run.
           KE_POOL_WATCH_DUMP: ''
-          # THE THREE SHADER DISK CACHES, ALL FROM ONE VALUE (#614). Blank on every ordinary trigger, which is
-          # the shipped default location, and `off` on a dispatch that asked for it. Each variable belongs to one
-          # backend and is inert on the other two legs, so setting all three on every leg costs nothing and is
-          # what makes the cacheless dispatch uniform: KE_METAL_MSL_CACHE is MetalMslCache's, KE_D3D11_SHADER_CACHE
-          # is D3D11DxbcCache's, KE_VULKAN_SPIRV_CACHE is SpirvBytesCache's, and KE_VULKAN_PIPELINE_CACHE is
-          # VulkanPipelineCacheFile's. They resolve
-          # through GpuDiskCache, which is where the disable words live.
-          KE_METAL_MSL_CACHE: ${{ env.GPU_DISK_CACHE }}
           KE_D3D11_SHADER_CACHE: ${{ env.GPU_DISK_CACHE }}
           KE_VULKAN_PIPELINE_CACHE: ${{ env.GPU_DISK_CACHE }}
-          KE_VULKAN_SPIRV_CACHE: ${{ env.GPU_DISK_CACHE }}
-          # AND THE IN-MEMORY ONE, from the same value (#640). SpirvCompileCache is not a disk cache and holds
-          # nothing across boots, so it cannot serve the stale entry #614 is looking for. It CAN serve one bad
-          # emission to every test in a process, which is a shape a cacheless A/B has to be able to rule out, and
-          # a run described as cacheless that still memoized would be describing itself falsely. It takes the same
-          # five disable words, so the one value drives every cache.
-          KE_SPIRV_CACHE: ${{ env.GPU_DISK_CACHE }}
           # ARMED ON EVERY LEG ON A BAKE DISPATCH since 17.41.0. It used to be held empty on the two guest legs
           # for every trigger (decisions I3 and V-T1), because GoldenCompare.BakeRefusal turns KE_UPDATE_GOLDENS=1
           # under a family the backend does not own into a hard failure BY DESIGN, and a routine bake for some
@@ -1753,7 +1656,6 @@ jobs:
         env:
           KE_GPU_TESTS: '1'
           KE_GRAPHICS_BACKEND: ${{ matrix.backend }}
-          KE_METAL_MSL_CACHE: ${{ env.GPU_DISK_CACHE }}
           METAL_COMPARISON: ${{ matrix.metalEvidence }}
         run: |
           mkdir -p device-evidence
@@ -1761,7 +1663,6 @@ jobs:
             echo "leg: ${{ matrix.backend }} on ${{ matrix.runner }}"
             echo "run: ${{ github.run_id }} attempt ${{ github.run_attempt }} (${{ github.sha }})"
             echo "image: ${ImageVersion:-unknown}"
-            echo "gpu disk caches: ${KE_METAL_MSL_CACHE:-(default location)}"
             sw_vers || true
             uname -mrs || true
             # THE HOST BEHIND THE VM, which is #614's live hypothesis and the reading system_profiler does not
@@ -2274,14 +2175,7 @@ jobs:
           KE_VULKAN_DEVICE: llvmpipe
           KE_VULKAN_REQUIRED: '1'
           KE_VULKAN_VALIDATION: sync
-          # THE SAME ONE VALUE THE MATRIX LEGS READ (#614). This job is part of the run, so a cacheless dispatch
-          # that left it caching would make the dispatch's own description false, which is the same objection
-          # this file already records against an artifact whose name is false. Only the Vulkan variable can do
-          # anything here. Both its shader front-end cache and pipeline cache take the same switch.
           KE_VULKAN_PIPELINE_CACHE: ${{ env.GPU_DISK_CACHE }}
-          KE_VULKAN_SPIRV_CACHE: ${{ env.GPU_DISK_CACHE }}
-          # The in-memory front-end memo, off on the same terms as the matrix legs (#640).
-          KE_SPIRV_CACHE: ${{ env.GPU_DISK_CACHE }}
         # pipefail explicitly, for the reason the matrix job's test step states: this is a gating command and
         # its exit code must not depend on an implicit shell option.
         #

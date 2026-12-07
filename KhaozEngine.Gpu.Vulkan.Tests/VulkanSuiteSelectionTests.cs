@@ -9,6 +9,7 @@ using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
+[Collection("Vulkan candidate")]
 public sealed class VulkanSuiteSelectionTests
 {
     [Theory]
@@ -45,11 +46,16 @@ public sealed class VulkanSuiteSelectionTests
             "The resource belongs to another device.", "resource") { ExpectedOwner = owner };
 
     [VulkanSuiteFact]
-    public void ShadercCompilesWithTheAuditLoaderInstalled()
+    public void BundledGraphicsIsAdmittedWithTheAuditLoaderInstalled()
     {
-        byte[] module = SpirvFrontEnd.ToSpirv(
-            "#version 450\nvoid main() { gl_Position = vec4(0.0); }", GpuShaderStages.Vertex);
-        Assert.Equal(0x07230203u, BinaryPrimitives.ReadUInt32LittleEndian(module));
+        var program = GpuShaderBundle.FromAssembly(typeof(VulkanSuiteSelectionTests).Assembly).Get("draw-uniform");
+        Assert.Equal(0x07230203u, BinaryPrimitives.ReadUInt32LittleEndian(program.Vertex.Spirv.Span));
+        Assert.Equal(0x07230203u, BinaryPrimitives.ReadUInt32LittleEndian(program.Fragment.Spirv.Span));
+
+        VulkanTestProvider.Register();
+        using var context = GpuDeviceContext.CreateHeadless(GpuBackendKind.VulkanNative);
+        using IGpuShaderSet shaders = context.GpuDevice.Factory.CreateShaders(program);
+        Assert.Same(program, Assert.IsAssignableFrom<IGpuShaderSetProgram>(shaders).Program);
     }
 
     [VulkanSuiteFact]

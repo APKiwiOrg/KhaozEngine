@@ -6,49 +6,7 @@ using KhaozEngine.Gpu.Metal.Internal.ObjC;
 
 namespace KhaozEngine.Gpu.Metal.Internal
 {
-    /// <summary>
-    /// THE SEAM'S <see cref="IGpuResourceFactory"/>, and as of row 12 EVERY member of it is live.
-    ///
-    /// <para><b>THE not-yet LEDGER IS GONE FROM THIS TYPE, which is the discipline rather than a cleanup.</b> This
-    /// file carried a <c>NotBuiltYet</c> helper and one row constant per refusing member, and the rule was that a
-    /// row filling a member deletes its entry. Row 12 filled the last one, so the helper and both constants went
-    /// with it: a refusal nothing can reach is a claim that this factory is unfinished, and a reader who
-    /// found it would be misled by it. <c>MetalCommandList.Unbuilt.cs</c> carried the same kind of ledger until
-    /// row 14 filled its last member and deleted the file, so no ledger of that sort is left in the package.</para>
-    ///
-    /// <para><b>WHAT IS LIVE HERE IS BUFFERS, TEXTURES, SAMPLERS AND FENCES.</b> Every one of those is a plain
-    /// object with no encoder, no pipeline and no shader behind it, which is exactly the boundary section 18 draws
-    /// around this row so it can parallelise with the command list. <see cref="CreateCommandList"/> is live too,
-    /// and it is the one member here the resource row does not own: row 7 built the list and this hands it out.</para>
-    ///
-    /// <para><b>AND SHADERS ARE LIVE AS OF ROW 9</b> (https://github.com/APKiwiOrg/KhaozEngine/issues/575), which
-    /// is the row that had to land before pipelines because a pipeline is created from a library and a function.
-    /// Both shader members run the whole device-free path (GLSL to SPIR-V, SPIR-V to MSL under the pin, the
-    /// entry-point read, the id-keyed binding join) and then make two native calls.</para>
-    ///
-    /// <para><b>LAYOUTS AND SETS ARE LIVE AS OF ROW 10</b> (https://github.com/APKiwiOrg/KhaozEngine/issues/576),
-    /// and they are the two members here that touch NOTHING native at all: Metal has no layout object and this
-    /// backend declines argument buffers (M-B6), so both are resolved managed data and both bodies are plain.</para>
-    ///
-    /// <para><b>AND BOTH PIPELINES ARE LIVE AS OF ROW 11</b> (https://github.com/APKiwiOrg/KhaozEngine/issues/577),
-    /// the row that consumes rows 9 and 10 together: a pipeline is created from the shader set's functions and
-    /// checked against the declared layouts, and it is the only caller of
-    /// <c>MetalShaderIndexTable.RequireLayoutShape</c>.</para>
-    ///
-    /// <para><b>AND THE FRAMEBUFFER THEY DRAW INTO IS LIVE AS OF ROW 12</b>
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/578), which is the member that closed this type's ledger.
-    /// It aggregates borrowed texture handles and creates nothing native at all.</para>
-    ///
-    /// <para><b>CREATION IS FREE-THREADED AND TAKES NO LOCK AT ALL (M-W8).</b> An <c>MTLDevice</c> is documented
-    /// thread-safe and none of these calls touches shared state: the setup command buffer is the only thing in
-    /// this row with a lock, and creation never appends to it because texture creation issues no command buffer
-    /// (M-M9).</para>
-    ///
-    /// <para><b>EVERY BODY OPENS AN AUTORELEASE POOL (M-N5).</b> A descriptor is an autoreleased object in every
-    /// case where it is not created through <c>alloc</c>, and the class lookups underneath these calls return
-    /// autoreleased objects too. <c>MetalAutoreleaseArchitectureTests</c> walks the IL rather than trusting this
-    /// paragraph.</para>
-    /// </summary>
+    /// <summary>Creates Metal resources and pipelines from engine descriptions and bundled programs.</summary>
     internal sealed class MetalResourceFactory : IGpuResourceFactory
     {
         readonly MetalGpuDevice _device;
@@ -159,44 +117,12 @@ namespace KhaozEngine.Gpu.Metal.Internal
             => new MetalResourceSet(_device.Liveness, d);
 
         /// <inheritdoc/>
-        /// <remarks>
-        /// GLSL in, an <c>MTLLibrary</c> and an <c>MTLFunction</c> per stage out, plus the binding table read off
-        /// the emission (M-B1, section 2.2b). Everything except the two native calls is device-free and asserted
-        /// over every shipped program on every leg. See <see cref="MetalShaderBuild"/> and
-        /// <see cref="MetalShaderIndexTable"/>.
-        /// </remarks>
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-            => CreateShadersFromSpirv(vertGlsl, fragGlsl, default);
-
-        /// <inheritdoc/>
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
-        {
-            GpuShaderRequestObservation.Observe(GpuBackendKind.MetalNative, vertGlsl, fragGlsl, vertexOptions);
-            if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU shader set");
-            return CreateShaderSetOnMacOs(vertGlsl, fragGlsl, vertexOptions);
-        }
-
-        /// <inheritdoc/>
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);
             GpuShaderRequestObservation.Observe(GpuBackendKind.MetalNative, program);
             if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU shader set");
             return CreateShaderSetOnMacOs(program);
-        }
-
-        /// <inheritdoc/>
-        /// <remarks>The compute sibling, with the workgroup size read out of the SPIR-V module rather than taken
-        /// from a description nothing validates.</remarks>
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
-            => CreateComputeShaderFromSpirv(computeGlsl, default);
-
-        /// <inheritdoc/>
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
-        {
-            GpuShaderRequestObservation.Observe(GpuBackendKind.MetalNative, computeGlsl, options);
-            if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU compute shader");
-            return CreateComputeShaderOnMacOs(computeGlsl, options);
         }
 
         /// <inheritdoc/>
@@ -275,22 +201,10 @@ namespace KhaozEngine.Gpu.Metal.Internal
             return MetalSampler.Create(_device.Handle, _device.Liveness, d, _device.SupportsBorderColor);
         }
 
-        // No pool at these two, unlike every other body here, and that is not an oversight: the compiler opens
-        // one around the native half itself, because the device-free emission in front of it is the expensive
-        // part and holding a pool across four seconds of glslang and SPIRV-Cross would be holding it for nothing.
-        [SupportedOSPlatform("macos")]
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        IGpuShaderSet CreateShaderSetOnMacOs(string vertGlsl, string fragGlsl, GpuShaderCompileOptions options)
-            => Shaders.CreateShaderSet(vertGlsl, fragGlsl, options);
-
+        // MetalShaderCompiler owns the autorelease pool for native shader compilation.
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]
         IGpuShaderSet CreateShaderSetOnMacOs(GpuShaderProgram program) => Shaders.CreateShaderSet(program);
-
-        [SupportedOSPlatform("macos")]
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        IGpuComputeShader CreateComputeShaderOnMacOs(string computeGlsl, GpuShaderCompileOptions options)
-            => Shaders.CreateComputeShader(computeGlsl, options);
 
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -323,12 +237,12 @@ namespace KhaozEngine.Gpu.Metal.Internal
         // identically. A lock here would buy one avoided allocation, once, at the cost of putting a lock on the
         // path M-W8 says has none.
         [SupportedOSPlatform("macos")]
-        internal void Configure(MetalHeadlessDiagnosticSettings settings, GpuEffectiveDiagnosticConfiguration effective, MetalMslCache? cache)
+        internal void Configure(GpuEffectiveDiagnosticConfiguration effective)
         {
             // Internal construction invariant. Device creation freezes shader settings once, before use.
             if (_shaders is not null) throw new InvalidOperationException("Shader settings were already frozen for this Metal device.");
             _shaders = new MetalShaderCompiler(_device.Handle, _device.Liveness, _device.IndexTables,
-                cache, new SpirvCompileCache(settings.CompileCache, SpirvCompileCache.DefaultCapacity), effective);
+                effective);
         }
 
         MetalShaderCompiler Shaders =>

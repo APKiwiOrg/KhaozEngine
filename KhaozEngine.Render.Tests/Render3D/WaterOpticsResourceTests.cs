@@ -258,16 +258,9 @@ public sealed class WaterOpticsResourceTests
             new GpuResourceLayoutElement("DepthSampler", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
         using IGpuResourceSet set = factory.CreateResourceSet(new GpuResourceSetDescription(
             layout, resources.Resolve(handle).Texture, device.PointSampler));
-        using IGpuShaderSet shaders = factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert, @"#version 450
-layout(set = 0, binding = 0) uniform texture2D Depths;
-layout(set = 0, binding = 1) uniform sampler DepthSampler;
-layout(location = 0) out vec4 oColor;
-void main() {
-    int corner = int(gl_FragCoord.x);
-    ivec2 at = ivec2((corner % 2) * 1023, (corner / 2) * 1023);
-    float depth = texelFetch(sampler2D(Depths, DepthSampler), at, 0).r;
-    oColor = vec4((depth + 1.0) / 101.0, 0.0, 0.0, 1.0);
-}");
+        var program = GpuShaderBundle.FromAssembly(typeof(WaterOpticsResourceTests).Assembly)
+            .Get("landing12Graphics.water-optics-texture-sampler");
+        using IGpuShaderSet shaders = factory.CreateShaders(program);
         using IGpuPipeline pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
         {
             BlendAttachments = [GpuBlendAttachment.OverrideBlend],

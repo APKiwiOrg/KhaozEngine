@@ -228,13 +228,10 @@ namespace KhaozEngine.Tests.Gpu
             public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d)
                 => _inner.CreateResourceLayout(d);
             public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => _inner.CreateResourceSet(d);
-            public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-                => _inner.CreateShadersFromSpirv(vertGlsl, fragGlsl);
             public IGpuShaderSet CreateShaders(GpuShaderProgram program) => _inner.CreateShaders(program);
             public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
                 => _inner.CreateGraphicsPipeline(d);
             public IGpuCommandList CreateCommandList() => new TrackingCommandList(_device);
-            public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) => TrackComputeShader(null);
             public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => TrackComputeShader(program);
 
             StubComputeShader TrackComputeShader(GpuComputeProgram? program)

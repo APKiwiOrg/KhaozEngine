@@ -4,7 +4,6 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
@@ -40,8 +39,12 @@ public sealed class WaterColumnShadowBindingTests
             && p.Description.VertexLayouts.Single().Elements.Length == formats.Length);
         string id = clipmap ? "water.clipmap" : "water.surface";
         Assert.Equal(id, request.ProgramId);
-        Assert.Same(Render3DShaderBundle.Get(id, ""), request.Program);
+        var program = Render3DShaderBundle.Get(id, "");
+        Assert.Same(program, request.Program);
         Assert.Equal(formats, request.Description.VertexLayouts.Single().Elements.Select(e => e.Format));
+        Assert.Empty(ActiveColumnBindings(program.Vertex.Spirv.Span));
+        Assert.Equal(new[] { (0u, 12u), (0u, 13u), (0u, 14u), (0u, 15u) },
+            ActiveColumnBindings(program.Fragment.Spirv.Span));
 
         GpuResourceKind t = GpuResourceKind.TextureReadOnly, s = GpuResourceKind.Sampler, u = GpuResourceKind.UniformBuffer;
         (string Name, GpuResourceKind Kind)[] bindings =
@@ -63,6 +66,10 @@ public sealed class WaterColumnShadowBindingTests
             Assert.Equal(bindings.Take(i).Count(b => b.Kind == bindings[i].Kind), request.Program.Bindings[i].HlslRegister);
         }
     }
+
+    static IEnumerable<(uint Set, uint Binding)> ActiveColumnBindings(ReadOnlySpan<byte> spirv)
+        => new SpirvStageLayout(spirv).ActiveBindings()
+            .Where(slot => slot.Set == 0 && slot.Binding is >= 12 and <= 16);
 
     sealed class Harness : IDisposable
     {
@@ -229,16 +236,6 @@ public sealed class WaterColumnShadowBindingTests
         Assert.Contains("float margin = texelStep * 2.0;", shader, StringComparison.Ordinal);
         Assert.Contains("float bias = ColumnShadowParams.z + ColumnShadowParams.w * slope;", shader, StringComparison.Ordinal);
         Assert.Contains("pcfCascade(ColumnShadowAtlas, ColumnShadowSampler", shader, StringComparison.Ordinal);
-        var pair = SpirvCrossCompile.GlslPairToHlsl(FrozenWaterShaders.SurfaceVertex, shader);
-        GpuResourceLayoutElement[] elements = Assert.Single(pair.Reflection.ResourceLayouts).Elements;
-        Assert.Equal(17, elements.Length);
-        Assert.Equal(GpuResourceKind.TextureReadOnly, elements[12].Kind);
-        Assert.Equal(GpuResourceKind.Sampler, elements[13].Kind);
-        Assert.Equal(GpuResourceKind.UniformBuffer, elements[14].Kind);
-        Assert.All(elements[12..], e => Assert.Equal(GpuShaderStages.Fragment, e.Stages));
-        Assert.DoesNotContain(elements, e => e.Kind == GpuResourceKind.StructuredBufferReadOnly);
-        ShaderValidation.ValidatePair(FrozenWaterShaders.SurfaceVertex, shader, "column water");
-        ShaderValidation.ValidatePair(FrozenWaterShaders.ClipmapVertex, FrozenWaterShaders.TriangleFragment, "triangle column water");
     }
 
     [Theory]

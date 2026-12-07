@@ -91,7 +91,15 @@ public sealed partial class D3D11FxcValidationTests
             program.Vertex.Hlsl + "\n" + program.Fragment.Hlsl);
     }
 
-    [Theory, MemberData(nameof(BundledFragmentDerivativeTests.GroundKeys), MemberType = typeof(BundledFragmentDerivativeTests))]
+    public static TheoryData<string, string> GroundKeys()
+    {
+        var cases = new TheoryData<string, string>();
+        foreach (var (id, variant) in BundledRender3DFragmentKeys.GroundKeys())
+            cases.Add(id, variant);
+        return cases;
+    }
+
+    [Theory, MemberData(nameof(GroundKeys))]
     public void BundledGroundVaryingsAreContiguousAndMatchBetweenStages(string id, string variant)
     {
         var program = Render3DShaderBundle.Get(id, variant);
@@ -127,7 +135,7 @@ public sealed partial class D3D11FxcValidationTests
     }
 
     public static TheoryData<string> ShadowProgramIds => new(VulkanShaderBindingTableTests.ShadowPrograms
-        .Select(row => row.Id).Concat(BundledFragmentDerivativeTests.FoliageCasterIds));
+        .Select(row => row.Id).Concat(BundledRender3DFragmentKeys.FoliageCasterIds));
 
     [Theory, MemberData(nameof(ShadowProgramIds))]
     public void BundledShadowProgramKeepsTheHlslStageSignatures(string id)

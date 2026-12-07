@@ -1,12 +1,16 @@
+using System;
+
 namespace KhaozEngine.Gpu;
 
 public sealed partial class ShaderValidationException
 {
-    /// <summary>Adds compiler-boundary context while preserving the reason and every diagnostic identifier.
-    /// A consumer exception with no reason receives CrossCompileFailed. Existing context takes precedence.</summary>
+    ShaderValidationException(ShaderValidationRefusal? reason, string message, Exception inner)
+        : base(message, inner) => Reason = reason;
+
+    /// <summary>Adds compiler-boundary context while preserving the original reason and identifiers.</summary>
     public ShaderValidationException WithContext(string message, string? label = null,
         GpuShaderStages? stage = null, string? target = null)
-        => new(Reason ?? ShaderValidationRefusal.CrossCompileFailed, message, this)
+        => new(Reason, message, this)
         {
             Label = Label ?? label,
             ExecutionMode = ExecutionMode,

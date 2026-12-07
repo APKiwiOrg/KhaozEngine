@@ -32,8 +32,9 @@ A granular package can be referenced on its own or beside an umbrella, for examp
 `Netcode.LiteNetLib` for a 2D multiplayer game.
 
 A common split is a game head that references `Game2D` or `Game3D` and a gameplay logic library that references
-only `Foundation`. The logic then tests headless and a server can share it. Hardpoint is built that way, and
-SpaceGame keeps its deterministic lockstep simulation in a separate project on the foundation packages.
+only `Foundation`. The logic then tests headless and a server can share it. The 3D reference game uses that
+split. A 2D consumer keeps its deterministic lockstep simulation in a separate project on the foundation
+packages.
 
 ## Core
 
@@ -60,9 +61,9 @@ The graphics seam, the three engine-owned backends and the window that drives th
 
 | Package | What it gives you | Depends on | Carried by |
 |---|---|---|---|
-| [KhaozEngine.Gpu](../KhaozEngine.Gpu/README.md) | Graphics backend selection, device interfaces, resource retirement, compute dispatch, shader validation and diagnostics for renderers. | Diagnostics, Primitives (+ Silk.NET.Shaderc and Silk.NET.SPIRV.Cross, with native packages) | Game2D, Game3D |
-| [KhaozEngine.Gpu.Metal](../KhaozEngine.Gpu.Metal/README.md) | Metal graphics and compute rendering on macOS, with device selection, shader caching and frame capture. | Gpu, Diagnostics | Game2D, Game3D |
-| [KhaozEngine.Gpu.D3D11](../KhaozEngine.Gpu.D3D11/README.md) | Direct3D 11 graphics and compute rendering on Windows, with adapter selection, driver diagnostics and completion fences. | Gpu, Diagnostics (+ Vortice) | Game2D, Game3D |
+| [KhaozEngine.Gpu](../KhaozEngine.Gpu/README.md) | Graphics backend selection, device interfaces, resource retirement, compute dispatch, shader validation and diagnostics for renderers. | Diagnostics, Primitives (+ Vortice.Direct3D11) | Game2D, Game3D |
+| [KhaozEngine.Gpu.Metal](../KhaozEngine.Gpu.Metal/README.md) | Metal graphics and compute rendering on macOS, with device selection and frame capture. | Gpu, Diagnostics, Native | Game2D, Game3D |
+| [KhaozEngine.Gpu.D3D11](../KhaozEngine.Gpu.D3D11/README.md) | Direct3D 11 graphics and compute rendering on Windows, with adapter selection, DXBC caching, driver diagnostics and completion fences. | Gpu, Diagnostics (+ Vortice) | Game2D, Game3D |
 | [KhaozEngine.Gpu.Vulkan](../KhaozEngine.Gpu.Vulkan/README.md) | Vulkan graphics and compute rendering on Linux and Windows, with device selection, validation controls and pipeline caching. | Gpu, Diagnostics, Native (+ Silk.NET.Vulkan) | Game2D, Game3D |
 | [KhaozEngine.Windowing](../KhaozEngine.Windowing/README.md) | Desktop windows, frame pacing, DPI-aware viewports, input, gestures and rebindable actions. | Gpu, Native, Platform, Primitives | Game2D, Game3D |
 

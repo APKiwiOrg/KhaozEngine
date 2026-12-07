@@ -77,12 +77,19 @@ internal static class RendererPerfArtifactProducers
                     if (localX == uint.MaxValue || c.LocalX != localX || c.Stores <= 0
                         || c.FmaInstructions < 0 || c.Divides < 0 || c.Roots < 0) Refuse();
                 }
+                if (!RendererPerfHistoricalControls.UsesRecordedCorpus(report)
+                    && RendererPerfRecipe.Digest(corpus) != RendererPerfControlShaders.Digest) Refuse();
                 break;
             case "control-definitions.json":
                 var controls = Read<ImmutableArray<RendererPerfControlFacts>>();
                 if (!controls.Select(c => c.Id).SequenceEqual(report.Manifest.Controls.Select(c => c.Id))) Refuse();
+                bool historical = RendererPerfHistoricalControls.UsesRecordedCorpus(report);
                 for (int n = 0; n < controls.Length; n++)
-                    if (controls[n].WorkSha256 != report.Manifest.Controls[n].WorkSha256 || !Same(controls[n], RendererPerfControls.Definition(controls[n].Id))) Refuse();
+                {
+                    var control = controls[n];
+                    var definition = historical ? RendererPerfHistoricalControls.Definition(control.Id) : RendererPerfControls.Definition(control.Id);
+                    if (control.WorkSha256 != report.Manifest.Controls[n].WorkSha256 || !Same(control, definition)) Refuse();
+                }
                 break;
             case "frozen-layouts.json":
                 var layouts = Read<Dictionary<string, RendererPerfPassDefinition[]>>();

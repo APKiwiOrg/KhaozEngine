@@ -153,11 +153,7 @@ namespace KhaozEngine.Tests.Gpu
                 Windows.NoteSet(set, in d, IsUniform);
                 return set;
             }
-            public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-                => _inner.CreateShadersFromSpirv(vertGlsl, fragGlsl);
             public IGpuShaderSet CreateShaders(GpuShaderProgram program) => _inner.CreateShaders(program);
-            public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
-                => _inner.CreateComputeShaderFromSpirv(computeGlsl);
             public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
                 => _inner.CreateGraphicsPipeline(in d);
             public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)

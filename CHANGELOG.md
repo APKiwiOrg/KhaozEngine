@@ -4,9 +4,37 @@ All notable changes to KhaozEngine. One shared version line `<KhaozEngineVersion
 governs every package, including the four umbrella metapackages. Planned work lives in the repo's GitHub
 Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
-## 24.12.0
+## 25.0.0
 
-2026-12-04
+2026-12-07
+
+- **Breaking.** GPU factories accept compiled shader programs. Removed `CreateShadersFromSpirv`,
+  `CreateComputeShaderFromSpirv`, `ShaderValidation.ValidatePair`, `ShaderValidation.ValidateCompute`,
+  `KhaozEngineD3D11.ValidateShaderPair`, `KhaozEngineD3D11.ValidateComputeShader` and the runtime GLSL
+  compiler, cross-compilers and reflector.
+  Port custom shader source to Slang, build its manifest into a v3 bundle, and load it with
+  `GpuShaderBundle.FromAssembly`. Pass `Get(id, variant)` to `CreateShaders(GpuShaderProgram)` and
+  `GetCompute(id, variant)` to `CreateComputeShader(GpuComputeProgram)`. Rebuild assemblies carrying
+  older bundles and implement or forward the typed calls in custom factories.
+- Removed the source-only `ShaderValidationRefusal` reasons
+  `CrossCompileFailed`, `CrossContextCreationFailed`, `CrossNativeCallFailed`,
+  `FrontEndCompileFailed`, `FrontEndCompilerInitializationFailed`, `FrontEndNativeCompileFailed`,
+  `FrontEndOptionsInitializationFailed`, `FrontEndResultMissing`, `MetalBindingOrderMismatch`,
+  `MetalBufferKindOrderMismatch`, `MetalCachedStageMissing`, `MetalEntryArgumentsMissing`,
+  `MetalEntryArgumentsUnclosed`, `MetalEntryNameUnreadable`, `MetalEntryPointMissing`,
+  `MetalHelperBufferUnnumbered`, `MetalProgramStageShapeInvalid`, `MetalResourceUseListMissing`,
+  `MetalSetIndexInvalid`, `ReflectionResourceKindUnsupported`, `ReflectionVertexFormatUnsupported` and
+  `PreciseMslHelperUnsupported`. Surviving reasons keep their numeric values. Also removed
+  `D3D11ShaderPlatformException` and `D3D11ShaderPlatformRefusal.FxcUnavailableOnPlatform`, and
+  `MetalCandidateOperationRefusal.GraphicsShaderNotImplemented`.
+- ShaderBuild reports `ShaderBuildFailure.ResourceKindUnsupported` and
+  `ShaderBuildFailure.VertexInputFormatUnsupported` for unsupported resource kinds and vertex attribute
+  formats. The failures identify the program, variant and offending input or resource.
+- Removed `Silk.NET.Shaderc`, `Silk.NET.Shaderc.Native`, `Silk.NET.SPIRV`,
+  `Silk.NET.SPIRV.Cross` and `Silk.NET.SPIRV.Cross.Native` from the package graph. Slang is a build tool.
+  Vulkan loads bundled SPIR-V, Direct3D 11 compiles bundled HLSL to DXBC and Metal compiles bundled MSL.
+- Bloom blur uses explicit texture gradients, and physical sky disc feathering runs in a provably uniform
+  loop. The SPIR-V derivative guard covers all bundled graphics variants.
 
 - The Metal package includes an internal headless C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
@@ -44,7 +72,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 20 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 21 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform and physics areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)
@@ -251,8 +279,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `ShaderValidationException` carries the bundle origin in `Label` and the version it read in `FormatVersion`.
   An unknown program or variant refuses with `BundleProgramUnknown` or
   `BundleVariantUnknown`.
-- The renderer performance shader identity hashes the Render2D and Render3D bundles in place of the
-  SpriteBatch and ocean FFT GLSL. Performance authorizations recorded before this release no longer match.
+- New renderer performance units require the bundled recipe shader hashes and compiled control work identities
+  in their authorizations. The recipe identity includes the embedded Render2D, Render3D and renderer tooling
+  bundles. Archived GLSL-era baselines remain verifiable offline with their original identities.
 
 ## 24.11.0
 
@@ -2795,7 +2824,7 @@ as evidence.
   `AnimatedFoliageStyles` for selected archetypes.
 - Retained GPU ground cover no longer refuses `CastsShadows`. A consumer using eligible `UseGpuBatches`
   cover with global casting enabled now gets retained, animated, casting cover instead of the CPU path.
-  No current consumer sets that combination. Grimhollow keeps ground-cover casting off.
+  No current consumer sets that combination. The tile-grid MMO keeps ground-cover casting off.
 
 
 ## 20.36.0
@@ -3923,7 +3952,7 @@ as evidence.
   ([#1182](https://github.com/APKiwiOrg/KhaozEngine/issues/1182)).
 - `MomentSchedule` picks a standing body's idle `Moment` from its id and the clock, with no state to carry.
   It draws by weight over a table of `MomentFamily` entries under `MomentScheduleOptions`, and a mirrored
-  family's `MomentSide` is left or right with even odds. Salt 0 over a glance and turn table reproduces Grimhollow's
+  family's `MomentSide` is left or right with even odds. Salt 0 over a glance and turn table reproduces the tile-grid MMO's
   standing-player schedule to the bit ([#1182](https://github.com/APKiwiOrg/KhaozEngine/issues/1182)).
 - `FollowCamera3D.PivotHeight` lifts the orbit centre and look-at point above the target. `HeightOffset` still
   raises only the eye. A negative `MinPitch` now looks up from below the pivot, bounded by `PitchLimit`
@@ -4245,20 +4274,20 @@ keeps today's output ([#1146](https://github.com/APKiwiOrg/KhaozEngine/issues/11
 
 ## 20.4.1
 
-A patch that cuts per-frame CPU cost measured in Grimhollow, which is pinned and waiting on it
-([Grimhollow#325](https://github.com/APKiwiOrg/Grimhollow/issues/325)). It adds no public API and no setting. Two
+A patch that cuts per-frame CPU cost measured in the tile-grid MMO, which is pinned and waiting on it
+(tile-grid MMO issue #325). It adds no public API and no setting. Two
 pixel differences are intended and bounded, and D3D11 now prefers the high-performance adapter. Design in
 `docs/design/FRAME-COST-ROUND-DESIGN-2026-09-23.md`.
 
 **Point caster index** ([#1110](https://github.com/APKiwiOrg/KhaozEngine/issues/1110)). Point shadow change
-detection was about half of Grimhollow's town path recording, because every static point light walked every
+detection was about half of the tile-grid MMO's town path recording, because every static point light walked every
 instance and mixed its signature one byte at a time. A per-frame index now bins rigid casters by world sphere, and
 each signature and each rendered row asks it for the casters that touch the light, in the slot order the full walk
 gave. Signatures mix whole 64-bit words. A steady frame still allocates nothing.
 
 **Dissolve in point signatures** ([#1111](https://github.com/APKiwiOrg/KhaozEngine/issues/1111)). A prop in a
 distance fade or LOD crossfade band dirtied every static point light over it on each frame the draw focus moved, so
-Grimhollow's forest and meadow paths rebuilt static point rows on nearly every frame. The signature now mixes the
+the tile-grid MMO's forest and meadow paths rebuilt static point rows on nearly every frame. The signature now mixes the
 dissolve threshold quantized to sixteen steps plus the complement flag. This is the first intended pixel
 difference: a fading prop's point shadow advances in sixteen dissolve steps instead of every frame. A complement
 flip at a constant threshold now rebuilds the row, which it did not before.
@@ -4266,7 +4295,7 @@ flip at a constant threshold now rebuilds the row, which it did not before.
 **Compact point light clusters** ([#1112](https://github.com/APKiwiOrg/KhaozEngine/issues/1112)). Cluster
 building copied the whole 918 KiB image to the GPU on every frame that queued a light. The same buffer, binding and
 size now hold a compact header, one packed count and offset per cluster, followed by an index list, and a frame
-uploads only the used prefix, tens of KB for Grimhollow's town. Lights outside the view are dropped first and each
+uploads only the used prefix, tens of KB for the tile-grid MMO's town. Lights outside the view are dropped first and each
 light tests only the clusters in its conservative range. Assignment matches the old builder except where the old
 builder's slice-zero float rounding, with the eye kilometres from render space zero, admitted a huge light that
 does not reach the cluster in exact geometry. That light added nothing, so lighting does not change. The Vulkan,
@@ -4344,7 +4373,7 @@ design in `docs/design/AUTH-EXCHANGE-DESIGN-2026-09-23.md`).
   `ServerAdmin`. Every backend runs one shared conformance suite.
 - `KhaozEngine.Accounts.Sqlite` (`SqliteAccountStore`, on `SqliteStoreConnection`) and
   `KhaozEngine.Accounts.SqlServer` (`SqlServerAccountStore`, `AccountSchemaMode.AutoCreate` or `ValidateOnly`)
-  adopt Grimhollow's existing `accounts` table in place under a configurable, validated table name. Find-or-create
+  adopt the tile-grid MMO's existing `accounts` table in place under a configurable, validated table name. Find-or-create
   is race-safe on both, every subject comparison is binary, and the SQLite store refuses a table whose subject key is
   not BINARY collated rather than risk answering for another account. The SQL Server conformance runs in a new
   `accounts-sqlserver` CI job against a real SQL Server 2022 service.
@@ -4368,9 +4397,9 @@ design in `docs/design/AUTH-EXCHANGE-DESIGN-2026-09-23.md`).
 - `POST /admin/unban` answers 400 without echoing the subject when an `AccountBanStore` refuses an unknown subject,
   the same as `POST /admin/ban`.
 - Game adoption: consumer report and
-  [Grimhollow#334](https://github.com/APKiwiOrg/Grimhollow/issues/334). The design review also found game-side
+  tile-grid MMO issue #334. The design review also found game-side
   hardening items, filed as consumer report and
-  [Grimhollow#324](https://github.com/APKiwiOrg/Grimhollow/issues/324).
+  tile-grid MMO issue #324.
 
 **Water glint and whitecaps.**
 
@@ -4438,7 +4467,7 @@ game calls changes meaning.
 ## 20.1.0
 
 A minor that consolidates everything since 20.0.0: the rest of the oldest-backlog burn-down and a batch of
-Grimhollow parity requests ([Grimhollow#246](https://github.com/APKiwiOrg/Grimhollow/issues/246)). The map editor
+the tile-grid MMO parity requests (tile-grid MMO issue #246). The map editor
 streams its authored placements and drags exclusions and scatter overrides without re-meshing terrain. Shadow
 casters honour alpha cutouts and skinned dissolve, and coarse clipmap water no longer shades as facets. The connect
 gate has one ban seam and typed catalog refusals, and a tile world server takes the engine's admin surface and ban
@@ -4557,7 +4586,7 @@ no game had adopted that unit.
 - The F1 HUD has a built-in Build section, after Network and before any game section, showing the entry
   assembly's product name and informational version with a `+<sha>` suffix dropped ([#1066](https://github.com/APKiwiOrg/KhaozEngine/issues/1066)). It is read once,
   never per frame. `DiagnosticsHud.SetBuildIdentity(name, version)` replaces it with a game's own strings. The title
-  resolves through `DiagnosticsOverlayStrings.BuildTitle` (`diagnostics.overlay.build.title`, "Build"). Grimhollow
+  resolves through `DiagnosticsOverlayStrings.BuildTitle` (`diagnostics.overlay.build.title`, "Build"). The tile-grid MMO
   can delete its stopgap Build section when it repins, since its `Product` and `InformationalVersion` already give
   the same text.
 
@@ -4658,7 +4687,7 @@ no game had adopted that unit.
   `LoadedRegions` and `Resident` are unchanged.
 - `TileColors.Parse` throws `TileWorldException` for a null colour, like every other malformed colour. The object
   anchor stays sampled at the footprint centre on purpose, now documented: the corner maximum would float small
-  props on steps and slopes (83 of Grimhollow's 2,463 one-tile objects would move by more than a centimetre).
+  props on steps and slopes (83 of the tile-grid MMO's 2,463 one-tile objects would move by more than a centimetre).
 
 **Server admin on a tile world.**
 
@@ -4681,8 +4710,8 @@ no game had adopted that unit.
   are read at join and once per tick over live sessions, and an admin kick of a banned account carries
   `TileServerReason.Banned`, the same `ke:banned` string the door refuses with. Tokenless guest seats are never
   checked. The float heads still check at join only
-  ([#1103](https://github.com/APKiwiOrg/KhaozEngine/issues/1103)). Grimhollow's adoption is
-  [Grimhollow#320](https://github.com/APKiwiOrg/Grimhollow/issues/320).
+  ([#1103](https://github.com/APKiwiOrg/KhaozEngine/issues/1103)). The tile-grid MMO's adoption is
+  tile-grid MMO issue #320.
 
 **A seconds duration keeps its hundredths.**
 
@@ -4749,7 +4778,7 @@ repins, and the notes below say what each game changes when it does.
   day during the 13.7.0 adoption, and a plaintext choice is now greppable at the construction site.
   `SaveWriteOptions.Encode`, `AcceptLegacyPlaintext` and `TamperPolicy` keep their meaning, with the per-call default
   taken from the posture. `GameStorage.SaveEncoding` reads the posture back and `GameStorage.Encoder` still reads the
-  encoder. At repin, Hardpoint, Nullwake and SpaceGame move their encoder out of the options object into
+  encoder. At repin, the 3D reference game, the 2D reference game and the lockstep game move their encoder out of the options object into
   `SaveEncoding.Encoded(...)`, and the reference consumer's settings-only storage passes `SaveEncoding.Plaintext`.
 
 - The two movement feel timers, `TimeSinceGrounded` and `JumpBufferRemaining`, move off `MovementState` onto a
@@ -4781,7 +4810,7 @@ repins, and the notes below say what each game changes when it does.
   publisher that lost the version wrote its pointer after the winner had committed, so the committed version could
   name manifests that never committed. Step 9 now writes only content-addressed files, and `FileSystemPackStore`
   places them create only, keeping an object another writer placed first. That also removes the path-less "Access
-  to the path is denied" two Windows publishers hit replacing the same file. Grimhollow's and the reference consumer's
+  to the path is denied" two Windows publishers hit replacing the same file. The tile-grid MMO's and the reference consumer's
   `ScriptedAuthoringStore` test doubles add the parameter at repin.
 
 **Save posture is now written down.**
@@ -4824,7 +4853,7 @@ repins, and the notes below say what each game changes when it does.
 - `TileWorldServerConfig.GroundItemVisibleToSlot` lets a game omit a ground entity from a viewer's
   snapshot using the authenticated slot and ground net ID. A null callback keeps all drops public.
   Interest deltas add or remove the entity when visibility changes. The game remains responsible for
-  durable owner identity and pickup authorization. Grimhollow uses this for owner-only book drops.
+  durable owner identity and pickup authorization. The tile-grid MMO uses this for owner-only book drops.
 
 **A content catalog can be reset.**
 
@@ -4885,8 +4914,8 @@ repins, and the notes below say what each game changes when it does.
   live store's connection as leaked ([dotnet/efcore#39008](https://github.com/dotnet/efcore/issues/39008)). The
   reclaim either lent one native handle to two stores or disposed it under one. That is the "cannot start a
   transaction within a transaction" that failed the 19.15.0 tag build before its publish, the rollback hook crash in
-  [#1047](https://github.com/APKiwiOrg/KhaozEngine/issues/1047) and Grimhollow's disposed handle in
-  [Grimhollow#309](https://github.com/APKiwiOrg/Grimhollow/issues/309). Every `KhaozEngine.*.Sqlite` store inherits
+  [#1047](https://github.com/APKiwiOrg/KhaozEngine/issues/1047) and the tile-grid MMO's disposed handle in
+  tile-grid MMO issue #309. Every `KhaozEngine.*.Sqlite` store inherits
   it, so a consumer changes nothing. A `Pooling` keyword in a store's connection string is now overridden. A game's
   own pooled Microsoft.Data.Sqlite connections stay exposed until the provider ships the upstream fix.
 - The SQLite catalog reports a schema as "unreadable, apply migration" only when a schema read fails with
@@ -5015,7 +5044,7 @@ repins, and the notes below say what each game changes when it does.
   and a publisher that never sets it changes nothing for anyone. No existing member changed name, type, default
   or wire name, and the health deriver, the evaluator precedence and the poller are untouched. No consumer
   action is required to take this release. Engine half of
-  https://github.com/APKiwiOrg/Grimhollow/issues/296.
+  tile-grid MMO issue #296.
 
 ## 19.12.0
 
@@ -5063,7 +5092,7 @@ repins, and the notes below say what each game changes when it does.
   `ContentUpgradeRunner.RunAsync` applies the pending ones before the strict load, each as its own published
   version, in `Preview` or `Apply` with an optional `ExpectedVersion`. It exists because an existing catalog
   that lacked a newly registered type made a host exit before it listened while fresh installs and the whole
-  suite stayed green (https://github.com/APKiwiOrg/Grimhollow/issues/259). `ContentUpgradePlanBuilder` and
+  suite stayed green (tile-grid MMO issue #259). `ContentUpgradePlanBuilder` and
   `ContentUpgradeChecks` detect by identity and never by value, patch a field only when it still holds the
   named old default, refuse a partial state, and CARRY the committed id on every added row. A run with nothing
   pending writes nothing. The runner discards a draft only when it can prove every edit in it is its own work (the actor matches
@@ -5447,7 +5476,7 @@ Backlog reliability and catalog-read fixes:
 - Test infrastructure excludes nested worktree copies from the native-target scan, keeps SQLite
   cleanup scoped to its own connections, and allows overflow-boundary tests a realistic scheduling
   budget under suite load (#857, #850, #1007).
-- Consumer documentation includes Grimhollow. The item journal package description includes its
+- Consumer documentation includes the tile-grid MMO. The item journal package description includes its
   batched commit path, and instance validation comments match the eighteen finding codes
   (#1008, #943, #993).
 
@@ -5459,7 +5488,7 @@ included, with the client closure and nothing else (#1016).
 The authoring store keeps every published version's rows and both of its manifest hashes, and never the pack's
 bytes. A server in a container with no volume starts with an empty pack root while the store still names an
 active version, and `ContentBoot.RunAsync` refuses with `manifest for version N absent`. Nothing could put the
-pack back. Found by Grimhollow's hosted server (https://github.com/APKiwiOrg/Grimhollow/issues/263).
+pack back. Found by the tile-grid MMO's hosted server (tile-grid MMO issue #263).
 
 - **`ContentPackRebuild.RunAsync(store, registry, versionNumber, target, pointers, rowEncoder)`** in
   `KhaozEngine.Catalog.Authoring` rebuilds one PUBLISHED version's whole pack into a pack store and returns a
@@ -5511,7 +5540,7 @@ Usage is in `docs/USING-KHAOZENGINE.md` under "Recovering a pack root" and in th
 fetch from: a version published through the admin console becomes active at a restart, the connect door then
 refuses a client on the old version, and the client fetches the new pack from one configured origin. With a
 deploy as the only producer, a console publish plus a restart locked every hosted client out. Found by
-Grimhollow (https://github.com/APKiwiOrg/Grimhollow/issues/261). The reasoning is in
+the tile-grid MMO (tile-grid MMO issue #261). The reasoning is in
 `docs/design/CATALOG-BLOB-ORIGIN-DESIGN-2026-09-19.md`.
 
 - **`ContentOriginFill.RunAsync(source, origin, clientVersion, registry)`** in `KhaozEngine.Catalog` makes an
@@ -5901,9 +5930,9 @@ the skip a band finding would be reported twice, once raw from pass 6 and once w
 **Walkable object surfaces: a pose and a surface pick stand on a bridge deck, not on the bed under it
 ([#1001](https://github.com/APKiwiOrg/KhaozEngine/issues/1001)).** Since 19.0.0 `TilePresenter(document)` stood
 poses on the terrain lattice alone and `TileWorldView.PickSurface` tested terrain and water planes alone, so a prop
-whose top is walked on was invisible to both. Grimhollow's river bridge is anchored on a bed carved 80 cm below its
+whose top is walked on was invisible to both. The tile-grid MMO's river bridge is anchored on a bed carved 80 cm below its
 deck, and bodies sank through the planks while a click on the deck resolved on the bed
-([Grimhollow#249](https://github.com/APKiwiOrg/Grimhollow/issues/249)).
+(tile-grid MMO issue #249).
 
 - `TileObjectArchetype.WalkSurfaces` (`List<TileWalkSurface>?`, catalog JSON `walkSurfaces`) is the new authored
   field. `TileWalkSurface` is `{ float Height, float? MinX, float? MaxX, float? MinZ, float? MaxZ }`: a horizontal
@@ -6646,8 +6675,8 @@ fragmenter, the sibling ground component, the per-viewer projection and the one-
   ([#884](https://github.com/APKiwiOrg/KhaozEngine/issues/884)), which stays open for phases 4 and 5, and the
   WHOLE of the content catalog's phase 1 ([#882](https://github.com/APKiwiOrg/KhaozEngine/issues/882)), whose
   milestone 1.1 went out in 18.50.0 and whose 1.2 to 1.5 ride this version. #882 stays open for the owner to
-  close, and the follow-on it names is Grimhollow's adoption, a separate plan in that repo
-  (https://github.com/APKiwiOrg/Grimhollow/issues/208). The designs are
+  close, and the follow-on it names is the tile-grid MMO's adoption, a separate plan in that repo
+  (tile-grid MMO issue #208). The designs are
   `docs/design/ITEM-INSTANCES-DESIGN-2026-09-15.md` and
   `docs/design/CONTENT-CATALOG-DESIGN-2026-09-15.md`, both written against the shared contracts in
   `docs/design/CONTENT-CONTRACTS-DESIGN-2026-09-14.md`.
@@ -6978,7 +7007,7 @@ one round trip instead of about thirteen (#867).
 
 `MutationJournalExecutor` gains an admitted state layer, so a consumer can present an ownership change on the tick
 it is admitted while the durable commit follows behind it. Engine program #868, consumer decision record
-https://github.com/APKiwiOrg/Grimhollow/issues/170. Design rationale in
+tile-grid MMO issue #170. Design rationale in
 `docs/design/JOURNAL-ADMITTED-STATE-DESIGN-2026-09-13.md`.
 
 Behaviour change: a `Submit` whose streams already carry an admitted operation now queues behind it in admission
@@ -7097,7 +7126,7 @@ Tile draw priority can keep every moving body wholly visible while collapsing on
 ## 18.40.3
 
 `TileWorldServer.SetPlayerState` no longer lets a lock the game cleared be reported as a failure to reach
-(Grimhollow#166).
+(the tile-grid MMO#166).
 
 - A write that drops or changes `TileMoveState.CombatTarget` removes that seat's entry from the tick's broken-lock
   watch, so `ReportBrokenLocks` raises no `OnCannotReach` and sends no `ke:cannot-reach` for it. The report now
@@ -7145,7 +7174,7 @@ Radial menus keep their fills inside the wheel and show distinct disabled colour
 Native Metal foliage pipeline creation works again after the shared Model fragment interface gained its LOD
 dissolve-complement input (#859).
 
-- A real Grimhollow window on native Metal crashed because the foliage vertex shader omitted the shared Model
+- A tile-grid MMO window on native Metal crashed because the foliage vertex shader omitted the shared Model
   fragment shader's location-10 dissolve-complement output. Foliage now writes the ordinary non-complement `0.0`
   value on every vertex without changing its layout, wind, density, material, shadow or LOD behaviour.
 - A real native Metal foliage-pipeline test constructs and draws the shipped `FoliageInstanceData` layout through
@@ -7542,7 +7571,7 @@ their hidden underlay into neighbouring ground.
   overlay. Exposed ground now meets full floor and road overlays at a sharp material boundary. `NoDraw` tiles
   still contribute their underlay for object-floor continuity.
 
-Consumer: https://github.com/APKiwiOrg/Grimhollow
+Consumer: the tile-grid MMO
 
 ## 18.24.0
 
@@ -7602,7 +7631,7 @@ Painted ground cover for authored worlds, drawn between gameplay tiles.
 - TileEdit adds `foliage_layer_set`, `foliage_get`, `foliage_density_set`, `foliage_paint` and `foliage_remove`.
   Each mutation is one undo step, and the saved layer is visible in normal editor captures.
 
-Consumer: https://github.com/APKiwiOrg/Grimhollow/issues/136
+Consumer: tile-grid MMO issue #136
 Resolves https://github.com/APKiwiOrg/KhaozEngine/issues/834
 
 ## 18.21.0
@@ -7617,7 +7646,7 @@ Reusable nearby chat presentation and authoritative tile-world audience queries.
   authoritative identity. Both fail closed for missing players, so a consumer can discard a nearby chat
   submission when its sender, name or audience can no longer be verified instead of widening delivery.
 
-Consumer batch: https://github.com/APKiwiOrg/Grimhollow/milestone/1
+Consumer batch: tile-grid MMO repository
 
 ## 18.20.1
 
@@ -7628,7 +7657,7 @@ Dropdown pointer gestures no longer reach controls behind the trigger or open li
   same release.
 - The return value still reports only a changed selection. Keyboard and gamepad control are unchanged.
 
-Consumer: https://github.com/APKiwiOrg/Grimhollow
+Consumer: the tile-grid MMO
 
 ## 18.20.0
 
@@ -7644,11 +7673,11 @@ Explicit storage roots and bounded pending connections for tile-world hosts.
 - A handshake queued before a pending-cap rejection cannot subsequently join or reserve a player slot.
   `NetServer` accepts a pre-session Hello only while its connection is still pending.
 
-Consumer batch: https://github.com/APKiwiOrg/Grimhollow/milestone/1
+Consumer batch: tile-grid MMO repository
 
 ## 18.19.0
 
-Four shared APIs remove Grimhollow's input, rendering and interaction workarounds.
+Four shared APIs remove the tile-grid MMO's input, rendering and interaction workarounds.
 
 - `InputState.WithoutScroll()` returns a snapshot with a zero wheel delta and every other input field
   preserved. Downstream readers can mask a wheel already used by a scrolling panel without copying the
@@ -7665,7 +7694,7 @@ Four shared APIs remove Grimhollow's input, rendering and interaction workaround
   together, without invoking the action or sending a cannot-reach refusal. It leaves movement and combat
   intact and returns false for a missing seat or absent action (closes #832).
 
-Consumer batch: https://github.com/APKiwiOrg/Grimhollow/milestone/1
+Consumer batch: tile-grid MMO repository
 
 ## 18.18.0
 
@@ -7767,7 +7796,7 @@ experience drops, damage numbers and a centre-screen banner.
 The one-body-per-tile rule crosses instead of popping: `TileDrawPriority` now answers a visibility
 weight per body, and a body that loses or regains a tile fades across the step it is walking.
 
-Grimhollow's playtest verdict on 18.12.0: enemies walking onto the player disappeared the instant
+The tile-grid MMO's playtest verdict on 18.12.0: enemies walking onto the player disappeared the instant
 their tile changed, which is a whole step before their body arrived, so they vanished in the open
 rather than walking under the player. A tile commits when the step STARTS and the body glides in over
 the rest of it, so the boolean answer was always up to one step ahead of the picture. The rule at rest
@@ -7809,7 +7838,7 @@ is unchanged and exact, one body per tile, and what changed is how it gets there
 18.14.0 gives the tile world replicated per-object state, so a chopped tree is a stump on every client
 rather than only on the client that chopped it, and gives the tile renderer the per-object archetype
 override that draws one. It widens the tile netcode's extension type-id window in the same release,
-because the new component would otherwise have spent one of the two ids left. Raised by Grimhollow's
+because the new component would otherwise have spent one of the two ids left. Raised by the tile-grid MMO's
 SP6 skilling design, which is shipping its first round on a game-owned broadcast until this lands.
 
 Replicated object state (#820):
@@ -7855,7 +7884,7 @@ Per-object archetype override (#821):
   each placement, because a placement names an archetype and nothing that says which object it came from.
 - `TileObjectProps.TryReplaceObject` is the narrow rebuild: one anchor sample plus a copy of the affected
   placement list, with no ground remesh and no upload, because an archetype swap moves no vertex and no
-  height. On a 931 object region-plane (the forest scale of Grimhollow's Hollowmere) that is 0.016 ms,
+  height. On a 931 object region-plane (the forest scale of the tile-grid MMO's Hollowmere) that is 0.016 ms,
   against 0.58 ms for a full prop rebuild and 31.6 ms for the region-plane remesh a `MarkDirty` plus
   `Flush` would have paid, measured in Debug on macOS arm64. It answers null and falls back to a prop
   rebuild (still no remesh) for the three ORDER questions it cannot settle: the object has no entry in
@@ -7885,7 +7914,7 @@ Wire break, for tile-netcode consumers only (#822):
   as one block rather than as a running count, and it leaves eight free after this round, more than the
   tile netcode has spent in its whole life.
 - This RENUMBERS every game component registered on the tile wire, which is a protocol break for any
-  consumer whose two heads are not upgraded together. In this fleet that is Grimhollow alone, whose
+  consumer whose two heads are not upgraded together. In this fleet that is the tile-grid MMO alone, whose
   `MonsterKindTypeId` is written as `TileProtocol.FirstGameTypeId` and therefore moves from 24 to 32 the
   moment it repins, with both its heads in one binary. The reference consumer never references `TileProtocol` and the
   other games do not use the tile netcode at all. A consumer that hard-codes 24 rather than naming the
@@ -8160,7 +8189,7 @@ Playtest automation, round 1 of [#803](https://github.com/APKiwiOrg/KhaozEngine/
 One body per tile on a tile client: `TileDrawPriority` picks the single actor drawn on each tile, the
 local player on their own tile and the highest net id everywhere else.
 
-Grimhollow's playtest verdict was that a crowd standing on the player should show the player and
+The tile-grid MMO's playtest verdict was that a crowd standing on the player should show the player and
 nothing else, and that a stack elsewhere should show one body rather than a smear of overlapping
 meshes. Every tile game on this engine wants the same rule, so it lands here rather than in a game.
 OSRS answers the same question with PID, a per-tick priority, and this is that shape with a stable key.
@@ -8401,7 +8430,7 @@ NetWorld, Server.Admin, Primitives, Render3D, Render2D, Telegraphs, the showcase
 fixed with a test proven red against the unfixed code, plus the wave-7 smalls and interior-only roof
 hiding for the tile world.
 
-Gui parity, the set SpaceGame's tooltip adoption was waiting on:
+Gui parity, the set the lockstep game's tooltip adoption was waiting on:
 
 - `Tooltip.Opacity` fades every colour the bubble paints, and `0` draws nothing
   ([#245](https://github.com/APKiwiOrg/KhaozEngine/issues/245)). `TooltipAnchorMode` picks `Centered`
@@ -8488,7 +8517,7 @@ Rendering and effects:
   bounded at 4096 tiles so an authoring mistake that flags a region indoors cannot stall a frame: past the
   cap the roofs simply stay visible, with a counter and one log line rather than a throw. The interior
   refills lazily on an observer tile change, an indoor-flag flip under a stationary observer, or any
-  `MarkDirty`, so a still frame costs one settings lookup and no fill. Grimhollow reported it.
+  `MarkDirty`, so a still frame costs one settings lookup and no fill. The tile-grid MMO reported it.
 
 
 ## 18.9.0
@@ -8498,7 +8527,7 @@ beside the v18.8.0 release, so it cuts its own minor: the shared sign-in base an
 surface are additive API.
 
 TileWorld.Netcode gains GROUND ITEMS, engine-owned lifecycle for the loot a game's death handler
-drops (Grimhollow SP5 R1 is the consumer this ships for):
+drops (the tile-grid MMO SP5 R1 is the consumer this ships for):
 
 - `TileGroundItem` is a new replicated component (extension id 21): `ItemId` and `Count` as
   meaning-free integers plus the tile it sits on, deliberately NOT a `KhaozEngine.Items` dependency,
@@ -8595,7 +8624,7 @@ additive APIs ship: `TerrainLodConfig.SkirtDepthFor` (with `MinSkirtDepth` and `
 
 TileWorld's consumer program also lands a new Foundation package:
 
-- **`KhaozEngine.Items`**, the item container kernel and the `Stats` split applied to slots (Grimhollow's
+- **`KhaozEngine.Items`**, the item container kernel and the `Stats` split applied to slots (the tile-grid MMO's
   SP4 R2 is the pinned consumer, the reference consumer the expected second): `ItemStack` (opaque id + count),
   `ItemContainer` (stack-first adds against a game-supplied stackable predicate, one stack per container
   saturating at `int.MaxValue` with no shadow-stack spill, honest overflow answers, first-to-last removes,
@@ -8606,7 +8635,7 @@ TileWorld's consumer program also lands a new Foundation package:
 ## 18.7.0
 
 18.7.0 gives TileWorld object picking against the drawn MODELS, so what a player can click is what they can
-see, a well's roof included. Grimhollow's interaction rework (full object clickboxes, universal examine, the
+see, a well's roof included. The tile-grid MMO's interaction rework (full object clickboxes, universal examine, the
 z-stacked context menu) is the consumer this ships for.
 
 - `TileObjectRaycast.Pick` (TileWorld.Render3D): every object whose model box a ray passes through, nearest
@@ -8619,7 +8648,7 @@ z-stacked context menu) is the consumer this ships for.
 
 ## 18.6.0
 
-18.6.0 is swing-based aggression in TileWorld.Netcode, a Grimhollow playtest ruling: a splashed miss and a
+18.6.0 adds swing-based aggression in TileWorld.Netcode after a tile-grid MMO playtest. A splashed miss and a
 blocked zero draw the same blue splat, and a monster that answered one while standing politely through the
 other read as broken. Its own minor because v18.5.0 was released by a concurrent chat while this landed.
 
@@ -8767,7 +8796,7 @@ Core and tools:
 - The PixelLab sheet assembler deletes its extraction directory when a load throws, so failed runs stop
   orphaning temp directories ([#188](https://github.com/APKiwiOrg/KhaozEngine/issues/188)).
 
-TileWorld.Netcode also gains the actor stand-your-ground rule, a Grimhollow playtest fix (a monster kept
+TileWorld.Netcode also gains the actor stand-your-ground rule, a tile-grid MMO playtest fix (a monster kept
 walking one more wander leg after the attack click and engaged mid-stride):
 
 - `TileActorContext.TargetedBy` (additive, defaulted, so existing construction compiles): who holds this
@@ -8823,7 +8852,7 @@ sweep of the 66 oldest open issues and fixed with a test proven red against the 
 ## 18.3.0
 
 18.3.0 adds per-entity SILHOUETTES, the RuneLite-style highlight rim around a clicked monster or a selected
-prop, as an inverted-hull render pass with a tile-world door, consumed first by Grimhollow's interaction
+prop, as an inverted-hull render pass with a tile-world door, consumed first by the tile-grid MMO's interaction
 feedback. The whole-scene edge post keeps the Outline name on `PixelPostProcessSettings`, and this is the
 per-entity sibling, named silhouette everywhere.
 
@@ -8852,7 +8881,7 @@ per-entity sibling, named silhouette everywhere.
 
 ## 18.2.0
 
-18.2.0 adds one additive Gui control, `ContextMenu`, the right-click option menu Grimhollow asked for, and
+18.2.0 adds one additive Gui control, `ContextMenu`, the right-click option menu the tile-grid MMO asked for, and
 gives the update overlay an exit ([#739](https://github.com/APKiwiOrg/KhaozEngine/issues/739)). The control is
 a title band over a stack of selectable rows anchored at a screen point, the OSRS-style option list, and
 everything about it that a caller can get wrong fails loudly rather than quietly: an unset `Viewport` throws in
@@ -8959,7 +8988,7 @@ property of Metal (measured by MM6, `MetalTwoUniformBufferGpuTests`), so with 18
 that numbers that way, the two shipped workarounds are unfolded and the enforcement is deleted. The release
 also makes the windowed create path honour a `KE_GRAPHICS_BACKEND` pin
 ([#719](https://github.com/APKiwiOrg/KhaozEngine/issues/719)), and carries two tile-world movement changes
-Grimhollow's playtests ruled on: a tile step commits its tile when it STARTS rather than when it ends, and a
+the tile-grid MMO's playtests ruled on: a tile step commits its tile when it STARTS rather than when it ends, and a
 `TilePresenter` pose names the tile CENTRE rather than its corner
 ([#730](https://github.com/APKiwiOrg/KhaozEngine/issues/730)). **Both change what a consumer draws**, and the
 first also changes when a click is answered, so read their two bullets before repinning. Riding on the first is
@@ -9022,7 +9051,7 @@ the damage-record half of the break that no public write reached before.
   arrived, so the authoritative tile TRAILED the picture and every rules question (reach, region, occupancy,
   what a click resolves against) was answered about a tile the player was already half off. It flips on the
   tick the step STARTS now, after the same `CanStep` check, and the remaining ticks glide the drawn body into
-  it. The simulation is ahead of the picture by strictly less than one step, which is the Grimhollow playtest
+  it. The simulation is ahead of the picture by strictly less than one step, which is the tile-grid MMO playtest
   ruling and OSRS's own rule: on a 250 ms tick, snappy gameplay comes from answering a click against where the
   player is GOING. The consequences, all of them the point rather than side effects:
   - **A new field, `TileMoveState.StepFrom`**, the tile a step in flight is walking out of, equal to `Tile`
@@ -9084,7 +9113,7 @@ the damage-record half of the break that no public write reached before.
   itself now, in TILE units ahead of `TileWorldSpace`, so the z half goes through the same negation the
   coordinate does. Prediction smoothing and yaw are unchanged, because the offset is constant along a step.
   **A consumer that centred the pose itself must delete that compensation at the repin, or its avatars
-  move a whole tile.** Grimhollow's `CentredPose` shim is exactly that and goes when it adopts.
+  move a whole tile.** The tile-grid MMO's `CentredPose` shim is exactly that and goes when it adopts.
 - **The drawn body GLIDES its whole step, linearly, and the lag that leaves is the invariant.** The lead-commit
   above made the simulation lead the picture, and the picture walks in behind it: from `StepFrom` into `Tile` at a
   constant speed over the step's own tick count, arriving exactly as the next step commits. That is the OSRS model
@@ -9238,7 +9267,7 @@ the damage-record half of the break that no public write reached before.
     per tick. Nothing writes `Facing` from that case, because a tile the body stands on has no direction to face.
 - **A follower that ends a tick INSIDE its combat target's footprint now STEPS OFF it, which is what starts a
   fight that could never start before** ([#751](https://github.com/APKiwiOrg/KhaozEngine/issues/751), found by
-  Grimhollow's R2 review through the loopback). A chasing monster that catches a MOVING target lands on its tile,
+  the tile-grid MMO's R2 review through the loopback). A chasing monster that catches a MOVING target lands on its tile,
   and R1's follow read that as arrived: it dropped the route and held the lock with the cooldown pinned at zero,
   while the combat pass refused the roll on every tick, because `TileReach.Set` skips a candidate inside the
   footprint by construction and a tile is therefore never in its own reach set. The refusal was a bare `continue`
@@ -9655,7 +9684,7 @@ for. BREAKING, hence the major: four
   dispatch-to-dispatch barrier call, so a dependent compute chain still pays `End` + `Submit` + a device wait
   and still needs a command list of its own, and the one-open-recording rule still refuses opening one inside
   the frame's list. Deleting the phase would have left the engine's own FFT ocean with no legal place to run on
-  a windowed frame. Who this reaches: the reference consumer, Hardpoint, SpaceGame and Nullwake all drive their frames
+  a windowed frame. Who this reaches: the reference consumer, the 3D reference game, the lockstep game and the 2D reference game all drive their frames
   through `GameApp` / `GameApp3D`, none overrides `OnPrepareWorld` and none drives a raw `AppWindow` or a
   `Render3DSurface` directly, so the fleet needs no change either way. The one residual, decided rather than
   left to omission: a host driving a `Render3DSurface` off a raw `AppWindow.Run(onFrame)` without passing
@@ -9848,7 +9877,7 @@ in-use connection is not idle in the pool and is disposed only when its own owne
 ## 17.40.0
 
 17.40.0 makes the native backends the default (the rollout bullets) and ships the tile netcode package,
-sub-project 2 R1 of the Grimhollow program (the tile bullets). Tile worlds get server-authoritative,
+sub-project 2 R1 of the tile-grid MMO program (the tile bullets). Tile worlds get server-authoritative,
 client-predicted movement in one new package, and the two pieces it needed out of `NetWorld` come down the stack
 so a server that does not reference `NetWorld` can still use them: the connect-time door and the
 player-persistence core. `Replication` gains a bounded per-component reader, so an extension codec can no longer
@@ -10474,7 +10503,7 @@ quarantined as corrupt.
   constructor's `backupGenerations` defaulted to 0 while both read sides default to 2, so a consumer that
   builds the queue directly instead of through `GameStorage` wrote no `.bak1`/`.bak2` at all and the 13.6.0
   recovery ladder had nothing to recover from: `LoadWithOutcome` and the `SettingsManager` ladder probed
-  generations that were never written. SpaceGame hit exactly that and had to pass `backupGenerations: 2` by
+  generations that were never written. The lockstep game hit exactly that and had to pass `backupGenerations: 2` by
   hand. The default is 2 now, matching `GameStorageOptions.BackupGenerations` and
   `FileSettingsStorage.BackupGenerations`, so a bare queue paired with a bare `FileSettingsStorage` recovers
   out of the box. A direct-queue consumer that counted on no `.bak` files appearing beside its writes now gets
@@ -10527,7 +10556,7 @@ quarantined as corrupt.
   goldens) now passes `doc.PlaneHeight`, so a world with a non-default plane height stays sealed too.
 - **`tileworld_greybox` and `tileworld_topdown` goldens rebaked** on all three backends, since both shots frame
   the walled house whose roof moved.
-- Found by the Grimhollow adopt, where the greybox house rendered with a visibly detached roof slab.
+- Found by the tile-grid MMO adopt, where the greybox house rendered with a visibly detached roof slab.
 - **`Transient`: a per-entity persist opt-out** (`KhaozEngine.Sharding`). A field-less ECS tag, beside `Ghost` and
   `Migrating`, meaning this entity is never saved. `CellSim.SnapshotOwned` leaves it out of the cell blob entirely,
   so a server-owned thing meant to outlive nothing (a world pickup, a timed spawn, a projectile, a temporary marker)
@@ -11076,7 +11105,7 @@ translation and scale offset is unaffected.
 
 **Nothing in the fleet moves on this release.** The reference consumer is the only game on `LayeredAnimator` and it drives every
 layer through `AnimatedCharacter.PlayAction` in its default `LayerMode.Override` (the swing, the arm hold, the NPC
-bite), so it has no additive layer to change. Hardpoint, Nullwake and SpaceGame do not use the layer stack at all.
+bite), so it has no additive layer to change. The 3D reference game, the 2D reference game and the lockstep game do not use the layer stack at all.
 No golden moves either: no GPU test in the suite touches `LayeredAnimator`, so there is nothing to rebake on any of
 the three backends. This lands as a correctness fix that unblocks the first additive layer anyone writes, not as a
 migration.
@@ -11555,7 +11584,7 @@ path to that framing line.
 **The delivery order changed again, and this is the shape it settled into.** R3 was specified as the
 `KhaozEngine.Editor` kernel extraction plus the `TileEditor` GUI plus the MCP tool. It shipped as the command
 layer plus the MCP tool, and the kernel and the GUI moved to R5. The reason is what has a consumer. The
-Grimhollow bootstrap is now the fastest thing to reach, so R4 is that (the engine pin, the tool registered, the
+the tile-grid MMO bootstrap is now the fastest thing to reach, so R4 is that (the engine pin, the tool registered, the
 greybox kit and catalogs, the authored starter world, and a client drawing it through `TileWorld.Render3D` under
 the fly camera, with click-to-walk still sub-project 2's own spec), and the GUI editor has no consumer at all
 until a human needs to author by hand, which the MCP tool defers. The design's
@@ -12117,27 +12146,27 @@ engine's own serial callers do (the Sharding owner scans read `Has<Ghost>` per r
 nothing.
 
 **This BREAKS two of the four games on their next adopt, loudly and on frame one.** Nothing breaks today, because
-Hardpoint and SpaceGame both pin 15.0.0 and the reference consumer pins 17.36.1, but the adopt turns a silent skip into a thrown
-`StructuralChangeDuringIterationException`. Hardpoint has five statements behind two live `Entities()`
-enumerations, all in `Hardpoint.Game/BoardRenderer.cs` (`:313` TurretMotion, `:210` FacingMotion reached through
+the 3D reference game and the lockstep game both pin 15.0.0 and the reference consumer pins 17.36.1, but the adopt turns a silent skip into a thrown
+`StructuralChangeDuringIterationException`. The 3D reference game has five statements behind two live `Entities()`
+enumerations, all in `BoardRenderer.cs` (`:313` TurretMotion, `:210` FacingMotion reached through
 the `orient` lambda, and `:395`/`:400`/`:407` Transform3D and MeshInstance inside `SyncRender`, which both the
 enemy and projectile call sites go through). Every one is a `Set<T>` for a component the entity has never had, so
 it is an ADD that moves the archetype, and the earliest fires on the first rendered frame after the player places
-their first tower. SpaceGame has eight production loops in `SpaceGame.Sim`, every one of them spawning several
+their first tower. The lockstep game has eight production loops in its simulation project, every one of them spawning several
 frames down the call stack rather than in the loop body: `FireProjectileSystem.cs:33`, `RadialFireSystem.cs:34`,
 `BossFireSystem.cs:26` and `TentacleSlamSystem.cs:84` through the volley spawners, `CollisionSystem.cs:180` and
 `PowerupEffectSystem.cs:105` through the kill and loot tail, `DroneSystem.cs:50`, and
 `EnemyShockwaveSystem.cs:49`. The first of those fires seconds into every run, the first time any enemy fires.
-The reference consumer and Nullwake have no `Entities()` or `ForEach` call sites at all. The per-repo evidence is filed at
-https://github.com/APKiwiOrg/Hardpoint/issues/20 and https://github.com/APKiwiOrg/SpaceGame/issues/109.
+The reference consumer and the 2D reference game have no `Entities()` or `ForEach` call sites at all. The per-repo evidence is filed at
+3D reference game issue #20 and lockstep game issue #109.
 
 **Both migrations work, and picking the wrong one is its own bug.** Defer through `World.Commands` (or an
 `EntityCommandBuffer`) when a one-frame delay is unobservable. Materialize the enumerable first
 (`Entities().ToList()`, or a buffer you own and reuse on a per-frame path) and mutate after the loop when the
-result is read later in the SAME frame. `World.Commands` is the WRONG answer for Hardpoint's `Transform3D` lazy
+result is read later in the SAME frame. `World.Commands` is the WRONG answer for the 3D reference game's `Transform3D` lazy
 attach, because `Scene3DBinder.Submit` reads that component a few lines later in the same frame, so a deferred add
 renders every enemy and every projectile as nothing on its first frame. It is equally wrong for all eight
-SpaceGame loops, whose projectiles, beams, pickups and rings are each consumed by a later phase of the tick that
+the lockstep game loops, whose projectiles, beams, pickups and rings are each consumed by a later phase of the tick that
 spawned them. The exception message names both, and so do `docs/USING-KHAOZENGINE.md` and the `Ecs` package README.
 
 **Why this still rides a minor rather than a major.** Both games are ten minor versions behind and adopt
@@ -12148,7 +12177,7 @@ census in hand, not an oversight.
 **Also worth knowing when you adopt:** the version counter is world-GLOBAL, so a `Spawn` throws whatever archetype
 it lands in. Spawning a projectile while iterating enemies is refused even though it could not have corrupted the
 enemy walk. That is deliberate (one integer, no per-archetype bookkeeping on the hot path), and it is why the
-SpaceGame sites are hazards at all.
+the lockstep game sites are hazards at all.
 
 ### A vacated column slot is cleared, so a despawn stops pinning what the row held (#119)
 
@@ -12199,7 +12228,7 @@ session. Every number is a knob on the existing `SocialPresenceOptions` (`Connec
 and re-arms a controller that had given up.
 
 **Consumer note: the games adopt this by upgrading.** A one-shot `Initialize()` at startup plus the per-frame
-`Update()` every game already calls IS the self-healing shape now. Hardpoint, Nullwake, SpaceGame and the reference consumer
+`Update()` every game already calls IS the self-healing shape now. The 3D reference game, the 2D reference game, the lockstep game and the reference consumer
 need no code change at all, and none of their existing presence tests change behaviour. `Retry()` and the new
 state are there for a game that wants a status line or a manual reconnect, not as a migration step.
 
@@ -23449,7 +23478,7 @@ consumer report). Closes #294.
   framebuffer-space drawing pass** (their docs now say so explicitly). Only a design-space HUD pass
   needs the new ones.
 - **Consumers should switch every design-space HUD nameplate/world-label call to the new
-  `IDesignViewport` overloads.** Hardpoint (the other 3D consumer) should be swept next.
+  `IDesignViewport` overloads.** The 3D reference game (the other 3D consumer) should be swept next.
 - **Tests:** 6 headless facts (`NameplateDesignProjectionTests.cs`), headlined by the round-trip law:
   a design-aware anchor pushed through `DesignToScreen` lands on the exact window pixel the 3D scene
   rendered the entity at, on a non-design-aspect window. The rest pin the old path's drift, the
@@ -24388,7 +24417,7 @@ unchanged on all three backends).
 
 Render3D shadows (breaking removal): the orphaned light-direction quantization + temporal step-blend family
 is gone. No consumer fleet-wide ever enabled it (the reference consumer pinned the two knobs to 0/0 then un-adopted,
-Hardpoint/Nullwake/SpaceGame never referenced it), and the step-blend carried a structural flaw for any game
+the 3D, 2D and lockstep reference games never referenced it), and the step-blend carried a structural flaw for any game
 with moving casters: the outgoing atlas is frozen at the step, so a dynamic caster that moves mid-fade ghosts,
 which makes future adoption unlikely. Dormant, it still cost a `mat4[4]` + `vec4` in every Render3D frame UBO,
 a `ShadowMapPrev` texture in every material set, a shader sampling path, the prev-atlas provisioning, and their
@@ -24434,7 +24463,7 @@ screen also has. Closes #226.
   `void Draw(SpriteBatch batch, Rect bounds)`, with `LoadContent`/`UnloadContent` as DEFAULT interface members so a
   component owning no assets omits them entirely. An interface, not a base class, mirroring
   `KhaozEngine.Ecs.ISystem`'s role below `World`: it does not consume a consumer's single base-class slot, so an
-  existing local base (SpaceGame's `RunPopup`, the Showcase's `ToolkitPage`) keeps its own domain lifecycle and adds
+  existing local base (the lockstep game's `RunPopup`, the Showcase's `ToolkitPage`) keeps its own domain lifecycle and adds
   the engine contract on top. The `receivesInput`/return pair is copied verbatim from `Screen.Update`, including the
   rule that a component MUST return false whenever `receivesInput` is false: a component that returns a bare `true`
   starves every component below it and then every screen below its screen.
@@ -24487,7 +24516,7 @@ screen also has. Closes #226.
   incoherent, and it would re-create the dormant-overlay starvation trap one level down), a `Resize` hook, and
   async lifecycle.
 - Design rationale in `docs/design/SCREEN-COMPONENT-DESIGN-2026-07-18.md`. Consumer adoption is tracked as
-  https://github.com/APKiwiOrg/SpaceGame/issues/69.
+  lockstep game issue #69.
 
 ## 13.6.0
 
@@ -24793,7 +24822,7 @@ to 13.0.2. One observable behaviour change is called out below (persistence `Wri
 
 Fix (Gui): the in-game update overlay no longer pauses the whole game for an OPTIONAL update. `UpdateOverlayScreen`
 was modal whenever a panel showed, so an "update available" prompt stopped every screen below it from updating and
-froze an idle game (Nullwake's mining sim sat still until a keypress). It is now modal only for a required update
+froze an idle game (the 2D reference game's mining sim sat still until a keypress). It is now modal only for a required update
 or the apply step. An optional prompt stays non-modal, so the game keeps simulating and keeps its own input behind
 it. Closes #128.
 
@@ -24805,7 +24834,7 @@ it. Closes #128.
   its trigger actually fires (new internal `UpdateOverlayView.TriggeredThisFrame`), instead of the old
   `receivesInput && visible`. The trigger key/button still starts the download, but taps and keypresses now reach the
   game behind an optional prompt instead of being swallowed.
-- Behaviour fix only, no public API change. Consumers (Nullwake, Hardpoint, SpaceGame, the reference consumer) get the corrected
+- Behaviour fix only, no public API change. Consumers (the 2D reference game, the 3D reference game, the lockstep game, the reference consumer) get the corrected
   overlay by repinning to 13.0.1, no code change required.
 
 ## 13.0.0
@@ -24874,7 +24903,7 @@ issues zero extra draws, and never binds the new pipelines.
 ### The problem
 
 The decal pass reconstructs its paint surface from the scene depth buffer, so a decal larger than the geometry
-under it truncates at the edge. Hardpoint is a floating mesa in space: a sniper tower's range ring overhangs the
+under it truncates at the edge. The 3D reference game is a floating mesa in space: a sniper tower's range ring overhangs the
 island and vanishes, which reads as a broken indicator rather than a range. 11.9.0 was the prerequisite (the final
 blit used to regenerate the background and discard anything drawn over the void).
 
@@ -25267,7 +25296,7 @@ widened constructor, old constructors chain with zeros) and the 3D `GroundTelegr
 positive value straight into `GroundDecal.EdgeThickness` / `FeatherWidth` instead of the
 size-derived clamp (5% of characteristic size, 0.03..0.3) and feather fraction. This is what lets a
 consumer draw a thin crisp static range ring at a large radius, the fat-band failure that made
-Hardpoint fall back to `Scene3D.DebugCircle` wireframes for tower range rings. The 2D
+the 3D reference game fall back to `Scene3D.DebugCircle` wireframes for tower range rings. The 2D
 `TelegraphRenderer2D` ignores both fields. Residue marks stay on the derived path. New
 `Showcase_thin_static_ring_dumps` GPU showcase case and a "thin crisp static ring" recipe in
 `docs/USING-KHAOZENGINE.md`.
@@ -25655,7 +25684,7 @@ this release is the `KhaozEngine.Showcase` app plus its docs.
 
 ## 10.127.0
 
-New KhaozEngine.Gui toast notification stack, ported from the Nullwake reference implementation: a
+New KhaozEngine.Gui toast notification stack, ported from the 2D reference game reference implementation: a
 headless `ToastStack` model plus a `ToastView` presenter, with sticky toasts, keyed replacement
 channels, and real-time auto-dismiss.
 
@@ -26031,7 +26060,7 @@ subclasses (the `CheckWorldRebuild` seam, below).
   extending past the 2-decimal floor, Scientific/Engineering share the same fix, negative small values,
   the sub-1/at-1 threshold boundary, explicit `decimalsSmall`/`decimalsLarge` as floors, the `decimalsSmall: 0`
   opt-out incl. `FormatInt`, zero and >=1 regression pins).
-- **Consumer note (games).** Re-pin to adopt. Nullwake is the motivating consumer (precise-mode upgrade
+- **Consumer note (games).** Re-pin to adopt. The 2D reference game is the motivating consumer (precise-mode upgrade
   deltas rendering half their real value); no other game code changes required.
 
 ## 10.117.0
@@ -26190,7 +26219,7 @@ bump: additive public API only.
 
 Removed dead `Screen.InputConsumption` API and sharpened the actual input-routing contract in its place.
 Minor bump: a public enum + field are removed, but a repo-wide + fleet-wide audit (engine, samples,
-showcase, map editor, and all four consumer games - Hardpoint, Nullwake, SpaceGame, the reference consumer) found zero
+showcase, map editor, and all four consumer games - the 3D reference game, the 2D reference game, the lockstep game, the reference consumer) found zero
 readers or writers of either, so no known consumer is affected by pinning this version.
 
 - **`KhaozEngine.Gui`: `InputConsumption` enum and `Screen.InputConsumption` field removed.** They declared
@@ -26216,7 +26245,7 @@ readers or writers of either, so no known consumer is affected by pinning this v
 
 ### Updater sibling-instance hardening + opt-in single-instance guard
 
-Fixed a real tester-reported update failure: a Nullwake tester's update failed because a SIBLING game
+Fixed a real tester-reported update failure: an update for a tester of the 2D reference game failed because a SIBLING game
 instance (a second copy started separately) held the install exe open the whole time, invisible to
 `UpdateApplier`'s parent-pid exit barrier (which only watches the ONE pid that launched the updater). Every
 `ReplaceFile` failed `ERROR_ACCESS_DENIED` for the full retry budget, the rollback restore then failed too
@@ -26787,7 +26816,7 @@ most once against a rotating-token provider such as Discord.
 ### New `KhaozEngine.Http` package: reusable bounded send-with-retry HTTP helper
 
 A new leaf `KhaozEngine.Http` package adds a bounded, cancellation-correct retry wrapper around
-`HttpClient.SendAsync`, promoted from Nullwake's field-proven `IdentityBootstrap` retry that absorbed
+`HttpClient.SendAsync`, promoted from the 2D reference game's field-proven `IdentityBootstrap` retry that absorbed
 cold-backend timeouts. `HttpRetry.SendAsync(client, requestFactory, policy?, ct)` (and the
 `client.SendWithRetryAsync(requestFactory, policy?, ct)` extension that forwards to it) send a request
 with backoff-spaced retries governed by an `HttpRetryPolicy`. Purely additive, and it operates on a
@@ -27749,8 +27778,8 @@ blending stops leaking into opacity the way `* float` does.
   to dim 40% instead makes the sprite 40% see-through) or, at low factors, invisibility (a faint
   `color * 0.13f` attenuates alpha below one gray level and the draw vanishes). The `ScaleRgb` and
   `operator *` XML docs now cross-reference each other so the contrast is visible at the call site. Two
-  shipped Nullwake bugs (a double-attenuated guide ring and bled-through state tints) traced to this
-  footgun; Nullwake's game-side `NwColors.Dim` is superseded by this helper.
+  shipped the 2D reference game bugs (a double-attenuated guide ring and bled-through state tints) traced to this
+  footgun. This helper supersedes the 2D reference game's `NwColors.Dim`.
 
 ## 10.50.0
 
@@ -27823,7 +27852,7 @@ unchanged.
   event) instead of stepping continuously by `ZoomStep`. Each stop is still clamped to `MinZoom`/`MaxZoom`.
 - **Sharp-text tradeoff (surfaced, not fixed).** Bitmap `SpriteFont` text is baked at a fixed size, so
   world-space text blurs at any non-1.0 zoom. A caller that needs crisp text either pins
-  `MinZoom = MaxZoom = 1` (no zoom, the prior Nullwake tree-canvas default) or lists a few stops in
+  `MinZoom = MaxZoom = 1` (no zoom, the prior the 2D reference game tree-canvas default) or lists a few stops in
   `SnapZoomLevels` and accepts blur only at those stops. This is a deliberate consumer choice: free zoom
   trades some text sharpness for navigability.
 
@@ -27933,10 +27962,10 @@ A three-part consumer-adoption batch: persistent ambient particle fields (a fade
 
 - **Ambient particle fields (`KhaozEngine.Render2D.Vfx.Particle2DSystem`).** `EmitField(in Particle2DEmitterConfig, Rect region, int count)` (+ `tint` / `exitMargin` overloads) registers a persistent field: it fills the region with particles that RESPAWN at a fresh random in-region position when they die or drift more than `exitMargin` px past the region, instead of dying, so a dust / ember / snow field holds a stable population with no re-emission pop - driven by the same `Update(dt)`. The initial fill randomizes each particle's remaining life so the field starts already-populated and mid-envelope (no synchronized fade-in). `SetFieldTint(fieldId, tint)` recolours a live field instantly (the field tint is multiplied at draw time, so a depth / biome palette change propagates immediately); `FieldCount` reports registered fields; `Clear()` now also resets fields. Previously a persistent ambient field could only be built game-side (emit-and-die pools have no respawn and only a monotonic fade-out).
 - **Trapezoid alpha envelope + size jitter (`Particle2DEmitterConfig`).** New `FadeInDuration` / `FadeOutDuration` give a fade-in / hold / fade-out alpha envelope multiplied onto the particle's colour alpha - the fade-IN a monotonic start->end colour lerp could not express - and `SizeJitter` adds per-particle +/- size spread. All three default to 0 (off), so every existing burst is byte-identical: the burst RNG draw order is preserved (a zero `SizeJitter` collapses to no draw, and burst particles still bake the tint at emit while field particles apply it live).
-- **Throttled overlay refresh (`KhaozEngine.Gui.DiagnosticsOverlay`).** `SetSectionsProvider(provider, refreshInterval)` registers a sections builder that `Update` polls on the interval (immediately on the first `Update`, then every interval seconds, interval 0 = every frame, a null provider detaches), replacing the hand-rolled 0.5s timer both Nullwake and the reference consumer wrap around `SetSections` to avoid rebuilding sections every frame. No provider set = existing `SetSections` callers unchanged, the two paths write the same field, so use one or the other.
+- **Throttled overlay refresh (`KhaozEngine.Gui.DiagnosticsOverlay`).** `SetSectionsProvider(provider, refreshInterval)` registers a sections builder that `Update` polls on the interval (immediately on the first `Update`, then every interval seconds, interval 0 = every frame, a null provider detaches), replacing the hand-rolled 0.5s timer both the 2D reference game and the reference consumer wrap around `SetSections` to avoid rebuilding sections every frame. No provider set = existing `SetSections` callers unchanged, the two paths write the same field, so use one or the other.
 - **Number + duration formatters (`KhaozEngine.Primitives`).** `NumberFormatter` / `NumberNotation` render large idle-game numbers in `Simple` (short suffixes up to 1e33 `Dc`, then scientific), `Scientific`, or `Engineering` notation - a settable process-wide `Notation` default a game binds once plus per-call overrides; NaN -> "0", infinity -> "Inf", culture-invariant. `TimeFormatter` / `DurationStyle` render a duration as a `Clock` (the ticking `1:02:34`, rounds up to the next whole second) or `Coarse` (the two-unit summary `2h 15m`, with a `coarseUnits` knob), non-finite -> "---", non-positive -> "0s". Both pure (BCL only) in the zero-dependency leaf, so a renderer, a headless server, and a balance-sim tool share one implementation; they produce non-localizable value tokens that compose into a localized string.
 - **Tests.** `Particle2DSystemTests` +10 (fade-in / fade-out / trapezoid envelope shape, envelope defaults leave colour alpha unchanged, field fill + population stability under constant death/exit, region-exit respawn, exit-margin drift, live `SetFieldTint`, `Clear` resets fields), `DiagnosticsOverlayTests` +3 (immediate-then-interval poll, zero-interval every-frame, null detach), plus new `NumberFormatterTests` (19 cases: Simple suffixes, scientific fallback beyond the table, negatives, NaN/Inf, `FormatInt`, Scientific / Engineering, the default-notation path) and `TimeFormatterTests` (18 cases: Clock highest-unit-down + ceil rounding, Coarse two-unit + `coarseUnits`, zero / negative -> "0s", non-finite -> "---").
-- **Consumer note (games).** Re-pin to adopt. Nullwake is the motivating consumer: `ParallaxState`'s hand-rolled dust pool collapses onto `EmitField` + the fade envelope + `SetFieldTint`; the `_overlayRefreshTimer` gate around `DiagnosticsOverlay.SetSections` in `NullwakeGame` becomes one `SetSectionsProvider(..., 0.5f)` call; and `Nullwake.Core.UI.NumberFormatter` / `TimeFormatter` plus the ad-hoc `StatsPanelScreen.FormatDuration` delete in favour of the `KhaozEngine.Primitives` formatters (Clock + Coarse styles). Nullwake is untouched in this release and adopts separately; everything defaults to prior behaviour, so a re-pin with no code change is byte-stable.
+- **Consumer note (games).** Re-pin to adopt. The 2D reference game is the motivating consumer: `ParallaxState`'s hand-rolled dust pool collapses onto `EmitField` + the fade envelope + `SetFieldTint`. The `_overlayRefreshTimer` gate around `DiagnosticsOverlay.SetSections` in the 2D game's desktop head becomes one `SetSectionsProvider(..., 0.5f)` call. The local `NumberFormatter` / `TimeFormatter` plus the ad-hoc `StatsPanelScreen.FormatDuration` delete in favour of the `KhaozEngine.Primitives` formatters (Clock + Coarse styles). The 2D reference game is untouched in this release and adopts separately. Everything defaults to prior behaviour, so a re-pin with no code change is byte-stable.
 
 ## 10.42.0
 
@@ -27963,11 +27992,11 @@ A `Scene3D` immediate-mode motion-trail primitive: feed an ordered list of recen
 
 `LocalizationCoverage` (the 10.39.0 `KhaozEngine.Localization.TestKit`) no longer requires a keys class: new entry points take the key universe straight off the neutral resx (or an explicit key sequence), for games that keep localization keys directly in the resx. Additive to the test-only package, no breaking change, minor bump.
 
-- **`LocalizationCoverage.AssertComplete(ResourceManager, satelliteCultures...)` (`KhaozEngine.Localization.TestKit`).** New overload for games with NO keys class (keys live directly in the neutral resx, referenced via the MSBuild-generated designer properties, e.g. Nullwake). It enumerates the neutral (invariant) resource set's own string entries as the key universe, then applies the exact semantics of the existing keys-class overload: every neutral key must resolve in each shipped satellite with parent fallback disabled (a missing translation fails instead of silently reading the neutral language), plus per-culture placeholder-index integrity against the neutral template. All gaps aggregate into one `LocalizationCoverageException` whose header names the `ResourceManager`'s base name. An unloadable neutral set or a neutral set with no string entries throws too, so the guard can never pass vacuously.
+- **`LocalizationCoverage.AssertComplete(ResourceManager, satelliteCultures...)` (`KhaozEngine.Localization.TestKit`).** New overload for games with NO keys class (keys live directly in the neutral resx, referenced via the MSBuild-generated designer properties, e.g. The 2D reference game). It enumerates the neutral (invariant) resource set's own string entries as the key universe, then applies the exact semantics of the existing keys-class overload: every neutral key must resolve in each shipped satellite with parent fallback disabled (a missing translation fails instead of silently reading the neutral language), plus per-culture placeholder-index integrity against the neutral template. All gaps aggregate into one `LocalizationCoverageException` whose header names the `ResourceManager`'s base name. An unloadable neutral set or a neutral set with no string entries throws too, so the guard can never pass vacuously.
 - **`LocalizationCoverage.NeutralKeys(ResourceManager)`.** The neutral-resx key enumeration exposed on its own (string entries only, ordinally sorted), mirroring `Keys(Type)`: drive an xUnit `[Theory]` off it, or filter it before asserting.
 - **`LocalizationCoverage.AssertComplete(IEnumerable<string> keys, ResourceManager, satelliteCultures...)`.** The shared checking core exposed as a third entry point for an explicit key universe, e.g. `NeutralKeys(rm)` minus intentionally untranslated keys. Blank keys are skipped, duplicates checked once, an empty universe throws.
 - **Tests.** `LocalizationCoverageTests` grew 12 cases against the same embedded resx fixtures: `NeutralKeys` extraction/sorting + null/unloadable guards, the `ResourceManager` overload passing on a complete satellite and neutral-only, reporting the broken satellite's missing keys + placeholder mismatch (header carrying the base name) and the absent satellite, plus key-sequence filtering, missing-from-neutral reporting, and empty/null guards.
-- **Consumer note (games).** Re-pin to adopt. Nullwake replaces its hand-rolled `LocalizationResxCoverageTests` enumeration (built precisely because 10.39.0 had no resx-driven entry point) with one `LocalizationCoverage.AssertComplete(Resources.ResourceManager, "de-DE", "es-ES", "fr-FR", "pt-BR")` call. Keys-class games (Hardpoint, SpaceGame) are untouched: the existing overload is unchanged.
+- **Consumer note (games).** Re-pin to adopt. The 2D reference game replaces its hand-rolled `LocalizationResxCoverageTests` enumeration (built precisely because 10.39.0 had no resx-driven entry point) with one `LocalizationCoverage.AssertComplete(Resources.ResourceManager, "de-DE", "es-ES", "fr-FR", "pt-BR")` call. Keys-class games (the 3D reference game, the lockstep game) are untouched: the existing overload is unchanged.
 
 ## 10.39.0
 
@@ -27975,9 +28004,9 @@ Three consumer-facing helpers that collapse per-game boilerplate the four games 
 
 - **`SessionLog` + `SessionLogOptions` (`KhaozEngine.Diagnostics`).** New one-call bootstrap a game runs once per process entry point. `SessionLog.Configure(directory, processLabel, buildVersion?, maxRetainedSessions?)` (or the `SessionLogOptions` overload) prunes old `session-*.log` files down to `MaxRetainedSessions` (default 10, newest by last-write kept), opens one fresh timestamped `session-{yyyyMMdd-HHmmss}.log` under the caller-owned directory, adds a `ConsoleSink` alongside the `FileSink`, adopts the pair as the ambient `Log`, installs `CrashHandler` (so an unhandled / unobserved-task exception lands as `Fatal` and is flushed), writes one self-identifying startup line (optional game build version + the engine version read off the engine assembly), and returns the session-log path. This is the richer per-launch-file shape (it keeps a tester's crash history, not just the previous run), standardising the three different ways the games hand-wired the same thing. It is orthogonal to the 10.37.0 no-console `StartupCrashLog` net `GameApp` installs automatically: that net only catches a startup crash before any logging is configured and writes a bare file under `%LocalAppData%\KhaozEngine\crash`, so the two never double-handle a crash into the same destination (documented on both). The older single-file rotating shape (`game.log` -> `game.prev.log`) stays one line of existing `FileSink` API for a game that prefers it; `SessionLog` deliberately does not add a mode for it.
 - **`LocalizationContext.WireResx` (`KhaozEngine.App`).** New one-liner that builds a `ResourceStringCatalog` over a `ResourceManager`, installs it as the ambient `LocalizationContext.Catalog`, and returns it - replacing the identically-shaped bridge class each game carried whose whole body was `Catalog = new ResourceStringCatalog(...)`. Two overloads: `WireResx(ResourceManager)` and the convenience `WireResx(string baseName, Assembly assembly)` (which also collapses the `new ResourceManager(baseName, assembly)` step). Culture stays live: the catalog reads `CurrentUICulture` at resolve time (verified), so a runtime `LocalizationManager.SetCulture` shows up on the next draw with nothing captured.
-- **`KhaozEngine.Localization.TestKit` (NEW package, test-only, in NO umbrella).** `LocalizationCoverage.AssertComplete(keysType, resourceManager, satelliteCultures...)` reflects a game's key constants (every `public const string` field value plus every `public static readonly StringId` field's `.Key`), then asserts every key resolves in the neutral resx AND in each shipped satellite with parent fallback disabled (a missing translation fails instead of silently reading the neutral language), plus per-culture placeholder-index integrity between each neutral template and its translation (escaped `{{`/`}}` ignored). A gap throws `LocalizationCoverageException` aggregating every miss; framework-agnostic, so it fails any xUnit / NUnit / MSTest test. `LocalizationCoverage.Keys(keysType)` is exposed for a game that wants to drive a `[Theory]` off the same source. Games reference it from their test project only (depends on `KhaozEngine.App`). This replaces the reflection-based coverage test Hardpoint and SpaceGame each hand-rolled, and gives Nullwake (4 cultures, no guard) a drop-in one.
+- **`KhaozEngine.Localization.TestKit` (NEW package, test-only, in NO umbrella).** `LocalizationCoverage.AssertComplete(keysType, resourceManager, satelliteCultures...)` reflects a game's key constants (every `public const string` field value plus every `public static readonly StringId` field's `.Key`), then asserts every key resolves in the neutral resx AND in each shipped satellite with parent fallback disabled (a missing translation fails instead of silently reading the neutral language), plus per-culture placeholder-index integrity between each neutral template and its translation (escaped `{{`/`}}` ignored). A gap throws `LocalizationCoverageException` aggregating every miss. It fails any xUnit / NUnit / MSTest test. `LocalizationCoverage.Keys(keysType)` is exposed for a game that wants to drive a `[Theory]` off the same source. Games reference it from their test project only (depends on `KhaozEngine.App`). This replaces the reflection-based coverage test the 3D reference game and the lockstep game each hand-rolled, and gives the 2D reference game (4 cultures, no guard) a drop-in one.
 - **Tests.** New `SessionLogTests` (prune retention + prefix isolation + missing-dir tolerance, the identity line, crash routing to the session file, the retained-session cap, and the argument guards), `LocalizationContextWireResxTests` (install + same-instance return, live culture re-resolution, the base-name overload, null guard), and `LocalizationCoverageTests` (const + `StringId` key extraction, a complete satellite passing, a broken satellite reporting exactly the missing keys + the placeholder mismatch, an absent satellite reporting no-resource-set, empty-keys + null guards) against embedded resx fixtures.
-- **Consumer note (games).** Re-pin to adopt. `SpaceGame`/`Nullwake`/`the reference consumer` replace their bespoke logging bootstrap (inline block / `LogBootstrap` / `ConsumerLogging`) with a `SessionLog.Configure(...)` call, all four collapse their localization bridge class to `LocalizationContext.WireResx(...)`, `Hardpoint`/`SpaceGame` swap their hand-rolled coverage test for `LocalizationCoverage.AssertComplete(...)` and `Nullwake` adds one. Nothing is forced: the old code still compiles.
+- **Consumer note (games).** Re-pin to adopt. The lockstep game, the 2D reference game and the reference consumer replace their bespoke logging bootstrap (inline block / `LogBootstrap` / `ConsumerLogging`) with a `SessionLog.Configure(...)` call, all four collapse their localization bridge class to `LocalizationContext.WireResx(...)`, `the 3D reference game`/`the lockstep game` swap their hand-rolled coverage test for `LocalizationCoverage.AssertComplete(...)` and `the 2D reference game` adds one. Nothing is forced: the old code still compiles.
 
 ## 10.38.0
 
@@ -28030,7 +28059,7 @@ Blob shadows are now ground-receiver-only: a caster's own body is never repainte
 The default update overlay localizes its own text, and the shim window palette can be derived from the overlay theme. Two additive Gui features, no breaking change: existing game code compiles and renders identically until it opts in. Minor bump.
 
 - **Localization-aware default overlay text (`UpdateOverlayStrings`, `KhaozEngine.Gui`).** `UpdateOverlayTheme.TitleFor`/`BodyFor` now resolve each line through the ambient `LocalizationContext.Catalog` against ten engine-owned `StringId` keys (`update.overlay.available.title`/`.body`, `.downloading.*`, `.ready.*`, `.applying.*`, `.failed.*`), falling back to the built-in English (`UpdateOverlayStrings.EnglishDefaults`) whenever no catalog is wired OR a key is absent. A game now gets a localized update popup just by adding those keys to its catalog, with no theme subclass, closing the founding-principle gap where the default theme shipped English-only. The keys match the `update.overlay.*` set the reference consumer already authored, so the reference consumer can drop its `ConsumerUpdateTheme` text overrides and keep only its catalog entries. Back-compat is exact: the English fallback formats invariantly and is byte-identical to the previous hardcoded strings, a catalog missing the keys still renders English (never a raw key), and an existing `TitleFor`/`BodyFor` override still fully wins (it never routes through the catalog). `AccentFor` and every colour/layout field are unchanged.
-- **Shim-window palette derivation (`UpdateOverlayTheme.ToUpdaterUiOptions`, `KhaozEngine.Gui`).** A new extension builds an `UpdaterUiOptions` (in `KhaozEngine.Updates`) from an overlay theme, so a game themes the in-game overlay and the native apply window from ONE palette instead of hand-syncing two colour sets. It maps accent from `ProgressFill`, background from `PanelFill`, and text from `BodyText` (alpha dropped, the native window is opaque), converting the theme's RGBA floats to the `(R, G, B)` byte tuples the shim takes. The window title, heading, logo, and already-localized status lines stay the game's, passed as optional arguments. The helper lives on the Gui side because `KhaozEngine.Updates` has no Gui dependency (Gui already references Updates), so no dependency edge is inverted. The public `ToRgb(Vector4)` conversion is exposed too, replacing the per-game byte converters SpaceGame and the reference consumer each wrote.
+- **Shim-window palette derivation (`UpdateOverlayTheme.ToUpdaterUiOptions`, `KhaozEngine.Gui`).** A new extension builds an `UpdaterUiOptions` (in `KhaozEngine.Updates`) from an overlay theme, so a game themes the in-game overlay and the native apply window from ONE palette instead of hand-syncing two colour sets. It maps accent from `ProgressFill`, background from `PanelFill`, and text from `BodyText` (alpha dropped, the native window is opaque), converting the theme's RGBA floats to the `(R, G, B)` byte tuples the shim takes. The window title, heading, logo, and already-localized status lines stay the game's, passed as optional arguments. The helper lives on the Gui side because `KhaozEngine.Updates` has no Gui dependency (Gui already references Updates), so no dependency edge is inverted. The public `ToRgb(Vector4)` conversion is exposed too, replacing the per-game byte converters the lockstep game and the reference consumer each wrote.
 - **Docs.** `docs/UPDATER.md` gains an overlay-text section with the standard `StringId` key + format-argument table and the palette-derivation helper. `KhaozEngine.Gui/README.md` documents the localized default overlay and `ToUpdaterUiOptions`.
 - **Consumer note (games).** Optional, no forced change. To localize the update overlay with the default theme: add the ten `update.overlay.*` keys to your catalog (see the table in `docs/UPDATER.md`) and wire `LocalizationContext.Catalog`. To collapse a hand-synced shim palette: pass your overlay theme through `theme.ToUpdaterUiOptions(windowTitle: ..., installingText: ..., finishingText: ...)` where you build `UpdateServiceOptions.UpdaterUi`. The reference consumer can additionally delete the text overrides in `ConsumerUpdateTheme` and rely on the default theme resolving its existing catalog entries.
 
@@ -28179,7 +28208,7 @@ Fix: a `PopupPanel` with a title bar now keeps its 1px border all the way around
 
 ## 10.18.3
 
-Fix: a `ScrollablePanel` with a full-surface `Scrim` no longer dismisses when a scroll-drag that began on the panel releases over the dimmed area above it. The scrim-dismiss check combined `IsTapIn(Scrim)` with a release-position guard, but a consumer's scrim can legitimately span the whole surface (including behind the panel, as Nullwake's does), so a press that started on the list satisfied `IsTapIn(Scrim)` too, and only the release position was tested against the panel. Dragging the list to scroll and releasing in the scrim above the panel wrongly closed it. A gesture whose press originated on the panel now never dismisses. Behaviour-only patch, no public API change.
+Fix: a `ScrollablePanel` with a full-surface `Scrim` no longer dismisses when a scroll-drag that began on the panel releases over the dimmed area above it. The scrim-dismiss check combined `IsTapIn(Scrim)` with a release-position guard, but a consumer's scrim can legitimately span the whole surface (including behind the panel, as the 2D reference game's does), so a press that started on the list satisfied `IsTapIn(Scrim)` too, and only the release position was tested against the panel. Dragging the list to scroll and releasing in the scrim above the panel wrongly closed it. A gesture whose press originated on the panel now never dismisses. Behaviour-only patch, no public API change.
 
 - **`ScrollablePanel`** (`KhaozEngine.Gui`) - the scrim-dismiss test now also requires the press origin to be outside `CurrentBounds`, not just the release position, so a scroll-drag on the list that strays up past the panel edge before release is not treated as a tap-outside. Genuine taps and drags that both begin and end in the scrim outside the panel still dismiss, unchanged. Two headless regression tests (`ScrollablePanelTests`): a panel-originated drag releasing in the scrim does not dismiss, and an off-panel drag still does.
 
@@ -28222,7 +28251,7 @@ Shader and golden-test validation infrastructure: a device-free public shader va
 
 ## 10.16.0
 
-Pluggable OIDC / OAuth2 player identity: a new `KhaozEngine.Identity` package family so a game can sign a player in against a configurable provider and get a verified subject, via the exchange model (client obtains a provider credential, the server validates it and mints an engine session token, every downstream endpoint verifies that one token type). Additive (three new packages, no removals), so a minor bump; no GPU work. Reference consumer: Nullwake, which needs a verified account id to key its server-authoritative wallet.
+Pluggable OIDC / OAuth2 player identity: a new `KhaozEngine.Identity` package family so a game can sign a player in against a configurable provider and get a verified subject, via the exchange model (client obtains a provider credential, the server validates it and mints an engine session token, every downstream endpoint verifies that one token type). Additive (three new packages, no removals), so a minor bump without GPU work. Reference consumer: the 2D reference game, which needs a verified account id to key its server-authoritative wallet.
 
 - **`KhaozEngine.Identity` (new, Foundation):** the transport-agnostic core. Seams `IIdentityProvider` (client sign-in to a `ProviderCredential`), `IIdentityValidator` (server: credential to a `VerifiedIdentity` with the verified subject), plus `ITokenCache` / `IBrowserLauncher` / `ILoopbackListener`. `SessionToken` is a stateless HMAC-SHA256 token (subject + optional display name + expiry, fixed-time verify, signed payload bound to its base64url wire fields). `IdentitySession` drives launch / sign-in state with an offline-grace window so a mandatory-sign-in game still plays offline on a cached session. `FileTokenCache` persists the session obfuscated at rest (integrity-checked; not OS-keychain, see SECURITY-BASELINE). Depends only on `Diagnostics` + `Serialization`.
 - **`KhaozEngine.Identity.Oidc` (new, opt-in):** a generic OIDC provider (authorization-code + PKCE via the system browser + a loopback redirect listener) and `OidcTokenValidator` (issuer / audience / lifetime / signature validated against the issuer's discovery doc + JWKS via `Microsoft.IdentityModel`). Works against any compliant issuer (Entra External ID, Google, and the like) by config. `KhaozEngine.Platform` gained a best-effort `Browser.LaunchBrowserAsync`.
@@ -28230,7 +28259,7 @@ Pluggable OIDC / OAuth2 player identity: a new `KhaozEngine.Identity` package fa
 
 ## 10.15.0
 
-Game-agnostic objective / goal tracking: a new `KhaozEngine.Objectives` Foundation package so every game hooks one reusable framework for achievements / challenges / quests / dailies instead of building bespoke goal plumbing. Additive (one new package, no removals), so a minor bump; no GPU work. Reference consumer: Nullwake's Challenges system, which pins this to build its point tree on top.
+Game-agnostic objective / goal tracking: a new `KhaozEngine.Objectives` Foundation package so every game hooks one reusable framework for achievements / challenges / quests / dailies instead of building bespoke goal plumbing. Additive (one new package, no removals), so a minor bump without GPU work. Reference consumer: the 2D reference game's Challenges system, which pins this to build its point tree on top.
 
 - **`KhaozEngine.Objectives` (new):** the pipeline signals -> counters -> declarative conditions -> completion event. A game `Report(key, amount)`s accumulators and `Observe(key, value)`s peaks for opaque metric-key strings it chose; `ObjectiveTracker` holds a `Persistent` (never resets) and a `Session` counter per key in `MetricScope`, updated together on every report. `ResetScope(MetricScope.Session)` at the game's own run / prestige boundary is the entire "all-time vs single-run" mechanism (the framework never knows what a "run" is). The framework names no domain concept - keys, numeric targets, and scopes only.
 - **Declarative objectives:** an `ObjectiveDefinition` is an AND-composition of `ObjectiveCondition`s - `AtLeast(key, target, scope)` (accumulator Sum >=), `Reached(key, target, scope)` (peak Max >=, for "reach depth N"), `AtMost(key, target, scope)` (constraint / negative goal). Each key holds both a Sum (fed by Report) and a Max (fed by Observe), so one key backs both an accumulator and a peak goal unambiguously. Objectives are indexed by the keys their conditions watch, so a report re-evaluates only the objectives touching the changed key, never the full set (the perf contract for thousands of reports/sec against hundreds of objectives).
@@ -28331,7 +28360,7 @@ Fixes the decel-to-stop reconcile shake: when the local player stopped (walk or 
 - **Strengthened pre-relaunch gate.** Delivered by the combination: the atomic swap guarantees the image is never half-written, the existing settle poll (`CanOpenExclusively`) proves it is no longer locked, and the new launch-verify-and-retry proves it is actually executable. The settle poll is documented as a necessary-but-insufficient first-line pre-filter; the relaunch retry is the real gate.
 - **Relaunch is logged.** Every attempt (`Relaunch attempt n/8: <exe>`), its outcome, each back-off wait, and the final give-up now go to `updater.log`. The relaunch was previously an unlogged blind spot, making the whole failure invisible in logs.
 - **The "Finishing" progress window stays visible across the relaunch-retry wait** (Windows), so the user sees the marquee instead of a bare OS error dialog; it closes once the game is launched or the retry budget is spent. New default interface members (`ReplaceFile`, `TryRelaunch`) keep external `IUpdaterEnvironment` implementers source-compatible.
-- Ships in Hardpoint, SpaceGame, the reference consumer, Nullwake (all pin their own version and re-pin to adopt).
+- Ships in the 3D reference game, the lockstep game, the reference consumer, the 2D reference game (all pin their own version and re-pin to adopt).
 
 ## 10.5.0
 
@@ -28359,7 +28388,7 @@ Ports the 9.32.1 pending-task hygiene fix from `WorldPersistence` to its sibling
 
 ## 10.4.0
 
-The Gui text sinks take an optional `scale`, so a game that draws one shared font at many sizes (SpaceGame does this for pixel-parity) can render scaled Gui text without a per-size font. Additive with every parameter defaulting to `1f`, so a minor bump and every existing caller stays byte-identical.
+The Gui text sinks take an optional `scale`, so a game that draws one shared font at many sizes (the lockstep game does this for pixel-parity) can render scaled Gui text without a per-size font. Additive with every parameter defaulting to `1f`, so a minor bump and every existing caller stays byte-identical.
 
 - **`GuiSurface` text sinks gain a trailing `float scale = 1f`.** `Label(SpriteFont, LocalizedText, Vector2, Vector4, float scale = 1f)` forwards straight to the scale-capable `SpriteBatch.DrawString`. `Label(SpriteFont, Rect, LocalizedText, Vector4, GuiAlign = Center, float scale = 1f)` scales the measured text so the horizontal alignment and vertical centring stay correct. `Button(SpriteFont, Rect, LocalizedText, GuiStyle, bool enabled = true, bool selected = false, float scale = 1f)` scales the label only - the rect and the press-origin hit-test are unchanged. `StatChip(..., float scale = 1f)` scales its label/value line. The obsolete raw-`string` and `[LocalizationStringSink]` overloads are untouched (they forward at the default scale), and the KELOC analyzer is unchanged.
 - **Retained `Label` gains a `public float Scale = 1f;`** applied in `Draw` for both the single-line and the word-wrapped paths (glyphs, advances, line height, and the wrap width all scale together).
@@ -28370,11 +28399,11 @@ The Gui text sinks take an optional `scale`, so a game that draws one shared fon
 
 ## 10.3.0
 
-KELOC now guards the low-level `SpriteBatch.DrawString` text sink, not just the Gui widgets, so games that render their UI straight through the 2D primitive (SpaceGame does this for its whole UI) are no longer invisible to localization enforcement. Additive (a new opt-in analyzer diagnostic, no API change), so a minor bump.
+KELOC now guards the low-level `SpriteBatch.DrawString` text sink, not just the Gui widgets, so games that render their UI straight through the 2D primitive (the lockstep game does this for its whole UI) are no longer invisible to localization enforcement. Additive (a new opt-in analyzer diagnostic, no API change), so a minor bump.
 
 - **New diagnostic `KELOC003` (Warning): a bare string literal drawn straight to `Render2D.SpriteBatch.DrawString`.** It fires on a call to the engine primitive `KhaozEngine.Render2D.SpriteBatch.DrawString(font, "text", ...)` whose text argument is a non-interpolated, non-verbatim string literal of length > 1 that contains a letter. Interpolated text (`$"Score {n}"`), variables, numbers, format tokens (`"{0}"`), and single-character glyphs are deliberately left alone, so `DrawString`'s constant use for numbers, names, and debug output does not become a false positive. `DrawString` keeps its `string` parameter (retyping such a hot primitive to `LocalizedText`, and resolving a catalog at draw time, is not its job), so this is a Roslyn diagnostic rather than a compile error, mirroring how `KELOC002` already keys off `LocalizedText.Raw` by name. It keys off the fully-qualified `SpriteBatch.DrawString` name and its `string` parameter, so it needs no runtime dependency and covers only the engine primitive - a game's own `SpriteBatch`-based text helpers stay the game's to guard.
 - **Escape hatches match the existing contract.** Localize the literal (resolve a `StringId` through the catalog), use `LocalizedText.Raw("...").Resolve()` for genuinely non-localizable text (then governed by `KELOC002`), or mark the enclosing scope `[LocalizationExempt]` / `[Conditional("DEBUG")]` / `#if DEBUG` (the same `IsExempt` + active-`#if DEBUG` walk `KELOC002` uses).
-- **Ships as a warning across all Render2D consumers.** Default severity is Warning so no consumer build (Hardpoint, Nullwake, SpaceGame, the reference consumer) breaks on day one, a game raises it to error in `.editorconfig` (`dotnet_diagnostic.KELOC003.severity = error`) once it has cleaned its own `DrawString` literals.
+- **Ships as a warning across all Render2D consumers.** Default severity is Warning so no consumer build (the 3D reference game, the 2D reference game, the lockstep game, the reference consumer) breaks on day one, a game raises it to error in `.editorconfig` (`dotnet_diagnostic.KELOC003.severity = error`) once it has cleaned its own `DrawString` literals.
 - **Showcase cleaned as the worked example.** The demo captions in `Room2D` / `RoomInput` / `RoomMiniGame` (engine-feature labels, "CATCHER", "GAME OVER", the controls hint) are developer-facing chrome, so their draw methods gain `[LocalizationExempt]` with a note, the same way `RoomGui` already marks its `LocalizedText.Raw` demo screens. The Showcase builds KELOC-clean again and now demonstrates the `KELOC003` escape hatch.
 - **Tests.** Nine new `KELOC003_*` cases in `LocalizationAnalyzerTests` (fires on both `DrawString` overloads; stays silent on interpolation, variables, verbatim literals, numeric/letter-free literals, single-character glyphs, `[LocalizationExempt]` scopes, and an active `#if DEBUG` region), with a `KhaozEngine.Render2D.SpriteBatch` stub added to `AnalyzerHarness`.
 - Docs: `docs/USING-KHAOZENGINE.md` gains a "low-level `SpriteBatch.DrawString` sink" subsection under the localization-enforcement contract (the three fixes, the default severity, and the opt-in knob); the analyzer's own `README.md`, the `README.md` package-table row, and the `CLAUDE.md` layering note all list `KELOC003`.
@@ -28485,7 +28514,7 @@ Fixes a data-loss race in `WorldPersistence` (`KhaozEngine.NetWorld`) where a pe
 
 ## 9.30.0
 
-`PrimitiveRenderer` (`KhaozEngine.Render2D`) can now stroke a PARTIAL ring - `DrawArc` for a general arc outline and `DrawRadialProgress` for a 0..1 fill-fraction ring (countdown / cooldown / progress dials, the immediate ask being a Nullwake ore-respawn countdown). This fills the gap where `DrawCircle` / `DrawRing` only strokes a FULL circle and `DrawFilledSector` / `DrawFilledArcBand` only FILL a wedge - nothing strokes a partial arc. Purely additive; no existing API or behaviour changed.
+`PrimitiveRenderer` (`KhaozEngine.Render2D`) can now stroke a PARTIAL ring - `DrawArc` for a general arc outline and `DrawRadialProgress` for a 0..1 fill-fraction ring (countdown / cooldown / progress dials, the immediate ask being a 2D reference game ore-respawn countdown). This fills the gap where `DrawCircle` / `DrawRing` only strokes a FULL circle and `DrawFilledSector` / `DrawFilledArcBand` only FILL a wedge - nothing strokes a partial arc. Purely additive. Existing API and behaviour stay the same.
 
 - **`PrimitiveRenderer.DrawArc(batch, center, radius, thickness, startAngleRadians, sweepAngleRadians, color, segments = 64)`** (`KhaozEngine.Render2D`). Strokes an arc outline as `thickness`-width line segments the same way `DrawCircle` strokes a full circle (each a rotated quad via `DrawLine`). Angles are radians in screen space (+Y down, so a positive sweep goes clockwise); `-PI/2` is 12 o'clock. The sweep is arbitrary - it may exceed 2PI or be negative for the other direction - and the number of segments actually drawn scales with the arc's fraction of a full turn (`ceil(segments * |sweep| / 2PI)`, floored at 1) so a thin sweep stays smooth instead of spending the whole `segments` budget on it. No-op (draws nothing, never throws) when radius, thickness, or segments is non-positive.
 - **`PrimitiveRenderer.DrawRadialProgress(batch, center, radius, thickness, fraction, color, segments = 64, startAngleRadians = -PI/2, clockwise = true)`** (`KhaozEngine.Render2D`). Convenience over `DrawArc`: strokes `clamp(fraction, 0, 1)` of a full ring from 12 o'clock, clockwise by default - `0` draws nothing, `1` a full ring. Internally computes `sweep = clamp(fraction,0,1) * 2PI` (negated when `clockwise` is false) and delegates to `DrawArc`. For a countdown ring feed the remaining fraction.
@@ -28584,7 +28613,7 @@ Windows **taskbar-button icon** fix, take two: the running app's taskbar button 
 
 ## 9.21.0
 
-Gui overlay chrome: `ScrollablePanel`, `Dropdown`, and `Tooltip` gain opt-in panel/overlay behaviours (sliding docked panels, a resizable header band, a scrim, a dropdown chevron, two-column tooltips, and touch auto-dismiss) so a game can retire its hand-rolled copies. Every knob defaults to a no-op, so existing callers render byte-identically and no public API breaks. Promoted from Nullwake's bespoke widgets and generalised (no game-specific coupling); all headless-tested. Additive minor.
+Gui overlay chrome: `ScrollablePanel`, `Dropdown`, and `Tooltip` gain opt-in panel/overlay behaviours (sliding docked panels, a resizable header band, a scrim, a dropdown chevron, two-column tooltips, and touch auto-dismiss) so a game can retire its hand-rolled copies. Every knob defaults to a no-op, so existing callers render byte-identically and no public API breaks. Promoted from the 2D reference game's bespoke widgets and generalised (no game-specific coupling) and headless-tested. Additive minor.
 
 - **`ScrollablePanel`** (`KhaozEngine.Gui`) - the caller-owned `Bounds` stays the docked, fully-open rect; new geometry is computed off `CurrentBounds`/`ContentBounds`, which equal `Bounds` when no knob is set (so the existing scroll/clip/hit-test path is unchanged). New opt-in members: `HeaderHeight` + `HeaderBackground`/`HeaderDivider`/`HeaderTextColor` + `DrawHeader(batch, white, font, title)` reserve a header band above the scroll region (content clips below it, `MaxScroll`/`ItemBounds`/`TappedItemIndex` all account for it); `TransitionAlpha` + `SlideFromBottom` map a 0..1 progress to a vertical slide up from the docked bottom edge; `Resizable` + `MinHeight`/`MaxHeight` let a drag on the header resize the panel (docked to the bottom, latched to the press-origin so it tracks past the moving header, and never scrolls the list); `Scrim` + `ScrimColor`/`ScrimAlpha` + `DrawScrim` draw a dimmed backdrop that reserves its own footprint and reports `ScrimDismissed` on a tap outside the panel. `HeaderBounds`/`ContentBounds`/`CurrentBounds` are exposed for layout.
 - **`Dropdown`** (`KhaozEngine.Gui`) - `ShowChevron` (default false) draws a chevron caret on the right of the trigger that points down when closed and up when open (colour `ChevronColor`); `Opacity` (default 1) multiplies every colour's alpha at draw time so the whole dropdown can fade with a host transition. The two-phase `Draw`/`DrawOverlay` split, open/close, tap-outside dismiss, and hover/selected highlighting are unchanged.
@@ -28609,7 +28638,7 @@ Fix: `WorldServer` and `ShardedWorldServer` now size their input command queue t
 
 Windows running-app **taskbar icon** fix: a running desktop game's taskbar button now shows the app icon instead of the generic `.exe` placeholder. Two Windows-guarded, never-throwing, no-op-elsewhere changes cover the two causes. First, a per-game **AppUserModelID**: `GameAppOptions.AppUserModelId` (default null) sets the process's explicit Windows AppUserModelID before the first window is created, so Windows 10/11 keys the taskbar button to the app and resolves its icon (it also stabilises taskbar grouping and pinning). With no AUMID a .NET apphost gets a process-derived identity that fails to resolve the window/exe icon, which is why the running button showed the placeholder. Second, **icon-before-first-show ordering**: `AppWindow` is now born hidden and revealed by a new `Show()` after the runtime icon is applied, so the taskbar button (created when the window is first shown, keyed to whatever icon it has at that instant) is born with the correct `ICON_BIG` rather than GLFW's generic default that `WM_SETICON` later refreshes on the title bar but not on an already-created taskbar button. Additive minor, new public API only, backward compatible. Leaving `AppUserModelId` null keeps the current behaviour, the title-bar and Explorer `<ApplicationIcon>` icons are unchanged, and macOS (GLFW ignores window icons, Dock icon via `SetMacDockIcon`) plus Linux/X11 are unaffected no-ops.
 
-- **`GameAppOptions.AppUserModelId`** (`KhaozEngine.Game`) - optional `string?`, default null. When set (e.g. `"APKiwi.Nullwake"`, a dotted `CompanyName.ProductName` by convention), `GameApp` calls `AppWindow.TrySetProcessAppUserModelId` as the FIRST step of its constructor, before the window is created. Null keeps the current process-derived identity. No-op off Windows.
+- **`GameAppOptions.AppUserModelId`** (`KhaozEngine.Game`) - optional `string?`, default null. When set (e.g. `"APKiwi.the 2D reference game"`, a dotted `CompanyName.ProductName` by convention), `GameApp` calls `AppWindow.TrySetProcessAppUserModelId` as the FIRST step of its constructor, before the window is created. Null keeps the current process-derived identity. No-op off Windows.
 - **`WindowsAppId.TrySetProcessAppUserModelId(string?)`** (`KhaozEngine.Platform`) - new guarded shell32 P/Invoke over `SetCurrentProcessExplicitAppUserModelID` that sets the process's explicit AppUserModelID. Returns `false` off Windows, on a null/empty id, or on a failed shell call, and never throws. Sibling to `ApplicationIcon` (the macOS Dock-icon interop) in the same package.
 - **`AppWindow.TrySetProcessAppUserModelId(string?)`** (`KhaozEngine.Windowing`) - static forwarder to `WindowsAppId` so a bare `AppWindow` host can set the identity before constructing the window (it must run before the native window exists). Same no-op and never-throw contract.
 - **`AppWindow.Show()`** (`KhaozEngine.Windowing`) - the window is now created hidden (`WindowOptions.IsVisible = false`) and `Show()` reveals it (idempotent). `GameApp` calls `SetIcon` then `Show` in its constructor so the taskbar button is born with the icon. `AppWindow.Run` also calls `Show()`, so a host that never calls it still gets a visible window. Only the pre-show timing changed, so a windowed app's on-screen behaviour is otherwise identical.
@@ -29044,7 +29073,7 @@ Docs and governance:
 - The two intentional non-`JsonDefaults` serializer configs (`AssetManifest` hand-authored manifests,
   `UpdateManifest` signed camelCase wire format) now carry comments saying why they deviate.
 - `SlathRepro` (stale one-commit Metal bone-buffer repro, fix long shipped) deleted.
-- `docs/CONSUMERS.md` stale narrative corrected (Hardpoint / Nullwake / SpaceGame pin 8.10.0, not 8.0.0).
+- `docs/CONSUMERS.md` stale narrative corrected (the 3D reference game / the 2D reference game / the lockstep game pin 8.10.0, not 8.0.0).
 
 Tests: full suite green including the Metal GPU goldens (2605 passed, 0 failed, 8 env-gated skips).
 
@@ -29092,7 +29121,7 @@ degeneracies). Composes with the 8.8.1 gravity-authoritative resolver invariant,
 Runtime window/taskbar icon API: a game can hand a PNG (or decoded RGBA) to `GameAppOptions` and get its icon on the
 running window + taskbar on Windows/Linux. This closes the regression from dropping MonoGame, whose SDL layer loaded
 an embedded `Icon.bmp` for free; the MonoGame-free `AppWindow` (Silk.NET/GLFW + Veldrid) had no icon API at all, so
-every consumer's window showed the generic icon (Nullwake hit this on its first KhaozEngine release).
+every consumer's window showed the generic icon (the 2D reference game hit this on its first KhaozEngine release).
 
 - `KhaozEngine.Windowing`: new `WindowIcon` struct (already-decoded, tightly-packed RGBA8, top-left origin) and
   `AppWindow.SetIcon(params WindowIcon[])`. Maps to Silk's `IWindow.SetWindowIcon(ReadOnlySpan<RawImage>)`. Callable
@@ -29498,7 +29527,7 @@ additive; the local predicted avatar is untouched.
   jitter, doesn't desync the ramp; a late snapshot holds the remote at the current value (alpha pinned at 1) until
   the next arrives.
 - NetWorld - new `WorldClientConfig.InterpolateRemotes` (default `true`). This is a behaviour change for ALL
-  NetWorld consumers (Hardpoint, Nullwake, SpaceGame, the reference consumer): every remote gains ~one tick (~33 ms) of render
+  NetWorld consumers (the 3D reference game, the 2D reference game, the lockstep game, the reference consumer): every remote gains ~one tick (~33 ms) of render
   latency in exchange for smooth motion - universally wanted for an avatar walking around, and all four are
   server-authoritative (no client-side hit-test on a remote's position that the delay would break). Set it `false`
   to restore the raw-latest-position behaviour (no delay, steppy remotes). `MovementState` is deliberately still
@@ -30649,7 +30678,7 @@ seams. Additive (one new package + a new sample), minor.
 ## 7.37.0
 
 Window-focus tracking so games (and the Gui) can ignore input while the window is in the background. Fixes the
-Hardpoint symptom where moving the mouse over the (unfocused) window still fired UI hover SFX.
+the 3D reference game symptom where moving the mouse over the (unfocused) window still fired UI hover SFX.
 
 - **`InputState.WindowFocused`** (`KhaozEngine.Windowing`): new `bool` on the per-frame snapshot, true while the
   owning window has OS focus. Added as a trailing optional ctor arg (`windowFocused = true`) so the many existing
@@ -30705,7 +30734,7 @@ multiplayer program.
   (peer surfaced as `NetConnectionId` = `peer.Id + 1`).
 - New package `KhaozEngine.Simulation` (zero-dependency leaf): `FixedTickHost`, a headless fixed-timestep
   accumulator that turns variable elapsed time into a deterministic whole number of fixed-dt ticks (with a
-  spiral-of-death backlog guard), decoupling simulation rate from render rate. Promoted from SpaceGame's
+  spiral-of-death backlog guard), decoupling simulation rate from render rate. Promoted from the lockstep game's
   `FixedStepRunDriver`, reduced to a single authoritative tick stream. Added to the `KhaozEngine.Server` umbrella.
 - All headless-tested over the loopback transport; the live UDP round-trip is a `Category=LiveSocket` smoke.
   Additive (new package + new public API), minor.
@@ -30729,15 +30758,15 @@ New GPU golden `telegraph_ground` (Metal baked; D3D11 + Vulkan baked via cross-p
 
 ## 7.33.0
 
-Generic headless snapshot harness so a game's art/UI screenshot tool is just its scenes, not capture/encode/write/log boilerplate. Three new packages. `KhaozEngine.Imaging` (BCL-only, zero engine deps) is the new canonical home for the dependency-free RGBA8 PNG encoder: `PngWriter.Save(string path, ReadOnlySpan<byte> rgba, int w, int h)` and `PngWriter.Encode(...)`. The previously-internal-to-Render2D `KhaozEngine.Render2D.Png` is now a thin back-compat shim that forwards to `PngWriter` (no behaviour change; existing callers such as SpaceGame's clipboard-copy `Png.Encode` keep working), and `Render2D` gains a project reference to `Imaging`. `KhaozEngine.Snapshot` (depends on `Render2D` + `Imaging`, NO Render3D) adds `SnapshotRunner`: construct with `new SnapshotRunner(string outDir, Action<string>? log = null)` (creates the dir; logger defaults to `Console.WriteLine`), then `Shot2D(name, w, h, Color clear, Action<Render2DContext> draw)` runs `Render2DSnapshot.Capture`, PNG-encodes, writes `<outDir>/<name>.png`, logs the path, and returns it; `Save(name, rgba, w, h)` is the shared encode+write+log+`Count` sink for an already-captured buffer; `Done()` emits the final `done -> <dir> (N shots)` summary; `OutDir`/`Count` are exposed. `SnapshotHost` makes a tool's `Program.cs` one line: `Main(string[] args, Action<SnapshotRunner> register, Action<string>? log = null)` (and a `Run` returning the dir) resolves `outDir` from `args[0]` or the deterministic `SnapshotHost.DefaultOutDir` (`<temp>/ke-snapshots`, no timestamp), runs `register` against a fresh runner, prints the summary, returns exit code 0. `KhaozEngine.Snapshot.Render3D` (depends on `Snapshot` + `Render3D`) adds the `Shot3D(this SnapshotRunner, name, w, h, Action<Scene3D> setup, Action<Scene3D> drawFrame, int frames = 1)` extension wrapping `Render3DSnapshot.Capture` through the same sink. The 3D path is split into its own package so a Game2D-only game (SpaceGame, Nullwake) uses `Shot2D` without dragging in the 3D renderer; both snapshot packages are tooling and are intentionally NOT in the `Game2D`/`Game3D` umbrellas, so a snapshot tool project references `KhaozEngine.Snapshot` (2D) plus `KhaozEngine.Snapshot.Render3D` (3D) directly. Deterministic (no timestamps in output/filenames), window-free (the underlying capture still needs a GPU device). New `SnapshotSample` console app is a runnable one-2D-one-3D acceptance example (`dotnet run --project SnapshotSample -- <dir>`). Headless-tested (16 new no-GPU tests: `PngWriter` signature/round-trip/reject-bad-length/file-write, `SnapshotRunner` dir-creation/named-write/path-return/decode/log/count/summary/default-logger, `SnapshotHost` args-dir/default-dir/exit-code) plus a gated `[GpuFact]` end-to-end (`SnapshotHarnessGpuTests`: a runner drives one `Shot2D` + one `Shot3D` to a temp dir, both PNGs decode to the requested size). SemVer: additive (three new packages; `Render2D.Png` behaviour byte-unchanged), so minor.
+Generic headless snapshot harness so a game's art/UI screenshot tool is just its scenes, not capture/encode/write/log boilerplate. Three new packages. `KhaozEngine.Imaging` (BCL-only, zero engine deps) is the new canonical home for the dependency-free RGBA8 PNG encoder: `PngWriter.Save(string path, ReadOnlySpan<byte> rgba, int w, int h)` and `PngWriter.Encode(...)`. The previously-internal-to-Render2D `KhaozEngine.Render2D.Png` is now a thin back-compat shim that forwards to `PngWriter` (existing callers such as the lockstep game's clipboard-copy `Png.Encode` keep working), and `Render2D` gains a project reference to `Imaging`. `KhaozEngine.Snapshot` (depends on `Render2D` + `Imaging`, NO Render3D) adds `SnapshotRunner`: construct with `new SnapshotRunner(string outDir, Action<string>? log = null)` (creates the dir and the logger defaults to `Console.WriteLine`), then `Shot2D(name, w, h, Color clear, Action<Render2DContext> draw)` runs `Render2DSnapshot.Capture`, PNG-encodes, writes `<outDir>/<name>.png`, logs the path, and returns it. `Save(name, rgba, w, h)` is the shared encode+write+log+`Count` sink for an already-captured buffer. `Done()` emits the final `done -> <dir> (N shots)` summary and the writer exposes `OutDir` and `Count`. `SnapshotHost` makes a tool's `Program.cs` one line: `Main(string[] args, Action<SnapshotRunner> register, Action<string>? log = null)` (and a `Run` returning the dir) resolves `outDir` from `args[0]` or the deterministic `SnapshotHost.DefaultOutDir` (`<temp>/ke-snapshots`, no timestamp), runs `register` against a fresh runner, prints the summary, returns exit code 0. `KhaozEngine.Snapshot.Render3D` (depends on `Snapshot` + `Render3D`) adds the `Shot3D(this SnapshotRunner, name, w, h, Action<Scene3D> setup, Action<Scene3D> drawFrame, int frames = 1)` extension wrapping `Render3DSnapshot.Capture` through the same sink. The 3D path is split into its own package so a Game2D-only game (the lockstep game, the 2D reference game) uses `Shot2D` without dragging in the 3D renderer. Both snapshot packages are tooling and are intentionally NOT in the `Game2D`/`Game3D` umbrellas, so a snapshot tool project references `KhaozEngine.Snapshot` (2D) plus `KhaozEngine.Snapshot.Render3D` (3D) directly. Deterministic (no timestamps in output/filenames), window-free (the underlying capture still needs a GPU device). New `SnapshotSample` console app is a runnable one-2D-one-3D acceptance example (`dotnet run --project SnapshotSample -- <dir>`). Headless-tested (16 new no-GPU tests: `PngWriter` signature/round-trip/reject-bad-length/file-write, `SnapshotRunner` dir-creation/named-write/path-return/decode/log/count/summary/default-logger, `SnapshotHost` args-dir/default-dir/exit-code) plus a gated `[GpuFact]` end-to-end (`SnapshotHarnessGpuTests`: a runner drives one `Shot2D` + one `Shot3D` to a temp dir, both PNGs decode to the requested size). SemVer: additive (three new packages with byte-identical `Render2D.Png` behaviour), so minor.
 
 ## 7.32.0
 
-Reusable versioned save-migration chain in `KhaozEngine.Persistence`. Previously `SettingsManager<T>` offered only a single `sanitizeOnLoad: Func<T,T>` hook, so consumers hand-rolled all schema migration as one branching blob with a manual version bump inside that callback (e.g. Hardpoint's `CampaignSave.Sanitize`). New `MigrationChain<T>` is a standalone, immutable, validated chain of per-version steppers. Build it with the fluent `MigrationChain.For<T>(getVersion, setVersion)` (any POCO) or the zero-config `MigrationChain.For<T>()` for reference types implementing the new `ISchemaVersioned { int SchemaVersion }` interface, then register one `Step(fromVersion, Func<T,T>)` per version and `Build(currentVersion)`. Each step does ONLY the data transform; the chain stamps the version field after each successful step. `Build` is fail-fast: a gap in the step run, a duplicate `fromVersion`, or a step targeting at/beyond the current version throws `ArgumentException` at startup, so a misconfigured chain can never reach runtime. `Migrate` is lenient on user data and never throws: a value already at/above current is a no-op (so a save from a newer build is left intact), a value older than the oldest step is logged at Warn and returned unchanged, a step that throws is logged at Error and halts the chain returning the partially-migrated value (version stamped only for completed steps), and a throwing get/set delegate is swallowed and logged. An empty chain is a silent no-op. Recommended convention: default a type's version field to the current version so a fresh `new T()` no-ops silently. Wired into `SettingsManager<T>` via a new optional `migrations` ctor arg that runs the chain on every load BEFORE `sanitizeOnLoad` (clamp/normalize still runs last), and into `GameStorage` via optional `migrations` params on `CreateSettingsManager<T>` and the raw `Load<T>` (which had no migration hook at all before). All additions are appended optional parameters, so existing call sites are unchanged. Headless-tested (20 new tests): ordered stepping + auto-stamp, no-op at/above current, too-old Warn, step-throws-halts-with-partial, delegate-throws-swallowed, null value, build-time gap/duplicate/out-of-range validation, empty-chain silent no-op, both factory forms, `SettingsManager` order-before-sanitize + ctor-load + explicit-reload + back-compat, and `GameStorage` load-with-chain + absent-file-with-chain + `CreateSettingsManager` forwarding. SemVer: additive, minor.
+Reusable versioned save-migration chain in `KhaozEngine.Persistence`. Previously `SettingsManager<T>` offered only a single `sanitizeOnLoad: Func<T,T>` hook, so consumers hand-rolled all schema migration as one branching blob with a manual version bump inside that callback (e.g. The 3D reference game's `CampaignSave.Sanitize`). New `MigrationChain<T>` is a standalone, immutable, validated chain of per-version steppers. Build it with the fluent `MigrationChain.For<T>(getVersion, setVersion)` (any POCO) or the zero-config `MigrationChain.For<T>()` for reference types implementing the new `ISchemaVersioned { int SchemaVersion }` interface, then register one `Step(fromVersion, Func<T,T>)` per version and `Build(currentVersion)`. Each step does ONLY the data transform. The chain stamps the version field after each successful step. `Build` is fail-fast: a gap in the step run, a duplicate `fromVersion`, or a step targeting at/beyond the current version throws `ArgumentException` at startup, so a misconfigured chain can never reach runtime. `Migrate` is lenient on user data and never throws: a value already at/above current is a no-op (so a save from a newer build is left intact), a value older than the oldest step is logged at Warn and returned unchanged, a step that throws is logged at Error and halts the chain returning the partially-migrated value (version stamped only for completed steps), and a throwing get/set delegate is swallowed and logged. An empty chain is a silent no-op. Recommended convention: default a type's version field to the current version so a fresh `new T()` no-ops silently. Wired into `SettingsManager<T>` via a new optional `migrations` ctor arg that runs the chain on every load BEFORE `sanitizeOnLoad` (clamp/normalize still runs last), and into `GameStorage` via optional `migrations` params on `CreateSettingsManager<T>` and the raw `Load<T>` (which had no migration hook at all before). All additions are appended optional parameters, so existing call sites are unchanged. Headless-tested (20 new tests): ordered stepping + auto-stamp, no-op at/above current, too-old Warn, step-throws-halts-with-partial, delegate-throws-swallowed, null value, build-time gap/duplicate/out-of-range validation, empty-chain silent no-op, both factory forms, `SettingsManager` order-before-sanitize + ctor-load + explicit-reload + back-compat, and `GameStorage` load-with-chain + absent-file-with-chain + `CreateSettingsManager` forwarding. SemVer: additive, minor.
 
 ## 7.31.0
 
-Centralised pointer-gesture consumption to kill same-frame click-through across a scene transition (`KhaozEngine.Windowing` + `KhaozEngine.Game`). The press-origin tap invariant (`Pointer.IsTapIn`) is purely geometric: it only checks that the press-origin AND release both fall inside a widget rect, with no notion of when the widget appeared. So a release that triggers a `SceneManager` push (or pop) and draws a new overlay the SAME frame had that overlay's button register a completed tap from a gesture that began before the button existed (Hardpoint's campaign map: releasing on a level node pushes the tier-select overlay, and the same release auto-selected whichever difficulty button happened to land under the click). The frame loop never re-reads the pointer between the update pass that pushes and the draw pass that renders the new scene, so `IsJustReleased` + the press-origin were still live when the overlay's `Button` ran `IsTapIn`. New `Pointer.ConsumeGesture()` marks the current press/release gesture as handled so `IsTapIn`/`IsTapFromTo` report false for the rest of that gesture; it clears automatically on the next fresh press (`IsJustPressed`). New `Pointer.IsConsumed` exposes the flag. Drag/hover/press-visual queries (`IsDragStartIn`, `IsPressingIn`, `IsHoveringIn`, `IsDraggingIn`, ...) are deliberately left untouched, so an in-progress slider grab survives a consume. `SceneManager` now calls `Pointer?.ConsumeGesture()` on every applied transition (`ApplyPush`/`ApplyPop`, so `Replace`/`SwitchTo`/`Clear` inherit it) via the shared `SceneManager.Pointer`, spending the gesture that caused the transition so widgets the incoming scene draws later in the same frame ignore it. Null-safe when no `Pointer` is wired. A real fresh click on the new overlay still works (a new press starts a fresh, unconsumed gesture). Headless-tested (no GPU): consume suppresses the tap on the release frame, a fresh press clears it and taps normally again, consume leaves a held drag grab intact, and `SceneManager` push/pop each consume the in-flight gesture (the campaign-map regression spelled out) plus a null-pointer transition no-ops safely. SemVer: additive (new `Pointer.ConsumeGesture()` + `IsConsumed`; the `IsTapIn`/`IsTapFromTo` change only fires once a consumer opts in by consuming, and `SceneManager`'s auto-consume is a bug fix to a previously-broken interaction), so minor.
+Centralised pointer-gesture consumption to kill same-frame click-through across a scene transition (`KhaozEngine.Windowing` + `KhaozEngine.Game`). The press-origin tap invariant (`Pointer.IsTapIn`) is purely geometric: it only checks that the press-origin AND release both fall inside a widget rect, with no notion of when the widget appeared. So a release that triggers a `SceneManager` push (or pop) and draws a new overlay the SAME frame had that overlay's button register a completed tap from a gesture that began before the button existed (the 3D reference game's campaign map: releasing on a level node pushes the tier-select overlay, and the same release auto-selected whichever difficulty button happened to land under the click). The frame loop never re-reads the pointer between the update pass that pushes and the draw pass that renders the new scene, so `IsJustReleased` + the press-origin were still live when the overlay's `Button` ran `IsTapIn`. New `Pointer.ConsumeGesture()` marks the current press/release gesture as handled so `IsTapIn`/`IsTapFromTo` report false for the rest of that gesture. It clears automatically on the next fresh press (`IsJustPressed`). New `Pointer.IsConsumed` exposes the flag. Drag/hover/press-visual queries (`IsDragStartIn`, `IsPressingIn`, `IsHoveringIn`, `IsDraggingIn`, ...) are deliberately left untouched, so an in-progress slider grab survives a consume. `SceneManager` now calls `Pointer?.ConsumeGesture()` on every applied transition (`ApplyPush`/`ApplyPop`, so `Replace`/`SwitchTo`/`Clear` inherit it) via the shared `SceneManager.Pointer`, spending the gesture that caused the transition so widgets the incoming scene draws later in the same frame ignore it. Null-safe when no `Pointer` is wired. A real fresh click on the new overlay still works (a new press starts a fresh, unconsumed gesture). Headless-tested (no GPU): consume suppresses the tap on the release frame, a fresh press clears it and taps normally again, consume leaves a held drag grab intact, and `SceneManager` push/pop each consume the in-flight gesture (the campaign-map regression spelled out) plus a null-pointer transition no-ops safely. SemVer: additive (new `Pointer.ConsumeGesture()` + `IsConsumed`. The `IsTapIn`/`IsTapFromTo` change only fires once a consumer opts in by consuming, and `SceneManager`'s auto-consume is a bug fix to a previously-broken interaction), so minor.
 
 ## 7.30.0
 
@@ -30753,7 +30782,7 @@ PBR-lite materials on the SKINNED lit model pass (`KhaozEngine.Render3D`), exten
 
 ## 7.27.0
 
-Procedural chain-limb animator in `KhaozEngine.Render3D`: new pure, deterministic `ProceduralChainSolver` + `ChainConfig` that generate a per-frame 3D spine for tentacles / cables / tails and optionally bend it onto a target with FABRIK reach, feeding the existing `PolylineFrames.Build` -> `Scene3D.DrawSkinned` path (no new presentation code). `Solve(root, forward, up, clock, cfg, spineOut)` writes one point per bone: it starts a direction at `forward` and accumulates a per-segment bend from two counter-travelling sine waves (so the cumulative bend crosses zero - the limb extends, curls and flicks both ways rather than coiling one fixed direction), with an optional out-of-plane pitch (`ChainConfig.OutOfPlaneFrac`) for a 3D curl; a zero `WritheAmplitude` yields a straight limb along `forward`, and every segment keeps `ChainConfig.SegmentLength`. `SolveReach(..., target, reachWeight, ...)` runs `Solve` then FABRIK toward `Lerp(naturalTip, target, reachWeight)`, so `reachWeight` 0 leaves the natural writhe tip untouched and 1 pulls the tip onto the target (clamped to the limb's reach); segment lengths are preserved by the solve. `Fabrik(spine, root, target, segmentLength, iterations)` is exposed as a reusable in-place uniform-length FABRIK (pins the root, iterates backward/forward passes, stretches straight toward an out-of-range target). `SlamEnvelope(phase, snap)` is a `[0,1]` power-stroke envelope (hold at reach -> snap to slam -> brief hold -> recover) to drive `reachWeight` or a whip over time; `phase` wraps and `snap` (clamped `[0.05,0.5]`) sets the transition width. This generalizes SpaceGame's game-side 2D `SlathTentacleLayout` (sine writhe + asymmetric power stroke, solved in `Vector2` and lifted to 3D) into an engine primitive that works in an arbitrary 3D frame; SpaceGame can later retire its bespoke layout onto this. Headless-tested: root anchored at `spineOut[0]`, uniform segment length, determinism, straight-at-zero-amplitude, planar when `OutOfPlaneFrac` is 0 vs leaving the plane when it is not, FABRIK reaches a reachable target and stretches to max reach for an unreachable one while preserving segment lengths, the reach blend matches the writhe tip at weight 0 and the target at weight 1, and the envelope stays in `[0,1]` and rests/peaks correctly. Presentation-only (no GPU, sim, or RNG deps). SemVer: additive (new types only, no existing signature touched), so minor.
+Procedural chain-limb animator in `KhaozEngine.Render3D`: new pure, deterministic `ProceduralChainSolver` + `ChainConfig` that generate a per-frame 3D spine for tentacles / cables / tails and optionally bend it onto a target with FABRIK reach, feeding the existing `PolylineFrames.Build` -> `Scene3D.DrawSkinned` path (no new presentation code). `Solve(root, forward, up, clock, cfg, spineOut)` writes one point per bone: it starts a direction at `forward` and accumulates a per-segment bend from two counter-travelling sine waves (so the cumulative bend crosses zero - the limb extends, curls and flicks both ways rather than coiling one fixed direction), with an optional out-of-plane pitch (`ChainConfig.OutOfPlaneFrac`) for a 3D curl. A zero `WritheAmplitude` yields a straight limb along `forward`, and every segment keeps `ChainConfig.SegmentLength`. `SolveReach(..., target, reachWeight, ...)` runs `Solve` then FABRIK toward `Lerp(naturalTip, target, reachWeight)`, so `reachWeight` 0 leaves the natural writhe tip untouched and 1 pulls the tip onto the target (clamped to the limb's reach). Segment lengths are preserved by the solve. `Fabrik(spine, root, target, segmentLength, iterations)` is exposed as a reusable in-place uniform-length FABRIK (pins the root, iterates backward/forward passes, stretches straight toward an out-of-range target). `SlamEnvelope(phase, snap)` is a `[0,1]` power-stroke envelope (hold at reach -> snap to slam -> brief hold -> recover) to drive `reachWeight` or a whip over time. `phase` wraps and `snap` (clamped `[0.05,0.5]`) sets the transition width. This generalizes the lockstep game's game-side 2D `SlathTentacleLayout` (sine writhe + asymmetric power stroke, solved in `Vector2` and lifted to 3D) into an engine primitive that works in an arbitrary 3D frame. The lockstep game can later retire its bespoke layout onto this. Headless-tested: root anchored at `spineOut[0]`, uniform segment length, determinism, straight-at-zero-amplitude, planar when `OutOfPlaneFrac` is 0 vs leaving the plane when it is not, FABRIK reaches a reachable target and stretches to max reach for an unreachable one while preserving segment lengths, the reach blend matches the writhe tip at weight 0 and the target at weight 1, and the envelope stays in `[0,1]` and rests/peaks correctly. Presentation-only (no GPU, sim, or RNG deps). SemVer: additive (new types only, no existing signature touched), so minor.
 
 ## 7.26.0
 
@@ -30765,7 +30794,7 @@ PBR-lite materials on the rigid lit model pass (`KhaozEngine.Render3D`): optiona
 
 ## 7.24.0
 
-Hardening (`KhaozEngine.Netcode` + `KhaozEngine.Render3D`): an adversarial security pass over the untrusted-input surfaces closed four findings in engine primitives whose contracts the security baseline tells games to trust. (1) `UnitAxisQuantizer.Dequantize` now clamps its input to `[-127,127]` before dividing by 127, so a hostile or garbage wire byte of `-128` (which `Quantize` never emits) can no longer escape the documented `[-1,1]` axis range (`-128/127 = -1.0079`); no value `Quantize` can produce changes, so the hash-gated round-trip is unaffected. (2,3) `RemoteCommandQueue<TCommand>` gained two optional constructor caps, `maxQueuedPerSlot` (default 256) and `maxSlots` (default 64): a hostile peer flooding distinct seqs or spraying distinct slot ids can no longer grow the per-slot buffer or the slot map without bound (when a per-slot buffer is full the oldest buffered command is evicted to admit a newer seq), and `Store` now rejects any seq at or below the slot's processed high-water mark, so an already-dequeued seq cannot be replayed/reprocessed and a stale lower seq cannot regress the acknowledged seq the host stamps on snapshots (the ack is monotonic). The existing single-argument constructor still works (the caps are optional), so existing callers are unaffected. (4) `GltfLoader.LoadSkinned` now validates the rig at load: it rejects a skin whose joint count exceeds the 128-bone per-draw cap, and rejects any vertex whose `JOINTS_0` references a bone index outside `[0, jointCount)`, via the new pure `SkinningMath.AreBoneIndicesValid(Vector4 indices, int boneCount)`. Previously a malformed or malicious glTF could carry an out-of-range bone index that indexed past the per-draw bone palette and threw inside the per-frame CPU-skinning loop (`SkinningMath.BlendSkinMatrix` reads the palette unconditionally for all four bones); a clean load-time `InvalidOperationException` replaces the mid-frame crash. All four are reachable only when a game feeds untrusted input to these primitives (no shipping game does today: SpaceGame is the only netcode/skinned-mesh consumer and ships trusted assets), but the contracts are documented for current and future games in `docs/SECURITY-BASELINE.md`, which is updated to match. Headless tests added: `Dequantize(-128)` stays in `[-1,1]`; queue per-slot and slot caps, replay rejection, non-regressing ack, and non-positive-cap ctor throws; `AreBoneIndicesValid` range checks. SemVer: additive public API (two new members, the queue caps as optional ctor params and `SkinningMath.AreBoneIndicesValid`; no existing signature or behaviour for valid input changed), so minor.
+Hardening (`KhaozEngine.Netcode` + `KhaozEngine.Render3D`): an adversarial security pass over the untrusted-input surfaces closed four findings in engine primitives whose contracts the security baseline tells games to trust. (1) `UnitAxisQuantizer.Dequantize` now clamps its input to `[-127,127]` before dividing by 127, so a hostile or garbage wire byte of `-128` (which `Quantize` never emits) can no longer escape the documented `[-1,1]` axis range (`-128/127 = -1.0079`). No value `Quantize` can produce changes, so the hash-gated round-trip is unaffected. (2,3) `RemoteCommandQueue<TCommand>` gained two optional constructor caps, `maxQueuedPerSlot` (default 256) and `maxSlots` (default 64): a hostile peer flooding distinct seqs or spraying distinct slot ids can no longer grow the per-slot buffer or the slot map without bound (when a per-slot buffer is full the oldest buffered command is evicted to admit a newer seq), and `Store` now rejects any seq at or below the slot's processed high-water mark, so an already-dequeued seq cannot be replayed/reprocessed and a stale lower seq cannot regress the acknowledged seq the host stamps on snapshots (the ack is monotonic). The existing single-argument constructor still works (the caps are optional), so existing callers are unaffected. (4) `GltfLoader.LoadSkinned` now validates the rig at load: it rejects a skin whose joint count exceeds the 128-bone per-draw cap, and rejects any vertex whose `JOINTS_0` references a bone index outside `[0, jointCount)`, via the new pure `SkinningMath.AreBoneIndicesValid(Vector4 indices, int boneCount)`. Previously a malformed or malicious glTF could carry an out-of-range bone index that indexed past the per-draw bone palette and threw inside the per-frame CPU-skinning loop (`SkinningMath.BlendSkinMatrix` reads the palette unconditionally for all four bones). A clean load-time `InvalidOperationException` replaces the mid-frame crash. All four are reachable only when a game feeds untrusted input to these primitives (no shipping game does today: the lockstep game is the only netcode/skinned-mesh consumer and ships trusted assets), but the contracts are documented for current and future games in `docs/SECURITY-BASELINE.md`, which is updated to match. Headless tests added: `Dequantize(-128)` stays in `[-1,1]`, queue per-slot and slot caps, replay rejection, non-regressing ack, and non-positive-cap ctor throws, and `AreBoneIndicesValid` range checks. SemVer: additive public API (two new members, the queue caps as optional ctor params and `SkinningMath.AreBoneIndicesValid`. No existing signature or behaviour for valid input changed), so minor.
 
 ## 7.23.0
 
@@ -30777,7 +30806,7 @@ Additive (`KhaozEngine.Render3D`): 32-bit (uint) mesh indices, so detailed/sculp
 
 ## 7.21.0
 
-Additive (`KhaozEngine.Collision`): capsule (pill) collision. New static `CapsuleCollision`, a sibling of `CircleCollision`, where a capsule is the segment `[a, b]` inflated by a radius. Three tests: `bool Intersects(Vector2 a, Vector2 b, float capsuleRadius, Vector2 circleCenter, float circleRadius)` (circle vs capsule), `bool Contains(Vector2 a, Vector2 b, float capsuleRadius, Vector2 point)` (point in capsule), and `bool Intersects(Vector2 a1, Vector2 b1, float radiusA, Vector2 a2, Vector2 b2, float radiusB)` (capsule vs capsule). All reduce to a distance compared against the summed radii, and a degenerate capsule (`a == b`) reduces exactly to a circle (the circle-vs-capsule and capsule-vs-capsule overloads then match `CircleCollision.Intersects`). Touching counts as intersecting (`<=`), matching `CircleCollision`. Built on a new building block: `float Segment2D.SegmentToSegmentDistance(Vector2 a1, Vector2 b1, Vector2 a2, Vector2 b2)`, the shortest distance between two segments (clamped closest points, not infinite lines; 0 for crossing segments), with the standard closest-point-between-segments solve (Ericson) and the degenerate reductions (one endpoint-pair collapsed -> point/segment, both -> point/point). Like the rest of `Collision`, the math is deterministic explicit-component arithmetic (no `Vector2.Dot`/`Length` helpers) so it stays bit-stable for lockstep sims. Headless tests cover point in/out/cap/on-surface, circle grazing/overlap/disjoint, capsule-capsule parallel/crossing/disjoint, the `a == b` circle case (incl. equivalence to `CircleCollision`), and `SegmentToSegmentDistance` parallel/crossing/disjoint/degenerate. No behaviour change to existing members; SpaceGame adopts it to model the Slath as a core capsule plus a few tentacle capsules.
+Additive (`KhaozEngine.Collision`): capsule (pill) collision. New static `CapsuleCollision`, a sibling of `CircleCollision`, where a capsule is the segment `[a, b]` inflated by a radius. Three tests: `bool Intersects(Vector2 a, Vector2 b, float capsuleRadius, Vector2 circleCenter, float circleRadius)` (circle vs capsule), `bool Contains(Vector2 a, Vector2 b, float capsuleRadius, Vector2 point)` (point in capsule), and `bool Intersects(Vector2 a1, Vector2 b1, float radiusA, Vector2 a2, Vector2 b2, float radiusB)` (capsule vs capsule). All reduce to a distance compared against the summed radii, and a degenerate capsule (`a == b`) reduces exactly to a circle (the circle-vs-capsule and capsule-vs-capsule overloads then match `CircleCollision.Intersects`). Touching counts as intersecting (`<=`), matching `CircleCollision`. Built on a new building block: `float Segment2D.SegmentToSegmentDistance(Vector2 a1, Vector2 b1, Vector2 a2, Vector2 b2)`, the shortest distance between two segments (clamped closest points, with 0 for crossing segments), with the standard closest-point-between-segments solve (Ericson) and the degenerate reductions (one endpoint-pair collapsed -> point/segment, both -> point/point). Like the rest of `Collision`, the math is deterministic explicit-component arithmetic (no `Vector2.Dot`/`Length` helpers) so it stays bit-stable for lockstep sims. Headless tests cover point in/out/cap/on-surface, circle grazing/overlap/disjoint, capsule-capsule parallel/crossing/disjoint, the `a == b` circle case (incl. equivalence to `CircleCollision`), and `SegmentToSegmentDistance` parallel/crossing/disjoint/degenerate. No behaviour change to existing members. The lockstep game adopts it to model the Slath as a core capsule plus a few tentacle capsules.
 
 ## 7.20.1
 
@@ -30785,7 +30814,7 @@ Fix (`KhaozEngine.Gpu`): the window went black after going fullscreen (and equal
 
 ## 7.20.0
 
-Fix (`KhaozEngine.Updates`): the Windows auto-updater could never replace its own binaries, so any update that changed the updater itself rolled back. Two root causes. (1) Self-lock: the updater shim ran in place from the install dir, and on Windows a process holds an exclusive lock on its own loaded `.exe`/`.dll`, so copying the staged `HardpointUpdater.dll` over the running one always failed (10/10 retries then roll back). (2) Too-short lock window: a just-exited game can keep its DLLs locked for several seconds (slow native/GPU teardown, antivirus scan-on-close), longer than the old 15s parent-wait plus 5s (10 x 500ms) copy-retry budget allowed, so `Hardpoint.Core.dll` failed and the rollback's restore failed too.
+Fix (`KhaozEngine.Updates`): the Windows auto-updater could never replace its own binaries, so any update that changed the updater itself rolled back. Two root causes. (1) Self-lock: the updater shim ran in place from the install dir, and on Windows a process holds an exclusive lock on its own loaded `.exe`/`.dll`, so copying the staged updater assembly over the running one always failed (10/10 retries then roll back). (2) Too-short lock window: a just-exited game can keep its DLLs locked for several seconds (slow native/GPU teardown, antivirus scan-on-close), longer than the old 15s parent-wait plus 5s (10 x 500ms) copy-retry budget allowed, so `the 3D reference game.Core.dll` failed and the rollback's restore failed too.
 
 Fix for (1): self-relocation. When the updater is launched from inside the install dir, stage 1 copies just its own dependency closure (the host quartet `<app>.exe`/`.dll`/`.runtimeconfig.json`/`.deps.json` plus the managed assemblies its `.deps.json` lists, each resolved to a flattened filename) into `<AppDataDir>/updater-relocate/<version>` and re-launches that copy with `--relocated`. Stage 2 runs from the scratch dir, where the install-dir updater binaries are no longer locked, applies in place, relaunches the game, and fires a detached OS one-shot to delete its own scratch dir after it exits. The scratch dir lives under the game's own app-data dir (never a shared/system temp location), and `UpdateService` sweeps any stale `updater-relocate/*` on boot, so nothing is left behind on the machine. Relocation is Windows-only (`SystemUpdaterEnvironment` reports a self-exe path only on Windows; POSIX replaces a running executable's inode in place) and degrades to an in-place apply if the closure cannot be staged. Fix for (2): the parent-exit wait is raised 15s to 30s and the per-file copy-retry budget 10 to 40 (x 500ms = 20s); the fast path (an unlocked file copies on the first attempt, no delay) is unchanged.
 
@@ -30797,7 +30826,7 @@ Additive (`KhaozEngine.Render2D`): fonts no longer need a system-font path. The 
 
 ## 7.18.0
 
-Skinned meshes render correctly in the WINDOWED Veldrid/Metal swapchain-present context (they had rendered as a screen-spanning garbage triangle - SpaceGame's tentacles). Root cause, bisected live: the skinned vertex shader's bone-palette buffer ARRAY read corrupts past element 0 in that context - only `bones[0]` survives; a constant `bones[1]` or any data-dependent index reads garbage - independent of buffer type (uniform/SSBO), binding (range/whole/dynamic), per-draw dynamic offset, and submit structure; headless/fenced rendering is always clean, which is why the unit tests never caught it. A `texelFetch` texture read dodges the corruption but vertex-stage texture data did not deliver on this Veldrid/Metal path. Fix: `Scene3D` now skins skinned meshes on the CPU. New public `ModelVertex SkinningMath.SkinVertex(in SkinnedVertex, ReadOnlySpan<Matrix4x4> composedBones)` (an exact mirror of the shader's weight blend, validated by the existing rest-vs-bent GPU tests) deforms each draw's vertices, which are drawn through the proven-clean no-bone `ModelRenderer` pipeline via a transient deformed-vertex stream + per-draw instance stream. The public skinned API (`Scene3D.LoadSkinnedMesh`/`DrawSkinned`) is unchanged and presentation-only as before; per ~192-draw frame the CPU cost is sub-millisecond. `SkinnedModelRenderer` (the GPU bone-palette path) is retained dormant and is correct headless. Also new public: `Render3DPreview.ReadbackRgba()`, a CPU readback of the preview target for diagnostics/snapshot use. Shipping from the same investigation: a GPU use-after-free fix - grown-out instance/bone buffers are now RETIRED and freed only at renderer disposal, never disposed inline while a prior frame's command list may still read them on the GPU (`ModelRenderer`/`SkinnedModelRenderer`); and `GpuFrameCapture.ArmNext(path)`, a one-shot Xcode Metal GPU capture (`.gputrace`) of one whole frame bracketed between swapchain presents (needs `MTL_CAPTURE_ENABLED=1`; no-op off Metal). Headless GPU regression tests added for many skinned draws, slot isolation, MatchViewport, and reflected (det=-1) bones. A manual windowed repro (`SlathRepro`, deliberately kept out of the solution) guards the fix, since the bug cannot be reproduced headless. No breaking API changes.
+Skinned meshes render correctly in the WINDOWED Veldrid/Metal swapchain-present context (they had rendered as a screen-spanning garbage triangle - the lockstep game's tentacles). Root cause, bisected live: the skinned vertex shader's bone-palette buffer ARRAY read corrupts past element 0 in that context - only `bones[0]` survives. A constant `bones[1]` or any data-dependent index reads garbage - independent of buffer type (uniform/SSBO), binding (range/whole/dynamic), per-draw dynamic offset, and submit structure. Headless/fenced rendering is always clean, which is why the unit tests never caught it. A `texelFetch` texture read dodges the corruption but vertex-stage texture data did not deliver on this Veldrid/Metal path. Fix: `Scene3D` now skins skinned meshes on the CPU. New public `ModelVertex SkinningMath.SkinVertex(in SkinnedVertex, ReadOnlySpan<Matrix4x4> composedBones)` (an exact mirror of the shader's weight blend, validated by the existing rest-vs-bent GPU tests) deforms each draw's vertices, which are drawn through the proven-clean no-bone `ModelRenderer` pipeline via a transient deformed-vertex stream + per-draw instance stream. The public skinned API (`Scene3D.LoadSkinnedMesh`/`DrawSkinned`) is unchanged and presentation-only as before. Per ~192-draw frame the CPU cost is sub-millisecond. `SkinnedModelRenderer` (the GPU bone-palette path) is retained dormant and is correct headless. Also new public: `Render3DPreview.ReadbackRgba()`, a CPU readback of the preview target for diagnostics/snapshot use. Shipping from the same investigation: a GPU use-after-free fix - grown-out instance/bone buffers are now RETIRED and freed only at renderer disposal, never disposed inline while a prior frame's command list may still read them on the GPU (`ModelRenderer`/`SkinnedModelRenderer`), and `GpuFrameCapture.ArmNext(path)`, a one-shot Xcode Metal GPU capture (`.gputrace`) of one whole frame bracketed between swapchain presents (needs `MTL_CAPTURE_ENABLED=1` and no-ops off Metal). Headless GPU regression tests added for many skinned draws, slot isolation, MatchViewport, and reflected (det=-1) bones. A manual windowed repro (`SlathRepro`, deliberately kept out of the solution) guards the fix, since the bug cannot be reproduced headless. No breaking API changes.
 
 ## 7.17.0
 
@@ -30805,7 +30834,7 @@ Additive (`KhaozEngine.App` + `KhaozEngine.Persistence`): a generic local instal
 
 ## 7.16.0
 
-Additive (`KhaozEngine.Audio`): `AudioSystem` gains a loaded-check and first-available SFX play. `bool IsSfxLoaded(string name)` reports whether a name resolved to a loaded buffer (registered-but-file-missing returns false), so a game can ask "is this loaded?" without tripping the unknown-name warn-once. New first-available overloads `bool PlaySfx(IReadOnlyList<string> candidateKeys, float volume = 1f, float pitch = 1f)` and `bool PlaySfx3D(IReadOnlyList<string> candidateKeys, Vector3 position, float volume = 1f, float pitch = 1f)` take candidate keys in priority order and play the first loaded one (reusing the existing gain math + never-disables-music guard), returning true; a null/empty list is a no-op returning false, and an all-unloaded list warns once (deduped on the joined list, not per call) and returns false. Lets consumer games (Hardpoint first) do per-entity sound variants with a shared fallback ("play `towers/railgun/fire` if loaded, else `towers/default/fire`") while the fallback CONVENTION stays game-side: the engine provides the primitive, the game builds the candidate list. The single-key `PlaySfx`/`PlaySfx3D` overloads are unchanged (`PlaySfx("x")` still binds to the string overload; no overload ambiguity), and behaviour of every existing member is unchanged.
+Additive (`KhaozEngine.Audio`): `AudioSystem` gains a loaded-check and first-available SFX play. `bool IsSfxLoaded(string name)` reports whether a name resolved to a loaded buffer (registered-but-file-missing returns false), so a game can ask "is this loaded?" without tripping the unknown-name warn-once. New first-available overloads `bool PlaySfx(IReadOnlyList<string> candidateKeys, float volume = 1f, float pitch = 1f)` and `bool PlaySfx3D(IReadOnlyList<string> candidateKeys, Vector3 position, float volume = 1f, float pitch = 1f)` take candidate keys in priority order and play the first loaded one (reusing the existing gain math + never-disables-music guard), returning true. A null or empty list is a no-op returning false, and an all-unloaded list warns once (deduped on the joined list, not per call) and returns false. Lets consumer games (the 3D reference game first) do per-entity sound variants with a shared fallback ("play `towers/railgun/fire` if loaded, else `towers/default/fire`") while the fallback CONVENTION stays game-side: the engine provides the primitive, the game builds the candidate list. The single-key `PlaySfx`/`PlaySfx3D` overloads are unchanged (`PlaySfx("x")` still binds to the string overload without ambiguity), and behaviour of every existing member is unchanged.
 
 ## 7.15.0
 
@@ -30869,7 +30898,7 @@ files keep their comments because the engine only reads them, never rewrites the
 
 Fix + additive: multi-instance skinned meshes now render correctly. Drawing more than one skinned mesh in a
 frame, each with its own bone palette, previously rendered every skinned draw past the first as invisible or
-full-screen garbage (SpaceGame's many-tentacle creature hit this; the 7.11.0 GPU test only ever drew one skinned
+full-screen garbage (the lockstep game's many-tentacle creature hit this, while the 7.11.0 GPU test only ever drew one skinned
 mesh per frame). Root cause: indexing a single shared bone buffer by a per-instance offset mis-fetched on the
 Metal/Veldrid backend for every draw after the first. The bone palette is now a DYNAMIC-OFFSET uniform buffer:
 each skinned draw's bones occupy a per-draw slot, and the draw rebinds the bone buffer with that slot's byte
@@ -30908,7 +30937,7 @@ of the CPU floating-point environment for fixed-tick / lockstep sims. A fixed-se
 across threads, machines, and even process runs because the per-thread FP control register (ARM64 `FPCR`, x86
 `MXCSR`) is uncontrolled: its rounding mode and flush-to-zero / denormals-are-zero flags are not guaranteed to
 match, and a native library on the thread can change them. Different flags give different low bits, which compound
-over thousands of ticks (the SpaceGame determinism tripwire produced two different final states from one seed on
+over thousands of ticks (the lockstep game determinism tripwire produced two different final states from one seed on
 one machine). `DeterministicFpScope.Enter()` (RAII, allocation-free) saves the current FP environment, installs the
 IEEE default (round-to-nearest-even, FTZ/DAZ off, FP traps masked), and restores on dispose; `DeterministicFp.
 SetCanonical()`/`Restore()` are the set-once-per-sim-thread form, and `DeterministicFp.IsSupported` reports whether
@@ -31099,9 +31128,9 @@ existing caller and every committed golden is byte-identical.
 
 Additive (non-breaking): textured, depth-interleaved billboards in `Scene3D` (`KhaozEngine.Render3D`), so
 sprite-sheet frames can be drawn as depth-sorted quads inside the lit 3D scene alongside meshes. Unblocks
-SpaceGame's mesh-rendering pivot (WS1.5): enemies/projectiles/effects render as textured billboards in the same
+the lockstep game's mesh-rendering pivot (WS1.5): enemies/projectiles/effects render as textured billboards in the same
 depth-buffered scene as the player/drone meshes until they become meshes in WS3. The colour-only billboard
-overlay and every existing 2D/3D golden are byte-identical (no Hardpoint regression).
+overlay and every existing 2D/3D golden are byte-identical (no the 3D reference game regression).
 
 - `Scene3D.DrawBillboard(TextureHandle texture, Vector3 worldPos, float size, Vector4 sourceUv, Color tint,
   BillboardBlend blend = Alpha)`: queue a camera-facing quad sampling a sub-rect `sourceUv` (`(u0,v0,u1,v1)`,
@@ -31152,13 +31181,13 @@ the change is additive (a new option with a safe default) with no API break.
 - Apply-time guards. Path-traversal rejection on both copy and delete lists (new `ApplyOutcome.AbortedUnsafePath`), reparse-point guards on staged sources and destinations (a destination symlink is removed before copy, and a failed removal fails closed rather than writing through the link), and macOS `codesign --verify --deep --strict` before relaunch (fail closed, rolls back and relaunches the old version on failure). The new manifest is installed only after the signature check passes. `IUpdaterEnvironment` gains `IsReparsePoint` and `VerifyCodeSignature`.
 - Size and disk caps. Per-file (`MaxFileBytes`, default 4 GiB) and total (`MaxTotalDownloadBytes`, default 16 GiB) download caps, streaming overrun abort, and a free-disk pre-check.
 
-The whole engine shares one version line, so all packages bump to 7.0.0; only KhaozEngine.Updates changed. Consumers using the updater must generate keys, embed the public key, and publish a signed manifest (SpaceGame).
+The whole engine shares one version line, so all packages bump to 7.0.0 for the KhaozEngine.Updates change. Consumers using the updater must generate keys, embed the public key, and publish a signed manifest (the lockstep game).
 
 ## 6.6.0
 
 Additive (non-breaking): a generic 2D VFX module under `KhaozEngine.Render2D.Vfx` (glowing sprites, animated
 energy beams, rich pooled particles), plus per-quad additive blending on `SpriteBatch`. Engine-first
-centralization driven by Nullwake's mining-VFX upgrade; nothing here is Nullwake-specific. The alpha render path
+centralization driven by the 2D reference game's mining-VFX upgrade. The alpha render path
 is byte-identical to 6.5.0 (existing 2D/3D goldens unchanged).
 
 - `KhaozEngine.Render2D.BlendMode` (`Alpha` | `Additive`) and `SpriteBatch.BlendMode { get; set; }`: choose the
@@ -31193,7 +31222,7 @@ is byte-identical to 6.5.0 (existing 2D/3D goldens unchanged).
 
 ## 6.5.0
 
-Additive (non-breaking): dynamic point lights in the lit mesh pass, for 2.5D mesh-composited games (SpaceGame's
+Additive (non-breaking): dynamic point lights in the lit mesh pass, for 2.5D mesh-composited games (the lockstep game's
 mesh-rendering pivot, WS1). Zero-light rendering is byte-identical to 6.4.0; existing goldens unchanged.
 
 - `KhaozEngine.Render3D.Scene3D.AddLight(Vector3 worldPos, Color color, float radius, float intensity)`: queues a
@@ -31207,7 +31236,7 @@ mesh-rendering pivot, WS1). Zero-light rendering is byte-identical to 6.4.0; exi
   a dense bullet-hell stays bounded. The renderer defensively clamps and zero-fills the unused tail so a previous
   frame's lights never leak. The frame UBO grew from 176 to 688 bytes (header + two `vec4[16]` light arrays);
   `Params.y` carries the active count. Zero active lights leaves the shader's light loop unentered, so the lit
-  term is bit-identical to the prior key+fill+ambient-only path (no Hardpoint regression).
+  term is bit-identical to the prior key+fill+ambient-only path (no the 3D reference game regression).
 - Transparent-background compositing for the 3D-under-2D path was already in place
   (`PixelPostProcessSettings.TransparentBackground`, since 5.70.0; `Render3DPreview` defaults it on): the model
   pass clears the colour target to alpha 0 and the palette/edge/blit post passes preserve the per-pixel alpha, so
@@ -31226,7 +31255,7 @@ Additive packaging fix (non-breaking). No code or behaviour change; rendering by
 
 ## 6.3.0
 
-Additive helpers (non-breaking) that unblock Nullwake's 6.x adoption. Rendering byte-identical; golden snapshots unaffected.
+Additive helpers (non-breaking) that unblock the 2D reference game's 6.x adoption. Rendering stays byte-identical in the golden snapshots.
 
 - `KhaozEngine.Primitives.Color`: scalar multiply `operator *(Color, float)` and the symmetric `operator *(float, Color)`
   scale all four channels including alpha (unclamped), matching `Vector4 * float` / legacy MonoGame `Color * float`.
@@ -31376,7 +31405,7 @@ whichever button it likes.
 ## 5.67.0 (custom 5.x line)
 
 Generic 2D grid line-of-sight / segment-raycast helper in `KhaozEngine.Collision` (shipped in the
-`KhaozEngine.Foundation` umbrella). Subsumes the bespoke grid LOS test games were writing by hand (Hardpoint's
+`KhaozEngine.Foundation` umbrella). Subsumes the bespoke grid LOS test games were writing by hand (the 3D reference game's
 tower line-of-fire) and improves on it: an exact Amanatides&Woo grid traversal (4-connected supercover) instead
 of fixed-step sampling, so a thin diagonal wall is never stepped over.
 
@@ -31424,7 +31453,7 @@ only by that offset.
 
 ## 5.64.0 (custom 5.x line)
 
-Two additive `KhaozEngine.Render2D` APIs for HUD/card UIs and CPU pixel work (the SpaceGame fan-card screen
+Two additive `KhaozEngine.Render2D` APIs for HUD/card UIs and CPU pixel work (the lockstep game fan-card screen
 asked for both): a batch-level model transform so a whole card tilts as one, and a CPU image decode for
 opaque-pixel collision masks.
 
@@ -31451,7 +31480,7 @@ Internal cleanup, no public API change.
 
 ## 5.63.0 (custom 5.x line)
 
-Three additions consumers asked for after the SpaceGame port: point sampling, CPU-side capture, and keyboard
+Three additions consumers asked for after the lockstep game port: point sampling, CPU-side capture, and keyboard
 slider control.
 
 - **`KhaozEngine.Render2D` - point sampling:** `SpriteBatch.Begin(...)` now takes an optional
@@ -31519,7 +31548,7 @@ primitives but no high-level menu/action layer, and `Gui` widgets were pointer-o
 - Left-stick "up" convention: `+Y` = stick pushed up (matching the engine's existing 4.x cursor
   convention), edge-detected past `InputManager.StickThreshold` (0.5) against the previous frame.
 - Additive, no breaking changes. Reachable from the `KhaozEngine.Game2D` umbrella (pulls `Windowing`
-  and `Gui`). 35 new headless tests. First consumer: SpaceGame's 5.x screen/menu port.
+  and `Gui`). 35 new headless tests. First consumer: the lockstep game's 5.x screen/menu port.
 
 ## 5.59.0 (custom 5.x line)
 
@@ -31679,7 +31708,7 @@ renderer, and there's a foundation-only bundle.
   - **`IGameScene3D`** - a `GameScene` implements this to submit a 3D world pass.
   - **`SceneManager.Draw3D(scene)`** extension - draws the visible `IGameScene3D` scenes (same visible set as
     `Draw2D`).
-  - **Breaking** (shipped as a 5.x minor; the only consumer, Hardpoint, is migrated alongside): removed
+  - **Breaking** (shipped as a 5.x minor alongside the migration of its only consumer, the 3D reference game): removed
     `GameApp.OnDraw3D`/`Scene`/`Surface3D`, `GameScene.OnDraw3D`, `SceneManager.Draw3D`, and
     `GameAppOptions.Enable3D` from `KhaozEngine.Game`. A 3D game now derives `GameApp3D` (or implements
     `IGameScene3D` on its scene + calls the `Draw3D` extension) from `KhaozEngine.Game.Render3D`. `SceneManager.
@@ -31741,7 +31770,7 @@ items. No behavioural change to existing scenes - the GPU goldens are pixel-iden
 ## 5.47.0 (custom 5.x line)
 
 `Windowing.AdaptiveViewport` - a responsive `IDesignViewport` that fills a resizable window at any aspect (promoted
-from Nullwake, where it replaced the pillarboxed fixed-aspect viewport on desktop).
+from the 2D reference game, where it replaced the pillarboxed fixed-aspect viewport on desktop).
 
 - The design **height** is fixed (vertical layout/anchors stay constant) while the design **width** tracks the
   window's aspect ratio, with a uniform height-fit scale and **no letterbox**. Layout expressed relative to
@@ -31762,11 +31791,11 @@ custom-stack packages + these 14 = 22 packages, all at `5.46.0`.
 - **Non-breaking re-version.** Same assemblies, namespaces, and public API - only the package version changes. A
   consumer adopts by swapping `Version="4.12.0"` to `Version="5.46.0"` on those `<PackageReference>`s; no code
   change. The old `4.12.0` foundation nupkgs remain in the feed (cumulative pack), so a consumer that hasn't
-  bumped (Hardpoint, SpaceGame) keeps resolving its pin unchanged.
+  bumped (the 3D reference game, the lockstep game) keeps resolving its pin unchanged.
 - **The 4.x line is now legacy-only**, carrying just the genuinely-MonoGame packages
-  (`Effects`/`Graphics`/`Input`/`Screens`/`Sprites`/`Time`/`UI`), consumed by the still-4.x SpaceGame until it
+  (`Effects`/`Graphics`/`Input`/`Screens`/`Sprites`/`Time`/`UI`), consumed by the lockstep game on 4.x until it
   migrates. `<Version>` stays `4.12.0` (frozen-ish); these packages and the 4.x line are deleted with MonoGame
-  once SpaceGame is off them.
+  once the lockstep game is off them.
 - **`scripts/check-doc-versions.sh` now checks the 5.x line** (`<KhaozEngine5xVersion>`). The 4.x `<Version>` is
   no longer the "current engine version" and is exempt like a consumer pin.
 - No functional/runtime change; existing tests unaffected.
@@ -31783,11 +31812,11 @@ remaining legacy-MonoGame surface.
   `UnitAxisQuantizer`(none), `ClientPrediction`, and `IPredictedState` is now `System.Numerics.Vector2`. A
   consumer swaps `using Microsoft.Xna.Framework;` to `using System.Numerics;` at those call sites; the
   field-compatible struct means no other change.
-- **Determinism preserved** (these are lockstep-hash-gated for SpaceGame): `CircleCollision.Intersects` now uses
+- **Determinism preserved** (these are lockstep-hash-gated for the lockstep game): `CircleCollision.Intersects` now uses
   explicit `dx*dx + dy*dy` rather than a `Vector2` library helper, so the result is bit-stable regardless of the
   vector library; `UnitAxisQuantizer` uses `System.Math.Clamp` (a comparison clamp, bit-identical to the old
   `MathHelper.Clamp`). `ClientPrediction`'s `Length`/`Lerp` are client render-smoothing only (not in the sim
-  hash). The byte-identical sim math keeps SpaceGame's `17709480852979803671` gate stable when it adopts.
+  hash). The byte-identical sim math keeps the lockstep game's `17709480852979803671` gate stable when it adopts.
 - All other 4.x packages are unchanged; they share this version bump as usual.
 
 ## 5.45.1 (custom 5.x line)
@@ -31804,7 +31833,7 @@ UI (the single-flush main scene was unaffected, which is why goldens missed it).
 
 ## 5.45.0 (custom 5.x line)
 
-Sixth engine-first gap-fill for porting 2D games (Nullwake) to the 5.x stack: open a fixed-design window large
+Sixth engine-first gap-fill for porting 2D games (the 2D reference game) to the 5.x stack: open a fixed-design window large
 enough to read on a desktop monitor. A small-tall (mobile-portrait) design opened at its design size renders the
 whole UI at life-size, so its intentionally-small text is tiny on a desktop display.
 
@@ -31822,7 +31851,7 @@ whole UI at life-size, so its intentionally-small text is tiny on a desktop disp
 
 ## 5.44.0 (custom 5.x line)
 
-Fifth engine-first gap-fill for porting 2D games (Nullwake) to the 5.x stack: crisp supersampled text. Small UI
+Fifth engine-first gap-fill for porting 2D games (the 2D reference game) to the 5.x stack: crisp supersampled text. Small UI
 fonts baked at their design pixel size go soft when a `DesignViewport` upscales them to a higher-resolution
 framebuffer; `SpriteFont` can now rasterize the atlas at a higher texel density while keeping the on-screen layout
 identical.
@@ -31855,7 +31884,7 @@ Tooling: a dependency-free PNG encoder so game snapshot tools stop re-implementi
 
 ## 5.42.0 (custom 5.x line)
 
-Fourth engine-first gap-fill for porting 2D games (Nullwake) to the 5.x stack: `Windowing.TimeSkip`, the
+Fourth engine-first gap-fill for porting 2D games (the 2D reference game) to the 5.x stack: `Windowing.TimeSkip`, the
 offline / fast-forward catch-up primitive that sits next to `GameClock`.
 
 - **`Windowing.TimeSkip`** (+ `TimeSkipResult`) - advances a simulation by a span of sim-time in one shot with
@@ -31869,7 +31898,7 @@ offline / fast-forward catch-up primitive that sits next to `GameClock`.
 
 ## 5.41.0 (custom 5.x line)
 
-Third engine-first gap-fill for porting 2D games (Nullwake) to the 5.x stack: `Render2D.TextHelper`, the
+Third engine-first gap-fill for porting 2D games (the 2D reference game) to the 5.x stack: `Render2D.TextHelper`, the
 point-anchored text-drawing convenience the screens lean on.
 
 - **`Render2D.TextHelper`** - point-anchored text over a `SpriteFont`: `Draw` (top-left at a point), `DrawCentered`
@@ -31882,7 +31911,7 @@ point-anchored text-drawing convenience the screens lean on.
 
 ## 5.40.0 (custom 5.x line)
 
-Second engine-first gap-fill for porting 2D games (Nullwake) to the 5.x stack: a `Gui.PannableCanvas`, the
+Second engine-first gap-fill for porting 2D games (the 2D reference game) to the 5.x stack: a `Gui.PannableCanvas`, the
 `Render2D.Camera2D` math it needs, and `Gui.ScreenStack.Services`.
 
 - **`Render2D.Camera2D`** gains `CenterOn`, `PanByScreenDelta`, `Focus(Rect, vw, vh, padding, min, max)` (contain-
@@ -31900,7 +31929,7 @@ Second engine-first gap-fill for porting 2D games (Nullwake) to the 5.x stack: a
 ## 5.39.0 (custom 5.x line)
 
 `KhaozEngine.Render2D` gains a 2D `PrimitiveRenderer` and SpriteBatch rotation - the first engine-first gap-fill
-for porting 2D games (Nullwake) off the legacy MonoGame `Graphics.PrimitiveRenderer`.
+for porting 2D games (the 2D reference game) off the legacy MonoGame `Graphics.PrimitiveRenderer`.
 
 - **SpriteBatch rotation:** new `Draw(tex, position, size, originNormalized, rotation, srcUV, color)` overload
   emits a rotated quad through the same clip + winding path as the axis-aligned draws (z-order + scissor
@@ -32030,7 +32059,7 @@ Windowing platform swapped from `Veldrid.Sdl2` to **Silk.NET** (audit milestone 
 stays Veldrid behind the `KhaozEngine.Gpu` seam; only the window / input / loop changed. This removes the
 `brew install sdl2` runtime requirement on macOS: `Silk.NET.Windowing.Glfw` bundles its GLFW natives per-RID, so a
 clean checkout (and shipped game) runs without a system SDL2. `AppWindow`'s public API is unchanged, so consumers
-(surfaces, `GameApp`, Hardpoint) need only a version bump.
+(surfaces, `GameApp`, the 3D reference game) need only a version bump.
 
 - **`KhaozEngine.Windowing`**: `AppWindow` rewritten on `Silk.NET.Windowing` + `Silk.NET.Input` (GLFW). It creates
   the window with `GraphicsAPI.None` (the GPU is driven by Veldrid), reads the native handle, and builds the device
@@ -32077,7 +32106,7 @@ change; the `KhaozEngine.Gpu` seam already abstracts the backend.
   (`5.30.0-experimental` → `5.31.0`) and their descriptions drop the `EXPERIMENTAL` prefix. After the audit-
   driven P0 (correctness net, instancing, the full graphics-backend seam) and P1 work (GameApp facade, Gui +
   mesh fixes), the stack is the engine: a self-contained, MonoGame-free, single-GPU-abstraction game framework
-  that Hardpoint ships on. The 5.x tag is now plain `vX.Y.Z`.
+  that the 3D reference game ships on. The 5.x tag is now plain `vX.Y.Z`.
 - **Foundation-line clarification resolved (documented).** The 4.x line is clarified to carry BOTH the legacy MonoGame-based packages
   AND the permanent MonoGame-free foundation packages the 5.x stack depends on (`Ecs`/`Serialization`/`Content`/
   `Diagnostics`/...); those graduate to the unified line when MonoGame is finally dropped, rather than churning
@@ -32291,7 +32320,7 @@ public API change.
   additive for glowing sparks/flashes (pairs with the 5.19 emissive look). The camera basis is computed once
   per frame. Render3D deliberately does NOT depend on KhaozEngine.Particles - the game loops `Active` and calls
   `DrawBillboard` per particle. Snapshot-verified (additive spark burst + alpha puff over a lit scene). From
-  the Hardpoint testbed.
+  the 3D reference game testbed.
 
 ## 5.20.0-experimental (custom 5.x line)
 
@@ -32303,7 +32332,7 @@ public API change.
   ground), flow-field arrows, board grids, bounds, RGB axis gizmos. Segments accumulate per frame and clear in
   `Begin()` (same lifecycle as instances). The geometry builders live in a pure, headless-tested
   `DebugShapes` (Box/Grid/Circle/Axes). Backed by an internal `LineRenderer` (LineList pipeline). Snapshot-
-  verified (grid + box wireframe + ground ring + axes + line over a lit scene). From the Hardpoint testbed.
+  verified (grid + box wireframe + ground ring + axes + line over a lit scene). From the 3D reference game testbed.
 
 ## 5.19.0-experimental (custom 5.x line)
 
@@ -32318,7 +32347,7 @@ public API change.
   tint, material)` and a `MeshInstance.Material` field (additive, default matte) carry it; the
   `Scene3DBinder` scene overload applies it. The shader now also receives the camera eye for the specular
   view vector. Default look (matte materials, dim fill) is unchanged. Snapshot-verified (matte vs shiny vs
-  emissive spheres + fill on form). From the Hardpoint testbed.
+  emissive spheres + fill on form). From the 3D reference game testbed.
 
 ## 5.18.0-experimental (custom 5.x line)
 
@@ -32353,7 +32382,7 @@ public API change.
   palette (matching the retained `Button`) and is overridable per call or on the surface. Draws through the
   existing `GuiDraw` primitives and reuses the caller's begun batch so it composes with the design viewport for
   free. Headless-tested (interaction + capture, no GPU); demoed in `GuiSample`'s Immediate screen. From the
-  Hardpoint testbed (the flagged immediate-mode-Gui engine-first candidate).
+  the 3D reference game testbed (the flagged immediate-mode-Gui engine-first candidate).
 
 ## 5.16.0-experimental (custom 5.x line)
 
@@ -32364,7 +32393,7 @@ public API change.
   `Scene3DBinder.Submit(world, scene)` which draws every entity carrying both. Replaces the per-game
   "query entities -> compute matrix -> Draw" loop with one call. The pure core
   `Submit(world, Action<MeshHandle,Matrix4x4,Vector4>)` is headless-tested with a real `World` + a recording
-  delegate. Render3D now references the MonoGame-free `KhaozEngine.Ecs`. From the Hardpoint testbed.
+  delegate. Render3D now references the MonoGame-free `KhaozEngine.Ecs`. From the 3D reference game testbed.
 
 ## 4.11.0 (MonoGame 4.x line)
 
@@ -32372,7 +32401,7 @@ public API change.
   `#RRGGBBAA`, leading `#` optional, missing alpha = opaque) and `ToHex(Vector4) -> #RRGGBBAA`. A
   MonoGame-free, Veldrid-free home for parsing config colour strings, usable by both the pure domain and the
   render stack (it lives in Content because games already reference it for config and it has no GPU deps).
-  Headless-tested. (Centralizes a hex-colour helper games were hand-rolling; from the Hardpoint testbed.)
+  Headless-tested. (Centralizes a hex-colour helper games were hand-rolling, from the 3D reference game testbed.)
   Shared 4.x version bumped 4.10.0 -> 4.11.0.
 
 ## 5.15.0-experimental (custom 5.x line)
@@ -32383,11 +32412,11 @@ public API change.
   so an axis-aligned bounds fits the viewport (projects the 8 corners into view space, fits both axes against
   the current `AspectRatio`/`Zoom`). Replaces the per-game "OrthoSize = max(w,h)*spacing*k" guesswork with a
   correct fit. Pure math, headless-tested (tight fit at margin 1, slack with margin > 1, wide-aspect). From
-  the Hardpoint testbed (board framing).
+  the 3D reference game testbed (board framing).
 
 ## 5.14.0-experimental (custom 5.x line)
 
-Engine maturity from the Hardpoint 3D testbed: per-instance tint + code-built mesh primitives, so one mesh
+Engine maturity from the 3D reference game 3D testbed: per-instance tint + code-built mesh primitives, so one mesh
 draws in many colors and games stop hand-rolling primitive geometry.
 
 ### KhaozEngine.Render3D (additive)
@@ -32421,7 +32450,7 @@ draws in many colors and games stop hand-rolling primitive geometry.
 
 ## 5.13.0-experimental (custom 5.x line)
 
-Render3D grows from a single-model demo into a scene a game can use (Phase A of the Hardpoint 3D vertical
+Render3D grows from a single-model demo into a scene a game can use (Phase A of the 3D reference game 3D vertical
 slice): many instances per frame, screen->ground picking, and composition into an `AppWindow` alongside a
 Render2D HUD.
 
@@ -32848,7 +32877,7 @@ Guards: a new test project `KhaozEngine.Netcode.Abstractions.DecouplingTests` re
 contract needs no MonoGame and no transport; a reflection test asserts the declaring assembly
 references neither `MonoGame.Framework` nor `LiteNetLib`). The existing
 `KhaozEngine.Netcode.DecouplingTests` stays green and now also asserts the types resolve through the
-type-forwards to the Abstractions assembly. No shipped consumer references these types yet (SpaceGame
+type-forwards to the Abstractions assembly. No shipped consumer references these types yet (the lockstep game
 is the intended first adopter via `EntityUpdateBatchDto`).
 
 ## KhaozEngine 4.8.0
@@ -32886,7 +32915,7 @@ using KhaozEngine.Netcode.LiteNetLib;   // ChannelSplitter (keep only if you cal
 
 ## KhaozEngine 4.7.0
 
-Additive. Two new packages extracting SpaceGame's reusable netcode. No change to existing packages.
+Additive. Two new packages extracting the lockstep game's reusable netcode. No change to existing packages.
 
 ### KhaozEngine.Netcode (new)
 
@@ -32921,8 +32950,8 @@ Additive. New package `KhaozEngine.Updates`. No change to existing packages.
 
 ### KhaozEngine.Updates (new)
 
-- New package centralizing a game-agnostic **delta auto-update pipeline** (promoted from SpaceGame so
-  Hardpoint/Nullwake can reuse it). Determinism-neutral (never touches sim/RNG). Pure .NET
+- New package centralizing a game-agnostic **delta auto-update pipeline** (promoted from the lockstep game so
+  the 3D and 2D reference games can reuse it). Determinism-neutral (never touches sim/RNG). Pure .NET
   (+ `KhaozEngine.Diagnostics`), no MonoGame dependency.
 - `UpdateManifest` - SHA256 file manifest (`path`/`sha256`/`size`, ordinal-sorted, stable camelCase
   JSON wire format). `GenerateFromDirectory(dir, version, platform)` builds one from an install dir
@@ -32930,7 +32959,7 @@ Additive. New package `KhaozEngine.Updates`. No change to existing packages.
   `FilesToDownload` + `FilesToDelete` + `TotalDownloadBytes`.
 - `IUpdateSource` - host-agnostic transport. `HttpUpdateSource` is the default (HTTP against a
   configurable `ServerBaseUrl` + `LatestVersionPath` template; files resolved as siblings of the
-  manifest - SpaceGame's Azure Blob layout, but a game points it elsewhere via config or implements
+  manifest - the lockstep game's Azure Blob layout, but a game points it elsewhere via config or implements
   the interface for any backend). `LatestVersionInfo` carries version/build/manifest-url/required.
 - `UpdateService` - the check -> download -> apply state machine (`UpdateState`), with resumable
   staging (already-staged files with a matching SHA256 are skipped; corrupt downloads retry up to
@@ -32952,12 +32981,12 @@ Additive. New package `KhaozEngine.Updates`. No change to existing packages.
 
 ## KhaozEngine 4.5.0
 
-Additive. Two new packages of game-agnostic 2D primitives, ported verbatim from SpaceGame.
+Additive. Two new packages of game-agnostic 2D primitives, ported verbatim from the lockstep game.
 
 ### KhaozEngine.Collision (new package)
 
 - New package: deterministic 2D collision + broadphase primitives. Refs `MonoGame.Framework.DesktopGL`
-  for `Vector2`. Float math and iteration order are bit-identical to the SpaceGame originals
+  for `Vector2`. Float math and iteration order are bit-identical to the lockstep game originals
   (`CircleCollision`, `EnemySpatialIndex`) so it can be adopted in a lockstep sim without moving the hash.
 - `CircleCollision` (static): `Intersects(Vector2, float, Vector2, float)` and `Intersects(ICircleCollider,
   ICircleCollider)` broad overlap (`DistanceSquared <= combined^2`, touching counts), plus three
@@ -32973,7 +33002,7 @@ Additive. Two new packages of game-agnostic 2D primitives, ported verbatim from 
 ### KhaozEngine.Pooling (new package)
 
 - New package: `ObjectPool<T>` where `T : class, IPoolable`, a fixed-capacity free-list pool genericized
-  from SpaceGame's `XpFlyerPool` (XpFlyer specialization + `Update`/`Draw` dropped). Zero dependencies.
+  from the lockstep game's `XpFlyerPool` (XpFlyer specialization + `Update`/`Draw` dropped). Zero dependencies.
 - O(1) `Rent()` (null when exhausted) / `Return(item)` (resets, ignores foreign items), `Clear()`,
   `ActiveCount`/`FreeCount`, and `GetActive(slot)` over a swap-removal-compacted active set. `IPoolable`
   exposes `PoolIndex` (pool-owned) + `Reset()`.
@@ -32995,7 +33024,7 @@ Additive. New package `KhaozEngine.Platform` for native platform interop. No cha
   `TrySetClipboardText(string)` / `TrySetClipboardImagePng(byte[])`). Defaults to `null` (mobile fallback
   skipped); reassigning clears the resolution cache. This replaces the hard-coded bridge type name in the
   promoted-from source, so consumers register their own bridge.
-- Ported verbatim from SpaceGame's `ClipboardInterop` (the SDL2 / Windows GDI / macOS Objective-C / mobile
+- Ported verbatim from the lockstep game's `ClipboardInterop` (the SDL2 / Windows GDI / macOS Objective-C / mobile
   marshaling is unchanged); the dispatch/fallback ordering and the `CF_DIB` packing are extracted into pure
   helpers and covered by headless tests. The native bridges themselves can't run headless.
 
@@ -33144,7 +33173,7 @@ Additive. New keyed registry for directional sprites in `KhaozEngine.Sprites`.
   the sprite or null, `Contains(key)`, and `Count`. Takes already-built sprites - loading by
   embedded-resource manifest name stays game-side, since resource names are game-specific.
   Centralizes the `Dictionary<string, DirectionalAnimatedSprite>` + per-frame bulk-advance that
-  Hardpoint hand-rolls in `SpriteLibrary`.
+  the 3D reference game hand-rolls in `SpriteLibrary`.
 
 ## KhaozEngine 3.11.0
 
@@ -33155,7 +33184,7 @@ Additive seam so consumers stop wrapping `VirtualResolution` just to make screen
 - New `IDesignViewport` interface: `int Width`, `int Height`, `float Scale`, `Matrix ScaleMatrix`.
   `VirtualResolution` now implements it (its existing properties already satisfy the contract - no
   behavior change). Screens that need only design-space size/scale/matrix can take an `IDesignViewport`
-  and tests can hand them a fixed-size fake instead of standing up a `VirtualResolution`. Hardpoint's
+  and tests can hand them a fixed-size fake instead of standing up a `VirtualResolution`. The 3D reference game's
   game-side `IViewport` + `VirtualResolutionViewport` adapter exist purely for this; they can drop the
   adapter and reference the engine interface directly.
 
@@ -33199,7 +33228,7 @@ Camera framing + follow, both in `KhaozEngine.Graphics`. Additive, no breaking c
 
 ### Camera2D framing helpers: CenterOn + Focus (fit-to-rect zoom)
 
-`Camera2D` gains the framing math that consumers were hand-rolling (Hardpoint's `BoardFraming`,
+`Camera2D` gains the framing math that consumers were hand-rolling (the 3D reference game's `BoardFraming`,
 SpaceForge's grid framing, `PannableCanvas`'s long-dormant `Focus(rect)` zoom seam):
 
 - `CenterOn(Vector2 world)` - sets `Position` so the world point is at the viewport center (an explicit
@@ -33306,7 +33335,7 @@ Relationship to `PannableCanvas` (KhaozEngine.UI): both now carry pan/zoom gestu
 different coordinate conventions (`PannableCanvas` uses an additive offset and an inset sub-rectangle
 viewport with scissor clipping; `CameraController` uses `Camera2D`'s position/zoom matrix). This
 release ships `CameraController` standalone and leaves `PannableCanvas` as-is to avoid regressing the
-games already on it (Hardpoint's map). Consolidating `PannableCanvas` onto `CameraController` is a
+games already on it (the 3D reference game's map). Consolidating `PannableCanvas` onto `CameraController` is a
 tracked follow-up; the two are not meant to diverge long-term.
 
 ### KhaozEngine.Input: opt-in desktop design-scale for VirtualResolution
@@ -33385,7 +33414,7 @@ Bug fix for the 3.4.0 now-playing feature. No API or behaviour change for caller
 
 ## KhaozEngine 3.4.0
 
-Additive feature pass unblocking SpaceGame/Nullwake adoption, plus review-nit fixes. No breaking changes.
+Additive feature pass unblocking adoption by the lockstep and 2D reference games, plus review-nit fixes. No breaking changes.
 
 - **KhaozEngine.Persistence** - `SettingsManager<T>` gains an optional `sanitizeOnLoad` constructor hook
   (`Func<T,T>`). It runs on every load, including the initial load inside the constructor (which the
@@ -33417,7 +33446,7 @@ additions to two existing ones. All additive; no consumer adopts these yet.
   through an injected `ILogger` (defaults to the engine `Log`).
 - **KhaozEngine.Effects** (new; MonoGame + UI): pooled, data-driven particle system. A
   `ParticleEmitterConfig` record holds all tunables; `ParticlePresets.Spark`/`.Ember` reproduce the
-  promoted Nullwake hit effects; `ParticleSystem.Emit(config, position, baseColor, count)` with a
+  motivated by the 2D reference game's hit effects, with `ParticleSystem.Emit(config, position, baseColor, count)` with a
   ring-buffer pool. First resident of a generic visual-effects package (room for screen shake, flashes, etc.).
 - **KhaozEngine.Graphics** (new; MonoGame): `Camera2D` - a generic 2D matrix camera
   (position/zoom/rotation → view matrix), headless `WorldToScreen`/`ScreenToWorld` (explicit `Viewport`,
@@ -33504,8 +33533,8 @@ Batch 1 of the "promote duplicated game code into KhaozEngine" effort. Three new
   `[ts] [LEVEL] message` lines; `Shutdown` (also `Dispose`) flushes and closes. Every method swallows
   IO failures so logging can never crash the game. Pure `System.IO`, no MonoGame dependency. The log
   path is the caller's concern (each game resolves its own app-data path and passes it in). Extracted
-  from SpaceGame's in-house `GameLogger` (Nullwake had a near-identical copy; Hardpoint had none);
-  instance-based and headless-testable. Adopted by SpaceGame and Nullwake.
+  from the lockstep game's in-house `GameLogger` (the 2D reference game had a near-identical copy and the 3D reference game had none).
+  instance-based and headless-testable. Adopted by the lockstep game and the 2D reference game.
 - **KhaozEngine.Content**: fix `JsonSchemaValidator` crash ("Overwriting registered schemas is not
   permitted") when multiple data files reference the same schema file (share a `$id`). The validator
   now passes an isolated `SchemaRegistry` via `BuildOptions` to each `JsonSchema.FromText()` call
@@ -33527,7 +33556,7 @@ Batch 1 of the "promote duplicated game code into KhaozEngine" effort. Three new
   `Draw(sb, gd, renderScale, scaleMatrix, drawWorld)` scissor-clips to the viewport and invokes a
   world-space draw callback (pass `vr.Scale`/`vr.ScaleMatrix`). Zoom is not implemented; a single
   fixed scale, with the transform seam kept for later.
-- Generalizes the inline camera/pan code in Nullwake's `SkillTreeScreen` so a node-graph / map screen
+- Generalizes the inline camera/pan code in the 2D reference game's `SkillTreeScreen` so a node-graph / map screen
   needs no per-game reinvention. Additive and opt-in; no behaviour change for existing consumers.
   All packages bump to 2.4.0.
 
@@ -33557,7 +33586,7 @@ Batch 1 of the "promote duplicated game code into KhaozEngine" effort. Three new
   `IDisposable` (unsubscribes from a shared clock).
 - Additive and opt-in. Default `TimeScale == 1` makes scaled dt identical to today, so the existing
   consumers are unchanged. Gameplay reads `ScaledDeltaSeconds` (e.g. `world.Update(ScaledDeltaSeconds)`);
-  UI/transitions/notifications keep using real time. SpaceGame's fixed-timestep lockstep never reads the
+  UI/transitions/notifications keep using real time. The lockstep game's fixed-timestep lockstep never reads the
   scaled delta, so determinism is preserved. All packages bump to 2.2.0.
 
 ## KhaozEngine 2.1.0
@@ -33565,7 +33594,7 @@ Batch 1 of the "promote duplicated game code into KhaozEngine" effort. Three new
 - New package **KhaozEngine.Content** (pure .NET, depends on JsonSchema.Net): `ConfigLoader.Load<T>`
   (embedded/disk JSON) and `JsonSchemaValidator` (instance + directory validation), plus a bundled
   validator tool and a `buildTransitive` target that validates a consumer's `Data/` against its schemas
-  when `KhaozContentDataDir` is set. Generalizes Nullwake's config pattern; opt-in. All packages bump to
+  when `KhaozContentDataDir` is set. Generalizes the 2D reference game's opt-in config pattern. All packages bump to
   2.1.0 (unified versioning); no changes to the existing four.
 
 ## KhaozEngine 2.0.0 (unified versioning)
@@ -33664,7 +33693,7 @@ Batch 1 of the "promote duplicated game code into KhaozEngine" effort. Three new
 
 ## 0.1.0
 
-Initial release. Four packages extracted from Hardpoint/Nullwake/SpaceGame:
+Initial release. Four packages extracted from the 3D, 2D and lockstep reference games:
 
 - **KhaozEngine.Input** - unified pointer (mouse+touch), `IsTapIn` press-origin invariant
   (click-through fix), region blocking, drag/scroll/pinch, keyboard + gamepad + menu-navigation,
@@ -33675,4 +33704,4 @@ Initial release. Four packages extracted from Hardpoint/Nullwake/SpaceGame:
 - **KhaozEngine.UI** - widget library, `PrimitiveRenderer`, `TextInputHandler`.
 - **KhaozEngine.Ecs** - minimal `World` / `Entity` / `ISystem`.
 
-30 headless tests. Hardpoint migrated onto it.
+30 headless tests. The 3D reference game migrated onto it.

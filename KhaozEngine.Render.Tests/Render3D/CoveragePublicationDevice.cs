@@ -69,7 +69,6 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
     public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d)
     { var layout = (FakeResourceLayout)Resources.CreateResourceLayout(d); Layouts.Add(layout); return layout; }
     public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => Resources.CreateResourceSet(d);
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => Resources.CreateShadersFromSpirv(vertex, fragment);
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         if (program.VertexPreciseMath)
@@ -85,12 +84,6 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
         DeferredPrograms.Add(deferred);
         return deferred;
     }
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment, GpuShaderCompileOptions options)
-    {
-        if (options.PreciseMath) RequirePrecise(GpuShaderStages.Vertex);
-        return CreateShadersFromSpirv(vertex, fragment);
-    }
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => throw new NotSupportedException();
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
     {
         if (program.PreciseMath) RequirePrecise(GpuShaderStages.Compute);

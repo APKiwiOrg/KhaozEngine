@@ -10,59 +10,9 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// THE COVERAGE HALF OF <see cref="ShaderCorpus"/>, and the writer that produced the committed tables. The
-    /// reasoning for why the corpus exists at all, and why the comparison it serves cannot be a test, is in
-    /// <see cref="ShaderCorpus"/>'s own header: the two shader toolchains corrupt each other in one process, so
-    /// the only instrument available is two runs of this writer in two processes with a diff between them.
-    /// <para>
-    /// AN ORDINARY RUN COMPILES NOTHING. It asserts that the committed table's key set is exactly what the
-    /// shipped catalog produces, which is the property that would otherwise rot silently: a renderer gaining a
-    /// program leaves the corpus describing a set the engine no longer ships, and a migration instrument nobody
-    /// noticed was stale is worse than none. The hashes themselves are asserted by the three per-target
-    /// byte-equality tests, not here.
-    /// </para>
-    /// <para>
-    /// TO REBUILD THE TABLE: <c>KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter
-    /// ShaderCorpus</c>. Add <c>KE_SHADER_CORPUS_DUMP=&lt;dir&gt;</c> to also drop every emitted artefact as a
-    /// file under that directory, which is what makes an old-versus-new comparison readable rather than a set of
-    /// moved hashes. The dump is deliberately NOT committed: it is 200-odd emissions and its value is in a diff
-    /// taken once, during a swap.
-    /// </para>
-    /// </summary>
+    /// <summary>Checks the recorded shader corpus from the Veldrid migration.</summary>
     public sealed partial class ShaderCorpusTests
     {
-        const string WriteEnvVar = "KE_WRITE_SHADER_CORPUS";
-        const string DumpEnvVar = "KE_SHADER_CORPUS_DUMP";
-
-        [Fact]
-        public void TheCommittedCorpus_HasARowForEveryShippedProgramAndNothingElse()
-        {
-            if (IsWriting())
-            {
-                WriteTable(ShaderCorpus.Emit(Dumper()));
-                return;
-            }
-
-            Dictionary<string, string> table = ReadTable(TablePath());
-            Assert.True(table.Count > 0,
-                $"The shader corpus at {TablePath()} is missing or empty. It is the only record of what the "
-                + "outgoing and incoming shader toolchains each emitted for the shipped set, so an absent table "
-                + $"is a lost measurement rather than a passing test. Rebuild it with {WriteEnvVar}=1.");
-
-            var expected = new HashSet<string>(ShaderCorpus.ExpectedKeys(), StringComparer.Ordinal);
-            var problems = new List<string>();
-            foreach (string key in expected.Where(k => !table.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal))
-                problems.Add($"  {key}: shipped, but the corpus has no row for it.");
-            foreach (string key in table.Keys.Where(k => !expected.Contains(k)).OrderBy(k => k, StringComparer.Ordinal))
-                problems.Add($"  {key}: in the corpus, but no longer shipped.");
-
-            Assert.True(problems.Count == 0,
-                "The committed shader corpus no longer describes the shipped shader set. A program was added to "
-                + "or removed from the legacy shader corpus without rebuilding it. Rebuild with "
-                + $"{WriteEnvVar}=1 and commit, reading the diff first.\n"
-                + string.Join("\n", problems));
-        }
 
         /// <summary>
         /// The historical table, the one taken under <c>Veldrid.SPIRV</c> before the swap, is asserted to still
@@ -141,26 +91,10 @@ namespace KhaozEngine.Tests.Gpu
         static string CorpusDir([CallerFilePath] string thisFile = "")
             => Path.Combine(Path.GetDirectoryName(thisFile)!, "shader-corpus");
 
-        static string TablePath() => Path.Combine(CorpusDir(), "corpus.txt");
-
         // Keep both migration measurements immutable while the live corpus gains new shipped programs.
         static string MigrationTablePath() => Path.Combine(CorpusDir(), "corpus.khaoz-shaders-migration.txt");
 
         static string HistoricalTablePath() => Path.Combine(CorpusDir(), "corpus.veldrid-spirv.txt");
-
-        static bool IsWriting()
-        {
-            string? value = Environment.GetEnvironmentVariable(WriteEnvVar);
-            return !string.IsNullOrWhiteSpace(value) && value.Trim() is "1" or "true" or "yes" or "on";
-        }
-
-        static Action<string, byte[]>? Dumper()
-        {
-            string? dir = Environment.GetEnvironmentVariable(DumpEnvVar);
-            if (string.IsNullOrWhiteSpace(dir)) return null;
-            Directory.CreateDirectory(dir);
-            return (key, bytes) => File.WriteAllBytes(Path.Combine(dir, key), bytes);
-        }
 
         static Dictionary<string, string> ReadTable(string path)
         {
@@ -177,36 +111,5 @@ namespace KhaozEngine.Tests.Gpu
             return table;
         }
 
-        static void WriteTable(IReadOnlyList<ShaderCorpusRow> rows)
-        {
-            string path = TablePath();
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-
-            var text = new StringBuilder();
-            text.Append("# THE SHIPPED SHADER CORPUS, as the toolchain in this tree emits it.\n")
-                .Append("# One row per artefact: <program>.<stage>.<target> <sha256> <size>, and one\n")
-                .Append("# <program>.layout.<target> row per program carrying the reflected shape in full.\n")
-                .Append("# Size is bytes for SPIR-V, characters for emitted text, elements for a layout.\n")
-                .Append("#\n")
-                .Append("# WHY IT EXISTS. Veldrid.SPIRV and Silk.NET.Shaderc cannot be loaded into one process\n")
-                .Append("# (section 2.3 result 4 of docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md), so no\n")
-                .Append("# test can compare the outgoing toolchain with the incoming one. This file and its\n")
-                .Append("# corpus.veldrid-spirv.txt sibling are that comparison, taken in two processes.\n")
-                .Append("#\n")
-                .Append("# Rebuild: KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus\n")
-                .Append("# Rows: ")
-                .Append(rows.Count.ToString(CultureInfo.InvariantCulture))
-                .Append('\n');
-
-            foreach (ShaderCorpusRow row in rows)
-            {
-                text.Append(row.Key).Append(' ').Append(row.Hash).Append(' ')
-                    .Append(row.Size.ToString(CultureInfo.InvariantCulture));
-                if (row.Detail.Length > 0) text.Append(' ').Append(row.Detail);
-                text.Append('\n');
-            }
-
-            File.WriteAllText(path, text.ToString());
-        }
     }
 }

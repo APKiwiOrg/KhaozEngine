@@ -72,9 +72,10 @@ counted inside the original unit and job caps. Later conditioning, warm-up, meas
 retain the steady limit. An older manifest missing the cold field refuses strict parsing. Existing
 authorizations are never rewritten to supply it, and another run requires fresh exact owner approval.
 
-The shader identity hashes an ordered map of the raw embedded Render2D and Render3D bundles, the
-remaining GLSL sources and the control shader sources. The Render3D bundle includes the post and
-ocean FFT programs. [Renderer performance identity](../../../docs/RENDERER-PERFORMANCE.md#evidence-and-authorization)
+The live recipe shader identity hashes an ordered map containing the exact embedded Render2D, Render3D and
+renderer tooling bundles, along with the source witnesses recorded by the tooling. The Render3D bundle
+includes the post and ocean FFT programs. Control authorizations bind the compiled control work identity.
+[Renderer performance identity](../../../docs/RENDERER-PERFORMANCE.md#evidence-and-authorization)
 defines the inputs and byte rules.
 Recipe and control definitions, frozen pass layouts and compiler
 corpus hashes accompany the report. Native admission records a cold timestamp capability probe,

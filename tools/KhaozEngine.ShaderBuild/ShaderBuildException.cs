@@ -18,6 +18,8 @@ public enum ShaderBuildFailure
     ResourcePlacementUnsupported,
     AmbiguousFragmentEntryPoint,
     StrictDiagnostics,
+    ResourceKindUnsupported,
+    VertexInputFormatUnsupported,
 }
 
 /// <summary>A shader build refusal carrying its reason and the identifiers a person needs to fix it.</summary>
@@ -55,6 +57,9 @@ public sealed class ShaderBuildException : Exception
 
     /// <summary>The entry point the refusal concerns, when there is one.</summary>
     public string? EntryPoint { get; init; }
+
+    /// <summary>The shader target the refusal concerns, when known.</summary>
+    public SlangTarget? Target { get; init; }
 
     /// <summary>The entry point varying the refusal concerns, when there is one.</summary>
     public string? Varying { get; init; }

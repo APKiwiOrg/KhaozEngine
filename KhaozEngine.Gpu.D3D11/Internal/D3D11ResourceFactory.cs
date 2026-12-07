@@ -133,8 +133,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             // two environment levers it reads ONCE (the FXC flags and the disk cache location, decisions S1 and
             // S4). Threading it through every construction path would put a session-level setting in a signature.
             _shaders = settings is null ? new D3D11ShaderCompiler(device, liveness, _creation, diagnostics)
-                : new D3D11ShaderCompiler(liveness, new D3D11ShaderCompilerApi(device,
-                    new SpirvCompileCache(settings.CompileCache, SpirvCompileCache.DefaultCapacity)),
+                : new D3D11ShaderCompiler(liveness, new D3D11ShaderCompilerApi(device),
                     explicitCache, settings.ShaderFlags, diagnostics!, new D3D11ShaderReflectionApi(), _creation);
         }
 
@@ -218,33 +217,11 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         public IGpuCommandList CreateCommandList() => _createCommandList();
 
         /// <inheritdoc/>
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-            => CreateShadersFromSpirv(vertGlsl, fragGlsl, default);
-
-        /// <inheritdoc/>
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
-        {
-            GpuShaderRequestObservation.Observe(GpuBackendKind.Direct3D11Native, vertGlsl, fragGlsl, vertexOptions);
-            return _shaders.CreateShaderSet(vertGlsl, fragGlsl, vertexOptions);
-        }
-
-        /// <inheritdoc/>
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);
             GpuShaderRequestObservation.Observe(GpuBackendKind.Direct3D11Native, program);
             return _shaders.CreateShaderSet(program);
-        }
-
-        /// <inheritdoc/>
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
-            => CreateComputeShaderFromSpirv(computeGlsl, default);
-
-        /// <inheritdoc/>
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
-        {
-            GpuShaderRequestObservation.Observe(GpuBackendKind.Direct3D11Native, computeGlsl, options);
-            return _shaders.CreateComputeShader(computeGlsl, options);
         }
 
         /// <inheritdoc/>

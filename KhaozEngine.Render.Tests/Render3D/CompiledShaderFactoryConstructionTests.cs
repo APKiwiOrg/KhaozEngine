@@ -493,12 +493,6 @@ public sealed class CompiledShaderFactoryConstructionTests
             return layout;
         }
         public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => inner.CreateResourceSet(d);
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl) => inner.CreateShadersFromSpirv(vertGlsl, fragGlsl);
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions options) =>
-            inner.CreateShadersFromSpirv(vertGlsl, fragGlsl, options);
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) => inner.CreateComputeShaderFromSpirv(computeGlsl);
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options) =>
-            inner.CreateComputeShaderFromSpirv(computeGlsl, options);
         public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => inner.CreateGraphicsPipeline(d);
         public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => inner.CreateComputePipeline(d);
         public IGpuCommandList CreateCommandList() => inner.CreateCommandList();

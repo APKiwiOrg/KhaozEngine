@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using KhaozEngine.Gpu.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
@@ -125,7 +127,24 @@ public sealed partial class RendererPerfColdLifecycleTests
         using var rig = new RendererPerfColdLifecycleFixture();
         rig.Production.Configuration = rig.Production.Configuration with { PipelineStatisticsSupported = false };
         rig.Diagnostic.Configuration = rig.Production.Configuration with { Requested = new(true, false) };
-        var outcome = rig.Run();
+        var requests = new Dictionary<string, List<GpuShaderRequest>>(StringComparer.Ordinal);
+        List<GpuShaderRequest>? current = null;
+        rig.WorkFactory = (_, block, _) =>
+        {
+            if (!requests.TryGetValue(block.SceneId, out current)) requests.Add(block.SceneId, current = []);
+            return null;
+        };
+        rig.Boundary = stage => { if (stage == "create.diagnostic") current = null; };
+        var outcome = RendererPerfObservedShaderRequests.During(() => rig.Run(), request => current?.Add(request));
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["conditioning:S3"] = "grid-8", ["S3"] = "grid-8",
+            ["control:1"] = "grid-4", ["control:4"] = "grid-4", ["control:5"] = "grid-4",
+            ["control:7"] = "grid-4", ["control:9"] = "grid-4", ["control:11"] = "grid-4"
+        };
+        Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), requests.Keys.Order(StringComparer.Ordinal));
+        foreach (var (role, variant) in expected)
+            RendererPerfObservedShaderRequests.Expect(requests[role], "perf.fixture-compute", variant);
         Assert.Empty(outcome.Failures);
         Assert.Equal(RendererPerfCollectionState.Complete, outcome.Report!.Compiler.State);
         Assert.All(outcome.Report.Pipelines, p => Assert.Equal(KhaozEngine.Gpu.GpuDiagnosticStatus.Unsupported, p.Status));

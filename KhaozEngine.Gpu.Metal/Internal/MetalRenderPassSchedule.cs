@@ -126,12 +126,11 @@ namespace KhaozEngine.Gpu.Metal.Internal
         bool _scissorTestEnabled;
         ulong _encodedClearBatches;
 
-        // Read-only diagnostics. A successful native pass begin consumes all pending attachments together.
-        internal ulong EncodedClearBatchesForTests => _encodedClearBatches;
-        internal (int Attachment, bool Pending) PendingClearForTests(uint? colour)
+        internal MetalAttachmentClearObservation ReadAttachmentClears(uint? colour)
         {
             int attachment = colour is { } index ? (int)MetalClearPolicy.TargetIndex(_clearMode, index) : -1;
-            return (attachment, attachment < 0 ? _depthClearPending : _colourClears[attachment].Pending);
+            bool pending = attachment < 0 ? _depthClearPending : _colourClears[attachment].Pending;
+            return new(_encodedClearBatches, attachment, pending, HasPendingClears);
         }
 
         /// <param name="encoders">The list's encoder scope, which owns every transition and is the ONLY place

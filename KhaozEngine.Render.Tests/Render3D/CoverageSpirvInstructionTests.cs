@@ -4,8 +4,9 @@ using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
-using Silk.NET.SPIRV;
 using Xunit;
+using Decoration = KhaozEngine.Tests.Gpu.SpirvDecoration;
+using Op = KhaozEngine.Tests.Gpu.SpirvOpcode;
 
 namespace KhaozEngine.Tests.Render3D;
 
@@ -124,44 +125,31 @@ public sealed class CoverageSpirvInstructionTests
     }
 
     [Theory]
-    [InlineData(182u, 0x7fc00000u, 0x3f800000u, 0u)]
-    [InlineData(183u, 0x7fc00000u, 0x3f800000u, 1u)]
-    [InlineData(182u, 0x3f800000u, 0x40000000u, 1u)]
-    [InlineData(183u, 0x3f800000u, 0x3f800000u, 0u)]
-    public void Floating_not_equal_respects_ordered_and_unordered_NaN(uint opcode, uint a, uint b, uint expected)
-        => Assert.Equal(expected, Execute(opcode, a, b, floating: true));
+    [InlineData(182u, 0x7fc00000u, 0x3f800000u, 0u, "landing12Readers.coverage-instructions", "float")]
+    [InlineData(183u, 0x7fc00000u, 0x3f800000u, 1u, "landing12Readers.coverage-instructions", "float")]
+    [InlineData(182u, 0x3f800000u, 0x40000000u, 1u, "landing12Readers.coverage-instructions", "float")]
+    [InlineData(183u, 0x3f800000u, 0x3f800000u, 0u, "landing12Readers.coverage-instructions", "float")]
+    public void Floating_not_equal_respects_ordered_and_unordered_NaN(
+        uint opcode, uint a, uint b, uint expected, string expectedId, string expectedVariant)
+        => Assert.Equal(expected, Execute(opcode, a, b, floating: true, expectedId, expectedVariant));
 
     [Theory]
-    [InlineData(138u, -5, 3, -2)]
-    [InlineData(139u, -5, 3, 1)]
-    [InlineData(138u, 5, -3, 2)]
-    [InlineData(139u, 5, -3, -1)]
-    [InlineData(139u, -5, -3, -2)]
-    public void Signed_remainder_and_modulo_keep_their_distinct_sign_rules(uint opcode, int a, int b, int expected)
-        => Assert.Equal(unchecked((uint)expected), Execute(opcode, unchecked((uint)a), unchecked((uint)b), floating: false));
+    [InlineData(138u, -5, 3, -2, "landing12Readers.coverage-instructions", "integer")]
+    [InlineData(139u, -5, 3, 1, "landing12Readers.coverage-instructions", "integer")]
+    [InlineData(138u, 5, -3, 2, "landing12Readers.coverage-instructions", "integer")]
+    [InlineData(139u, 5, -3, -1, "landing12Readers.coverage-instructions", "integer")]
+    [InlineData(139u, -5, -3, -2, "landing12Readers.coverage-instructions", "integer")]
+    public void Signed_remainder_and_modulo_keep_their_distinct_sign_rules(
+        uint opcode, int a, int b, int expected, string expectedId, string expectedVariant)
+        => Assert.Equal(unchecked((uint)expected),
+            Execute(opcode, unchecked((uint)a), unchecked((uint)b), floating: false, expectedId, expectedVariant));
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Native_vector_instructions_execute_and_unknown_extended_instructions_refuse(bool unsupported)
     {
-        const string source = """
-            #version 450
-            layout(local_size_x = 64) in;
-            layout(set=0,binding=0) readonly buffer InputBuf { uint Inputs[]; };
-            layout(set=0,binding=1) buffer OutputBuf { uint Outputs[]; };
-            void main() {
-                if (gl_GlobalInvocationID.x != 0u) return;
-                vec3 a = vec3(uintBitsToFloat(Inputs[0]),uintBitsToFloat(Inputs[1]),uintBitsToFloat(Inputs[2]));
-                vec3 b = vec3(uintBitsToFloat(Inputs[3]),uintBitsToFloat(Inputs[4]),uintBitsToFloat(Inputs[5]));
-                vec3 c = cross(a,b), d = a*uintBitsToFloat(Inputs[1]);
-                Outputs[0] = floatBitsToUint(dot(a,b));
-                Outputs[1] = floatBitsToUint(c.x); Outputs[2] = floatBitsToUint(c.y); Outputs[3] = floatBitsToUint(c.z);
-                Outputs[4] = floatBitsToUint(d.x); Outputs[5] = floatBitsToUint(d.y); Outputs[6] = floatBitsToUint(d.z);
-            }
-            """;
-        byte[] module = SpirvFrontEnd.ToSpirv(source, GpuShaderStages.Compute, "native vector instructions",
-            new GpuShaderCompileOptions(PreciseMath: true));
+        byte[] module = InstructionFixture("vector").Compute.Spirv.ToArray();
         Span<uint> words = MemoryMarshal.Cast<byte, uint>(module.AsSpan());
         int crosses = 0;
         for (int at = 5; at < words.Length; at += (int)(words[at] >> 16))
@@ -180,20 +168,11 @@ public sealed class CoverageSpirvInstructionTests
         }
     }
 
-    static uint Execute(uint opcode, uint a, uint b, bool floating)
+    static uint Execute(uint opcode, uint a, uint b, bool floating, string expectedId, string expectedVariant)
     {
-        string expression = floating
-            ? "uint(uintBitsToFloat(Inputs[0]) != uintBitsToFloat(Inputs[1]))"
-            : "uint(int(Inputs[0]) % int(Inputs[1]))";
-        string source = """
-            #version 450
-            layout(local_size_x = 64) in;
-            layout(set=0,binding=0) readonly buffer InputBuf { uint Inputs[]; };
-            layout(set=0,binding=1) buffer OutputBuf { uint Outputs[]; };
-            void main() { if (gl_GlobalInvocationID.x != 0u) return; Outputs[0] =
-            """ + expression + "; }";
-        byte[] module = SpirvFrontEnd.ToSpirv(source, GpuShaderStages.Compute, "instruction fixture",
-            new GpuShaderCompileOptions(PreciseMath: true));
+        var program = InstructionFixture(floating ? "float" : "integer");
+        Assert.Equal((expectedId, expectedVariant), (program.Id, program.Variant));
+        byte[] module = program.Compute.Spirv.ToArray();
         Span<uint> words = MemoryMarshal.Cast<byte, uint>(module.AsSpan());
         int changed = 0;
         for (int at = 5; at < words.Length; at += (int)(words[at] >> 16))
@@ -207,4 +186,8 @@ public sealed class CoverageSpirvInstructionTests
         new CoverageSpirvExecutor(module, new uint[][] { [a, b], result }).Run(1);
         return result[0];
     }
+
+    static GpuComputeProgram InstructionFixture(string variant)
+        => GpuShaderBundle.FromAssembly(typeof(CoverageSpirvInstructionTests).Assembly)
+            .GetCompute("landing12Readers.coverage-instructions", variant);
 }

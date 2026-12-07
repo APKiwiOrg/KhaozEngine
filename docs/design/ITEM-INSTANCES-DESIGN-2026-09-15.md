@@ -9,7 +9,7 @@ Scope A, the versioned content catalog,
 [`CONTENT-CONTRACTS-DESIGN-2026-09-14.md`](CONTENT-CONTRACTS-DESIGN-2026-09-14.md), which the owner
 approved at gate 0 on 2026-09-15 and which is BINDING on this document. Neither spec is implemented
 before the owner approves both. Consumers are
-[Grimhollow #208](https://github.com/APKiwiOrg/Grimhollow/issues/208) and
+tile-grid MMO issue #208 and
 consumer report.
 
 Where this document and the contracts disagree, the contracts win and this document is wrong. Section
@@ -21,7 +21,7 @@ Section 22 also lists the third-round contract amendments this document is writt
 
 Every byte layout below is written to be coded from without guessing, every algorithm is written as
 steps rather than as a description, and every claim about code that exists today cites a file and a
-line. The file-and-line citations are against KhaozEngine `d4990be5`, Grimhollow `36f0139a` plus the
+line. The file-and-line citations are against KhaozEngine `d4990be5`, the tile-grid MMO `36f0139a` plus the
 `feature/item-drop` branch at `e6c84dfc`, and the reference consumer `1b85e1aa`, through the three read-only
 surveys taken on 2026-09-14. Where a survey and this document disagree, the survey is the fact.
 
@@ -82,7 +82,7 @@ Named because a reader will otherwise assume them, and each is out on the owner'
   of v1's contribution to it.
 - **Player trading.** The journal already has the shape for it (one commit across two player streams
   with ordinal stream locking, `JournalCommit.cs:29`, and `PresentAtCommit`, `JournalCommit.cs:56-62`).
-  Section 18 tells Grimhollow to set that flag when trading arrives. No trade path is built here.
+  Section 18 tells the tile-grid MMO to set that flag when trading arrives. No trade path is built here.
 - **Links.** Sockets are in and links are out, decided by the owner (#884 body). Nothing in the socket
   field carries an adjacency, and adding one later is a Scope B field kind rather than a format change.
 - **Passive trees.** The evaluator's source kinds reserve ordinals for passives and buffs (section
@@ -943,8 +943,8 @@ line tuple swap becomes two.
 ### 5.1 Why, in one paragraph of arithmetic
 
 A journal commit rewrites a changed projection section WHOLE and never patches it
-(`JournalProjectionWrite.cs:10-29`, README line 114). Grimhollow's bank is ONE section
-(`b-grimhollow.md:503-520`), 56 slots today. At the owner's 1,000 stacks of affixed items and 69 bytes
+(`JournalProjectionWrite.cs:10-29`, README line 114). The tile-grid MMO's bank is ONE section
+(consumer source audit, lines 503-520), 56 slots today. At the owner's 1,000 stacks of affixed items and 69 bytes
 per entry (3.8), one bank section is about 69 KB, so every single deposit, withdraw, craft or reorder
 would rewrite 69 KB. Twenty crafts in a row would write 1.38 MB to say that one item changed. Paging at
 100 slots turns each of those writes into 6.9 KB, and section 6's batching turns twenty of them into
@@ -995,16 +995,16 @@ Four caps bind, and all four have headroom. Values from `JournalLimits.cs:9-23`.
 
 | Cap | Value | What Scope B puts against it | Headroom |
 |---|---|---|---|
-| Projection sections per stream | 64 | 17 for Grimhollow at a 1,000 slot bank | 47 sections, about 4,700 more bank slots |
+| Projection sections per stream | 64 | 17 for the tile-grid MMO at a 1,000 slot bank | 47 sections, about 4,700 more bank slots |
 | Projection section bytes | 2 MiB | 6.9 KB typical, 52 KB worst case | 40 times, at the worst case |
 | Aggregate projection bytes per stream | 8 MiB | about 70 KB for a full 1,000 stack bank of rares | 100 times |
 | Projection writes per operation | 64 | 1 for a craft, 2 for a cross page move | 32 times, at a cross page move |
 
-**The 64 section cap is the real ceiling on bank size, and here is the number.** Grimhollow has eight
+**The 64 section cap is the real ceiling on bank size, and here is the number.** The tile-grid MMO has eight
 sections today (`profile`, `skills`, `bag`, `worn`, `bank`, `quests`, `processing-preferences`,
-`migrations`, `b-grimhollow.md:503-520`). Paging replaces `bank` with N pages and leaves `bag` and
+`migrations`, consumer source audit, lines 503-520). Paging replaces `bank` with N pages and leaves `bag` and
 `worn` at one page each, so the count is `7 + N`. At N = 10 that is 17, leaving 47. The maximum bank a
-Grimhollow stream can hold is therefore `(64 - 7) * 100 = 5,700` slots, five and a half times what the
+the tile-grid MMO stream can hold is therefore `(64 - 7) * 100 = 5,700` slots, five and a half times what the
 owner asked for. A game wanting more pages than that needs a second stream, which the journal already
 supports (a commit may touch 16 streams, `JournalLimits.cs:9`), and this document does not build it
 because nothing needs it.
@@ -1160,9 +1160,9 @@ Five facts, all verified, and the design has to fit all five rather than four:
    early (`JournalCommit.cs:56-62`).
 
 Nothing in the tree coalesces. A grep for `coalesc` across the WorldStore packages returns two SQL
-`COALESCE(` calls and nothing else (`a-engine.md:1530-1546`). Grimhollow has none either: every mutation
+`COALESCE(` calls and nothing else (`a-engine.md:1530-1546`). The tile-grid MMO has none either: every mutation
 is its own commit with its own operation id, and the single deferral in the whole repo is a health
-checkpoint parking ONE mutation per account (`b-grimhollow.md:640-651`).
+checkpoint parking ONE mutation per account (consumer source audit, lines 640-651).
 
 ### 6.2 The three options
 
@@ -1208,8 +1208,8 @@ buys a saving option A already gets for free.
 
 C loses on two rows that are structural rather than costly. It changes the consumer's LOAD path from
 "read the projections" to "read the projections and replay the event tail over them", which needs a
-reducer per event type on the load path in every consumer, and Grimhollow's load path today reads
-projections only (`b-grimhollow.md:652-667`). And it opens a crash window in which durable events exist
+reducer per event type on the load path in every consumer, and the tile-grid MMO's load path today reads
+projections only (consumer source audit, lines 652-667). And it opens a crash window in which durable events exist
 that the projection does not reflect, which is a correct event-sourcing shape and a new failure mode for
 every operator and every admin screen.
 
@@ -1263,15 +1263,15 @@ durable player property in a window whose length is a configuration value.
 ### 6.5 Which operations may share an identity
 
 **A batch NEVER merges two CLIENT originated operations.** A client operation's id is supplied by the
-client and is what it resubmits after a reconnect (`GrimhollowMutationPayloads.TryRead` reads a 16 byte
-operation id off every mutation payload, `b-grimhollow.md:594-604`), and `ResolveOperationAsync` is keyed
+client and is what it resubmits after a reconnect (the consumer payload reader reads a 16 byte
+operation id off every mutation payload, consumer source audit, lines 594-604), and `ResolveOperationAsync` is keyed
 on ONE id. Merging two client ids would leave one of them unresolvable, so the second click after a
 reconnect would replay as a fresh action.
 
 **Batching therefore applies to SERVER CAUSED work**, which is exactly the amplifying case the owner
-named: a held craft, a processing run, a gathering run, a drop expiry sweep. Grimhollow's
+named: a held craft, a processing run, a gathering run, a drop expiry sweep. The tile-grid MMO's
 `PlayerMutation.ServerCause` already mints its own durable cause id
-(`GrimhollowPlayerJournal.Contracts.cs:263`), so the batch identity is a server minted id and needs no
+(consumer journal contracts, line 263), so the batch identity is a server minted id and needs no
 client cooperation. A client operation commits on its own identity, and because the admitted layer
 layers projection writes in admission order (`JournalAdmittedState.cs:75-79`), a click landing in the
 middle of a held craft builds its page over the batch's admitted view and commits behind it.
@@ -1327,7 +1327,7 @@ Stated case by case, because this is the part that is easy to get almost right.
   server-caused operations behind it are NOT in the hash, so a resubmit that omits them, or a second
   attempt whose server work differs because the world moved, still resolves `Replayed` and returns the
   original receipt. A SERVER-minted batch carries the whole ordered list and has no resubmitter at all,
-  because its id is minted per attempt (`GrimhollowPlayerJournal.Contracts.cs:263`), so a conflicting
+  because its id is minted per attempt (consumer journal contracts, line 263), so a conflicting
   replay of one is a bug rather than a reconnect.
 
 ### 6.7 What it is worth
@@ -1424,8 +1424,8 @@ id 0, because both are caller bugs in the same class as the existing non-positiv
 (`TileWorldServer.GroundItems.cs:64-69`). The engine does not decode the payload: the bytes came from
 the server's own container, and the server is the only thing that ever writes them (15.3).
 
-**The durable half is the region ground stream**, which Grimhollow's item-drop design lands FIRST (gate
-0 decision 12). That design puts a drop on `grimhollow/loot/hollowmere/ground/{rx}_{rz}` as one atomic
+**The durable half is the region ground stream**, which the tile-grid MMO's item-drop design lands FIRST (gate
+0 decision 12). That design puts a drop on `<game>/loot/hollowmere/ground/{rx}_{rz}` as one atomic
 commit across the player's `bag-replaced` and one `loot-created` per ground stack, with claims and
 expiry on the paths goblin loot already uses (`ITEM-DROP-DESIGN-2026-09-14.md` section 5). Contracts 6.6
 binds the instance to that event. The `loot-created` payload therefore gains four fields:
@@ -1452,8 +1452,8 @@ cased, so a dropper reclaiming their own drop takes the same path a stranger doe
 survives a drop and a pickup, which is what stops a drop-and-claim cycle from laundering an item.
 
 **A contested claim sets `PresentAtCommit`.** The journal design names a contested loot claim as one of
-the two cases for it (`JournalCommit.cs:56-62`), and Grimhollow sets it nowhere today
-(`b-grimhollow.md:618-639`). Section 18 carries that as an adoption item.
+the two cases for it (`JournalCommit.cs:56-62`), and the tile-grid MMO sets it nowhere today
+(consumer source audit, lines 618-639). Section 18 carries that as an adoption item.
 
 ### 7.4 Per-viewer visibility
 
@@ -1652,7 +1652,7 @@ fifteen, and at a full page.
 
 Only one new client-to-server message is needed and it carries no bytes about an item's properties: the
 take request already names the drop by net id and its durable source id
-(`b-grimhollow.md:975-990`). That is 15.3's invariant in practice: **no client-to-server message in this
+(consumer source audit, lines 975-990). That is 15.3's invariant in practice: **no client-to-server message in this
 design carries an instance payload, and every one of them names an item by id.**
 
 The full vocabulary, so an implementer can count the work. Kinds are the game's to assign, because
@@ -2272,7 +2272,7 @@ live-apply mechanism and v1 does not have one: a new content version becomes act
 (contracts 1.3 item 8), which is the owner's decision 8 and is what the page stamp and the connect door
 both assume. So there is exactly ONE table set in a process, no roll can see two, and a publish makes a
 version active for the NEXT boot. The beside-then-swap shape is kept as the HOOK a later live apply would
-use, and `GrimhollowEconomy.Current` is that shape in a game today (`b-grimhollow.md:56-59`), but nothing
+use, and the consumer economy accessor is that shape in a game today (consumer source audit, lines 56-59), but nothing
 in v1 calls it. Weights are `ServerOnly` (8.3), so a CLIENT builds none of this and holds none of it.
 
 **The one thing the build must check, because nothing downstream can.** The overlap lists ARE the merge,
@@ -2297,8 +2297,8 @@ contracts 13.4 and 14.1 applied together. The random source's own rejection samp
 **The logical draw schedule depends on the generation path, requested affix count and name positions.**
 Each affix pick reserves a kind slot, a weighted-entry slot and a roll-position slot even when its pool
 is empty. A candidate that is filtered out is removed from the pool BEFORE the draw rather than drawn and
-rejected. `Skip` prevents an empty or singleton bound from silently omitting a slot, extending Grimhollow's
-always-draw rule (`GrimhollowDrops.cs:35-37`). On `SeededRandomSource`, each `Skip` advances exactly one
+rejected. `Skip` prevents an empty or singleton bound from silently omitting a slot, extending the tile-grid MMO's
+always-draw rule (consumer drop picker, lines 35-37). On `SeededRandomSource`, each `Skip` advances exactly one
 underlying `NextULong`, but a live `NextInt` may consume additional values during rejection sampling.
 This is not a guarantee of an identical underlying stream stride for every pool or bound. Reproducing a
 seeded roll requires the same source, seed, inputs and call order.
@@ -2475,8 +2475,8 @@ framework and zero currency rows, which is #884's "Out of scope for v1" taken li
 steps, re-encodes canonically and writes the result through `SetSlotAt` (4.7). A refusal at any step
 discards the builder and the durable bytes are untouched, so there is no partial craft and no rollback
 path to get wrong. That is the same all-or-nothing shape `OwnedItemStacking.TryFold` already has in
-The reference consumer (`c-consumer.md:22-26`) and `GrimhollowTrade`'s bag clone has in Grimhollow
-(`b-grimhollow.md:1055-1078`).
+the reference consumer (`c-consumer.md:22-26`) and the tile-grid MMO's trade bag clone
+(consumer source audit, lines 1055-1078).
 
 ### 10.2 The fourteen primitives
 
@@ -2700,7 +2700,7 @@ refuses. One executor belongs to one craft loop or thread because its generator 
 ### 10.6 The journal operation for a craft
 
 **Action kind.** A durable string, `item-craft`, never renamed and never switched on, following
-`ProcessingActionKinds`' stated rule (`b-grimhollow.md:569-604`).
+`ProcessingActionKinds`' stated rule (consumer source audit, lines 569-604).
 
 **The normalized intent** is what the journal hashes to detect a conflicting replay
 (`JournalValidation.Hash`, `JournalLimits.cs:135`). For a client-headed craft it is exactly
@@ -2756,7 +2756,7 @@ in one batch is therefore `6,900 + 20 * 127 = 9,440` bytes, which is 6.7's table
 
 A REFUSED craft writes nothing durable. It is not an operation, it never reaches the journal, and the
 client is answered with the `CraftRefusal` naming the guard or the primitive that refused. That is the
-existing shape for a refused Grimhollow mutation, which is a silent refusal plus a resync
+existing shape for a refused mutation in the tile-grid MMO, which is a silent refusal plus a resync
 (`ITEM-DROP-DESIGN-2026-09-14.md` section 4).
 
 ### 10.7 Keep-legacy at publish
@@ -2838,7 +2838,7 @@ context tag at all because the stat row itself carries `fire`. Without it the ca
 `fire` on every evaluation of that stat, which means every call site knows the taxonomy, which is the
 coupling the tag system exists to remove. The context's half stays the mechanism for the cases that are
 about the SITUATION rather than the stat: "increased fire damage WITH SPELLS" is scope `[fire, spell]`,
-where `fire` is matched by the stat row and `spell` by the context. Scope is the mechanism for Grimhollow's `CanBeAHatchet` predicate becoming a row (contracts 4.6), and it
+where `fire` is matched by the stat row and `spell` by the context. Scope is the mechanism for the tile-grid MMO's `CanBeAHatchet` predicate becoming a row (contracts 4.6), and it
 is the ONLY relation between a modifier and its target: there is no scope expression, no negation and no
 OR, for the same reason 10.3 gives.
 
@@ -2970,13 +2970,13 @@ agree on every input it can be given (contracts 13.2).
 
 ### 11.7 How the two consumers map onto it
 
-**Grimhollow's `EquipStats(EquipSlot, int Accuracy, int Strength, int Defence, WeaponArchetype)`**
-(`b-grimhollow.md:78-104`) is three ints on a hardcoded switch over nine item ids, marked provisional in
+**the tile-grid MMO's `EquipStats(EquipSlot, int Accuracy, int Strength, int Defence, WeaponArchetype)`**
+(consumer source audit, lines 78-104) is three ints on a hardcoded switch over nine item ids, marked provisional in
 its own class doc. The mapping is direct and needs no new concept: three `stat` rows (`accuracy`,
 `strength`, `defence`), `Scale = 1` because they are whole numbers today, `Min = 0`, `Max` the game's
 ceiling, and each equipable base carries three `Flat` lines at source kind 1. `AttackTicks` maps to a
 fourth stat whose `Min` is the fastest permitted speed, which turns the `WeaponArchetype` switch
-(`Sword 14, Hatchet 18`) into two base rows. Nothing about Grimhollow needs `Increased`, `More`, a tag
+(`Sword 14, Hatchet 18`) into two base rows. Nothing about the tile-grid MMO needs `Increased`, `More`, a tag
 scope or a condition on day one, and that is the point: the base carries them unused.
 
 **the reference consumer's `item_stat(item_id, stat_id, flat, percent)`** (`c-consumer.md:926-948`) is a per
@@ -3113,10 +3113,10 @@ does not name them and the prefix keeps them out of its space. The engine ships 
 translation, exactly as it ships no mod row. A reason code and a stamped version are NOT player text and
 are never formatted into these strings, they belong in the log line of 12.6.
 
-Quarantine is still a strictly softer answer than the one Grimhollow has today, which is why section 18
+Quarantine is still a strictly softer answer than the one the tile-grid MMO has today, which is why section 18
 row 4 is early in its adoption plan. `ValidateContainer` THROWS on an unknown item id
-(`GrimhollowJournalContracts.cs:483-524`), turning one bad id into a player who cannot log in at all
-(`b-grimhollow.md:545-556`). The same bad id under this validator is one placeholder item in an otherwise
+(consumer journal contracts, lines 483-524), turning one bad id into a player who cannot log in at all
+(consumer source audit, lines 545-556). The same bad id under this validator is one placeholder item in an otherwise
 working bag, on a stream that still loads.
 
 ### 12.4 The quarantine wrapper, `KECQ`
@@ -3396,8 +3396,7 @@ primitive, or by a decode of the server's own durable bytes, and by nothing else
 
 That makes the whole class of "craft a payload, send it, get the item" unreachable rather than mitigated,
 which is worth more than any validation. Test: 17.13, an architecture test asserting that no
-client-to-server message route in the tile netcode carries a payload-shaped field, in the spirit of
-`ArchitectureTests.NoTwoShaderToolchains` (AGENTS.md).
+client-to-server message route in the tile netcode carries a payload-shaped field.
 
 ### 15.4 Stacking through unknown fields
 
@@ -3416,9 +3415,9 @@ merge.
 
 Both generators the engine ships today are deliberately predictable: `DeterministicRng` publishes its full
 `State` for save and resume (`DeterministicRng.cs:29-33`) and `TileActorRandom.For(seed, netId, tick)`
-derives every draw from three values a client can observe. Grimhollow's four production seeds are integer
+derives every draw from three values a client can observe. The tile-grid MMO's four production seeds are integer
 literals with a comment beside them saying they must not survive to a shared server
-(`b-grimhollow.md:786-836`, https://github.com/APKiwiOrg/Grimhollow/issues/214).
+(consumer source audit, lines 786-836, tile-grid MMO issue #214).
 
 The mitigation is contracts 14: `IRandomSource` with no readable seed and no readable state, the
 cryptographic implementation on hosted servers with rejection sampling rather than modulo, and gate 0
@@ -3453,9 +3452,9 @@ Moving an item from a bag to a bank touches two pages, and two operations racing
 the same source slot twice and write it into two destinations. The journal closes it and this document
 only has to not reopen it: the admitted layer serializes per stream, an operation is sent to the store only
 when it is at the head of EVERY one of its queues (`JournalAdmittedState.cs:82-88`), and a cross-page move
-is ONE commit with two projection writes on one stream (5.6). Grimhollow adds a validation ticket order so
+is ONE commit with two projection writes on one stream (5.6). The tile-grid MMO adds a validation ticket order so
 two clicks whose loads finish out of order cannot be planned against stale state
-(`b-grimhollow.md:618-639`).
+(consumer source audit, lines 618-639).
 
 The one thing this document adds is a refusal: a batch CLOSES rather than widening when an operation would
 touch a second stream (6.4, rule 2), so a cross-account move can never be folded into an unrelated batch.
@@ -3793,32 +3792,32 @@ Four notes on how to run these rather than what they assert:
   `DisableParallelization` collection. If one later does, it enlists in a named collection with the shared
   state in its doc comment, per the #349 rule.
 
-## 18. Grimhollow adoption plan
+## 18. Tile-grid MMO adoption plan
 
 WRITTEN, NOT EXECUTED. Nothing here is done by this document, and each row is work for
-[Grimhollow #208](https://github.com/APKiwiOrg/Grimhollow/issues/208) to sequence. Gate 0 decision 12 puts
+tile-grid MMO issue #208 to sequence. Gate 0 decision 12 puts
 `feature/item-drop` first, so every row assumes that branch has landed.
 
 | # | Change | From | To | Tracked |
 |---|---|---|---|---|
-| 1 | Bag, worn and bank become paged containers | three sections at 30, 11 and 56 slots (`b-grimhollow.md:503-520`) | `bag/p00`, `worn/p00`, `bank/p00` to `bank/p09` at 100 slots each | #208 |
+| 1 | Bag, worn and bank become paged containers | three sections at 30, 11 and 56 slots (consumer source audit, lines 503-520) | `bag/p00`, `worn/p00`, `bank/p00` to `bank/p09` at 100 slots each | #208 |
 | 2 | Bank grows to the owner's 1,000 stacks | `BankSlots = 56` | 10 pages, 17 of the 64 sections used, 5,700 slots available (5.4) | #208 |
-| 3 | `PlayerJournalSections` widens | a `byte` flags enum with all eight bits used | `uint`, threaded through `ReplaceSections` and `SyncSections`. A `ushort` holds 16 bits and row 2's ten page bank needs 17 sections (5.4), so it runs out on the page this same table ships | https://github.com/APKiwiOrg/Grimhollow/issues/223 |
-| 4 | `ValidateContainer` is replaced | a hard THROW on an unknown item id (`GrimhollowJournalContracts.cs:483-524`) | the engine validator plus quarantine (12.2), so one bad id is a placeholder rather than a locked-out player | https://github.com/APKiwiOrg/Grimhollow/issues/224 |
-| 5 | The bank message is replaced | one whole-container blob that hits the 1,024 byte cap at 102 occupied slots | page sync plus deltas (7.5) | https://github.com/APKiwiOrg/Grimhollow/issues/221 |
-| 6 | Dropped instances ride the region ground streams | `loot-created` with item id and count | the same event plus instance id, payload and stamp (7.3), with `GroundItemPayloadProjection.Project` before the sibling component is spawned (7.2) | https://github.com/APKiwiOrg/Grimhollow/issues/246 |
-| 7 | Rolls move to `IRandomSource` | three `new Random(seed)` sites and four integer literals (`b-grimhollow.md:786-836`) | `CryptographicRandomSource` in production, `SeededRandomSource` in tests, one constructor parameter at a time | https://github.com/APKiwiOrg/Grimhollow/issues/214 |
+| 3 | `PlayerJournalSections` widens | a `byte` flags enum with all eight bits used | `uint`, threaded through `ReplaceSections` and `SyncSections`. A `ushort` holds 16 bits and row 2's ten page bank needs 17 sections (5.4), so it runs out on the page this same table ships | tile-grid MMO issue #223 |
+| 4 | `ValidateContainer` is replaced | a hard THROW on an unknown item id (consumer journal contracts, lines 483-524) | the engine validator plus quarantine (12.2), so one bad id is a placeholder rather than a locked-out player | tile-grid MMO issue #224 |
+| 5 | The bank message is replaced | one whole-container blob that hits the 1,024 byte cap at 102 occupied slots | page sync plus deltas (7.5) | tile-grid MMO issue #221 |
+| 6 | Dropped instances ride the region ground streams | `loot-created` with item id and count | the same event plus instance id, payload and stamp (7.3), with `GroundItemPayloadProjection.Project` before the sibling component is spawned (7.2) | tile-grid MMO issue #246 |
+| 7 | Rolls move to `IRandomSource` | three `new Random(seed)` sites and four integer literals (consumer source audit, lines 786-836) | `CryptographicRandomSource` in production, `SeededRandomSource` in tests, one constructor parameter at a time | tile-grid MMO issue #214 |
 | 8 | `EquipStats` becomes content stats | three ints on a hardcoded switch over nine ids | four `stat` rows and `Flat` lines per base (11.7) | #208 |
-| 9 | `PresentAtCommit` is set | never set, anywhere (`b-grimhollow.md:618-639`) | set on a contested claim now, and on a trade when trading arrives | #208 |
+| 9 | `PresentAtCommit` is set | never set, anywhere (consumer source audit, lines 618-639) | set on a contested claim now, and on a trade when trading arrives | #208 |
 | 10 | `ItemStack` deconstruction sites are updated, OUTSIDE Scope A's step 7 to 11 window | `var (id, count) = stack` throughout | the three component form (4.2), scheduled before Scope A's reader switching opens or after it closes, never inside it (section 20, phase 1) | #208 |
 
 **Row 4 is the one with a behaviour change a player can see**, and it is the reason to do it early: today a
 retired or reslotted item makes a container undecodable, so item retirement is a breaking persistence
-change (`b-grimhollow.md`, candidate I). After it, retirement is a content publish plus a remap rule.
+change (consumer source audit, candidate I). After it, retirement is a content publish plus a remap rule.
 
 **Row 1 has a migration and it is the only one here that does.** An existing `bank` section decodes as a
 version 1 blob into page 0 (4.5), pages 1 to 9 start absent, and the first ordinary commit writes page 0
-back as version 2. `WidenBag` and `NarrowBag` (`b-grimhollow.md:88-102`) exist because the version 1 codec
+back as version 2. `WidenBag` and `NarrowBag` (consumer source audit, lines 88-102) exist because the version 1 codec
 refuses a blob whose declared slot count is not the caller's, and they are DELETED rather than ported,
 because a page declares its own slot count and its own first slot (4.4).
 
@@ -3875,16 +3874,16 @@ Acceptance: tests 1, 2, 3, 4, 12 and 16 green, and the contracts' 45 byte exampl
 byte. Test 12 is here rather than later because the allocator ships in this phase and its epoch refusal
 (3.6) is the one behaviour in it that cannot be added afterwards without a durable migration.
 
-**Phase 1's `ItemStack` change is a fleet-wide break and it is SEQUENCED against Scope A's Grimhollow
+**Phase 1's `ItemStack` change is a fleet-wide break and it is SEQUENCED against Scope A's tile-grid MMO
 adoption.** A three component record struct generates a three out-parameter `Deconstruct`, so every
 `var (id, count) = stack` in the fleet stops compiling, and `ItemStack` equality gains the instance id
-(4.2). Scope A's Grimhollow plan runs eleven steps of reader switching, and its steps 7 to 11 are the
-window in which Grimhollow is HALF migrated, reading some values from content rows and some from code.
+(4.2). Scope A's tile-grid MMO plan runs eleven steps of reader switching, and its steps 7 to 11 are the
+window in which the tile-grid MMO is HALF migrated, reading some values from content rows and some from code.
 **Phase 1 lands before that window opens or after it closes, never inside it**, because a deconstruction
 break in the middle of a half-switched reader set is two migrations interleaved, and because Scope A's
 acceptance test `EveryStoredContainerStillDecodes` would otherwise be comparing results across a container
 codec version bump nobody told it about. Scope B phase 1 does not otherwise wait on Scope A (2.5), so this
-is the ONE ordering edge between the two programs at phase 1, and section 18 row 10 is the Grimhollow-side
+is the ONE ordering edge between the two programs at phase 1, and section 18 row 10 is the tile-grid MMO-side
 half of it.
 
 **Phase 1 is a strong base rather than a partial catalog, and that is the distinction #884 draws.** What is
@@ -4128,7 +4127,7 @@ this log landed together in `5dc13c85`, and the consistency sweep that followed 
 | C10 | Scope B narrows the socket count from a varint to a byte without filing it | medium | CONFIRMED medium | FIXED 3.3. The count is a varint per contracts 9.5, with the reason the byte would have been invisible in the golden file | 6acc3048 |
 | C15 | Scope B says a publish swaps the candidate tables live, and v1 has no live apply | medium | CONFIRMED medium | FIXED 9.2, same fix as F23 | 6acc3048 |
 | C17 | The retired-definition placeholder is assumed by Scope A and built by neither | medium | CONFIRMED medium | FIXED 12.2 check 13, 12.3. A `Retired` outcome carries the placeholder presentation without quarantining the bytes | fcc1c6fe |
-| C18 | `ItemStack` gaining a third component is a fleet-wide break neither plan sequences | medium | CONFIRMED medium | FIXED phase 1, 18 row 10. Phase 1 lands before Scope A's Grimhollow reader-switch window opens or after it closes | 6acc3048 |
+| C18 | `ItemStack` gaining a third component is a fleet-wide break neither plan sequences | medium | CONFIRMED medium | FIXED phase 1, 18 row 10. Phase 1 lands before Scope A's tile-grid MMO reader-switch window opens or after it closes | 6acc3048 |
 | C22 | `PlayerJournalSections` as a `ushort` is one bit short of this document's own 17 | low | CONFIRMED low | FIXED 18 row 3. `uint`, citing the 17 | beb4750a |
 | C24 | Contracts 12.3's composed rare-name template has no row in either spec | low | CONFIRMED low | FIXED 8.5, 8.8. `rarity_rule.display_format` IS the template, its arguments are the word texts in position order then the base name | 177b0b39, 74b16f21 |
 | C25 | `stat.tags` is authored by Scope A and read by nobody | lead | LEAD | FIXED 11.3. A line's tag scope is matched against the union of the context tags and the target stat row's own tags | beb4750a |

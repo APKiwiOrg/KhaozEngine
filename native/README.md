@@ -833,6 +833,16 @@ World math uses the vendored CORE-MATH routines to round single- and double-prec
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags.
 
+The internal JSON reader uses yyjson to accept comments and trailing commas. Nodes and their
+text views borrow the owning document. Number nodes preserve their original tokens.
+The numeric parser uses fast_float to round a complete JSON number directly to its requested
+IEEE width on every RID. A rejected token leaves the destination unchanged.
+
+The canonical writer matches MapDoc and TileWorld token text. The compact and two-space
+indented modes share .NET shortest round-trip numbers and default JavaScript string escaping.
+Indented output defaults to LF on every host. The caller supplies key spelling and order
+and chooses which properties to emit.
+
 A document has one writer. Its first draft of a key copies the published block, and
 subsequent drafts before publication use the same copy. A draft after a pending removal
 starts with a default block. A draft reference is valid until the key is removed or the

@@ -40,7 +40,8 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                 "output": f"CMakeFiles/{target}.dir/worlddata.cpp.o",
                 "arguments": ["clang++", "-ffp-contract=off", "-c", "worlddata.cpp"],
             }
-            for target in ("khaoz_native_worlddata_objects", "khaoz_core_math", "khaoz_native_worlddata_tests")
+            for target in ("khaoz_native_worlddata_objects", "khaoz_core_math",
+                           "khaoz_yyjson", "khaoz_native_worlddata_tests")
         ]
         audit = AUDIT["audit_release_fp"]
         audit("linux-x64", entries, ("worlddata",))
@@ -61,13 +62,19 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
             "output": "CMakeFiles/khaoz_core_math.dir/sinf.c.obj",
             "command": 'clang-cl.exe /MT /clang:-fno-fast-math /clang:-ffp-contract=off /c sinf.c',
         }
+        yyjson = {
+            "file": "yyjson.c",
+            "output": "CMakeFiles/khaoz_yyjson.dir/yyjson.c.obj",
+            "command": "cl.exe /MT /fp:precise /c yyjson.c",
+        }
         audit = AUDIT["audit_release_fp"]
-        audit("win-x64", [store, core_math], ("worlddata",))
+        audit("win-x64", [store, yyjson, core_math], ("worlddata",))
         with self.assertRaises(ValueError):
-            audit("win-x64", [store], ("worlddata",))
+            audit("win-x64", [store, yyjson], ("worlddata",))
         for option in ("/clang:-ffp-contract=fast", "/clang:-ffast-math"):
             with self.subTest(option=option), self.assertRaises(ValueError):
-                audit("win-x64", [store, dict(core_math, command=f"{core_math['command']} {option}")], ("worlddata",))
+                changed = dict(core_math, command=f"{core_math['command']} {option}")
+                audit("win-x64", [store, yyjson, changed], ("worlddata",))
 
     def test_accepts_precise_and_strict_modes_and_excludes_fixture_from_jolt_define(self):
         AUDIT["audit_release_fp"]("win-x64", windows_entries(("/fp:strict",)))

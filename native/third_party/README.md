@@ -8,6 +8,7 @@ Vendor paths are relative to this directory. Notice manifests and excerpts under
 | --- | --- | --- | --- | --- | --- | --- |
 | core-math | git20261204 | https://gitlab.inria.fr/core-math/core-math | e2e6db2d8dcbef1d586b0c7f10935822d0958d3e | e2e6db2d8dcbef1d586b0c7f10935822d0958d3e | MIT | `core-math/LICENSE` |
 | doctest | 2.5.0 | https://github.com/doctest/doctest | refs/tags/v2.5.0 | d44d4f6e66232d716af82f00a063759e9d0e50d6 | MIT | `doctest/LICENSE.txt` |
+| fast_float | 9.0.0 | https://github.com/fastfloat/fast_float | refs/tags/v9.0.0 | 7b546290044a3ad1f44ca7a36f42356048cc4f57 | MIT | `fast_float/LICENSE-MIT` |
 | jolt | 5.7.0 | https://github.com/jrouwe/JoltPhysics | cf16769bb0ede9c45d57d06068ff0689e9702f5c | cf16769bb0ede9c45d57d06068ff0689e9702f5c | MIT | `notices/physics-jolt.txt` |
 | metal-cpp | macOS27.0.1_iOS27.0.1 | https://github.com/apple/metal-cpp | refs/tags/release/metal-cpp_macOS27.0.1_iOS27.0.1 | 8cdde68ae36a636c84cbb48ebcbc8f3b60251ea0 | Apache-2.0 | `metal-cpp/LICENSE.txt` |
 | miniaudio | 0.11.26 | https://github.com/mackron/miniaudio | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 | MIT-0 | `notices/audio-miniaudio.txt` |
@@ -18,6 +19,7 @@ Vendor paths are relative to this directory. Notice manifests and excerpts under
 | volk | 1.4.363 | https://github.com/zeux/volk | refs/tags/vulkan-sdk-1.4.363.0 | 54fc0d7a72887cbfc5b030d26897b2b40ac53fb8 | MIT | `volk/LICENSE.md` |
 | vorbis | 1.3.7+git20260803 | https://github.com/xiph/vorbis | 1b75110b5a2754ba1931d82dd83cb822b266a21d | 1b75110b5a2754ba1931d82dd83cb822b266a21d | BSD-3-Clause and bundled licenses | `notices/audio-vorbis.txt` |
 | vulkan-headers | 1.4.363 | https://github.com/KhronosGroup/Vulkan-Headers | refs/tags/vulkan-sdk-1.4.363.0 | 6802bb4733b63ed5efd3adb308a6c885ef180ea1 | Apache-2.0 OR MIT | `vulkan-headers/LICENSE.md, vulkan-headers/LICENSES/` |
+| yyjson | 0.13.0 | https://github.com/ibireme/yyjson | refs/tags/0.13.0 | 6447536015f3d600f3d65323b10976103b337ca7 | MIT | `yyjson/LICENSE` |
 
 The [Win32 clipboard build-tree patch](../src/platform/windows-sdl.cmake) reports an SDL error
 when Unicode or ANSI text is available and the clipboard stays locked through the open attempts.

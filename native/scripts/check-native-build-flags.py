@@ -29,7 +29,7 @@ DOMAINS = {
         }),
     ),
     "worlddata": DomainTargets(
-        frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH}),
+        frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH, "khaoz_yyjson.dir"}),
         frozenset({"khaoz_native_worlddata_tests.dir"}),
     ),
 }

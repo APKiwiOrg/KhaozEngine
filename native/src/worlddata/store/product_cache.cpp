@@ -60,7 +60,15 @@ class flight_wait {
 } // namespace
 
 uint64_t product_cache::product_request::generation(std::span<const block_key> keys) const {
-    return topology ? product_generation(keys, snapshot) : fixed_generation;
+    return topology ? scan(keys, snapshot) : fixed_generation;
+}
+
+product_cache::flight::flight(const product_request& request)
+    : owner(request.snapshot.owner_), topology(request.topology), source_generation(request.snapshot.generation()) {}
+
+bool product_cache::flight::is_for(const product_request& request) const {
+    return topology == request.topology && source_generation == request.snapshot.generation() &&
+           same_owner(owner, request.snapshot.owner_);
 }
 
 std::shared_ptr<const product_cache::cached_product> product_cache::flight::await() const {
@@ -73,21 +81,64 @@ std::shared_ptr<const product_cache::cached_product> product_cache::flight::awai
     return result;
 }
 
+product_cache::input_list product_cache::product_history::find_inputs(const product_request& request) const {
+    const auto& owner = request.snapshot.owner_;
+    if (latest && latest->stamp->topology == request.topology && same_owner(latest_owner, owner))
+        return latest->stamp->inputs;
+    for (const auto& row : recorded) {
+        if (!same_owner(row.owner, owner))
+            continue;
+        if (const auto stamp = row.stamp.lock(); stamp && stamp->topology == request.topology)
+            return stamp->inputs;
+    }
+    for (const auto& work : pending) {
+        if (work->stamp && work->topology == request.topology && same_owner(work->owner, owner))
+            return work->stamp->inputs;
+    }
+    return {};
+}
+
 product_cache::product_access product_cache::find_or_reserve(product_history& history, const product_request& request,
-                                                             input_list& inputs) {
-    std::shared_ptr<const cached_product> hit;
+                                                             input_list inputs,
+                                                             const std::shared_ptr<flight>& discovery) {
     std::shared_ptr<const cached_product> retired;
-    {
-        std::scoped_lock lock(mutex_);
+    std::shared_ptr<flight> joined;
+    auto generation = request.fixed_generation;
+    bool needs_validation = request.topology.has_value();
+    for (;;) {
+        std::unique_lock lock(mutex_);
+        if (request.topology) {
+            if (!discovery && !joined) {
+                const auto existing =
+                    std::ranges::find_if(history.pending, [&](const auto& work) { return work->is_for(request); });
+                if (existing != history.pending.end())
+                    joined = *existing;
+            }
+            if (auto current = history.find_inputs(request); current && current != inputs) {
+                inputs = std::move(current);
+                needs_validation = true;
+            }
+            if (inputs && needs_validation) {
+                lock.unlock();
+                generation = request.generation(*inputs);
+                needs_validation = false;
+                continue;
+            }
+        }
+
         const auto matches = [&](const product_stamp& candidate) {
-            if (request.topology != candidate.topology ||
-                (!request.topology && !std::ranges::equal(request.inputs, *candidate.inputs)))
+            if (candidate.topology != request.topology)
+                return false;
+            if (request.topology)
+                return candidate.generation == generation && candidate.inputs == inputs;
+            if (!std::ranges::equal(request.inputs, *candidate.inputs))
                 return false;
             if (!inputs)
                 inputs = candidate.inputs;
-            return candidate.generation == request.generation(*candidate.inputs);
+            return candidate.generation == generation;
         };
 
+        std::shared_ptr<const cached_product> hit;
         const auto& owner = request.snapshot.owner_;
         if (history.latest && same_owner(history.latest_owner, owner) && matches(*history.latest->stamp))
             hit = history.latest;
@@ -106,22 +157,24 @@ product_cache::product_access product_cache::find_or_reserve(product_history& hi
 
         if (hit) {
             retired = history.promote(request, hit);
-        } else {
-            for (const auto& work : history.pending) {
-                if (same_owner(work->owner, owner) && matches(*work->stamp))
-                    return {{}, work, false};
-            }
-            if (!inputs)
-                return {};
-
-            auto work = std::make_shared<flight>();
-            work->stamp = std::make_shared<const product_stamp>(inputs, request.topology, request.generation(*inputs));
-            work->owner = owner;
-            history.pending.push_back(work);
-            return {{}, std::move(work), true};
+            return {std::move(hit), {}, false};
         }
+        if (joined)
+            return {{}, std::move(joined), false};
+        for (const auto& work : history.pending) {
+            if (work->stamp && same_owner(work->owner, owner) && matches(*work->stamp))
+                return {{}, work, false};
+        }
+        if (!inputs && !request.topology)
+            return {};
+
+        auto work = discovery ? discovery : std::make_shared<flight>(request);
+        if (inputs)
+            work->stamp = std::make_shared<const product_stamp>(inputs, request.topology, generation);
+        if (!discovery)
+            history.pending.push_back(work);
+        return {{}, std::move(work), true};
     }
-    return {std::move(hit), {}, false};
 }
 
 std::shared_ptr<const product_cache::cached_product>
@@ -144,13 +197,14 @@ void product_cache::product_history::record(const product_request& request,
 }
 
 void product_cache::complete(product_history& history, const product_request& request,
-                             const std::shared_ptr<flight>& work) {
+                             const std::shared_ptr<flight>& work, bool built) {
     std::shared_ptr<const cached_product> retired;
     {
         std::scoped_lock lock(mutex_);
         if (work->result && !work->failure) {
             try {
-                history.record(request, work->result);
+                if (built)
+                    history.record(request, work->result);
                 retired = history.promote(request, work->result);
             } catch (...) {
                 work->failure = std::current_exception();

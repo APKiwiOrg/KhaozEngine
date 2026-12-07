@@ -17,6 +17,11 @@
 namespace khaoz::worlddata {
 
 struct product_cache_test_access {
+    struct scan_gate {
+        std::latch entered{1};
+        std::latch release{1};
+    };
+
     template <class Builder, class Wait>
     static auto read(product_cache& cache, product_key key, std::span<const block_key> inputs, const version& snapshot,
                      Builder&& build, Wait&& wait) {
@@ -34,6 +39,28 @@ struct product_cache_test_access {
     static bool has_int_history(product_cache& cache, product_key key) {
         const std::scoped_lock lock(cache.mutex_);
         return cache.products_.contains({key, std::type_index(typeid(int))});
+    }
+
+    template <class Inputs, class Builder, class Wait>
+    static auto read_lazy(product_cache& cache, product_key key, uint32_t topology, const version& snapshot,
+                          Inputs&& load_inputs, Builder&& build, Wait&& wait) {
+        const product_cache::product_request request{snapshot, {}, topology, 0, &scan_generation};
+        return cache.get_or_build<int>(key, request, std::forward<Inputs>(load_inputs), std::forward<Builder>(build),
+                                       [&](const auto& work) {
+                                           wait();
+                                           return work.await();
+                                       });
+    }
+
+    static inline thread_local scan_gate* pause_scan = nullptr;
+
+  private:
+    static uint64_t scan_generation(std::span<const block_key> inputs, const version& snapshot) {
+        if (auto* gate = std::exchange(pause_scan, nullptr)) {
+            gate->entered.count_down();
+            gate->release.wait();
+        }
+        return product_generation(inputs, snapshot);
     }
 };
 
@@ -478,15 +505,22 @@ TEST_SUITE("worldstore") {
         document doc;
         product_cache cache;
         constexpr std::array inputs{center};
+        constexpr uint32_t topology = 1;
         doc.draft<sample_block>(center, change_cause::edit).value = 7;
         const auto older = doc.publish();
+        doc.draft<sample_block>(unrelated, change_cause::edit).value = 31;
+        const auto equivalent = doc.publish();
         doc.draft<sample_block>(center, change_cause::edit).value = 13;
         const auto newer = doc.publish();
-        const auto build = [](const version& source) {
+        const auto load_inputs = [&] { return std::vector(inputs.begin(), inputs.end()); };
+        const auto build = [](const version& source, uint64_t) {
             return std::make_shared<const int>(static_cast<const sample_block&>(*source.find(center)).value);
         };
-        const std::weak_ptr<const int> newest = cache.get_or_build<int>(test_product, inputs, *newer, build);
+        const std::weak_ptr<const int> newest =
+            cache.get_or_build<int>(test_product, topology, *newer, load_inputs, build);
+        const auto warm = cache.get_or_build<int>(other_product, topology, *older, load_inputs, build);
 
+        product_cache_test_access::scan_gate scanning;
         std::latch building(1);
         std::latch contender_entered(1);
         std::latch finish_build(1);
@@ -495,26 +529,31 @@ TEST_SUITE("worldstore") {
         std::atomic<int> builds{0};
         std::weak_ptr<const int> original;
         std::shared_ptr<const int> overlapping;
+        std::shared_ptr<const int> independent_hit;
         std::shared_ptr<const int> independent;
         {
             product_readers<3> readers;
             readers.launch([&] {
-                original = cache.get_or_build<int>(test_product, inputs, *older, [&](const version& source) {
-                    ++builds;
-                    building.count_down();
-                    finish_build.wait();
-                    return build(source);
-                });
+                product_cache_test_access::pause_scan = &scanning;
+                original = product_cache_test_access::read_lazy(
+                    cache, test_product, topology, *older, load_inputs,
+                    [&](const version& source, uint64_t generation) {
+                        ++builds;
+                        building.count_down();
+                        finish_build.wait();
+                        return build(source, generation);
+                    },
+                    [] {});
                 origin_dropped.count_down();
             });
             readers.launch([&] {
                 building.wait();
-                overlapping = product_cache_test_access::read(
-                    cache, test_product, inputs, *older,
-                    [&](const version& source) {
+                overlapping = product_cache_test_access::read_lazy(
+                    cache, test_product, topology, *equivalent, load_inputs,
+                    [&](const version& source, uint64_t generation) {
                         ++builds;
                         contender_entered.count_down();
-                        return build(source);
+                        return build(source, generation);
                     },
                     [&] {
                         contender_entered.count_down();
@@ -522,8 +561,11 @@ TEST_SUITE("worldstore") {
                     });
             });
             readers.launch([&] {
+                scanning.entered.wait();
+                independent_hit = cache.get_or_build<int>(other_product, topology, *older, load_inputs, build);
+                scanning.release.count_down();
                 contender_entered.wait();
-                independent = cache.get_or_build<int>(other_product, inputs, *older, build);
+                independent = cache.get_or_build<int>(other_product, topology, *newer, load_inputs, build);
                 different_key_done.count_down();
             });
             readers.start();
@@ -532,8 +574,74 @@ TEST_SUITE("worldstore") {
         }
 
         CHECK(builds.load() == 1);
+        REQUIRE(warm.get() != nullptr);
+        CHECK(independent_hit == warm);
         REQUIRE(independent.get() != nullptr);
-        CHECK(*independent == 7);
+        CHECK(*independent == 13);
+        REQUIRE(overlapping.get() != nullptr);
+        CHECK(*overlapping == 7);
+        CHECK(original.lock() == overlapping);
+        overlapping.reset();
+        CHECK(original.expired());
+        CHECK_FALSE(newest.expired());
+    }
+
+    TEST_CASE("ColdHistoricalProductReadsShareTheResultAfterTheOriginDropsIt") {
+        document doc;
+        product_cache cache;
+        constexpr uint32_t old_topology = 1;
+        constexpr uint32_t new_topology = 2;
+        doc.draft<sample_block>(center, change_cause::edit).value = 7;
+        const auto older = doc.publish();
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 13;
+        const auto newer = doc.publish();
+        const std::weak_ptr<const int> newest = cache.get_or_build<int>(
+            test_product, new_topology, *newer, [] { return std::vector{neighbour}; },
+            [](const version& source, uint64_t) {
+                return std::make_shared<const int>(sample_at(source, neighbour).value);
+            });
+
+        std::latch discovering(1);
+        std::latch contender_entered(1);
+        std::latch origin_dropped(1);
+        std::atomic<int> builds{0};
+        std::weak_ptr<const int> original;
+        std::shared_ptr<const int> overlapping;
+        const auto build = [&](const version& source, uint64_t) {
+            ++builds;
+            return std::make_shared<const int>(static_cast<const sample_block&>(*source.find(center)).value);
+        };
+        const auto hold_contender = [&] {
+            contender_entered.count_down();
+            origin_dropped.wait();
+        };
+        {
+            product_readers<2> readers;
+            readers.launch([&] {
+                original = cache.get_or_build<int>(
+                    test_product, old_topology, *older,
+                    [&] {
+                        discovering.count_down();
+                        contender_entered.wait();
+                        return std::vector{center};
+                    },
+                    build);
+                origin_dropped.count_down();
+            });
+            readers.launch([&] {
+                discovering.wait();
+                overlapping = product_cache_test_access::read_lazy(
+                    cache, test_product, old_topology, *older,
+                    [&] {
+                        hold_contender();
+                        return std::vector{center};
+                    },
+                    build, hold_contender);
+            });
+            readers.start();
+        }
+
+        CHECK(builds.load() == 1);
         REQUIRE(overlapping.get() != nullptr);
         CHECK(*overlapping == 7);
         CHECK(original.lock() == overlapping);

@@ -919,9 +919,11 @@ the managed chunk builder.
 
 A chunk read takes a configured snapshot. The product generation includes config,
 sculpt metadata, and every tile used by the grid and its four normal taps, including
-absent tiles. Warm reads reuse the dependency list and allocate nothing. Concurrent misses
-for the same key and input stamps share one build and receive its result even if the
-originating reader releases it first. Different keys can build concurrently. The cache
+absent tiles. Warm reads reuse the dependency list and allocate nothing. Readers of the
+same chunk in the same snapshot share outstanding dependency discovery. Once the input
+stamps are known, concurrent misses with matching stamps share one build across snapshots.
+Joined readers receive its result even if the originating reader releases it first.
+Dependency scans and builds leave other keys available for hits and builds. The cache
 retains the newest snapshot's product and keeps historical products while readers hold them.
 Render residency can retire a key without invalidating handles already held by render jobs.
 

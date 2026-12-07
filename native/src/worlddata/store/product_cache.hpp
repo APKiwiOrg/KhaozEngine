@@ -67,15 +67,20 @@ class product_cache {
         std::span<const block_key> inputs;
         std::optional<uint32_t> topology;
         uint64_t fixed_generation;
+        decltype(&product_generation) scan = product_generation;
 
         uint64_t generation(std::span<const block_key> keys) const;
     };
 
     struct flight {
+        explicit flight(const product_request& request);
+        bool is_for(const product_request& request) const;
         std::shared_ptr<const cached_product> await() const;
 
         std::shared_ptr<const product_stamp> stamp;
         std::weak_ptr<const version::lineage> owner;
+        std::optional<uint32_t> topology;
+        uint64_t source_generation;
         std::thread::id builder = std::this_thread::get_id();
         std::atomic<bool> ready{false};
         std::shared_ptr<const cached_product> result;
@@ -89,6 +94,7 @@ class product_cache {
     };
 
     struct product_history {
+        input_list find_inputs(const product_request& request) const;
         std::shared_ptr<const cached_product> promote(const product_request& request,
                                                       const std::shared_ptr<const cached_product>& product);
         void record(const product_request& request, const std::shared_ptr<const cached_product>& product);
@@ -122,25 +128,32 @@ class product_cache {
     std::shared_ptr<const P> get_or_build(product_key key, const product_request& request, Inputs&& load_inputs,
                                           Builder&& builder, Wait&& wait = &flight::await) {
         const read_scope read(*this, {key, std::type_index(typeid(P))});
-        input_list inputs;
-        auto access = find_or_reserve(*read.history, request, inputs);
-        if (!access.hit && !access.work) {
-            inputs = std::make_shared<const std::vector<block_key>>(std::invoke(std::forward<Inputs>(load_inputs)));
-            access = find_or_reserve(*read.history, request, inputs);
-        }
+        const auto collect = [&] {
+            return std::make_shared<const std::vector<block_key>>(std::invoke(std::forward<Inputs>(load_inputs)));
+        };
+        auto access = find_or_reserve(*read.history, request);
+        if (!access.hit && !access.work)
+            access = find_or_reserve(*read.history, request, collect());
 
         auto product = std::move(access.hit);
         if (access.builds) {
+            const auto work = access.work;
             std::shared_ptr<const P> value;
             try {
-                value = std::invoke(std::forward<Builder>(builder), request.snapshot, access.work->stamp->generation);
-                if (value)
-                    access.work->result = std::make_shared<const cached_product>(access.work->stamp, std::move(value));
+                if (!work->stamp)
+                    access = find_or_reserve(*read.history, request, collect(), work);
+                if (access.builds) {
+                    value = std::invoke(std::forward<Builder>(builder), request.snapshot, work->stamp->generation);
+                    if (value)
+                        work->result = std::make_shared<const cached_product>(work->stamp, std::move(value));
+                } else {
+                    work->result = access.hit ? std::move(access.hit) : access.work->await();
+                }
             } catch (...) {
-                access.work->failure = std::current_exception();
+                work->failure = std::current_exception();
             }
-            complete(*read.history, request, access.work);
-            product = access.work->await();
+            complete(*read.history, request, work, access.builds);
+            product = work->await();
         } else if (access.work) {
             product = std::invoke(std::forward<Wait>(wait), *access.work);
             if (product)
@@ -154,8 +167,10 @@ class product_cache {
         return std::shared_ptr<const P>(std::move(product), value);
     }
 
-    product_access find_or_reserve(product_history& history, const product_request& request, input_list& inputs);
-    void complete(product_history& history, const product_request& request, const std::shared_ptr<flight>& work);
+    product_access find_or_reserve(product_history& history, const product_request& request, input_list inputs = {},
+                                   const std::shared_ptr<flight>& discovery = {});
+    void complete(product_history& history, const product_request& request, const std::shared_ptr<flight>& work,
+                  bool built);
     void retain(product_history& history, const product_request& request,
                 const std::shared_ptr<const cached_product>& product);
     std::shared_ptr<product_history> acquire_history(const typed_key& key);

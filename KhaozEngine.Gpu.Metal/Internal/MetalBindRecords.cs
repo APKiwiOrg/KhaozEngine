@@ -253,12 +253,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// invalidation for a DIFFERENT pipeline whose program maps every element to the same index. Until that
         /// row lands, the shipped seam members refuse and this is reached by the tests alone.</para>
         ///
-        /// <para><b>THE COMPARISON IS REFERENCE IDENTITY AND THAT IS SOUND RATHER THAN CHEAP.</b>
-        /// <see cref="MetalShaderIndexTable.SameIndicesAs"/> is a handle compare because every table a pipeline
-        /// can reach came through <see cref="MetalIndexTableCache"/> at shader-set creation, so equal content IS
-        /// one instance. Row 10 measured what it buys over the shipped catalog: 42 programs produce 17 distinct
-        /// tables and 25 of the 42 share a table with an earlier program, so the invalidate-nothing path is the
-        /// shadow pass and the post chain rather than a rare coincidence.</para>
+        /// <para>Reference equality is sufficient because the cache canonicalizes declared tables at shader-set
+        /// creation and reflected active graphics tables when creating the linked pipeline.</para>
         ///
         /// <para><b>INVALIDATION CLEARS THE EPOCH STAMP AND DOES NOT ONLY MARK DIRTY</b>, which is the one thing
         /// this method must not get wrong. The incoming program expects each element at a DIFFERENT index, so the

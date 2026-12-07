@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime;
 using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using KhaozEngine.Locomotion;
 using Xunit.Sdk;
 
@@ -15,7 +16,7 @@ internal sealed class SupportCostSampler
     readonly record struct Window(long Bytes, double Microseconds, SupportQueryCounts Counts,
         SupportGroundObservation Ground, System.Numerics.Vector3 Motion, QueryCounts Queries, int FindStart, int FindEnd);
     readonly Window[] coldSteps = new Window[1024], warmSteps = new Window[1024];
-    readonly bool timing;
+    readonly bool timing, candidate;
     readonly SupportFindObservation[] coldFinds = new SupportFindObservation[16384], warmFinds = new SupportFindObservation[16384];
     SupportFindObservation[] finds;
     int findCount, stepFindStart;
@@ -29,9 +30,10 @@ internal sealed class SupportCostSampler
     System.Numerics.Vector3 stepFeet;
     readonly Action begin, end;
 
-    internal SupportCostSampler(bool timing)
+    internal SupportCostSampler(bool timing, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         this.timing = timing;
+        this.candidate = candidate;
         steps = coldSteps;
         finds = coldFinds;
         observeFind = observation => finds[findCount++] = observation;
@@ -66,7 +68,7 @@ internal sealed class SupportCostSampler
 
     internal IReadOnlyList<SupportCostSample> Measure(SupportCostRow row, string operation)
     {
-        using var execution = new SupportCostExecution(row, operation);
+        using var execution = new SupportCostExecution(row, operation, SupportGateCostScenes.Build(row, candidate));
         view = execution.View;
         using var observers = new ObserverScope(begin, end, observeFind);
         finds = coldFinds;
@@ -89,7 +91,7 @@ internal sealed class SupportCostSampler
         int coldStepCount = stepCount;
         int coldFindCount = findCount;
         long inspectionBefore = GC.GetAllocatedBytesForCurrentThread();
-        long coldScratch = execution.ScratchPayloadBytes;
+        long? coldScratch = execution.ScratchPayloadBytes;
         long inspectionBytes = GC.GetAllocatedBytesForCurrentThread() - inspectionBefore;
         bool inspectionIsolated = GCSettings.LatencyMode == GCLatencyMode.NoGCRegion;
 
@@ -133,7 +135,8 @@ internal sealed class SupportCostSampler
         cold = execution.CheckGeometry(cold, coldMatches);
         warm = execution.CheckGeometry(warm, warmMatches);
         if (CheckedOperation is { } force) (cold, warm) = (force(cold), force(warm));
-        long scratch = Math.Max(coldScratch, execution.ScratchPayloadBytes);
+        long? scratch = coldScratch is long coldPayload && execution.ScratchPayloadBytes is long warmPayload
+            ? Math.Max(coldPayload, warmPayload) : null;
         var samples = new List<SupportCostSample>
         {
             new(operation, row.Name, cold.GeometryPassed && warm.GeometryPassed, warm.StepOutcome?.ToString() ?? warm.Outcome,

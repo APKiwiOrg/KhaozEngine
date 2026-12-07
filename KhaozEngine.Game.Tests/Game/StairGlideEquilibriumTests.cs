@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Game;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using Xunit;
 
@@ -61,7 +61,7 @@ public class StairGlideEquilibriumTests
         MoveTuning tuning = Tuning();
         float speed = run ? Run : Walk;
         float dt = 1f / 30f, halfH = tuning.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world, riser, tread);
         world.Step(dt);
         float Ground(float x, float z) => 0f;

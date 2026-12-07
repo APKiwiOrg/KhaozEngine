@@ -8,7 +8,10 @@ namespace KhaozEngine.Movement;
 
 internal enum DescentCoverage : byte { Unavailable, Complete, KnownEmpty, OutOfBounds, Excluded }
 internal readonly record struct DescentColumnFace(int Face, uint Areas);
-internal readonly record struct DescentRawBinding(int X, int Z, int Ordinal, int HeightBits, int Face);
+internal readonly record struct DescentRawBinding(int X, int Z, int Ordinal, int HeightBits, int Face)
+{
+    internal MovementSurfaceFeatureKey? CanonicalKey { get; init; }
+}
 
 internal sealed class DescentFace(MovementSurfaceFeatureKey key, MovementSupportKey owner, bool analytic,
     PhysicsEvidenceKind kind, PhysicsEvidencePoint[] points, Pose pose, float radius, float halfLength,
@@ -19,6 +22,9 @@ internal sealed class DescentFace(MovementSurfaceFeatureKey key, MovementSupport
     internal MovementSupportKey Owner { get; } = owner;
     internal MovementSupportKey CanonicalOwner { get; } = canonicalOwner ?? owner;
     internal bool Analytic { get; } = analytic;
+    internal float AuthoredDriftMetres { get; init; }
+    internal DescentInstalledFace? Installed { get; init; }
+    internal ReadOnlySpan<PhysicsEvidencePoint> Authored => Installed is { } installed ? installed.Authored : default;
     internal PhysicsEvidenceKind Kind { get; } = kind;
     internal ReadOnlySpan<PhysicsEvidencePoint> Points
     { get { ContactTerrainEvidenceReads.ReadPoints(this); return _points; } }
@@ -52,6 +58,9 @@ internal sealed class PhysicsNavDescentEvidence
     readonly int[][] _joins;
     readonly DescentEvidenceLookup _lookup;
     internal bool StrictDependencies { get; private init; }
+    /// <summary>Whether the capture found authored drift, so every face keeps its installed address and the references use their own budget.</summary>
+    internal bool Drifted { get; }
+    internal DescentRepresentationWitness? Witness { get; }
     internal PhysicsNavBakeOptions Options { get; }
     internal int Width { get; }
     internal int Height { get; }
@@ -63,11 +72,14 @@ internal sealed class PhysicsNavDescentEvidence
     internal long RetainedPayloadBytes { get { long n = GeometryBytes + _starts.Length * 4L + _columns.Length * 8L + _coverage.Length + _raw.Length * 20L; foreach (var j in _joins) n += j.Length * 4L; return n; } }
     internal PhysicsNavDescentEvidence(PhysicsNavBakeOptions options, int width, int height, DescentFace[] faces,
         int[] starts, DescentColumnFace[] columns, DescentCoverage[] coverage, DescentRawBinding[] raw, int[][] joins,
-        DescentCaptureIndexBudget? indexBudget = null)
+        DescentCaptureIndexBudget? indexBudget = null, bool drifted = false, DescentRepresentationWitness? witness = null)
     {
         Options = options; Width = width; Height = height; _faces = faces; _starts = starts;
         _columns = columns; _coverage = coverage; _raw = raw; _joins = joins;
-        _lookup = new(faces, raw, indexBudget ?? new());
+        Drifted = drifted; Witness = witness;
+        indexBudget ??= new();
+        if (drifted) DescentReferenceBudget.Require(options, starts, indexBudget);
+        _lookup = new(faces, raw, indexBudget);
     }
     internal ReadOnlySpan<DescentRawBinding> RawBindings => _raw;
     internal DescentFace Face(int index) { ContactTerrainEvidenceReads.ReadFace(this, index); return _faces[index]; }
@@ -104,12 +116,13 @@ internal sealed class PhysicsNavDescentEvidence
         return interval;
     }
     internal PhysicsNavDescentEvidence MissingColumnForTests(int x, int z)
-    { var coverage = (DescentCoverage[])_coverage.Clone(); coverage[z * Width + x] = DescentCoverage.Unavailable; return new(Options, Width, Height, _faces, _starts, _columns, coverage, _raw, _joins); }
+    { var coverage = (DescentCoverage[])_coverage.Clone(); coverage[z * Width + x] = DescentCoverage.Unavailable; return new(Options, Width, Height, _faces, _starts, _columns, coverage, _raw, _joins, null, Drifted, Witness); }
     PhysicsNavDescentEvidence(PhysicsNavDescentEvidence source)
     {
         Options = source.Options; Width = source.Width; Height = source.Height;
         _faces = source._faces; _starts = source._starts; _columns = source._columns;
         _coverage = source._coverage; _raw = source._raw; _joins = source._joins; _lookup = source._lookup;
+        Drifted = source.Drifted; Witness = source.Witness;
         StrictDependencies = true;
     }
     internal PhysicsNavDescentEvidence RequireDependencies() => StrictDependencies ? this : new(this);

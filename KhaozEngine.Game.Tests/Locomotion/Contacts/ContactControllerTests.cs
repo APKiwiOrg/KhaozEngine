@@ -674,7 +674,7 @@ public partial class ContactControllerTests
 
     static bool InContact(Ground g, in MoveState s)
     {
-        using IPhysicsQueryLease lease = g.Scene!.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)g.Scene!.Physics).AcquireQueryReadLease();
         return SlideCore.InContact(Feet(s), Tuning, Settings, Tuning.MaxSlopeRadians,
             DryQueries.For(g.Height, g.Normal, g.World, lease, Tuning), out _);
     }

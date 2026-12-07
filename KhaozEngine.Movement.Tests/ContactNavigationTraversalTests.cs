@@ -101,11 +101,13 @@ public class ContactNavigationTraversalTests
     [Fact]
     public void StairLinksProvedBetweenAnchors()
     {
+        // Keep the right floor nearer than the upper tread even when the capture rays round their heights.
+        const float rightTop = 0.390625f;
         using var scene = new OrdinaryContactScene(Tuning, install: (world, builder) =>
         {
             Box(world, builder, "floor", new(-8, -0.2f, -8), new(8, 0, 8));
             Box(world, builder, "left", new(-4, 0, -2), new(0, 0.1875f, 2));
-            Box(world, builder, "right", new(0, 0.34375f, -2), new(4, 0.375f, 2));
+            Box(world, builder, "right", new(0, 0.34375f, -2), new(4, rightTop, 2));
         });
         using var context = Context(scene);
         using var capture = PhysicsNavBake.Capture(context, Options with
@@ -117,6 +119,6 @@ public class ContactNavigationTraversalTests
         Assert.Equal(legacy.Space.Links, contact.Space.Links);
         Assert.Equal(legacy.Graph.Links, contact.Graph.Links);
         Assert.Equal(0.1875f, Resting(contact, new(-0.5f, 0.1875f, 0)));
-        Assert.Equal(0.375f, Resting(contact, new(0.5f, 0.375f, 0)));
+        Assert.Equal(rightTop, Resting(contact, new(0.5f, rightTop, 0)));
     }
 }

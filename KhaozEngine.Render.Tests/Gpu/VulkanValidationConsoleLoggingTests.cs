@@ -37,7 +37,7 @@ namespace KhaozEngine.Tests.Gpu
     {
         /// <summary>
         /// THE FIX, end to end: with the lever armed, a message handed to the pump comes out of the seam's own
-        /// configuration as the exact line the <c>gpu-vulkan-sync</c> gate step greps for. The manager is built
+        /// configuration as the exact line the <c>gpu-vulkan-sync.yml</c> gate step greps for. The manager is built
         /// from <see cref="VulkanValidationConsoleLogging.BuildOptions"/>, which is the same object the module
         /// initializer hands to the facade on an armed leg, so what is asserted here is what CI gets.
         /// </summary>

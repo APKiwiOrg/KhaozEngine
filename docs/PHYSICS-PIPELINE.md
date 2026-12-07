@@ -55,17 +55,139 @@ flowchart TD
 Ledge detection, jump targeting, line of sight, ground probes and move-and-slide use the seam's
 `Raycast`, `SweepCapsule` and `ComputePenetration` operations. A zero-distance capsule sweep hit means
 start contact. Its `Normal` is backend-defined and may be zero. Resolve start contact with
-`ComputePenetration` before treating a sweep normal as a wall or floor direction. The legacy mover also
-checks floor support from a clear pose before moving along a kinematic box top, so start contact can
-preserve support without blocking horizontal travel.
+`ComputePenetration` before treating a sweep normal as a wall or floor direction. For an upright Jolt
+cast against an aligned mesh, a separating zero-distance candidate is discarded when a triangle
+support plane proves clearance throughout the cast. The legacy mover also checks floor support from
+a clear pose before moving along a kinematic box top, so start contact can preserve support without
+blocking horizontal travel.
+
+Jolt maintains its broadphase incrementally during body installation. Individually installed bodies
+otherwise accumulate at the root until the first simulation step. Bounded navigation capture can
+query the world before it steps, so the native world periodically lets Jolt reorganize its spatial
+index without advancing simulation time or changing the published geometry.
+
+### Jolt box faces
+
+For an upright capsule at the interior of a Jolt box face, the raw query answers from the ideal face
+plane instead of the solver contact, so walls and floors report exact axis normals. The path applies
+only inside a declared numeric domain of 4,096 m. Each query checks it from live values:
+
+- The request's swept capsule envelope, rounded outward in binary64 from its start, end, radius and
+  half-length, lies within 4,096 m of the origin on every axis.
+- The body's current centre of mass lies within 4,096 m of the origin on every axis.
+- The body's stored quaternion and the leaf's stored quaternion each have one, two or four nonzero
+  components of identical magnitude, which names an exact signed-axis rotation. Jolt stores compound
+  child rotations as XYZ and reconstructs W. An authored quarter turn whose stored magnitudes differ
+  is not eligible.
+- The envelope of the body's eligible box leaves, measured from its centre of mass, lies within
+  4,096 m on every axis.
+- Jolt's cached world bound for the body lies within the discovery pad of that envelope at the live
+  pose.
+
+Both envelopes round outward by one binary64 step, so an envelope that reaches exactly 4,096 m is
+outside the domain. A body or request outside the domain keeps Jolt's result for every leaf, both
+from the solver contact and from face discovery, so each leaf has exactly one route.
+
+Inside the domain the query composes the two ideal rotations exactly and forms the leaf centre
+relative to the capsule in binary64. A classified face supplies the sole hit or clearance for that
+leaf through the closed sweep endpoint. A positive-range sweep skips an initial face touch for tangent
+or separating motion and keeps genuine initial penetration.
+
+For penetration with the capsule centre strictly inside the box expanded by the capsule's axial
+half-length, the nearest exit is the face with the least clearance. The capsule radius adds equally
+to each exit distance. A provably unique nearest face supplies the axis normal and depth. Tied or
+uncertain exits retain the solver result.
+
+Face candidates come from one broadphase query over the capsule envelope widened by a fixed pad of
+15.625 mm (2^-6 m). The pad depends on no world state, so a distant body cannot widen a local query.
+Jolt builds a body's cached bound in binary32 and can round it inward, both in the compound-local
+bound and in the world bound. Inside the domain that takes at most 12 operations on magnitudes below
+16,384 m, each within 0.49 mm, and the composed child rotation adds at most 1.22 mm, for 7.08 mm in
+all. The pad's remaining 8.5 mm covers the 1 mm primitive placement allowance and a stored rotation
+whose float matrix is within 2^-22 of the exact axes in every entry, which is worth at most 3.9 mm.
+Both binary32 neighbours of a quarter turn's 0.70710678 meet that. A body whose cached bound still
+falls further inside its ideal envelope fails the last domain check, so the pad always reaches every
+body the face path answers for.
+
+Every face decision carries a bound on its binary64 rounding. Each sum recovers its own rounding
+exactly, and a product or quotient whose fused residual is zero adds none. A decision built from
+exact operations is therefore settled even on its boundary, such as a start that exactly touches a
+face or a contact that lands at the closed sweep endpoint. Inherited operand error always
+propagates. A decision inside its bound leaves the leaf unclassified.
+
+Three comparisons run along the face normal: whether an axis separates the capsule, whether the gap
+closes within the sweep and whether a start touches. Inside the domain their bounds stay below
+6.4e-12 m. The interior test has no such fixed bound. It projects the contact onto the face, which
+divides the gap bound by the closing component of the direction and multiplies it by the tangential
+component, so a shallow approach amplifies the bound in that ratio. A start rounding of 2^-44 m on a
+sweep whose closing component is 2^-20 becomes about 6e-8 m along the face. That bound matters only
+this close to a face edge, where the leaf goes to Jolt. Unclassified leaves, edge and corner
+contacts use Jolt's represented geometry.
 
 ## Evidence and certification
 
 Proofs certify the geometry represented by the installed shape, including sweeps, incident faces,
 support witnesses and joins. Jolt audits installation against authored geometry, including placement
-drift in compound leaves, and refuses a shape above the 1 mm installation error cap. An authored surface
-value is therefore compared against a proof interval widened by the audited error. Bepu validates coverage
+drift in compound leaves and cylinder recentering. For primitives the reference uses the exact normalized
+authored rotations. The bound encloses the displacement to both the published pose and Jolt's float
+collision transform, including residue against ideal box face planes for every authored quarter turn.
+It refuses a shape above the 1 mm installation error cap. Compare an authored surface
+value against the represented proof interval with an allowance derived from the audited spatial bound
+and the surface geometry. An exact grade comparison uses the represented slope. Bepu validates coverage
 against its own trees and preserves exact authored containment where its representation is exact.
+
+Jolt mesh cooking omits exact zero-area triangles and same-winding duplicates with identical vertices.
+Each retained triangle keeps its original authored triangle index, including across gaps left by omission.
+Installation reports `MeshCookingTriangleLoss` if no faces remain or any remaining triangle fails Jolt's
+face-area rule before or after packing. The codec must preserve its corners and the decoded mesh audit
+must preserve its winding before publication.
+
+For closest mesh features, Jolt excludes strictly more distant candidates using their squared-distance
+bounds. A shared edge is decided against the represented coordinates. If the closest witness or its
+complete incidence cannot be proved, the query returns `Unresolved` without publishing an owner.
+Bepu retains its source-order reduction policy. See the
+[finite mesh proof](design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md).
+
+For Jolt capsule contacts, endpoints strictly in front of a mesh face rule out an interior plane
+crossing. On a coplanar seam, a closest pair strictly inside both segments can provide a floor
+contact when the capsule axis lies parallel to the face. The represented axis and triangle placement
+settle tangency exactly when the interval sign is uncertain. The bounded witness supplies the contact.
+
+A convex witness is eligible when the represented solid lies on or behind its contact plane.
+Jolt attempts an exact supporting-side check at a face, edge or vertex when the interval sign cannot
+decide. The bounded closest pair supplies any published contact. If the exact check stays undecided,
+Jolt refuses the whole receipt.
+
+Static evidence publishes the authored-to-represented drift in the current frame as
+`PhysicsEvidenceFace.AuthoredDriftMetres`. Jolt adds the displacement caused by rebasing to the
+installation audit. It compares the current and original represented translations in absolute space,
+so repeated shifts account for accumulated rounding and an exact shift keeps the installation bound.
+The drift travels with the staged placement and its generation. Static evidence widens each
+finite leaf bound outward by its authored drift and unions the results through the static tree. Each capture
+traverses those bounds, including drift above 1 mm. Ordinary queries traverse the represented
+bounds. The triangle search and final boundary test use the individual leaf's bound. A selected
+static with a bound beyond the evidence field's finite range makes the capture unresolved. Selection
+checks these statics under a separate admission limit. Excluded leaves preserve the spatial traversal
+budget. The published coordinates still describe the actual collider, and the represented-to-collider error keeps its
+independent meaning.
+Jolt's static ray evidence carries the selected mesh feature with the static handle and leaf. Mixed descent
+capture binds that address before forming the fan at the witness's exact represented height, since distinct
+triangles can share a rounded hit distance. Leaf-only evidence requires a unique eligible triangle in the cast.
+Descent capture uses a separate same-lease query when it needs intermediate authored faces between a
+represented ray witness and the canonical surface. The witness audit bounds the horizontal search.
+Only the original bake aperture supplies represented coverage. A path query charges all returned
+features to its budget and authenticates triangles on the registered analytic handles. An intermediate
+face can have upward authored support even when its represented plane is vertical. A capture with any drifted
+analytic triangle resolves every analytic triangle by installed address through `IMovementAnalyticCaptureSource`.
+Its physical gates read represented geometry and its authored gates read authenticated features.
+[Terrain descent evidence](../KhaozEngine.Movement/README.md#internal-terrain-descent-evidence)
+
+`IPhysicsStaticEvidence.MayDriftFromAuthored` states whether a backend can install geometry away from its
+authored coordinates. It is false by default and true for Jolt worlds and views. A stored terrain certificate
+uses it to decide whether exact evidence needs a live representation read, and drifted evidence always takes
+one. A read is reusable for its world, geometry generation, origin and authenticated movement registration.
+It compares installed coordinates in absolute world space. A rebase preserves the read's evidence when the
+published coordinates plus the origin still match and drifted faces keep their recorded addresses and bounds.
 
 Only the owning `JoltPhysicsWorld` can create its evidence publisher or read its live rows. Inside an
 authenticated operation, the world checks the lease and selected view, then attaches the receiver, source,
@@ -76,9 +198,26 @@ current evidence. Bepu keeps its existing authenticated stamping path. This boun
 independently assembled snapshot from producing a result that passes a live view's currency check.
 
 Jolt's footprint proposal proof accepts exact closed contact with an identity-oriented box at the
-proposal endpoint when the geometric witness proves it. Earlier contact or overlap still blocks the
-proposal. The closed-box rule belongs to Jolt's represented-geometry proof path. Bepu retains its
-existing proposal evaluator and can miss that endpoint contact.
+proposal endpoint when the geometric witness proves it. Earlier box contact or overlap blocks the
+proposal. An upright probe starting at exact radial tangency to a vertical-axis cylinder with zero
+geometry error keeps its closed proposal even when the reconstructed rim contact precedes the start.
+The descending probe cannot enter the cylinder side. The raw cap proof still requires closed-disc
+membership and supplies the normal bound for the slope test. Bepu retains its existing proposal
+evaluator and can miss the box endpoint contact.
+
+Jolt's stationary proposal check can select triangle candidates through the represented mesh's
+local bounds index when the installed mesh is aligned. Spatially disjoint triangles spend their
+original descendant budget without running the closest-feature solver. Candidate order and the
+closed sweep proof for each remaining triangle follow source order. Meshes outside the indexed
+admission domain use the exhaustive proof. The stationary start of a downward support proposal can
+exclude a triangle when the whole upright axis is certified strictly behind its face. A crossing
+or uncertain axis still needs the stationary sweep proof. Raw mesh rays retain their one-sided rule.
+
+When a Jolt mesh exceeds the footprint's source cache capacity, the proposal and member passes query
+its represented bounds index before constructing polygons. Each phase bounds the work spent on visited
+nodes and candidate triangles. The member phase shares its allowance across both column passes and
+still refuses at the footprint's member limit. The uncached equivalence evaluator uses the same indexed
+admission and work allowances for these meshes before evaluating the retained faces without shortcuts.
 
 ## Rigid bodies and constraints
 

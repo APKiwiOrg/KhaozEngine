@@ -249,6 +249,97 @@ public sealed class InstalledShapeQueryTests
         Assert.Equal(PhysicsWorldFailureReason.StaleHandle, stale.Reason);
     }
 
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemovingOwnedShapeRetiresItsNativeEvidenceAcrossReinstall(bool mesh)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { BodyCapacity = 1 });
+        var meshShape = new TriangleMeshShape([new(-2, 0, -2), new(0, 0, 2), new(2, 0, -2)], [0, 2, 1]);
+        var box = new CompoundChild(new BoxShape(Vector3.One), Pose.At(new(0, -1, 0)));
+        var sphere = new SphereShape(0.5f);
+        PhysicsShape firstShape = mesh ? meshShape : new CompoundShape([box, new(sphere, Pose.At(new(-4, 0, 0)))]);
+        PhysicsShape replacementShape = mesh ? meshShape : new CompoundShape([box, new(sphere, Pose.At(new(4, 0, 0)))]);
+        using var writer = world.AcquireStaticMutationLease();
+        Vector3 ray = new(0, 3, 0);
+        var first = world.AddStatic(firstShape, Pose.Identity);
+        using var excluded = world.CreateQueryViewExcludingStatics([first]);
+        Assert.False(excluded.Raycast(ray, -Vector3.UnitY, 5, out _));
+        ulong oldToken = AssertLeafRoster(first, -4);
+        Assert.NotEmpty(world.CopyShapeManifest(oldToken));
+        Assert.True(world.Raycast(ray, -Vector3.UnitY, 5, out RayHit hit));
+        Assert.Equal(first, hit.Body);
+
+        world.RemoveStatic(first);
+        Assert.Empty(world.CopyLiveLeafBounds());
+        Assert.Equal(PhysicsWorldFailureReason.StaleHandle,
+            Assert.Throws<PhysicsWorldException>(() => world.CopyShapeManifest(oldToken)).Reason);
+        Assert.False(world.Raycast(ray, -Vector3.UnitY, 5, out _));
+
+        var replacement = world.AddStatic(replacementShape, Pose.Identity);
+        Assert.NotEqual(first, replacement);
+        Assert.NotEqual(oldToken, AssertLeafRoster(replacement, 4));
+        Assert.Equal(PhysicsWorldFailureReason.StaleHandle,
+            Assert.Throws<PhysicsWorldException>(() => world.CopyShapeManifest(oldToken)).Reason);
+        Assert.True(world.Raycast(ray, -Vector3.UnitY, 5, out hit));
+        Assert.Equal(replacement, hit.Body);
+        Assert.Equal(3, hit.Distance);
+        Assert.True(excluded.Raycast(ray, -Vector3.UnitY, 5, out var throughOldView));
+        Assert.Equal(replacement, throughOldView.Body);
+        writer.AssertCurrent();
+
+        ulong AssertLeafRoster(StaticHandle owner, float sphereX)
+        {
+            var bounds = world.CopyLiveLeafBounds();
+            uint[] ids = mesh ? [0] : [0, 1];
+            Assert.Equal(ids, bounds.Select(bound => bound.leaf_id).Order());
+            ulong token = bounds[0].shape;
+            Assert.All(bounds, bound =>
+            {
+                Assert.Equal((ulong)owner.Value, bound.logical_id);
+                Assert.Equal(token, bound.shape);
+            });
+
+            (uint, khaoz_shape_kind, Vector3)[] expected = mesh
+                ? [(0, khaoz_shape_kind.KHAOZ_SHAPE_MESH, Vector3.Zero)]
+                : [(0, khaoz_shape_kind.KHAOZ_SHAPE_BOX, new(0, -1, 0)),
+                    (1, khaoz_shape_kind.KHAOZ_SHAPE_SPHERE, new(sphereX, 0, 0))];
+            var roster = world.CopyShapeLeaves(token).OrderBy(leaf => leaf.leaf_id).Select(leaf =>
+                (leaf.leaf_id, (khaoz_shape_kind)leaf.kind,
+                    new Vector3(leaf.pose.position.x, leaf.pose.position.y, leaf.pose.position.z)));
+            Assert.Equal(expected, roster);
+            return token;
+        }
+    }
+
+    [NativeFact]
+    public void InstalledMeshManifestRetainsTriangleCountBeyondFeatureQueryCapacity()
+    {
+        const int triangles = 65537, columns = 257;
+        var vertices = new Vector3[triangles * 3];
+        var indices = new int[vertices.Length];
+        for (int i = 0; i < triangles; i++)
+        {
+            var corner = new Vector3(i % columns * 0.125f, 0, i / columns * 0.125f);
+            vertices[3 * i] = corner;
+            vertices[3 * i + 1] = corner + new Vector3(0.0625f, 0, 0);
+            vertices[3 * i + 2] = corner + new Vector3(0, 0, 0.0625f);
+            indices[3 * i] = 3 * i;
+            indices[3 * i + 1] = 3 * i + 1;
+            indices[3 * i + 2] = 3 * i + 2;
+        }
+
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        StaticHandle installed = world.AddStatic(new TriangleMeshShape(vertices, indices), Pose.Identity);
+        using var read = world.AcquireQueryReadLease();
+        var bound = Assert.Single(world.CopyLiveLeafBounds());
+        Assert.Equal((ulong)installed.Value, bound.logical_id);
+        var manifest = Assert.Single(world.CopyShapeManifest(bound.shape));
+        Assert.Equal((uint)khaoz_shape_kind.KHAOZ_SHAPE_MESH, manifest.kind);
+        Assert.Equal((uint)triangles, manifest.feature_count);
+        read.AssertCurrent();
+    }
+
     [NativeFact]
     public void RecycledStaticIsVisibleThroughAnOldExclusion()
     {

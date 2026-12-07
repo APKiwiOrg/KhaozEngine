@@ -25,7 +25,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
             SupportQueryDiagnostics.ThreadState.Fresh(true));
         try
         {
-            var bake = ContactNavigationBaselineTests.BuildFixture("low-lip-bank");
+            var bake = ContactNavigationBaselineTests.BuildFixture("low-lip-bank", candidate: false);
             string normalizedHash = Convert.ToHexStringLower(SHA256.HashData(
                 ContactNavigationBaselineTests.NormalizeFile(bake)));
             SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
@@ -49,10 +49,10 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
         {
             ContactNavigationBaselineTests.BaselineBake reference;
             using (ContactNavigationBuildHooks.Install(new() { DisableFootprintReuse = true, DisableInitialHoldReuse = true }))
-                reference = ContactNavigationBaselineTests.BuildFixture(fixture, new NavBakeExecution(degree));
+                reference = ContactNavigationBaselineTests.BuildFixture(fixture, new NavBakeExecution(degree), candidate: false);
             SupportQueryCounts off = SupportQueryDiagnostics.Snapshot();
             SupportQueryDiagnostics.Reset();
-            var actual = ContactNavigationBaselineTests.BuildFixture(fixture, new NavBakeExecution(degree));
+            var actual = ContactNavigationBaselineTests.BuildFixture(fixture, new NavBakeExecution(degree), candidate: false);
             SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
             Assert.Equal(GroundNavigationBakeRoundTripTests.Write(reference.Bake),
                 GroundNavigationBakeRoundTripTests.Write(actual.Bake));
@@ -132,7 +132,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
     [InlineData(true, true)]
     public void FootprintHitStillRunsAnalyticBindingAndMediumRoutes(bool physicsWins, bool fail)
     {
-        using var fixture = new ContactNavigationReuseFixture(physicsWins);
+        using var fixture = new ContactNavigationReuseFixture(physicsWins, candidate: false);
         fixture.FailProvider = fail;
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
         try
@@ -184,7 +184,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
     [Fact]
     public void SourceResetAndUnsupportedViewUseTheOriginalProof()
     {
-        using var fixture = new ContactNavigationReuseFixture();
+        using var fixture = new ContactNavigationReuseFixture(candidate: false);
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
         try
         {
@@ -221,7 +221,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
     [InlineData(false, false)]
     public void UnsupportedSaturatedAndForcedBypassPreserveFileAndProviderTrace(bool unsupported, bool saturated)
     {
-        using var fixture = new ContactNavigationReuseFixture(unsupported: unsupported);
+        using var fixture = new ContactNavigationReuseFixture(unsupported: unsupported, candidate: false);
         var limited = new HashSet<object>();
         fixture.OnHeight = (_, _) =>
         {
@@ -269,7 +269,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
     [InlineData(3)]
     public void OriginalOrdinalSurvivesRealSerialAndParallelAdmission(int degree)
     {
-        using var fixture = new ContactNavigationReuseFixture(skippedFloor: true);
+        using var fixture = new ContactNavigationReuseFixture(skippedFloor: true, candidate: false);
         var observed = new System.Collections.Concurrent.ConcurrentBag<ContactNavigationSource>();
         fixture.OnHeight = (_, _) =>
         {
@@ -306,7 +306,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
         try
         {
-            ContactNavigationBaselineTests.BuildFixture("stair-accepted-refused", new NavBakeExecution(3));
+            ContactNavigationBaselineTests.BuildFixture("stair-accepted-refused", new NavBakeExecution(3), candidate: false);
             Assert.Contains(ContactNavigationPhase.Admission, phases);
             Assert.Contains(ContactNavigationPhase.Edges, phases);
             Assert.Contains(ContactNavigationPhase.Links, phases);
@@ -319,7 +319,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
     [Fact]
     public void ParallelSourceFailureReleasesEveryRetainedPayload()
     {
-        using var fixture = new ContactNavigationReuseFixture();
+        using var fixture = new ContactNavigationReuseFixture(candidate: false);
         fixture.OnHeight = (x, _) =>
         {
             foreach (var active in fixture.ActiveSessions())
@@ -380,7 +380,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
     [Fact]
     public void SourceScopeNeverNestsAnExplicitPhysicsLease()
     {
-        using var fixture = new ContactNavigationReuseFixture();
+        using var fixture = new ContactNavigationReuseFixture(candidate: false);
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
         try
         {
@@ -393,7 +393,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
             Assert.True(on.FootprintReuseHits > 0);
             using var proof = fixture.Proof();
             using var group = proof.BeginSource(ContactNavigationReuseFixture.Source());
-            using var outer = fixture.Scene.Physics.AcquireQueryReadLease();
+            using var outer = ((IPhysicsQueryLeaseSource)fixture.Scene.Physics).AcquireQueryReadLease();
             Assert.Throws<InvalidOperationException>(() => proof.TryEdge(fixture.From, fixture.To));
         }
         finally { SupportQueryDiagnostics.Exchange(prior); }
@@ -442,7 +442,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
     [Fact]
     public void LeaseBridgeAuthenticatesTheCurrentProducerPin()
     {
-        using var fixture = new ContactNavigationReuseFixture();
+        using var fixture = new ContactNavigationReuseFixture(candidate: false);
         using var view = fixture.Scene.Physics.CreateQueryViewExcludingStatics([]);
         var producer = new EnvironmentAcquisitionFixture(view);
         var acquired = producer.Acquire();
@@ -467,7 +467,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
 
         static NavigationBuildRefusal Probe(bool reuse)
         {
-            using var fixture = new ContactNavigationReuseFixture();
+            using var fixture = new ContactNavigationReuseFixture(candidate: false);
             using var proof = fixture.Proof(reuse);
             var failure = Assert.Throws<NavigationBuildException>(() =>
             {

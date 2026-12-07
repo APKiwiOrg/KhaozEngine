@@ -13,6 +13,9 @@ inputs:
   checkout:
     description: Checkout to verify when this action comes from a separate tooling revision.
     default: ''
+  attest:
+    description: Bind a Product CI producer to the library observed by the Jolt canary.
+    default: 'false'
 outputs:
   library:
     description: Verified library directory for MSBuild.
@@ -20,12 +23,12 @@ outputs:
 runs:
   using: composite
   steps:
-    - if: inputs.source == 'current'
+    - if: inputs.source == 'current' && inputs.attest != 'true'
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: khaoz-native-stage-${{ inputs.rid }}
         path: ${{ runner.temp }}/physics-test-stage
-    - if: inputs.source == 'retained'
+    - if: inputs.source == 'retained' && inputs.attest != 'true'
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: physics-retained-stage-${{ inputs.rid }}
@@ -39,6 +42,8 @@ runs:
         STAGE_ROOT: ${{ inputs.stage }}
         STAGE_CHECKOUT: ${{ inputs.checkout }}
         STAGE_DOWNLOAD: ${{ runner.temp }}/physics-test-stage
+        STAGE_ATTEST: ${{ inputs.attest }}
+        STAGE_QUALIFICATION: ${{ runner.temp }}/physics-test-qualification
         XDG_CACHE_HOME: ${{ runner.temp }}/physics-test-cache
       run: |
         set -euo pipefail
@@ -52,13 +57,29 @@ runs:
         fi
         if [[ -n "$STAGE_RID" ]]; then args+=(--rid "$STAGE_RID"); fi
         unset KHAOZ_NATIVE_STAGE
+        qualification="$STAGE_QUALIFICATION/$STAGE_RID.json"
         case "$STAGE_SOURCE" in
-          current) args+=(--same-run-stage "$STAGE_DOWNLOAD") ;;
-          retained) export KHAOZ_NATIVE_STAGE="$STAGE_DOWNLOAD" ;;
+          current|retained)
+            if [[ "$STAGE_ATTEST" == true ]]; then
+              mkdir -p "$STAGE_QUALIFICATION"
+              args+=("--$STAGE_SOURCE-physics-stage" "$STAGE_DOWNLOAD" --physics-qualification "$qualification")
+            elif [[ "$STAGE_SOURCE" == current ]]; then
+              args+=(--same-run-stage "$STAGE_DOWNLOAD")
+            else
+              export KHAOZ_NATIVE_STAGE="$STAGE_DOWNLOAD"
+            fi ;;
           hosted) export KHAOZ_NATIVE_STAGE="$STAGE_ROOT" ;;
           *) echo "::error::Invalid physics stage source '$STAGE_SOURCE'"; exit 2 ;;
         esac
         library=$("$python" -B "$resolver" "${args[@]}")
+        if [[ "$STAGE_ATTEST" == true ]]; then
+          KE_PHYSICS_STAGE_SOURCE="$STAGE_SOURCE" "$python" -B scripts/native_physics_attestation.py \
+            "$qualification" --library "$library" --rid "$STAGE_RID"
+          {
+            echo "KE_PHYSICS_STAGE_SOURCE=$STAGE_SOURCE"
+            echo "KE_PHYSICS_STAGE_QUALIFICATION=$qualification"
+          } >> "$GITHUB_ENV"
+        fi
         echo "library=$library" >> "$GITHUB_OUTPUT"
         {
           echo "KhaozNativeLibPath=$library"

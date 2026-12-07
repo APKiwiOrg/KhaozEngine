@@ -1,18 +1,12 @@
+using KhaozEngine.Tests.Physics;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// The follow camera's opt-in occlusion spring-arm (<see cref="FollowCamera3D.Occlusion"/>): a sweep against a
-    /// real <see cref="BepuPhysicsWorld"/> pulls the eye in along the boom when a wall sits between the target and
-    /// the geometric eye, so a roofed room or a tight corridor never lets the camera clip through geometry. Mirrors
-    /// the existing GroundHeight opt-in test style (see <see cref="FollowCamera3DTests"/>): the default null leaves
-    /// the eye byte-identical to the pre-occlusion behaviour.
-    /// </summary>
+    /// <summary>Covers the default camera eye and the boom sweep used when occlusion is enabled.</summary>
     public class FollowCamera3DOcclusionTests
     {
         [Fact]
@@ -28,7 +22,7 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void No_occluder_in_the_world_leaves_the_eye_at_full_distance()
         {
-            using IPhysicsWorld world = new BepuPhysicsWorld();   // empty world: nothing along the boom to hit
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();   // empty world: nothing along the boom to hit
             var cam = new FollowCamera3D
             {
                 Target = Vector3.Zero,
@@ -45,7 +39,7 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void A_wall_between_target_and_eye_pulls_the_eye_in_without_penetrating_it()
         {
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             // A wall spanning the boom path (yaw 0, pitch 0: the boom runs straight down +Z), its near face at
             // z = 4.8, between the target at the origin and the geometric eye at z = 10.
             Vector3 wallHalfExtents = new(2f, 2f, 0.2f);
@@ -75,7 +69,7 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void A_static_at_the_target_floors_the_boom_at_min_distance_without_a_degenerate_eye()
         {
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             // A box straddling the target itself: the boom sweep contacts within a skin of the target centre, which
             // without a floor would collapse the eye onto the target and leave Forward/View with a zero-length look
             // direction (NaN). The MinOcclusionDistance floor must keep the eye finite and off the target.

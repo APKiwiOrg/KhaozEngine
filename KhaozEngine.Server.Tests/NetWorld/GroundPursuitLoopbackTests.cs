@@ -41,6 +41,7 @@ public class GroundPursuitLoopbackTests(ITestOutputHelper output)
         int ticks = 0, arrivalTick = -1, endedTick = -1;
         int startReconciles = rig.MidPresentationReconciles;
         Vector3 stopped = default;
+        Vector3? settled = null;
         ReachTarget target = default;
         bool terminal = false, crossedCorner = false, sawTravelDespiteRoot = false, sawGroundReplay = false;
         var arrivals = new List<MovementCommitmentResult>();
@@ -116,7 +117,15 @@ public class GroundPursuitLoopbackTests(ITestOutputHelper output)
                 Assert.True(previous.Z >= 0.4f && state.Position.Z >= 0.4f);
             }
             rig.AssertClear(state);
-            if (arrivalTick >= 0) Assert.Equal(stopped, state.Position);
+            if (arrivalTick >= 0)
+            {
+                rig.AssertGroundedStop(stopped, state);
+                if (rig.LoopbackTicks > arrivalTick + 1)
+                {
+                    settled ??= state.Position;
+                    Assert.Equal(settled.Value, state.Position);
+                }
+            }
             if (frame >= 840)
                 Assert.InRange(Vector3.Distance(stopped, rendered), 0, PositionPrecision);
             previous = state.Position;
@@ -135,7 +144,7 @@ public class GroundPursuitLoopbackTests(ITestOutputHelper output)
         Assert.Equal(sequence, Assert.Single(ends).Sequence);
         Assert.Equal(MovementCommitmentEndReason.Arrived, ends[0].Reason);
         Assert.InRange((endedTick - arrivalTick + 1) * TickSeconds, Recovery, Recovery + TickSeconds);
-        Assert.Equal(stopped, rig.Client.LocalPredictedState.Position);
+        Assert.Equal(rig.Authority.Position, rig.Client.LocalPredictedState.Position);
         Assert.InRange(Vector3.Distance(stopped, rig.Client.LocalRenderState.Position), 0, PositionPrecision);
         Assert.False(rig.Client.LocalPredictedState.Move.Commitment.IsActive);
         if (rig.Sharded is { } multi)

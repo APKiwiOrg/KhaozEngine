@@ -30,6 +30,14 @@ internal class SupportNeighborhoodProof
     FeatureNumber _radius;
     double _band;
 
+    internal void Clear()
+    {
+        _members.Clear();
+        Polygons.Clear();
+        Curves.Clear();
+        PolygonPool.Reset();
+    }
+
     /// <summary>Resets the collector for an upright probe and separation band.</summary>
     internal void Begin(CapsuleShape probe, Pose pose, float bandMetres)
     {

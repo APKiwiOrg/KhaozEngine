@@ -25,6 +25,8 @@ internal readonly ref struct ContactSelectedSupport(MovementQueryLease lease, Co
     internal void AssertCurrent() => lease.AssertCurrent();
     internal bool AnalyticSupportsAdjacent(MovementSurfaceFeatureKey first, MovementSurfaceFeatureKey second) =>
         lease.AnalyticSupportsAdjacent(first, second);
+    internal MovementRepresentationStamp RepresentationStamp => lease.RepresentationStamp;
+    internal bool RepresentationMayDrift => lease.RepresentationMayDrift;
 }
 internal delegate bool ContactDescentValidator(in ContactSelectedSupport support);
 

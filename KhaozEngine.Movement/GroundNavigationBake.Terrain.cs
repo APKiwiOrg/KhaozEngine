@@ -27,7 +27,7 @@ public sealed partial class GroundNavigationBake
             for (int c = 0; c < profile.Space.Links.Count; c++)
                 if (profile.Terrain?.Route(profile.Space.Links[c]) == ContactDropRoute.Terrain) routes[c >> 3] |= (byte)(1 << (c & 7));
             facts.WriteBytes(routes);
-            var digest = TerrainWorkload.Digest(_identity, evidence, _names[i], data.WrittenSpan, facts.WrittenSpan);
+            var digest = TerrainWorkload.Digest(_identity, evidence, _names[i], data.WrittenSpan, facts.WrittenSpan, _terrainEvidence!.Drifted);
             writer.WriteInt32(data.Length); writer.WriteBytes(data.WrittenSpan);
             writer.WriteInt32(facts.Length); writer.WriteBytes(facts.WrittenSpan); writer.WriteBytes(digest);
         }

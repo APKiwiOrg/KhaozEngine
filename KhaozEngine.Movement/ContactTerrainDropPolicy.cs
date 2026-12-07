@@ -9,7 +9,7 @@ internal enum ContactTerrainDropPhase : byte { LaunchPrefix, Descending, Landing
 internal enum ContactTerrainDropRefusal : byte
 {
     None, Certificate, Movement, Evidence, Boundary, Swimming, DescentAllowance, UnknownSupport,
-    SteepOutsideChain, UnexpectedSupport, AirAfterLanding, SourceHold, Terminal, Budget, PrecisionExceeded
+    SteepOutsideChain, UnexpectedSupport, AirAfterLanding, SourceHold, Terminal, Budget, PrecisionExceeded, Representation
 }
 
 /// <summary>Attempt-local transition ownership. Callbacks consume only selected, authenticated route evidence.</summary>
@@ -19,6 +19,7 @@ internal sealed class ContactTerrainDropPolicy(ContactTerrainDropCertificate cer
     int _lastFace = -1;
     Vector3 _lastFeet;
     MovementSupportKey? _selectorOwner;
+    MovementRepresentationStamp? _represented;
     float _highestLaunch = certificate.From.Y;
     internal ContactTerrainDropPhase Phase { get; private set; }
     internal ContactTerrainDropRefusal Refusal { get; private set; }
@@ -26,9 +27,15 @@ internal sealed class ContactTerrainDropPolicy(ContactTerrainDropCertificate cer
     internal NavDropFootprint Corridor { get; } = certificate.CreateCorridor(tuning, allowance);
 
     internal void BeginTick() => _lastFace = -1;
+
+    /// <summary>Call outside any movement lease, before a tick whose supports this policy will observe.</summary>
+    internal bool Represent(OrdinaryMovementRegistration? registration) => Refusal == ContactTerrainDropRefusal.None &&
+        (certificate.Representation.Verify(registration, ref _represented) || Refuse(ContactTerrainDropRefusal.Representation));
     internal bool Observe(in ContactSelectedSupport selected)
     {
         selected.AssertCurrent();
+        if (Refusal == ContactTerrainDropRefusal.None && !certificate.Representation.Agrees(selected, _represented))
+            return Refuse(ContactTerrainDropRefusal.Representation);
         return ObserveSupport(selected.Facts, selected.Mode, selected.FirstWalkable);
     }
     internal bool ObserveSupport(in ContactSupportEvidence fact, ContactDescentMode mode, bool firstWalkable)

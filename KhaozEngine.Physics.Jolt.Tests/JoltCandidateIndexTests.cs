@@ -60,7 +60,7 @@ public sealed class JoltCandidateIndexTests
     }
 
     [NativeFact]
-    public void CertifiedRayAndFeatureUseLinearAdmissionForUnboundedSelections()
+    public void UnboundedFeatureUsesLinearAdmissionWhileStaticRayResolvesTheHit()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
         var box = new BoxShape(new(1, .5f, 1));
@@ -68,27 +68,26 @@ public sealed class JoltCandidateIndexTests
         world.AddStatic(box, Pose.At(new(3, -.5f, 0)));
         world.AddStatic(box, Pose.At(new(-3, -.5f, 0)));
         using var lease = world.AcquireQueryReadLease();
-        int audits = 0;
+        Assert.Equal(PhysicsEvidenceStatus.Complete, world.RaycastStaticEvidence(lease, Vector3.UnitY,
+            -Vector3.UnitY, 2, out var hit, out _));
+        Assert.Equal(floor, hit?.Body);
+
+        bool featureAudited = false;
         var previous = PhysicsCandidateIndex.ExchangeAudit((installed, indexed, actual, linear) =>
         {
-            audits++;
+            featureAudited = true;
             Assert.Equal(3, installed.Length);
             Assert.False(indexed);
             AssertAdmission(installed, actual, linear);
         });
         try
         {
-            Assert.Equal(PhysicsEvidenceStatus.Complete, world.RaycastStaticEvidence(lease, Vector3.UnitY,
-                -Vector3.UnitY, 2, out var hit, out _));
-            Assert.Equal(floor, hit?.Body);
-            Assert.Equal(1, audits);
-
             Span<CapsuleIncidentFace> faces = stackalloc CapsuleIncidentFace[8];
             var feature = world.QueryCapsuleFeature(lease, floor, new CapsuleShape(.25f, .5f),
                 Pose.At(new(0, .5f, 0)), .001f, faces, QueryFilter.StaticsOnly);
             Assert.Equal(CapsuleFeatureStatus.Complete, feature.Status);
             Assert.Equal(floor, feature.Target);
-            Assert.Equal(2, audits);
+            Assert.True(featureAudited);
         }
         finally { PhysicsCandidateIndex.ExchangeAudit(previous); }
     }

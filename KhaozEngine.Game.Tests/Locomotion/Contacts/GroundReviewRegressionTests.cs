@@ -16,7 +16,7 @@ public class GroundReviewRegressionTests
 
     static GroundStepResult Step(FootSupportScene? scene, Vector3 feet, Vector2 move,
         Func<float, float, float>? height = null, Func<float, float, Vector3>? normal = null) =>
-        GroundCore.Step(feet, move, Dt, Tuning, Settings, DryQueries.For(height, normal, scene?.World, scene?.Lease, Tuning));
+        GroundCore.Step(feet, move, Dt, Tuning, Settings, DryQueries.For(height, normal, scene?.Physics, scene?.Lease, Tuning));
 
     [Theory]
     [InlineData(false, 0f, false)]
@@ -60,7 +60,7 @@ public class GroundReviewRegressionTests
         if (blocks)
         {
             Assert.True(result.Feet.X > 0 && result.Feet.X < 1, $"{result}");
-            Assert.False(scene.World.ComputePenetration(ShellGeometry.Shape(Tuning),
+            Assert.False(scene.Physics.ComputePenetration(ShellGeometry.Shape(Tuning),
                 Pose.At(ShellGeometry.Centre(result.Feet, Tuning)), out _), $"{result}");
         }
         else Assert.Equal(move, result.Achieved);
@@ -71,7 +71,7 @@ public class GroundReviewRegressionTests
     public void SeatPushOutsideFootprintCannotHoverAboveSlope()
     {
         using var scene = new FootSupportScene(SceneVariant.Box);
-        scene.World.AddStatic(new BoxShape(new Vector3(0.5f, 0.35f, 3)),
+        scene.Physics.AddStatic(new BoxShape(new Vector3(0.5f, 0.35f, 3)),
             Pose.At(new Vector3(1.5f, 0.35f, 0)));
         static float Height(float x, float z) => 0.2f * x;
         Vector3 normal = Vector3.Normalize(new Vector3(-0.2f, 1, 0));
@@ -86,7 +86,7 @@ public class GroundReviewRegressionTests
         Assert.Equal(GroundFooting.Walkable, moved.Footing);
         Assert.True(Math.Abs(moved.Feet.Y - Height(moved.Feet.X, moved.Feet.Z)) <= moved.Support.HeightError,
             $"{moved}");
-        Assert.False(scene.World.ComputePenetration(ShellGeometry.Shape(Tuning),
+        Assert.False(scene.Physics.ComputePenetration(ShellGeometry.Shape(Tuning),
             Pose.At(ShellGeometry.Centre(moved.Feet, Tuning)), out _), $"{moved}");
         Assert.Equal(GroundFooting.Walkable, idle.Footing);
         Assert.True(Math.Abs(idle.Feet.Y - Height(idle.Feet.X, idle.Feet.Z)) <= idle.Support.HeightError,
@@ -104,8 +104,8 @@ public class GroundReviewRegressionTests
         using FootSupportScene scene = Floor(SceneVariant.Box);
         var shape = new BoxShape(overhead ? new Vector3(1.5f, 0.1f, 3) : new Vector3(0.1f, 1.5f, 3));
         Pose pose = Pose.At(overhead ? new Vector3(2.5f, 1.6f, 0) : new Vector3(1.1f, 1.5f, 0));
-        if (isStatic) scene.World.AddStatic(shape, pose);
-        else scene.World.AddDynamic(shape, pose, DynamicBodyDescription.WithMass(1));
+        if (isStatic) scene.Physics.AddStatic(shape, pose);
+        else scene.Physics.AddDynamic(shape, pose, DynamicBodyDescription.WithMass(1));
         var move = new Vector2(2, 0);
 
         GroundStepResult result = Step(scene, Vector3.Zero, move);
@@ -124,8 +124,8 @@ public class GroundReviewRegressionTests
         using var scene = new FootSupportScene(SceneVariant.Box);
         var shape = new BoxShape(new Vector3(3, 0.1f, 3));
         Pose pose = Pose.At(new Vector3(0, 1.95f, 0));
-        if (isStatic) scene.World.AddStatic(shape, pose);
-        else scene.World.AddDynamic(shape, pose, DynamicBodyDescription.WithMass(1));
+        if (isStatic) scene.Physics.AddStatic(shape, pose);
+        else scene.Physics.AddDynamic(shape, pose, DynamicBodyDescription.WithMass(1));
 
         GroundStepResult result = Step(scene, Vector3.Zero, Vector2.Zero, (_, _) => 0.3f);
 

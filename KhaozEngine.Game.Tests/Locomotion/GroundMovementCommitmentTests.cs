@@ -73,7 +73,7 @@ public class GroundMovementCommitmentTests
         {
             float before = state.Position.X;
             float budget = state.Commitment.DistanceRemaining;
-            state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.World);
+            state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.Physics);
             Assert.True(state.Grounded);
             Assert.True(state.Commitment.IsActive);
             Assert.InRange(state.Position.X, before, 0.2500001f);
@@ -135,24 +135,24 @@ public class GroundMovementCommitmentTests
         MoveTuning tuning = Tuning with { Controller = controller };
         var state = Standing(0.09f) with
         { Commitment = MovementCommitment.ForGroundTravel(1, Vector2.UnitX, 6, 10) };
-        state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.World);
+        state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.Physics);
         Assert.Equal(1, state.Commitment.ConsecutiveBlockedTicks);
         Assert.True(state.Commitment.IsActive);
         Assert.True(state.Position.X < 0.5f - tuning.CapsuleRadius - 0.0005f);
         state.Commitment = GroundTravelCommitment.Steer(state.Commitment, 1, new(1, 0.05f), 10);
         Assert.Equal(1, state.Commitment.ConsecutiveBlockedTicks);
-        state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.World);
+        state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.Physics);
         Assert.Equal(2, state.Commitment.ConsecutiveBlockedTicks);
         state.Commitment = GroundTravelCommitment.Steer(state.Commitment, 1, new(1, 0.2f), 10);
-        state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.World);
+        state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.Physics);
         Assert.Equal(0, state.Commitment.ConsecutiveBlockedTicks);
         Assert.True(state.Commitment.IsActive);
         state.Commitment = GroundTravelCommitment.Steer(state.Commitment, 1, Vector2.UnitX, 10);
         for (int i = 1; i <= 3; i++)
         {
             MoveState basis = state;
-            state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.World);
-            MoveState replay = CharacterMovement.Step(basis, Hostile, Dt, Abyss, tuning, world: scene.World);
+            state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.Physics);
+            MoveState replay = CharacterMovement.Step(basis, Hostile, Dt, Abyss, tuning, world: scene.Physics);
             Assert.Equal(state, replay);
             Assert.Equal(i, state.Commitment.ConsecutiveBlockedTicks);
             Assert.Equal(i < 3, state.Commitment.IsActive);
@@ -245,7 +245,7 @@ public class GroundMovementCommitmentTests
         { Commitment = MovementCommitment.ForGroundTravel(1, up ? Vector2.UnitX : -Vector2.UnitX, 3, 2) };
         for (int tick = 0; tick < 18; tick++)
         {
-            state = CharacterMovement.Step(state, Hostile, 1f / 30, Abyss, tuning, world: scene.World);
+            state = CharacterMovement.Step(state, Hostile, 1f / 30, Abyss, tuning, world: scene.Physics);
             Assert.True(state.Grounded, $"{controller} {boundary} offset {offset:R} tick {tick} {state.Position}");
             Assert.Equal(MovementCommitmentPhase.Travelling, state.Commitment.Phase);
         }
@@ -262,7 +262,7 @@ public class GroundMovementCommitmentTests
         MoveTuning tuning = Tuning with { Controller = controller };
         var state = Standing(-0.05f) with
         { Commitment = MovementCommitment.ForGroundTravel(1, Vector2.UnitX, 10, 5) };
-        state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.World);
+        state = CharacterMovement.Step(state, Hostile, Dt, Abyss, tuning, world: scene.Physics);
         Assert.False(state.Grounded);
         Assert.Equal(MovementCommitmentEndReason.UnsupportedState, state.Commitment.EndReason);
         Assert.Equal(MovementCommitmentPhase.Aborted, state.Commitment.Phase);

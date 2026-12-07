@@ -5,7 +5,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 
@@ -134,9 +133,9 @@ public class LowLipTraversalTests
         return body;
     }
 
-    internal static BepuPhysicsWorld LipWorld(float lip = DeckTop) => LipWorld(new BepuPhysicsWorld(), lip);
+    internal static IPhysicsWorld LipWorld(float lip = DeckTop) => LipWorld(PhysicsBackendWorlds.CreateDefault(), lip);
 
-    private static T LipWorld<T>(T world, float lip = DeckTop) where T : IPhysicsWorld
+    internal static T LipWorld<T>(T world, float lip = DeckTop) where T : IPhysicsWorld
     {
         GroundTraversalProbeTests.FlatWorld(world);
         world.AddStatic(new BoxShape(new Vector3(1f, lip / 2f, 2f)), Pose.At(new Vector3(1f, lip / 2f, 0f)));

@@ -1,7 +1,7 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using KhaozEngine.Tests.Movement;
@@ -20,7 +20,7 @@ public class TileAnalyticSupportIdentityTests
         var doc = TileWorldMovementNavigationTests.Drawn(0, 0, 4, 3);
         var catalogs = TileWorldCatalogs.LoadJson("{\"materials\":[],\"archetypes\":[]}", "identity-tests");
         var colliders = TileWorldColliders.Build(doc, catalogs, "world");
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         if (rebase) world.Rebase(new(100, 8, -100));
         using var installed = colliders.AddTo(world);
         var registration = installed.CreateMovementRegistration("world");
@@ -36,7 +36,7 @@ public class TileAnalyticSupportIdentityTests
         Assert.Equal(new Vector3(2, 0, -2), first.C);
         Assert.True(source.AreAdjacent(first.Key, next.Key));
         Assert.False(source.AreAdjacent(first.Key, remote.Key));
-        using var repeatWorld = new BepuPhysicsWorld(Vector3.Zero);
+        using var repeatWorld = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         repeatWorld.AddStatic(new KhaozEngine.Physics.BoxShape(Vector3.One), KhaozEngine.Physics.Pose.At(new(10, -10, 10)));
         using var repeatInstalled = colliders.AddTo(repeatWorld);
         var repeat = repeatInstalled.CreateMovementRegistration("world").AnalyticSupport!;
@@ -46,7 +46,7 @@ public class TileAnalyticSupportIdentityTests
         Assert.Equal(MovementAvailability.Known, source.Describe(new(1.75f, -1.25f), out var retained));
         Assert.Equal(first, retained);
         var changed = TileWorldColliders.Build(doc, catalogs, "world");
-        using var otherWorld = new BepuPhysicsWorld(Vector3.Zero);
+        using var otherWorld = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var otherInstalled = changed.AddTo(otherWorld);
         var other = otherInstalled.CreateMovementRegistration("world").AnalyticSupport!;
         Assert.Equal(MovementAvailability.Known, other.Describe(new(1.75f, -1.25f), out var different));
@@ -62,7 +62,7 @@ public class TileAnalyticSupportIdentityTests
         var doc = TileWorldMovementNavigationTests.Drawn(0, 0, 2, 2);
         var catalogs = TileWorldCatalogs.LoadJson("{\"materials\":[],\"archetypes\":[]}", "identity-installation-tests");
         var colliders = TileWorldColliders.Build(doc, catalogs, "world");
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var installed = colliders.AddTo(world, collider => !omitGround || collider.Kind != TileColliderKind.Ground);
         var registration = installed.CreateMovementRegistration("world");
         if (omitGround) Assert.Null(registration.AnalyticSupport);

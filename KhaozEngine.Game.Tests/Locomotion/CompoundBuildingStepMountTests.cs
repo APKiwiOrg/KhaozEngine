@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.IO;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -53,7 +53,7 @@ public class CompoundBuildingStepMountTests
     static float[] WalkInThenRelease(string id, float sx, float sz, float walkYaw)
     {
         var t = Tuning;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(Proxy(id), Pose.At(Vector3.Zero));
         world.Step(Dt);
 

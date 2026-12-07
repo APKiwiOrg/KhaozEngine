@@ -35,26 +35,28 @@ internal static class CylinderAdmissionSnapshot
         return row.RootElement.GetProperty("Bits").GetRawText();
     }
 
-    internal static string Read(bool capsule, float x)
+    internal static string Read(bool capsule, float x, bool candidate)
     {
-        var (scene, _, _) = ContactFollowupScenes.Log(capsule, 0.3f, false);
+        var (scene, _, _) = ContactFollowupScenes.Log(capsule, 0.3f, false, candidate);
         using (scene)
-        using (var lease = scene.World.AcquireQueryReadLease())
+        using (var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
         {
             var query = new FootSupportQuery(new(x, 0), 0.6f, 0.2f, 0.4f, 0.4f,
                 ContactFollowupTraversalTests.CosMaxSlope);
             var request = FootSupport.DescribeFootprint(query);
             var sample = SupportFootprintEquivalence.AssertMatchesReference(() =>
-                FootSupport.Find(null, scene.World, lease, query));
-            var result = SupportFootprintEquivalence.AssertMatchesReference(scene.World, lease, request);
+                FootSupport.Find(null, scene.Physics, lease, query));
+            var result = SupportFootprintEquivalence.AssertMatchesReference((IPhysicsSupportFootprint)scene.Physics, lease, request);
             var members = new SupportFootprintMember[256];
             var joins = new ulong[1024];
-            result = scene.World.QuerySupportFootprint(lease, request, members, joins);
-            Assert.Same(scene.World, result.QueryWorld);
+            result = ((IPhysicsSupportFootprint)scene.Physics).QuerySupportFootprint(lease, request, members, joins);
+            Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+            Assert.Same(scene.Physics, result.QueryWorld);
             Assert.Same(lease.SourceWorld, result.SourceWorld);
             Assert.Same(lease, result.Lease);
+            if (candidate) CheckRepresentedAdmission(scene, capsule, query, request, result, members, sample);
             long warmBytes = AllocationMeasurement.Measure(nameof(CylinderAdmissionSnapshot), () =>
-                FootSupport.Find(null, scene.World, lease, query));
+                FootSupport.Find(null, scene.Physics, lease, query));
             Assert.Equal(0, warmBytes);
             var options = new JsonSerializerOptions { IncludeFields = true };
             options.Converters.Add(new FloatBits());
@@ -88,6 +90,37 @@ internal static class CylinderAdmissionSnapshot
                 },
             }, options);
         }
+    }
+
+    static void CheckRepresentedAdmission(FootSupportScene scene, bool capsule, in FootSupportQuery query,
+        SupportFootprintRequest request, SupportFootprintResult result, SupportFootprintMember[] members, SupportSample sample)
+    {
+        StaticHandle owner = scene["log"];
+        PhysicsShape authored = capsule ? new CapsuleShape(0.3f, 1) : new CylinderShape(0.3f, 1);
+        var roster = JoltCurvedInstallationOracle.Flatten(authored);
+        var parts = SupportFootprintCurvedProofOracle.RepresentedJoltParts(roster, scene.PoseOf("log"), owner);
+        var eligible = parts.Select(part => SupportFootprintOracle.Curved(part.Tangent, request))
+            .OfType<FootprintOracleMember>().ToArray();
+        var expected = SupportFootprintOracle.Select(eligible, request);
+
+        Assert.Equal(expected.Status, sample.Status);
+        Assert.Equal(expected.Static, sample.Static);
+        if (expected.Static is null) return;
+
+        Assert.Equal(owner, sample.Static);
+        Assert.Equal(expected.ElementId, sample.FeatureId);
+        var selected = Assert.Single(members.Take(result.Members),
+            member => member.Static == owner && member.ElementId == expected.ElementId);
+        Assert.Equal(SupportElementKind.Tangent, selected.Kind);
+        var source = Assert.Single(parts, part => part.Tangent.ElementId == expected.ElementId);
+        var reference = SupportFootprintClosedFormOracle.Measure(source, request);
+        Assert.NotNull(reference.Maximum);
+        Assert.True(selected.HasDiscMaximum);
+        Assert.True(InstalledPoseOracle.R.From(selected.DiscHeightLower) <= reference.Maximum.Value.Lower);
+        Assert.True(InstalledPoseOracle.R.From(selected.DiscHeightUpper) >= reference.Maximum.Value.Upper);
+        Assert.True((double)sample.Height - sample.HeightError <= expected.HeightLower,
+            $"Axis {query.Axis}, height {sample.Height:R} +/- {sample.HeightError:R}, oracle {expected.HeightLower:R}..{expected.HeightUpper:R}");
+        Assert.True((double)sample.Height + sample.HeightError >= expected.HeightUpper);
     }
 
     sealed class FloatBits : JsonConverter<float>

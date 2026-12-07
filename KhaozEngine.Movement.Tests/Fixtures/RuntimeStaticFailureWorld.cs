@@ -1,7 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Tests.Physics;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Movement.Fixtures;
 internal sealed class RuntimeStaticFailureWorld : PhysicsForwarder, IPhysicsWorld,
     IPhysicsQueryLeaseSource, IPhysicsStaticMutationSource
 {
-    internal BepuPhysicsWorld Backend { get; }
+    internal IPhysicsWorld Backend { get; }
     internal Action? BeforeAdd { get; set; }
     internal Action? AfterAdd { get; set; }
     internal Action? BeforeRemove { get; set; }
@@ -18,9 +18,9 @@ internal sealed class RuntimeStaticFailureWorld : PhysicsForwarder, IPhysicsWorl
     internal Action? WriterAttempt { get; set; }
     internal Func<StaticHandle, StaticHandle>? ReturnHandle { get; set; }
     internal bool FreezeRevision { get; set; }
-    internal RuntimeStaticFailureWorld() : this(new(Vector3.Zero)) { }
-    RuntimeStaticFailureWorld(BepuPhysicsWorld backend) : base(backend) => Backend = backend;
-    public long StaticGeometryGeneration => ReportRevision(Backend.StaticGeometryGeneration);
+    internal RuntimeStaticFailureWorld() : this(PhysicsBackendWorlds.CreateDefault(Vector3.Zero)) { }
+    RuntimeStaticFailureWorld(IPhysicsWorld backend) : base(backend) => Backend = backend;
+    public long StaticGeometryGeneration => ReportRevision(((IPhysicsStaticGeometrySource)Backend).StaticGeometryGeneration);
     long ReportRevision(long revision) => FreezeRevision ? 0 : revision;
     public new StaticHandle AddStatic(PhysicsShape shape, Pose pose, PhysicsMaterial? material = null)
     {
@@ -36,11 +36,11 @@ internal sealed class RuntimeStaticFailureWorld : PhysicsForwarder, IPhysicsWorl
         Backend.RemoveStatic(handle);
         AfterRemove?.Invoke();
     }
-    public IPhysicsQueryLease AcquireQueryReadLease() => new Read(this, Backend.AcquireQueryReadLease());
+    public IPhysicsQueryLease AcquireQueryReadLease() => new Read(this, ((IPhysicsQueryLeaseSource)Backend).AcquireQueryReadLease());
     public IPhysicsStaticMutationLease AcquireStaticMutationLease()
     {
         WriterAttempt?.Invoke();
-        return new Writer(this, Backend.AcquireStaticMutationLease());
+        return new Writer(this, ((IPhysicsStaticMutationSource)Backend).AcquireStaticMutationLease());
     }
     public override IPhysicsWorldQueryView CreateQueryViewExcludingStatics(ReadOnlySpan<StaticHandle> handles) =>
         new View(this, Backend.CreateQueryViewExcludingStatics(handles));

@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -5,7 +6,6 @@ using KhaozEngine.Game;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using Xunit;
 
@@ -66,7 +66,7 @@ public class StairRunTangentPacingTests
         MoveTuning tuning = BaseTuning(radius);
         float speed = run ? tuning.RunSpeed : tuning.WalkSpeed;
         int ticks = (int)(1.6f * (tread * risers + 3f) / (0.5f * speed * dt));
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world, riser, tread, risers);
         world.Step(dt);
 

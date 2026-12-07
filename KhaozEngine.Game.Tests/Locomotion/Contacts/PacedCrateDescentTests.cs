@@ -71,8 +71,8 @@ public sealed class PacedCrateDescentTests(ITestOutputHelper output)
         Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 3);
         scene.Install(new BoxShape(new(0.05f / MathF.Cos(MathF.PI / 3), 0.1f, 0.2f)),
             new(new Vector3(0.2f, 0.25f, 0) + Vector3.Transform(new Vector3(0, -0.1f, 0), tilt), tilt));
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, lease, Tuning);
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, lease, Tuning);
         float cosine = MathF.Cos(Tuning.MaxSlopeRadians);
         var startAxis = new Vector2(0.1f, 0);
         var axis = new Vector2(0.2f, 0);

@@ -73,9 +73,10 @@ namespace KhaozEngine.Windowing
                     clock, onPrepare, record);
             }
 
-            SilkWindow.Render += Render;
-            try { SilkWindow.Run(); }
-            finally { SilkWindow.Render -= Render; }
+            var render = CreateSilkFrameHandler(Render);
+            SilkWindow.Render += render;
+            try { RunSilkLoop(); }
+            finally { SilkWindow.Render -= render; }
         }
 
         Action<Frame> FrameRecorder(Action<Frame> onFrame) =>

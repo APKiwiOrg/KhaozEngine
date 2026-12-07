@@ -124,19 +124,22 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal ulong At(int index) => _semaphores[index];
 
         /// <summary>Destroy every semaphore. The caller has drained the queue.</summary>
-        public void Dispose()
+        public void Dispose() => Dispose(null);
+
+        internal void Dispose(VulkanCloseSequence? close)
         {
             if (_disposed) return;
             _disposed = true;
-            DestroyAll();
+            DestroyAll(close);
         }
 
-        void DestroyAll()
+        void DestroyAll(VulkanCloseSequence? close = null)
         {
             ulong[] dying = _semaphores;
             _semaphores = Array.Empty<ulong>();
 
-            for (int i = 0; i < dying.Length; i++) _api.DestroySemaphore(dying[i]);
+            foreach (ulong semaphore in dying)
+                VulkanCloseSequence.Release(close, "vkDestroySemaphore (acquire)", _api.DestroySemaphore, semaphore);
         }
     }
 }

@@ -44,6 +44,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
 - Managed Vulkan disables swapchain clipping when capture is granted, so captures include defined pixels
   in obscured regions.
+- Managed Vulkan synchronizes the first use of acquired images and completes pending presents before releasing swapchain resources. [#2120](https://github.com/APKiwiOrg/KhaozEngine/issues/2120)
+- The hosted Vulkan window probe compares the managed and C++ providers through the same `AppWindow`
+  path. The native presentation observation reports the selected queues and the most recent present call
+  separately from any acquire or recreation that follows it.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture
@@ -72,7 +76,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 22 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 23 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform and physics areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)

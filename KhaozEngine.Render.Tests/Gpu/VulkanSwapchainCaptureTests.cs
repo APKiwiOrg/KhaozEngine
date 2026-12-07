@@ -273,22 +273,18 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
-        /// <summary>
-        /// A CLEAR WITH NO DRAW, THEN THE COPY, IN ONE RECORDING. The clear is a pending load action until the
-        /// pass ends, and the copy ends the pass through the same helper every transfer uses, which runs the
-        /// clear-only begin and end first. The swapchain image then leaves <c>COLOR_ATTACHMENT_OPTIMAL</c> for
-        /// <c>TRANSFER_SRC_OPTIMAL</c>, which keeps the cleared contents rather than discarding them, and
-        /// <c>End</c> puts it back to <c>PRESENT_SRC_KHR</c>.
-        /// </summary>
-        [Fact]
-        public void A_clear_only_pass_is_applied_before_the_swapchain_copy_and_the_image_returns_to_present()
+        [Theory]
+        [Trait("Issue", "2120")]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void SwapchainCaptureOrdersItsFirstUseAndRestoresThePresentLayout(bool clearFirst)
         {
-            const ulong Image = 0x5C1;
             var fixture = new VulkanResourceFixture();
-            var attachment = new VulkanAttachment(0x5C0, Image, GpuPixelFormat.B8G8R8A8UNorm, DepthStencil: false,
-                VulkanRestingLayout.PresentSrcKhr);
-            var swapchain = new VulkanSwapchainFramebuffer(
-                GpuPixelFormat.B8G8R8A8UNorm, attachment, new VulkanExtent(8, 4));
+            using var rig = new Rig(FakeVulkanSurfaceApi.Desktop(8, 4));
+            rig.Boundary.CopySourceRequested = true;
+            rig.Boundary.Present();
+            VulkanSwapchainFramebuffer swapchain = Assert.IsType<VulkanSwapchainFramebuffer>(rig.Boundary.Framebuffer);
+            ulong image = swapchain.Attachment.Image;
 
             var destination = (VulkanTexture)fixture.Factory.CreateTexture(VulkanResourceFixture.Texture(
                 8, 4, GpuTextureUsage.Sampled, GpuPixelFormat.B8G8R8A8UNorm));
@@ -300,7 +296,7 @@ namespace KhaozEngine.Tests.Gpu
                 fixture.Trace.Clear();
 
                 list.SetFramebuffer(swapchain);
-                list.ClearColorTarget(0, Color.White);
+                if (clearFirst) list.ClearColorTarget(0, Color.White);
                 list.CopyFromSwapchain(swapchain.Attachment, destination);
 
                 List<string> trace = fixture.Trace;
@@ -308,22 +304,41 @@ namespace KhaozEngine.Tests.Gpu
                 int end = trace.IndexOf("EndRendering");
                 int copy = trace.FindIndex(t => t.StartsWith("CopyImage(", StringComparison.Ordinal));
 
-                Assert.True(begin >= 0 && begin < end && end < copy, string.Join(" | ", trace));
-                Assert.Equal(VulkanLoadOp.Clear, Assert.Single(fixture.RenderApi.Begins).Colour[0].LoadOp);
+                if (clearFirst)
+                {
+                    Assert.True(begin >= 0 && begin < end && end < copy, string.Join(" | ", trace));
+                    Assert.Equal(VulkanLoadOp.Clear, Assert.Single(fixture.RenderApi.Begins).Colour[0].LoadOp);
+                }
+                else
+                {
+                    Assert.Empty(fixture.RenderApi.Begins);
+                }
 
                 VulkanRecordedImageCopy recorded = Assert.Single(fixture.TransferSink.ImageCopies);
-                Assert.Equal(Image, recorded.Source);
+                Assert.Equal(image, recorded.Source);
                 Assert.Equal(destination.Image, recorded.Destination);
                 Assert.Equal(8u, recorded.Region.Extent.Width);
                 Assert.Equal(4u, recorded.Region.Extent.Height);
 
                 ImageMemoryBarrier2 toSource = fixture.Barriers.Barriers.Single(
-                    b => b.Image.Handle == Image && b.NewLayout == ImageLayout.TransferSrcOptimal);
-                Assert.Equal(ImageLayout.ColorAttachmentOptimal, toSource.OldLayout);
+                    b => b.Image.Handle == image && b.NewLayout == ImageLayout.TransferSrcOptimal);
+                Assert.Equal(clearFirst ? ImageLayout.ColorAttachmentOptimal : ImageLayout.Undefined,
+                    toSource.OldLayout);
+
+                ImageMemoryBarrier2 firstUse = fixture.Barriers.Barriers.First(b => b.Image.Handle == image);
+                Assert.Equal(clearFirst ? PipelineStageFlags2.ColorAttachmentOutputBit : PipelineStageFlags2.AllTransferBit,
+                    firstUse.SrcStageMask);
+                Assert.Equal(firstUse.DstStageMask, firstUse.SrcStageMask);
+                Assert.Equal(AccessFlags2.None, firstUse.SrcAccessMask);
 
                 list.End();
 
-                ImageMemoryBarrier2 restored = fixture.Barriers.Barriers.Last(b => b.Image.Handle == Image);
+                rig.Boundary.Submit(fixture.Submits, list, null, default);
+                VulkanFrameSemaphores frame = Assert.Single(fixture.CommandApi.FrameSemaphores);
+                Assert.NotEqual(0UL, frame.Wait);
+                Assert.Equal(firstUse.SrcStageMask, (PipelineStageFlags2)frame.WaitStage);
+
+                ImageMemoryBarrier2 restored = fixture.Barriers.Barriers.Last(b => b.Image.Handle == image);
                 Assert.Equal(ImageLayout.TransferSrcOptimal, restored.OldLayout);
                 Assert.Equal(ImageLayout.PresentSrcKhr, restored.NewLayout);
             }

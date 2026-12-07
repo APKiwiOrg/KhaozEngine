@@ -616,6 +616,43 @@ sys.exit(main())
         self.assertEqual(result.returncode, code, result.stderr)
         return output
 
+    def test_window_system_workflow_resolves_the_verified_rid_part(self):
+        self.publish(event="workflow_dispatch")
+        output, runner = self.window_probe_stage()
+        self.assertTrue(output.exists(), (runner / "profile-stage.txt").read_text())
+        library = Path(output.read_text().strip().split("=", 1)[1]) / LIBRARIES[RID]
+        qualification = json.loads((runner / "profile-stage.json").read_text())
+        rid_artifact = f"khaoz-native-stage-{RID}"
+        asset = qualification["producer"]["rid_artifacts"][rid_artifact]
+        archive = self.hosted / f"actions_artifacts_{asset['id']}_zip"
+        self.assertEqual(qualification["producer"]["rid_artifacts"], {rid_artifact: asset})
+        self.assertEqual(asset["sha256"], sha256(archive))
+        self.assertEqual(list(read_inventory(library.parents[2])), [RID])
+        self.assertEqual(qualification["sha256"], sha256(library))
+        self.assertEqual(qualification["consumer_source"]["commit"], self.commit)
+        self.assertEqual(qualification["consumer_source"]["native_inputs"], self.source)
+
+    def test_window_system_workflow_leaves_a_substituted_archive_unqualified(self):
+        self.publish(substituted=True, event="workflow_dispatch")
+        output, runner = self.window_probe_stage()
+        self.assertFalse(output.exists())
+        self.assertFalse((runner / "profile-stage.json").exists())
+
+    def window_probe_stage(self):
+        workflow = (ROOT / ".github/workflows/vulkan-window-system-probe.yml").read_text()
+        step = workflow.split("      - name: Resolve the verified Product CI stage\n", 1)[1].split("\n      - ", 1)[0]
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        runner = self.temp / "wsi-runner"
+        runner.mkdir()
+        output = self.temp / "wsi-output"
+        result = subprocess.run(["bash", "-e", "-c", command], cwd=self.repo,
+                                env={**self.env, "FIXTURE_HOSTED": "true", "FIXTURE_EVENTS": '{"42":"workflow_dispatch"}',
+                                     "RUNNER_OS": "Linux", "WSI_RID": RID, "RUNNER_TEMP": str(runner),
+                                     "GITHUB_OUTPUT": str(output)},
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return output, runner
+
     def test_legacy_full_lookup_can_still_use_named_artifacts(self):
         self.publish()
         result = subprocess.run([sys.executable, "-B", "scripts/resolve-native-stage.py"], cwd=self.repo,

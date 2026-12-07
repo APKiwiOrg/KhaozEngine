@@ -11,6 +11,7 @@
 namespace khaoz::vulkan {
 namespace {
 
+using gpu::abi_u32;
 using gpu::refuse;
 
 // Volk's bootstrap entry points are global while its instance and device tables are populated.
@@ -182,6 +183,20 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
     }
     check(created, {"vkCreateInstance", "Could not create the GPU instance"});
     instance_ = candidate;
+    instance_api_version_ = application.apiVersion;
+    constexpr std::array wsi_features{
+        std::pair{VK_KHR_SURFACE_EXTENSION_NAME, KHAOZ_GPU_WINDOW_INSTANCE_SURFACE},
+        std::pair{"VK_KHR_win32_surface", KHAOZ_GPU_WINDOW_INSTANCE_WIN32},
+        std::pair{"VK_KHR_xlib_surface", KHAOZ_GPU_WINDOW_INSTANCE_XLIB},
+        std::pair{"VK_KHR_wayland_surface", KHAOZ_GPU_WINDOW_INSTANCE_WAYLAND},
+    };
+    for (const auto& [name, bit] : wsi_features) {
+        if (std::ranges::any_of(extensions,
+                                [name](const char* extension) { return std::strcmp(name, extension) == 0; }))
+            instance_features_ |= abi_u32(bit);
+    }
+    if (features.enabledValidationFeatureCount != 0)
+        instance_features_ |= abi_u32(KHAOZ_GPU_WINDOW_INSTANCE_SYNC_VALIDATION);
     volkLoadInstanceTable(&instance_api_, instance_);
 
     if (enable_validation) {
@@ -257,10 +272,23 @@ void device::create_device() {
         maintenance.pNext = features13.pNext;
         features13.pNext = &maintenance;
         extensions.at(desc.enabledExtensionCount++) = presentation->fence_extension;
+        const bool khr = std::strcmp(presentation->fence_extension, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME) == 0;
+        device_features_ |=
+            abi_u32(khr ? KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE : KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE);
     }
     desc.ppEnabledExtensionNames = extensions.data();
     create_handle(handle, [&](auto* out) { return instance_api_.vkCreateDevice(physical.handle, &desc, nullptr, out); },
                   {"vkCreateDevice", "Could not create the GPU device"});
+    if (std::ranges::any_of(extensions, [](const char* extension) {
+            return extension != nullptr && std::strcmp(extension, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
+        }))
+        device_features_ |= abi_u32(KHAOZ_GPU_WINDOW_DEVICE_SWAPCHAIN);
+    if (features13.dynamicRendering)
+        device_features_ |= abi_u32(KHAOZ_GPU_WINDOW_DEVICE_DYNAMIC_RENDERING);
+    if (features13.synchronization2)
+        device_features_ |= abi_u32(KHAOZ_GPU_WINDOW_DEVICE_SYNCHRONIZATION_2);
+    if (features12.timelineSemaphore)
+        device_features_ |= abi_u32(KHAOZ_GPU_WINDOW_DEVICE_TIMELINE_SEMAPHORE);
     {
         std::lock_guard setup(loader_setup);
         vkGetDeviceProcAddr = instance_api_.vkGetDeviceProcAddr;

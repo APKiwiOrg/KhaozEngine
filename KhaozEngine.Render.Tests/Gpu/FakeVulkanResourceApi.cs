@@ -200,6 +200,7 @@ namespace KhaozEngine.Tests.Gpu
         /// <inheritdoc/>
         public void DestroySampler(ulong sampler)
         {
+            FailIfAsked("vkDestroySampler");
             RequireLive(sampler, "vkDestroySampler");
             _live.Remove(sampler);
             _log.Add($"vkDestroySampler {Hex(sampler)}");

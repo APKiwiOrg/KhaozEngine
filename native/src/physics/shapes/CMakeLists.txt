@@ -16,7 +16,7 @@ target_sources(khaoz_native_physics_objects PRIVATE
 )
 
 if(MSVC)
-    set(shapes_fp_options "/FI${PROJECT_SOURCE_DIR}/src/physics/world/fp_environment.hpp")
+    set(shapes_fp_options "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
 else()
     set(shapes_fp_options -frounding-math)
 endif()

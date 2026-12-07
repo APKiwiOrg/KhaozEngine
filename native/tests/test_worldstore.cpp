@@ -7,11 +7,10 @@
 
 #include <array>
 #include <concepts>
-#include <condition_variable>
 #include <cstring>
 #include <exception>
+#include <latch>
 #include <memory>
-#include <mutex>
 #include <thread>
 
 namespace {
@@ -153,52 +152,44 @@ TEST_SUITE("worldstore") {
             doc.draft<sample_block>(center, change_cause::edit).value = value;
             doc.publish();
         };
-        const auto initial = doc.lease_current()->generation();
-        std::mutex mutex;
-        std::condition_variable_any progress;
-        uint64_t checkpoint = initial;
-        uint64_t sampled = initial;
+        constexpr int last = 2'000;
+        publish(1);
+        const auto held = doc.lease_current();
+        REQUIRE(is_complete(*held));
+        std::latch start(2);
         std::exception_ptr reader_error;
         bool complete = true;
         std::jthread reader([&](const std::stop_token& stop) {
+            start.arrive_and_wait();
             try {
-                version_lease first;
-                std::unique_lock lock(mutex);
-                while (progress.wait(lock, stop, [&] { return checkpoint != sampled; })) {
-                    const auto expected = checkpoint;
-                    lock.unlock();
-                    auto lease = doc.lease_current();
-                    complete = lease->generation() == expected && is_complete(*lease) && complete;
-                    if (!first.get())
-                        first = std::move(lease);
-                    complete = first->generation() == initial + 1 && is_complete(*first) && complete;
-                    lock.lock();
-                    sampled = expected;
-                    progress.notify_all();
-                }
+                auto previous = held->generation();
+                do {
+                    const auto lease = doc.lease_current();
+                    const auto generation = lease->generation();
+                    if (generation < previous || generation > last || !is_complete(*lease) || held->generation() != 1 ||
+                        !is_complete(*held)) {
+                        complete = false;
+                        break;
+                    }
+                    previous = generation;
+                } while (!stop.stop_requested());
             } catch (...) {
-                std::scoped_lock lock(mutex);
                 reader_error = std::current_exception();
-                progress.notify_all();
             }
         });
 
-        int published = 0;
-        for (int target : {1, 500, 1000, 1500, 2000}) {
-            while (published < target)
-                publish(static_cast<int>(initial) + ++published);
-            std::unique_lock lock(mutex);
-            checkpoint = initial + static_cast<uint64_t>(target);
-            progress.notify_all();
-            progress.wait(lock, [&] { return sampled == checkpoint || reader_error; });
-            if (reader_error)
-                std::rethrow_exception(reader_error);
-        }
+        start.arrive_and_wait();
+        for (int value = 2; value <= last; ++value)
+            publish(value);
         reader.request_stop();
         reader.join();
+        if (reader_error)
+            std::rethrow_exception(reader_error);
 
         CHECK(complete);
-        CHECK(doc.lease_current()->generation() == initial + 2000);
+        const auto final = doc.lease_current();
+        CHECK(final->generation() == last);
+        CHECK(is_complete(*final));
     }
 
     TEST_CASE("ProductGenerationTracksNeighbourInputs") {
@@ -279,6 +270,61 @@ TEST_SUITE("worldstore") {
         doc.draft<sample_block>(center, change_cause::edit).value = 10;
         doc.publish();
         CHECK_FALSE(newest.expired());
+    }
+
+    TEST_CASE("ProductRetentionFollowsSnapshotsWhenInputListsChange") {
+        document doc;
+        product_cache cache;
+        constexpr std::array primary{center};
+        constexpr std::array fallback{neighbour};
+        const auto read_center = [](const version& snapshot) {
+            return std::make_shared<const int>(sample_at(snapshot, center).value);
+        };
+        const auto read_neighbour = [](const version& snapshot) {
+            return std::make_shared<const int>(sample_at(snapshot, neighbour).value);
+        };
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 3;
+        const auto v1 = doc.publish();
+        auto first = cache.get_or_build<int>(test_product, fallback, *v1, read_neighbour);
+        doc.draft<sample_block>(center, change_cause::edit).value = 7;
+        const auto v2 = doc.publish();
+        auto primary_value = cache.get_or_build<int>(test_product, primary, *v2, read_center);
+
+        const auto v3 = doc.publish();
+        CHECK(cache.get_or_build<int>(test_product, fallback, *v3, read_neighbour).get() == first.get());
+        const std::weak_ptr<const int> obsolete = primary_value;
+        primary_value.reset();
+        CHECK(obsolete.expired());
+        const std::weak_ptr<const int> current = first;
+        first.reset();
+        REQUIRE_FALSE(current.expired());
+
+        auto historical = cache.get_or_build<int>(test_product, primary, *v2, read_center);
+        CHECK(*historical == 7);
+        const std::weak_ptr<const int> rebuilt = historical;
+        historical.reset();
+        CHECK(rebuilt.expired());
+        CHECK_FALSE(current.expired());
+
+        const auto v4 = doc.publish();
+        auto newest = cache.get_or_build<int>(test_product, primary, *v4, read_center);
+        CHECK(*newest == 7);
+        const std::weak_ptr<const int> latest = newest;
+        newest.reset();
+        CHECK_FALSE(latest.expired());
+        CHECK(current.expired());
+
+        const auto v5 = doc.publish();
+        auto fresh_fallback = cache.get_or_build<int>(test_product, fallback, *v5, read_neighbour);
+        const std::weak_ptr<const int> fallback_latest = fresh_fallback;
+        fresh_fallback.reset();
+        const auto retained_fallback = fallback_latest.lock();
+        REQUIRE(retained_fallback.get() != nullptr);
+        CHECK(latest.expired());
+
+        constexpr std::array extended_fallback{neighbour, unrelated};
+        CHECK(cache.get_or_build<int>(test_product, extended_fallback, *v5, read_neighbour).get() !=
+              retained_fallback.get());
     }
 
     TEST_CASE("DestroyingCacheReleasesProductsWhileVersionsLive") {

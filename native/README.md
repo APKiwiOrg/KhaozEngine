@@ -56,8 +56,10 @@ Physics and world data compile with precise floating-point options and contracti
 targets, Jolt and CORE-MATH, including the Windows clang-cl sub-build.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) confines direct FP environment writes
 in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test probes, and requires
-FP environment access when compiling a translation unit that uses the guard. Inline assembly in
-physics and world data sources and tests belongs in the shared guard. Pass the same
+FP environment access when compiling a translation unit that uses the guard. Windows boundaries
+force-include the [shared pragma header](src/common/fp_environment.hpp). Product CI audits each
+shipping RID's compile database against its source snapshot and also audits the Linux sanitizer build.
+Inline assembly in physics and world data sources and tests belongs in the shared guard. Pass the same
 semicolon-separated domains as CMake via `--domains` and use `--no-tests` for a build without testing.
 
 ### Platform domain
@@ -831,12 +833,19 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath` ABI.
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
-Math calls preserve those controls and may raise IEEE status flags.
+Math calls preserve those controls and may raise IEEE status flags. The managed
+[WorldTrace test](../KhaozEngine.WorldData.Tests/MathTraceTests.cs) compares the
+[committed math trace digest](../KhaozEngine.WorldData.Tests/Goldens/math.trace.sha256) on all four
+shipping RIDs.
 
 The internal JSON reader uses yyjson to accept comments and trailing commas. Nodes and their
 text views borrow the document during the read callback. Number nodes preserve their original
 tokens. Within that callback, fast_float rounds complete JSON numbers directly to the requested
-IEEE width on every RID. A rejected token leaves the destination unchanged.
+IEEE width on every RID, including signed zero, subnormals and signed infinity. Malformed tokens
+and valid numeric prefixes followed by extra input have distinct statuses and leave the
+destination unchanged. Object traversal visits every member in source order. Lookup chooses
+last-wins or duplicate refusal and uses either exact names or .NET ordinal case-insensitive
+matching for ASCII keys.
 
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
 The numeric helpers require the active FP scope. The reader passes it to the callback
@@ -866,9 +875,11 @@ requested direction and the generation and cause of the latest change to that ke
 An absent block keeps its last removal generation in the version. Product generations
 take the maximum last-change generation of the declared input keys, counting zero for
 a key that has never appeared. This invalidates products when an input disappears,
-including when it was older than the other inputs. The cache retains the newest
-product for each product key and type. A matching historical product stays reusable
-while a caller holds it and can be rebuilt on the next request after release.
+including when it was older than the other inputs. Reuse requires matching dependency keys
+and their change stamp. For each product key and type, the cache retains the result used by the
+latest requested snapshot within the document, even when that snapshot reuses an older product.
+A matching historical product stays reusable while a caller holds it and can be rebuilt on the
+next request after release.
 Builders use the borrowed snapshot during the call and return products independent
 of version leases.
 

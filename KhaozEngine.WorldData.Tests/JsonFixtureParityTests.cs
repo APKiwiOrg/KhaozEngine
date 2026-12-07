@@ -174,6 +174,17 @@ public sealed class JsonFixtureParityTests
                 .Append(Render(MapDocOptions(false), writer => writer.WriteStringValue(value))).Append('\n');
         }
 
+        byte[] encoded = new byte[18];
+        foreach (string hex in new[] { "E282", "EDA080" })
+        {
+            byte[] malformed = Convert.FromHexString(hex);
+            OperationStatus status = JavaScriptEncoder.Default.EncodeUtf8(malformed, encoded, out int consumed, out int written);
+            Assert.Equal(OperationStatus.Done, status);
+            Assert.Equal(malformed.Length, consumed);
+            rows.Append("bytes\t").Append(hex).Append("\t\"")
+                .Append(Encoding.UTF8.GetString(encoded.AsSpan(0, written))).Append("\"\n");
+        }
+
         return rows.ToString();
     }
 

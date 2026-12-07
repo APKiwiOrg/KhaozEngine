@@ -60,10 +60,13 @@ class product_cache {
 
     struct product_history {
         std::shared_ptr<const cached_product> find(const product_request& request) const;
+        std::shared_ptr<const cached_product> promote(const product_request& request,
+                                                      const std::shared_ptr<const cached_product>& product);
 
         std::vector<recorded_product> recorded;
         std::shared_ptr<const cached_product> latest;
         std::weak_ptr<const version::lineage> latest_owner;
+        uint64_t latest_generation = 0;
     };
 
     std::shared_ptr<const cached_product> find(const product_request& request);

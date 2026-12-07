@@ -6,7 +6,7 @@ target_sources(khaoz_native_physics_objects PRIVATE
     ${world_fp_boundaries})
 
 if(MSVC)
-    set(world_fp_options "/FI${CMAKE_CURRENT_SOURCE_DIR}/fp_environment.hpp")
+    set(world_fp_options "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
 else()
     set(world_fp_options -frounding-math)
 endif()

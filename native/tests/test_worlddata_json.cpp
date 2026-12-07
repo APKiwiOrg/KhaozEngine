@@ -5,6 +5,7 @@
 #include "worlddata/json/json_reader.hpp"
 #include "worlddata/json/json_writer.hpp"
 
+#include <array>
 #include <bit>
 #include <cfenv>
 #include <charconv>
@@ -15,6 +16,8 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include <doctest/doctest.h>
 
@@ -76,7 +79,7 @@ template <typename Float, typename Bits>
 void check_number_parse(const khaoz::fp::FpScope& scope, std::string_view file) {
     check_number_rows<Bits>(file, [&scope](Bits bits, std::string_view text) {
         Float actual{};
-        REQUIRE(parse_number(scope, text, actual));
+        REQUIRE((parse_number(scope, text, actual) == number_status::parsed));
         REQUIRE(std::bit_cast<Bits>(actual) == bits);
     });
 }
@@ -88,6 +91,68 @@ std::string decode_hex(std::string_view text) {
         decoded.push_back(std::bit_cast<char>(parse_hex<std::uint8_t>(text.substr(offset, 2))));
     }
     return decoded;
+}
+
+std::array<std::string_view, 3> fixture_columns(std::string_view row) {
+    const auto first = row.find('\t');
+    REQUIRE(first != std::string_view::npos);
+    const auto second = row.find('\t', first + 1);
+    REQUIRE(second != std::string_view::npos);
+    return {row.substr(0, first), row.substr(first + 1, second - first - 1), row.substr(second + 1)};
+}
+
+struct number_read_case {
+    std::string_view token;
+    std::string_view expected;
+};
+
+template <typename Float, typename Bits> void check_number_read(const khaoz::fp::FpScope& scope, number_read_case row) {
+    const auto [token, expected] = row;
+    Float actual{42};
+    const auto status = parse_number(scope, token, actual);
+    if (expected == "malformed" || expected == "partial") {
+        const auto refusal = expected == "malformed" ? number_status::malformed : number_status::partial;
+        CHECK((status == refusal));
+        CHECK(actual == Float{42});
+    } else {
+        REQUIRE((status == number_status::parsed));
+        CHECK(std::bit_cast<Bits>(actual) == parse_hex<Bits>(expected));
+    }
+}
+
+using member_row = std::pair<std::string, std::string>;
+
+std::pair<std::string, std::vector<member_row>> member_fixture(std::string_view group) {
+    auto input = open_fixture("member-read.txt");
+    std::string source;
+    REQUIRE(std::getline(input, source).good());
+    std::vector<member_row> expected;
+    for (std::string row; std::getline(input, row);) {
+        const auto [kind, name, value] = fixture_columns(row);
+        if (kind == group)
+            expected.emplace_back(decode_hex(name), value);
+    }
+    REQUIRE(input.eof());
+    REQUIRE_FALSE(expected.empty());
+    return {std::move(source), std::move(expected)};
+}
+
+void check_lookup_rows(std::string_view group, duplicate_policy duplicates, name_matching matching) {
+    const auto [source, rows] = member_fixture(group);
+    REQUIRE(reader::read(source, [&](const khaoz::fp::FpScope&, node root) {
+        for (const auto& [name, expected] : rows) {
+            CAPTURE(name);
+            const auto result = root.find(name, duplicates, matching);
+            if (expected == "duplicate" || expected == "missing") {
+                const auto refusal = expected == "duplicate" ? lookup_status::duplicate : lookup_status::missing;
+                CHECK((result.status == refusal));
+                CHECK((result.value.kind() == value_kind::missing));
+            } else {
+                REQUIRE((result.status == lookup_status::found));
+                CHECK(result.value.number_text() == expected);
+            }
+        }
+    }));
 }
 
 void write_sample(writer& json) {
@@ -137,21 +202,64 @@ TEST_SUITE("worlddata_json") {
         check_number_parse<double, std::uint64_t>(scope, "numbers-double.txt");
     }
 
+    TEST_CASE("NumberRangeAndRefusalsMatchSystemTextJson") {
+        const khaoz::fp::FpScope scope;
+        auto input = open_fixture("number-read.txt");
+        std::size_t count = 0;
+        for (std::string row; std::getline(input, row); ++count) {
+            const auto [token, single, wide] = fixture_columns(row);
+            CAPTURE(row);
+            check_number_read<float, std::uint32_t>(scope, {.token = token, .expected = single});
+            check_number_read<double, std::uint64_t>(scope, {.token = token, .expected = wide});
+        }
+        REQUIRE(input.eof());
+        REQUIRE(count > 0);
+    }
+
+    TEST_CASE("MemberTraversalPreservesOrderAndDuplicates") {
+        const auto [document, expected] = member_fixture("ordered");
+        std::vector<member_row> actual;
+        REQUIRE(reader::read(document, [&](const khaoz::fp::FpScope&, node root) {
+            root.for_each_member(
+                [&](std::string_view name, node value) { actual.emplace_back(name, value.number_text()); });
+        }));
+        REQUIRE(actual.size() == expected.size());
+        for (std::size_t index = 0; index < expected.size(); ++index) {
+            CAPTURE(index);
+            CHECK(actual[index].first == expected[index].first);
+            CHECK(actual[index].second == expected[index].second);
+        }
+    }
+
+    TEST_CASE("MemberLookupReturnsTheLastDuplicate") {
+        check_lookup_rows("last", duplicate_policy::last_wins, name_matching::exact);
+    }
+
+    TEST_CASE("MemberLookupRefusesDuplicates") {
+        check_lookup_rows("unique", duplicate_policy::refuse, name_matching::exact);
+    }
+
+    TEST_CASE("MemberLookupMatchesExactNames") {
+        check_lookup_rows("exact", duplicate_policy::last_wins, name_matching::exact);
+    }
+
+    TEST_CASE("MemberLookupMatchesDotNetOrdinalIgnoreCaseForAsciiKeys") {
+        check_lookup_rows("ignore-case", duplicate_policy::last_wins, name_matching::ordinal_ignore_case_ascii);
+        check_lookup_rows("ignore-case-unique", duplicate_policy::refuse, name_matching::ordinal_ignore_case_ascii);
+    }
+
     TEST_CASE("EscapingMatchesFixtures") {
         auto input = open_fixture("strings.txt");
         std::size_t count = 0;
         for (std::string row; std::getline(input, row); ++count) {
-            const auto first = row.find('\t');
-            REQUIRE(first != std::string::npos);
-            const auto second = row.find('\t', first + 1);
-            REQUIRE(second != std::string::npos);
-            const std::string_view text(row);
+            const auto [label, bytes, expected] = fixture_columns(row);
             CAPTURE(count);
-            CAPTURE(text.substr(0, first));
+            CAPTURE(label);
+            CAPTURE(bytes);
             std::string actual = "\"";
-            append_escaped(actual, decode_hex(text.substr(first + 1, second - first - 1)));
+            append_escaped(actual, decode_hex(bytes));
             actual.push_back('"');
-            REQUIRE(actual == text.substr(second + 1));
+            REQUIRE(actual == expected);
         }
         REQUIRE(input.eof());
         REQUIRE(count > 0);
@@ -184,8 +292,8 @@ TEST_SUITE("worlddata_json") {
             CAPTURE(row.text);
             float single{};
             double wide{};
-            REQUIRE(parse_number(scope, row.text, single));
-            REQUIRE(parse_number(scope, row.text, wide));
+            REQUIRE((parse_number(scope, row.text, single) == number_status::parsed));
+            REQUIRE((parse_number(scope, row.text, wide) == number_status::parsed));
             CHECK(std::bit_cast<std::uint32_t>(single) == row.direct);
             CHECK(std::bit_cast<std::uint32_t>(static_cast<float>(wide)) == row.through_double);
         }
@@ -197,7 +305,7 @@ TEST_SUITE("worlddata_json") {
         })";
         REQUIRE(reader::read(source, [](const khaoz::fp::FpScope&, node root) {
             CHECK((root.kind() == value_kind::object));
-            const auto items = root.find("items");
+            const auto items = root.find("items", duplicate_policy::last_wins, name_matching::exact).value;
             REQUIRE(items.size() == 6);
             CHECK((items.at(0).kind() == value_kind::number));
             CHECK(items.at(0).number_text() == "-0");
@@ -207,7 +315,8 @@ TEST_SUITE("worlddata_json") {
             CHECK((items.at(4).kind() == value_kind::null));
             CHECK(items.at(5).string() == std::string_view("a\0b", 3));
             CHECK((items.at(6).kind() == value_kind::missing));
-            CHECK((root.find("missing").kind() == value_kind::missing));
+            CHECK((root.find("missing", duplicate_policy::last_wins, name_matching::exact).status ==
+                   lookup_status::missing));
         }));
         CHECK_FALSE(
             reader::read("[1, 02]", [](const khaoz::fp::FpScope&, node) { FAIL("Invalid JSON reached the visitor"); }));
@@ -241,9 +350,9 @@ TEST_SUITE("worlddata_json") {
         REQUIRE(reader::read(source, [&](const khaoz::fp::FpScope& scope, node root) {
             CHECK(std::fetestexcept(FE_ALL_EXCEPT) == 0);
             khaoz::test::check_solver_fp(khaoz::test::observe_fp());
-            CHECK(parse_number(scope, root.at(0).number_text(), ordinary));
-            CHECK(parse_number(scope, root.at(1).number_text(), tiny));
-            CHECK(parse_number(scope, root.at(2).number_text(), wide));
+            CHECK((parse_number(scope, root.at(0).number_text(), ordinary) == number_status::parsed));
+            CHECK((parse_number(scope, root.at(1).number_text(), tiny) == number_status::parsed));
+            CHECK((parse_number(scope, root.at(2).number_text(), wide) == number_status::parsed));
         }));
         CHECK(std::bit_cast<std::uint32_t>(ordinary) == 0x3DCCCCCDU);
         CHECK(std::bit_cast<std::uint32_t>(tiny) == 1U);

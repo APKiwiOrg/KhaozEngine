@@ -18,10 +18,19 @@ namespace khaoz::worlddata::json {
 
 enum class value_kind : std::uint8_t { missing, null, boolean, number, string, array, object };
 
+enum class number_status : std::uint8_t { parsed, malformed, partial };
+enum class duplicate_policy : std::uint8_t { last_wins, refuse };
+enum class name_matching : std::uint8_t { exact, ordinal_ignore_case_ascii };
+enum class lookup_status : std::uint8_t { found, missing, duplicate };
+
+struct lookup_result;
+
 class node {
   public:
     [[nodiscard]] value_kind kind() const noexcept;
-    [[nodiscard]] node find(std::string_view key) const noexcept;
+    [[nodiscard]] lookup_result find(std::string_view key, duplicate_policy duplicates,
+                                     name_matching matching) const noexcept;
+    void for_each_member(const std::function<void(std::string_view, node)>& visit) const;
     [[nodiscard]] node at(std::size_t index) const noexcept;
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] std::string_view string() const noexcept;
@@ -33,6 +42,11 @@ class node {
     explicit node(const yyjson_val* value) noexcept;
 
     const yyjson_val* value_;
+};
+
+struct lookup_result {
+    lookup_status status;
+    node value;
 };
 
 class reader {
@@ -49,7 +63,7 @@ class reader {
     std::unique_ptr<yyjson_doc, doc_deleter> document_;
 };
 
-[[nodiscard]] bool parse_number(const fp::FpScope&, std::string_view text, float& value) noexcept;
-[[nodiscard]] bool parse_number(const fp::FpScope&, std::string_view text, double& value) noexcept;
+[[nodiscard]] number_status parse_number(const fp::FpScope&, std::string_view text, float& value) noexcept;
+[[nodiscard]] number_status parse_number(const fp::FpScope&, std::string_view text, double& value) noexcept;
 
 } // namespace khaoz::worlddata::json

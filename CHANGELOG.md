@@ -8,6 +8,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-07
 
+- `KhaozEngine.Native` adds the `worlddata` domain with the `worldstore` and `worldmath` ABI areas.
+  The native ABI rises to 22. The renamed `check-native-fp-scope.py` and
+  `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
+  and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
 - **Breaking.** GPU factories accept compiled shader programs. Removed `CreateShadersFromSpirv`,
   `CreateComputeShaderFromSpirv`, `ShaderValidation.ValidatePair`, `ShaderValidation.ValidateCompute`,
   `KhaozEngineD3D11.ValidateShaderPair`, `KhaozEngineD3D11.ValidateComputeShader` and the runtime GLSL

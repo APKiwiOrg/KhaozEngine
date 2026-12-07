@@ -2,6 +2,7 @@
 
 #include "common/fp_scope.hpp"
 
+#include <algorithm>
 #include <system_error>
 
 #include <fast_float/fast_float.h>
@@ -10,20 +11,30 @@
 namespace khaoz::worlddata::json {
 namespace {
 
-template <typename Float> bool parse_float(const fp::FpScope&, std::string_view text, Float& value) noexcept {
+template <typename Float> number_status parse_float(const fp::FpScope&, std::string_view text, Float& value) noexcept {
     if (text.empty()) {
-        return false;
+        return number_status::malformed;
     }
 
     Float parsed{};
     const char* begin = text.data();
     const char* end = begin + text.size();
     const auto result = fast_float::from_chars(begin, end, parsed, fast_float::chars_format::json);
-    if (result.ec != std::errc{} || result.ptr != end) {
-        return false;
+    // fast_float writes the rounded signed zero or infinity even when it reports a range error.
+    if (result.ec != std::errc{} && result.ec != std::errc::result_out_of_range)
+        return number_status::malformed;
+    if (result.ptr != end) {
+        // System.Text.Json recognizes a number prefix only at a JSON delimiter.
+        constexpr std::string_view delimiters = ",}] \n\r\t/";
+        return delimiters.find(*result.ptr) != std::string_view::npos ? number_status::partial
+                                                                      : number_status::malformed;
     }
     value = parsed;
-    return true;
+    return number_status::parsed;
+}
+
+char ascii_lower(char value) noexcept {
+    return value >= 'A' && value <= 'Z' ? static_cast<char>(value + ('a' - 'A')) : value;
 }
 
 } // namespace
@@ -49,8 +60,27 @@ value_kind node::kind() const noexcept {
     }
 }
 
-node node::find(std::string_view key) const noexcept {
-    return node(yyjson_obj_getn(value_, key.empty() ? "" : key.data(), key.size()));
+lookup_result node::find(std::string_view key, duplicate_policy duplicates, name_matching matching) const noexcept {
+    const yyjson_val* found = nullptr;
+    auto members = yyjson_obj_iter_with(value_);
+    while (auto* name = yyjson_obj_iter_next(&members)) {
+        const auto spelling = node(name).string();
+        const bool matches = matching == name_matching::exact
+                                 ? spelling == key
+                                 : std::ranges::equal(spelling, key, std::ranges::equal_to{}, ascii_lower, ascii_lower);
+        if (!matches)
+            continue;
+        if (found != nullptr && duplicates == duplicate_policy::refuse)
+            return {lookup_status::duplicate, node(nullptr)};
+        found = yyjson_obj_iter_get_val(name);
+    }
+    return {found == nullptr ? lookup_status::missing : lookup_status::found, node(found)};
+}
+
+void node::for_each_member(const std::function<void(std::string_view, node)>& visit) const {
+    auto members = yyjson_obj_iter_with(value_);
+    while (auto* name = yyjson_obj_iter_next(&members))
+        visit(node(name).string(), node(yyjson_obj_iter_get_val(name)));
 }
 
 node node::at(std::size_t index) const noexcept { return node(yyjson_arr_get(value_, index)); }
@@ -91,10 +121,10 @@ bool reader::read(std::string_view text, const std::function<void(const fp::FpSc
     return true;
 }
 
-bool parse_number(const fp::FpScope& scope, std::string_view text, float& value) noexcept {
+number_status parse_number(const fp::FpScope& scope, std::string_view text, float& value) noexcept {
     return parse_float(scope, text, value);
 }
-bool parse_number(const fp::FpScope& scope, std::string_view text, double& value) noexcept {
+number_status parse_number(const fp::FpScope& scope, std::string_view text, double& value) noexcept {
     return parse_float(scope, text, value);
 }
 

@@ -21,7 +21,7 @@ BOUNDARIES = (
 ABI_VERSION = "src/abi/abi_version.cpp"
 WORKER_POOL = "src/physics/world/worker_pool.cpp"
 WORLDDATA_MATH = "src/worlddata/math/portable_math.cpp"
-ENVIRONMENT_HEADER = "src/physics/world/fp_environment.hpp"
+ENVIRONMENT_HEADER = "src/common/fp_environment.hpp"
 
 
 class NativeFpScopeTests(unittest.TestCase):
@@ -83,6 +83,23 @@ class NativeFpScopeTests(unittest.TestCase):
         self.assert_passed(self.run_guard("--domains=worlddata", "--tests"))
         del self.entries[WORLDDATA_MATH]
         self.assert_rejected(self.run_guard("--domains=worlddata", "--tests"), WORLDDATA_MATH)
+
+    def test_worlddata_msvc_precise_requires_the_shared_forced_header_at_the_boundary(self):
+        source = "src/worlddata/json/json_reader.cpp"
+        self.write_source(source, '#include "common/fp_scope.hpp"\n')
+        command = f"cl.exe /fp:precise /I src /c {source}"
+        self.entries = {
+            source: {
+                "directory": str(self.native),
+                "file": source,
+                "command": f"{command} /FIcommon/fp_environment.hpp",
+            },
+            ABI_VERSION: self.entries[ABI_VERSION],
+        }
+        selection = ("--domains=worlddata", "--no-tests")
+        self.assert_passed(self.run_guard(*selection))
+        self.entries[source]["command"] = command
+        self.assert_rejected(self.run_guard(*selection), source)
 
     def test_physics_without_testing_does_not_require_test_boundaries(self):
         self.entries = {source: entry for source, entry in self.entries.items() if not source.startswith("tests/")}
@@ -208,7 +225,7 @@ g" asm("nop"); )tag";
     def test_msvc_force_include_by_include_path_leaks(self):
         self.entries[ABI_VERSION]["command"] = (
             r'"C:\Program Files\MSVC\cl.exe" /fp:precise /I src '
-            f"/FIphysics/world/fp_environment.hpp /c {ABI_VERSION}"
+            f"/FIcommon/fp_environment.hpp /c {ABI_VERSION}"
         )
         self.assertEqual(self.run_guard().returncode, 1)
 
@@ -222,9 +239,9 @@ g" asm("nop"); )tag";
         shadow = "shadow"
         self.write_source(f"{shadow}/fp_environment.hpp", "")
         command = f"cl.exe /fp:precise /FIfp_environment.hpp /c {WORKER_POOL}"
-        self.entries[WORKER_POOL]["command"] = f"{command} /external:I src/physics/world /I {shadow}"
+        self.entries[WORKER_POOL]["command"] = f"{command} /external:I src/common /I {shadow}"
         self.assert_passed(self.run_guard())
-        self.entries[WORKER_POOL]["command"] = f"{command} /I{shadow} /external:Isrc/physics/world"
+        self.entries[WORKER_POOL]["command"] = f"{command} /I{shadow} /external:Isrc/common"
         self.assert_rejected(self.run_guard(), WORKER_POOL)
 
     def test_msvc_unresolved_forced_header_fails_even_with_strict_fp(self):
@@ -244,7 +261,7 @@ g" asm("nop"); )tag";
     def test_msvc_force_include_upper_case_by_include_path_leaks(self):
         self.entries[ABI_VERSION]["command"] = (
             r'"C:\Program Files\MSVC\cl.exe" /fp:precise /I src '
-            f"/FIphysics/world/FP_ENVIRONMENT.HPP /c {ABI_VERSION}"
+            f"/FIcommon/FP_ENVIRONMENT.HPP /c {ABI_VERSION}"
         )
         self.assertEqual(self.run_guard().returncode, 1)
 

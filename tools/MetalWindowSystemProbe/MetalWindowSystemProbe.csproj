@@ -5,6 +5,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../KhaozEngine.Gpu.Metal/KhaozEngine.Gpu.Metal.csproj" />
+    <ProjectReference Include="../../KhaozEngine.Gpu.Metal/KhaozEngine.Gpu.Metal.csproj" />
   </ItemGroup>
 </Project>

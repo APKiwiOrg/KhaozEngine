@@ -24,7 +24,7 @@ jobs:
       - name: Build
         shell: bash
         run: |
-          probe=native/probes/metal-window-system
+          probe=tools/MetalWindowSystemProbe
           output="$RUNNER_TEMP/metal-window-bin"
           receipt="$RUNNER_TEMP/metal-window-receipt"
           mkdir -p local-feed "$output" "$receipt"

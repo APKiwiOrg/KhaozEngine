@@ -4,6 +4,7 @@
 import argparse
 import json
 import re
+from bisect import bisect_right
 from pathlib import Path
 
 from compile_commands import compile_arguments, is_msvc_driver
@@ -18,25 +19,26 @@ FP_DOMAINS = {"physics", "worlddata"}
 FIRST_PARTY_INCLUDE_ROOTS = (NATIVE / "src", NATIVE / "include", NATIVE / "tests")
 COMMENT = r"/\*.*?\*/|//[^\n]*"
 STRING = r'"(?:\\.|[^"\\])*"'
-RAW_STRING = r'R"(?P<delimiter>[^()\s\\]{0,16})\(.*?\)(?P=delimiter)"'
+RAW_STRING_START = r'(?<!\w)(?:u8|[uUL])?R"'
+RAW_STRING_BODY = re.compile(r'(?P<delimiter>[^()\s\\]{0,16})\(.*?\)(?P=delimiter)"', re.S)
 CHARACTER = r"'(?:\\.|[^'\\])*'"
-INCLUDES_OR_COMMENTS = re.compile(
-    rf'^[ \t]*#[ \t]*include[ \t]*"(?P<operand>[^"\n]+)"|{COMMENT}|{RAW_STRING}|{STRING}|{CHARACTER}',
-    re.MULTILINE | re.DOTALL,
-)
+PP_NUMBER = r"(?<!\w)\.?[0-9](?:[eEpP][+-]|[\w.]|'[a-zA-Z_0-9])*"
+LINE_SPLICE = re.compile(r"\\[ \t\v\f]*\n")
 COMPILED_SUFFIXES = {".c", ".cc", ".cpp", ".cxx"}
 ENVIRONMENT_HEADER = NATIVE / "src/physics/world/fp_environment.hpp"
 SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".inc", ".ipp", ".tpp"}
 FP_ACCESS_NAME = r"(?:STDC[ \t]+)?fenv_access\b"
 FP_PRAGMA_OPERATOR = r'\b_Pragma[ \t]*\([ \t]*"[ \t]*'
 SOURCE_TOKENS = re.compile(
-    rf'(?P<fp_operator>(?i:{FP_PRAGMA_OPERATOR}{FP_ACCESS_NAME}[^"\n]*"))'
-    rf'|(?P<assembly>\b(?:asm|__asm(?:__)?)\b)|{COMMENT}|{RAW_STRING}|{STRING}|{CHARACTER}',
-    re.S,
+    rf'^[ \t]*#[ \t]*include[ \t]*"(?P<include>[^"\n]+)"'
+    rf'|(?P<fp_operator>(?i:{FP_PRAGMA_OPERATOR}{FP_ACCESS_NAME}[^"\n]*"))'
+    rf'|(?P<assembly>\b(?:asm|__asm(?:__)?)\b)|{COMMENT}|(?P<raw_start>{RAW_STRING_START})'
+    rf'|{STRING}|{PP_NUMBER}|{CHARACTER}',
+    re.M | re.S,
 )
 FP_PRAGMA = re.compile(
-    rf"(?:^[ \t]*#[ \t]*pragma[ \t]+|{FP_PRAGMA_OPERATOR}|\b__pragma[ \t]*\([ \t]*)"
-    rf"{FP_ACCESS_NAME}(?:[ \t(]+(on|off|default)\b)?",
+    rf"(?:^[ \t]*(?P<directive>#)[ \t]*pragma[ \t]+|{FP_PRAGMA_OPERATOR}|\b__pragma[ \t]*\([ \t]*)"
+    rf"{FP_ACCESS_NAME}(?:[ \t(]+(?P<mode>on|off|default)\b)?",
     re.MULTILINE | re.IGNORECASE,
 )
 FP_ENVIRONMENT_WRITE = re.compile(
@@ -106,30 +108,68 @@ def effective_fp_access(entry, header_enables_access, problems):
     return enabled_by
 
 
-def scan_source(source):
-    raw = source.read_text(encoding="utf-8")
-    assembly = []
+class SplicedSource:
+    def __init__(self, physical):
+        self.physical = physical
+        self.logical_splices = []
+        self.physical_splice_ends = []
+        self.removed_lengths = [0]
+        chunks = []
+        cursor = 0
+        for splice in LINE_SPLICE.finditer(physical):
+            chunks.append(physical[cursor:splice.start()])
+            self.logical_splices.append(splice.start() - self.removed_lengths[-1])
+            self.physical_splice_ends.append(splice.end())
+            self.removed_lengths.append(self.removed_lengths[-1] + len(splice[0]))
+            cursor = splice.end()
+        chunks.append(physical[cursor:])
+        self.logical = "".join(chunks)
 
-    def mask(match):
-        if match["fp_operator"]:
-            return match[0]
+    def physical_offset(self, logical_offset):
+        return logical_offset + self.removed_lengths[bisect_right(self.logical_splices, logical_offset)]
+
+    def physical_line(self, logical_offset):
+        return self.physical.count("\n", 0, self.physical_offset(logical_offset)) + 1
+
+    def tokens(self):
+        end = 0
+        while match := SOURCE_TOKENS.search(self.logical, end):
+            end = match.end()
+            if match["raw_start"]:
+                # [lex.pptoken] uses the physical spelling inside raw string quotes.
+                body_start = self.physical_offset(end - 1) + 1
+                if body := RAW_STRING_BODY.match(self.physical, body_start):
+                    removed = self.removed_lengths[bisect_right(self.physical_splice_ends, body.end())]
+                    end = body.end() - removed
+            yield match, end
+
+
+def scan_source(contents):
+    assembly = []
+    includes = []
+    masked = []
+    cursor = 0
+    for match, end in contents.tokens():
+        masked.append(contents.logical[cursor:match.start()])
+        token = contents.logical[match.start():end]
+        masked.append(token if match["fp_operator"] else re.sub(r"[^\n]", " ", token))
         if match["assembly"]:
             assembly.append(match.start())
-        return re.sub(r"[^\n]", " ", match[0])
+        if match["include"]:
+            includes.append(match["include"])
+        cursor = end
+    masked.append(contents.logical[cursor:])
+    return "".join(masked), assembly, includes
 
-    text = SOURCE_TOKENS.sub(mask, raw)
-    return raw, text, assembly
 
-
-def includes_scope(source, contents):
-    for match in INCLUDES_OR_COMMENTS.finditer(contents):
-        if operand := match["operand"]:
-            for parent in (source.parent, *FIRST_PARTY_INCLUDE_ROOTS):
-                resolved = (parent / operand).resolve()
-                if resolved.is_file():
-                    if resolved == SCOPE_HEADER:
-                        return True
-                    break
+def includes_scope(source, operands):
+    for operand in operands:
+        for parent in (source.parent, *FIRST_PARTY_INCLUDE_ROOTS):
+            resolved = (parent / operand).resolve()
+            if resolved.is_file():
+                if resolved == SCOPE_HEADER:
+                    return True
+                break
     return False
 
 
@@ -153,24 +193,26 @@ def audit_sources(problems, areas):
         for source in sorted((NATIVE / folder).rglob("*")):
             if source.suffix.lower() not in SOURCE_SUFFIXES or not source.is_file():
                 continue
-            raw, text, assembly = scan_source(source)
+            contents = SplicedSource(source.read_text(encoding="utf-8-sig"))
+            text, assembly, includes = scan_source(contents)
             pragmas = list(FP_PRAGMA.finditer(text))
             if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
-                if source in FP_TESTS or includes_scope(source, raw):
+                if source in FP_TESTS or includes_scope(source, includes):
                     boundaries.add(source)
             if source == ENVIRONMENT_HEADER:
-                header_enables_access = bool(pragmas and (pragmas[-1][1] or "").lower() == "on")
+                header_enables_access = bool(pragmas and (pragmas[-1]["mode"] or "").lower() == "on")
             else:
                 for pragma in pragmas:
-                    line = raw.count("\n", 0, pragma.start()) + 1
+                    start = pragma.start("directive") if pragma["directive"] else pragma.start()
+                    line = contents.physical_line(start)
                     problems.append(f"{source}:{line}: FP environment pragma outside {ENVIRONMENT_HEADER.name}")
             if source not in FP_ENVIRONMENT_WRITERS:
                 for write in FP_ENVIRONMENT_WRITE.finditer(text):
-                    line = raw.count("\n", 0, write.start()) + 1
+                    line = contents.physical_line(write.start())
                     problems.append(f"{source}:{line}: FP environment write outside {SCOPE_HEADER.name}")
             if assembly and source != SCOPE_HEADER and source_domain(source, areas) in FP_DOMAINS:
                 for offset in assembly:
-                    line = raw.count("\n", 0, offset) + 1
+                    line = contents.physical_line(offset)
                     problems.append(f"{source}:{line}: inline assembly outside {SCOPE_HEADER.name}")
     return header_enables_access, boundaries
 

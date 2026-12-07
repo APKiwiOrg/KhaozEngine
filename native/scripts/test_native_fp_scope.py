@@ -89,9 +89,12 @@ class NativeFpScopeTests(unittest.TestCase):
         self.assert_passed(self.run_guard("--domains=physics", "--no-tests"))
 
     def test_new_source_including_scope_requires_access(self):
-        for source in ("src/physics/shapes/geometry.cpp", "src/worlddata/math/portable_math.cpp"):
+        for source, include in (
+            ("src/physics/shapes/geometry.cpp", '#include "common/fp_scope.hpp"\n'),
+            (WORLDDATA_MATH, '#include "common/fp_\\\nscope.hpp"\n'),
+        ):
             with self.subTest(source=source):
-                self.write_source(source, '#include "common/fp_scope.hpp"\n')
+                self.write_source(source, include)
                 self.entries[source] = {
                     "directory": str(self.native),
                     "file": source,
@@ -135,7 +138,30 @@ class NativeFpScopeTests(unittest.TestCase):
 /* __asm__("nop"); */
 const char* example = "asm(\"nop\");";
 const char* raw_example = R"cpp()CPP" __asm("nop");)cpp";
+const char* spliced_raw = R"tag()ta\
+g" asm("nop"); )tag";
 ''')
+        self.assert_passed(self.run_guard())
+
+    def test_spliced_assembly_keyword_reports_its_physical_line(self):
+        self.write_source(WORLDDATA_MATH, 'void probe() {\n\\\n  a\\\nsm volatile("nop");\n}\n')
+        result = self.run_guard()
+        self.assert_rejected(result, WORLDDATA_MATH)
+        self.assertIn(f"/{WORLDDATA_MATH}:3:", result.stderr.replace("\\", "/"))
+
+    def test_inline_assembly_between_digit_separated_numbers_is_refused(self):
+        for number in ("1'000", "0x1'ab", "0b1'001", ".5'0e+1'0", "0x1.abP-1'0"):
+            with self.subTest(number=number):
+                fixture = (
+                    f"void probe() {{ auto left = {number};\n"
+                    '  asm("nop");\n'
+                    "  auto right = 2'000; }\n"
+                )
+                self.write_source(WORLDDATA_MATH, fixture)
+                self.assert_rejected(self.run_guard(), WORLDDATA_MATH)
+
+    def test_spliced_line_comment_can_mention_inline_assembly(self):
+        self.write_source(WORLDDATA_MATH, '// An example continues below. \\\nasm("nop");\n')
         self.assert_passed(self.run_guard())
 
     def test_inline_assembly_in_core_is_allowed(self):

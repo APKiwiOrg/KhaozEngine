@@ -372,8 +372,7 @@
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.Every_text_table_takes_its_times_from_the_one_operation_clock",
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.Recorded_chunks_prove_an_empty_base_when_the_pack_lost_its_manifests_until_the_registry_moves",
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.The_version_2_check_accepts_a_mismatch_only_when_another_host_already_moved_the_version_past_2",
-        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.ValidateOnly_refuses_version_3_naming_the_migration_and_writes_nothing",
-        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Dispose"
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.ValidateOnly_refuses_version_3_naming_the_migration_and_writes_nothing"
       ]
     },
     {

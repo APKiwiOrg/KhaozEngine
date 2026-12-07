@@ -6,6 +6,7 @@ Vendor paths are relative to this directory. Notice manifests and excerpts under
 
 | Component | Version | Upstream repository | Archive reference | Commit | License | Notice |
 | --- | --- | --- | --- | --- | --- | --- |
+| core-math | git20261204 | https://gitlab.inria.fr/core-math/core-math | e2e6db2d8dcbef1d586b0c7f10935822d0958d3e | e2e6db2d8dcbef1d586b0c7f10935822d0958d3e | MIT | `core-math/LICENSE` |
 | doctest | 2.5.0 | https://github.com/doctest/doctest | refs/tags/v2.5.0 | d44d4f6e66232d716af82f00a063759e9d0e50d6 | MIT | `doctest/LICENSE.txt` |
 | jolt | 5.7.0 | https://github.com/jrouwe/JoltPhysics | cf16769bb0ede9c45d57d06068ff0689e9702f5c | cf16769bb0ede9c45d57d06068ff0689e9702f5c | MIT | `notices/physics-jolt.txt` |
 | metal-cpp | macOS27.0.1_iOS27.0.1 | https://github.com/apple/metal-cpp | refs/tags/release/metal-cpp_macOS27.0.1_iOS27.0.1 | 8cdde68ae36a636c84cbb48ebcbc8f3b60251ea0 | Apache-2.0 | `metal-cpp/LICENSE.txt` |
@@ -39,7 +40,8 @@ patch context and compiles the generated header.
 
 A component pins its newest stable release, unless that release's stable line carries later memory-safety or
 security fixes to retained files. It then pins the stable-line commit with those fixes, the version reads
-`<release>+git<yyyymmdd>` and the archive reference is that commit. Upstream documentation Markdown is not
+`<release>+git<yyyymmdd>` and the archive reference is that commit. For CORE-MATH, which has no releases, the pin is the default branch commit.
+Upstream documentation Markdown is not
 retained, because the repository's dash and prose guards read every tracked Markdown file.
 
 Run `sh native/scripts/refresh-third-party.sh --check` to verify the complete inventory and hashes

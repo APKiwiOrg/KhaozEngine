@@ -13,7 +13,7 @@ import unittest
 from native_source import NATIVE, pack_source_identity
 from native_notices import MissingVendorNotice, render_notices
 from native_stage import LIBRARIES
-from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands
+from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
 from qualified_build import verify_build
 from test_native_pack import fixture, shipping_domains
 
@@ -185,6 +185,50 @@ add_library(khaoz_native SHARED core.c "${code}")
                     else:
                         with self.assertRaisesRegex(ValueError, "Unexpected command"):
                             shipping_compile_commands(build)
+
+    def test_worldmath_qualification_captures_the_nested_sources_and_headers(self):
+        with tempfile.TemporaryDirectory(prefix="worldmath qualification ") as temp:
+            build = Path(temp).resolve()
+            source = build / "source/native"
+            vendor = source / "third_party/core-math"
+            vendor.mkdir(parents=True)
+            (vendor / "vendor.h").write_text("#define VENDOR_VALUE 3\n")
+            (vendor / "vendor.c").write_text('#include "vendor.h"\nint vendor(void) { return VENDOR_VALUE; }\n')
+            (source / "core.c").write_text("int vendor(void); int core(void) { return vendor(); }\n")
+            (vendor / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.28)
+project(core_math_fixture LANGUAGES C)
+add_library(khaoz_core_math STATIC vendor.c)
+set_target_properties(khaoz_core_math PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "" SUFFIX ".lib")
+""")
+            (source / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.28)
+project(worldmath_fixture LANGUAGES C)
+add_library(khaoz_native_objects OBJECT core.c)
+set_target_properties(khaoz_native_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(khaoz_native SHARED)
+target_link_libraries(khaoz_native PRIVATE khaoz_native_objects)
+add_subdirectory(math)
+""")
+            (source / "math").mkdir()
+            (source / "math/CMakeLists.txt").write_text("""set(archive "${CMAKE_BINARY_DIR}/worldmath-core-math/khaoz_core_math.lib")
+add_custom_command(OUTPUT "${archive}"
+    COMMAND "${CMAKE_MAKE_PROGRAM}" -C worldmath-core-math khaoz_core_math
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" VERBATIM)
+add_custom_target(khaoz_core_math_build DEPENDS "${archive}")
+add_library(khaoz_core_math STATIC IMPORTED)
+set_target_properties(khaoz_core_math PROPERTIES IMPORTED_LOCATION "${archive}")
+add_dependencies(khaoz_core_math khaoz_core_math_build)
+target_link_libraries(khaoz_native_objects INTERFACE khaoz_core_math)
+""")
+            subprocess.run(["cmake", "-S", str(vendor), "-B", str(build / "worldmath-core-math"), "-G", "Ninja"],
+                           capture_output=True, check=True)
+            subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-G", "Ninja"],
+                           capture_output=True, check=True)
+            commands = shipping_compile_commands(build, worldmath_subbuild=True)
+            self.assertEqual({Path(entry["file"]).name for entry in commands}, {"core.c", "vendor.c"})
+            subprocess.run(["cmake", "--build", str(build), "--target", "khaoz_native"],
+                           capture_output=True, check=True)
+            self.assertEqual(shipping_notice_inputs(build, source, commands),
+                             ["third_party/core-math/vendor.c", "third_party/core-math/vendor.h"])
 
     def test_receipt_binds_the_database_and_the_built_library(self):
         with tempfile.TemporaryDirectory() as temp:

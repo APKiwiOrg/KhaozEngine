@@ -107,6 +107,21 @@ class FloorAuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit_target_flags("win-x64", [row])
 
+    def test_worldmath_requires_the_pinned_static_precise_x64_compiler_invocation(self):
+        build = Path(__file__).resolve().parent
+        clang = (build / "llvm/bin/clang-cl.exe").resolve()
+        source = "third_party/core-math/src/binary32/sin/sinf.c"
+        baseline = ["/MT", "/clang:-march=x86-64", "/clang:-fno-fast-math", "/clang:-ffp-contract=off"]
+        row = {"file": source, "directory": str(build / "worldmath-core-math"),
+               "arguments": [str(clang), *baseline, "/c", source]}
+        self.assertEqual(audit_target_flags("win-x64", [row], worldmath_clang=clang), ["/arch:sse2"])
+        for flag in ("/MD", "/fp:fast", "/clang:-march=x86-64-v2", "/clang:-ffp-contract=fast"):
+            rejected = {**row, "arguments": [*row["arguments"], flag]}
+            with self.subTest(flag=flag), self.assertRaises(ValueError):
+                audit_target_flags("win-x64", [rejected], worldmath_clang=clang)
+        with self.assertRaises(ValueError):
+            audit_target_flags("win-x64", [row], worldmath_clang=build / "different/clang-cl.exe")
+
     def test_allows_no_elf_isa_note_or_the_baseline_x64_note(self):
         for rid, note in (("linux-x64", ""), ("linux-arm64", ""),
                           ("linux-x64", "Properties: x86 ISA needed: x86-64-baseline")):

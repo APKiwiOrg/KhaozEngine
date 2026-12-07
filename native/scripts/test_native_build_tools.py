@@ -69,6 +69,23 @@ def recipe(directory, ninja_version="1.13.2"):
     }}}
 
 
+class NativeVendorRefreshTests(unittest.TestCase):
+    def test_core_math_pin_resolves_to_the_canonical_inria_commit_archive(self):
+        module = runpy.run_path(str(Path(__file__).with_name("refresh-third-party.py")))
+        commit = "e2e6db2d8dcbef1d586b0c7f10935822d0958d3e"
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "README.md").write_text(
+                f"| core-math | git20261204 | https://gitlab.inria.fr/core-math/core-math "
+                f"| {commit} | {commit} | MIT | `core-math/LICENSE` |\n", encoding="utf-8",
+            )
+            read_pins = module["read_pins"]
+            with patch.dict(read_pins.__globals__, ROOT=root):
+                self.assertEqual(read_pins(), {"core-math":
+                    "https://gitlab.inria.fr/api/v4/projects/core-math%2Fcore-math/repository/"
+                    f"archive.tar.gz?sha={commit}"})
+
+
 class NativeBuildToolsTests(unittest.TestCase):
     def test_transient_download_failures_back_off_before_success(self):
         delays = []

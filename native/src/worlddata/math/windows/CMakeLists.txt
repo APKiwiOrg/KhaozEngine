@@ -1,0 +1,19 @@
+cmake_minimum_required(VERSION 3.28)
+project(khaoz_core_math_windows LANGUAGES C)
+
+if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8
+    OR NOT CMAKE_C_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    message(FATAL_ERROR "The Windows CORE-MATH sub-build requires x64 clang-cl")
+endif()
+
+include(../core-math-sources.cmake)
+add_library(khaoz_core_math STATIC ${core_math_sources})
+set_target_properties(khaoz_core_math PROPERTIES
+    C_STANDARD 11
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS OFF
+    MSVC_RUNTIME_LIBRARY MultiThreaded)
+target_compile_options(khaoz_core_math PRIVATE
+    /clang:-march=x86-64
+    /clang:-fno-fast-math
+    /clang:-ffp-contract=off)

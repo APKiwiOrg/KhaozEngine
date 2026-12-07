@@ -12,7 +12,8 @@ target_include_directories(khaoz_native_objects INTERFACE "${CMAKE_CURRENT_SOURC
 if(MSVC)
     target_compile_options(khaoz_native_worlddata_objects PRIVATE /fp:precise /EHsc)
 else()
-    target_compile_options(khaoz_native_worlddata_objects PRIVATE -ffp-contract=off)
+    set(worlddata_fp_options -ffp-contract=off)
+    target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 endif()
 
 if(BUILD_TESTING)
@@ -28,3 +29,5 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
     add_test(NAME worlddata.Layout COMMAND khaoz_native_worldstore_layout_fixture)
 endif()
+
+add_subdirectory(math)

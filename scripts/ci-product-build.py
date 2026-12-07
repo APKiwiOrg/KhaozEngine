@@ -20,7 +20,7 @@ OVERLAYS = {
 }
 PHYSICS_BACKENDS = {f'KhaozEngine.Physics.{name}/KhaozEngine.Physics.{name}.csproj' for name in ('Bepu', 'Jolt')}
 PHYSICS_CANARY = 'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj'
-PHYSICS_ABI_SCOPE_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world', 'worldstore')
+PHYSICS_ABI_SCOPE_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world', 'worldmath', 'worldstore')
 PHYSICS_RUNTIME_GLOBS = {
     'native/src/abi/**', 'native/src/physics/**', 'native/include/khaoz/khaoz_native.h',
     *(f'native/include/khaoz/khaoz_{area}.h' for area in PHYSICS_ABI_SCOPE_AREAS),

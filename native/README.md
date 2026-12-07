@@ -12,12 +12,14 @@ Use CMake 3.28 or newer, Ninja and Python 3.12 or newer. Configure and build on 
 matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified builds read
 native inputs from the current commit. In the example, `native_build` is an absolute path
 to a new directory. The shipping build matrix and toolchains come from
-[`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact CMake and Ninja
-versions from SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID
-and recipe hash, verifies restored archives before extraction and downloads replacements for any
+[`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact build tools from
+SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID and recipe hash, verifies restored archives before extraction and downloads replacements for any
 that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
 the recorded tool versions, compiler and build image with the recipe. The macOS and Windows
 compiler and image rules allow the hosted runner's AppleClang and MSVC versions to roll.
+Windows builds that select `worlddata` use the recipe's clang-cl for the vendored CORE-MATH C files
+and link the matching static compiler builtins. The rest of the library builds with MSVC.
+For a local Windows build, point `KHAOZ_NATIVE_CORE_MATH_CLANG_CL` at clang-cl from that LLVM release.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |
@@ -816,7 +818,11 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 ## World data domain
 
-Select `worlddata` to build the `worldstore` ABI and the internal C++ block store.
+Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath` ABI.
+World math uses the vendored CORE-MATH routines to round single- and double-precision
+exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
+Math calls preserve those controls and may raise IEEE status flags.
+
 A document has one writer. Its first draft of a key copies the published block, and
 subsequent drafts before publication use the same copy. A draft after a pending removal
 starts with a default block. A draft reference is valid until the key is removed or the

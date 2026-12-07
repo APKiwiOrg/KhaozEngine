@@ -13,7 +13,7 @@ from native_stage import LIBRARIES, domain_set, sha256
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
 
 
-def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake", ninja=None):
+def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake", ninja=None, clang_cl=None):
     source = source_identity(native)
     if rid == "win-x64" and (os.environ.get("CL") or os.environ.get("_CL_")):
         raise ValueError("MSVC environment options are absent from the Ninja compile commands")
@@ -26,16 +26,22 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
                  "-DCMAKE_SUPPRESS_REGENERATION=ON"]
     if ninja is not None:
         configure.append(f"-DCMAKE_MAKE_PROGRAM:FILEPATH={ninja.as_posix()}")
+    worldmath_subbuild = rid == "win-x64" and "worlddata" in domains
+    if worldmath_subbuild:
+        if clang_cl is None or not clang_cl.is_file():
+            raise ValueError("The qualified Windows worlddata build requires the recipe's clang-cl")
+        clang_cl = clang_cl.absolute()
+        configure.append(f"-DKHAOZ_NATIVE_CORE_MATH_CLANG_CL:FILEPATH={clang_cl.as_posix()}")
     subprocess.run(configure, cwd=snapshot, check=True)
-    commands = shipping_compile_commands(build)
+    commands = shipping_compile_commands(build, worldmath_subbuild=worldmath_subbuild)
     for command in commands:
         translation_unit = (Path(command["directory"]) / command["file"]).resolve()
         if not translation_unit.is_relative_to(build):
             raise ValueError(f"Native compile source is outside the qualified build: {translation_unit}")
-    flags = audit_target_flags(rid, commands)
+    flags = audit_target_flags(rid, commands, worldmath_clang=clang_cl if worldmath_subbuild else None)
     subprocess.run([cmake, "--build", str(build)], cwd=snapshot, check=True)
     verify_contents(snapshot.parent, tracked)
-    if shipping_compile_commands(build) != commands:
+    if shipping_compile_commands(build, worldmath_subbuild=worldmath_subbuild) != commands:
         raise ValueError("Ninja's native compile commands changed during the build")
     database = build / COMPILE_EVIDENCE
     database.write_text(json.dumps(commands, indent=2) + "\n", encoding="utf-8")
@@ -57,9 +63,11 @@ def main():
     parser.add_argument("--domains", default="")
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--ninja", type=Path)
+    parser.add_argument("--clang-cl", type=Path)
     args = parser.parse_args()
     try:
-        build_qualified(args.rid, args.preset, args.build, domain_set(args.domains), cmake=args.cmake, ninja=args.ninja)
+        build_qualified(args.rid, args.preset, args.build, domain_set(args.domains),
+                        cmake=args.cmake, ninja=args.ninja, clang_cl=args.clang_cl)
     except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Native build refused: {error}\n")
 

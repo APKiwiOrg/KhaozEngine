@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Install exact CMake and Ninja executables from the native build recipe."""
+"""Install exact shipping build tools from the native build recipe."""
 
 import argparse
 import hashlib
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -52,7 +53,7 @@ def extract_verified_archive(archive, expected, destination):
             with ZipFile(stream) as zip_archive:
                 zip_archive.extractall(destination)
         else:
-            with tarfile.open(fileobj=stream, mode="r:gz") as tar_archive:
+            with tarfile.open(fileobj=stream, mode="r:*") as tar_archive:
                 tar_archive.extractall(destination, filter="data")
     return True
 
@@ -101,6 +102,15 @@ def install(recipe, rid, destination, *, archive_cache=None):
         version, _, _ = subprocess.check_output([path, "--version"], text=True).partition("\n")
         if version != expected[name]:
             raise ValueError(f"{path} reported {version}, expected {expected[name]}")
+    if "clang-cl" in specifications:
+        specification = specifications["clang-cl"]
+        clang_bin = install_tool(specification, destination / "llvm", archive_cache)
+        clang = command(clang_bin, "clang-cl", extension)
+        version = subprocess.check_output([clang, "--version"], text=True).splitlines()[0]
+        release = re.escape(specification["version"])
+        if not re.fullmatch(rf"clang version {release}(?: \(.*\))?", version):
+            raise ValueError(f"{clang} reported {version}, expected clang version {specification['version']}")
+        tools["clang-cl"] = clang
     return tools
 
 

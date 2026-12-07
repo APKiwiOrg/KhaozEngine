@@ -489,6 +489,7 @@ jobs:
           MSVC_COMPONENT: ${{ matrix.msvc_component }}
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          CLANG_CL_EXE: ${{ steps.tools.outputs.clang-cl }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -497,7 +498,7 @@ jobs:
             -requires $env:MSVC_COMPONENT -property installationPath
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch $env:MSVC_ARCH -HostArch $env:MSVC_ARCH -SkipAutomaticLocation
           python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" `
-            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE
+            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --clang-cl $env:CLANG_CL_EXE
           $build = Join-Path $PWD $env:BUILD_DIR
           $ctestResults = Join-Path $build "ctest.xml"
           Push-Location (Join-Path $build "source/native")

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from compile_commands import compiler_options
+from compile_commands import compile_arguments, compiler_options
 
 BASELINE_OPTIONS = {
     "linux-x64": {"-march=x86-64"},
@@ -82,13 +82,34 @@ def allowed_machine_options(rid):
     return BASELINE_OPTIONS[rid] | OPTIONAL_MACHINE_OPTIONS.get(rid, set())
 
 
-def audit_target_flags(rid, entries):
+def worldmath_machine_options(entry, clang):
+    source = entry["file"]
+    driver = compile_arguments(entry, windows=True)[0]
+    require(Path(driver).stem.casefold() == "clang-cl" and Path(driver).resolve() == clang.resolve(),
+            f"{source}: expected the recipe's clang-cl")
+    options = {option.casefold().replace("-clang:", "/clang:", 1)
+               for option in compiler_options(entry, "win-x64")}
+    require(options & {"/mt", "-mt"} and not options & {"/md", "/mdd", "/mtd", "-md", "-mdd", "-mtd"},
+            f"{source}: expected the static MSVC runtime")
+    require(not options & {"/fp:fast", "-fp:fast", "/fp:contract", "-fp:contract"},
+            f"{source}: unexpected MSVC floating-point option")
+    required = {"/clang:-march=x86-64", "/clang:-fno-fast-math", "/clang:-ffp-contract=off"}
+    found = {option.casefold().replace("-clang:", "/clang:", 1)
+             for option in machine_options("win-x64", entry)}
+    require(found == required, f"{source}: expected x86-64, no fast-math and no implicit contraction")
+    return {"/arch:sse2"}
+
+
+def audit_target_flags(rid, entries, *, worldmath_clang=None):
     require(entries, "expected a nonempty compilation database")
     required = BASELINE_OPTIONS[rid]
     allowed = allowed_machine_options(rid)
     audited = set()
     for entry in entries:
-        flags = set(machine_options(rid, entry))
+        if worldmath_clang is not None and Path(entry["directory"]).name == "worldmath-core-math":
+            flags = worldmath_machine_options(entry, worldmath_clang)
+        else:
+            flags = set(machine_options(rid, entry))
         require(flags <= allowed,
                 f"{entry['file']}: options {sorted(flags - allowed)} exceed the {ISA[rid]} target floor")
         require(required <= flags, f"{entry['file']}: missing baseline options {sorted(required - flags)}")

@@ -37,6 +37,7 @@ struct completion_test_checkpoints {
     test_checkpoint before_publication;
     test_checkpoint after_publication;
     test_checkpoint waiting_for_publication;
+    test_checkpoint before_drawable_host;
 };
 
 struct timestamp_test_checkpoints {

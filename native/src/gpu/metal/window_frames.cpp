@@ -95,6 +95,7 @@ void window_frames::acquire(device& device, recording& work, khaoz_gpu_handle ow
         }
         if (!host_available_)
             unavailable(framebuffer_token());
+        device.test_checkpoints().before_drawable_host.pause();
         host.emplace(device.activity(), device_activity::host_operation::acquire_drawable);
         if (!*host) {
             if (device.activity().closing())

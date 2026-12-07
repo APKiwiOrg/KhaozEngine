@@ -323,8 +323,13 @@ prefix, including prefixes from nil-acquire retries, through final GPU completio
 tail releases its reservation after any prefix work completes. An open timestamp
 recording keeps its original command buffer so its receipt covers the full query batch. The
 present boundary submits a separate buffer on the writer's queue and schedules exactly the
-drawable written by the last accepted list. The sized Metal presentation observation counts each
-present buffer committed for scheduling in `present_attempts`. Its synchronous `present_result`
+drawable written by the last accepted list. The boundary reserves the queue before withdrawing a
+written drawable and commits its present buffer ahead of later submissions. Host calls run outside
+the locks, and recording and acquisition for the next frame can proceed after withdrawal. Operations
+that need the queue, including submits, split-prefix commits and unbounded waits, report
+`WINDOW_QUEUE_BUSY` with the device token during the reservation and can retry after it ends.
+Bounded waits report incomplete while the queue is reserved. The sized Metal presentation observation
+counts each present buffer committed for scheduling in `present_attempts`. Its synchronous `present_result`
 stays zero, and the Vulkan queue families and mode stay unavailable. A render receipt,
 present-buffer completion and the drawable's presented callback are distinct observations. A callback
 reports its actual drawable ID and time. A recorded frame sequence stops being submit-eligible at the boundary, including when

@@ -134,6 +134,7 @@ if(BUILD_TESTING)
     if(APPLE)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_cocoa_attachment.mm)
         target_sources(khaoz_native_tests PRIVATE ../../tests/metal_window_fixture.mm
+            ../../tests/metal_window_recording_fixture.cpp ../../tests/metal_window_test_observers.cpp
             ../../tests/test_gpu_metal_window_frames.mm)
         target_sources(khaoz_gpu_window_fixture PRIVATE ../../tests/metal_window_fixture.mm
             ../../tests/metal_window_recording_fixture.cpp)
@@ -141,7 +142,8 @@ if(BUILD_TESTING)
         foreach(case MetalPresentationBindingDefersAcquisitionUntilAWrite MetalCocoaFrameConfiguresAndReturnsTheOwnedView
             MetalNilDrawableRefusesTheWriteAndLeavesTheRecordingRetryable MetalSplitRetryProtectsEachSubmittedPrefix
             MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer MetalCocoaCloseRefusesFromAPresentCallback
-            MetalCocoaCloseRetiresTheLeaseWithNoHostCall)
+            MetalCocoaCloseRetiresTheLeaseWithNoHostCall MetalCocoaPresentCompletesBeforeTheNextFrameWriter
+            MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer)
             khaoz_add_doctest("gpu.Metal.${case}" 1 --case-sensitive=true --test-suite=GpuMetalWindowFrames
                 "--test-case=${case}")
             set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 15)

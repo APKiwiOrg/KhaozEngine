@@ -574,8 +574,10 @@ classifies the Objective-C class held by each observed device to check the tier.
 
 The Apple native test build includes the fixed-size Cocoa frame fixture. Its CTest rows exercise the
 attached view under the Cocoa lease, late drawable acquisition on a real layer and the typed
-nil-drawable path. They also check owner-thread close during worker acquisition and synchronous
-present callbacks, then retry close after the host call returns. Run
+nil-drawable path. They check owner-thread close during worker acquisition and synchronous
+present callbacks, then retry close after the host call returns. A writer paused at admission
+verifies that a winning close prevents entry to the layer. A shared event holds a later writer
+while the earlier present completes on the same queue. Run
 `MetalCandidateWindowFrameGpuTests` with `KE_GPU_TESTS=1`, `MTL_DEBUG_LAYER=1` and
 `KE_METAL_WINDOW_FIXTURE_LIBRARY` set to the Apple build's `libkhaoz_gpu_window_fixture.dylib`.
 A fresh process enters the managed candidate on the

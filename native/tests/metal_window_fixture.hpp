@@ -47,3 +47,13 @@ KHAOZ_API void KHAOZ_CALL khaoz_test_metal_release_commands(void*);
 #ifdef __OBJC__
 void khaoz_test_metal_before_present(void* layer, void (^callback)());
 #endif
+
+struct metal_test_close_result {
+    khaoz_status close{};
+    khaoz_status write{};
+    khaoz_gpu_refusal refusal{};
+};
+
+metal_test_close_result khaoz_test_metal_close_before_drawable(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                               const khaoz_gpu_color_clear_desc& clear);
+bool khaoz_test_metal_wait_present_buffer(khaoz_gpu_handle owner);

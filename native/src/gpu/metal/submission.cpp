@@ -4,9 +4,22 @@
 
 namespace khaoz::metal {
 
-device::submission_turn::submission_turn(device& owner, bool bounded)
-    : owner_(owner),
-      entered_(dispatch_semaphore_wait(owner.submit_gate_, bounded ? DISPATCH_TIME_NOW : DISPATCH_TIME_FOREVER) == 0) {}
+device::submission_turn::submission_turn(device& owner, bool bounded) : owner_(owner) {
+    const auto presenting = [&owner] {
+        return owner.cocoa_owner_ && owner.activity_.hosting(device_activity::host_operation::present);
+    };
+    if (!presenting()) {
+        entered_ =
+            dispatch_semaphore_wait(owner.submit_gate_, bounded ? DISPATCH_TIME_NOW : DISPATCH_TIME_FOREVER) == 0;
+        if (!entered_ || !presenting())
+            return;
+        dispatch_semaphore_signal(owner.submit_gate_);
+        entered_ = false;
+    }
+    if (!bounded)
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY,
+                    "The Metal queue is scheduling a Cocoa present", owner.owner_);
+}
 
 device::submission_turn::~submission_turn() {
     if (entered_)

@@ -29,6 +29,8 @@ class completion_checkpoint_test_gate {
         return dispatch_semaphore_wait(observation_.entered, dispatch_time(DISPATCH_TIME_NOW, timeout)) == 0;
     }
 
+    void wait_until_entered() const { dispatch_semaphore_wait(observation_.entered, DISPATCH_TIME_FOREVER); }
+
     bool try_entered() const { return dispatch_semaphore_wait(observation_.entered, DISPATCH_TIME_NOW) == 0; }
 
     void release() const { dispatch_semaphore_signal(observation_.resume); }
@@ -42,6 +44,10 @@ class completion_wait_test_access {
   public:
     static void observe(completion_signal& signal, dispatch_semaphore_t entered) {
         signal.wait_observer_.store(entered);
+    }
+
+    static void observe_close(device_activity& activity, dispatch_semaphore_t entered) {
+        observe(activity.idle_, entered);
     }
 
     static bool was_observed(const completion_signal& signal) { return signal.wait_observer_.load() == nullptr; }

@@ -242,7 +242,7 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_WINDOW_FRAME_STALE = 140,
     /* subject is the framebuffer token owned by the device. */
     KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED = 141,
-    /* subject is the device performing the window owner call. */
+    /* subject is the window device. */
     KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY = 142,
     /* A window adapter needs a matching completion mechanism. actual_kind identifies the window kind. */
     KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION = 143,
@@ -1016,7 +1016,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle 
 /* The Vulkan window owner thread runs the window frame boundary. */
 /* Host reentry may read presentation and diagnostics. */
 /* Nested boundary and destroy calls refuse with KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY. */
-/* During raw present, queue admission gives the same refusal and bounded waits succeed with completed set to zero. */
+/* During Vulkan raw present or Metal Cocoa present scheduling, queue admission gives the same refusal. */
+/* Bounded waits succeed with completed set to zero while the queue is reserved. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);

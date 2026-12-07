@@ -400,6 +400,8 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer",
     "gpu.Metal.MetalCocoaCloseRefusesFromAPresentCallback",
     "gpu.Metal.MetalCocoaCloseRetiresTheLeaseWithNoHostCall",
+    "gpu.Metal.MetalCocoaPresentCompletesBeforeTheNextFrameWriter",
+    "gpu.Metal.MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer",
 }
 
 

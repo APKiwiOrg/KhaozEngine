@@ -85,6 +85,7 @@ class device_activity {
     }
 
   private:
+    friend class completion_wait_test_access;
     bool enter_host(host_operation) noexcept;
     void leave_host(host_operation) noexcept;
 

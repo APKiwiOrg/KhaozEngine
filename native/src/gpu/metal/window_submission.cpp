@@ -133,24 +133,18 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
             frame = window_->withdraw();
             return;
         }
+        // Present admission reserves the queue through commit without holding the submission gate.
+        enter_host();
     }
 
     auto present = open_recording(owner);
-    enter_host();
     window_->decorate_present_buffer(present->commands);
     const auto receipt = std::make_shared<present_receipt>();
     const auto route = completion_;
     const auto slot = present->slot;
+    route->require_live();
     {
-        const submission_turn turn(*this);
-        route->require_live();
         const std::lock_guard lock(state_);
-        if (activity_.hosting(device_activity::host_operation::acquire_drawable))
-            refuse_busy();
-        if (!window_->has_writer()) {
-            frame = window_->withdraw();
-            return;
-        }
         window_->describe_present(*receipt);
         frame = window_->withdraw();
     }
@@ -171,7 +165,6 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
       slot->release();
       receipt->buffer_completed.signal();
     });
-    const submission_turn turn(*this);
     present->commands->commit();
     const std::lock_guard lock(state_);
     window_->publish_present(receipt);

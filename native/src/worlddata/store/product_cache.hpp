@@ -60,12 +60,35 @@ class product_cache {
         std::exception_ptr failure;
     };
 
-    struct input_family : completion {
-        explicit input_family(const product_request& request);
-        bool matches(const product_request& request) const;
+    struct input_family;
+    struct family_registration {
+        explicit family_registration(const product_request& request);
+        std::strong_ordering compare(const product_request& request) const;
         std::weak_ptr<const version::lineage> lineage;
         std::optional<uint32_t> topology;
-        std::vector<block_key> keys;
+        std::vector<block_key> explicit_keys;
+        std::weak_ptr<input_family> current() const;
+        void set_current(const std::shared_ptr<input_family>& family);
+
+      private:
+        mutable std::mutex mutex_;
+        std::weak_ptr<input_family> current_;
+    };
+
+    struct cached_product;
+    using product_ptr = std::shared_ptr<const cached_product>;
+    struct input_family : completion {
+        explicit input_family(std::shared_ptr<family_registration> entry) : registration(std::move(entry)) {}
+        std::span<const block_key> keys() const;
+        product_ptr find(uint64_t generation) const;
+        void record(const product_ptr& result) const;
+        void forget_expired(uint64_t generation) const;
+        std::shared_ptr<family_registration> registration;
+        std::vector<block_key> discovered;
+
+      private:
+        mutable std::mutex index_mutex_;
+        mutable std::map<uint64_t, std::weak_ptr<const cached_product>> index_;
     };
 
     struct stamp {
@@ -78,9 +101,8 @@ class product_cache {
         stamp identity;
         uint64_t built_from;
         std::shared_ptr<const void> value;
-        bool matches_generation(const version& snapshot) const;
+        ~cached_product();
     };
-    using product_ptr = std::shared_ptr<const cached_product>;
 
     struct flight : completion {
         explicit flight(stamp id) : identity(std::move(id)) {}
@@ -88,41 +110,21 @@ class product_cache {
         product_ptr result;
     };
 
-    struct record {
-        explicit record(const product_ptr& result);
-        bool possible(const product_request& request) const;
-        std::weak_ptr<const input_family> family;
-        std::weak_ptr<const version::lineage> lineage;
-        std::optional<uint32_t> topology;
-        size_t key_count;
-        uint64_t generation;
-        std::weak_ptr<const cached_product> product;
-        product_ptr inspecting;
-        size_t inspectors = 0;
-    };
-    struct catalog {
-        explicit catalog(const std::shared_ptr<const catalog>& previous, const product_ptr& result);
-        template <class Visit> void candidates(const product_request& request, Visit visit) const {
-            const record* chosen = nullptr;
-            for (const auto& row : rows) {
-                if (row->possible(request) && (!chosen || chosen->family.owner_before(row->family))) {
-                    chosen = row.get();
-                    visit(*row);
-                }
-            }
-        }
-        std::vector<std::shared_ptr<record>> rows;
-    };
+    using family_table = std::vector<std::shared_ptr<family_registration>>;
     struct participant;
     struct product_history {
-        std::map<uint64_t, std::weak_ptr<input_family>> families;
-        uint64_t next_family = 0;
-        std::shared_ptr<const catalog> recorded;
+        std::shared_ptr<const family_table> families;
         std::vector<std::shared_ptr<flight>> builds;
         participant* readers = nullptr;
+        uint64_t admissions = 0;
         product_ptr latest;
         uint64_t latest_generation = 0;
-        product_ptr promote(const version& snapshot, const product_ptr& product);
+    };
+
+    struct offer {
+        stamp identity;
+        uint64_t through;
+        std::weak_ptr<const cached_product> value;
     };
 
     struct participant {
@@ -132,9 +134,57 @@ class product_cache {
         participant& operator=(const participant&) = delete;
 
         std::pair<std::shared_ptr<input_family>, bool> inputs();
-        void abandon(const std::shared_ptr<input_family>& family);
+        product_ptr completed(const std::shared_ptr<input_family>& family);
         std::pair<std::shared_ptr<flight>, bool> resolve(stamp identity);
-        void publish(const std::shared_ptr<flight>& work);
+        bool publish(const std::shared_ptr<flight>& work);
+        product_ptr promote(std::unique_lock<std::mutex>& lock, const product_ptr& result);
+        template <auto Scan>
+        void hand_off(std::unique_lock<std::mutex>& lock, const offer& proposed, uint64_t after = 0) {
+            for (auto* peer = history->readers; peer && peer->admission > after; peer = peer->older) {
+                if (!peer->selecting || peer->handoff ||
+                    proposed.identity.generation > peer->request.snapshot.generation())
+                    continue;
+                ++peer->probes;
+                lock.unlock();
+                const auto& family = *proposed.identity.family;
+                const bool eligible = family.registration->compare(peer->request) == 0 &&
+                                      (peer->request.snapshot.generation() <= proposed.through ||
+                                       Scan(family.keys(), peer->request.snapshot) == proposed.identity.generation);
+                lock.lock();
+                if (eligible && peer->selecting && !peer->handoff)
+                    peer->handoff = proposed.value.lock();
+                if (--peer->probes == 0)
+                    cache.probes_done_.notify_all();
+            }
+        }
+        template <class P, auto Scan, class Builder, class Wait>
+        product_ptr build_or_join(const std::shared_ptr<input_family>& family, Builder&& builder, Wait& wait) {
+            if (auto result = completed(family))
+                return result;
+            auto [work, builds] = resolve({family, Scan(family->keys(), request.snapshot)});
+            if (!work)
+                return take_hit();
+            if (builds) {
+                try {
+                    std::shared_ptr<const P> value =
+                        std::invoke(std::forward<Builder>(builder), request.snapshot, work->identity.generation);
+                    if (value)
+                        work->result = std::make_shared<const cached_product>(
+                            work->identity, request.snapshot.generation(), std::move(value));
+                } catch (...) {
+                    work->failure = std::current_exception();
+                }
+                if (publish(work)) {
+                    std::unique_lock lock(cache.mutex_);
+                    hand_off<Scan>(lock, {work->identity, work->result->built_from, work->result});
+                }
+            } else {
+                wait();
+            }
+            work->await();
+            return work->result;
+        }
+
         product_ptr take_hit();
         void retain(const product_ptr& result);
 
@@ -143,6 +193,8 @@ class product_cache {
         const product_request& request;
         std::shared_ptr<product_history> history;
         participant* older = nullptr;
+        participant* newer = nullptr;
+        uint64_t admission = 0;
         product_ptr handoff;
         bool selecting = true;
         size_t probes = 0;
@@ -170,10 +222,10 @@ class product_cache {
             if constexpr (!std::is_same_v<std::decay_t<Inputs>, std::nullptr_t>) {
                 if (discovers) {
                     try {
-                        family->keys = std::invoke(std::forward<Inputs>(load_inputs));
+                        family->discovered = std::invoke(std::forward<Inputs>(load_inputs));
                     } catch (...) {
                         family->failure = std::current_exception();
-                        read.abandon(family);
+                        family->registration->set_current({});
                     }
                     family->signal();
                 } else if (!family->ready.load(std::memory_order_acquire)) {
@@ -181,27 +233,7 @@ class product_cache {
                 }
                 family->await();
             }
-            auto [work, builds] = read.resolve({family, Scan(family->keys, request.snapshot)});
-            if (work) {
-                if (builds) {
-                    try {
-                        auto value =
-                            std::invoke(std::forward<Builder>(builder), request.snapshot, work->identity.generation);
-                        if (value)
-                            work->result = std::make_shared<const cached_product>(
-                                work->identity, request.snapshot.generation(), std::move(value));
-                    } catch (...) {
-                        work->failure = std::current_exception();
-                    }
-                    read.publish(work);
-                } else {
-                    wait();
-                }
-                work->await();
-                product = work->result;
-            } else {
-                product = read.take_hit();
-            }
+            product = read.build_or_join<P, Scan>(family, std::forward<Builder>(builder), wait);
         }
         if (!product)
             return {};

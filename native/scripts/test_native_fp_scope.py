@@ -67,7 +67,7 @@ class NativeFpScopeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(source, result.stderr.replace("\\", "/"))
 
-    def test_unchanged_tree_passes(self):
+    def test_inline_assembly_in_shared_guard_is_allowed(self):
         self.assert_passed(self.run_guard())
 
     def test_worlddata_only_does_not_require_physics_boundaries(self):
@@ -113,31 +113,33 @@ class NativeFpScopeTests(unittest.TestCase):
         del self.entries[source]
         self.assert_rejected(self.run_guard("--domains=physics", "--tests"), source)
 
-    def test_worlddata_cannot_write_fpcr_outside_the_guard(self):
-        self.entries[WORLDDATA_MATH] = {
-            "directory": str(self.native),
-            "file": WORLDDATA_MATH,
-            "command": f"clang++ -c {WORLDDATA_MATH}",
-        }
-        for statement in (
-            'asm volatile("msr fpcr, %0" : : "r"(value));',
-            r'__asm__ /* note */ __volatile__("nop\n\t" "MSR\t" "FPCR, %0" : : "r"(value));',
-            '__asm(R"arm(msr fpcr, %0)arm" : : "r"(value));',
-            'asm("nop; 1: msr/* register follows */fpcr, %0" : : "r"(value));',
+    def test_fp_domains_cannot_use_inline_assembly_outside_the_guard(self):
+        for source, statement in (
+            (WORLDDATA_MATH, 'asm("nop");'),
+            (WORLDDATA_MATH, 'asm volatile(".Lset%=: msr fpcr, %0" : : "r"(value));'),
+            ("src/physics/shapes/geometry.cpp", '__asm__ /* note */ __volatile__("nop");'),
+            ("tests/test_fp_scope.cpp", '__asm("nop");'),
+            ("tests/test_physics_shapes.cpp", 'asm goto("b %l[done]" : : : : done); done:;'),
+            ("tests/test_worldmath.cpp", 'asm(".ascii \\"note; instruction\\"");'),
         ):
-            with self.subTest(statement=statement):
-                self.write_source(WORLDDATA_MATH, f"void write_control(unsigned long value) {{ {statement} }}\n")
-                self.assert_rejected(self.run_guard(), WORLDDATA_MATH)
+            with self.subTest(source=source, statement=statement):
+                self.write_source(source, f"void probe(unsigned long value) {{ {statement} }}\n")
+                try:
+                    self.assert_rejected(self.run_guard(), source)
+                finally:
+                    self.write_source(source, "\n")
 
-    def test_fpcr_spelling_in_comments_and_other_strings_is_allowed(self):
+    def test_inline_assembly_spelling_in_comments_and_strings_is_allowed(self):
         self.write_source(WORLDDATA_MATH, r'''
-// asm volatile("msr fpcr, %0" : : "r"(value));
-/* __asm__("msr fpcr, x0"); */
-const char* example = "msr fpcr, x0";
-const char* raw_example = R"cpp()CPP" asm("msr fpcr, x0");)cpp";
-void read_control(unsigned long& value) { asm volatile("mrs %0, fpcr" : "=r"(value)); }
-void commented_instruction() { asm volatile("nop\n// msr fpcr, x0"); }
+// asm volatile("nop");
+/* __asm__("nop"); */
+const char* example = "asm(\"nop\");";
+const char* raw_example = R"cpp()CPP" __asm("nop");)cpp";
 ''')
+        self.assert_passed(self.run_guard())
+
+    def test_inline_assembly_in_core_is_allowed(self):
+        self.write_source(ABI_VERSION, 'void probe() { asm("nop"); }\n')
         self.assert_passed(self.run_guard())
 
     def test_quoted_option_leaks_to_non_boundary(self):

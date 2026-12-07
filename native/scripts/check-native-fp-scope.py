@@ -12,15 +12,14 @@ from compile_commands import compile_arguments, is_msvc_driver
 NATIVE = Path(__file__).resolve().parent.parent
 SCOPE_HEADER = NATIVE / "src/common/fp_scope.hpp"
 FP_TESTS = {NATIVE / "tests" / test for test in ("test_physics_world.cpp", "test_fp_scope.cpp")}
-FP_ENVIRONMENT_WRITERS = FP_TESTS | {SCOPE_HEADER, NATIVE / "tests/fp_test_environment.hpp"}
+FP_TEST_ENVIRONMENT = NATIVE / "tests/fp_test_environment.hpp"
+FP_ENVIRONMENT_WRITERS = FP_TESTS | {SCOPE_HEADER, FP_TEST_ENVIRONMENT}
+FP_DOMAINS = {"physics", "worlddata"}
 FIRST_PARTY_INCLUDE_ROOTS = (NATIVE / "src", NATIVE / "include", NATIVE / "tests")
 COMMENT = r"/\*.*?\*/|//[^\n]*"
 STRING = r'"(?:\\.|[^"\\])*"'
-RAW_STRING = r'R"(?P<delimiter>[^()\s\\]{0,16})\((?P<body>.*?)\)(?P=delimiter)"'
+RAW_STRING = r'R"(?P<delimiter>[^()\s\\]{0,16})\(.*?\)(?P=delimiter)"'
 CHARACTER = r"'(?:\\.|[^'\\])*'"
-TRIVIA = rf"(?:\s|{COMMENT})*"
-ASM_QUALIFIER = r"(?:volatile|__volatile(?:__)?|inline|__inline(?:__)?|goto)"
-ASM_HEAD = rf"\b(?:asm|__asm(?:__)?)\b{TRIVIA}(?:\b{ASM_QUALIFIER}\b{TRIVIA})*\("
 INCLUDES_OR_COMMENTS = re.compile(
     rf'^[ \t]*#[ \t]*include[ \t]*"(?P<operand>[^"\n]+)"|{COMMENT}|{RAW_STRING}|{STRING}|{CHARACTER}',
     re.MULTILINE | re.DOTALL,
@@ -30,9 +29,9 @@ ENVIRONMENT_HEADER = NATIVE / "src/physics/world/fp_environment.hpp"
 SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".inc", ".ipp", ".tpp"}
 FP_ACCESS_NAME = r"(?:STDC[ \t]+)?fenv_access\b"
 FP_PRAGMA_OPERATOR = r'\b_Pragma[ \t]*\([ \t]*"[ \t]*'
-COMMENTS_OR_LITERALS = re.compile(
+SOURCE_TOKENS = re.compile(
     rf'(?P<fp_operator>(?i:{FP_PRAGMA_OPERATOR}{FP_ACCESS_NAME}[^"\n]*"))'
-    rf'|(?P<asm_head>{ASM_HEAD})|{COMMENT}|{RAW_STRING}|{STRING}|{CHARACTER}',
+    rf'|(?P<assembly>\b(?:asm|__asm(?:__)?)\b)|{COMMENT}|{RAW_STRING}|{STRING}|{CHARACTER}',
     re.S,
 )
 FP_PRAGMA = re.compile(
@@ -44,9 +43,6 @@ FP_ENVIRONMENT_WRITE = re.compile(
     r"\b(?:fe(?:clear|disable|enable|hold|raise|set)except|feset(?:env|exceptflag|mode|round)"
     r"|feupdateenv|_mm_setcsr)\s*\("
 )
-ASM_STRING = re.compile(rf"{TRIVIA}(?:{RAW_STRING}|(?P<quoted>{STRING}))", re.S)
-FPCR_WRITE = re.compile(r"(?:^|;)[ \t]*(?:[.\w]+:[ \t]*)*msr[ \t]+fpcr[ \t]*,", re.M | re.I)
-ASM_WHITESPACE = {"n": "\n", "r": "\n", "t": "\t"}
 
 
 def effective_fp_access(entry, header_enables_access, problems):
@@ -110,32 +106,19 @@ def effective_fp_access(entry, header_enables_access, problems):
     return enabled_by
 
 
-def asm_writes_fpcr(source, offset):
-    parts = []
-    while operand := ASM_STRING.match(source, offset):
-        body = operand["body"]
-        if body is None:
-            body = re.sub(r"\\([nrt])", lambda match: ASM_WHITESPACE[match[1]], operand["quoted"][1:-1])
-        parts.append(body)
-        offset = operand.end()
-    instructions = re.sub(COMMENT, " ", "".join(parts), flags=re.S)
-    return FPCR_WRITE.search(instructions) is not None
-
-
 def scan_source(source):
     raw = source.read_text(encoding="utf-8")
-    writes = []
+    assembly = []
 
     def mask(match):
         if match["fp_operator"]:
             return match[0]
-        if match["asm_head"] and asm_writes_fpcr(raw, match.end()):
-            writes.append(match.start())
+        if match["assembly"]:
+            assembly.append(match.start())
         return re.sub(r"[^\n]", " ", match[0])
 
-    text = COMMENTS_OR_LITERALS.sub(mask, raw)
-    writes.extend(write.start() for write in FP_ENVIRONMENT_WRITE.finditer(text))
-    return raw, list(FP_PRAGMA.finditer(text)), sorted(writes)
+    text = SOURCE_TOKENS.sub(mask, raw)
+    return raw, text, assembly
 
 
 def includes_scope(source, contents):
@@ -150,14 +133,28 @@ def includes_scope(source, contents):
     return False
 
 
-def audit_sources(problems):
+def source_domain(source, areas):
+    folder, owner, *_ = source.relative_to(NATIVE).parts
+    if source in FP_TESTS or source == FP_TEST_ENVIRONMENT:
+        return "physics"
+    if folder == "tests":
+        owner = source.stem.removeprefix("test_").split("_", 1)[0]
+    elif folder == "include":
+        owner = source.stem.removeprefix("khaoz_")
+    elif owner == "abi":
+        owner = source.stem.removesuffix("_abi")
+    return areas.get(owner, owner if owner in areas.values() else "core")
+
+
+def audit_sources(problems, areas):
     header_enables_access = False
     boundaries = set()
     for folder in ("include", "src", "tests"):
         for source in sorted((NATIVE / folder).rglob("*")):
             if source.suffix.lower() not in SOURCE_SUFFIXES or not source.is_file():
                 continue
-            raw, pragmas, writes = scan_source(source)
+            raw, text, assembly = scan_source(source)
+            pragmas = list(FP_PRAGMA.finditer(text))
             if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
                 if source in FP_TESTS or includes_scope(source, raw):
                     boundaries.add(source)
@@ -168,28 +165,21 @@ def audit_sources(problems):
                     line = raw.count("\n", 0, pragma.start()) + 1
                     problems.append(f"{source}:{line}: FP environment pragma outside {ENVIRONMENT_HEADER.name}")
             if source not in FP_ENVIRONMENT_WRITERS:
-                for write in writes:
-                    line = raw.count("\n", 0, write) + 1
+                for write in FP_ENVIRONMENT_WRITE.finditer(text):
+                    line = raw.count("\n", 0, write.start()) + 1
                     problems.append(f"{source}:{line}: FP environment write outside {SCOPE_HEADER.name}")
+            if assembly and source != SCOPE_HEADER and source_domain(source, areas) in FP_DOMAINS:
+                for offset in assembly:
+                    line = raw.count("\n", 0, offset) + 1
+                    problems.append(f"{source}:{line}: inline assembly outside {SCOPE_HEADER.name}")
     return header_enables_access, boundaries
 
 
-def configured_boundaries(boundaries, domains, tests):
-    areas = dict(line.split() for line in (NATIVE / "areas.txt").read_text(encoding="ascii").splitlines())
-    available_domains = set(areas.values())
-
+def configured_boundaries(boundaries, domains, tests, areas):
     for source in boundaries:
-        folder, owner, *_ = source.relative_to(NATIVE).parts
-        if folder == "tests" and not tests:
+        if not tests and source.is_relative_to(NATIVE / "tests"):
             continue
-        if source in FP_TESTS:
-            domain = "physics"
-        elif folder == "tests":
-            domain = areas.get(source.stem.removeprefix("test_"), "core")
-        elif owner == "abi":
-            domain = areas.get(source.stem.removesuffix("_abi"), "core")
-        else:
-            domain = owner if owner in available_domains else "core"
+        domain = source_domain(source, areas)
         if domain == "core" or domains is None or domain in domains:
             yield source
 
@@ -202,9 +192,10 @@ def main():
                         help="whether the build includes native tests")
     args = parser.parse_args()
     entries = json.loads(args.compile_commands.read_text(encoding="utf-8"))
+    areas = dict(line.split() for line in (NATIVE / "areas.txt").read_text(encoding="ascii").splitlines())
     seen = set()
     problems = []
-    header_enables_access, boundaries = audit_sources(problems)
+    header_enables_access, boundaries = audit_sources(problems, areas)
     for entry in entries:
         source = (Path(entry["directory"]) / entry["file"]).resolve()
         enabled_by = effective_fp_access(entry, header_enables_access, problems)
@@ -216,7 +207,7 @@ def main():
             problems.append(f"{source}: unexpected FP environment access via {enabled_by}")
 
     domains = None if args.domains is None else set(args.domains.split(";"))
-    missing = configured_boundaries(boundaries - seen, domains, args.tests)
+    missing = configured_boundaries(boundaries - seen, domains, args.tests, areas)
     problems.extend(f"{source}: missing FP boundary from compilation database" for source in sorted(missing))
     if problems:
         parser.exit(1, "\n".join(problems) + "\n")

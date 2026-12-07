@@ -21,6 +21,13 @@ and NativeAOT support. See the [native physics contract](../native/README.md#phy
 query behavior, installation limits and same-build checkpoint tooling. Restore checks the envelope origin against
 the live native frame before publishing any query evidence.
 
+`JoltWorldOptions.Default` reserves 65,536 body slots, 8,192 body pairs, 8,192 contact constraints and
+16 MiB of scratch per world. Adding a body past the configured limit throws `PhysicsWorldException`
+with `PhysicsWorldFailureReason.InsufficientCapacity`. Set the budget at creation, for example with
+`JoltWorldOptions.Default with { BodyCapacity = 100_000 }`. If the world installs native dynamic
+bodies, set `PairCapacity` and `ContactCapacity` for its expected simultaneous collision load.
+The Hollowmere capacity probe on engine `403a510b2` measured 5,880 bodies per installation and
+21.732 MiB of empty-world native heap at 65,536 body slots. [Capacity qualification](https://github.com/APKiwiOrg/KhaozEngine/issues/2102)
 The native world maintains Jolt's broadphase as bodies are installed, so navigation capture can
 query a dense installation before the first simulation step.
 

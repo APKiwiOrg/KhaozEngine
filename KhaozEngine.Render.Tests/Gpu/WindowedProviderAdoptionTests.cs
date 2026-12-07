@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -38,6 +39,31 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class WindowedProviderAdoptionTests
     {
         const GpuBackendKind NativeKind = GpuBackendKind.Direct3D11Native;
+
+        private sealed class OwnerThreadProvider : IGpuBackendProvider, IGpuWindowHostPreparation
+        {
+            public bool IsSupported() => true;
+
+            public GpuProviderDevice CreateHeadless() => throw new NotSupportedException();
+
+            public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request) => throw new NotSupportedException();
+
+            public GpuWindowHostRequest PrepareWindow(in GpuWindowHostRequest request) => request;
+
+            public GpuProviderDevice CreateForPreparedWindow(in GpuWindowHostRequest request)
+            {
+                Assert.False(GpuDeviceContext.LifecycleGateHeldForTests);
+                return new GpuProviderDevice(new RecordingGpuDevice(NativeKind), default, null);
+            }
+        }
+
+        [Fact]
+        public void CreateForWindow_RunsPreparedHostAdmissionOutsideTheLifecycleGate()
+        {
+            using var provider = new BackendProviderScope(NativeKind, new OwnerThreadProvider());
+            using var context = GpuDeviceContext.CreateForWindow(default, 640, 480, true, NativeKind);
+            Assert.Equal(NativeKind, context.Backend);
+        }
 
         /// <summary>
         /// A provider that creates a device successfully and hands back one belonging to a DIFFERENT backend. The

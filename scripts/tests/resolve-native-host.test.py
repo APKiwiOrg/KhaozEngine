@@ -436,9 +436,11 @@ sys.exit(main())
         path = self.resolve("--physics-qualification", str(receipt), FIXTURE_HOSTED="true")
         qualification = json.loads(receipt.read_text())
         self.assertEqual(qualification["sha256"], sha256(path / LIBRARIES[RID]))
+        archive = sha256(self.hosted / f"actions_artifacts_{artifact}_zip")
         self.assertEqual(qualification["producer"], dict(
             repository="APKiwiOrg/KhaozEngine", workflow="product-ci.yml", run=42, attempt=1,
-            job=job, artifact=artifact, archive_sha256=sha256(self.hosted / f"actions_artifacts_{artifact}_zip"),
+            job=job, artifact=artifact, archive_sha256=archive,
+            rid_artifacts={f"khaoz-native-stage-{RID}": dict(id=artifact, sha256=archive)},
         ))
 
     def test_partial_retry_uses_only_the_same_runs_latest_rid_producer(self):
@@ -470,10 +472,11 @@ sys.exit(main())
     def test_expired_stage_on_retry_qualifies_another_producer_or_refuses(self):
         job = self.publish(run_id=42)[f"Build: native-{RID}"]
         fallback = self.publish(run_id=41)[f"Build: native-{RID}"]
+        fallback_archive = sha256(self.hosted / f"actions_artifacts_{fallback + 100}_zip")
         expected_producer = dict(
             repository="APKiwiOrg/KhaozEngine", workflow="product-ci.yml", run=41, attempt=1,
-            job=fallback, artifact=fallback + 100,
-            archive_sha256=sha256(self.hosted / f"actions_artifacts_{fallback + 100}_zip"),
+            job=fallback, artifact=fallback + 100, archive_sha256=fallback_archive,
+            rid_artifacts={f"khaoz-native-stage-{RID}": dict(id=fallback + 100, sha256=fallback_archive)},
         )
         qualified = self.temp / "hosted-qualification.json"
         self.resolve("--physics-qualification", str(qualified), FIXTURE_HOSTED="true", FIXTURE_RUNS="[41]")
@@ -615,6 +618,43 @@ sys.exit(main())
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, code, result.stderr)
         return output
+
+    def test_window_system_workflow_resolves_the_verified_rid_part(self):
+        self.publish(event="workflow_dispatch")
+        output, runner = self.window_probe_stage()
+        self.assertTrue(output.exists(), (runner / "profile-stage.txt").read_text())
+        library = Path(output.read_text().strip().split("=", 1)[1]) / LIBRARIES[RID]
+        qualification = json.loads((runner / "profile-stage.json").read_text())
+        rid_artifact = f"khaoz-native-stage-{RID}"
+        asset = qualification["producer"]["rid_artifacts"][rid_artifact]
+        archive = self.hosted / f"actions_artifacts_{asset['id']}_zip"
+        self.assertEqual(qualification["producer"]["rid_artifacts"], {rid_artifact: asset})
+        self.assertEqual(asset["sha256"], sha256(archive))
+        self.assertEqual(list(read_inventory(library.parents[2])), [RID])
+        self.assertEqual(qualification["sha256"], sha256(library))
+        self.assertEqual(qualification["consumer_source"]["commit"], self.commit)
+        self.assertEqual(qualification["consumer_source"]["native_inputs"], self.source)
+
+    def test_window_system_workflow_leaves_a_substituted_archive_unqualified(self):
+        self.publish(substituted=True, event="workflow_dispatch")
+        output, runner = self.window_probe_stage()
+        self.assertFalse(output.exists())
+        self.assertFalse((runner / "profile-stage.json").exists())
+
+    def window_probe_stage(self):
+        workflow = (ROOT / ".github/workflows/vulkan-window-system-probe.yml").read_text()
+        step = workflow.split("      - name: Resolve the verified Product CI stage\n", 1)[1].split("\n      - ", 1)[0]
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        runner = self.temp / "wsi-runner"
+        runner.mkdir()
+        output = self.temp / "wsi-output"
+        result = subprocess.run(["bash", "-e", "-c", command], cwd=self.repo,
+                                env={**self.env, "FIXTURE_HOSTED": "true", "FIXTURE_EVENTS": '{"42":"workflow_dispatch"}',
+                                     "RUNNER_OS": "Linux", "WSI_RID": RID, "RUNNER_TEMP": str(runner),
+                                     "GITHUB_OUTPUT": str(output)},
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return output, runner
 
     def test_legacy_full_lookup_can_still_use_named_artifacts(self):
         self.publish()

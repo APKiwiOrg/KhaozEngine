@@ -21878,7 +21878,8 @@ one global memory barrier**, emitted before the first dispatch or draw that bind
 dispatch in the same recording wrote, with an open rendering scope ended first when that command is a draw. A
 read-only binding of a buffer no dispatch wrote costs nothing. **Since 17.40.0 the Linux default is `GpuBackendKind.VulkanNative`.** Public registration uses the managed
 Vulkan provider. The umbrellas carry the package and `AppWindow` registers it, so a Linux head boots on it
-with no call of its own. The separate opt-in C++ candidate has a Product CI textured-scene gate.
+with no call of its own. The separate opt-in C++ candidate has a Product CI textured-scene gate and
+returns typed refusals for windowed requests. The managed provider supplies windowed Vulkan.
 See the [native package README](../native/README.md#gpu-domain). `KE_GRAPHICS_BACKEND=vulkan` names the retired incumbent and resolves here
 with a WARN.
 
@@ -21887,7 +21888,9 @@ with a WARN.
 second job running the golden and compute subset under `sync`. What that leg CANNOT see is the whole of the
 presentation path: a headless Vulkan device enables no surface extension at all, which is what lets the golden
 suite run on a machine with no display server, so every resize, present-mode change and fullscreen toggle is
-validated by a human at a window or not at all. A green Vulkan leg is not evidence about presentation.
+validated separately. The dispatch-only window-system probe records surface admission, present and matching
+completion on the hosted software drivers. It also compares capture, resize, VSync and close receipts from the
+two providers through AppWindow. See [window-system qualification](CROSS-PLATFORM.md#vulkan-window-system-qualification).
 
 Call it unconditionally anyway, and on every OS. Unlike `KhaozEngine.Gpu.D3D11` there is no platform guard to
 read first and none to add: Vulkan is not a Windows API, the same managed code runs everywhere, the loader is
@@ -31633,9 +31636,11 @@ The candidate reports `CandidateDeviceFaulted` with `Call` for engine state fail
 `CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
 carries `Call`. A candidate submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
 `VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
-`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A window request
-on the candidate carries `CandidateHeadlessOnly` and `WindowKind`. Unsupported candidate features
-carry `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
+`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A candidate
+window request that passes native admission still receives `CandidateHeadlessOnly` with `WindowKind`
+while swapchains remain unavailable. Admission failures carry the structured
+[windowed creation reasons](../KhaozEngine.Gpu.Vulkan/README.md). Unsupported candidate features carry
+`VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
 On a headless Vulkan candidate, `Present()` opens the next uniform segment and releases retired
 resources. It waits if that segment is still busy and leaves queued setup alone.
 `Counters` exposes the headless device's nine readings. After disposal, `Present()` throws

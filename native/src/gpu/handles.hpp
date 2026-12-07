@@ -144,6 +144,22 @@ class handles {
         return slots_.remove(id);
     }
 
+    struct unpublished_presentation {
+        khaoz_gpu_handle device;
+        khaoz_gpu_handle framebuffer;
+    };
+
+    void rollback_presentation(unpublished_presentation tokens) noexcept {
+        std::shared_ptr<void> device;
+        std::shared_ptr<void> framebuffer;
+        {
+            std::lock_guard lock(mutex_);
+            if (tokens.framebuffer != 0)
+                framebuffer = slots_.remove(tokens.framebuffer);
+            device = slots_.remove(tokens.device);
+        }
+    }
+
     std::vector<std::shared_ptr<void>> detach_device(khaoz_gpu_handle id) {
         std::lock_guard lock(mutex_);
         inspect(0, id, KHAOZ_GPU_KIND_DEVICE);

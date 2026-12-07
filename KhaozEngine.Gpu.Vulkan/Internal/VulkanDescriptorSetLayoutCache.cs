@@ -154,12 +154,13 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// destroyed, which is <see cref="DistinctLayoutCount"/> before the call and is reported so a teardown
         /// can say what it released.
         /// </summary>
-        internal int DestroyAll()
+        internal int DestroyAll(VulkanCloseSequence? close = null)
         {
             lock (_gate)
             {
-                int destroyed = _byContent.Count;
-                foreach (ulong handle in _byContent.Values) _api.DestroySetLayout(handle);
+                int destroyed = 0;
+                foreach (ulong handle in _byContent.Values)
+                    if (VulkanCloseSequence.Release(close, "vkDestroyDescriptorSetLayout", _api.DestroySetLayout, handle)) destroyed++;
                 _byContent.Clear();
                 return destroyed;
             }

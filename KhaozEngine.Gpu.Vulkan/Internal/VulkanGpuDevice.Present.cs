@@ -22,6 +22,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// </remarks>
         public IGpuFramebuffer? SwapchainFramebuffer => _present?.Framebuffer;
 
+        internal VulkanWindowDriver? WindowDriver { get; private set; }
+        internal (ulong Count, int? Result, int? Mode, ulong Generation) WindowPresent
+            => (_present?.QueuePresentCount ?? 0, _present?.LastQueuePresent, _present?.ActivePresentMode,
+                _present?.SwapchainGeneration ?? 0);
+
         /// <inheritdoc/>
         /// <remarks>
         /// UNLIKE DIRECT3D 11, THIS RECONFIGURES SOMETHING. There, vsync is an argument of the present call, so a

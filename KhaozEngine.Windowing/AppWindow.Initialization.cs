@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Platform;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -89,8 +90,10 @@ public sealed partial class AppWindow
     GpuDeviceContext CreateWindowDevice(GpuWindowHandle handle, int width, int height, GpuBackendKind? preference)
     {
         GpuBackends.RegisterResolvedIfUnregistered(preference);
-        return GpuDeviceContext.CreateForWindow(handle, (uint)Math.Max(1, width), (uint)Math.Max(1, height),
-            syncToVerticalBlank: _presentMode == PresentMode.Vsync, preferredBackend: preference);
+        WindowHandleKind = handle.Kind;
+        var device = new GpuWindowedDeviceRequest(handle, (uint)Math.Max(1, width), (uint)Math.Max(1, height),
+            SyncToVerticalBlank: _presentMode == PresentMode.Vsync);
+        return GpuDeviceContext.CreateForWindow(new GpuWindowHostRequest(device, DrawableAvailable: false), preference);
     }
 
     void RegisterSilkClipboard()

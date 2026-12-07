@@ -152,12 +152,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// every set still in it, so a set whose owner never disposed goes with its pool rather than leaking.
         /// </summary>
         /// <returns>How many pools were destroyed.</returns>
-        internal int DestroyAll()
+        internal int DestroyAll(VulkanCloseSequence? close = null)
         {
             lock (_gate)
             {
-                int destroyed = _pools.Count;
-                for (int i = 0; i < _pools.Count; i++) _owner.Api.DestroyPool(_pools[i].Pool);
+                int destroyed = 0;
+                for (int i = 0; i < _pools.Count; i++)
+                    if (VulkanCloseSequence.Release(close, "vkDestroyDescriptorPool", _owner.Api.DestroyPool, _pools[i].Pool))
+                        destroyed++;
 
                 _pools.Clear();
                 _outstandingSets = 0;

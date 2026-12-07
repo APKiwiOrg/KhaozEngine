@@ -239,7 +239,9 @@ name: cross-platform-gpu
 concurrency:
   # A rerun keeps its old commit, so keep it out of the group for the current PR head.
   group: >-
-    ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+    ${{ (github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe' &&
+        format('vulkan-window-system-probe-{0}', github.run_id)) ||
+        (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
         format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
         format('cross-platform-gpu-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}
   cancel-in-progress: >-
@@ -270,10 +272,10 @@ on:
       # `metal` is just another hosted leg here now that it runs on macos-26, so a metal dispatch carries no
       # machine access with it, and starting any dispatch already needs write access to this repo.
       legs:
-        description: 'Which legs to run. Pick one backend when debugging it, "all" for the full matrix.'
+        description: 'Pick a backend, "all" for the full matrix, or the diagnostic Vulkan window-system probe.'
         type: choice
         default: all
-        options: [all, metal-native, direct3d11-native, vulkan-native]
+        options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe]
       vulkanImplementation:
         description: 'Vulkan implementation for the vulkan-native leg. Candidate and both compare against checked-in goldens.'
         type: choice
@@ -373,9 +375,18 @@ env:
   GPU_DISK_CACHE: ${{ (github.event_name == 'workflow_dispatch' && inputs.disableGpuDiskCache) && 'off' || '' }}
 
 jobs:
+  vulkan-window-system-probe:
+    permissions:
+      contents: read
+      actions: read
+    if: github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe'
+    uses: ./.github/workflows/vulkan-window-system-probe.yml
+
   # The leg table supplies the backend and shard combinations. The Scope step on push and pull_request
   # publishes whether the matrix should run. GitHub evaluates the job condition before expanding the matrix.
   legs:
+    if: >-
+      !(github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe')
     name: select legs
     runs-on: ubuntu-26.04
     # Takes seconds. Five minutes is the floor for a job this short.
@@ -1556,7 +1567,7 @@ jobs:
         run: |
           set -euo pipefail
           project=KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
-          filter='Category=Native&VulkanFixture!=Required&FullyQualifiedName!~CandidateNativeAssetRefusals'
+          filter='Category=Native&VulkanFixture!=Required&VulkanFixture!=Window&FullyQualifiedName!~CandidateNativeAssetRefusals'
           results=TestResults/vulkan-native-contracts
           mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"
           sh scripts/vulkan-suite-discover.sh "$results/discovery.jsonl" "$filter" "$project"

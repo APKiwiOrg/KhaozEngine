@@ -1,0 +1,151 @@
+#include "gpu_test_device.hpp"
+#include "khaoz/khaoz_render.h"
+
+#include <bit>
+#include <thread>
+
+using khaoz::gpu::test::headless;
+using khaoz::gpu::test::ok;
+
+namespace {
+
+khaoz_render_renderer_desc request(khaoz_gpu_handle device = 0) {
+    return {sizeof(khaoz_render_renderer_desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device};
+}
+
+khaoz_renderer_token create_renderer(khaoz_gpu_handle device) {
+    const auto desc = request(device);
+    khaoz_renderer_token renderer{};
+    ok(khaoz_render_renderer_create(&desc, &renderer, nullptr));
+    return renderer;
+}
+
+} // namespace
+
+TEST_SUITE("RenderAbi") {
+    TEST_CASE("CreateRefusesTruncatedDescriptor") {
+        alignas(khaoz_render_renderer_desc) const uint32_t size = sizeof(uint32_t);
+        const auto* truncated = std::bit_cast<const khaoz_render_renderer_desc*>(&size);
+        khaoz_renderer_token renderer = 1;
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_renderer_create(truncated, &renderer, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE);
+        CHECK(refusal.descriptor_value == size);
+        CHECK(renderer == 0);
+    }
+
+    TEST_CASE("CreateRefusesUnsupportedDescriptorVersion") {
+        auto desc = request();
+        ++desc.version;
+        khaoz_renderer_token renderer = 1;
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_renderer_create(&desc, &renderer, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_DESCRIPTOR_VERSION);
+        CHECK(refusal.descriptor_value == desc.version);
+        CHECK(renderer == 0);
+    }
+}
+
+TEST_SUITE("RenderDevice") {
+    TEST_CASE("RendererRoundTripsOnLiveDevice") {
+        headless device;
+        const auto desc = request(device.id);
+        khaoz_renderer_token renderer{};
+        khaoz_render_refusal refusal{KHAOZ_RENDER_REASON_DEVICE_KIND, 0, device.id, 0};
+        ok(khaoz_render_renderer_create(&desc, &renderer, &refusal));
+        CHECK(renderer != 0);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_NONE);
+        CHECK(refusal.device == 0);
+
+        refusal = {KHAOZ_RENDER_REASON_RENDERER_STALE, 0, 0, renderer};
+        ok(khaoz_render_renderer_destroy(renderer, &refusal));
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_NONE);
+        CHECK(refusal.renderer == 0);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("CreateRefusesStaleDeviceToken") {
+        headless device;
+        const auto desc = request(device.id);
+        device.verify_and_close();
+
+        khaoz_renderer_token renderer = 1;
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_renderer_create(&desc, &renderer, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_DEVICE_STALE);
+        CHECK(refusal.device == desc.device);
+        CHECK(renderer == 0);
+    }
+
+    TEST_CASE("CreateRefusesGpuResourceAsDevice") {
+        headless device;
+        const auto buffer = device.buffer(KHAOZ_GPU_BUFFER_VERTEX);
+        const auto desc = request(buffer);
+
+        khaoz_renderer_token renderer = 1;
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_renderer_create(&desc, &renderer, &refusal) == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_DEVICE_KIND);
+        CHECK(refusal.device == buffer);
+        CHECK(renderer == 0);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("DestroyRefusesDeviceTokenAsRenderer") {
+        headless device;
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_renderer_destroy(device.id, &refusal) == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_RENDERER_KIND);
+        CHECK(refusal.renderer == device.id);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("DoubleDestroyCannotRetireReplacement") {
+        headless device;
+        const auto renderer = create_renderer(device.id);
+        ok(khaoz_render_renderer_destroy(renderer, nullptr));
+
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_renderer_destroy(renderer, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_RENDERER_STALE);
+        CHECK(refusal.renderer == renderer);
+
+        const auto replacement = create_renderer(device.id);
+        CHECK(replacement != renderer);
+        CHECK(khaoz_render_renderer_destroy(renderer, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_RENDERER_STALE);
+        CHECK(refusal.renderer == renderer);
+        ok(khaoz_render_renderer_destroy(replacement, nullptr));
+        device.verify_and_close();
+    }
+
+    TEST_CASE("DestroyRefusesAnotherThread") {
+        headless device;
+        const auto renderer = create_renderer(device.id);
+        khaoz_render_refusal refusal{};
+        khaoz_status status{};
+        std::thread other([&] { status = khaoz_render_renderer_destroy(renderer, &refusal); });
+        other.join();
+
+        CHECK(status == KHAOZ_ERROR_WRONG_OWNER);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_WRONG_THREAD);
+        CHECK(refusal.device == device.id);
+        CHECK(refusal.renderer == renderer);
+        ok(khaoz_render_renderer_destroy(renderer, nullptr));
+        device.verify_and_close();
+    }
+
+    TEST_CASE("CreateRefusesSecondRendererForDevice") {
+        headless device;
+        const auto first = create_renderer(device.id);
+        const auto desc = request(device.id);
+        khaoz_renderer_token second = 1;
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_renderer_create(&desc, &second, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_DEVICE_IN_USE);
+        CHECK(refusal.device == device.id);
+        CHECK(second == 0);
+        ok(khaoz_render_renderer_destroy(first, nullptr));
+        device.verify_and_close();
+    }
+}

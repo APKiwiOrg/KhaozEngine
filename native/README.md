@@ -159,7 +159,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (21), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (22), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -629,6 +629,11 @@ Mesa, LLVM, loader and validation-layer module suppressions. ASan and UBSan stay
 managed golden. Candidate allocation stacks there include managed runtime frames, so suppressing
 those frames could mask native leaks. The golden's Vulkan validation checks for leaked Vulkan
 objects at destruction. Host-memory paths reached only through the managed host have no leak check.
+
+## Render domain
+
+The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) creates one
+renderer per live GPU device and destroys it on the creating thread.
 
 ## Audio and image domains
 

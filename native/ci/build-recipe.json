@@ -113,7 +113,7 @@
   },
   "linux_verification": {
     "preset": "linux-x64-asan",
-    "scene_domains": "gpu",
+    "scene_domains": "gpu;render",
     "cc": "clang-18",
     "cxx": "clang++-18",
     "runtime_package": "libclang-rt-18-dev",

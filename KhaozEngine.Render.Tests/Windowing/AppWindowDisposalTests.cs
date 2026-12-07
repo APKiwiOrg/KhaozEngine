@@ -63,7 +63,7 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("device", false)]
     [InlineData("window", false)]
     [InlineData("none", false)]
-    public void Disposal_attempts_every_step_in_order_and_only_rethrows_submission_failures(string firstFailure, bool laterFailures)
+    public void Disposal_reports_a_failed_host_destroy_before_any_saved_submission_failure(string firstFailure, bool laterFailures)
     {
         var order = new List<string>();
         var original = new InvalidOperationException("original teardown failure");
@@ -77,12 +77,13 @@ public sealed partial class AppWindowDisposalTests
         frame.BeginSubmission(device);
         Assert.True(frame.Submission.TryRetain(Consumer(), out _));
         frame.Submission.Submit(commands);
+        bool retryingWindow = false;
 
         // Drive the real teardown with owned headless resources, without a native window constructor.
         var window = AppWindow.CreateForTests(frame, context, commands,
             DisposalProxy.Create<IRumble>(() => Step("rumble"), nameof(IRumble.StopAll)),
             DisposalProxy.Create<IInputContext>(() => Step("input")),
-            DisposalProxy.Create<IWindow>(() => Step("window", true)));
+            DisposalProxy.Create<IWindow>(CloseWindow));
         window.AddCaptureTap(new Tap(() => Step("tap", true)));
 
         Exception? failure = Record.Exception(window.Dispose);
@@ -90,6 +91,12 @@ public sealed partial class AppWindowDisposalTests
         Assert.Equal(new[] { "rumble", "input", "release", "query", "tap", "commands", "device", "window" }, order);
         Assert.Equal(0, window.CaptureTapCountForTests);
         Assert.Throws<ObjectDisposedException>(() => window.AddCaptureTap(new Tap(() => { })));
+        if (firstFailure == "window" || laterFailures)
+        {
+            Assert.Same(firstFailure == "window" ? original : later, failure);
+            retryingWindow = true;
+            failure = Record.Exception(window.Dispose);
+        }
         if (firstFailure is "release" or "query")
         {
             var transport = Assert.IsType<GpuDiagnosticFailureException>(failure);
@@ -101,6 +108,11 @@ public sealed partial class AppWindowDisposalTests
                 : nameof(Query), retained.Error.StackTrace);
         }
         else Assert.Null(failure);
+
+        void CloseWindow()
+        {
+            if (!retryingWindow) Step("window", true);
+        }
 
         void Step(string name, bool failLater = false)
         {

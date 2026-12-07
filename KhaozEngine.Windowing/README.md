@@ -441,15 +441,20 @@ recording intact and the regular loop renders at the updated size.
 
 ## Retrying window disposal
 
-Call `AppWindow.Dispose()` on the window's UI owner thread. If the GPU cannot confirm that presentation
-has finished, disposal attempts to hide the window, retains its native handle and GPU context, and throws
-the backend's close exception. Vulkan reports `VulkanResultException` with reason
+Call `AppWindow.Dispose()` on the window's UI owner thread after `Run()` returns. From a prepare or
+record callback, call `Close()` to end the loop. Disposal from either callback throws
+`InvalidOperationException` before teardown. On a different thread, Silk throws `InvalidOperationException`
+and SDL throws `NativeWindowException` with reason `WindowPlatformFailureReason.WrongOwner`.
+
+If the GPU cannot confirm that presentation has finished, disposal attempts to hide the window, retains its
+native handle and GPU context, and throws the backend's close exception. Exclusive fullscreen windows
+on Silk are minimized first to release the display. Vulkan reports `VulkanResultException` with reason
 `VulkanResultRefusal.PresentationCloseInconclusive`.
 
 Call `Dispose()` again on the same thread to retry GPU close. Both Silk and SDL destroy the window once
 the backend releases it. A backend that still cannot finish the close reports the same outcome again.
-Managed teardown runs on the first attempt, and any saved teardown error surfaces once close completes.
-Disposing a closed window does nothing.
+If window destruction throws, the next call retries destruction. Managed teardown runs on the first
+attempt, and its saved error surfaces once the window is destroyed. Disposing a closed window does nothing.
 
 ## Native desktop provider
 

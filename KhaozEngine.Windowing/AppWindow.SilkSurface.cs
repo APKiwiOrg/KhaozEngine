@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using Silk.NET.Input;
 using Silk.NET.Windowing;
 
 namespace KhaozEngine.Windowing;
@@ -8,13 +9,23 @@ public sealed partial class AppWindow
 {
     internal GpuWindowKind WindowHandleKind { get; private set; }
 
-    internal AppWindow(IWindow window, IGpuDevice device)
+    internal AppWindow(IWindow window, IGpuDevice device, IInputContext? input = null)
     {
         _window = window;
+        _input = input;
         _device = device;
         _gpu = new(device, null, null, new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null),
             ownsDevice: true);
         _cl = device.Factory.CreateCommandList();
+        WireSilkFramebufferResize();
+    }
+
+    void WireSilkFramebufferResize()
+    {
+        SilkWindow.FramebufferResize += size =>
+        {
+            if (!DisposalStarted) _device.ResizeSwapchain((uint)size.X, (uint)size.Y);
+        };
     }
 
     void ShowSilkWindow()
@@ -23,6 +34,16 @@ public sealed partial class AppWindow
         var pixels = SilkWindow.FramebufferSize;
         if (pixels.X > 0 && pixels.Y > 0)
             _device.ResizeSwapchain((uint)pixels.X, (uint)pixels.Y);
+    }
+
+    void HideSilkWindow()
+    {
+        try
+        {
+            // GLFW ignores hide in fullscreen. https://www.glfw.org/docs/latest/group__window.html
+            if (SilkWindow.WindowState == WindowState.Fullscreen) SetSilkIconified(true);
+        }
+        finally { SilkWindow.IsVisible = false; }
     }
 
     void RunSilkLoop()

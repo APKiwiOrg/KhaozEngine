@@ -679,16 +679,12 @@ namespace KhaozEngine.Game
 
         public void Dispose()
         {
-            try { _disposal.Dispose(DisposeResources, _window.Dispose, () => _window.IsDisposed, _singleInstanceLock); }
+            try
+            {
+                _disposal.Dispose(_window.ValidateDisposal, _window.Dispose, () => _window.IsDisposed, _singleInstanceLock,
+                    OnDispose, () => _hudFont?.Dispose(), () => _hudWhite?.Dispose(), _surface2D.Dispose);
+            }
             finally { if (_disposal.IsDisposed) GC.SuppressFinalize(this); }
-        }
-
-        void DisposeResources()
-        {
-            OnDispose();
-            _hudFont?.Dispose();
-            _hudWhite?.Dispose();
-            _surface2D.Dispose();
         }
     }
 }

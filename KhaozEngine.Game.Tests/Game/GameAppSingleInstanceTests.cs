@@ -56,36 +56,59 @@ namespace KhaozEngine.Tests.Game
         }
 
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void CloseRetryKeepsTheSingleInstanceLockUntilTheWindowCloses(bool reportsTeardownError)
+        [InlineData(null, false)]
+        [InlineData(null, true)]
+        [InlineData("facade", false)]
+        [InlineData("hook", true)]
+        public void CloseRetryKeepsTheSingleInstanceLockUntilTheWindowCloses(string? failingStep, bool reportsTeardownError)
         {
             var disposal = new GameAppDisposal();
             using var instanceLock = new HeldLock();
             var pending = new InvalidOperationException();
             var teardownError = new InvalidOperationException();
-            bool resourcesReleased = false;
+            var cleanupError = new InvalidOperationException();
+            bool hookRan = false;
+            bool facadeReleased = false;
+            bool surfaceReleased = false;
             bool windowClosed = false;
             bool canClose = false;
 
             Assert.Same(pending, Record.Exception(Dispose));
-            Assert.True(resourcesReleased);
+            Assert.True(hookRan);
+            Assert.True(facadeReleased);
+            Assert.True(surfaceReleased);
             Assert.True(instanceLock.Held);
             Assert.False(disposal.IsDisposed);
 
             canClose = true;
-            Assert.Same(reportsTeardownError ? teardownError : null, Record.Exception(Dispose));
+            Assert.Same(failingStep is not null ? cleanupError : reportsTeardownError ? teardownError : null,
+                Record.Exception(Dispose));
             Assert.True(windowClosed);
             Assert.False(instanceLock.Held);
             Assert.True(disposal.IsDisposed);
             Dispose();
 
-            void Dispose() => disposal.Dispose(ReleaseResources, CloseWindow, () => windowClosed, instanceLock);
+            void Dispose() => disposal.Dispose(() => { }, CloseWindow, () => windowClosed, instanceLock,
+                RunHook, ReleaseFacade, ReleaseSurface);
 
-            void ReleaseResources()
+            void RunHook()
             {
-                if (resourcesReleased) throw new ObjectDisposedException(nameof(ReleaseResources));
-                resourcesReleased = true;
+                if (hookRan) throw new ObjectDisposedException(nameof(RunHook));
+                hookRan = true;
+                if (failingStep == "hook") throw cleanupError;
+            }
+
+            void ReleaseFacade()
+            {
+                if (facadeReleased) throw new ObjectDisposedException(nameof(ReleaseFacade));
+                facadeReleased = true;
+                if (failingStep == "facade") throw cleanupError;
+            }
+
+            void ReleaseSurface()
+            {
+                if (surfaceReleased) throw new ObjectDisposedException(nameof(ReleaseSurface));
+                surfaceReleased = true;
             }
 
             void CloseWindow()
@@ -94,6 +117,36 @@ namespace KhaozEngine.Tests.Game
                 if (!canClose) throw pending;
                 windowClosed = true;
                 if (reportsTeardownError) throw teardownError;
+            }
+        }
+
+        [Fact]
+        public void RefusedWindowDisposalReleasesNoGameResources()
+        {
+            var disposal = new GameAppDisposal();
+            using var instanceLock = new HeldLock();
+            var refusal = new InvalidOperationException();
+            bool canDispose = false;
+            bool resourcesReleased = false;
+            bool windowClosed = false;
+
+            Assert.Same(refusal, Record.Exception(Dispose));
+            Assert.False(resourcesReleased);
+            Assert.False(windowClosed);
+            Assert.True(instanceLock.Held);
+
+            canDispose = true;
+            Dispose();
+            Assert.True(resourcesReleased);
+            Assert.True(windowClosed);
+            Assert.False(instanceLock.Held);
+
+            void Dispose() => disposal.Dispose(Validate, () => windowClosed = true, () => windowClosed,
+                instanceLock, () => resourcesReleased = true);
+
+            void Validate()
+            {
+                if (!canDispose) throw refusal;
             }
         }
 

@@ -9,16 +9,27 @@ public sealed partial class AppWindow
 {
     enum DisposalPhase { ManagedResources, Gpu, Window, Complete }
 
+    readonly int _windowOwner = Environment.CurrentManagedThreadId;
     DisposalPhase _disposalPhase;
     bool _disposing;
     ExceptionDispatchInfo? _disposalFailure;
 
     internal bool IsDisposed => _disposalPhase == DisposalPhase.Complete;
+    bool DisposalStarted => _disposing || _disposalPhase != DisposalPhase.ManagedResources;
+
+    internal void ValidateDisposal()
+    {
+        if (UsesNativeWindow) RequireNativeOwner();
+        else if (Environment.CurrentManagedThreadId != _windowOwner)
+            throw new InvalidOperationException("Dispose the window on its UI owner thread.");
+        if (_insideFrame)
+            throw new InvalidOperationException("Call Close() from the frame callback and dispose the window after Run() returns.");
+    }
 
     public void Dispose()
     {
         if (IsDisposed) return;
-        if (UsesNativeWindow) RequireNativeOwner();
+        ValidateDisposal();
         if (_disposing) return;
         if (UsesNativeWindow) BeginNativeDisposal();
 
@@ -37,10 +48,7 @@ public sealed partial class AppWindow
             }
 
             if (UsesNativeWindow) DestroyNativeWindow();
-            else
-            {
-                try { _window?.Dispose(); } catch { }
-            }
+            else _window?.Dispose();
             _disposalPhase = DisposalPhase.Complete;
         }
         finally { _disposing = false; }
@@ -86,7 +94,7 @@ public sealed partial class AppWindow
         try
         {
             if (UsesNativeWindow) HideNativeWindow();
-            else if (_window is not null) _window.IsVisible = false;
+            else if (_window is not null) HideSilkWindow();
         }
         catch { }
     }

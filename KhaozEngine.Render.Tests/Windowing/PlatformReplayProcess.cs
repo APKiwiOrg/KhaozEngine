@@ -65,6 +65,8 @@ internal static class PlatformReplayProcess
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "disposal-close-retry": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: true); break;
             case "disposal-close-failure": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: false); break;
+            case "disposal-from-prepare": AppWindowDisposalTests.ReplayNativeFrameDisposal(prepare: true); break;
+            case "disposal-from-record": AppWindowDisposalTests.ReplayNativeFrameDisposal(prepare: false); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
             case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(); break;

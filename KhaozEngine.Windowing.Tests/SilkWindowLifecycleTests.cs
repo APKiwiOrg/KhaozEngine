@@ -1,8 +1,10 @@
 using System;
 using System.Reflection;
+using System.Threading;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Windowing;
+using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
 using Xunit;
@@ -42,16 +44,114 @@ public sealed class SilkWindowLifecycleTests
 
         Assert.Same(failure, Record.Exception(window.Dispose));
         Assert.True(host.Alive);
+        Assert.True(host.GpuHoldsWindow);
         Assert.Equal(hideFails, host.Visible);
         Assert.True(host.GpuClosedWhileWindowAlive);
         Assert.Equal(backend, window.BackendSelection.Backend);
 
         host.GpuCloseFailure = null;
         window.Dispose();
+        Assert.False(host.GpuHoldsWindow);
         Assert.False(host.Alive);
 
         window.Dispose();
         Assert.True(host.GpuClosedWhileWindowAlive);
+    }
+
+    [Fact]
+    public void FailedSilkDestroyCanBeRetriedAfterGpuClose()
+    {
+        var failure = new InvalidOperationException();
+        var host = new Host { WindowDestroyFailure = failure };
+        var window = host.Open();
+
+        Assert.Same(failure, Record.Exception(window.Dispose));
+        Assert.True(host.Alive);
+        Assert.False(host.GpuHoldsWindow);
+
+        host.WindowDestroyFailure = null;
+        window.Dispose();
+        Assert.False(host.Alive);
+    }
+
+    [Fact]
+    public void SilkDisposeRefusesForeignThreadsBeforeTeardown()
+    {
+        var host = new Host();
+        var window = host.Open();
+        Exception? error = null;
+        var worker = new Thread(() => error = Record.Exception(window.Dispose));
+        worker.Start();
+        worker.Join();
+
+        Assert.IsType<InvalidOperationException>(error);
+        Assert.True(host.Alive);
+        Assert.True(host.GpuHoldsWindow);
+        Assert.True(host.CommandsAlive);
+
+        window.Dispose();
+        Assert.False(host.Alive);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SilkDisposeRefusesFrameCallbacksBeforeTeardown(bool prepare)
+    {
+        var host = new Host { RenderOneFrame = true };
+        var window = host.Open();
+        window.RendererInitializesSwapchain = true;
+        window.BackgroundThrottle = BackgroundThrottlePolicy.Disabled;
+        window.Run(prepare ? _ => { } : Check, prepare ? Check : null);
+        Assert.False(window.Exists);
+        Assert.True(host.Alive);
+
+        window.Dispose();
+        Assert.False(host.Alive);
+
+        void Check(Frame frame)
+        {
+            Assert.Throws<InvalidOperationException>(window.Dispose);
+            Assert.True(host.Alive);
+            Assert.True(host.GpuHoldsWindow);
+            Assert.True(host.CommandsAlive);
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void InconclusiveFullscreenCloseMinimizesTheBorrowedWindow()
+    {
+        var failure = new PendingCloseException();
+        var host = new Host { State = WindowState.Fullscreen, GpuCloseFailure = failure };
+        var window = host.Open();
+        window.Show();
+
+        Assert.Same(failure, Record.Exception(window.Dispose));
+        Assert.Equal(WindowState.Minimized, host.State);
+        Assert.False(host.Visible);
+        Assert.True(host.Alive);
+
+        host.GpuCloseFailure = null;
+        window.Dispose();
+    }
+
+    [Fact]
+    public void FramebufferResizeStopsReachingTheGpuOnceDisposalBegins()
+    {
+        var failure = new PendingCloseException();
+        var host = new Host { GpuCloseFailure = failure };
+        var window = host.Open();
+        window.Show();
+        host.ResizeFramebuffer(800, 600);
+        Assert.Equal((800u, 600u), host.Drawable);
+
+        Assert.Same(failure, Record.Exception(window.Dispose));
+        host.ResizeFramebuffer(960, 720);
+        Assert.Equal((800u, 600u), host.Drawable);
+
+        host.GpuCloseFailure = null;
+        window.Dispose();
     }
 
     [Fact]
@@ -82,60 +182,112 @@ public sealed class SilkWindowLifecycleTests
         Assert.Equal((480, 360), (window.WindowWidth, window.WindowHeight));
     }
 
-    sealed class Host
+    sealed class Host : IGpuDevice
     {
         bool _closing;
+        Action<double>? _render;
+        Action<Vector2D<int>>? _framebufferResize;
         internal bool Alive { get; private set; } = true;
+        internal bool GpuHoldsWindow { get; private set; } = true;
+        internal bool CommandsAlive { get; private set; } = true;
         internal bool Visible { get; private set; }
         internal bool GpuClosedWhileWindowAlive { get; private set; }
         internal (uint, uint)? Drawable { get; private set; }
 
         internal GpuBackendKind Backend { get; init; } = GpuBackendKind.VulkanNative;
         internal bool HideFails { get; init; }
+        internal bool RenderOneFrame { get; init; }
+        internal WindowState State { get; set; }
         internal Exception? GpuCloseFailure { get; set; }
-        internal AppWindow Open() => new(CallbackProxy.Create<IWindow>(WindowCall),
-            CallbackProxy.Create<IGpuDevice>(GpuCall));
+        internal Exception? WindowDestroyFailure { get; set; }
+        internal AppWindow Open() => new(CallbackProxy.Create<IWindow>(WindowCall), this,
+            CallbackProxy.Create<IInputContext>(InputCall));
+
+        internal void ResizeFramebuffer(int width, int height) => _framebufferResize?.Invoke(new(width, height));
+
+        static object? InputCall(string member, object?[] args) => member switch
+        {
+            "get_Mice" => Array.Empty<IMouse>(),
+            "get_Gamepads" => Array.Empty<IGamepad>(),
+            "Dispose" => null,
+            _ => throw new InvalidOperationException(member),
+        };
 
         object? WindowCall(string member, object?[] args)
         {
             switch (member)
             {
                 case "get_IsClosing": return _closing;
+                case "get_Native": return null;
                 case "get_Size": return new Vector2D<int>(480, 360);
                 case "get_FramebufferSize": return Visible ? new Vector2D<int>(960, 720) : default(Vector2D<int>);
+                case "get_WindowState": return State;
+                case "set_WindowState": State = (WindowState)args[0]!; return null;
                 case "set_IsVisible":
                     bool visible = (bool)args[0]!;
                     if (!visible && HideFails) throw new InvalidOperationException();
-                    Visible = visible;
+                    if (visible || State != WindowState.Fullscreen) Visible = visible;
                     return null;
                 case "Run": ((Action)args[0]!)(); return null;
-                case "DoEvents": _closing = true; return null;
+                case "Close": _closing = true; return null;
+                case "DoEvents": if (!RenderOneFrame) _closing = true; return null;
+                case "DoRender": _render?.Invoke(0); return null;
+                case "DoUpdate": return null;
                 case "Reset":
-                case "Dispose": Alive = false; return null;
-                case "Initialize":
-                case "add_Render":
-                case "remove_Render": return null;
+                case "Dispose":
+                    if (GpuHoldsWindow) throw new InvalidOperationException();
+                    if (WindowDestroyFailure is not null) throw WindowDestroyFailure;
+                    Alive = false;
+                    return null;
+                case "Initialize": return null;
+                case "add_Render": _render += (Action<double>)args[0]!; return null;
+                case "remove_Render": _render -= (Action<double>)args[0]!; return null;
+                case "add_FramebufferResize": _framebufferResize += (Action<Vector2D<int>>)args[0]!; return null;
                 default: throw new InvalidOperationException(member);
             }
         }
 
-        object? GpuCall(string member, object?[] args)
+        GpuBackendKind IGpuDevice.Backend => Backend;
+        GpuCapabilities IGpuDevice.Capabilities => default;
+        IGpuFramebuffer? IGpuDevice.SwapchainFramebuffer => null;
+        IGpuSampler IGpuDevice.PointSampler => throw new NotSupportedException();
+        IGpuSampler IGpuDevice.LinearSampler => throw new NotSupportedException();
+        bool IGpuDevice.SyncToVerticalBlank { get; set; }
+
+        IGpuResourceFactory IGpuDevice.Factory => CallbackProxy.Create<IGpuResourceFactory>((name, _) =>
         {
-            switch (member)
+            if (name != "CreateCommandList") throw new InvalidOperationException(name);
+            return CallbackProxy.Create<IGpuCommandList>((command, _) =>
             {
-                case "get_Backend": return Backend;
-                case "get_Capabilities": return default(GpuCapabilities);
-                case "get_Factory": return CallbackProxy.Create<IGpuResourceFactory>((name, _) => name == "CreateCommandList"
-                    ? CallbackProxy.Create<IGpuCommandList>((_, _) => null)
-                    : throw new InvalidOperationException(name));
-                case "ResizeSwapchain": Drawable = ((uint)args[0]!, (uint)args[1]!); return null;
-                case "Dispose":
-                    GpuClosedWhileWindowAlive = Alive;
-                    if (GpuCloseFailure is not null) throw GpuCloseFailure;
-                    return null;
-                default: throw new InvalidOperationException(member);
-            }
+                if (command == nameof(IDisposable.Dispose)) CommandsAlive = false;
+                return null;
+            });
+        });
+
+        void IDisposable.Dispose()
+        {
+            GpuClosedWhileWindowAlive = Alive;
+            if (GpuCloseFailure is IGpuCloseOutcome { CloseInconclusive: true }) throw GpuCloseFailure;
+            GpuHoldsWindow = false;
+            if (GpuCloseFailure is not null) throw GpuCloseFailure;
         }
+
+        void IGpuDevice.ResizeSwapchain(uint width, uint height) => Drawable = (width, height);
+        void IGpuDevice.Submit(IGpuCommandList commands) { }
+        void IGpuDevice.Submit(IGpuCommandList commands, IGpuFence fence) => throw new NotSupportedException();
+        void IGpuDevice.Present() { }
+        void IGpuDevice.WaitForIdle() { }
+        void IGpuDevice.UpdateBuffer<T>(IGpuBuffer buffer, uint offset, ReadOnlySpan<T> data) => throw new NotSupportedException();
+        void IGpuDevice.UpdateBuffer<T>(IGpuBuffer buffer, uint offset, T[] data) => throw new NotSupportedException();
+        void IGpuDevice.UpdateBuffer<T>(IGpuBuffer buffer, uint offset, in T data) => throw new NotSupportedException();
+        void IGpuDevice.UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height)
+            => throw new NotSupportedException();
+        void IGpuDevice.UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height,
+            uint mipLevel, uint arrayLayer) => throw new NotSupportedException();
+        MappedData IGpuDevice.Map(IGpuTexture staging, GpuMapMode mode) => throw new NotSupportedException();
+        MappedData IGpuDevice.Map(IGpuBuffer staging, GpuMapMode mode) => throw new NotSupportedException();
+        void IGpuDevice.Unmap(IGpuTexture staging) => throw new NotSupportedException();
+        void IGpuDevice.Unmap(IGpuBuffer staging) => throw new NotSupportedException();
     }
 
     sealed class PendingCloseException : Exception, IGpuCloseOutcome

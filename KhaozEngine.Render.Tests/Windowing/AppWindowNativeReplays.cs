@@ -599,6 +599,11 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("disposal-close-failure")]
     public Task Native_disposal_reports_gpu_close_outcome_and_retains_only_pending_windows(string scenario) => Run(scenario);
 
+    [NativeTheory]
+    [InlineData("disposal-from-prepare")]
+    [InlineData("disposal-from-record")]
+    public Task Native_disposal_refuses_frame_callbacks_before_teardown(string scenario) => Run(scenario);
+
     [NativeFact]
     public Task Shipping_native_provider_refuses_presentation_on_the_offscreen_driver() =>
         Run("shipping", fixture: false);
@@ -638,18 +643,25 @@ public sealed partial class AppWindowDisposalTests
         var failure = new VulkanResultException(inconclusive ? VulkanResultRefusal.PresentationCloseInconclusive
             : VulkanResultRefusal.CompletionWaitInconclusive, "Injected close result");
         bool canClose = false;
+        bool gpuHoldsWindow = inconclusive;
+        uint id = 0;
         var window = CreateWindow(title, new FakeGpuDevice(GpuBackendKind.VulkanNative)
         {
-            OnDispose = () => { if (!canClose) throw failure; },
+            OnDispose = () =>
+            {
+                if (!canClose) throw failure;
+                if (FindWindow(title) == id) gpuHoldsWindow = false;
+            },
         });
         window.Show();
-        uint id = Window(title);
+        id = Window(title);
         Assert.Equal(1, IsVisible(id));
 
         Exception? error = Record.Exception(window.Dispose);
         if (inconclusive)
         {
             Assert.Same(failure, error);
+            Assert.True(gpuHoldsWindow);
             Assert.Equal(id, FindWindow(title));
             Assert.Equal(0, IsVisible(id));
 
@@ -661,12 +673,36 @@ public sealed partial class AppWindowDisposalTests
 
             canClose = true;
             window.Dispose();
+            Assert.False(gpuHoldsWindow);
         }
         else Assert.Same(failure, Assert.Single(Assert.IsType<GpuDiagnosticFailureException>(error).Failures).Error);
 
         Assert.Equal(0u, FindWindow(title));
         window.Dispose();
         Assert.Equal(0u, Initialized());
+    }
+
+    internal static void ReplayNativeFrameDisposal(bool prepare)
+    {
+        const string title = "frame disposal replay";
+        bool gpuAlive = true;
+        var window = CreateWindow(title, new FakeGpuDevice { OnDispose = () => gpuAlive = false });
+        uint id = Window(title);
+        window.Run(prepare ? _ => { } : Check, prepare ? Check : null);
+        Assert.False(window.Exists);
+        Assert.Equal(id, FindWindow(title));
+
+        window.Dispose();
+        Assert.False(gpuAlive);
+        Assert.Equal(0u, FindWindow(title));
+
+        void Check(Frame frame)
+        {
+            Assert.Throws<InvalidOperationException>(window.Dispose);
+            Assert.True(gpuAlive);
+            Assert.Equal(id, FindWindow(title));
+            window.Close();
+        }
     }
 
     [NativeFact]

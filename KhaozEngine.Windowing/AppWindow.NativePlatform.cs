@@ -25,7 +25,6 @@ public sealed partial class AppWindow
     [ThreadStatic] static bool s_nativeRunActive;
 
     readonly nint _nativeWindow;
-    readonly int _nativeOwner;
     bool _nativeClosed;
     GpuWindowKind _nativeWindowKind;
     (int Width, int Height) _nativeSwapchainSize;
@@ -111,7 +110,7 @@ public sealed partial class AppWindow
 
     void RequireNativeOwner()
     {
-        if (Environment.CurrentManagedThreadId != _nativeOwner)
+        if (Environment.CurrentManagedThreadId != _windowOwner)
             throw new NativeWindowException(WindowPlatformFailureReason.WrongOwner,
                 "The window operation requires its UI owner thread.");
     }

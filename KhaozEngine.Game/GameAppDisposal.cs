@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.ExceptionServices;
 
 namespace KhaozEngine.Game;
 
@@ -7,31 +8,44 @@ internal sealed class GameAppDisposal
     volatile bool _disposed;
     bool _disposing;
     bool _resourcesReleased;
+    ExceptionDispatchInfo? _failure;
 
     internal bool IsDisposed => _disposed;
 
-    internal void Dispose(Action releaseResources, Action closeWindow, Func<bool> windowClosed, IDisposable? instanceLock)
+    internal void Dispose(Action validateWindow, Action closeWindow, Func<bool> windowClosed, IDisposable? instanceLock,
+        params Action[] releaseSteps)
     {
         if (_disposed || _disposing) return;
+        validateWindow();
         _disposing = true;
         try
         {
             if (!_resourcesReleased)
             {
-                releaseResources();
+                foreach (var step in releaseSteps) Release(step);
                 _resourcesReleased = true;
             }
 
             try { closeWindow(); }
-            finally
+            catch (Exception failure) when (windowClosed())
             {
-                if (windowClosed())
-                {
-                    _disposed = true;
-                    instanceLock?.Dispose();
-                }
+                _failure ??= ExceptionDispatchInfo.Capture(failure);
             }
+
+            if (!windowClosed()) return;
+            _disposed = true;
+            if (instanceLock is not null) Release(instanceLock.Dispose);
+
+            var saved = _failure;
+            _failure = null;
+            saved?.Throw();
         }
         finally { _disposing = false; }
+    }
+
+    void Release(Action release)
+    {
+        try { release(); }
+        catch (Exception failure) { _failure ??= ExceptionDispatchInfo.Capture(failure); }
     }
 }

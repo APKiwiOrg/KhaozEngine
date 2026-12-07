@@ -12,6 +12,8 @@ namespace KhaozEngine.Windowing
     /// </summary>
     public sealed partial class AppWindow
     {
+        bool _insideFrame;
+
         /// <summary>
         /// Opt in to renderer-owned swapchain initialization. Default false preserves the host's initial output
         /// bind and <see cref="ClearColor"/> clear. When true, the host omits both, allowing offscreen work before
@@ -65,6 +67,7 @@ namespace KhaozEngine.Windowing
             Action<Frame> record = FrameRecorder(onFrame);
             void Render(double dt)
             {
+                if (DisposalStarted) return;
                 ApplyPointerCapture();
                 var drawable = SilkWindow.FramebufferSize;
                 var size = SilkWindow.Size;
@@ -97,8 +100,13 @@ namespace KhaozEngine.Windowing
             _frame.Commands = _cl;
             _frame.RenderSuppressed = !plan.RenderAndPresent;
 
-            FramePhases.Run(_frame, plan.RenderAndPresent, _device, _cl, ClearColor, onPrepare, record, _captureTaps,
-                dt * 1000.0, RendererInitializesSwapchain);
+            _insideFrame = true;
+            try
+            {
+                FramePhases.Run(_frame, plan.RenderAndPresent, _device, _cl, ClearColor, onPrepare, record, _captureTaps,
+                    dt * 1000.0, RendererInitializesSwapchain);
+            }
+            finally { _insideFrame = false; }
 
             if (plan.CapHz != _paceHz) { _paceHz = plan.CapHz; _paceLimiter = new FrameLimiter(plan.CapHz); }
             if (_paceLimiter.Enabled)

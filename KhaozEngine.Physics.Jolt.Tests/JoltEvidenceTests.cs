@@ -16,6 +16,50 @@ public sealed class JoltEvidenceTests
     private static readonly Vector3 RayOrigin = new(0, 2, 0);
 
     [NativeTheory]
+    [Trait("Issue", "2106")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StaticEvidenceRayUsesRetainedAuthoredTriangleId(bool selectedView)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        const float leg = 17f / 16384;
+        Vector3 x = new(leg, 0, 0), z = new(0, 0, leg);
+        var mesh = new TriangleMeshShape([Vector3.Zero, x, z, x, z, Vector3.Zero], [0, 0, 1, 0, 1, 2, 3, 4, 5]);
+        StaticHandle ground = world.AddStatic(mesh, Pose.Identity);
+        var origin = new Vector3(leg / 4, 1, leg / 4);
+        if (selectedView)
+        {
+            StaticHandle blocker = world.AddStatic(Box, Pose.At(new(0, 0.75f, 0)));
+            using var view = world.CreateQueryViewExcludingStatics([blocker]);
+            AssertEvidence((IPhysicsQueryLeaseSource)view);
+        }
+        else AssertEvidence(world);
+
+        void AssertEvidence(IPhysicsQueryLeaseSource source)
+        {
+            using var lease = source.AcquireQueryReadLease();
+            var capture = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(source);
+            var ray = Assert.IsAssignableFrom<IPhysicsStaticEvidenceRaycast>(source);
+            var faces = new System.Collections.Generic.List<PhysicsEvidenceFace>();
+            Assert.Equal(PhysicsEvidenceStatus.Complete, capture.CaptureStaticEvidence(lease, new(-1), new(1), 8,
+                (in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> _) =>
+                {
+                    faces.Add(face);
+                    return true;
+                }));
+            PhysicsEvidenceFace captured = Assert.Single(faces);
+            Assert.Equal(ground, captured.Static);
+            Assert.Equal(1, captured.Feature);
+
+            Assert.Equal(PhysicsEvidenceStatus.Complete, ray.RaycastStaticEvidence(lease, origin, -Vector3.UnitY, 2,
+                out RayHit? evidence, out int leaf, out int feature));
+            Assert.Equal(ground, Assert.IsType<RayHit>(evidence).Body);
+            Assert.Equal(captured.Leaf, leaf);
+            Assert.Equal(captured.Feature, feature);
+        }
+    }
+
+    [NativeTheory]
     [InlineData(0.5f, -2f, 4f, 1.25)]
     [InlineData(0.03125f, -2f, 4f, 1.71875)]
     [InlineData(0.5f, -0.75f, -1f, 0)]

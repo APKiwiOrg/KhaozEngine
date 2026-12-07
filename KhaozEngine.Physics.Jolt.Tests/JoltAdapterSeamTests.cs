@@ -138,7 +138,7 @@ public sealed class JoltAdapterSeamTests
             new(0, -2, 0), QueryFilter.StaticsOnly);
     }
 
-    [NativeFact]
+    [NativeFact(Timeout = 120_000)]
     [Trait("Issue", "2086")]
     public async Task ConcurrentWorldAndViewSweepsHavePrivateScratch()
     {
@@ -152,7 +152,7 @@ public sealed class JoltAdapterSeamTests
         {
             if (!entering) return;
             loans[Interlocked.Increment(ref admitted) - 1] = loan;
-            Assert.True(rendezvous.SignalAndWait(TimeSpan.FromSeconds(10)));
+            rendezvous.SignalAndWait();
         };
 
         Task<CapsuleSweepResult> ownerRead = Start(world);

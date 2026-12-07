@@ -319,8 +319,14 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         if (!input.Allows(source)) return PhysicsEvidenceStatus.Unavailable;
         if (source.Represented is SnapshotMeshShape mesh && (ray.fields & (uint)khaoz_hit_field.KHAOZ_HIT_FEATURE) != 0)
         {
-            if (ray.feature_id >= (uint)(mesh.Indices.Length / 3)) return PhysicsEvidenceStatus.Unavailable;
-            feature = (int)ray.feature_id;
+            int authoredId = (int)ray.feature_id;
+            // The publisher validates mesh rows in ascending authored ID order.
+            var authoredIds = source.AuthoredFeatureIds;
+            bool represented = authoredIds.IsEmpty
+                ? ray.feature_id < (uint)(mesh.Indices.Length / 3)
+                : authoredIds.BinarySearch(authoredId) >= 0;
+            if (!represented) return PhysicsEvidenceStatus.Unavailable;
+            feature = authoredId;
         }
         hit = new(ray.distance, Vector(ray.witness), Vector(ray.normal), new StaticHandle(source.LogicalBodyId));
         leaf = source.LeafId;

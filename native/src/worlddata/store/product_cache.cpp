@@ -73,23 +73,31 @@ void product_cache::completion::signal() {
     ready.notify_all();
 }
 
-product_cache::family::family(std::shared_ptr<directory> listing, const product_request& request)
-    : home(std::move(listing)), lineage(request.snapshot.owner_), topology(request.topology),
-      keys(request.inputs.begin(), request.inputs.end()) {
-    ready.store(!topology, std::memory_order_relaxed);
+std::strong_ordering product_cache::signature::compare(const signature& other) const noexcept {
+    if (lineage.owner_before(other.lineage))
+        return std::strong_ordering::less;
+    if (other.lineage.owner_before(lineage))
+        return std::strong_ordering::greater;
+    const auto order = topology <=> other.topology;
+    return order != 0 ? order : digest <=> other.digest;
+}
+
+product_cache::family::family(std::shared_ptr<directory> listing, signature id, std::span<const block_key> inputs)
+    : home(std::move(listing)), who(std::move(id)), keys(inputs.begin(), inputs.end()) {
+    ready.store(!who.topology, std::memory_order_relaxed);
 }
 
 product_cache::family::~family() {
     const std::scoped_lock lock(home->mutex);
-    home->families.erase(slot);
+    const auto found = home->families.find(who);
+    if (found != home->families.end() && found->second.expired())
+        home->families.erase(found);
 }
 
 uint64_t product_cache::family::digest(const product_request& request) {
     const auto mix = [](uint64_t hash, uint64_t value) {
         return hash ^ (value + 0x9e3779b97f4a7c15ULL + (hash << 6U) + (hash >> 2U));
     };
-    if (request.topology)
-        return mix(1, *request.topology);
     uint64_t hash = 0;
     for (const auto& input : request.inputs) {
         hash = mix(hash, uint64_t{input.area} << 16U | uint64_t{input.kind});
@@ -97,11 +105,6 @@ uint64_t product_cache::family::digest(const product_request& request) {
         hash = mix(hash, input.index);
     }
     return hash;
-}
-
-bool product_cache::family::matches(const product_request& request) const {
-    return same_owner(lineage, request.snapshot.owner_) && topology == request.topology &&
-           (topology || std::ranges::equal(keys, request.inputs));
 }
 
 void product_cache::family::forget(uint64_t generation) {
@@ -113,96 +116,112 @@ void product_cache::family::forget(uint64_t generation) {
 
 product_cache::record::~record() { source->forget(generation); }
 
-product_cache::grace::~grace() {
-    // Unlink successors only this node owns, so releasing a long chain does not recurse once per node.
-    for (auto rest = std::move(next); rest && rest.use_count() == 1;) {
-        auto following = std::move(rest->next);
-        rest = std::move(following);
+product_cache::reader::reader(product_cache& owner, typed_key id, const product_request& query, uint64_t hash)
+    : cache(owner), key(id), request(query), who{query.snapshot.owner_, query.topology, hash},
+      limit(query.snapshot.generation()) {
+    {
+        const std::scoped_lock lock(cache.mutex_);
+        auto found = cache.products_.find(key);
+        if (found == cache.products_.end())
+            found = cache.products_.emplace(key, std::make_shared<shelf>()).first;
+        history = found->second;
+        ++history->readers;
     }
-}
-
-product_cache::reader::reader(product_cache& owner, typed_key id, const product_request& query)
-    : cache(owner), key(id), request(query) {
-    const std::scoped_lock lock(cache.mutex_);
-    auto found = cache.products_.find(key);
-    if (found == cache.products_.end())
-        found = cache.products_.emplace(key, std::make_shared<shelf>()).first;
-    history = found->second;
-    ++history->readers;
-    pins = history->pins;
-    candidate = history->latest;
-    through = history->latest_generation;
+    const std::scoped_lock lock(history->index->mutex);
+    const auto& latest = history->latest;
+    if (latest && wants(*latest)) {
+        source = latest->source;
+        if (limit <= history->latest_generation) {
+            candidate = latest;
+            return;
+        }
+        slot = latest;
+    }
+    older = std::exchange(history->validators, this);
+    if (older)
+        older->newer = this;
+    listed = true;
 }
 
 product_cache::reader::~reader() {
     product_ptr displaced;
-    const std::scoped_lock lock(cache.mutex_);
-    const auto generation = request.snapshot.generation();
-    const auto& latest = history->latest;
-    const bool newer_retained = latest && same_owner(latest->source->lineage, request.snapshot.owner_) &&
-                                history->latest_generation > generation;
-    if (settled && !history->retired && !newer_retained) {
-        history->latest_generation = generation;
-        if (latest != settled)
-            displaced = std::exchange(history->latest, settled);
+    {
+        const std::scoped_lock lock(history->index->mutex);
+        delist();
+        const auto& latest = history->latest;
+        const bool newer_retained =
+            latest && same_owner(latest->source->who.lineage, who.lineage) && history->latest_generation > limit;
+        if (settled && !history->retired && !newer_retained) {
+            history->latest_generation = limit;
+            if (latest != settled)
+                displaced = std::exchange(history->latest, settled);
+        }
     }
-    if (--history->readers == 0 && !history->latest) {
+    const std::scoped_lock lock(cache.mutex_);
+    history->published = history->published || settled;
+    if (--history->readers == 0 && !history->published) {
         const auto found = cache.products_.find(key);
         if (found != cache.products_.end() && found->second == history)
             cache.products_.erase(found);
     }
 }
 
+bool product_cache::reader::wants(const record& result) const {
+    return result.generation <= limit && result.source->who.compare(who) == 0 &&
+           (!slot || slot->generation < result.generation);
+}
+
+void product_cache::reader::delist() {
+    if (!listed)
+        return;
+    (newer ? newer->older : history->validators) = older;
+    if (older)
+        older->newer = newer;
+    listed = false;
+}
+
+bool product_cache::reader::identify() {
+    bool inserted = false;
+    if (!source) {
+        auto& listing = *history->index;
+        std::shared_ptr<family> spare;
+        while (!source) {
+            {
+                const std::scoped_lock lock(listing.mutex);
+                const auto found = listing.families.find(who);
+                if (found != listing.families.end())
+                    source = found->second.lock();
+                if (!source && spare) {
+                    listing.families.insert_or_assign(who, spare);
+                    source = std::move(spare);
+                    inserted = true;
+                }
+            }
+            if (!source)
+                spare = std::make_shared<family>(history->index, who, request.inputs);
+        }
+    }
+    if (!inserted && !request.topology && !std::ranges::equal(source->keys, request.inputs))
+        source.reset();
+    return inserted && request.topology;
+}
+
+void product_cache::reader::abandon() {
+    const std::scoped_lock lock(source->home->mutex);
+    const auto found = source->home->families.find(who);
+    if (found != source->home->families.end() && same_owner(found->second, source))
+        source->home->families.erase(found);
+}
+
 bool product_cache::reader::newest() {
-    if (candidate && (candidate->generation > request.snapshot.generation() || !candidate->source->matches(request)))
-        candidate.reset();
-    if (candidate && request.snapshot.generation() <= through)
-        settled = std::move(candidate);
+    settled = std::move(candidate);
     return static_cast<bool>(settled);
 }
 
-std::pair<std::shared_ptr<product_cache::family>, bool> product_cache::reader::identify() {
-    if (candidate)
-        return {candidate->source, false};
-
-    const auto hash = family::digest(request);
-    auto& listing = *history->index;
-    std::shared_ptr<family> existing;
-    std::shared_ptr<family> spare;
-    for (uint64_t examined = 0;;) {
-        existing.reset();
-        {
-            const std::scoped_lock lock(listing.mutex);
-            auto entry = listing.families.upper_bound({hash, examined});
-            for (; entry != listing.families.end() && entry->first.first == hash; ++entry) {
-                existing = entry->second.lock();
-                if (existing)
-                    break;
-            }
-            if (existing) {
-                examined = entry->first.second;
-            } else if (spare) {
-                spare->slot = {hash, ++listing.serials};
-                listing.families.emplace(spare->slot, spare);
-                return {std::move(spare), request.topology.has_value()};
-            }
-        }
-        if (existing && existing->matches(request))
-            return {std::move(existing), false};
-        if (!existing)
-            spare = std::make_shared<family>(history->index, request);
-    }
-}
-
-void product_cache::reader::abandon(const family& source) {
-    const std::scoped_lock lock(source.home->mutex);
-    source.home->families.erase(source.slot);
-}
-
-std::pair<std::shared_ptr<product_cache::flight>, bool> product_cache::reader::reserve(family& source,
-                                                                                       uint64_t generation) {
-    const std::scoped_lock lock(source.home->mutex);
-    if (const auto found = source.rows.find(generation); found != source.rows.end()) {
+std::pair<std::shared_ptr<product_cache::flight>, bool> product_cache::reader::reserve(uint64_t generation) {
+    const std::scoped_lock lock(history->index->mutex);
+    delist();
+    if (const auto found = source->rows.find(generation); found != source->rows.end()) {
         settled = found->second.done.lock();
         if (settled)
             return {};
@@ -210,26 +229,39 @@ std::pair<std::shared_ptr<product_cache::flight>, bool> product_cache::reader::r
             return {found->second.pending, false};
     }
     auto work = std::make_shared<flight>();
-    source.rows[generation].pending = work;
+    source->rows[generation].pending = work;
     return {std::move(work), true};
 }
 
-void product_cache::reader::publish(family& source, uint64_t generation, const std::shared_ptr<flight>& work,
-                                    std::shared_ptr<grace> next) {
-    std::shared_ptr<grace> filled;
-    {
-        const std::scoped_lock lock(cache.mutex_);
-        const std::scoped_lock index_lock(source.home->mutex);
-        const auto found = source.rows.find(generation);
-        found->second.pending.reset();
-        if (work->result) {
-            found->second.done = work->result;
-            filled = std::exchange(history->pins, std::move(next));
-            filled->kept = work->result;
-            filled->next = history->pins;
-        } else {
-            source.rows.erase(found);
+void product_cache::reader::publish(uint64_t generation, const std::shared_ptr<flight>& work) {
+    const auto& result = work->result;
+    product_ptr displaced;
+    bool recorded = false;
+    for (bool unoffered = true; unoffered;) {
+        unoffered = false;
+        {
+            const std::scoped_lock lock(history->index->mutex);
+            if (!recorded) {
+                const auto found = source->rows.find(generation);
+                found->second.pending.reset();
+                if (result)
+                    found->second.done = result;
+                else
+                    source->rows.erase(found);
+                recorded = true;
+            }
+            for (auto* peer = result ? history->validators : nullptr; peer; peer = peer->older) {
+                if (!peer->wants(*result))
+                    continue;
+                if (!peer->slot)
+                    peer->slot = result;
+                else if (!displaced)
+                    displaced = std::exchange(peer->slot, result);
+                else
+                    unoffered = true;
+            }
         }
+        displaced.reset();
     }
     work->signal();
 }
@@ -244,12 +276,15 @@ bool product_cache::bind_lineage(const version& snapshot) {
 void product_cache::detach(const typed_key& key) {
     std::shared_ptr<shelf> detached;
     product_ptr released;
-    const std::scoped_lock lock(mutex_);
-    const auto found = products_.find(key);
-    if (found == products_.end())
-        return;
-    detached = std::move(found->second);
-    products_.erase(found);
+    {
+        const std::scoped_lock lock(mutex_);
+        const auto found = products_.find(key);
+        if (found == products_.end())
+            return;
+        detached = std::move(found->second);
+        products_.erase(found);
+    }
+    const std::scoped_lock lock(detached->index->mutex);
     detached->retired = true;
     released = std::move(detached->latest);
 }

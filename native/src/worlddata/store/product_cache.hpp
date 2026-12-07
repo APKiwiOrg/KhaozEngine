@@ -3,6 +3,7 @@
 #include "version.hpp"
 
 #include <atomic>
+#include <compare>
 #include <exception>
 #include <functional>
 #include <map>
@@ -59,11 +60,18 @@ class product_cache {
         std::exception_ptr failure;
     };
 
+    struct signature {
+        std::strong_ordering compare(const signature& other) const noexcept;
+        bool operator<(const signature& other) const noexcept { return compare(other) < 0; }
+        std::weak_ptr<const version::lineage> lineage;
+        std::optional<uint32_t> topology;
+        uint64_t digest;
+    };
+
     struct family;
     struct directory {
         std::mutex mutex;
-        std::map<std::pair<uint64_t, uint64_t>, std::weak_ptr<family>> families;
-        uint64_t serials = 0;
+        std::map<signature, std::weak_ptr<family>> families;
     };
 
     struct record;
@@ -73,13 +81,12 @@ class product_cache {
     };
 
     struct family : completion {
-        family(std::shared_ptr<directory> listing, const product_request& request);
+        family(std::shared_ptr<directory> listing, signature id, std::span<const block_key> inputs);
         ~family();
         family(const family&) = delete;
         family& operator=(const family&) = delete;
 
         static uint64_t digest(const product_request& request);
-        bool matches(const product_request& request) const;
         void forget(uint64_t generation);
 
         struct row {
@@ -87,10 +94,8 @@ class product_cache {
             std::shared_ptr<flight> pending;
         };
         const std::shared_ptr<directory> home;
-        const std::weak_ptr<const version::lineage> lineage;
-        const std::optional<uint32_t> topology;
+        const signature who;
         std::vector<block_key> keys;
-        std::pair<uint64_t, uint64_t> slot;
         std::map<uint64_t, row> rows;
     };
 
@@ -101,58 +106,49 @@ class product_cache {
         ~record();
     };
 
-    struct grace {
-        ~grace();
-        product_ptr kept;
-        std::shared_ptr<grace> next;
-    };
-
+    struct reader;
     struct shelf {
         const std::shared_ptr<directory> index = std::make_shared<directory>();
-        std::shared_ptr<grace> pins = std::make_shared<grace>();
         product_ptr latest;
         uint64_t latest_generation = 0;
-        size_t readers = 0;
+        reader* validators = nullptr;
         bool retired = false;
+        size_t readers = 0;
+        bool published = false;
     };
 
     struct reader {
-        reader(product_cache& owner, typed_key id, const product_request& query);
+        reader(product_cache& owner, typed_key id, const product_request& query, uint64_t hash);
         ~reader();
         reader(const reader&) = delete;
         reader& operator=(const reader&) = delete;
 
+        bool identify();
+        void abandon();
         bool newest();
-        std::pair<std::shared_ptr<family>, bool> identify();
-        void abandon(const family& source);
-        std::pair<std::shared_ptr<flight>, bool> reserve(family& source, uint64_t generation);
-        void publish(family& source, uint64_t generation, const std::shared_ptr<flight>& work,
-                     std::shared_ptr<grace> next);
+        std::pair<std::shared_ptr<flight>, bool> reserve(uint64_t generation);
+        void publish(uint64_t generation, const std::shared_ptr<flight>& work);
+        bool wants(const record& result) const;
+        void delist();
 
-        template <class P, auto Scan, class Builder, class Wait>
-        void resolve(const std::shared_ptr<family>& source, Builder&& builder, Wait& wait) {
+        template <class P, auto Scan, class Builder, class Wait> void resolve(Builder&& builder, Wait& wait) {
             const uint64_t generation = Scan(source->keys, request.snapshot);
-            const auto [work, builds] = reserve(*source, generation);
-            candidate.reset();
-            pins.reset();
+            const auto [work, builds] = reserve(generation);
+            slot.reset();
             if (!work)
                 return;
             if (builds) {
-                std::shared_ptr<grace> next;
                 try {
                     // The builder gets a copy so it cannot rewrite the stamp this flight is registered under.
                     auto stamp = generation;
                     std::shared_ptr<const P> value =
                         std::invoke(std::forward<Builder>(builder), request.snapshot, stamp);
-                    if (value) {
-                        auto pin = std::make_shared<grace>();
+                    if (value)
                         work->result = std::make_shared<const record>(source, generation, std::move(value));
-                        next = std::move(pin);
-                    }
                 } catch (...) {
                     work->failure = std::current_exception();
                 }
-                publish(*source, generation, work, std::move(next));
+                publish(generation, work);
             } else {
                 wait();
             }
@@ -161,48 +157,60 @@ class product_cache {
         }
 
         product_cache& cache;
-        typed_key key;
+        const typed_key key;
         const product_request& request;
+        const signature who;
+        const uint64_t limit;
         std::shared_ptr<shelf> history;
-        std::shared_ptr<grace> pins;
+        std::shared_ptr<family> source;
         product_ptr candidate;
-        uint64_t through = 0;
+        product_ptr slot;
         product_ptr settled;
+        reader* older = nullptr;
+        reader* newer = nullptr;
+        bool listed = false;
     };
 
     struct before_wait {
         void operator()() const noexcept {}
     };
 
-    template <class P, auto Scan = product_generation, class Builder, class Wait = before_wait>
+    template <class P, auto Scan = product_generation, auto Digest = &family::digest, class Builder,
+              class Wait = before_wait>
     std::shared_ptr<const P> read_explicit(product_key key, std::span<const block_key> keys, const version& snapshot,
                                            Builder&& builder, Wait wait = {}) {
-        return get_or_build<P, Scan>(
+        return get_or_build<P, Scan, Digest>(
             key, product_request{snapshot, keys, std::nullopt}, nullptr,
-            [&](const version& source, uint64_t) { return std::invoke(std::forward<Builder>(builder), source); }, wait);
+            [&](const version& origin, uint64_t) { return std::invoke(std::forward<Builder>(builder), origin); }, wait);
     }
 
-    template <class P, auto Scan = product_generation, class Inputs, class Builder, class Wait = before_wait>
+    template <class P, auto Scan = product_generation, auto Digest = &family::digest, class Inputs, class Builder,
+              class Wait = before_wait>
     std::shared_ptr<const P> get_or_build(product_key key, const product_request& request, Inputs&& load_inputs,
                                           Builder&& builder, Wait wait = {}) {
-        reader call(*this, {key, std::type_index(typeid(P))}, request);
+        reader call(*this, {key, std::type_index(typeid(P))}, request, Digest(request));
+        const bool discovers = call.identify();
+        if (!call.source) {
+            // Another ordered list on this key has the same digest, so this one is built without sharing.
+            auto stamp = Scan(request.inputs, request.snapshot);
+            return std::invoke(std::forward<Builder>(builder), request.snapshot, stamp);
+        }
         if (!call.newest()) {
-            const auto [source, discovers] = call.identify();
             if constexpr (!std::is_same_v<std::decay_t<Inputs>, std::nullptr_t>) {
                 if (discovers) {
                     try {
-                        source->keys = std::invoke(std::forward<Inputs>(load_inputs));
+                        call.source->keys = std::invoke(std::forward<Inputs>(load_inputs));
                     } catch (...) {
-                        source->failure = std::current_exception();
-                        call.abandon(*source);
+                        call.source->failure = std::current_exception();
+                        call.abandon();
                     }
-                    source->signal();
-                } else if (!source->ready.load(std::memory_order_acquire)) {
+                    call.source->signal();
+                } else if (!call.source->ready.load(std::memory_order_acquire)) {
                     wait();
                 }
-                source->await();
+                call.source->await();
             }
-            call.template resolve<P, Scan>(source, std::forward<Builder>(builder), wait);
+            call.template resolve<P, Scan>(std::forward<Builder>(builder), wait);
         }
         const auto& product = call.settled;
         if (!product)

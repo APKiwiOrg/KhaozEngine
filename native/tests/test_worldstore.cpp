@@ -35,12 +35,23 @@ struct product_cache_test_access {
     }
 
     static std::size_t int_input_families(product_cache& cache, product_key key) {
-        const std::scoped_lock lock(cache.mutex_);
-        const auto found = cache.products_.find({key, std::type_index(typeid(int))});
-        if (found == cache.products_.end())
-            return 0;
-        const std::scoped_lock index_lock(found->second->index->mutex);
-        return found->second->index->families.size();
+        std::shared_ptr<product_cache::shelf> history;
+        {
+            const std::scoped_lock lock(cache.mutex_);
+            const auto found = cache.products_.find({key, std::type_index(typeid(int))});
+            if (found == cache.products_.end())
+                return 0;
+            history = found->second;
+        }
+        const std::scoped_lock lock(history->index->mutex);
+        return history->index->families.size();
+    }
+
+    template <class Builder>
+    static auto read_with_one_digest(product_cache& cache, product_key key, std::span<const block_key> inputs,
+                                     const version& snapshot, Builder&& build) {
+        return cache.read_explicit<int, product_generation, &one_digest>(key, inputs, snapshot,
+                                                                         std::forward<Builder>(build));
     }
 
     template <class Inputs, class Builder, class Wait>
@@ -54,6 +65,8 @@ struct product_cache_test_access {
     static inline thread_local scan_gate* pause_scan = nullptr;
 
   private:
+    static uint64_t one_digest(const product_cache::product_request&) { return 7; }
+
     static uint64_t scan_generation(std::span<const block_key> inputs, const version& snapshot) {
         if (auto* gate = std::exchange(pause_scan, nullptr)) {
             gate->entered.count_down();
@@ -770,7 +783,7 @@ TEST_SUITE("worldstore") {
         CHECK_FALSE(latest.expired());
     }
 
-    TEST_CASE("OverlapRetentionEndsWithTheReadersStampCheck") {
+    TEST_CASE("HistoricalValidatorReleasesDisplacedProductsWithNewerStamps") {
         document doc;
         product_cache cache;
         const auto initial = doc.lease_current();
@@ -780,43 +793,129 @@ TEST_SUITE("worldstore") {
         };
         doc.draft<sample_block>(center, change_cause::edit).value = 1;
         const auto first = doc.publish();
-        const std::weak_ptr<const int> preceding = cache.get_or_build<int>(test_product, 1, *first, load, build);
-        uint32_t paused_topology = 1;
-        SUBCASE("The paused reader holds an older snapshot of the same inputs") {}
-        SUBCASE("The paused reader uses other inputs") { paused_topology = 2; }
+        const std::weak_ptr<const int> newest = cache.get_or_build<int>(test_product, 1, *first, load, build);
+        uint32_t parked_topology = 1;
+        SUBCASE("The parked reader holds an older snapshot of the same inputs") {}
+        SUBCASE("The parked reader uses other inputs") { parked_topology = 2; }
         product_cache_test_access::scan_gate scanning;
-        std::latch building(1);
-        std::latch finish(1);
-        std::array<std::weak_ptr<const int>, 3> published;
-        std::shared_ptr<const int> paused;
+        std::shared_ptr<const int> historical;
         {
             const std::jthread reader([&] {
                 product_cache_test_access::pause_scan = &scanning;
-                paused = product_cache_test_access::read_lazy(
-                    cache, test_product, paused_topology, *initial, load,
-                    [&](const version& source, uint64_t generation) {
-                        building.count_down();
-                        finish.wait();
-                        return build(source, generation);
-                    },
-                    [] {});
+                historical = product_cache_test_access::read_lazy(cache, test_product, parked_topology, *initial, load,
+                                                                  build, [] {});
             });
             scanning.entered.wait();
-            for (auto& product : published) {
-                doc.draft<sample_block>(center, change_cause::edit).value = 2;
+            auto displaced = newest;
+            for (const int value : {2, 3, 4}) {
+                doc.draft<sample_block>(center, change_cause::edit).value = value;
                 const auto snapshot = doc.publish();
-                product = cache.get_or_build<int>(test_product, 1, *snapshot, load, build);
+                const std::weak_ptr<const int> next = cache.get_or_build<int>(test_product, 1, *snapshot, load, build);
+                CHECK(displaced.expired());
+                displaced = next;
             }
-            CHECK(preceding.expired());
+            const auto later = doc.publish();
+            const auto unrelated_inputs =
+                cache.get_or_build<int>(test_product, 3, *later, [] { return std::vector{unrelated}; }, build);
+            CHECK(displaced.expired());
             scanning.release.count_down();
-            building.wait();
-            CHECK(published[0].expired());
-            CHECK(published[1].expired());
-            CHECK_FALSE(published[2].expired());
-            finish.count_down();
         }
-        REQUIRE(paused);
-        CHECK(*paused == 0);
+        REQUIRE(historical);
+        CHECK(*historical == 0);
+    }
+
+    TEST_CASE("ParkedReaderRetainsOnlyTheNewestProductItCanStillMatch") {
+        document doc;
+        product_cache cache;
+        std::array<version_lease, 3> edits;
+        for (auto& edit : edits) {
+            doc.draft<sample_block>(center, change_cause::edit).value = 1;
+            edit = doc.publish();
+        }
+        doc.draft<sample_block>(unrelated, change_cause::edit).value = 31;
+        const auto current = doc.publish();
+        std::atomic<int> builds{0};
+        const auto load = [] { return std::vector{center}; };
+        const auto build = [&](const version&, uint64_t generation) {
+            ++builds;
+            return std::make_shared<const int>(static_cast<int>(generation));
+        };
+        const auto other_inputs = cache.get_or_build<int>(
+            test_product, 2, *current, [] { return std::vector{unrelated}; },
+            [](const version&, uint64_t) { return std::make_shared<const int>(0); });
+        product_cache_test_access::scan_gate scanning;
+        std::weak_ptr<const int> retained;
+        std::shared_ptr<const int> parked;
+        {
+            const std::jthread reader([&] {
+                product_cache_test_access::pause_scan = &scanning;
+                parked = product_cache_test_access::read_lazy(cache, test_product, 1, *current, load, build, [] {});
+            });
+            scanning.entered.wait();
+            for (const auto& edit : edits) {
+                const std::weak_ptr<const int> next = cache.get_or_build<int>(test_product, 1, *edit, load, build);
+                CHECK(retained.expired());
+                CHECK_FALSE(next.expired());
+                retained = next;
+            }
+            scanning.release.count_down();
+        }
+        CHECK(builds.load() == 3);
+        REQUIRE(parked);
+        CHECK(parked == retained.lock());
+    }
+
+    TEST_CASE("ReaderReleasesRetentionWhileAnotherCallPublishes") {
+        // A relaxed flag orders the resume after the second publication without handing TSan a
+        // happens-before edge that the cache itself did not create.
+        struct parking_number {
+            int number;
+            std::latch* releasing;
+            const std::atomic<bool>* resume;
+            ~parking_number() {
+                releasing->count_down();
+                while (!resume->load(std::memory_order_relaxed))
+                    std::this_thread::yield();
+            }
+        };
+        document doc;
+        product_cache cache;
+        std::array<version_lease, 4> edits;
+        for (auto& edit : edits) {
+            doc.draft<sample_block>(center, change_cause::edit).value = 1;
+            edit = doc.publish();
+        }
+        const auto load = [] { return std::vector{center}; };
+        const auto build = [](const version&, uint64_t generation) {
+            return std::make_shared<const int>(static_cast<int>(generation));
+        };
+        std::latch releasing(1);
+        std::atomic<bool> resume{false};
+        cache.get_or_build<int>(test_product, 1, *edits[0], load, [&](const version&, uint64_t generation) {
+            const auto holder = std::make_shared<parking_number>(static_cast<int>(generation), &releasing, &resume);
+            return std::shared_ptr<const int>(holder, &holder->number);
+        });
+        product_cache_test_access::scan_gate scanning;
+        std::shared_ptr<const int> resumed;
+        {
+            const std::jthread reader([&] {
+                product_cache_test_access::pause_scan = &scanning;
+                resumed = product_cache_test_access::read_lazy(cache, test_product, 1, *edits[1], load, build, [] {});
+            });
+            scanning.entered.wait();
+            const auto displacing = cache.get_or_build<int>(test_product, 1, *edits[2], load, build);
+            scanning.release.count_down();
+            releasing.wait();
+            const auto published =
+                cache.get_or_build<int>(test_product, 2, *edits[3], [] { return std::vector{neighbour}; }, build);
+            resume.store(true, std::memory_order_relaxed);
+            REQUIRE(displacing);
+            REQUIRE(published);
+            CHECK(*displacing == 3);
+            CHECK(*published == 0);
+        }
+        REQUIRE(resumed);
+        CHECK(*resumed == 2);
     }
 
     TEST_CASE("ExplicitAdmissionReleasesOtherEqualLengthFamilies") {
@@ -982,6 +1081,32 @@ TEST_SUITE("worldstore") {
             CHECK(cache.get_or_build<int>(test_product, inputs, *snapshots[i], build) == listed[i]);
             CHECK(cache.get_or_build<int>(test_product, 1, *snapshots[i], load, build_lazy) == discovered[i]);
         }
+    }
+
+    TEST_CASE("InputListsSharingADigestNeverShareProducts") {
+        document doc;
+        product_cache cache;
+        constexpr std::array listed{center};
+        constexpr std::array colliding{neighbour};
+        doc.draft<sample_block>(center, change_cause::edit).value = 3;
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 5;
+        const auto snapshot = doc.publish();
+        const auto fetch = [&](std::span<const block_key> inputs) {
+            return product_cache_test_access::read_with_one_digest(
+                cache, test_product, inputs, *snapshot,
+                [&](const version& source) { return std::make_shared<const int>(sample_at(source, inputs[0]).value); });
+        };
+        const auto first = fetch(listed);
+        const auto other = fetch(colliding);
+        REQUIRE(first);
+        REQUIRE(other);
+        CHECK(*first == 3);
+        CHECK(*other == 5);
+        CHECK(fetch(listed) == first);
+        const auto again = fetch(colliding);
+        REQUIRE(again);
+        CHECK(*again == 5);
+        CHECK(fetch(listed) == first);
     }
 
     TEST_CASE("ReleasedInputListsLeaveNoFamilyMetadata") {

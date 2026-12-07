@@ -55,18 +55,18 @@ auto destroy(device_handle device, token id) noexcept {
 
 } // namespace
 
-resource_owner& resource_owner::operator=(resource_owner&& other) noexcept {
+// Checked retirement can refuse before the incoming token is taken.
+// NOLINTNEXTLINE(bugprone-exception-escape,bugprone-unsafe-to-allow-exceptions)
+resource_owner& resource_owner::operator=(resource_owner&& other) noexcept(false) {
     if (this != &other) {
-        release();
+        reset();
         device_ = other.device_;
         id_ = std::exchange(other.id_, 0);
     }
     return *this;
 }
 
-resource_owner::~resource_owner() { release(); }
-
-void resource_owner::release() noexcept {
+resource_owner::~resource_owner() noexcept {
     if (id_ != 0)
         static_cast<void>(destroy(device_, id_));
 }
@@ -238,16 +238,10 @@ bool device::fence_signaled(fence_handle fence) const {
     return signaled != 0;
 }
 
-bool device::wait_fence(fence_handle fence, uint64_t timeout_ns) const {
-    if (fence_signaled(fence))
-        return true;
-    if (timeout_ns == 0)
-        return false;
-
-    // GPU exposes a device drain and a nonblocking fence probe.
+bool device::drain(uint64_t timeout_ns) const {
     uint32_t completed{};
     checked(operation::wait_device, khaoz_gpu_device_wait, handle_.id(), timeout_ns, &completed);
-    return fence_signaled(fence);
+    return completed != 0;
 }
 
 void device::reset_fence(fence_handle fence) const {

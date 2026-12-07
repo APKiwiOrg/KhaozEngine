@@ -26,10 +26,12 @@ if(BUILD_TESTING)
         endif()
 
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
-        khaoz_add_doctest(render.Device.Gfx 4 ${portable} --test-suite=RenderGfx)
+        khaoz_add_doctest(render.Device.Gfx 5 ${portable} --test-suite=RenderGfx)
         set_tests_properties(render.Device.Lifetime render.Device.Gfx PROPERTIES LABELS gpu-driver)
         if(APPLE)
             khaoz_add_doctest(render.Metal.Gfx 1 --test-suite=RenderGfxMetal)
+            set_tests_properties(render.Metal.Gfx PROPERTIES ENVIRONMENT
+                "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
         endif()
     endfunction()
 

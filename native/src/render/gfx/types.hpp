@@ -231,7 +231,9 @@ struct shader_code {
     shader_stage stage;
     payload_kind kind;
     std::span<const std::byte> bytes;
+    // The compiled entry is main for Slang SPIR-V and the bundle's source entry for MSL.
     std::string_view entry_point;
+    // Precise SPIR-V must already declare its binary32 float-controls policy.
     bool precise_math{};
 };
 

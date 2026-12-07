@@ -11,8 +11,8 @@ class device;
 class resource_owner {
   public:
     resource_owner(resource_owner&& other) noexcept : device_(other.device_), id_(std::exchange(other.id_, 0)) {}
-    resource_owner& operator=(resource_owner&& other) noexcept;
-    ~resource_owner();
+    resource_owner& operator=(resource_owner&& other) noexcept(false);
+    ~resource_owner() noexcept;
 
     void reset();
 
@@ -23,8 +23,6 @@ class resource_owner {
     [[nodiscard]] token id() const noexcept { return id_; }
 
   private:
-    void release() noexcept;
-
     device_handle device_;
     token id_{};
 };
@@ -64,14 +62,14 @@ class device {
     void upload_buffer(buffer_handle buffer, uint32_t offset, std::span<const std::byte> data) const;
     void upload_texture(texture_handle texture, const texture_region& region, std::span<const std::byte> data) const;
     void submit(command_handle commands, fence_handle fence = {}) const;
-    [[nodiscard]] bool wait_fence(fence_handle fence, uint64_t timeout_ns = UINT64_MAX) const;
+    [[nodiscard]] bool fence_signaled(fence_handle fence) const;
+    [[nodiscard]] bool drain(uint64_t timeout_ns = UINT64_MAX) const;
     void reset_fence(fence_handle fence) const;
     void frame_boundary() const;
 
     [[nodiscard]] device_handle borrow() const noexcept { return handle_; }
 
   private:
-    [[nodiscard]] bool fence_signaled(fence_handle fence) const;
     device_handle handle_;
 };
 

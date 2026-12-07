@@ -638,11 +638,20 @@ renderers on one live GPU device. The creating thread can destroy a renderer aft
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live
 through their use. The renderer releases the resources it creates while the device is live.
+Use checked reset at explicit retirement boundaries. Move assignment also checks release before
+transferring ownership and preserves both wrappers' tokens if release refuses. The noexcept
+destructor makes a best-effort release.
 Validation sinks must return before calling the render ABI. Nested GPU refusals retain their
 operation, status and structured fields independently of the thread-local diagnostic.
 
+Shader entry points name the compiled payload's entry. Slang SPIR-V uses `main`, and MSL
+uses the bundle's source entry name. Precise SPIR-V must already carry the binary32 float-controls
+declaration before program creation.
+
 Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
-A fence wait probes the fence, waits on the device queue if needed, then checks the fence again.
+The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
+A device drain waits on submitted work and returns the GPU ABI's completion result. A fence-specific
+blocking wait requires GPU ABI support.
 The explicit frame-boundary operation follows GPU ABI support, which currently covers Vulkan.
 RGBA readback takes the source description from the caller. Submit writes to the single-level,
 single-sample RGBA8 source before calling it between recordings. The helper copies to a staging
@@ -957,6 +966,7 @@ and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
 When `render` is selected, driver-free jobs require `render.Abi.Descriptors`, and the staged and
 sanitized Vulkan driver jobs require `render.Device.Lifetime` and `render.Device.Gfx`.
 The macOS native suite also runs the graphics fixture on Metal as `render.Metal.Gfx`.
+Its isolated process requires an API validation device and treats validation errors as fatal through teardown.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory

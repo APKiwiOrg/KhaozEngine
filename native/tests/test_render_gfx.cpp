@@ -10,10 +10,7 @@
 #include <array>
 #include <span>
 #include <string>
-
-#if defined(__APPLE__)
-#include "gpu_metal_fixture.hpp"
-#endif
+#include <string_view>
 
 namespace gfx = khaoz::render::gfx;
 using khaoz::gpu::test::headless;
@@ -58,8 +55,9 @@ void check_triangle(const gfx::device& gpu, const gfx::pipeline_desc& pipeline_d
         record.set_resource_set(0, set);
     record.draw_indexed(3);
     record.end();
+    CHECK_FALSE(gpu.fence_signaled(fence.borrow()));
     gpu.submit(commands.borrow(), fence.borrow());
-    REQUIRE(gpu.wait_fence(fence.borrow()));
+    REQUIRE(gpu.drain());
 
     const auto pixels = gfx::read_rgba(gpu, image.borrow(), triangle_target);
     REQUIRE(pixels.size() == triangle_target.width * triangle_target.height * 4);
@@ -71,6 +69,41 @@ void check_triangle(const gfx::device& gpu, const gfx::pipeline_desc& pipeline_d
     CHECK(std::ranges::equal(pixel(0, 0), blue));
     CHECK(std::ranges::equal(pixel(6, 4), red));
 }
+
+#if defined(__APPLE__)
+struct validated_metal_device {
+    khaoz_gpu_handle id{};
+    bool validation_armed{};
+
+    validated_metal_device() {
+        khaoz_gpu_device_diagnostic_desc request{};
+        request.size = sizeof(request);
+        request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        request.backend = KHAOZ_GPU_BACKEND_METAL;
+        request.legacy.size = sizeof(request.legacy);
+        request.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        request.legacy.validation_context = &validation_armed;
+        request.legacy.validation_sink = observe_identity;
+        ok(khaoz_gpu_device_create_v2(&request, &id, nullptr));
+    }
+
+    ~validated_metal_device() {
+        if (id != 0)
+            khaoz_gpu_device_destroy(id, nullptr);
+    }
+
+    validated_metal_device(const validated_metal_device&) = delete;
+    validated_metal_device& operator=(const validated_metal_device&) = delete;
+
+  private:
+    // The argument order is fixed by the public validation sink signature.
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+    static void observe_identity(void* context, uint32_t, int32_t, const char* name, const char* details) noexcept {
+        if (std::string_view{name} == "MetalDeviceClass")
+            *static_cast<bool*>(context) = std::string_view{details} == "MTLDebugDevice";
+    }
+};
+#endif
 
 } // namespace
 
@@ -116,6 +149,34 @@ TEST_SUITE("RenderGfx") {
             }
             CHECK(khaoz_gpu_fence_signaled(host.id, id, &signaled, nullptr) == KHAOZ_ERROR_STALE_HANDLE);
             ok(khaoz_gpu_fence_signaled(host.id, other.borrow().id(), &signaled, nullptr));
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("MoveAssignmentRetainsBothTokensWhenDestinationReleaseRefuses") {
+        headless host;
+        {
+            const gfx::device gpu{gfx::device_handle{host.id}};
+            auto destination = gpu.create_fence();
+            auto incoming = gpu.create_fence();
+            const auto retired = destination.borrow().id();
+            const auto live = incoming.borrow().id();
+            ok(khaoz_gpu_resource_destroy(host.id, retired, nullptr));
+
+            const auto assign = [&] { destination = std::move(incoming); };
+            try {
+                assign();
+                FAIL_CHECK("Expected a graphics refusal");
+            } catch (const gfx::error& failure) {
+                CHECK(failure.action == gfx::operation::destroy_resource);
+                CHECK(failure.status == KHAOZ_ERROR_STALE_HANDLE);
+                CHECK(failure.refusal.reason == KHAOZ_GPU_REASON_STALE);
+                CHECK(failure.refusal.subject == retired);
+            }
+            CHECK(destination.borrow().id() == retired);
+            CHECK(incoming.borrow().id() == live);
+            uint32_t signaled{};
+            ok(khaoz_gpu_fence_signaled(host.id, live, &signaled, nullptr));
         }
         host.verify_and_close();
     }
@@ -178,9 +239,10 @@ TEST_SUITE("RenderGfx") {
 #if defined(__APPLE__)
 TEST_SUITE("RenderGfxMetal") {
     TEST_CASE("RendersFixtureTriangleAndReadsPackedRgba") {
-        khaoz::gpu::test::metal_fixture host;
+        validated_metal_device host;
+        REQUIRE_MESSAGE(host.validation_armed, "Metal API validation requires an MTLDebugDevice");
         {
-            const gfx::device gpu{gfx::device_handle{host.owner}};
+            const gfx::device gpu{gfx::device_handle{host.id}};
             const auto source = khaoz::gpu::test::fullscreen_msl;
             const auto bytes = std::as_bytes(std::span{source});
             const auto program =
@@ -188,12 +250,13 @@ TEST_SUITE("RenderGfxMetal") {
                                    {gfx::shader_stage::fragment, gfx::payload_kind::msl, bytes, "shade"});
             check_triangle(gpu, {.program = program.borrow(), .colors = attachments});
         }
-        auto info = khaoz::gpu::test::record<khaoz_gpu_device_info_v3>();
-        ok(khaoz_gpu_device_describe_v3(host.owner, &info, nullptr));
-        CHECK(info.legacy.validation_errors == 0);
+        khaoz_gpu_device_info_v3 info{};
+        info.size = sizeof(info);
+        info.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        ok(khaoz_gpu_device_describe_v3(host.id, &info, nullptr));
         CHECK(info.legacy.device_lost == 0);
-        ok(khaoz_gpu_device_destroy(host.owner, nullptr));
-        host.owner = 0;
+        ok(khaoz_gpu_device_destroy(host.id, nullptr));
+        host.id = 0;
     }
 }
 #endif

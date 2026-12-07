@@ -32,7 +32,8 @@ class NativeFpScopeTests(unittest.TestCase):
         self.guard = self.native / "scripts" / GUARD.name
         self.guard.parent.mkdir(parents=True)
         shutil.copyfile(GUARD, self.guard)
-        shutil.copyfile(GUARD.with_name("compile_commands.py"), self.guard.with_name("compile_commands.py"))
+        shutil.copy(GUARD.with_name("compile_commands.py"), self.guard.parent)
+        shutil.copy(GUARD.with_name("native_fp_exceptions.py"), self.guard.parent)
         self.write_source("areas.txt", "core core\nworld physics\nworldmath worlddata\n")
 
         self.write_source("src/common/fp_scope.hpp", 'asm volatile("msr fpcr, %0" : : "r"(value));\n')
@@ -210,6 +211,33 @@ g" asm("nop"); )tag";
         self.assert_passed(self.run_guard())
         entry["arguments"].append("-frounding-math")
         self.assert_rejected(self.run_guard(), ABI_VERSION)
+
+    def test_msvc_strict_exception_is_bound_to_the_jpeg_source_target_and_option(self):
+        jpeg = "src/image/jpeg_thumbnail.cpp"
+        shared = "khaoz_native_objects.dir"
+        command = r'"C:\Program Files\MSVC\cl.exe" /MT'
+        for source, target, option, accepted in (
+            (jpeg, shared, "/fp:strict", True),
+            ("src/image/image_abi.cpp", shared, "/fp:strict", False),
+            (f"src/other/{jpeg}", shared, "/fp:strict", False),
+            (jpeg, "khaoz_native_tests.dir", "/fp:strict", False),
+            (jpeg, shared, "-fp:strict", False),
+            (jpeg, shared, "/FP:STRICT", False),
+        ):
+            with self.subTest(source=source, target=target, option=option):
+                self.write_source(source, "\n")
+                self.entries[source] = {
+                    "directory": str(self.native),
+                    "file": source,
+                    "output": f"CMakeFiles\\{target}\\jpeg_thumbnail.cpp.obj",
+                    "command": f'{command} {option} /c "{source}"',
+                }
+                result = self.run_guard()
+                if accepted:
+                    self.assert_passed(result)
+                else:
+                    self.assert_rejected(result, source)
+                self.entries.pop(source)
 
     def test_msvc_force_include_preserves_backslashes_and_spaces(self):
         cl = r'"C:\Program Files\MSVC\cl.exe" /fp:precise'

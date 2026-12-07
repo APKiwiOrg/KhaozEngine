@@ -17,11 +17,13 @@ The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3
 
 ### Renderer selection
 
-`GameAppOptions.Renderer` and `new Render3DSurface(window, shadows, renderer)` accept a
-`KhaozEngine.Gpu.RendererKind`. An explicit choice takes precedence over `KE_RENDERER=managed|native`.
-The default is `Managed`. This selection is separate from the GPU backend choice. The native renderer
-requires a C++ candidate GPU device. Creating a scene on another provider with `Native` selected raises
-`NativeRendererException` with `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
+Native renderer testing uses the headless C++ Vulkan and Metal candidate devices. `GameApp3D` forwards
+`GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++ provider is available.
+
+An explicit `KhaozEngine.Gpu.RendererKind` choice takes precedence over `KE_RENDERER=managed|native`.
+The default is `Managed`. This selection is separate from the GPU backend choice. Creating a scene on
+another provider with `Native` selected raises `NativeRendererException` with
+`Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
 
 The native path latches the view and sends the view and queued rigid draws to native preparation.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
@@ -32,7 +34,7 @@ Native record currently raises `NativeRendererException` with `Reason == Feature
 `Feature == NativeRendererFeature.FrameRecording`. The exception carries typed refusal details for
 other failures, including the native renderer and device tokens or the offending packet block when
 the failure identifies them. `Scene3D.LastFrameRenderer` starts at null and identifies the latest
-record attempt, including a native refusal. A golden bake requires the managed renderer.
+record attempt, including a native refusal. A 3D golden bake requires the managed renderer.
 
 ### Cameras and scene features
 

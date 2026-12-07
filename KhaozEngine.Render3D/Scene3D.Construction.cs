@@ -9,12 +9,16 @@ namespace KhaozEngine.Render3D
         internal Scene3D(IGpuDevice gd, GpuOutputDescription targetOutput, ShadowSettings? initialShadows = null, KhaozEngine.Diagnostics.ILogger? shadowReconfigureLogger = null, bool requestLitVisibility = false, RendererKind? renderer = null)
         {
             RendererKind selected = RendererSelection.Resolve(renderer);
+            if (selected == RendererKind.Managed)
+                LitReceiverRequirements.RequireSupportedDevice(gd);
             _gd = gd;
             _requestLitVisibility = requestLitVisibility;
             using var construction = new ResourceConstruction(gd.WaitForIdle);
             if (selected == RendererKind.Native)
+            {
                 _nativeRenderer = construction.Own(new NativeSceneRenderer(gd));
-            LitReceiverRequirements.RequireSupportedDevice(gd);
+                LitReceiverRequirements.RequireSupportedDevice(gd);
+            }
             var postShaders = construction.Own(PreparedPostShaders.Create(gd.Factory));
             _alphaCutoffLookup = AlphaCutoffFor;
             _shadowReconfigureLogger = shadowReconfigureLogger ?? KhaozEngine.Diagnostics.Log.For<Scene3D>();

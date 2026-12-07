@@ -102,14 +102,19 @@ public sealed class NativeSceneRendererTests
         long prepareBytes = GC.GetAllocatedBytesForCurrentThread() - before;
         long recordBytes;
         bool recorded;
+        NativeRenderFailure failure;
         using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
         {
             before = GC.GetAllocatedBytesForCurrentThread();
-            recorded = scene.TryRecordNativeFrame(commands, Width, Height, target, out _);
+            recorded = scene.TryRecordNativeFrame(commands, Width, Height, target, out failure);
             recordBytes = GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
         Assert.False(recorded);
+        var refusal = failure.ToException();
+        Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
+        Assert.Equal(NativeRendererFeature.FrameRecording, refusal.Feature);
+        Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
         Assert.Equal(0L, prepareBytes);
         Assert.Equal(0L, recordBytes);
     }

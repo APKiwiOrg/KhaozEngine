@@ -27,8 +27,7 @@ internal static class Render3DSnapshotRunner
         int firstReadbackFrame, ShadowSettings? shadows)
     {
         RendererKind renderer = RendererSelection.Resolve(null);
-        if (Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1")
-            RendererSelection.RequireManagedForGoldenBake(renderer);
+        RendererSelection.RequireManagedForGoldenBake(renderer);
 
         // A headless host has no AppWindow to register the native backend. Keep providers already seated by
         // the caller, and register both the resolved backend and the platform's fallback only when absent.

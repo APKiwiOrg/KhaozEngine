@@ -14,9 +14,9 @@ internal static class RendererSelection
         _ => throw new ArgumentOutOfRangeException(nameof(option), option, "Choose the managed or native renderer."),
     };
 
-    internal static void RequireManagedForGoldenBake(RendererKind renderer)
+    internal static void RequireManagedForGoldenBake(RendererKind? renderer)
     {
-        if (renderer == RendererKind.Native)
+        if (renderer == RendererKind.Native && Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1")
             throw new NativeRendererException(NativeRendererRefusal.GoldenBakeRequiresManaged,
                 "Golden bakes require the managed renderer.");
     }

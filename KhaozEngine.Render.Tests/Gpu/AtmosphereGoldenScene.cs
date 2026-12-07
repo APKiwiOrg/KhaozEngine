@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Terrain;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -308,6 +309,7 @@ public sealed class AtmosphereGoldenScene : IDisposable
             gd.Submit(_commands!);
         }
         gd.WaitForIdle();
+        RendererSelection.RequireManagedForGoldenBake(scene.LastFrameRenderer);
         return GpuReadback.ToRgba(gd, _target!, _width, _height);
     }
 

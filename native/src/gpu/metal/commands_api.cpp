@@ -35,7 +35,7 @@ khaoz_status khaoz::metal::legacy::commands_begin(khaoz_gpu_handle owner, khaoz_
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RECORDING, "The Metal command list is recording", id);
         list->work.reset();
         auto next = device.open_recording(id);
-        next->segment = device.claim_segment();
+        next->segment = device.claim_segment(*next);
         if (++list->recording_id == 0)
             ++list->recording_id;
         list->work = std::move(next);

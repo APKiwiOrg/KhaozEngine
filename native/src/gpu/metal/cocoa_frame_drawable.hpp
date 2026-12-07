@@ -1,0 +1,31 @@
+#pragma once
+
+#include "cocoa_attachment.hpp"
+
+#include <Metal/Metal.hpp>
+
+#include <optional>
+
+namespace khaoz::metal {
+
+struct cocoa_frame_policy {
+    bool split{true};
+    bool framebuffer_only{true};
+    bool fixture_owns_extent{};
+};
+
+struct drawable_image {
+    NS::SharedPtr<MTL::Drawable> drawable;
+    NS::SharedPtr<MTL::Texture> texture;
+};
+
+void require_cocoa_main_thread();
+void require_cocoa_frame_count(uint32_t frames);
+void configure_cocoa_drawable_layer(void* layer, MTL::Device&, std::optional<gpu::drawable_pixels>, uint32_t count,
+                                    bool vsync, bool framebuffer_only);
+drawable_image next_cocoa_drawable(void* layer);
+
+khaoz_gpu_handle open_cocoa_frame_device(const khaoz_gpu_device_desc&, gpu::device_open_options,
+                                         std::unique_ptr<gpu::window_lease>, cocoa_frame_policy = {});
+
+} // namespace khaoz::metal

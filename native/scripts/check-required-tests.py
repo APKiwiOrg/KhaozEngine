@@ -386,13 +386,16 @@ REQUIRED = {
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
 
-COCOA_ADMISSION = {
+COCOA_TESTS = {
     "gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread",
     "gpu.Abi.CocoaCustodyPreservesHostMetalLayers",
     "gpu.Abi.CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost",
     "gpu.Abi.CocoaCustodyCanRecreateAfterAnAttachmentRefusal",
     "gpu.Abi.CocoaAdmissionRequiresReversibleLayerAttachment",
     "gpu.Abi.CocoaWindowedExportAdmitsLiveWindowsAndReportsTypedRefusals",
+    "gpu.Metal.MetalCocoaFrameConfiguresAndReturnsTheOwnedView",
+    "gpu.Metal.MetalNilDrawableRefusesTheWriteAndLeavesTheRecordingRetryable",
+    "gpu.Metal.MetalPresentationBindingDefersAcquisitionUntilAWrite",
 }
 
 
@@ -461,7 +464,7 @@ def check_results(root, suite, domains="", native=NATIVE, *, require_cocoa=False
             abi, _ = gpu_ctest_groups(native)
             required = required | abi
             if require_cocoa:
-                required |= COCOA_ADMISSION
+                required |= COCOA_TESTS
     elif suite in ("ctest-gpu-abi", "ctest-gpu"):
         abi, driver = gpu_ctest_groups(native)
         required = abi if suite == "ctest-gpu-abi" else driver
@@ -480,7 +483,7 @@ def main():
     parser.add_argument("results")
     parser.add_argument("--suite", choices=REQUIRED, required=True)
     parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
-    parser.add_argument("--require-cocoa", action="store_true", help="require Cocoa admission cases when GPU tests run")
+    parser.add_argument("--require-cocoa", action="store_true", help="require Cocoa cases when GPU tests run")
     args = parser.parse_args()
     if args.domains and args.suite != "ctest":
         parser.error("--domains requires the ctest suite")

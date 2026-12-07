@@ -32,6 +32,16 @@ void clear_map(buffer& backing, khaoz_gpu_handle id) {
     registry().clear_map_if_live(id);
 }
 
+[[noreturn]] void refuse_texture_busy(const buffer_use& use, uint64_t sequence) {
+    khaoz_gpu_refusal details{};
+    details.reason = abi_u32(KHAOZ_GPU_REASON_TEXTURE_BUSY);
+    details.subject = use.id;
+    details.binding = static_cast<uint32_t>(use.window.offset);
+    details.invalid_value = static_cast<uint32_t>(use.window.length);
+    details.limit = sequence;
+    throw refusal_error{KHAOZ_ERROR_FAULTED, details, "The Metal frame is using the staging texture"};
+}
+
 khaoz_gpu_texture_mapping map_texture(device& adapter, staging_target target, uint32_t mode,
                                       const std::shared_ptr<fence>& completion) {
     const auto layout = target.image.layout({0, 0});
@@ -47,6 +57,10 @@ khaoz_gpu_texture_mapping map_texture(device& adapter, staging_target target, ui
             require_map_closed(write_mode, {use.id, mode});
 
         const auto through = adapter.completed_value();
+        if (mode != read_mode) {
+            if (const auto prefix = adapter.protected_prefix(use))
+                refuse_texture_busy(use, prefix->value);
+        }
         last_use = adapter.conflicting_work(use);
         if (completion && (completion->target == 0 || completion->target > through || last_use))
             return {};
@@ -92,15 +106,8 @@ void write_staging_texture(device& adapter, staging_target target, const khaoz_g
         registry().inspect(target.owner, target.id, KHAOZ_GPU_KIND_TEXTURE);
         require_gpu_access(use);
         adapter.completed_value();
-        if (const auto busy = adapter.conflicting_work(use)) {
-            khaoz_gpu_refusal details{};
-            details.reason = abi_u32(KHAOZ_GPU_REASON_TEXTURE_BUSY);
-            details.subject = target.id;
-            details.binding = static_cast<uint32_t>(use.window.offset);
-            details.invalid_value = static_cast<uint32_t>(use.window.length);
-            details.limit = busy->value;
-            throw refusal_error{KHAOZ_ERROR_FAULTED, details, "The Metal GPU is using the staging texture"};
-        }
+        if (const auto busy = adapter.conflicting_write(use))
+            refuse_texture_busy(use, busy->value);
         return staging_write_lease(adapter.state(), use);
     };
     const auto reserved = reserve();

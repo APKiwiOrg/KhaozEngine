@@ -49,23 +49,33 @@ khaoz_status khaoz::metal::legacy::commands_set_framebuffer(khaoz_gpu_handle own
                                                             khaoz_gpu_handle id,
                                                             const khaoz_gpu_attachment_store_desc* stores,
                                                             khaoz_gpu_refusal* refusal) {
-    return with_render(owner, commands, refusal, [&](auto&, auto& work) {
+    return with_render(owner, commands, refusal, [&](auto& device, auto& work) {
         const auto target = registry().get<framebuffer>(owner, id, KHAOZ_GPU_KIND_FRAMEBUFFER);
         const auto intent = stores == nullptr ? khaoz_gpu_attachment_store_desc{} : descriptor(stores);
-        work.render.pass.bind(work, target, intent);
+        work.render.pass.bind(work, device.presentation_target(work, id, target), intent);
     });
 }
 
 khaoz_status khaoz::metal::legacy::commands_clear_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                         const khaoz_gpu_color_clear_desc* clear,
                                                         khaoz_gpu_refusal* refusal) {
-    return with_render(owner, commands, refusal,
-                       [&](auto&, auto& work) { work.render.pass.clear_color(descriptor(clear)); });
+    return with_render(owner, commands, refusal, [&](auto& device, auto& work) {
+        const auto& request = descriptor(clear);
+        if (work.render.pass.needs_drawable()) {
+            work.render.pass.require_color_index(request.index);
+            device.prepare_drawable_write(work);
+        }
+        work.render.pass.clear_color(request);
+        work.encoded = true;
+    });
 }
 
 khaoz_status khaoz::metal::legacy::commands_clear_depth(khaoz_gpu_handle owner, khaoz_gpu_handle commands, float depth,
                                                         khaoz_gpu_refusal* refusal) {
-    return with_render(owner, commands, refusal, [&](auto&, auto& work) { work.render.pass.clear_depth(depth); });
+    return with_render(owner, commands, refusal, [&](auto&, auto& work) {
+        work.render.pass.clear_depth(depth);
+        work.encoded = true;
+    });
 }
 
 khaoz_status khaoz::metal::legacy::commands_set_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle commands,

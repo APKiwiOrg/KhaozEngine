@@ -17,7 +17,9 @@ class cocoa_attachment {
     cocoa_attachment& operator=(const cocoa_attachment&) = delete;
 
     void* layer() const noexcept { return layer_; }
+    bool has_provider_layer() const noexcept { return view_ == nullptr; }
     void restore_host();
+    gpu::drawable_pixels pixels() const { return lease_->drawable(); }
 
   private:
     cocoa_attachment() = default;

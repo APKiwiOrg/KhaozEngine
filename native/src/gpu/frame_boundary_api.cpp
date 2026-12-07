@@ -9,6 +9,14 @@ void backend_device::frame_boundary(khaoz_gpu_handle owner) {
     refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "The frame boundary is unavailable", owner);
 }
 
+khaoz_gpu_presentation_snapshot backend_device::read_presentation(khaoz_gpu_handle owner) {
+    require_call(owner);
+    khaoz_gpu_presentation_snapshot snapshot{};
+    snapshot.size = sizeof(snapshot);
+    snapshot.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    return snapshot;
+}
+
 } // namespace khaoz::gpu
 
 khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal) {

@@ -166,6 +166,7 @@ void compute_recording::dispatch(device& device, recording& work, const dispatch
     encoder_->dispatchThreadgroups(MTL::Size(groups[0], groups[1], groups[2]), pipeline_->threads);
     pipeline_dirty_ = arguments_dirty_ = false;
     std::ranges::move(buffers, std::back_inserter(work.uses));
+    work.encoded = true;
 }
 
 } // namespace khaoz::metal

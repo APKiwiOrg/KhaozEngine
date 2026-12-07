@@ -29,7 +29,7 @@ void command_slot::release() noexcept {
 
 recording::recording(MTL::CommandQueue& queue, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list,
                      bool retains_resources)
-    : slot(std::make_shared<command_slot>(slots, list)),
+    : command_id(list), slot(std::make_shared<command_slot>(slots, list)),
       commands(
           NS::RetainPtr(retains_resources ? queue.commandBuffer() : queue.commandBufferWithUnretainedReferences())) {
     if (!commands)
@@ -53,6 +53,7 @@ NS::SharedPtr<MTL::BlitCommandEncoder> recording::open_blit() {
     if (!encoder)
         gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open a Metal blit encoder", 0,
                            "blitCommandEncoder");
+    encoded = true;
     return encoder;
 }
 

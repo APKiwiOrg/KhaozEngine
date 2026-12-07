@@ -68,6 +68,7 @@ void uniform_upload::encode(device& owner, recording& work, MTL::Buffer& source,
     encoder->setBytes(&offset, sizeof(offset), 2);
     encoder->dispatchThreads(MTL::Size(target.window.length, 1, 1), MTL::Size(pipeline.threadExecutionWidth(), 1, 1));
     encoder->endEncoding();
+    work.encoded = true;
 }
 
 void uniform_upload::reset() noexcept {

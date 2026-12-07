@@ -33,6 +33,8 @@ struct staging_layout {
 
 struct texture {
     texture(MTL::Device& adapter, const khaoz_gpu_texture_desc& request);
+    texture(const khaoz_gpu_texture_desc& request, NS::SharedPtr<MTL::Texture> borrowed)
+        : desc(request), format(pixel_format(desc.format)), image(std::move(borrowed)) {}
 
     const khaoz_gpu_texture_desc desc;
     const image_format format;

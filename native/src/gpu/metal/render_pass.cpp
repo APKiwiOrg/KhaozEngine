@@ -69,9 +69,13 @@ void render_pass::bind(recording& work, std::shared_ptr<const framebuffer> next,
     scissor_.reset();
 }
 
+void render_pass::require_color_index(uint32_t index) const {
+    if (index >= require_target().colors.size())
+        refuse_attachment(KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX, {.index = index, .actual = index});
+}
+
 void render_pass::clear_color(const khaoz_gpu_color_clear_desc& clear) {
-    if (clear.index >= require_target().colors.size())
-        refuse_attachment(KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX, {.index = clear.index, .actual = clear.index});
+    require_color_index(clear.index);
     close();
     colors_[clear.index] = MTL::ClearColor{clear.red, clear.green, clear.blue, clear.alpha};
 }

@@ -303,6 +303,27 @@ An admission-only call returns a zero device token after returning the lease. A 
 Metal window request reports `KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE` after successful
 attachment admission.
 
+The internal Metal frame fixture opens a fixed-size Cocoa device under the same lease. Opening
+configures the layer on main with the selected Metal device, linear BGRA8, a two- or three-drawable
+pool matching the frames in flight, and the requested display sync. Framebuffer-only is the default.
+A provider-owned layer keeps its own geometry.
+The device owns one stable presentation framebuffer token. Its sized snapshot gives the initial
+pixel extent before acquisition. A binding or empty present leaves the layer untouched. The first
+drawable write acquires with the layer timeout enabled and reports `WINDOW_FRAME_UNAVAILABLE` with
+the framebuffer token if the layer returns nil. A write can retry on the same recording.
+
+If an offscreen prefix has encoded work, the candidate commits it before acquiring the drawable.
+The tail keeps the same uniform segment and protects the prefix's CPU-visible ranges through final
+GPU completion. An abandoned tail releases its reservation after any prefix work completes. An open timestamp
+recording keeps its original command buffer so its receipt covers the full query batch. The
+present boundary submits a separate buffer on the writer's queue and schedules exactly the
+drawable written by the last accepted list. A render receipt, present-buffer completion and the
+drawable's presented callback are distinct observations. A callback reports its actual drawable ID
+and time. A recorded frame sequence stops being submit-eligible at the boundary, including when
+the boundary discards an acquired image with no accepted writer. The fixed-size fixture closes on
+the AppKit main thread after the queue work. Matching terminal retirement and recoverable close
+are required before ordinary windowed creation can return a device.
+
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
 Xlib/Xvfb and native Wayland through Weston nested under Xvfb on hosted Linux x64 and arm64. It checks pinned lavapipe and
 SwiftShader profiles on hosted Windows. Select `vulkan-window-system-probe` in the `legs` input to `cross-platform-gpu.yml`.

@@ -43,8 +43,13 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
 
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     const submission_turn turn(*this);
-    if (!route().lost())
+    if (!route().lost()) {
+        if (window_) {
+            const std::lock_guard lock(state_);
+            window_->require_current(*list.work);
+        }
         flush_setup_under_turn();
+    }
     commit(list, fence_ids, fences);
 }
 
@@ -74,6 +79,10 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
         pending_.push_back(item);
         work = std::move(list.work);
         item->uses = std::move(work->uses);
+        if (work->split_prefix)
+            work->reservation->prefix = item;
+        else if (work->reservation)
+            item->prefix = work->reservation->prefix;
         if (work->tracks_segment)
             segment_owner_[work->segment] = item->value;
     }
@@ -83,6 +92,8 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
         {
             const std::lock_guard lock(state_);
             pending_.pop_back();
+            if (work->split_prefix)
+                work->reservation->prefix.reset();
             if (work->tracks_segment)
                 segment_owner_[work->segment] = 0;
         }
@@ -96,6 +107,8 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
         if (work->timestamps)
             work->timestamps->submission->store(item->value);
         submitted_ = item->value;
+        if (work->frame_sequence != 0)
+            window_->accept_writer({item->value, item->completion});
         for (const auto& completion : fences)
             completion->target = item->value;
     }
@@ -133,6 +146,7 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
 
 bool device::drain(const wait_budget& budget) {
     std::vector<std::shared_ptr<submission>> prefix;
+    std::shared_ptr<const present_receipt> presentation;
     {
         const submission_turn turn(*this, budget.bounded());
         if (!turn)
@@ -147,6 +161,8 @@ bool device::drain(const wait_budget& budget) {
         }
 
         route().require_live();
+        if (window_)
+            presentation = window_->latest_present();
         prefix.reserve(pending_.size() + (setup_.work ? 1u : 0u));
         auto setup = reserve_setup(retired);
         const auto through = completed_value();
@@ -161,6 +177,11 @@ bool device::drain(const wait_budget& budget) {
             route().require_live();
             return false;
         }
+    }
+
+    if (presentation && !budget.wait(presentation->buffer_completed, route())) {
+        route().require_live();
+        return false;
     }
 
     submissions retired;
@@ -182,12 +203,22 @@ void device::wait_for(const std::shared_ptr<submission>& item) const {
     route().require_live();
 }
 
-uint32_t device::claim_segment() {
+uint32_t device::claim_segment(recording& work) {
     std::shared_ptr<submission> previous;
     std::list<uniform_patch> applied;
     std::unique_lock lock(state_);
-    const auto segment = next_segment_;
-    next_segment_ = (next_segment_ + 1) % frames_in_flight_;
+    auto segment = next_segment_;
+    if (window_) {
+        while (!segment_reservations_[segment].expired()) {
+            segment = (segment + 1) % frames_in_flight_;
+            if (segment == next_segment_)
+                gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY,
+                            "All Metal window recording segments are reserved", owner_);
+        }
+        work.reservation = std::make_shared<segment_reservation>();
+        segment_reservations_[segment] = work.reservation;
+    }
+    next_segment_ = (segment + 1) % frames_in_flight_;
     // Segment admission and patch replay share the contiguous completion cutoff.
     while (segment_owner_[segment] > completed_value()) {
         if (segment_owner_[segment] > submitted_) {

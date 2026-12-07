@@ -36,6 +36,12 @@ struct texture_upload {
     NS::SharedPtr<MTL::Buffer> staging;
 };
 
+struct submission;
+
+struct segment_reservation {
+    std::shared_ptr<submission> prefix;
+};
+
 struct recording {
     recording(MTL::CommandQueue& queue, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list,
               bool retains_resources);
@@ -45,6 +51,7 @@ struct recording {
     void close_encoders() noexcept;
     void finish();
 
+    const khaoz_gpu_handle command_id;
     std::shared_ptr<command_slot> slot;
     std::vector<texture_upload> uploads;
     NS::SharedPtr<MTL::CommandBuffer> commands;
@@ -52,7 +59,13 @@ struct recording {
     render_recording render;
     compute_recording compute;
     std::shared_ptr<timestamp_recording> timestamps;
+    std::shared_ptr<segment_reservation> reservation;
+    std::shared_ptr<const framebuffer> window_target;
+    uint64_t frame_sequence{};
+    uint64_t frame_drawable_id{};
     uint32_t segment{};
+    bool encoded{};
+    bool split_prefix{};
     bool tracks_segment{true};
     bool sealed{};
 };

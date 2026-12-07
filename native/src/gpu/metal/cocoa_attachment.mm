@@ -1,4 +1,4 @@
-#include "cocoa_attachment.hpp"
+#include "cocoa_frame_drawable.hpp"
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -15,12 +15,6 @@ namespace {
 
 constexpr gpu::window_refusal_context cocoa{KHAOZ_GPU_WINDOW_COCOA, KHAOZ_GPU_BACKEND_METAL};
 
-void require_main_thread() {
-    if (pthread_main_np() == 0)
-        gpu::refuse_window(KHAOZ_ERROR_WRONG_OWNER, KHAOZ_GPU_REASON_WINDOW_THREAD,
-                           "Cocoa admission requires the AppKit main thread", cocoa);
-}
-
 bool is_kind(__unsafe_unretained id object, Class expected) {
     for (Class current = object_getClass(object); current != Nil; current = class_getSuperclass(current)) {
         if (current == expected)
@@ -36,8 +30,41 @@ bool is_kind(__unsafe_unretained id object, Class expected) {
 
 } // namespace
 
+void require_cocoa_main_thread() {
+    if (pthread_main_np() == 0)
+        gpu::refuse_window(KHAOZ_ERROR_WRONG_OWNER, KHAOZ_GPU_REASON_WINDOW_THREAD,
+                           "Cocoa presentation requires the AppKit main thread", cocoa);
+}
+
+void configure_cocoa_drawable_layer(void* handle, MTL::Device& adapter, std::optional<gpu::drawable_pixels> extent,
+                                    uint32_t count, bool vsync, bool framebuffer_only) {
+    require_cocoa_main_thread();
+    @autoreleasepool {
+        auto* layer = (__bridge CAMetalLayer*)handle;
+        layer.device = (__bridge id<MTLDevice>)&adapter;
+        layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+        layer.framebufferOnly = framebuffer_only;
+        if (extent)
+            layer.drawableSize = CGSizeMake(extent->width, extent->height);
+        layer.displaySyncEnabled = vsync;
+        layer.maximumDrawableCount = count;
+        layer.allowsNextDrawableTimeout = YES;
+    }
+}
+
+drawable_image next_cocoa_drawable(void* handle) {
+    @autoreleasepool {
+        auto* layer = (__bridge CAMetalLayer*)handle;
+        id<CAMetalDrawable> drawable = [layer nextDrawable];
+        if (drawable == nil)
+            return {};
+        return {NS::RetainPtr((__bridge MTL::Drawable*)drawable),
+                NS::RetainPtr((__bridge MTL::Texture*)drawable.texture)};
+    }
+}
+
 gpu::cocoa_window_target borrowed_cocoa_target(const gpu::window_host& host) {
-    require_main_thread();
+    require_cocoa_main_thread();
     auto* __unsafe_unretained window = (__bridge NSWindow*)std::bit_cast<void*>(static_cast<uintptr_t>(host.window));
     if (!is_kind(window, [NSWindow class]))
         gpu::refuse_window(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_HANDLES,
@@ -50,7 +77,7 @@ gpu::cocoa_window_target borrowed_cocoa_target(const gpu::window_host& host) {
 }
 
 cocoa_attachment::cocoa_attachment(std::unique_ptr<gpu::window_lease> lease) : cocoa_attachment() {
-    require_main_thread();
+    require_cocoa_main_thread();
     lease_ = std::move(lease);
     @autoreleasepool {
         const auto target = lease_->cocoa_target();
@@ -133,18 +160,21 @@ const char* cocoa_attachment::rollback_operation() noexcept {
 }
 
 void cocoa_attachment::restore_host() {
-    require_main_thread();
+    require_cocoa_main_thread();
     restore_checked_ = true;
     if (const char* operation = rollback_operation())
         refuse_layer("The Cocoa view did not restore its backing state", operation);
 }
 
-khaoz_gpu_handle admit_cocoa_window(gpu::device_open_options options, std::unique_ptr<gpu::window_lease> lease) {
-    require_main_thread();
-    if (options.frames_in_flight < 2 || options.frames_in_flight > 3)
+void require_cocoa_frame_count(uint32_t frames) {
+    if (frames < 2 || frames > 3)
         gpu::refuse_window(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
                            "Cocoa presentation requires two or three frames in flight", cocoa);
+}
 
+khaoz_gpu_handle admit_cocoa_window(gpu::device_open_options options, std::unique_ptr<gpu::window_lease> lease) {
+    require_cocoa_main_thread();
+    require_cocoa_frame_count(options.frames_in_flight);
     cocoa_attachment attachment{std::move(lease)};
     attachment.restore_host();
     if (!options.window_admission_only)

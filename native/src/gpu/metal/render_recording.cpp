@@ -177,8 +177,10 @@ MTL::RenderCommandEncoder* render_recording::prepare(device& device, recording& 
             require_gpu_access(use);
     }
     work.uses.reserve(work.uses.size() + buffers.size());
+    device.prepare_drawable_write(work);
     work.compute.close();
     auto& encoder = pass.prepare(*work.commands.get());
+    work.encoded = true;
     const auto changed = emitted_epoch_ != pass.epoch();
     if (changed || pipeline_dirty_)
         apply_pipeline(encoder);

@@ -7,6 +7,6 @@ target_sources(khaoz_native_objects PRIVATE device.cpp timeline.cpp submission.c
     commands_api.cpp recording.cpp timestamps.cpp uniform_upload.cpp shader_program.cpp image.cpp texture_api.cpp
     texture_copy.cpp texture_mapping.cpp texture_resolve.cpp texture_setup.cpp
     resources.cpp pipeline.cpp pipeline_diagnostics.cpp pipeline_reflection.cpp compute_api.cpp compute_pipeline.cpp compute_recording.cpp render_pass.cpp render_recording.cpp render_api.cpp metal_cpp.cpp)
-target_sources(khaoz_native_objects PRIVATE cocoa_attachment.mm)
+target_sources(khaoz_native_objects PRIVATE cocoa_attachment.mm window_frames.cpp window_submission.cpp)
 target_link_libraries(khaoz_native_objects PRIVATE "${metal_framework}" "${foundation_framework}"
     "${appkit_framework}" "${quartzcore_framework}" objc)

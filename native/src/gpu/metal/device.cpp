@@ -129,12 +129,18 @@ std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list, bool re
 }
 
 void device::close(khaoz_gpu_handle owner) {
+    if (cocoa_owner_)
+        require_cocoa_main_thread();
     if (!activity_.close())
         return;
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     for (const auto& item : pending_) {
         if (!wait_budget(infinite_wait).wait(*item->completion, route()))
             break;
+    }
+    if (window_) {
+        if (auto present = window_->latest_present())
+            static_cast<void>(present->buffer_completed.wait(DISPATCH_TIME_FOREVER));
     }
     auto children = [&] {
         completion_->bind(0);
@@ -155,6 +161,7 @@ void device::close(khaoz_gpu_handle owner) {
     uniform_upload_.reset();
     programs_.reset();
     timestamps_ = {};
+    window_.reset();
     queue_.reset();
     device_.reset();
     route().require_live();

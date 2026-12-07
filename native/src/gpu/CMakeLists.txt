@@ -133,6 +133,18 @@ if(BUILD_TESTING)
     endforeach()
     if(APPLE)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_cocoa_attachment.mm)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/metal_window_fixture.mm
+            ../../tests/test_gpu_metal_window_frames.mm)
+        target_sources(khaoz_gpu_window_fixture PRIVATE ../../tests/metal_window_fixture.mm
+            ../../tests/metal_window_recording_fixture.cpp)
+        target_include_directories(khaoz_gpu_window_fixture SYSTEM PRIVATE "${vendor}/metal-cpp")
+        foreach(case MetalPresentationBindingDefersAcquisitionUntilAWrite MetalCocoaFrameConfiguresAndReturnsTheOwnedView
+            MetalNilDrawableRefusesTheWriteAndLeavesTheRecordingRetryable)
+            khaoz_add_doctest("gpu.Metal.${case}" 1 --case-sensitive=true --test-suite=GpuMetalWindowFrames
+                "--test-case=${case}")
+            set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 15)
+        endforeach()
+
         khaoz_add_doctest(gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread 1
             --case-sensitive=true --test-suite=GpuWindowedContract --test-case=CocoaMetalAdmissionRequiresTheProcessMainThread)
         foreach(case CocoaCustodyPreservesHostMetalLayers CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost

@@ -62,6 +62,7 @@ class backend_device {
     }
     virtual void require_call(khaoz_gpu_handle owner) = 0;
     virtual void frame_boundary(khaoz_gpu_handle owner);
+    virtual khaoz_gpu_presentation_snapshot read_presentation(khaoz_gpu_handle owner);
     virtual khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner);
     virtual khaoz_gpu_handle create_timestamp_pool(timestamp_pool_request request);
     virtual timestamp_recording_info inspect_timestamp_recording(timestamp_recording_target target);

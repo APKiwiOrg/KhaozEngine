@@ -6,6 +6,7 @@
 #include "test_checkpoint.hpp"
 #include "timeline.hpp"
 #include "uniform_upload.hpp"
+#include "window_frames.hpp"
 
 #include <condition_variable>
 #include <list>
@@ -18,12 +19,13 @@ struct submission {
     uint64_t value;
     std::shared_ptr<completion_signal> completion = std::make_shared<completion_signal>();
     std::vector<buffer_use> uses;
+    std::shared_ptr<submission> prefix;
     std::vector<texture_upload> uploads;
     std::shared_ptr<timestamp_recording> timestamp_keepalive;
     std::atomic_bool published{};
 };
 
-class device final : public gpu::backend_device {
+class device final : public gpu::backend_device, public std::enable_shared_from_this<device> {
   public:
     explicit device(uint32_t frames_in_flight) : frames_in_flight_(frames_in_flight) {}
 
@@ -32,6 +34,14 @@ class device final : public gpu::backend_device {
     gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::metal; }
     gpu::legacy_backend legacy_route() const noexcept override { return gpu::legacy_backend::metal_native; }
     void require_call(khaoz_gpu_handle owner) override;
+    void frame_boundary(khaoz_gpu_handle owner) override;
+    khaoz_gpu_presentation_snapshot read_presentation(khaoz_gpu_handle owner) override;
+    void prepare_window(std::unique_ptr<gpu::window_lease> lease, gpu::device_open_options, cocoa_frame_policy);
+    khaoz_gpu_handle publish_window(const khaoz_gpu_device_desc& request);
+    std::shared_ptr<const framebuffer> presentation_target(const recording&, khaoz_gpu_handle,
+                                                           std::shared_ptr<const framebuffer>) const;
+    void prepare_drawable_write(recording&);
+    std::shared_ptr<const present_receipt> latest_present();
     gpu::resolve_textures inspect_resolve(gpu::resolve_recording recording,
                                           const khaoz_gpu_texture_resolve_desc& request) override;
     void resolve(gpu::resolve_recording recording, const khaoz_gpu_texture_resolve_desc& request) override;
@@ -74,10 +84,12 @@ class device final : public gpu::backend_device {
     completion_test_checkpoints& test_checkpoints() noexcept { return test_checkpoints_; }
     timestamp_test_checkpoints& timestamp_checkpoints() noexcept { return timestamp_checkpoints_; }
 
-    uint32_t claim_segment();
+    uint32_t claim_segment(recording&);
     uint32_t current_segment() const noexcept { return current_segment_; }
     uint64_t completed_value() noexcept;
     std::shared_ptr<submission> conflicting_work(const buffer_use& use) const noexcept;
+    std::shared_ptr<submission> conflicting_write(const buffer_use& use) const noexcept;
+    std::shared_ptr<submission> protected_prefix(const buffer_use& use) const noexcept;
     void wait_for(const std::shared_ptr<submission>& item) const;
     bool drain(const wait_budget& budget);
     void submit(command_list& list, khaoz_gpu_handle owner, std::span<const khaoz_gpu_handle> fence_ids);
@@ -123,10 +135,14 @@ class device final : public gpu::backend_device {
     bool schedule(recording& work, const std::shared_ptr<submission>& item);
     void commit(command_list& list, std::span<const khaoz_gpu_handle> fence_ids,
                 std::span<const std::shared_ptr<fence>> fences);
+    void submit_prefix(recording&);
     void retire_completed(submissions& retired) noexcept;
     void apply_patches(uint32_t segment, std::list<uniform_patch>& applied);
 
     const uint32_t frames_in_flight_;
+    std::unique_ptr<window_frames> window_;
+    bool cocoa_owner_{};
+    khaoz_gpu_handle owner_{};
     uint32_t uniform_alignment_{16};
     NS::SharedPtr<MTL::Device> device_;
     NS::SharedPtr<MTL::CommandQueue> queue_;
@@ -152,6 +168,7 @@ class device final : public gpu::backend_device {
     uint32_t next_segment_{1 % frames_in_flight_};
     uint32_t current_segment_{};
     std::array<uint64_t, max_segments> segment_owner_{};
+    std::array<std::weak_ptr<segment_reservation>, max_segments> segment_reservations_;
     std::list<uniform_patch> patches_;
 };
 

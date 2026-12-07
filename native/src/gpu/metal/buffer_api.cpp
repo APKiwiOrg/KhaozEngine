@@ -91,7 +91,7 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
             use.window.offset = uint64_t{target->stride} * device.current_segment();
             if (mode != read_mode) {
                 device.completed_value();
-                if (const auto work = device.conflicting_work(use))
+                if (const auto work = device.conflicting_write(use))
                     refuse_busy(use, *work);
             }
             reservation = ++target->map_generation;
@@ -171,16 +171,45 @@ khaoz_status khaoz::metal::legacy::buffer_try_read(khaoz_gpu_handle owner, khaoz
 
 namespace khaoz::metal {
 
+namespace {
+
+bool uses_range(const submission& work, const buffer_use& use) noexcept {
+    return std::ranges::any_of(
+        work.uses, [&](const auto& other) { return use.target == other.target && overlaps(use.window, other.window); });
+}
+
+} // namespace
+
 std::shared_ptr<submission> device::conflicting_work(const buffer_use& use) const noexcept {
     for (const auto& item : pending_ | std::views::reverse) {
         if (item->value <= completed_)
             break;
-        if (std::ranges::any_of(item->uses, [&](const auto& other) {
-                return use.target == other.target && overlaps(use.window, other.window);
-            }))
+        if (uses_range(*item, use))
             return item;
     }
     return {};
+}
+
+std::shared_ptr<submission> device::protected_prefix(const buffer_use& use) const noexcept {
+    if (!cocoa_owner_)
+        return {};
+    for (const auto& item : pending_ | std::views::reverse) {
+        if (item->value <= completed_)
+            break;
+        if (item->prefix && uses_range(*item->prefix, use))
+            return item;
+    }
+    for (const auto& weak : segment_reservations_) {
+        if (const auto pin = weak.lock(); pin && pin->prefix && uses_range(*pin->prefix, use))
+            return pin->prefix;
+    }
+    return {};
+}
+
+std::shared_ptr<submission> device::conflicting_write(const buffer_use& use) const noexcept {
+    if (auto prefix = protected_prefix(use))
+        return prefix;
+    return conflicting_work(use);
 }
 
 void device::write(const buffer_use& use, const void* data) {
@@ -188,7 +217,7 @@ void device::write(const buffer_use& use, const void* data) {
     route().require_live();
     require_gpu_access(use);
     completed_value();
-    if (const auto work = conflicting_work(use))
+    if (const auto work = conflicting_write(use))
         refuse_busy(use, *work);
     std::memcpy(use.target->contents + use.window.offset, data, use.window.length);
 }
@@ -221,14 +250,15 @@ void device::write_all(khaoz_gpu_handle owner, const buffer_use& use, const void
     for (uint32_t segment = 0; segment < frames_in_flight_; ++segment) {
         auto physical = use;
         physical.window.offset += uint64_t{use.target->stride} * segment;
-        const auto work = conflicting_work(physical);
+        const auto work = conflicting_write(physical);
         if (work && segment == current_segment_)
             refuse_busy(physical, *work);
 
         const bool has_patch = std::ranges::any_of(patches_, [&](const auto& patch) {
             return patch.use.target == physical.target && overlaps(patch.use.window, physical.window);
         });
-        writes[segment] = !has_patch && !work;
+        const auto recording_elsewhere = segment != current_segment_ && !segment_reservations_[segment].expired();
+        writes[segment] = !has_patch && !work && !recording_elsewhere;
         if (writes[segment]) {
             require_gpu_access(physical);
         } else {
@@ -252,7 +282,7 @@ void device::apply_patches(uint32_t segment, std::list<uniform_patch>& applied) 
         const bool blocked_by_older_patch = std::ranges::any_of(patches_.begin(), it, [&](const auto& earlier) {
             return earlier.use.target == use.target && overlaps(earlier.use.window, use.window);
         });
-        if (use.window.offset / use.target->stride != segment || conflicting_work(use) || blocked_by_older_patch ||
+        if (use.window.offset / use.target->stride != segment || conflicting_write(use) || blocked_by_older_patch ||
             (use.target->map && overlaps(use.target->map->window, use.window))) {
             ++it;
             continue;
@@ -278,6 +308,9 @@ void device::unmap_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
 }
 
 void device::release_child(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
+    if (window_ && window_->is_framebuffer(id))
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED,
+                    "The Metal presentation framebuffer belongs to the device", id);
     std::shared_ptr<void> released;
     std::list<uniform_patch> dropped;
     {

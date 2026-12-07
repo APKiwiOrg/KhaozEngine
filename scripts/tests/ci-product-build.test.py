@@ -157,6 +157,16 @@ def check_pr_physics_routes():
             plan = json.loads(result.stdout)
             assert plan['pr_full'] == expected and bool(plan['pr_full_skips']) == expected, (kind, labels, plan)
 
+    skips = set(planner['FULL_PR_NON_TEST_SKIPS'])
+    gpu = (ROOT / '.github/workflows/cross-platform-gpu.yml').read_text()
+    jobs = gpu[gpu.index('\njobs:\n'):]
+    for job, body in re.findall(r'\n  ([A-Za-z0-9_-]+):\n((?:    .*\n|\n)*)', jobs):
+        condition = re.search(r'^    if: (.*)$', body, re.M)
+        if condition and condition.group(1).startswith("github.event_name == 'workflow_dispatch' &&"):
+            name = re.search(r'^    name: (.*)$', body, re.M)
+            display = f'GPU / {name.group(1) if name else job}'
+            assert display in skips, f'dispatch-only GPU job {job} skips every full PR run'
+
 
 def check_physics_load_attestation(scratch):
     path = ROOT / 'scripts/native_physics_attestation.py'

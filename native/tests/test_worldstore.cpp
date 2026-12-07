@@ -34,6 +34,15 @@ struct product_cache_test_access {
         return cache.products_.contains({key, std::type_index(typeid(int))});
     }
 
+    static std::size_t int_input_families(product_cache& cache, product_key key) {
+        const std::scoped_lock lock(cache.mutex_);
+        const auto found = cache.products_.find({key, std::type_index(typeid(int))});
+        if (found == cache.products_.end())
+            return 0;
+        const std::scoped_lock index_lock(found->second->index->mutex);
+        return found->second->index->families.size();
+    }
+
     template <class Inputs, class Builder, class Wait>
     static auto read_lazy(product_cache& cache, product_key key, uint32_t topology, const version& snapshot,
                           Inputs&& load_inputs, Builder&& build, Wait&& wait) {
@@ -761,7 +770,7 @@ TEST_SUITE("worldstore") {
         CHECK_FALSE(latest.expired());
     }
 
-    TEST_CASE("HistoricalValidatorReleasesDisplacedProductsWithNewerStamps") {
+    TEST_CASE("OverlapRetentionEndsWithTheReadersStampCheck") {
         document doc;
         product_cache cache;
         const auto initial = doc.lease_current();
@@ -771,67 +780,43 @@ TEST_SUITE("worldstore") {
         };
         doc.draft<sample_block>(center, change_cause::edit).value = 1;
         const auto first = doc.publish();
-        const std::weak_ptr<const int> newest = cache.get_or_build<int>(test_product, 1, *first, load, build);
+        const std::weak_ptr<const int> preceding = cache.get_or_build<int>(test_product, 1, *first, load, build);
+        uint32_t paused_topology = 1;
+        SUBCASE("The paused reader holds an older snapshot of the same inputs") {}
+        SUBCASE("The paused reader uses other inputs") { paused_topology = 2; }
         product_cache_test_access::scan_gate scanning;
-        std::shared_ptr<const int> historical;
+        std::latch building(1);
+        std::latch finish(1);
+        std::array<std::weak_ptr<const int>, 3> published;
+        std::shared_ptr<const int> paused;
         {
-            std::jthread reader([&] {
+            const std::jthread reader([&] {
                 product_cache_test_access::pause_scan = &scanning;
-                historical = product_cache_test_access::read_lazy(cache, test_product, 1, *initial, load, build, [] {});
+                paused = product_cache_test_access::read_lazy(
+                    cache, test_product, paused_topology, *initial, load,
+                    [&](const version& source, uint64_t generation) {
+                        building.count_down();
+                        finish.wait();
+                        return build(source, generation);
+                    },
+                    [] {});
             });
             scanning.entered.wait();
-            auto displaced = newest;
-            for (int value : {2, 3, 4}) {
-                doc.draft<sample_block>(center, change_cause::edit).value = value;
+            for (auto& product : published) {
+                doc.draft<sample_block>(center, change_cause::edit).value = 2;
                 const auto snapshot = doc.publish();
-                const std::weak_ptr<const int> next = cache.get_or_build<int>(test_product, 1, *snapshot, load, build);
-                CHECK(displaced.expired());
-                displaced = next;
+                product = cache.get_or_build<int>(test_product, 1, *snapshot, load, build);
             }
+            CHECK(preceding.expired());
             scanning.release.count_down();
+            building.wait();
+            CHECK(published[0].expired());
+            CHECK(published[1].expired());
+            CHECK_FALSE(published[2].expired());
+            finish.count_down();
         }
-        REQUIRE(historical);
-        CHECK(*historical == 0);
-    }
-
-    TEST_CASE("IndependentWarmHitCompletesDuringHistoricalAdmission") {
-        document doc;
-        product_cache cache;
-        const auto load = [] { return std::vector{center}; };
-        const auto build = [](const version&, uint64_t generation) {
-            return std::make_shared<const int>(static_cast<int>(generation));
-        };
-        version_lease historical;
-        std::vector<std::shared_ptr<const int>> history;
-        for (int value = 1; value <= 32; ++value) {
-            doc.draft<sample_block>(center, change_cause::edit).value = value;
-            auto snapshot = doc.publish();
-            history.push_back(cache.get_or_build<int>(test_product, 1, *snapshot, load, build));
-            if (value == 1)
-                historical = std::move(snapshot);
-        }
-        doc.draft<sample_block>(unrelated, change_cause::edit).value = 77;
-        const auto current = doc.publish();
-        const version* requested = current.get();
-        auto expected = history.back();
-        SUBCASE("Newest input stamp") {}
-        SUBCASE("Historical input stamp") {
-            requested = historical.get();
-            expected = history.front();
-        }
-        const auto warm = cache.get_or_build<int>(other_product, 1, *current, load, build);
-        product_cache_test_access::scan_gate admission;
-        std::shared_ptr<const int> result;
-        {
-            std::jthread reader([&] {
-                product_cache_test_access::pause_scan = &admission;
-                result = product_cache_test_access::read_lazy(cache, test_product, 1, *requested, load, build, [] {});
-            });
-            admission.entered.wait();
-            CHECK(cache.get_or_build<int>(other_product, 1, *current, load, build) == warm);
-            admission.release.count_down();
-        }
-        CHECK(result == expected);
+        REQUIRE(paused);
+        CHECK(*paused == 0);
     }
 
     TEST_CASE("ExplicitAdmissionReleasesOtherEqualLengthFamilies") {
@@ -876,50 +861,143 @@ TEST_SUITE("worldstore") {
         CHECK(result == expected.lock());
     }
 
-    TEST_CASE("DisplacedProductExpiresBeforeUnrelatedPublicationProbe") {
+    TEST_CASE("LazyBuilderCannotRewriteItsInputStamp") {
         document doc;
         product_cache cache;
-        const auto load = [] { return std::vector{center}; };
-        const auto build = [](const version&, uint64_t generation) {
-            return std::make_shared<const int>(static_cast<int>(generation));
-        };
-        const auto base = doc.lease_current();
-        const std::weak_ptr<const int> displaced = cache.get_or_build<int>(test_product, 1, *base, load, build);
+        const auto initial = doc.lease_current();
         doc.draft<sample_block>(center, change_cause::edit).value = 1;
-        const auto publishing = doc.publish();
-        doc.draft<sample_block>(center, change_cause::edit).value = 2;
-        const auto validating = doc.publish();
-        product_cache_test_access::scan_gate validation;
-        product_cache_test_access::scan_gate probe;
-        std::shared_ptr<const int> published;
-        std::shared_ptr<const int> validated;
+        const auto edited = doc.publish();
+        const auto load = [] { return std::vector{center}; };
+        const auto value_of = [](const version& source) {
+            return std::make_shared<const int>(static_cast<int>(source.generation()));
+        };
+        std::latch rewritten(1);
+        std::latch joined(1);
+        std::atomic<int> builds{0};
+        std::shared_ptr<const int> built;
+        std::shared_ptr<const int> shared;
         {
             product_readers<2> readers;
             readers.launch([&] {
-                product_cache_test_access::pause_scan = &validation;
-                validated =
-                    product_cache_test_access::read_lazy(cache, test_product, 2, *validating, load, build, [] {});
+                built = cache.get_or_build<int>(test_product, 1, *edited, load,
+                                                [&](const version& source, uint64_t& stamp) {
+                                                    ++builds;
+                                                    stamp = 0;
+                                                    rewritten.count_down();
+                                                    joined.wait();
+                                                    return value_of(source);
+                                                });
             });
             readers.launch([&] {
-                validation.entered.wait();
-                published = product_cache_test_access::read_lazy(
-                    cache, test_product, 2, *publishing, load,
-                    [&](const version& snapshot, uint64_t generation) {
-                        product_cache_test_access::pause_scan = &probe;
-                        return build(snapshot, generation);
+                rewritten.wait();
+                shared = product_cache_test_access::read_lazy(
+                    cache, test_product, 1, *edited, load,
+                    [&](const version& source, uint64_t) {
+                        ++builds;
+                        joined.count_down();
+                        return value_of(source);
                     },
-                    [] {});
+                    [&] { joined.count_down(); });
             });
             readers.start();
-            probe.entered.wait();
-            CHECK(displaced.expired());
-            probe.release.count_down();
-            validation.release.count_down();
+        }
+        CHECK(builds.load() == 1);
+        REQUIRE(built);
+        CHECK(shared == built);
+        const auto historical = cache.get_or_build<int>(
+            test_product, 1, *initial, load, [&](const version& source, uint64_t) { return value_of(source); });
+        REQUIRE(historical);
+        CHECK(*historical == 0);
+    }
+
+    TEST_CASE("PublicationRunsNoScanForAValidatingPeer") {
+        document doc;
+        product_cache cache;
+        constexpr std::array inputs{center};
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        const auto older = doc.publish();
+        doc.draft<sample_block>(unrelated, change_cause::edit).value = 31;
+        const auto equivalent = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 2;
+        const auto newer = doc.publish();
+        const auto build = [](const version& source) {
+            return std::make_shared<const int>(sample_at(source, center).value);
+        };
+        const auto latest = cache.get_or_build<int>(test_product, inputs, *newer, build);
+        product_cache_test_access::scan_gate validating;
+        product_cache_test_access::scan_gate peer_scan;
+        std::shared_ptr<const int> validated;
+        std::shared_ptr<const int> published;
+        {
+            const std::jthread reader([&] {
+                product_cache_test_access::pause_scan = &validating;
+                validated = product_cache_test_access::read(cache, test_product, inputs, *equivalent, build, [] {});
+            });
+            validating.entered.wait();
+            published = product_cache_test_access::read(
+                cache, test_product, inputs, *older,
+                [&](const version& source) {
+                    product_cache_test_access::pause_scan = &peer_scan;
+                    return build(source);
+                },
+                [] {});
+            CHECK(std::exchange(product_cache_test_access::pause_scan, nullptr) == &peer_scan);
+            validating.release.count_down();
         }
         REQUIRE(published);
-        REQUIRE(validated);
-        CHECK(*published == 1);
-        CHECK(*validated == 2);
+        CHECK(validated == published);
+    }
+
+    TEST_CASE("DocumentsSharingAKeyAndInputListKeepSeparateProducts") {
+        document first_doc;
+        document second_doc;
+        product_cache cache;
+        constexpr std::array inputs{center};
+        first_doc.draft<sample_block>(center, change_cause::edit).value = 3;
+        second_doc.draft<sample_block>(center, change_cause::edit).value = 5;
+        const auto first = first_doc.publish();
+        const auto second = second_doc.publish();
+        REQUIRE(product_generation(inputs, *first) == product_generation(inputs, *second));
+        const auto build = [](const version& source) {
+            return std::make_shared<const int>(sample_at(source, center).value);
+        };
+        const auto load = [&] { return std::vector(inputs.begin(), inputs.end()); };
+        const auto build_lazy = [&](const version& source, uint64_t) { return build(source); };
+        std::array<std::shared_ptr<const int>, 2> listed;
+        std::array<std::shared_ptr<const int>, 2> discovered;
+        const std::array snapshots{first.get(), second.get()};
+        for (std::size_t i = 0; i < snapshots.size(); ++i) {
+            listed[i] = cache.get_or_build<int>(test_product, inputs, *snapshots[i], build);
+            discovered[i] = cache.get_or_build<int>(test_product, 1, *snapshots[i], load, build_lazy);
+        }
+        REQUIRE(listed[0]);
+        REQUIRE(listed[1]);
+        REQUIRE(discovered[0]);
+        REQUIRE(discovered[1]);
+        CHECK(*listed[0] == 3);
+        CHECK(*listed[1] == 5);
+        CHECK(*discovered[0] == 3);
+        CHECK(*discovered[1] == 5);
+        for (std::size_t i = 0; i < snapshots.size(); ++i) {
+            CHECK(cache.get_or_build<int>(test_product, inputs, *snapshots[i], build) == listed[i]);
+            CHECK(cache.get_or_build<int>(test_product, 1, *snapshots[i], load, build_lazy) == discovered[i]);
+        }
+    }
+
+    TEST_CASE("ReleasedInputListsLeaveNoFamilyMetadata") {
+        document doc;
+        product_cache cache;
+        const auto snapshot = doc.lease_current();
+        const auto build = [](const version&) { return std::make_shared<const int>(7); };
+        constexpr std::array retained{center};
+        constexpr std::array<std::array<block_key, 1>, 2> released{{{neighbour}, {unrelated}}};
+        std::array<std::shared_ptr<const int>, released.size()> aliases;
+        for (std::size_t i = 0; i < released.size(); ++i)
+            aliases[i] = cache.get_or_build<int>(test_product, released[i], *snapshot, build);
+        const auto kept = cache.get_or_build<int>(test_product, retained, *snapshot, build);
+        aliases = {};
+        CHECK(cache.get_or_build<int>(test_product, retained, *snapshot, build) == kept);
+        CHECK(product_cache_test_access::int_input_families(cache, test_product) == 1);
     }
 
     TEST_CASE("FailedFirstProductBuildLeavesNoHistoryAndCanRetry") {
@@ -1056,6 +1134,9 @@ TEST_SUITE("worldstore") {
         constexpr std::array inputs{center};
         doc.draft<sample_block>(center, change_cause::edit).value = 7;
         const auto snapshot = doc.publish();
+        constexpr std::array other_inputs{neighbour};
+        const std::weak_ptr<const int> primed = cache.get_or_build<int>(
+            test_product, other_inputs, *snapshot, [](const version&) { return std::make_shared<const int>(3); });
         std::latch entered(1);
         std::latch finish(1);
         std::shared_ptr<const int> retired;
@@ -1070,6 +1151,7 @@ TEST_SUITE("worldstore") {
             });
             entered.wait();
             cache.retire<int>(test_product);
+            CHECK(primed.expired());
             finish.count_down();
             replacement = cache.get_or_build<int>(test_product, inputs, *snapshot, [](const version& source) {
                 return std::make_shared<const int>(sample_at(source, center).value);

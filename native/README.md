@@ -883,15 +883,30 @@ latest requested snapshot within the document, even when that snapshot reuses an
 A matching historical product stays reusable while a caller holds it and can be rebuilt on the
 next request after release.
 Builders borrow the snapshot and return products independent of version leases.
-Retiring a key detaches its history. Existing readers can finish on it.
+Retiring a key detaches its history and releases its newest result at once. Readers already on that
+history finish there and share builds among themselves, and the detached history keeps no newest result.
 
-| Participant state | Transition | Synchronization |
+Concurrent calls for one product key share work. A call is registered on the key from its first cache
+lock until it returns or fails. Calls that resolve to the same input list and change stamp share one
+build. The first reserves it and the rest wait for its value, empty result or exception. A result
+published while a call is still checking its stamps stays alive until that check ends, so the call
+finds the result even after every other holder dropped it. A call that registers after the publication
+sees the ordinary retention above, so a historical result that nobody holds can be rebuilt.
+
+The cache does not work out which registered call could use which result. That proof needs calls to
+inspect each other, which puts one call's validation on another call's return path. The price of the
+simpler rule is bounded: while a call checks its stamps it can keep alive the newest result it found
+at registration and the results published on its key in the meantime. A call that is building or
+waiting for a build keeps nothing but its own result.
+
+| Step | Transition | Synchronization and reason |
 |---|---|---|
-| Enter | Register in the typed key's history. A historical result held only by external callers can expire before the reader proves an exact match, because the cache holds it weakly. The reader can then rebuild it. | Link the participant under the cache mutex. Admission takes no speculative product references. |
-| Identify inputs | Explicit requests use ordered keys. Lazy requests share discovery by lineage and topology. The identity domains are separate because a pending loader has no ordered keys to compare. | Search an immutable, sorted family table outside the cache mutex. Recheck the table identity under the mutex before installing a new family. |
-| Resolve the stamp | The newest result is a hit when the family matches and the requested snapshot falls between its input stamp and its last matching snapshot. Otherwise scan the keys against the caller's snapshot and look up that exact generation in the family's index. | Scan unlocked. Recheck handoff, exact result and flight under the cache mutex. The family index has its own short lock so an external alias can erase an expired row after the cache is retired. |
-| Build or wait | One builder produces the stamped result. Joined callers receive its value, empty result or exception. Failed reservations leave by identity so another call can retry. | Build outside the mutex. Remove the reservation under it. Waits use an atomic completion flag and a separate wait graph that refuses cycles. |
-| Hand off and return | Before replacing the newest result, offer it to registered readers, including arrivals during validation. Each reader can receive one exact match. A published historical result also reaches eligible readers before the publisher releases it. | Compare immutable keys and stamps unlocked. Recheck the reader and newest identity under the mutex. Release the displaced owner immediately after unlocking, before probing readers for the new result. |
+| Register | Find or create the key's history. Take the newest retained result with the last snapshot it matched, and a handle on the retention chain. | One cache mutex section of fixed work. There is no list of calls, so no step walks one. |
+| Check the newest result | Drop it at once when its input list differs or its stamp is newer than the snapshot, so a call that cannot match never keeps it alive. Return it without a scan when the snapshot lies between its stamp and the last snapshot it matched. | Unlocked. The result and its input list are immutable, and a call only ever inspects its own request. |
+| Identify inputs | Explicit requests match by lineage and ordered keys. Lazy requests match by lineage and topology, and the first one runs the loader while the others wait. The two kinds never match each other because a pending loader has no keys to compare. | The per-key index mutex covers a lookup by digest. Ordered keys are compared unlocked against one candidate at a time. An input list removes its own row when its last result, build or call releases it, so released lists leave no metadata. |
+| Resolve the stamp | Scan the keys against the caller's snapshot. Take the completed result with that stamp, join its build, or reserve one. Then release the newest result and the chain handle taken at registration. | Scan unlocked. One index mutex section chooses between hit, join and reserve, so two calls cannot reserve the same stamp. |
+| Build and publish | The builder runs unlocked and receives a copy of the stamp. Publication records the result, removes the reservation and appends the result to the retention chain. A failed or empty build removes its reservation, reaches the joined calls and leaves a retry free. | One section under the cache mutex, then the index mutex, with bookkeeping only. A call that registered earlier and has not resolved yet holds an earlier link of the chain, which keeps the result alive. Waits use an atomic flag and a wait graph that refuses a cycle with `product_dependency_cycle`. |
+| Leave | Apply the newest-snapshot retention rule to the result, unregister, and remove a history that never published. | One cache mutex section. The displaced result, the chain handle and every value they own are released after unlocking, because a value's destructor may call back into the cache. |
 
 Create a document with a sized descriptor carrying the library ABI version.
 `khaoz_worldstore_lease_current` returns a lease token and its generation.

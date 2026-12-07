@@ -1,7 +1,6 @@
 #include "abi/abi_guard.hpp"
 #include "khaoz/khaoz_render.h"
 
-#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <limits>
@@ -41,11 +40,6 @@ class renderer_registry {
   public:
     khaoz_status create(khaoz_gpu_handle device, khaoz_renderer_token& renderer, khaoz_render_refusal* refusal) {
         std::lock_guard lock(mutex_);
-        if (std::ranges::any_of(slots_, [device](const slot& entry) { return entry.device == device; })) {
-            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT,
-                          {.reason = KHAOZ_RENDER_REASON_DEVICE_IN_USE, .device = device},
-                          "The GPU device already has a renderer");
-        }
         auto index = free_;
         if (index == capacity) {
             if (slots_.size() == capacity) {

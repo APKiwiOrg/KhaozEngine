@@ -25,7 +25,7 @@ LOADER_NAMES = [
     "KhaozEngine.Tests.Native.NativeLoaderTests." + name for name in (
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
         "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport", "LastErrorIsThreadLocal", "LastErrorIsValidUtf8",
-        "GpuBindingsMatchNativeLayout",
+        "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout",
         "ChildResolvesStagedLibraryFromTestOutput", "NativeGateHonorsOptIn(value: null)",
         'NativeGateHonorsOptIn(value: "0")', 'NativeGateHonorsOptIn(value: "1")',
         'DeferredNativeTheoryReportsFailure(source: "empty", installed: True)',
@@ -243,21 +243,28 @@ class NativeCiTests(unittest.TestCase):
             declaration = native / "ci" / "required-ctest" / "gpu.txt"
             declaration.parent.mkdir(parents=True)
             declaration.write_text(f"{abi}\n{driver}\n", encoding="utf-8")
-            for suite, names, required in (
-                ("ctest", CTEST_NAMES + [abi], abi),
-                ("ctest-gpu-abi", [abi], abi),
-                ("ctest-gpu", [driver], driver),
+            render_abi = "render.Abi.Descriptors"
+            render_driver = "render.Device.Lifetime"
+            (declaration.parent / "render.txt").write_text(f"{render_abi}\n{render_driver}\n", encoding="utf-8")
+            for suite, domains, names, required in (
+                ("ctest", "gpu", CTEST_NAMES + [abi], abi),
+                ("ctest-gpu-abi", "", [abi], abi),
+                ("ctest-gpu", "", [driver], driver),
+                ("ctest-gpu", "gpu", [driver], driver),
+                ("ctest-gpu", "gpu;render", [driver, render_driver], render_driver),
+                ("ctest", "gpu;render", CTEST_NAMES + [abi, render_abi], render_abi),
             ):
-                domains = "gpu" if suite == "ctest" else ""
-                with self.subTest(suite=suite):
+                with self.subTest(suite=suite, domains=domains):
                     self.assertEqual(CHECK_RESULTS(results("ctest", names), suite, domains, native), len(names))
                     for invalid in (["unrelated" if name == required else name for name in names], names + [required]):
                         with self.assertRaises(ValueError):
                             CHECK_RESULTS(results("ctest", invalid), suite, domains, native)
 
     def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
-        cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
-                 if line.startswith(("gpu.Device.", "gpu.Wait."))]
+        gpu_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
+                     if line.startswith(("gpu.Device.", "gpu.Wait."))]
+        render_case = "render.Device.Lifetime"
+        cases = [*gpu_cases, render_case]
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)
             fixture = temp / "ctest-fixture.py"
@@ -297,9 +304,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             env = {**os.environ, "PATH": f"{temp}{os.pathsep}{os.environ['PATH']}",
                    "NATIVE_TEST_PYTHON": sys.executable, "NATIVE_CTEST_FIXTURE": str(fixture),
                    "ASAN_OPTIONS": "detect_leaks=0", "UBSAN_OPTIONS": "halt_on_error=0"}
-            command = ["sh", str(SCRIPTS / "test-sanitized-gpu-driver.sh"), str(temp), str(temp / "driver.xml")]
-            for reported, expected in ((cases, 0), (cases[:-1], 1)):
-                with self.subTest(expected=expected):
+            command = ["sh", str(SCRIPTS / "test-sanitized-gpu-driver.sh"), str(temp), str(temp / "driver.xml"),
+                       "gpu;render"]
+            for missing, expected in ((None, 0), (gpu_cases[-1], 1), (render_case, 1)):
+                with self.subTest(missing=missing):
+                    reported = [case for case in cases if case != missing]
                     result = subprocess.run(command, env={**env, "NATIVE_DRIVER_CASES": json.dumps(reported)},
                                             capture_output=True, text=True)
                     self.assertEqual(expected, result.returncode, result.stderr)

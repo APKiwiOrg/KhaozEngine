@@ -29,7 +29,7 @@ REQUIRED = {
             "LoaderRefusesStaleAbi",
             "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport",
             "LastErrorIsThreadLocal",
-            "GpuBindingsMatchNativeLayout",
+            "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout",
             "LastErrorIsValidUtf8",
             "ChildResolvesStagedLibraryFromTestOutput",
             'NativeGateHonorsOptIn(value: "0")',
@@ -377,23 +377,26 @@ REQUIRED = {
 }
 
 
-def domain_ctest_names(domains, native):
-    required = set()
-    for domain in domain_set(domains):
-        declaration = native / "ci" / "required-ctest" / f"{domain}.txt"
-        names = (line.strip() for line in declaration.read_text(encoding="utf-8").splitlines())
-        required.update(name for name in names if name and not name.startswith("#"))
-    return required
+DRIVER_CTEST_PREFIXES = {
+    "gpu": ("gpu.Device.", "gpu.Wait."),
+    "render": ("render.Device.",),
+}
 
 
-def gpu_ctest_groups(native):
-    names = domain_ctest_names("gpu", native)
-    abi = {name for name in names if name.startswith("gpu.Abi.")}
-    driver = {name for name in names if name.startswith(("gpu.Device.", "gpu.Wait."))}
+def domain_ctest_names(domain, native):
+    declaration = native / "ci" / "required-ctest" / f"{domain}.txt"
+    names = (line.strip() for line in declaration.read_text(encoding="utf-8").splitlines())
+    return {name for name in names if name and not name.startswith("#")}
+
+
+def ctest_groups(domain, native):
+    names = domain_ctest_names(domain, native)
+    abi = {name for name in names if name.startswith(f"{domain}.Abi.")}
+    driver = {name for name in names if name.startswith(DRIVER_CTEST_PREFIXES[domain])}
     if not abi or not driver:
-        raise ValueError("GPU required CTest roster needs both ABI and driver cases")
+        raise ValueError(f"{domain} required CTest roster needs both ABI and driver cases")
     if len(abi) + len(driver) != len(names):
-        raise ValueError("GPU required CTest roster contains an unrecognised case group")
+        raise ValueError(f"{domain} required CTest roster contains an unrecognised case group")
     return abi, driver
 
 
@@ -434,16 +437,17 @@ def check_results(root, suite, domains="", native=NATIVE):
     if not results:
         raise ValueError("No native test cases executed")
 
-    required = REQUIRED[suite]
-    if suite == "ctest":
+    required = set(REQUIRED[suite])
+    if suite in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         selected = domain_set(domains)
-        required = required | domain_ctest_names(";".join(name for name in selected if name != "gpu"), native)
-        if "gpu" in selected:
-            abi, _ = gpu_ctest_groups(native)
-            required = required | abi
-    elif suite in ("ctest-gpu-abi", "ctest-gpu"):
-        abi, driver = gpu_ctest_groups(native)
-        required = abi if suite == "ctest-gpu-abi" else driver
+        if suite != "ctest" and "gpu" not in selected:
+            selected.append("gpu")
+        for domain in selected:
+            if domain in DRIVER_CTEST_PREFIXES:
+                abi, driver = ctest_groups(domain, native)
+                required.update(driver if suite == "ctest-gpu" else abi)
+            elif suite == "ctest":
+                required.update(domain_ctest_names(domain, native))
     counts = Counter(name for name, _ in results)
     missing = sorted(name for name in required if counts[name] != 1)
     failed = sorted(name for name, passed in results if not passed)
@@ -460,8 +464,8 @@ def main():
     parser.add_argument("--suite", choices=REQUIRED, required=True)
     parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
     args = parser.parse_args()
-    if args.domains and args.suite != "ctest":
-        parser.error("--domains requires the ctest suite")
+    if args.domains and args.suite not in ("ctest", "ctest-gpu"):
+        parser.error("--domains requires the ctest or ctest-gpu suite")
     try:
         count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:

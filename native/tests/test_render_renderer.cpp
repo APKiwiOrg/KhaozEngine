@@ -135,17 +135,31 @@ TEST_SUITE("RenderDevice") {
         device.verify_and_close();
     }
 
-    TEST_CASE("CreateRefusesSecondRendererForDevice") {
+    TEST_CASE("RenderersOnOneDeviceHaveIndependentLifetimes") {
         headless device;
         const auto first = create_renderer(device.id);
-        const auto desc = request(device.id);
-        khaoz_renderer_token second = 1;
-        khaoz_render_refusal refusal{};
-        CHECK(khaoz_render_renderer_create(&desc, &second, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-        CHECK(refusal.reason == KHAOZ_RENDER_REASON_DEVICE_IN_USE);
-        CHECK(refusal.device == device.id);
-        CHECK(second == 0);
+        const auto second = create_renderer(device.id);
+        CHECK(first != second);
+
         ok(khaoz_render_renderer_destroy(first, nullptr));
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_renderer_destroy(first, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_RENDERER_STALE);
+        CHECK(refusal.renderer == first);
+        ok(khaoz_render_renderer_destroy(second, nullptr));
         device.verify_and_close();
+    }
+
+    TEST_CASE("RendererCanBeDestroyedAfterDeviceTeardown") {
+        headless device;
+        const auto renderer = create_renderer(device.id);
+        khaoz_render_refusal refusal{KHAOZ_RENDER_REASON_DEVICE_STALE, 1, device.id, renderer};
+        device.verify_and_close();
+
+        ok(khaoz_render_renderer_destroy(renderer, &refusal));
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_NONE);
+        CHECK(refusal.descriptor_value == 0);
+        CHECK(refusal.device == 0);
+        CHECK(refusal.renderer == 0);
     }
 }

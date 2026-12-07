@@ -21,7 +21,6 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_RENDERER_STALE = 5,
     KHAOZ_RENDER_REASON_RENDERER_KIND = 6,
     KHAOZ_RENDER_REASON_WRONG_THREAD = 7,
-    KHAOZ_RENDER_REASON_DEVICE_IN_USE = 8,
     KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE = 9,
     KHAOZ_RENDER_REASON_OUTPUT_REQUIRED = 10
 };
@@ -41,11 +40,12 @@ typedef struct khaoz_render_refusal {
     khaoz_renderer_token renderer;
 } khaoz_render_refusal;
 
-/* Keep the GPU device live until its renderer has been destroyed on the creating thread. */
+/* Renderer use requires a live GPU device. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_renderer_create(const khaoz_render_renderer_desc* desc,
                                                                khaoz_renderer_token* renderer,
                                                                khaoz_render_refusal* refusal);
 
+/* The creating thread can destroy the renderer after device teardown. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_renderer_destroy(khaoz_renderer_token renderer,
                                                                 khaoz_render_refusal* refusal);
 

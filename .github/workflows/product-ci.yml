@@ -829,6 +829,8 @@ jobs:
         run: sh native/scripts/ci-install-lavapipe.sh
       - name: 'Test: native GPU CTest'
         if: needs.scope.outputs.native == 'true'
+        env:
+          DOMAINS: ${{ needs.scope.outputs.native-domains }}
         run: |
           native="$RUNNER_TEMP/gpu-native"
           mkdir -p "$native"
@@ -836,7 +838,7 @@ jobs:
           mv "$native/gpu-ctest/CTestTestfile.cmake" "$native"
           export LD_LIBRARY_PATH="$KHAOZ_GPU_STAGE/lib/linux-x64"
           ctest --test-dir "$native" --timeout 300 --no-tests=error --output-on-failure --output-junit "$native/ctest.xml"
-          python3 -B native/scripts/check-required-tests.py "$native/ctest.xml" --suite ctest-gpu
+          python3 -B native/scripts/check-required-tests.py "$native/ctest.xml" --suite ctest-gpu "--domains=$DOMAINS"
       - name: 'Test: managed GPU candidate'
         if: needs.scope.outputs.native == 'true'
         run: |
@@ -919,7 +921,7 @@ jobs:
         if: needs.scope.outputs.native == 'true'
         run: |
           sh native/scripts/test-sanitized-gpu-driver.sh "$PWD/native/out/build/$SANITIZER_PRESET" \
-            "$RUNNER_TEMP/gpu-results/sanitized-gpu-driver.xml"
+            "$RUNNER_TEMP/gpu-results/sanitized-gpu-driver.xml" "$SANITIZER_DOMAINS"
       - name: 'Test: textured Vulkan golden with ASan and UBSan'
         if: needs.scope.outputs.native == 'true'
         env:

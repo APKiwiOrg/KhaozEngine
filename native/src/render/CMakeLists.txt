@@ -19,7 +19,7 @@ if(BUILD_TESTING)
             set(portable PORTABLE "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake")
         endif()
 
-        khaoz_add_doctest(render.Device.Lifetime 7 ${portable} --test-suite=RenderDevice)
+        khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         set_tests_properties(render.Device.Lifetime PROPERTIES LABELS gpu-driver)
     endfunction()
 

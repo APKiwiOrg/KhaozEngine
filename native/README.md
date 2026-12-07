@@ -632,8 +632,8 @@ objects at destruction. Host-memory paths reached only through the managed host 
 
 ## Render domain
 
-The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) creates one
-renderer per live GPU device and destroys it on the creating thread.
+The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) supports multiple
+renderers on one live GPU device. The creating thread can destroy a renderer after device teardown.
 
 ## Audio and image domains
 
@@ -941,6 +941,8 @@ Each selected optional domain declares its required CTest results in `ci/require
 The required GPU roster is independent of CTest registration. Both ABI and driver groups
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
+When `render` is selected, driver-free jobs require `render.Abi.Descriptors`, and the staged and
+sanitized Vulkan driver jobs require `render.Device.Lifetime`.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory

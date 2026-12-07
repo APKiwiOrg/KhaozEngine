@@ -1,6 +1,6 @@
 #include "checkpoint_archive.hpp"
+#include "common/fp_scope.hpp"
 #include "physics/dynamics/spring_joint_axes.hpp"
-#include "physics/world/fp_scope.hpp"
 #include "physics/world/world.hpp"
 
 #include <Jolt/Physics/Body/Body.inl>
@@ -120,7 +120,7 @@ void World::save_topology(CheckpointWriter& out) const {
 }
 
 void World::restore_topology(CheckpointReader& in) {
-    const FpScope fp;
+    const fp::FpScope fp;
     auto settings = physics_.GetPhysicsSettings();
     in(generation_, origin_, next_body_order_, settings.mTimeBeforeSleep, settings.mPointVelocitySleepThreshold);
     if (!finite(origin_) || !std::isfinite(settings.mTimeBeforeSleep) || settings.mTimeBeforeSleep <= 0 ||

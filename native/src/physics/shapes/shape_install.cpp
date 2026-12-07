@@ -1,8 +1,8 @@
 #include "physics/shapes/authored_hull.hpp"
 #include "physics/world/world.hpp"
 
+#include "common/fp_scope.hpp"
 #include "physics/dynamics/rigid_speed.hpp"
-#include "physics/world/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -256,7 +256,7 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
     khaoz_shape_refusal_reason discarded;
     auto& refusal = detail ? *detail : discarded;
     refusal = KHAOZ_SHAPE_REFUSAL_NONE;
-    const FpScope fp;
+    const fp::FpScope fp;
     if (!desc.leaves || desc.leaf_count == 0 || desc.leaf_count > Token::slot_count ||
         (!desc.vertices && desc.vertex_count != 0) || (!desc.indices && desc.index_count != 0))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -355,7 +355,7 @@ void UnassignedBodyDeleter::operator()(JPH::Body* body) const noexcept { bodies-
 
 UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install,
                           const khaoz_rigid_motion* initial) {
-    const FpScope fp;
+    const fp::FpScope fp;
     const auto motion = motion_type(install.mobility);
     if (!valid_body_install(install))
         throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
@@ -428,7 +428,7 @@ const BodyEntry* World::find_body(uint64_t logical_id) const noexcept {
 
 khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& install,
                                 const khaoz_rigid_motion* initial) {
-    const FpScope fp;
+    const fp::FpScope fp;
     if (faulted_)
         throw BodyInstallRefusal{KHAOZ_ERROR_FAULTED};
     if (pending_.id != 0 || logical_ids_.contains(install.logical_id))

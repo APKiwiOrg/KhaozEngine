@@ -2,7 +2,7 @@
 
 #include "physics/shapes/hull_partition_query.hpp"
 
-#include "physics/world/fp_scope.hpp"
+#include "common/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/Body.inl>
 #include <Jolt/Physics/Collision/CastResult.h>
@@ -367,7 +367,7 @@ khaoz_status World::query(const khaoz_selection& selection, std::span<const khao
     if (!dst)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
-    const FpScope fp;
+    const fp::FpScope fp;
     if (!std::all_of(requests.begin(), requests.end(), valid_query))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const auto lookup = [this](uint64_t logical_id) { return find_body(logical_id); };

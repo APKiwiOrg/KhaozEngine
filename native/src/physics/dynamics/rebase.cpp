@@ -1,6 +1,6 @@
 #include "physics/world/world.hpp"
 
-#include "physics/world/fp_scope.hpp"
+#include "common/fp_scope.hpp"
 
 #include <algorithm>
 
@@ -53,7 +53,7 @@ khaoz_status World::preview_rebase(khaoz_vec3 new_origin, khaoz_leaf_bounds* dst
         return KHAOZ_ERROR_FAULTED;
     if (pending_.id != 0 || !finite(new_origin))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    const FpScope fp;
+    const fp::FpScope fp;
     const auto delta = to_vec(origin_) - to_vec(new_origin);
     if (!finite(from_vec(delta)) || delta == JPH::Vec3::sZero())
         return KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -72,7 +72,7 @@ khaoz_status World::rebase(khaoz_vec3 new_origin, const RebaseReadback* readback
         return KHAOZ_ERROR_FAULTED;
     if (pending_.id != 0 || !finite(new_origin))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    const FpScope fp;
+    const fp::FpScope fp;
     const auto delta = to_vec(origin_) - to_vec(new_origin);
     if (!finite(from_vec(delta)))
         return KHAOZ_ERROR_INVALID_ARGUMENT;

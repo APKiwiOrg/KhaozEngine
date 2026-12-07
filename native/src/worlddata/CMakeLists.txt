@@ -10,15 +10,28 @@ target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_native_warnin
 target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_worlddata_objects>)
 target_include_directories(khaoz_native_objects INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 if(MSVC)
-    target_compile_options(khaoz_native_worlddata_objects PRIVATE /fp:precise /EHsc)
+    set(worlddata_fp_options /fp:precise)
+    target_compile_options(khaoz_native_worlddata_objects PRIVATE /EHsc)
 else()
     set(worlddata_fp_options -ffp-contract=off)
-    target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 endif()
+target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 
 if(BUILD_TESTING)
-    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_worldstore.cpp")
+    add_library(khaoz_native_worlddata_tests OBJECT
+        "${PROJECT_SOURCE_DIR}/tests/test_worldstore.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_worldmath.cpp")
+    target_include_directories(khaoz_native_worlddata_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(khaoz_native_worlddata_tests PRIVATE
+        khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+    target_compile_options(khaoz_native_worlddata_tests PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_worlddata_tests PRIVATE /EHsc)
+    endif()
+    target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 12 --test-suite=worldstore)
+    khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
 
     add_executable(khaoz_native_worldstore_layout_fixture "${PROJECT_SOURCE_DIR}/tests/worldstore_layout_fixture.c")
     target_link_libraries(khaoz_native_worldstore_layout_fixture PRIVATE khaoz_native khaoz_native_warnings)

@@ -9,22 +9,23 @@ import unittest
 from pathlib import Path
 
 
-GUARD = Path(__file__).with_name("check-physics-fp-scope.py")
+GUARD = Path(__file__).with_name("check-native-fp-scope.py")
 BOUNDARIES = (
     "src/physics/world/ordered_batch.cpp",
     "src/physics/world/tick_publication.cpp",
     "src/physics/world/worker_pool.cpp",
     "src/physics/world/world.cpp",
     "tests/test_physics_world.cpp",
+    "tests/test_fp_scope.cpp",
 )
 ABI_VERSION = "src/abi/abi_version.cpp"
 WORKER_POOL = "src/physics/world/worker_pool.cpp"
 ENVIRONMENT_HEADER = "src/physics/world/fp_environment.hpp"
 
 
-class PhysicsFpScopeTests(unittest.TestCase):
+class NativeFpScopeTests(unittest.TestCase):
     def setUp(self):
-        scratch = tempfile.TemporaryDirectory(prefix="ke-physics-fp-scope-")
+        scratch = tempfile.TemporaryDirectory(prefix="ke-native-fp-scope-")
         self.addCleanup(scratch.cleanup)
         self.native = Path(scratch.name) / "native fixture"
         self.guard = self.native / "scripts" / GUARD.name
@@ -32,10 +33,10 @@ class PhysicsFpScopeTests(unittest.TestCase):
         shutil.copyfile(GUARD, self.guard)
         shutil.copyfile(GUARD.with_name("compile_commands.py"), self.guard.with_name("compile_commands.py"))
 
-        self.write_source("src/physics/world/fp_scope.hpp", "\n")
+        self.write_source("src/common/fp_scope.hpp", "\n")
         self.entries = {}
         for source in (*BOUNDARIES, ABI_VERSION):
-            contents = '#include "fp_scope.hpp"\n' if source.startswith("src/physics/world/") else "\n"
+            contents = '#include "common/fp_scope.hpp"\n' if source.startswith("src/physics/world/") else "\n"
             self.write_source(source, contents)
             flags = ["-frounding-math"] if source in BOUNDARIES else []
             self.entries[source] = {
@@ -68,13 +69,25 @@ class PhysicsFpScopeTests(unittest.TestCase):
         self.assert_passed(self.run_guard())
 
     def test_new_source_including_scope_requires_access(self):
-        source = "src/physics/shapes/geometry.cpp"
-        self.write_source("src/physics/world/fp_scope.hpp", "\n")
-        self.write_source(source, '#include "physics/world/fp_scope.hpp"\n')
+        for source in ("src/physics/shapes/geometry.cpp", "src/worlddata/math/portable_math.cpp"):
+            with self.subTest(source=source):
+                self.write_source(source, '#include "common/fp_scope.hpp"\n')
+                self.entries[source] = {
+                    "directory": str(self.native),
+                    "file": source,
+                    "command": f"clang++ -I src -c {source}",
+                }
+                self.assert_rejected(self.run_guard(), source)
+                self.entries[source]["command"] += " -frounding-math"
+                self.assert_passed(self.run_guard())
+
+    def test_worlddata_cannot_change_rounding_outside_the_guard(self):
+        source = "src/worlddata/math/portable_math.cpp"
+        self.write_source(source, "#include <cfenv>\nvoid change_rounding() { std::fesetround(FE_UPWARD); }\n")
         self.entries[source] = {
             "directory": str(self.native),
             "file": source,
-            "command": f"clang++ -I src -c {source}",
+            "command": f"clang++ -c {source}",
         }
         self.assert_rejected(self.run_guard(), source)
 

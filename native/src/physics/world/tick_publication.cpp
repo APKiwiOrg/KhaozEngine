@@ -1,7 +1,7 @@
 #include "world.hpp"
 
 #include "abi/last_error.hpp"
-#include "fp_scope.hpp"
+#include "common/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/Body.h>
 
@@ -138,7 +138,7 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
     pending = 0;
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
-    const FpScope fp;
+    const fp::FpScope fp;
     if (pending_.id != 0 || !std::isfinite(dt) || dt <= 0 || collision_steps == 0 ||
         collision_steps > uint32_t(std::numeric_limits<int>::max()) || completed_.id == UINT64_MAX)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -225,7 +225,7 @@ khaoz_status World::read(uint64_t tick, RecordKind record_kind, void* dst, uint3
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         if (tick != generation_)
             return KHAOZ_ERROR_STALE_HANDLE;
-        const FpScope fp;
+        const fp::FpScope fp;
         std::vector<khaoz_leaf_bounds> leaves;
         if (!capture_leaves(leaves, generation_))
             return KHAOZ_ERROR_INTERNAL;

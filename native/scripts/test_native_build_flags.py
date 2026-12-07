@@ -5,7 +5,7 @@ import runpy
 import unittest
 from pathlib import Path
 
-AUDIT = runpy.run_path(str(Path(__file__).with_name("check-physics-build-flags.py")))
+AUDIT = runpy.run_path(str(Path(__file__).with_name("check-native-build-flags.py")))
 DETERMINISM = "JPH_CROSS_PLATFORM_DETERMINISTIC"
 
 
@@ -33,6 +33,42 @@ def linux_entries(*extra):
 
 
 class ReleaseFloatingPointFlags(unittest.TestCase):
+    def test_worlddata_targets_require_precise_fp_without_contraction(self):
+        entries = [
+            {
+                "file": "worlddata.cpp",
+                "output": f"CMakeFiles/{target}.dir/worlddata.cpp.o",
+                "arguments": ["clang++", "-ffp-contract=off", "-c", "worlddata.cpp"],
+            }
+            for target in ("khaoz_native_worlddata_objects", "khaoz_core_math", "khaoz_native_worlddata_tests")
+        ]
+        audit = AUDIT["audit_release_fp"]
+        audit("linux-x64", entries, ("worlddata",))
+        for index, entry in enumerate(entries):
+            for options in (["-ffp-contract=off", "-ffast-math"], ["-ffp-contract=fast"]):
+                with self.subTest(target=entry["output"], options=options), self.assertRaises(ValueError):
+                    changed = dict(entry, arguments=["clang++", *options, "-c", entry["file"]])
+                    audit("linux-x64", [*entries[:index], changed, *entries[index + 1:]], ("worlddata",))
+
+    def test_selected_worlddata_requires_core_math_from_the_windows_subbuild(self):
+        store = {
+            "file": "worldstore.cpp",
+            "output": "CMakeFiles/khaoz_native_worlddata_objects.dir/worldstore.cpp.obj",
+            "command": "cl.exe /MT /fp:precise /c worldstore.cpp",
+        }
+        core_math = {
+            "file": "sinf.c",
+            "output": "CMakeFiles/khaoz_core_math.dir/sinf.c.obj",
+            "command": 'clang-cl.exe /MT /clang:-fno-fast-math /clang:-ffp-contract=off /c sinf.c',
+        }
+        audit = AUDIT["audit_release_fp"]
+        audit("win-x64", [store, core_math], ("worlddata",))
+        with self.assertRaises(ValueError):
+            audit("win-x64", [store], ("worlddata",))
+        for option in ("/clang:-ffp-contract=fast", "/clang:-ffast-math"):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                audit("win-x64", [store, dict(core_math, command=f"{core_math['command']} {option}")], ("worlddata",))
+
     def test_accepts_precise_and_strict_modes_and_excludes_fixture_from_jolt_define(self):
         AUDIT["audit_release_fp"]("win-x64", windows_entries(("/fp:strict",)))
 

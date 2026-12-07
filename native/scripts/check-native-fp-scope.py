@@ -10,8 +10,9 @@ from compile_commands import compile_arguments, is_msvc_driver
 
 
 NATIVE = Path(__file__).resolve().parent.parent
-SCOPE_HEADER = NATIVE / "src/physics/world/fp_scope.hpp"
-WORLD_FP_TEST = NATIVE / "tests/test_physics_world.cpp"
+SCOPE_HEADER = NATIVE / "src/common/fp_scope.hpp"
+FP_TESTS = {NATIVE / "tests" / test for test in ("test_physics_world.cpp", "test_fp_scope.cpp")}
+FP_ENVIRONMENT_WRITERS = FP_TESTS | {SCOPE_HEADER, NATIVE / "tests/fp_test_environment.hpp"}
 FIRST_PARTY_INCLUDE_ROOTS = (NATIVE / "src", NATIVE / "include", NATIVE / "tests")
 INCLUDES_OR_COMMENTS = re.compile(
     r'^[ \t]*#[ \t]*include[ \t]*"(?P<operand>[^"\n]+)"|/\*.*?\*/|//[^\n]*'
@@ -32,6 +33,10 @@ FP_PRAGMA = re.compile(
     rf"(?:^[ \t]*#[ \t]*pragma[ \t]+|{FP_PRAGMA_OPERATOR}|\b__pragma[ \t]*\([ \t]*)"
     rf"{FP_ACCESS_NAME}(?:[ \t(]+(on|off|default)\b)?",
     re.MULTILINE | re.IGNORECASE,
+)
+FP_ENVIRONMENT_WRITE = re.compile(
+    r"\b(?:fe(?:clear|disable|enable|hold|raise|set)except|feset(?:env|exceptflag|mode|round)"
+    r"|feupdateenv|_mm_setcsr)\s*\("
 )
 
 
@@ -125,7 +130,7 @@ def audit_sources(problems):
                 continue
             raw, text, pragmas = source_pragmas(source)
             if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
-                if source == WORLD_FP_TEST or includes_scope(source, raw):
+                if source in FP_TESTS or includes_scope(source, raw):
                     boundaries.add(source)
             if source == ENVIRONMENT_HEADER:
                 header_enables_access = bool(pragmas and (pragmas[-1][1] or "").lower() == "on")
@@ -133,6 +138,10 @@ def audit_sources(problems):
                 for pragma in pragmas:
                     line = text.count("\n", 0, pragma.start()) + 1
                     problems.append(f"{source}:{line}: FP environment pragma outside {ENVIRONMENT_HEADER.name}")
+            if source not in FP_ENVIRONMENT_WRITERS:
+                for write in FP_ENVIRONMENT_WRITE.finditer(text):
+                    line = text.count("\n", 0, write.start()) + 1
+                    problems.append(f"{source}:{line}: FP environment write outside {SCOPE_HEADER.name}")
     return header_enables_access, boundaries
 
 

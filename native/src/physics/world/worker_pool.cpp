@@ -3,7 +3,7 @@
 #include "world.hpp"
 
 #include "abi/last_error.hpp"
-#include "fp_scope.hpp"
+#include "common/fp_scope.hpp"
 #include "solver_allocator.hpp"
 
 #include <Jolt/Core/Factory.h>
@@ -41,7 +41,7 @@ class Registration {
 
 } // namespace
 
-void initialize_worker_fp(int) noexcept { FpScope::set_solver_mode(); }
+void initialize_worker_fp(int) noexcept { fp::FpScope::set_solver_mode(); }
 
 std::unique_ptr<JPH::JobSystemThreadPool> make_worker_pool(int worker_count) {
     auto pool = std::make_unique<JPH::JobSystemThreadPool>();
@@ -77,7 +77,7 @@ WorldRuntime& runtime() {
 
 khaoz_status World::update(float dt, uint32_t collision_steps) {
     const std::lock_guard admission(runtime_.step_admission);
-    const FpScope fp;
+    const fp::FpScope fp;
     auto settings = physics_.GetPhysicsSettings();
     // Jolt advances the sleep timer once per update using the last collision step's duration.
     settings.mTimeBeforeSleep = 0.5f / float(collision_steps);

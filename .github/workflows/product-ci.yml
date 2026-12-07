@@ -518,10 +518,9 @@ jobs:
           $env:KhaozNativePython = 'python'
           $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
           & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
-      - name: Verify production physics compile options
-        if: contains(format(';{0};', env.DOMAINS), ';physics;')
+      - name: Verify production native FP compile options
         shell: bash
-        run: python -B native/scripts/check-physics-build-flags.py "$RID" "$BUILD_DIR/qualified-compile-commands.json"
+        run: python -B native/scripts/check-native-build-flags.py "$RID" "$BUILD_DIR/qualified-compile-commands.json" "--domains=$DOMAINS"
       - name: 'Test: native GPU ABI'
         shell: bash
         run: python -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest-gpu-abi
@@ -1028,8 +1027,8 @@ jobs:
           sh scripts/refresh-third-party.sh --check
           python3 scripts/check-native-abi.py --source
           python3 scripts/test_native_abi.py
-          python3 -B scripts/test_physics_build_flags.py
-          python3 -B scripts/test_physics_fp_scope.py
+          python3 -B scripts/test_native_build_flags.py
+          python3 -B scripts/test_native_fp_scope.py
           python3 -B scripts/test_physics_trace_hashes.py
           python3 -B scripts/test_vendored_includes.py
           python3 -B scripts/test_floor_audit.py
@@ -1045,10 +1044,8 @@ jobs:
           fi
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
           python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET"
-          python3 -B scripts/check-physics-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json"
-          if [[ ";$DOMAINS;" == *";physics;"* ]]; then
-            python3 -B scripts/check-physics-build-flags.py linux-x64 "out/build/$SANITIZER_PRESET/compile_commands.json"
-          fi
+          python3 -B scripts/check-native-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json"
+          python3 -B scripts/check-native-build-flags.py linux-x64 "out/build/$SANITIZER_PRESET/compile_commands.json" "--domains=$DOMAINS"
           git ls-files -z -- \
             'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --

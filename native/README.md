@@ -51,6 +51,13 @@ build installs the union for core and the selected domains before CMake runs. Ub
 and lint jobs use the same domains and install their prerequisites from
 `native/ci/linux-lint-packages/<domain>.txt`.
 
+Physics and world data compile with precise floating-point options and contraction disabled.
+[`check-native-build-flags.py`](scripts/check-native-build-flags.py) checks those options on first-party
+targets, Jolt and CORE-MATH, including the Windows clang-cl sub-build.
+[`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) confines direct FP environment writes
+in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test probes, and requires
+FP environment access when compiling a translation unit that uses the guard.
+
 ### Platform domain
 
 Pass `-DKHAOZ_NATIVE_DOMAINS=platform` to link the vendored SDL3 static library into `khaoz_native`. It builds
@@ -701,8 +708,8 @@ The optional `physics` domain supplies the `world`, `shapes`, `dynamics` and `ch
 It links Jolt 5.7.0 as a static CPU library with float simulation, SSE2 on x64, NEON on arm64 and
 cross-platform determinism enabled. Profiling and debug rendering are disabled in the shipping
 build. Physics entry points and workers use round-to-nearest and preserve subnormals.
-Calls restore the caller's FP controls before returning. The ABI exposes only engine records
-and opaque tokens.
+The shared FP guard holds exceptions and restores the caller's environment before returning.
+The ABI exposes only engine records and opaque tokens.
 The build flag audit keeps Jolt settings out of shared sources and allows the JPEG thumbnail
 decoder's source-local rounding option.
 The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.

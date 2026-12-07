@@ -17,7 +17,14 @@ struct assets_fixture {
     khaoz_renderer_token renderer{};
 
     explicit assets_fixture(khaoz_gpu_handle device, uint32_t backend = KHAOZ_GPU_BACKEND_VULKAN) {
-        const khaoz_render_renderer_desc desc{sizeof(desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device, backend};
+        const khaoz_render_renderer_desc desc{sizeof(desc),
+                                              KHAOZ_RENDER_DESCRIPTOR_VERSION,
+                                              device,
+                                              backend,
+                                              1,
+                                              {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
+                                              KHAOZ_RENDER_NO_DEPTH,
+                                              1};
         ok(khaoz_render_renderer_create(&desc, &renderer, nullptr));
     }
     ~assets_fixture() { khaoz_render_renderer_destroy(renderer, nullptr); }

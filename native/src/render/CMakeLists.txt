@@ -7,6 +7,9 @@ add_library(khaoz_render_objects OBJECT
     assets_abi.cpp
     frame_packet.cpp
     frame_packers.cpp
+    frame_pipelines.cpp
+    frame_recording.cpp
+    frame_targets.cpp
     rigid_packer.cpp
     program_table.cpp
     renderer_abi.cpp

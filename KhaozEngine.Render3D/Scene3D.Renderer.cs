@@ -88,8 +88,8 @@ public sealed partial class Scene3D
         NativeSceneRenderer native = _nativeRenderer ?? throw new InvalidOperationException("Select the native renderer first.");
         native.RequireOwnerThread();
         native.RequirePreparedViewport(_framePrepared, width, height);
-        failure = native.Record(commands, target);
         LastFrameRenderer = RendererKind.Native;
+        failure = native.Record(commands, target);
         return failure.Status == 0;
     }
 }

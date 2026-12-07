@@ -16,7 +16,7 @@ namespace KhaozEngine.Render3D
             using var construction = new ResourceConstruction(gd.WaitForIdle);
             if (selected == RendererKind.Native)
             {
-                _nativeRenderer = construction.Own(new NativeSceneRenderer(gd));
+                _nativeRenderer = construction.Own(new NativeSceneRenderer(gd, targetOutput));
                 LitReceiverRequirements.RequireSupportedDevice(gd);
                 _nativeRenderer.RegisterPrograms();
             }

@@ -91,6 +91,11 @@ void rigid_resources::initialize() {
 
 gfx::layout_handle rigid_resources::layout() const { return resources_.borrow<resource_layout>(layout_); }
 
+gfx::layout_handle rigid_resources::layout(const program_table& programs) {
+    ensure_layout(programs);
+    return layout();
+}
+
 gfx::buffer_handle rigid_resources::frame_uniform() const { return resources_.borrow<buffer>(defaults_[0]); }
 
 gfx::sampler_handle rigid_resources::point_sampler() const { return resources_.borrow<sampler>(point_); }

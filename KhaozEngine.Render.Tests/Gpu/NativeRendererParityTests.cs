@@ -67,11 +67,7 @@ public sealed class NativeRendererParityTests(ITestOutputHelper output)
         if (changeNativeInput)
             Assert.Throws<EqualException>(Capture);
         else
-        {
-            var refusal = Assert.Throws<NativeRendererException>(Capture);
-            Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
-            Assert.Equal(NativeRendererFeature.FrameRecording, refusal.Feature);
-        }
+            Capture();
     }
 
     internal static GpuDeviceContext OpenCandidate()

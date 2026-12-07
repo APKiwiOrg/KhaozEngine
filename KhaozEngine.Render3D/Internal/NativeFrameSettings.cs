@@ -70,4 +70,39 @@ internal struct NativeFrameFeatures
     {
         if (required) Add(feature);
     }
+
+    internal void AddResourceGap(NativeResourceGap gap)
+    {
+        switch (gap)
+        {
+            case NativeResourceGap.None:
+            case NativeResourceGap.ManagedRenderer:
+            case NativeResourceGap.StaleMesh:
+                break;
+            case NativeResourceGap.Texture:
+                Add(NativeRendererFeature.Texture);
+                break;
+            case NativeResourceGap.SurfaceMaps:
+            case NativeResourceGap.GltfMaterialMaps:
+                Add(NativeRendererFeature.MaterialMaps);
+                break;
+            case NativeResourceGap.Prop:
+                Add(NativeRendererFeature.Prop);
+                break;
+            case NativeResourceGap.Skinned:
+                Add(NativeRendererFeature.Skinning);
+                break;
+            case NativeResourceGap.Splat:
+                Add(NativeRendererFeature.Splat);
+                Add(NativeRendererFeature.Terrain);
+                break;
+            case NativeResourceGap.TileGround:
+                Add(NativeRendererFeature.TileGround);
+                Add(NativeRendererFeature.Terrain);
+                break;
+            case NativeResourceGap.ProgressiveUpload:
+                Add(NativeRendererFeature.ProgressiveUpload);
+                break;
+        }
+    }
 }

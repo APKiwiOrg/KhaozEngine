@@ -13,6 +13,8 @@ extern "C" {
 #define KHAOZ_RENDER_PACKET_ALIGNMENT 8u
 #define KHAOZ_RENDER_PACKET_NO_BLOCK 0xffffffffu
 #define KHAOZ_RENDER_NO_PROGRAM_INDEX 0xffffffffu
+#define KHAOZ_RENDER_MAX_HOST_COLORS 8u
+#define KHAOZ_RENDER_NO_DEPTH 0xffffffffu
 
 typedef uint64_t khaoz_renderer_token;
 typedef uint64_t khaoz_render_resource_token;
@@ -54,11 +56,13 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_PROGRAM_HOST_ALLOCATION = 34,
     KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND = 35,
     KHAOZ_RENDER_REASON_PACKED_IMAGE_CAPACITY = 36,
-    KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED = 37
+    KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED = 37,
+    KHAOZ_RENDER_REASON_HOST_OUTPUT_DESCRIPTION = 38,
+    KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE = 39
 };
 
 enum khaoz_render_feature {
-    KHAOZ_RENDER_FEATURE_FRAME_RECORDING = 1,
+    KHAOZ_RENDER_FEATURE_RESERVED_1 = 1,
     KHAOZ_RENDER_FEATURE_SKY = 2,
     KHAOZ_RENDER_FEATURE_ATMOSPHERE = 3,
     KHAOZ_RENDER_FEATURE_LDR = 4,
@@ -101,7 +105,10 @@ enum khaoz_render_feature {
     KHAOZ_RENDER_FEATURE_DISSOLVE = 41,
     KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT = 42,
     KHAOZ_RENDER_FEATURE_MIP_DOWNSAMPLE = 43,
-    KHAOZ_RENDER_FEATURE_LIT_VISIBILITY = 44
+    KHAOZ_RENDER_FEATURE_LIT_VISIBILITY = 44,
+    KHAOZ_RENDER_FEATURE_TEXTURE = 45,
+    KHAOZ_RENDER_FEATURE_PROP = 46,
+    KHAOZ_RENDER_FEATURE_PROGRESSIVE_UPLOAD = 47
 };
 
 enum khaoz_render_block_kind {
@@ -133,6 +140,10 @@ typedef struct khaoz_render_renderer_desc {
     uint32_t version;
     khaoz_gpu_handle device;
     uint32_t backend; /* The khaoz_gpu_backend used by the provider that created the device. */
+    uint32_t host_color_count;
+    uint32_t host_color_formats[KHAOZ_RENDER_MAX_HOST_COLORS]; /* Ordered khaoz_gpu_pixel_format values. */
+    uint32_t host_depth_format;                                /* khaoz_gpu_pixel_format or KHAOZ_RENDER_NO_DEPTH. */
+    uint32_t host_sample_count;
 } khaoz_render_renderer_desc;
 
 /* Little-endian and IEEE 754 binary32. The block table starts immediately after the header. */
@@ -409,8 +420,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_
                                                                  uint32_t capacity, uint32_t* size, uint32_t kind,
                                                                  khaoz_render_refusal* refusal);
 
-/* The host retains its command list and target. An unsupported required feature refuses recording before */
-/* using either token, with the lowest required unported id. Results are zeroed on refusal. */
+/* The host retains its command list and target. The target must match the declared color formats, depth */
+/* format and sample count. The GPU backend checks compatibility when the first host-target draw records. */
+/* An unsupported required feature refuses before using either token, with the lowest required unported id. */
+/* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
+/* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle host_command_list,
                                                       khaoz_gpu_handle host_target,
                                                       khaoz_render_record_results* results,

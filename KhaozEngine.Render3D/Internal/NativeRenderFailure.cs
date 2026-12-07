@@ -38,6 +38,8 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND => NativeRendererRefusal.PackedImageKind,
             KHAOZ_RENDER_REASON_PACKED_IMAGE_CAPACITY => NativeRendererRefusal.PackedImageCapacity,
             KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED => NativeRendererRefusal.FrameNotPrepared,
+            KHAOZ_RENDER_REASON_HOST_OUTPUT_DESCRIPTION => NativeRendererRefusal.HostOutputDescription,
+            KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE => NativeRendererRefusal.RecordGpuFailure,
             >= KHAOZ_RENDER_REASON_PACKET_BUFFER and <= KHAOZ_RENDER_REASON_BLOCK_MISSING
                 => NativeRendererRefusal.PacketMalformed,
             KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE => NativeRendererRefusal.DescriptorSize,
@@ -71,6 +73,9 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             Feature = Details.feature == 0 ? null : (NativeRendererFeature)Details.feature,
             RendererToken = Details.renderer,
             DeviceToken = Details.device,
+            HostTargetToken = reason == NativeRendererRefusal.RecordGpuFailure ? Details.expected : 0,
+            HostCommandListToken = reason == NativeRendererRefusal.RecordGpuFailure ? Details.actual : 0,
+            RecordGpuReason = reason == NativeRendererRefusal.RecordGpuFailure ? Details.descriptor_value : null,
             DescriptorValue = reason is NativeRendererRefusal.DescriptorSize or NativeRendererRefusal.DescriptorVersion
                 or NativeRendererRefusal.DescriptorBackend
                 ? Details.descriptor_value : null,
@@ -84,7 +89,8 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
                 ? Details.block_index : null,
             PacketBlockKind = packet && Details.block_kind != 0 ? Details.block_kind : null,
             PackedImageKind = reason is NativeRendererRefusal.PackedImageKind or NativeRendererRefusal.PackedImageCapacity
-                or NativeRendererRefusal.FrameNotPrepared ? Details.descriptor_value : null,
+                || (reason == NativeRendererRefusal.FrameNotPrepared && Details.descriptor_value != 0)
+                ? Details.descriptor_value : null,
             Expected = carriesExpectedAndActual ? Details.expected : null,
             Actual = carriesExpectedAndActual || reason == NativeRendererRefusal.AssetDuplicateCallerKey
                 ? Details.actual : null,

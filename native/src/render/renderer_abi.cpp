@@ -1,11 +1,14 @@
 #include "abi/abi_guard.hpp"
+#include "asset_failure.hpp"
 #include "frame_packet.hpp"
 
 #include "gfx/error.hpp"
 #include "khaoz/khaoz_render.h"
 #include "renderer_state.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstring>
 #include <deque>
 #include <limits>
@@ -60,6 +63,7 @@ class renderer_registry {
     ~renderer_registry() {
         for (const auto& entry : slots_) {
             if (entry.state != nullptr) {
+                entry.state->recording.abandon();
                 entry.state->assets.abandon();
                 entry.state->resources.abandon();
             }
@@ -219,6 +223,19 @@ khaoz_status with_program_owner(khaoz_renderer_token renderer, khaoz_render_prog
     return status;
 }
 
+bool valid_host_outputs(const khaoz_render_renderer_desc& desc) {
+    const auto color_format = [](uint32_t format) {
+        return format <= KHAOZ_GPU_FORMAT_RGBA32_FLOAT && format != KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT &&
+               format != KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT;
+    };
+    return desc.host_color_count > 0 && desc.host_color_count <= KHAOZ_RENDER_MAX_HOST_COLORS &&
+           std::ranges::all_of(std::span{desc.host_color_formats}.first(desc.host_color_count), color_format) &&
+           (desc.host_depth_format == KHAOZ_RENDER_NO_DEPTH ||
+            desc.host_depth_format == KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT ||
+            desc.host_depth_format == KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT) &&
+           std::has_single_bit(desc.host_sample_count) && desc.host_sample_count <= 64;
+}
+
 } // namespace
 
 khaoz_status khaoz::render::resolve_renderer(khaoz_renderer_token renderer, renderer_state*& state,
@@ -268,6 +285,13 @@ khaoz_status KHAOZ_CALL khaoz_render_renderer_create(const khaoz_render_renderer
         }
         if (const auto status = validate_device(desc->device, refusal); status != KHAOZ_OK)
             return status;
+        if (!valid_host_outputs(*desc)) {
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_HOST_OUTPUT_DESCRIPTION;
+            details.device = desc->device;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                          "The renderer requires valid host color, depth and sample declarations");
+        }
         return registry().create(*desc, *renderer, refusal);
     });
 }
@@ -310,7 +334,12 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
             const auto backend = entry.state->programs.declared_format() == khaoz::render::gfx::payload_kind::msl
                                      ? KHAOZ_GPU_BACKEND_METAL
                                      : KHAOZ_GPU_BACKEND_VULKAN;
-            frame.pack(entry.frame, backend);
+            const khaoz::render::mesh_cutoff_lookup cutoff{
+                &entry.state->assets, [](const void* context, uint64_t key) noexcept {
+                    const auto mesh = static_cast<const khaoz::render::asset_store*>(context)->mesh_for_packet(key);
+                    return mesh ? mesh->alpha_cutoff : 0.0F;
+                }};
+            frame.pack(entry.frame, backend, cutoff);
             *results = frame.results;
             return KHAOZ_OK;
         });
@@ -362,8 +391,11 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token rend
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle, khaoz_gpu_handle,
-                                            khaoz_render_record_results* results, khaoz_render_refusal* refusal) {
+// The C ABI fixes the opaque handle order and validates token kinds before their use.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle commands,
+                                            khaoz_gpu_handle target, khaoz_render_record_results* results,
+                                            khaoz_render_refusal* refusal) {
     return khaoz::abi::guard([&]() -> khaoz_status {
         if (refusal != nullptr)
             *refusal = {};
@@ -379,15 +411,39 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
             if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
                 return status;
             khaoz_render_refusal details{};
-            details.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED;
             details.device = entry.device;
             details.renderer = renderer;
+            if (entry.frame.results.block_count == 0) {
+                details.reason = KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED;
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Prepare a frame before recording it");
+            }
             details.feature = entry.frame.first_unported_feature();
-            if (details.feature != 0)
+            if (details.feature == 0 && !entry.frame.images.has_tone)
+                details.feature = KHAOZ_RENDER_FEATURE_LDR;
+            if (details.feature != 0) {
+                details.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED;
                 return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details,
                               "The frame requires an unported renderer feature");
-            details.feature = KHAOZ_RENDER_FEATURE_FRAME_RECORDING;
-            return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details, "Native frame recording is not available");
+            }
+            try {
+                *results = entry.state->recording.record(*entry.state, entry.frame,
+                                                         khaoz::render::gfx::command_handle{commands},
+                                                         khaoz::render::gfx::framebuffer_handle{target});
+                return KHAOZ_OK;
+            } catch (const khaoz::render::gfx::error& failure) {
+                details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
+                details.descriptor_value = failure.refusal.reason;
+                details.expected = target;
+                details.actual = commands;
+                return refuse(refusal, KHAOZ_ERROR_FAULTED, details, "The GPU refused a native recording command");
+            } catch (const khaoz::render::frame_program_failure& failure) {
+                details.reason = failure.refusal.render.reason;
+                details.descriptor_value = failure.refusal.gpu_refusal.reason;
+                return refuse(refusal, failure.status, details, failure.what());
+            } catch (const khaoz::render::asset_failure& failure) {
+                details.reason = failure.reason;
+                return refuse(refusal, failure.status, details, failure.what());
+            }
         });
     });
 }

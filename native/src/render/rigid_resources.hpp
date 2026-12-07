@@ -14,6 +14,7 @@ class rigid_resources {
     rigid_resources(gfx::device gpu, resource_registry& resources);
     void initialize();
     [[nodiscard]] gfx::layout_handle layout() const;
+    [[nodiscard]] gfx::layout_handle layout(const program_table& programs);
     [[nodiscard]] std::span<const gfx::layout_element> layout_elements() const noexcept { return elements_; }
     [[nodiscard]] gfx::buffer_handle frame_uniform() const;
     [[nodiscard]] gfx::sampler_handle point_sampler() const;

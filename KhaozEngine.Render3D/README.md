@@ -49,12 +49,17 @@ Textures with other mip policies, meshes with full surface or glTF material maps
 geometry, splat and tile ground, and progressive uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
+The native frame draws opaque rigid meshes with optional albedo, uses a solid or starfield
+background, runs HDR tonemap and optional post edges, and blits before drawing display lines.
+The host framebuffer must match the color formats, depth format and sample count declared when
+the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismatch` before
+recording and identifies the field and host target token.
+
 Record raises `NativeRendererException` with `Reason == FeatureUnported` and the lowest id in the
-frame's set of unported features. Frames within the current packer's scope report
-`NativeRendererFeature.FrameRecording` while native recording is pending. Prepare can succeed for
-either refusal. The exception carries the renderer and device tokens or the offending packet
-block where applicable. `Scene3D.LastFrameRenderer` starts at null and identifies the latest record
-attempt, including a native refusal. A 3D golden bake requires the managed renderer.
+frame's set of unported features, including gaps reported by live mesh assets. Prepare can
+succeed for a frame that record refuses. `Scene3D.LastFrameRenderer` starts at null and identifies
+the latest recording attempt, including a native refusal. Native final-image snapshots record at
+least two frames and read the last one. A 3D golden bake requires the managed renderer.
 
 ### Cameras and scene features
 

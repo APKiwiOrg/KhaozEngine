@@ -10,6 +10,7 @@ class recorder {
 
     void begin() const;
     void end() const;
+    void require_recording() const;
 
     // The ABI sets a full, zero-to-one viewport from the bound framebuffer.
     void set_framebuffer(framebuffer_handle framebuffer, const attachment_stores& stores = {}) const;

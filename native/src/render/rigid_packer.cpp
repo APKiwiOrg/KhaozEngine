@@ -60,6 +60,7 @@ std::size_t mesh_bucket(uint64_t mesh, std::size_t mask) noexcept {
 void packed_rigid_instances::reserve(uint32_t count) {
     runs.reserve(count);
     images.reserve(count);
+    main_pass.reserve(count);
     buckets_.reserve(std::bit_ceil(std::size_t{count} * 2));
     slots_.reserve(count);
     cursors_.reserve(count);
@@ -103,13 +104,15 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
     }
 
     images.resize(start);
+    main_pass.resize(start);
     for (std::size_t i = 0; i < count; ++i) {
         auto source = read_instance(records, i);
         if ((source.flags & KHAOZ_RENDER_RIGID_EARLY_CULLED) != 0)
             continue;
         const std::size_t partition = (source.flags & KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS) != 0 ? 0 : 1;
-        images[cursors_[slots_[i]][partition]++] =
-            pack_instance(source, view, cutoff(source.mesh_key), reduce_absolute);
+        const auto slot = cursors_[slots_[i]][partition]++;
+        images[slot] = pack_instance(source, view, cutoff(source.mesh_key), reduce_absolute);
+        main_pass[slot] = static_cast<uint8_t>((source.flags & KHAOZ_RENDER_RIGID_SHADOW_ONLY) == 0);
     }
 }
 

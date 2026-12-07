@@ -14,23 +14,18 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
 {
     static readonly Dictionary<string, NativeRendererFeature> SceneFeatures = new()
     {
-        [nameof(GoldenSnapshotTests.DefaultPost_RendersUprightWithoutOutline)] = Feature.FrameRecording,
-        [nameof(GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene)] = Feature.FrameRecording,
         [nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap)] = Feature.DisplayBillboards,
         [nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved)] = Feature.Beams,
         [nameof(GoldenSnapshotTests.Golden3D_Bloom)] = Feature.Bloom,
         [nameof(GoldenSnapshotTests.Golden3D_Distortion)] = Feature.Distortion,
         [nameof(GoldenSnapshotTests.Golden3D_FilledOverlay)] = Feature.DisplayFills,
-        [nameof(GoldenSnapshotTests.Golden3D_FixedAsymmetricScene)] = Feature.FrameRecording,
         [nameof(GoldenSnapshotTests.Golden3D_GroundDecals)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Bloom,
         [nameof(GoldenSnapshotTests.Golden3D_HdrMsaa)] = Feature.Msaa,
         [nameof(GoldenSnapshotTests.Golden3D_HdrOff_MatchesLegacyChain)] = Feature.Ldr,
         [nameof(GoldenSnapshotTests.Golden3D_NormalRoughness)] = Feature.MaterialMaps,
-        [nameof(GoldenSnapshotTests.Golden3D_OutlineToggle_DoesNotFlip)] = Feature.FrameRecording,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_PerspectiveOutline)] = Feature.FrameRecording,
         [nameof(GoldenSnapshotTests.Golden3D_ShadowBlob)] = Feature.BlobShadows,
         [nameof(GoldenSnapshotTests.Golden3D_ShadowMap)] = Feature.KeyShadowMap,
         [nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness)] = Feature.Skinning,
@@ -40,39 +35,34 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_TelegraphGroundVoid)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_TelegraphModern)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved)] = Feature.TexturedBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_TexturedMesh)] = Feature.FrameRecording,
         [nameof(GoldenSnapshotTests.Golden3D_Water)] = Feature.Sky,
     };
 
-    public static IEnumerable<object[]> UnportedScenes =>
-        SceneFeatures.Keys.SelectMany(name => name is nameof(GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene)
-            or nameof(GoldenSnapshotTests.Golden3D_OutlineToggle_DoesNotFlip)
-                ? new[] { new object[] { name, false }, new object[] { name, true } }
-                : new[] { new object[] { name, false } });
+    public static IEnumerable<object[]> UnportedScenes => SceneFeatures.Keys.Select(name => new object[] { name });
 
     [Fact]
-    public void EveryGoldenSnapshot3DSceneHasARefusalRow()
+    public void EveryGoldenSnapshot3DSceneHasANativeRow()
     {
         var golden3d = typeof(GoldenSnapshotTests).GetMethods()
             .Where(method => method.IsDefined(typeof(GpuFactAttribute), inherit: false)
                 && !method.Name.StartsWith("Golden2D_", StringComparison.Ordinal))
             .Select(method => method.Name);
         Assert.Equal(golden3d.Order(StringComparer.Ordinal),
-            SceneFeatures.Keys.Order(StringComparer.Ordinal));
+            SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes).Order(StringComparer.Ordinal));
     }
 
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
     [MemberData(nameof(UnportedScenes))]
-    public void UnportedSceneRefusesItsFirstRecord(string name, bool alternate)
+    public void UnportedSceneRefusesItsFirstRecord(string name)
     {
         var scene = new GoldenSnapshotTests(output)
         {
             VerifyFirstRecord = (width, height, setup, draw, shadows) =>
                 VerifyRefusal(width, height, setup, draw, shadows, SceneFeatures[name]),
         };
-        Assert.Throws<NativeGoldenCapture.Verified>(() => NativeGoldenCapture.Run(scene, name, alternate));
+        Assert.Throws<NativeGoldenCapture.Verified>(() => NativeGoldenCapture.Run(scene, name, alternate: false));
     }
 
     static void VerifyRefusal(int width, int height, Action<Scene3D> setup, Action<Scene3D, int> draw,

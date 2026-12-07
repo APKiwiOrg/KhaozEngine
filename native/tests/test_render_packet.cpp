@@ -21,8 +21,14 @@ struct renderer_fixture {
     khaoz_renderer_token id{};
 
     renderer_fixture() {
-        const khaoz_render_renderer_desc desc{sizeof(desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device.id,
-                                              KHAOZ_GPU_BACKEND_VULKAN};
+        const khaoz_render_renderer_desc desc{sizeof(desc),
+                                              KHAOZ_RENDER_DESCRIPTOR_VERSION,
+                                              device.id,
+                                              KHAOZ_GPU_BACKEND_VULKAN,
+                                              1,
+                                              {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
+                                              KHAOZ_RENDER_NO_DEPTH,
+                                              1};
         ok(khaoz_render_renderer_create(&desc, &id, nullptr));
     }
 
@@ -120,7 +126,7 @@ TEST_SUITE("RenderPacket") {
         packet.required.bits = UINT64_C(1) << 63U;
         verify(64);
         packet.required.bits = 0;
-        verify(KHAOZ_RENDER_FEATURE_FRAME_RECORDING);
+        verify(KHAOZ_RENDER_FEATURE_LDR);
     }
 
     TEST_CASE("PackedImageReadbackIdentifiesKindAndRequiredCapacity") {
@@ -352,13 +358,13 @@ TEST_SUITE("RenderPacket") {
         CHECK(quality.packet_digest != features.packet_digest);
     }
 
-    TEST_CASE("RecordReportsUnportedFeature") {
+    TEST_CASE("RecordRequiresPreparedFrame") {
         renderer_fixture renderer;
         khaoz_render_record_results results{1, 1};
         khaoz_render_refusal refusal{};
-        CHECK(khaoz_render_record(renderer.id, 0, 0, &results, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-        CHECK(refusal.reason == KHAOZ_RENDER_REASON_FEATURE_UNPORTED);
-        CHECK(refusal.feature == KHAOZ_RENDER_FEATURE_FRAME_RECORDING);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, &results, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED);
+        CHECK(refusal.feature == 0);
         CHECK(refusal.renderer == renderer.id);
         CHECK(refusal.device == renderer.device.id);
         CHECK(results.recorded_pass_count == 0);

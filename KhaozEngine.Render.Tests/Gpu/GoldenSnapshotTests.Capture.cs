@@ -6,6 +6,7 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed partial class GoldenSnapshotTests
 {
     internal Action<int, int, Action<Scene3D>, Action<Scene3D, int>, ShadowSettings?>? VerifyFirstRecord { get; init; }
+    internal Action<int, int, Action<Scene3D>, Action<Scene3D, int>, int, ShadowSettings?>? VerifyCapture { get; init; }
 
     internal byte[] CaptureAtmosphereOffScene(bool explicitlyDisabled) => explicitlyDisabled
         ? CaptureScene3dScene(scene => scene.Post.Atmosphere.Enabled = false)
@@ -15,6 +16,7 @@ public sealed partial class GoldenSnapshotTests
         int frames = 1, ShadowSettings? shadows = null)
     {
         VerifyFirstRecord?.Invoke(width, height, setup, (scene, _) => drawFrame(scene), shadows);
+        VerifyCapture?.Invoke(width, height, setup, (scene, _) => drawFrame(scene), frames, shadows);
         return Render3DSnapshot.Capture(width, height, setup, drawFrame, frames, shadows);
     }
 

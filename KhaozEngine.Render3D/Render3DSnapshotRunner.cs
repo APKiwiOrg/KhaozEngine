@@ -24,9 +24,9 @@ internal static class Render3DSnapshotRunner
 
     internal static void Capture(int width, int height, Action<Scene3D> setup,
         Action<Scene3D, int> drawFrame, int frames, Action<int, Render3DCapture> onFrame,
-        int firstReadbackFrame, ShadowSettings? shadows)
+        int firstReadbackFrame, ShadowSettings? shadows, RendererKind? selection = null)
     {
-        RendererKind renderer = RendererSelection.Resolve(null);
+        RendererKind renderer = RendererSelection.Resolve(selection);
         RendererSelection.RequireManagedForGoldenBake(renderer);
 
         // A headless host has no AppWindow to register the native backend. Keep providers already seated by

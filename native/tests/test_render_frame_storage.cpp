@@ -57,8 +57,14 @@ void operator delete(void* memory, std::size_t) noexcept { ::operator delete(mem
 TEST_CASE("DestroyReleasesPreparedFrameAllocations") {
     using khaoz::gpu::test::ok;
     khaoz::gpu::test::headless device;
-    const khaoz_render_renderer_desc desc{sizeof(desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device.id,
-                                          KHAOZ_GPU_BACKEND_VULKAN};
+    const khaoz_render_renderer_desc desc{sizeof(desc),
+                                          KHAOZ_RENDER_DESCRIPTOR_VERSION,
+                                          device.id,
+                                          KHAOZ_GPU_BACKEND_VULKAN,
+                                          1,
+                                          {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
+                                          KHAOZ_RENDER_NO_DEPTH,
+                                          1};
     khaoz_renderer_token renderer{};
     ok(khaoz_render_renderer_create(&desc, &renderer, nullptr));
     const packet_fixture packet;

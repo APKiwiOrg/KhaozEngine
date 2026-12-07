@@ -80,10 +80,16 @@ public sealed partial class Scene3D
                 _meshes[instance.Mesh.Index] is not { } mesh) continue;
 
             features.AddWhen(instance.Dissolving, Dissolve);
-            features.AddWhen(mesh.SplatMaterial >= 0, Splat);
-            features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
-            features.AddWhen(mesh.SplatMaterial >= 0 || mesh.TileGroundMaterial >= 0, Terrain);
-            features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
+            var gap = NativeResource(instance.Mesh).Gap;
+            features.AddResourceGap(gap);
+            if (gap == NativeResourceGap.ManagedRenderer)
+            {
+                features.AddWhen(mesh.SplatMaterial >= 0, Splat);
+                features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
+                features.AddWhen(mesh.SplatMaterial >= 0 || mesh.TileGroundMaterial >= 0, Terrain);
+            }
+            if (gap is not (NativeResourceGap.SurfaceMaps or NativeResourceGap.GltfMaterialMaps))
+                features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
         }
     }
 
@@ -96,7 +102,8 @@ public sealed partial class Scene3D
             if (!_skinnedSlots.IsValid(instance.Mesh.Index, instance.Mesh.Generation) ||
                 _skinnedMeshes[instance.Mesh.Index] is not { } mesh) continue;
 
-            features.Add(Skinning);
+            var gap = NativeResource(instance.Mesh).Gap;
+            features.AddResourceGap(gap == NativeResourceGap.ManagedRenderer ? NativeResourceGap.Skinned : gap);
             features.AddWhen(instance.Dissolving, Dissolve);
             features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
         }

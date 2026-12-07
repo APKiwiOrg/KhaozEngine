@@ -97,16 +97,23 @@ public sealed partial class NativeSceneRendererTests
 
         using (var submission = new GpuFrameSubmission(device))
         {
+            scene.Post.Starfield = false;
             submission.Begin();
             scene.BeginFrame(submission);
+            scene.Draw(textured, Matrix4x4.Identity);
+            scene.PrepareFrame(Width, Height);
             using (GpuRecording.Open(device, commands, nameof(AssertAssetMirroring)))
-                commands.SetFramebuffer(target);
-            submission.Submit(commands);
+            {
+                Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out var frame));
+                Assert.Equal(3u, frame.RecordResults.recorded_draw_count);
+            }
 
             Assert.True(scene.UnloadSharedTexture("asset-test"));
             Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(textured).Gap);
             Assert.True(scene.UnloadSharedMesh("asset-test"));
             Assert.Equal(NativeResourceGap.StaleMesh, scene.NativeResource(textured).Gap);
+            Assert.Equal(0, KhaozNative.khaoz_assets_mesh_unpublish(renderer, meshToken, null));
+            submission.Submit(commands);
             Assert.NotEqual(0ul, CreatePacketKeyProbe(renderer, device.Backend, textured, box));
             var replacement = scene.LoadMesh(box);
             Assert.Equal(textured.Index, replacement.Index);

@@ -5,7 +5,6 @@ namespace KhaozEngine.Render3D;
 /// <summary>A feature identified by a native renderer refusal.</summary>
 public enum NativeRendererFeature : uint
 {
-    FrameRecording = (uint)KHAOZ_RENDER_FEATURE_FRAME_RECORDING,
     Sky = (uint)KHAOZ_RENDER_FEATURE_SKY,
     Atmosphere = (uint)KHAOZ_RENDER_FEATURE_ATMOSPHERE,
     Ldr = (uint)KHAOZ_RENDER_FEATURE_LDR,
@@ -49,4 +48,7 @@ public enum NativeRendererFeature : uint
     DirectionalIndirect = (uint)KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT,
     MipDownsample = (uint)KHAOZ_RENDER_FEATURE_MIP_DOWNSAMPLE,
     LitVisibility = (uint)KHAOZ_RENDER_FEATURE_LIT_VISIBILITY,
+    Texture = (uint)KHAOZ_RENDER_FEATURE_TEXTURE,
+    Prop = (uint)KHAOZ_RENDER_FEATURE_PROP,
+    ProgressiveUpload = (uint)KHAOZ_RENDER_FEATURE_PROGRESSIVE_UPLOAD,
 }

@@ -23,6 +23,7 @@ enum class operation : uint8_t {
     upload_texture,
     begin,
     end,
+    require_recording,
     set_framebuffer,
     clear_color,
     clear_depth,

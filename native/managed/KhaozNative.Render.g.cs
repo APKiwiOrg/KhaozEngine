@@ -42,11 +42,13 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND = 35,
     KHAOZ_RENDER_REASON_PACKED_IMAGE_CAPACITY = 36,
     KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED = 37,
+    KHAOZ_RENDER_REASON_HOST_OUTPUT_DESCRIPTION = 38,
+    KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE = 39,
 }
 
 internal enum khaoz_render_feature
 {
-    KHAOZ_RENDER_FEATURE_FRAME_RECORDING = 1,
+    KHAOZ_RENDER_FEATURE_RESERVED_1 = 1,
     KHAOZ_RENDER_FEATURE_SKY = 2,
     KHAOZ_RENDER_FEATURE_ATMOSPHERE = 3,
     KHAOZ_RENDER_FEATURE_LDR = 4,
@@ -90,6 +92,9 @@ internal enum khaoz_render_feature
     KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT = 42,
     KHAOZ_RENDER_FEATURE_MIP_DOWNSAMPLE = 43,
     KHAOZ_RENDER_FEATURE_LIT_VISIBILITY = 44,
+    KHAOZ_RENDER_FEATURE_TEXTURE = 45,
+    KHAOZ_RENDER_FEATURE_PROP = 46,
+    KHAOZ_RENDER_FEATURE_PROGRESSIVE_UPLOAD = 47,
 }
 
 internal enum khaoz_render_block_kind
@@ -130,6 +135,24 @@ internal partial struct khaoz_render_renderer_desc
 
     [NativeTypeName("uint32_t")]
     public uint backend;
+
+    [NativeTypeName("uint32_t")]
+    public uint host_color_count;
+
+    [NativeTypeName("uint32_t[8]")]
+    public _host_color_formats_e__FixedBuffer host_color_formats;
+
+    [NativeTypeName("uint32_t")]
+    public uint host_depth_format;
+
+    [NativeTypeName("uint32_t")]
+    public uint host_sample_count;
+
+    [InlineArray(8)]
+    public partial struct _host_color_formats_e__FixedBuffer
+    {
+        public uint e0;
+    }
 }
 
 internal partial struct khaoz_render_packet_header
@@ -698,4 +721,10 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_NO_PROGRAM_INDEX 0xffffffffu")]
     public const uint KHAOZ_RENDER_NO_PROGRAM_INDEX = 0xffffffffU;
+
+    [NativeTypeName("#define KHAOZ_RENDER_MAX_HOST_COLORS 8u")]
+    public const uint KHAOZ_RENDER_MAX_HOST_COLORS = 8U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_NO_DEPTH 0xffffffffu")]
+    public const uint KHAOZ_RENDER_NO_DEPTH = 0xffffffffU;
 }

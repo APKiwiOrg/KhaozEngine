@@ -766,7 +766,13 @@ record count and an FNV-1a digest of the blocks in table order. For each block, 
 the 32-bit little-endian kind and byte size followed by the payload. Offsets, gaps and revisions
 are excluded. Prepare packs the first-frame upload layouts, even when the packet
 requires a feature outside that renderer's support. Record refuses with the lowest required
-unsupported feature id, or with `FrameRecording` while native recording is pending.
+unsupported feature id before recording any GPU commands. Feature id 1 is reserved.
+
+Native recording clears the opaque color, normal, depth color and depth-stencil attachments, then
+draws rigid instances and the optional far-depth starfield. It tonemaps HDR color into ping A and
+runs optional post edges into ping B before blitting to the host framebuffer. Display lines blend
+over the blit. GPU recordings retain the internal resources they use until completion, including
+when a size change replaces their targets and sets.
 
 `khaoz_render_copy_packed_image` is a diagnostic on the creating thread. It copies one CPU image
 from the last successful prepare. Pass a null destination and zero capacity to query its size.
@@ -787,8 +793,13 @@ destructor makes a best-effort release.
 Validation sinks must return before calling the render ABI. Nested GPU refusals retain their
 operation, status and structured fields independently of the thread-local diagnostic.
 
-The renderer creation descriptor declares the backend used to create the GPU device. Render3D
-registers typed program records that match that backend's shader format. A format mismatch,
+The renderer creation descriptor declares the GPU backend and the ordered color formats, optional
+depth format and sample count of the host framebuffer. The blit and line pipelines use that output
+description. Raw ABI callers supply a matching framebuffer token. The backend detects an output
+mismatch at the first draw to the host target. The managed facade compares its framebuffer's output
+description to the declaration before recording the frame.
+
+Render3D registers typed program records that match the declared backend's shader format. A format mismatch,
 malformed record or duplicate key leaves the entire table unregistered. The renderer copies
 the records by program id and variant and creates the shader objects on first lookup. Eager
 registration attempts every record and reports a token, GPU creation refusal or host allocation
@@ -823,7 +834,7 @@ Frame packets identify resources by caller keys that are independent of the sele
 Mesh keys encode the scene slot and generation. Native mesh creation registers the key and
 returns a separate token for asset ownership. A duplicate live key refuses creation. Unpublishing
 a mesh makes its key stale for frame lookup and preserves its GPU resources for earlier submissions.
-An unknown or stale key resolves to an absent mesh. The recorder can skip its draw while preserving the packet row.
+An unknown or stale key resolves to an absent mesh. The recorder skips its draw while preserving the packet row.
 
 Texture, material and mesh tokens are scoped to their renderer and generation. The host proves
 completion before release, then releases meshes before their materials, and materials before their

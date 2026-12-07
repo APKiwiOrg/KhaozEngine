@@ -662,7 +662,7 @@ def cmd_native_renderer_filter(args):
         fail(f"no native renderer tests for {backend}")
     headless = ("PairedPixelComparisonTests", "NativeRendererGoldenFamilyTests", "NativeRendererRefusalTests",
                 "NativeFramePacketTests.WarmWriterAllocatesNoManagedBytes",
-                "NativeRendererRosterTests.EveryGoldenSnapshot3DSceneHasARefusalRow", "SceneRendererSelectionTests")
+                "NativeRendererRosterTests.EveryGoldenSnapshot3DSceneHasANativeRow", "SceneRendererSelectionTests")
     selection = "|".join(("NativeRendererGpu=Required", *(f"FullyQualifiedName~{name}" for name in headless)))
     if backend == "metal-native":
         selection = (f"({selection})&FullyQualifiedName!~NativeSceneRendererTests.Vulkan"

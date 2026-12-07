@@ -362,7 +362,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         suite = "managed-gpu-render-packet"
         case = "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare"
         scene_cases = [
-            "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesThePacketAndRefusesUnportedRecording",
+            "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
             "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
             "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneMirrorsSupportedAssetsAndKeepsGapLoads",
             "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
@@ -390,13 +390,13 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             CHECK_RESULTS(results(suite, cases, skipped=cases[0]), suite)
 
     def test_native_renderer_dispatch_requires_both_rows_of_an_alternate_scene(self):
-        alternate = ('KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
+        alternate = ('KhaozEngine.Tests.Gpu.NativeRendererFirstFrameTests.P1SceneMatchesManagedPixels'
                      '(name: "Golden_AtmosphereOffMatchesExistingScene", alternate: True)')
         default = alternate.replace("alternate: True", "alternate: False")
         packed_image_alternate = alternate.replace(
-            "NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord",
+            "NativeRendererFirstFrameTests.P1SceneMatchesManagedPixels",
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
-        for suite, expected_count in (("metal-native-renderer", 49), ("vulkan-native-renderer", 50)):
+        for suite, expected_count in (("metal-native-renderer", 56), ("vulkan-native-renderer", 57)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertEqual(len(cases), expected_count)

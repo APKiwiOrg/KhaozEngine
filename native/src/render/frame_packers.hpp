@@ -45,6 +45,7 @@ class packed_rigid_instances {
 
     std::vector<rigid_run> runs;
     std::vector<rigid_image> images;
+    std::vector<uint8_t> main_pass;
 
   private:
     std::vector<uint32_t> buckets_;

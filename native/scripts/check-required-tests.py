@@ -27,24 +27,19 @@ PAIRED_RENDERER_CASES = {
     )
     for value in ("False", "True")
 }
-L0_NATIVE_RENDERER_SCENES = (
-    "DefaultPost_RendersUprightWithoutOutline",
-    "Golden_AtmosphereOffMatchesExistingScene",
+UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_AlphaOverlap",
     "Golden3D_Beam_DepthInterleaved",
     "Golden3D_Bloom",
     "Golden3D_Distortion",
     "Golden3D_FilledOverlay",
-    "Golden3D_FixedAsymmetricScene",
     "Golden3D_GroundDecals",
     "Golden3D_HdrEmissiveBloom",
     "Golden3D_HdrMsaa",
     "Golden3D_HdrOff_MatchesLegacyChain",
     "Golden3D_NormalRoughness",
-    "Golden3D_OutlineToggle_DoesNotFlip",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
-    "Golden3D_PerspectiveOutline",
     "Golden3D_ShadowBlob",
     "Golden3D_ShadowMap",
     "Golden3D_SkinnedNormalRoughness",
@@ -54,20 +49,18 @@ L0_NATIVE_RENDERER_SCENES = (
     "Golden3D_TelegraphGroundVoid",
     "Golden3D_TelegraphModern",
     "Golden3D_TexturedBillboard_DepthInterleaved",
-    "Golden3D_TexturedMesh",
     "Golden3D_Water",
 )
-L0_NATIVE_RENDERER_ALTERNATES = {
+P1_NATIVE_RENDERER_ALTERNATES = {
     "Golden_AtmosphereOffMatchesExistingScene",
     "Golden3D_OutlineToggle_DoesNotFlip",
 }
 NATIVE_RENDERER_ROSTER_CASES = {
-    f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
-    f'(name: "{name}", alternate: {alternate})'
-    for name in L0_NATIVE_RENDERER_SCENES
-    for alternate in (("False", "True") if name in L0_NATIVE_RENDERER_ALTERNATES else ("False",))
+    'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
+    f'(name: "{name}")'
+    for name in UNPORTED_NATIVE_RENDERER_SCENES
 }
-P1_PACKED_IMAGE_SCENES = {
+P1_NATIVE_RENDERER_SCENES = {
     "DefaultPost_RendersUprightWithoutOutline",
     "Golden_AtmosphereOffMatchesExistingScene",
     "Golden3D_FixedAsymmetricScene",
@@ -78,8 +71,19 @@ P1_PACKED_IMAGE_SCENES = {
 P1_PACKED_IMAGE_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads'
     f'(name: "{name}", alternate: {alternate})'
-    for name in P1_PACKED_IMAGE_SCENES
-    for alternate in (("False", "True") if name in L0_NATIVE_RENDERER_ALTERNATES else ("False",))
+    for name in P1_NATIVE_RENDERER_SCENES
+    for alternate in (("False", "True") if name in P1_NATIVE_RENDERER_ALTERNATES else ("False",))
+}
+P1_FRAME_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererFirstFrameTests."
+P1_FRAME_CASES = {
+    P1_FRAME_CLASS + f'P1SceneMatchesManagedPixels(name: "{name}", alternate: {alternate})'
+    for name in P1_NATIVE_RENDERER_SCENES
+    for alternate in (("False", "True") if name in P1_NATIVE_RENDERER_ALTERNATES else ("False",))
+} | {
+    P1_FRAME_CLASS + f'P1SceneMatchesGolden(name: "{name}")'
+    for name in P1_NATIVE_RENDERER_SCENES
+} | {
+    P1_FRAME_CLASS + "HostTargetMismatchRefusesBeforeRecording(format: B8G8R8A8UNorm)",
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
@@ -451,13 +455,13 @@ REQUIRED = {
     },
     "managed-gpu-render-packet": {
         "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
-        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesThePacketAndRefusesUnportedRecording",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneMirrorsSupportedAssetsAndKeepsGapLoads",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
     },
     "managed-metal-render-packet": {
-        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesThePacketAndRefusesUnportedRecording",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneMirrorsSupportedAssetsAndKeepsGapLoads",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmMetalBackHalfAllocatesNoManagedBytes",
@@ -472,7 +476,7 @@ REQUIRED = {
 
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
-                                  | P1_RIGID_ROW_CASES | REQUIRED["managed-gpu-render-programs"])
+                                  | P1_RIGID_ROW_CASES | P1_FRAME_CASES | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 

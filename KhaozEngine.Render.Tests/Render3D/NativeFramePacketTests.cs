@@ -36,6 +36,9 @@ public sealed class NativeFramePacketTests
                 version = KhaozNative.KHAOZ_RENDER_DESCRIPTOR_VERSION,
                 device = device,
                 backend = (uint)khaoz_gpu_backend.KHAOZ_GPU_BACKEND_VULKAN,
+                host_color_count = 1,
+                host_depth_format = KhaozNative.KHAOZ_RENDER_NO_DEPTH,
+                host_sample_count = 1,
             };
             ulong renderer;
             Assert.Equal((int)KHAOZ_OK, KhaozNative.khaoz_render_renderer_create(&rendererDesc, &renderer, null));

@@ -4,7 +4,7 @@
 
 namespace khaoz::worlddata {
 
-document::document() : current_(new version(std::make_shared<const version::lineage>(), 0, {})) {}
+document::document() : current_(version::initial()) {}
 
 change_cause document::combined_cause(change_cause first, change_cause second) noexcept {
     return first == change_cause::edit || second == change_cause::edit ? change_cause::edit : change_cause::residency;
@@ -45,7 +45,7 @@ version_lease document::publish() {
             ++old;
     }
 
-    std::shared_ptr<const version> next(new version(current_->owner_, generation, std::move(states)));
+    auto next = current_->successor(generation, std::move(states));
     for (auto& [key, draft] : drafts_) {
         if (draft.value)
             draft.value->generation_ = generation;

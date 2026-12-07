@@ -7,8 +7,11 @@
 
 #include <array>
 #include <concepts>
+#include <condition_variable>
 #include <cstring>
-#include <latch>
+#include <exception>
+#include <memory>
+#include <mutex>
 #include <thread>
 
 namespace {
@@ -122,14 +125,25 @@ TEST_SUITE("worldstore") {
     }
 
     TEST_CASE("LeaseOutlivesDocumentDestroy") {
+        struct retained_block final : block {
+            std::shared_ptr<const int> value;
+        };
+        std::weak_ptr<const int> payload;
         version_lease surviving;
         {
             document doc;
-            doc.draft<sample_block>(center, change_cause::edit).value = 19;
+            auto& draft = doc.draft<retained_block>(center, change_cause::edit);
+            draft.value = std::make_shared<const int>(19);
+            payload = draft.value;
             surviving = doc.publish();
         }
 
-        CHECK(sample_at(*surviving, center).value == 19);
+        const auto* retained = dynamic_cast<const retained_block*>(surviving->find(center));
+        REQUIRE(retained != nullptr);
+        CHECK(*retained->value == 19);
+        CHECK_FALSE(payload.expired());
+        surviving = {};
+        CHECK(payload.expired());
     }
 
     TEST_CASE("ReaderLeasesDuringPublishSeeCompleteVersions") {
@@ -140,30 +154,51 @@ TEST_SUITE("worldstore") {
             doc.publish();
         };
         const auto initial = doc.lease_current()->generation();
-        const auto first_value = static_cast<int>(initial) + 1;
-        publish(first_value);
-
-        std::latch reader_started(1);
-        std::latch writer_started(1);
-        bool complete = false;
-        std::jthread reader([&] {
-            const auto initial_read = doc.lease_current();
-            reader_started.count_down();
-            writer_started.wait();
-            complete = is_complete(*initial_read);
-            for (int sample = 0; sample < 2000; ++sample)
-                complete = is_complete(*doc.lease_current()) && complete;
+        std::mutex mutex;
+        std::condition_variable_any progress;
+        uint64_t checkpoint = initial;
+        uint64_t sampled = initial;
+        std::exception_ptr reader_error;
+        bool complete = true;
+        std::jthread reader([&](const std::stop_token& stop) {
+            try {
+                version_lease first;
+                std::unique_lock lock(mutex);
+                while (progress.wait(lock, stop, [&] { return checkpoint != sampled; })) {
+                    const auto expected = checkpoint;
+                    lock.unlock();
+                    auto lease = doc.lease_current();
+                    complete = lease->generation() == expected && is_complete(*lease) && complete;
+                    if (!first.get())
+                        first = std::move(lease);
+                    complete = first->generation() == initial + 1 && is_complete(*first) && complete;
+                    lock.lock();
+                    sampled = expected;
+                    progress.notify_all();
+                }
+            } catch (...) {
+                std::scoped_lock lock(mutex);
+                reader_error = std::current_exception();
+                progress.notify_all();
+            }
         });
 
-        reader_started.wait();
-        publish(first_value + 1);
-        writer_started.count_down();
-        for (int offset = 2; offset <= 2000; ++offset)
-            publish(first_value + offset);
+        int published = 0;
+        for (int target : {1, 500, 1000, 1500, 2000}) {
+            while (published < target)
+                publish(static_cast<int>(initial) + ++published);
+            std::unique_lock lock(mutex);
+            checkpoint = initial + static_cast<uint64_t>(target);
+            progress.notify_all();
+            progress.wait(lock, [&] { return sampled == checkpoint || reader_error; });
+            if (reader_error)
+                std::rethrow_exception(reader_error);
+        }
+        reader.request_stop();
         reader.join();
 
         CHECK(complete);
-        CHECK(doc.lease_current()->generation() == initial + 2001);
+        CHECK(doc.lease_current()->generation() == initial + 2000);
     }
 
     TEST_CASE("ProductGenerationTracksNeighbourInputs") {
@@ -209,20 +244,45 @@ TEST_SUITE("worldstore") {
         };
         doc.draft<sample_block>(center, change_cause::edit).value = 3;
         doc.draft<sample_block>(neighbour, change_cause::edit).value = 4;
-        const auto base = doc.publish();
-        const auto first = cache.get_or_build<int>(product, inputs, *base, build);
+        auto base = doc.publish();
+        auto same_stamp = doc.publish();
+        auto first = cache.get_or_build<int>(product, inputs, *same_stamp, build);
         REQUIRE(first != nullptr);
         CHECK(*first == 7);
 
         doc.draft<sample_block>(unrelated, change_cause::edit).value = 100;
-        const auto with_unrelated = doc.publish();
+        auto with_unrelated = doc.publish();
+        auto unrequested = doc.publish();
         CHECK(cache.get_or_build<int>(product, inputs, *with_unrelated, build) == first);
 
         doc.draft<sample_block>(neighbour, change_cause::edit).value = 8;
-        const auto changed = doc.publish();
-        const auto rebuilt = cache.get_or_build<int>(product, inputs, *changed, build);
+        auto changed = doc.publish();
+        auto rebuilt = cache.get_or_build<int>(product, inputs, *changed, build);
         REQUIRE(rebuilt != nullptr);
         CHECK(*rebuilt == 11);
+        CHECK(cache.get_or_build<int>(product, inputs, *base, build) == first);
+        CHECK(cache.get_or_build<int>(product, inputs, *same_stamp, build) == first);
+        CHECK(cache.get_or_build<int>(product, inputs, *with_unrelated, build) == first);
+
+        const std::weak_ptr<const int> historical = first;
+        first.reset();
+        base = {};
+        same_stamp = {};
+        with_unrelated = {};
+        REQUIRE_FALSE(historical.expired());
+        auto holder = cache.get_or_build<int>(product, inputs, *unrequested, build);
+        CHECK(holder == historical.lock());
+        unrequested = {};
+        CHECK_FALSE(historical.expired());
+        holder.reset();
+        CHECK(historical.expired());
+
+        const std::weak_ptr<const int> newest = rebuilt;
+        rebuilt.reset();
+        changed = {};
+        doc.draft<sample_block>(center, change_cause::edit).value = 10;
+        doc.publish();
+        CHECK_FALSE(newest.expired());
     }
 
     TEST_CASE("AbiChangesShortReadReportsRequiredCount") {

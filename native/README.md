@@ -818,9 +818,10 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 Select `worlddata` to build the `worldstore` ABI and the internal C++ block store.
 A document has one writer. Its first draft of a key copies the published block, and
-subsequent drafts before publication use the same copy. A draft reference is valid
-until the key is removed or the next successful publication. When edits and residency
-changes touch the same key before a publication, the edit cause wins.
+subsequent drafts before publication use the same copy. A draft after a pending removal
+starts with a default block. A draft reference is valid until the key is removed or the
+next successful publication. When edits and residency changes touch the same key
+before a publication, the edit cause wins.
 
 Publication assigns a new generation and shares unchanged blocks with older versions.
 Readers acquire immutable versions using leases, including across document destruction.
@@ -834,7 +835,9 @@ requested direction and the generation and cause of the latest change to that ke
 An absent block keeps its last removal generation in the version. Product generations
 take the maximum last-change generation of the declared input keys, counting zero for
 a key that has never appeared. This invalidates products when an input disappears,
-including when it was older than the other inputs.
+including when it was older than the other inputs. Historical products stay reusable
+while a version with the matching lineage and ordered input stamp is live or a reader
+holds the product. The cache also retains the latest product for each typed key.
 
 Create a document with a sized descriptor carrying the library ABI version.
 `khaoz_worldstore_lease_current` returns a lease token and its generation.

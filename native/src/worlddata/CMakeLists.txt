@@ -2,12 +2,18 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     store/change_set.cpp
     store/document.cpp
+    store/product_cache.cpp
     store/version.cpp)
 set_target_properties(khaoz_native_worlddata_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_native_worlddata_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_native_warnings Threads::Threads)
 target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_worlddata_objects>)
 target_include_directories(khaoz_native_objects INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+if(MSVC)
+    target_compile_options(khaoz_native_worlddata_objects PRIVATE /fp:precise /EHsc)
+else()
+    target_compile_options(khaoz_native_worlddata_objects PRIVATE -ffp-contract=off)
+endif()
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_worldstore.cpp")

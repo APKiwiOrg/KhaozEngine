@@ -2,7 +2,6 @@
 
 #include "version.hpp"
 
-#include <algorithm>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -14,51 +13,63 @@ using product_key = block_key;
 
 uint64_t product_generation(std::span<const block_key> inputs, const version& snapshot);
 
+struct product_stamp {
+    std::vector<block_key> inputs;
+    uint64_t generation;
+};
+
+struct cached_product {
+    std::shared_ptr<const product_stamp> stamp;
+    std::shared_ptr<const void> value;
+};
+
 class product_cache {
   public:
     template <class P, class Builder>
     std::shared_ptr<const P> get_or_build(product_key key, std::span<const block_key> inputs, const version& snapshot,
                                           Builder&& builder) {
-        const uint64_t generation = product_generation(inputs, snapshot);
-        const auto cache_key = std::pair{key, std::type_index(typeid(P))};
-        const auto same_inputs = [&](const auto& row) {
-            return row.owner == snapshot.owner_ && std::ranges::equal(row.inputs, inputs);
-        };
-        const auto hit = [&](const auto& row) { return same_inputs(row) && row.generation == generation; };
-
-        {
-            std::scoped_lock lock(mutex_);
-            const auto found = products_.find(cache_key);
-            if (found != products_.end() && hit(found->second))
-                return std::static_pointer_cast<const P>(found->second.value);
+        const product_request request{
+            {key, std::type_index(typeid(P))}, inputs, snapshot, product_generation(inputs, snapshot)};
+        auto product = find(request);
+        if (!product) {
+            std::shared_ptr<const P> value = std::invoke(std::forward<Builder>(builder), snapshot);
+            product = remember(request, std::move(value));
         }
 
-        std::shared_ptr<const P> value = std::invoke(std::forward<Builder>(builder), snapshot);
-        cached_product candidate{snapshot.owner_, {inputs.begin(), inputs.end()}, generation, value};
-        {
-            std::scoped_lock lock(mutex_);
-            const auto [found, inserted] = products_.try_emplace(cache_key, std::move(candidate));
-            if (!inserted) {
-                auto& current = found->second;
-                if (hit(current))
-                    return std::static_pointer_cast<const P>(current.value);
-                if (!same_inputs(current) || current.generation < generation)
-                    std::swap(current, candidate);
-            }
-        }
-        return value;
+        const auto* value = static_cast<const P*>(product->value.get());
+        // An issued product keeps its cache record reachable after its last matching version is released.
+        return std::shared_ptr<const P>(std::move(product), value);
     }
 
   private:
-    struct cached_product {
-        std::shared_ptr<const version::lineage> owner;
-        std::vector<block_key> inputs;
+    using typed_key = std::pair<product_key, std::type_index>;
+
+    struct product_request {
+        typed_key key;
+        std::span<const block_key> inputs;
+        const version& snapshot;
         uint64_t generation;
-        std::shared_ptr<const void> value;
     };
 
+    struct recorded_product {
+        std::weak_ptr<const version::lineage> owner;
+        std::weak_ptr<const product_stamp> stamp;
+        std::weak_ptr<const cached_product> product;
+    };
+
+    struct product_history {
+        std::shared_ptr<const cached_product> find(const product_request& request) const;
+
+        std::vector<recorded_product> recorded;
+        std::shared_ptr<const cached_product> latest;
+        std::weak_ptr<const version::lineage> latest_owner;
+    };
+
+    std::shared_ptr<const cached_product> find(const product_request& request);
+    std::shared_ptr<const cached_product> remember(const product_request& request, std::shared_ptr<const void> value);
+
     std::mutex mutex_;
-    std::map<std::pair<product_key, std::type_index>, cached_product> products_;
+    std::map<typed_key, product_history> products_;
 };
 
 } // namespace khaoz::worlddata

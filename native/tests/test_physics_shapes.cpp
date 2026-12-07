@@ -161,6 +161,63 @@ void check_only_existing_leaf(const ShapeWorld& world, const khaoz_installed_sha
 } // namespace
 
 TEST_SUITE("physics_shapes") {
+    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2142
+    TEST_CASE("Packed mesh seam rays retain the witness and select the more opposed incident triangle") {
+        ShapeWorld world;
+        const std::array points{khaoz_vec3{0, 63, 0}, khaoz_vec3{7, 0, 0}, khaoz_vec3{7, 0, 2}, khaoz_vec3{16, 0, 0}};
+        const std::array<uint32_t, 6> indices{0, 1, 2, 1, 3, 2};
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_MESH, 0, uint32_t(points.size()), 0, uint32_t(indices.size()),
+                                         identity,         {}};
+        const khaoz_shape_desc desc{&leaf, points.data(),           indices.data(),
+                                    1,     uint32_t(points.size()), uint32_t(indices.size())};
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        const auto target = body(1);
+        REQUIRE(khaoz_physics_install_shape(world.token, &desc, &target, &installed, &error) == KHAOZ_OK);
+
+        khaoz_counts counts{};
+        std::array<khaoz_geometry_triangle, 2> triangles{};
+        REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_TRIANGLE, triangles.data(),
+                                             uint32_t(triangles.size()), &counts) == KHAOZ_OK);
+        REQUIRE(counts.written == triangles.size());
+        khaoz_leaf_evidence evidence{};
+        REQUIRE(khaoz_physics_read(world.token, installed.generation, KHAOZ_RECORD_LIVE_LEAF_EVIDENCE, &evidence, 1,
+                                   &counts) == KHAOZ_OK);
+        const float packed_edge = triangles[0].b.x;
+        REQUIRE(packed_edge > points[1].x);
+        CHECK(packed_edge - points[1].x <= evidence.authored_drift);
+        const float exterior = packed_edge - 2 * evidence.authored_drift;
+        REQUIRE(packed_edge - exterior > evidence.authored_drift);
+
+        const khaoz_selection selection{nullptr, installed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const auto cast = [&](float x) {
+            const khaoz_query ray{KHAOZ_QUERY_RAY, 0, {{x, 64, 1}, identity.orientation}, {0, -1, 0}, 80, 0, 0};
+            khaoz_query_result hit{};
+            REQUIRE(khaoz_physics_query(world.token, &selection, &ray, 1, &hit, 1, &counts) == KHAOZ_OK);
+            REQUIRE((hit.fields & KHAOZ_HIT_FEATURE) != 0);
+            CHECK(hit.logical_id == target.logical_id);
+            CHECK(hit.leaf_id == 0);
+            return hit;
+        };
+
+        SUBCASE("authored seam") {
+            const auto hit = cast(points[1].x);
+            CHECK(hit.feature_id == triangles[1].feature_id);
+            CHECK(hit.normal.y == 1);
+            CHECK(hit.witness.y > triangles[1].a.y);
+            CHECK(hit.distance < 64);
+        }
+        SUBCASE("interior and outside the drift bound") {
+            const auto interior = cast(5);
+            const auto outside = cast(exterior);
+            CHECK(interior.feature_id == triangles[0].feature_id);
+            CHECK(outside.feature_id == interior.feature_id);
+            CHECK(outside.normal.x == interior.normal.x);
+            CHECK(outside.normal.y == interior.normal.y);
+            CHECK(outside.normal.z == interior.normal.z);
+        }
+    }
+
     // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2141
     TEST_CASE("Box rays report their entry face at a shared edge or corner") {
         ShapeWorld world;

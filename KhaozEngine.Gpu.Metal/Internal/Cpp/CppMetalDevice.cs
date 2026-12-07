@@ -83,16 +83,6 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
         }
     }
     public IGpuResourceFactory Factory { get; }
-    public IGpuFramebuffer? SwapchainFramebuffer => null;
-    public bool SyncToVerticalBlank
-    {
-        get => _syncToVerticalBlank;
-        set => _syncToVerticalBlank = value;
-    }
-
-    public void ResizeSwapchain(uint w, uint h) { }
-    public void Present() => RequireLive();
-
     internal MetalCandidateOperationUnsupportedException Unsupported(MetalCandidateOperationRefusal reason,
         [CallerMemberName] string command = "")
     {
@@ -106,25 +96,37 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
 
     internal void Dispose(Action? beforeDestroy)
     {
-        lock (_lifetime)
+        if (_presentation is not null)
         {
-            ulong handle = Interlocked.Exchange(ref _handle, 0);
-            if (handle == 0) return;
-            try
+            Destroy(beforeDestroy);
+            return;
+        }
+        lock (_lifetime)
+            Destroy(beforeDestroy);
+    }
+
+    void Destroy(Action? beforeDestroy)
+    {
+        ulong handle = Interlocked.Exchange(ref _handle, 0);
+        if (handle == 0) return;
+        try
+        {
+            beforeDestroy?.Invoke();
+            khaoz_gpu_refusal refusal;
+            int status = khaoz_gpu_device_destroy(handle, &refusal);
+            bool lost = IsLost(in refusal);
+            if (!lost) Check(status, in refusal, nameof(Dispose));
+            Volatile.Write(ref _fencePollTerminal, true);
+            if (lost)
             {
-                beforeDestroy?.Invoke();
-                khaoz_gpu_refusal refusal;
-                int status = khaoz_gpu_device_destroy(handle, &refusal);
-                bool lost = IsLost(in refusal);
-                if (!lost) Check(status, in refusal, nameof(Dispose));
-                Volatile.Write(ref _fencePollTerminal, true);
-                if (lost) _diagnostics = new(_diagnostics.SoftwareAdapter, LossDescription(in refusal));
+                lock (_lifetime)
+                    _diagnostics = new(_diagnostics.SoftwareAdapter, LossDescription(in refusal));
             }
-            catch
-            {
-                if (!FencePollTerminal) Volatile.Write(ref _handle, handle);
-                throw;
-            }
+        }
+        catch
+        {
+            if (!FencePollTerminal) Volatile.Write(ref _handle, handle);
+            throw;
         }
     }
 

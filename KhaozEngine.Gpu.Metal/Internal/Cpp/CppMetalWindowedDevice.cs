@@ -13,6 +13,8 @@ internal static unsafe class CppMetalWindowedDevice
 {
     const string Operation = nameof(IGpuBackendProvider.CreateForWindow);
 
+    internal delegate int NativeCreate(khaoz_gpu_device_windowed_desc* request, ulong* device, khaoz_gpu_refusal* refusal);
+
     internal static GpuWindowHostRequest Prepare(in GpuWindowHostRequest host)
     {
         var window = host.Device.Window;
@@ -35,18 +37,35 @@ internal static unsafe class CppMetalWindowedDevice
     }
 
     internal static GpuProviderDevice Open(in GpuWindowHostRequest host)
+        => Open(in host, khaoz_gpu_device_create_windowed, fixture: false);
+
+    internal static GpuProviderDevice OpenFixture(in GpuWindowHostRequest host, NativeCreate create)
+        => Open(Prepare(in host), create, fixture: true);
+
+    static GpuProviderDevice Open(in GpuWindowHostRequest host, NativeCreate create, bool fixture)
     {
         NativeGpuApi.Require();
         var request = BuildRequest(in host);
         ulong token;
         khaoz_gpu_refusal refusal;
-        int status = khaoz_gpu_device_create_windowed(&request, &token, &refusal);
+        int status = create(&request, &token, &refusal);
         if (status != 0)
             throw ProjectRefusal(in refusal, NativeGpuApi.Message(Operation));
 
-        if (token != 0)
-            khaoz_gpu_device_destroy(token, &refusal);
-        throw new InvalidOperationException("Cocoa admission returned success for a swapchain request.");
+        try
+        {
+            if (!fixture)
+                throw new InvalidOperationException("Cocoa admission returned success for a swapchain request.");
+            var device = new CppMetalDevice(token);
+            device.InitializePresentation();
+            return new(device, null, null);
+        }
+        catch
+        {
+            if (token != 0)
+                khaoz_gpu_device_destroy(token, &refusal);
+            throw;
+        }
     }
 
     internal static khaoz_gpu_device_windowed_desc BuildRequest(in GpuWindowHostRequest host)

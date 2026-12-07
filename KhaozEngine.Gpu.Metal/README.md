@@ -95,9 +95,13 @@ The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`
 The C++ candidate checks Cocoa attachment admission on the AppKit main thread
 through the prepared window path. A missing host, wrong calling thread or unavailable layer
 reports its own `MetalBackendCreationRefusal`. After a successful attachment check,
-`CreateForWindow` still reports `CandidateHeadlessOnly` until the candidate can present.
+`CreateForWindow` reports `CandidateHeadlessOnly` while the candidate's close path is provisional.
+The internal first-frame fixture exercises the candidate's stable borrowed framebuffer, lazy drawable
+acquire, split recording and present through the ordinary managed command and device operations.
+`MetalPresentationException` carries the presentation reason and operation, plus the affected token
+when applicable. `StaleFrame` includes the recorded and current frame sequences.
 Platform-owned AppWindow hosts require their own platform lease. See the
-[native window lease contract](../native/README.md) for Cocoa attachment custody.
+[native window lease contract](../native/README.md) for attachment custody and frame receipts.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the
 `osx-arm64` runtime asset. See [the Metal comparison workflow](../docs/CROSS-PLATFORM.md#metal-provider-comparison)

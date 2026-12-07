@@ -570,6 +570,17 @@ The launch tier controls the instrument. `push` requires the API debug wrapper, 
 that wrapper with shader validation armed. `capture` requires the capture wrapper. The receipt
 classifies the Objective-C class held by each observed device to check the tier.
 
+### Metal candidate first-frame fixture
+
+The Apple native test build includes the fixed-size Cocoa frame fixture. Its CTest rows exercise the
+attached view under the Cocoa lease, late drawable acquisition on a real layer and the typed
+nil-drawable path. Run the managed layer rows in `MetalCandidateWindowFrameGpuTests` with
+`KE_GPU_TESTS=1`, `MTL_DEBUG_LAYER=1` and `KE_METAL_WINDOW_FIXTURE_LIBRARY` set to the Apple test
+build's `libkhaoz_gpu_window_fixture.dylib`. A fresh process enters the managed candidate on the
+AppKit main thread. These rows check the last writer's render receipt, the scheduled drawable
+and present-buffer receipt, and exact split and unsplit bytes. The window-system probe separately
+qualifies visible presentation.
+
 ### Metal Cocoa window-system probe
 
 Select `legs=metal-window-system-probe` in the GPU workflow to check the hosted macos-26

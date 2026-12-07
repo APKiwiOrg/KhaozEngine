@@ -89,10 +89,10 @@ internal sealed unsafe partial class CppMetalFactory
     }
 }
 
-internal sealed class CppMetalFramebuffer(CppMetalDevice owner, ulong handle, uint width, uint height,
+internal class CppMetalFramebuffer(CppMetalDevice owner, ulong handle, uint width, uint height,
     GpuOutputDescription outputs) : CppMetalResource(owner, handle, "framebuffer"), IGpuFramebuffer
 {
-    public uint Width { get; } = width;
-    public uint Height { get; } = height;
+    public virtual uint Width { get; } = width;
+    public virtual uint Height { get; } = height;
     public GpuOutputDescription Outputs { get; } = outputs;
 }

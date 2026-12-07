@@ -1,0 +1,122 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
+using KhaozEngine.Gpu.Metal.Internal.ObjC;
+using KhaozEngine.Native.Interop;
+using Xunit;
+
+namespace KhaozEngine.Tests.Gpu;
+
+[SupportedOSPlatform("macos")]
+internal sealed unsafe class MetalWindowFrameFixture : IDisposable
+{
+    internal const uint Width = 32, Height = 24, ReadbackPitch = 256;
+
+    readonly nint _library = NativeLibraryGate.Require();
+    readonly CAMetalLayer _layer = CAMetalLayer.New();
+
+    internal CppMetalDevice Open(bool? split = null, bool vsync = true)
+    {
+        Assert.False(_layer.IsNull);
+        var request = new GpuWindowHostRequest(
+            new(new GpuWindowHandle(GpuWindowKind.Cocoa, _layer.Handle, 0), Width, Height, vsync), DrawableAvailable: true);
+
+        if (split is null)
+        {
+            var create = (delegate* unmanaged[Cdecl]<khaoz_gpu_device_windowed_desc*, ulong*, khaoz_gpu_refusal*, int>)
+                Export("khaoz_test_open_metal_layer");
+            return (CppMetalDevice)CppMetalWindowedDevice.OpenFixture(in request, (desc, token, error) =>
+                create(desc, token, error)).Device;
+        }
+        var readable = (delegate* unmanaged[Cdecl]<khaoz_gpu_device_windowed_desc*, ulong*, khaoz_gpu_refusal*, uint, int>)
+            Export("khaoz_test_open_metal_readback_layer");
+        return (CppMetalDevice)CppMetalWindowedDevice.OpenFixture(in request, (desc, token, error) =>
+            readable(desc, token, error, split.Value ? 1u : 0u)).Device;
+    }
+
+    internal CAMetalLayer Layer => _layer;
+
+    internal ulong RecordedDrawable(CppMetalDevice device, IGpuCommandList commands)
+    {
+        var read = (delegate* unmanaged[Cdecl]<ulong, ulong, ulong*, khaoz_gpu_refusal*, int>)
+            Export("khaoz_test_metal_recorded_drawable");
+        ulong value;
+        khaoz_gpu_refusal failure;
+        Check(read(device.Identity, CommandToken(commands), &value, &failure), in failure, nameof(RecordedDrawable));
+        return value;
+    }
+
+    internal ulong FenceValue(CppMetalDevice device, IGpuFence fence)
+    {
+        var read = (delegate* unmanaged[Cdecl]<ulong, ulong, ulong*, khaoz_gpu_refusal*, int>)
+            Export("khaoz_test_metal_fence_value");
+        ulong value;
+        khaoz_gpu_refusal failure;
+        Check(read(device.Identity, ((CppMetalFence)fence).RequireHandle(nameof(FenceValue)), &value, &failure),
+            in failure, nameof(FenceValue));
+        return value;
+    }
+
+    internal PresentationReceipt Receipt(CppMetalDevice device)
+    {
+        var read = (delegate* unmanaged[Cdecl]<ulong, PresentationReceipt*, khaoz_gpu_refusal*, int>)
+            Export("khaoz_test_metal_read_present");
+        PresentationReceipt value;
+        khaoz_gpu_refusal failure;
+        Check(read(device.Identity, &value, &failure), in failure, nameof(Receipt));
+        return value;
+    }
+
+    internal void CopyDrawable(CppMetalDevice device, IGpuCommandList commands, IGpuBuffer destination)
+    {
+        var copy = (delegate* unmanaged[Cdecl]<ulong, ulong, ulong, khaoz_gpu_refusal*, int>)
+            Export("khaoz_test_metal_copy_drawable");
+        khaoz_gpu_refusal failure;
+        Check(copy(device.Identity, CommandToken(commands), ((CppMetalBuffer)destination).RequireHandle(nameof(CopyDrawable)),
+            &failure), in failure, nameof(CopyDrawable));
+    }
+
+    internal CommandHold HoldCommands(CppMetalDevice device, IGpuCommandList commands)
+    {
+        var hold = (delegate* unmanaged[Cdecl]<ulong, ulong, nint*, khaoz_gpu_refusal*, int>)
+            Export("khaoz_test_metal_hold_commands");
+        var release = (delegate* unmanaged[Cdecl]<nint, void>)Export("khaoz_test_metal_release_commands");
+        nint token;
+        khaoz_gpu_refusal failure;
+        Check(hold(device.Identity, CommandToken(commands), &token, &failure), in failure, nameof(HoldCommands));
+        return new CommandHold(token, release);
+    }
+
+    nint Export(string name) => NativeLibrary.GetExport(_library, name);
+
+    static void Check(int status, in khaoz_gpu_refusal refusal, string operation)
+        => CppMetalCall.Check(status, in refusal, operation);
+
+    internal static ulong CommandToken(IGpuCommandList list)
+        => ((CppMetalCommands)list).RequireHandle(nameof(CommandToken));
+
+    public void Dispose() => _layer.Release();
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PresentationReceipt
+    {
+        internal ulong Frame, Drawable, Writer, ReportedDrawable;
+        internal double PresentedTime;
+        internal uint RenderCompleted, PresentBufferCompleted, PresentedCallback;
+    }
+
+    internal sealed class CommandHold(nint token, delegate* unmanaged[Cdecl]<nint, void> release) : IDisposable
+    {
+        nint _token = token;
+
+        public void Dispose()
+        {
+            if (_token == 0) return;
+            release(_token);
+            _token = 0;
+        }
+    }
+}

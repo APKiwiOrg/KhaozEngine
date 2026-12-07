@@ -31585,7 +31585,7 @@ See the [D3D11 refusal table](../KhaozEngine.Gpu.D3D11/README.md#refusals) for t
 
 `MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle and native-layer failures.
 The C++ candidate checks borrowed Cocoa attachment on the AppKit main thread. After the attachment
-check, a windowed request returns `CandidateHeadlessOnly` while candidate presentation is unavailable.
+check, a windowed request returns `CandidateHeadlessOnly` while the candidate close path is provisional.
 `MetalEncoderRefusal` identifies a missing render descriptor, a missing recording or an encoder still open.
 `MetalBindRecordsRefusal` identifies a missing pipeline table, nil encoder or argument-space mismatch.
 Candidate pipeline reflection reports an active argument missing from its bundle as

@@ -121,6 +121,9 @@ internal sealed unsafe partial class CppMetalDevice
     {
         if ((khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_STAGING)
             throw TextureStagingRequired(parameter);
+        if ((khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_TEXTURE_BUSY)
+            throw new MetalFrameAccessException(MetalFrameAccessFailure.WritableMapping, refusal.subject,
+                refusal.binding, refusal.invalid_value, refusal.limit);
         Check(status, in refusal, command, parameter, "texture");
     }
 

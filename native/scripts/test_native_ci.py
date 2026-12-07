@@ -245,16 +245,18 @@ class NativeCiTests(unittest.TestCase):
             declaration.parent.mkdir(parents=True)
             declaration.write_text(f"{abi}\n{driver}\n", encoding="utf-8")
             render_abi = "render.Abi.Descriptors"
+            render_cpu = "render.Cpu.Packers"
             render_drivers = ["render.Device.Lifetime", "render.Device.Gfx"]
             (declaration.parent / "render.txt").write_text(
-                "\n".join([render_abi, *render_drivers]) + "\n", encoding="utf-8")
+                "\n".join([render_abi, render_cpu, *render_drivers]) + "\n", encoding="utf-8")
             for suite, domains, names, required in (
                 ("ctest", "gpu", CTEST_NAMES + [abi], abi),
                 ("ctest-gpu-abi", "", [abi], abi),
                 ("ctest-gpu", "", [driver], driver),
                 ("ctest-gpu", "gpu", [driver], driver),
                 *(("ctest-gpu", "gpu;render", [driver, *render_drivers], case) for case in render_drivers),
-                ("ctest", "gpu;render", CTEST_NAMES + [abi, render_abi], render_abi),
+                *(("ctest", "gpu;render", CTEST_NAMES + [abi, render_abi, render_cpu], case)
+                  for case in (render_abi, render_cpu)),
             ):
                 with self.subTest(suite=suite, domains=domains):
                     self.assertEqual(CHECK_RESULTS(results("ctest", names), suite, domains, native), len(names))
@@ -375,8 +377,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         suite = "vulkan-paired-renderer"
         prefix = "KhaozEngine.Tests.Gpu.NativeRendererParityTests."
         cases = [
-            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentBackground: False)",
-            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentBackground: True)",
+            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentMesh: False)",
+            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentMesh: True)",
             prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: False)",
             prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: True)",
         ]
@@ -390,12 +392,16 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         alternate = ('KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
                      '(name: "Golden_AtmosphereOffMatchesExistingScene", alternate: True)')
         default = alternate.replace("alternate: True", "alternate: False")
-        for suite, expected_count in (("metal-native-renderer", 38), ("vulkan-native-renderer", 39)):
+        packed_image_alternate = alternate.replace(
+            "NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord",
+            "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
+        for suite, expected_count in (("metal-native-renderer", 48), ("vulkan-native-renderer", 49)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertEqual(len(cases), expected_count)
                 self.assertIn(default, cases)
                 self.assertIn(alternate, cases)
+                self.assertIn(packed_image_alternate, cases)
                 self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), expected_count)
 
                 without_alternate = [name for name in cases if name != alternate]
@@ -405,6 +411,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                     CHECK_RESULTS(results(suite, without_alternate + [default]), suite)
                 with self.assertRaises(ValueError):
                     CHECK_RESULTS(results(suite, cases, skipped=alternate), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, cases, skipped=packed_image_alternate), suite)
 
     def test_managed_renderer_candidate_requires_the_bundle_program_case(self):
         suite = "managed-gpu-render-programs"

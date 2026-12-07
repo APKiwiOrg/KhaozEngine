@@ -5,59 +5,60 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using Xunit;
 using Xunit.Abstractions;
+using Feature = KhaozEngine.Render3D.NativeRendererFeature;
 
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
 public sealed class NativeRendererRosterTests(ITestOutputHelper output)
 {
-    static readonly string[] UnportedSceneNames =
-    [
-        nameof(GoldenSnapshotTests.DefaultPost_RendersUprightWithoutOutline),
-        nameof(GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene),
-        nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap),
-        nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved),
-        nameof(GoldenSnapshotTests.Golden3D_Bloom),
-        nameof(GoldenSnapshotTests.Golden3D_Distortion),
-        nameof(GoldenSnapshotTests.Golden3D_FilledOverlay),
-        nameof(GoldenSnapshotTests.Golden3D_FixedAsymmetricScene),
-        nameof(GoldenSnapshotTests.Golden3D_GroundDecals),
-        nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom),
-        nameof(GoldenSnapshotTests.Golden3D_HdrMsaa),
-        nameof(GoldenSnapshotTests.Golden3D_HdrOff_MatchesLegacyChain),
-        nameof(GoldenSnapshotTests.Golden3D_NormalRoughness),
-        nameof(GoldenSnapshotTests.Golden3D_OutlineToggle_DoesNotFlip),
-        nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook),
-        nameof(GoldenSnapshotTests.Golden3D_ParticlesModern),
-        nameof(GoldenSnapshotTests.Golden3D_PerspectiveOutline),
-        nameof(GoldenSnapshotTests.Golden3D_ShadowBlob),
-        nameof(GoldenSnapshotTests.Golden3D_ShadowMap),
-        nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness),
-        nameof(GoldenSnapshotTests.Golden3D_Sky),
-        nameof(GoldenSnapshotTests.Golden3D_SkyWorldSun),
-        nameof(GoldenSnapshotTests.Golden3D_SplatShadow),
-        nameof(GoldenSnapshotTests.Golden3D_TelegraphGroundVoid),
-        nameof(GoldenSnapshotTests.Golden3D_TelegraphModern),
-        nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved),
-        nameof(GoldenSnapshotTests.Golden3D_TexturedMesh),
-        nameof(GoldenSnapshotTests.Golden3D_Water),
-    ];
+    static readonly Dictionary<string, NativeRendererFeature> SceneFeatures = new()
+    {
+        [nameof(GoldenSnapshotTests.DefaultPost_RendersUprightWithoutOutline)] = Feature.FrameRecording,
+        [nameof(GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene)] = Feature.FrameRecording,
+        [nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap)] = Feature.DisplayBillboards,
+        [nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved)] = Feature.Beams,
+        [nameof(GoldenSnapshotTests.Golden3D_Bloom)] = Feature.Bloom,
+        [nameof(GoldenSnapshotTests.Golden3D_Distortion)] = Feature.Distortion,
+        [nameof(GoldenSnapshotTests.Golden3D_FilledOverlay)] = Feature.DisplayFills,
+        [nameof(GoldenSnapshotTests.Golden3D_FixedAsymmetricScene)] = Feature.FrameRecording,
+        [nameof(GoldenSnapshotTests.Golden3D_GroundDecals)] = Feature.GroundDecals,
+        [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Bloom,
+        [nameof(GoldenSnapshotTests.Golden3D_HdrMsaa)] = Feature.Msaa,
+        [nameof(GoldenSnapshotTests.Golden3D_HdrOff_MatchesLegacyChain)] = Feature.Ldr,
+        [nameof(GoldenSnapshotTests.Golden3D_NormalRoughness)] = Feature.MaterialMaps,
+        [nameof(GoldenSnapshotTests.Golden3D_OutlineToggle_DoesNotFlip)] = Feature.FrameRecording,
+        [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
+        [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
+        [nameof(GoldenSnapshotTests.Golden3D_PerspectiveOutline)] = Feature.FrameRecording,
+        [nameof(GoldenSnapshotTests.Golden3D_ShadowBlob)] = Feature.BlobShadows,
+        [nameof(GoldenSnapshotTests.Golden3D_ShadowMap)] = Feature.KeyShadowMap,
+        [nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness)] = Feature.Skinning,
+        [nameof(GoldenSnapshotTests.Golden3D_Sky)] = Feature.Sky,
+        [nameof(GoldenSnapshotTests.Golden3D_SkyWorldSun)] = Feature.Sky,
+        [nameof(GoldenSnapshotTests.Golden3D_SplatShadow)] = Feature.KeyShadowMap,
+        [nameof(GoldenSnapshotTests.Golden3D_TelegraphGroundVoid)] = Feature.GroundDecals,
+        [nameof(GoldenSnapshotTests.Golden3D_TelegraphModern)] = Feature.GroundDecals,
+        [nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved)] = Feature.TexturedBillboards,
+        [nameof(GoldenSnapshotTests.Golden3D_TexturedMesh)] = Feature.FrameRecording,
+        [nameof(GoldenSnapshotTests.Golden3D_Water)] = Feature.Sky,
+    };
 
     public static IEnumerable<object[]> UnportedScenes =>
-        UnportedSceneNames.SelectMany(name => name is nameof(GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene)
+        SceneFeatures.Keys.SelectMany(name => name is nameof(GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene)
             or nameof(GoldenSnapshotTests.Golden3D_OutlineToggle_DoesNotFlip)
                 ? new[] { new object[] { name, false }, new object[] { name, true } }
                 : new[] { new object[] { name, false } });
 
     [Fact]
-    public void EveryGoldenSnapshot3DSceneHasAnL0RefusalRow()
+    public void EveryGoldenSnapshot3DSceneHasARefusalRow()
     {
         var golden3d = typeof(GoldenSnapshotTests).GetMethods()
             .Where(method => method.IsDefined(typeof(GpuFactAttribute), inherit: false)
                 && !method.Name.StartsWith("Golden2D_", StringComparison.Ordinal))
             .Select(method => method.Name);
         Assert.Equal(golden3d.Order(StringComparer.Ordinal),
-            UnportedSceneNames.Order(StringComparer.Ordinal));
+            SceneFeatures.Keys.Order(StringComparer.Ordinal));
     }
 
     [Trait("NativeRendererGpu", "Required")]
@@ -66,20 +67,18 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [MemberData(nameof(UnportedScenes))]
     public void UnportedSceneRefusesItsFirstRecord(string name, bool alternate)
     {
-        var scene = new GoldenSnapshotTests(output) { VerifyFirstRecord = VerifyRefusal };
-        Action capture = name switch
+        var scene = new GoldenSnapshotTests(output)
         {
-            nameof(GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene) => () => scene.CaptureAtmosphereOffScene(alternate),
-            nameof(GoldenSnapshotTests.Golden3D_OutlineToggle_DoesNotFlip) => () => scene.CaptureOutlineScene(alternate),
-            _ => typeof(GoldenSnapshotTests).GetMethod(name)!.CreateDelegate<Action>(scene),
+            VerifyFirstRecord = (width, height, setup, draw, shadows) =>
+                VerifyRefusal(width, height, setup, draw, shadows, SceneFeatures[name]),
         };
-        Assert.Throws<CaptureVerified>(capture);
+        Assert.Throws<NativeGoldenCapture.Verified>(() => NativeGoldenCapture.Run(scene, name, alternate));
     }
 
     static void VerifyRefusal(int width, int height, Action<Scene3D> setup, Action<Scene3D, int> draw,
-        ShadowSettings? shadows)
+        ShadowSettings? shadows, NativeRendererFeature feature)
     {
-        using var gpu = GpuDeviceContext.CreateHeadless();
+        using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = gpu.GpuDevice;
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm,
@@ -99,11 +98,10 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             Assert.Equal(0u, failure.RecordResults.recorded_draw_count);
             var refusal = failure.ToException();
             Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
-            Assert.Equal(NativeRendererFeature.FrameRecording, refusal.Feature);
+            Assert.Equal(feature, refusal.Feature);
             Assert.Equal(device.Backend, refusal.Backend);
         }
-        throw new CaptureVerified();
+        throw new NativeGoldenCapture.Verified();
     }
 
-    sealed class CaptureVerified : Exception { }
 }

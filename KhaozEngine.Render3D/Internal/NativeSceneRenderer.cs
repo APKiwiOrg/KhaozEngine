@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Render3D.Rendering;
 
 namespace KhaozEngine.Render3D.Internal;
 
@@ -17,9 +19,10 @@ internal sealed class NativeSceneRenderer(IGpuDevice device) : IDisposable
     internal void RequireOwnerThread() => _renderer.RequireOwnerThread();
 
     internal void Prepare(in FrameView view, in NativeFrameViewInputs inputs,
-        IReadOnlyList<SceneInstances.Instance> instances, MeshSlotMap meshes)
+        IReadOnlyList<SceneInstances.Instance> instances, ReadOnlySpan<bool> retained,
+        in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines)
     {
-        var packet = _writer.Write(in view, in inputs, instances, meshes, out _);
+        var packet = _writer.Write(in view, in inputs, instances, retained, in settings, features, lines, out _);
         LastPacketDigest = _renderer.Prepare(packet);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }
@@ -33,6 +36,9 @@ internal sealed class NativeSceneRenderer(IGpuDevice device) : IDisposable
 
     internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target) =>
         _renderer.Record(commands, target);
+
+    internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
+        _renderer.CopyPackedImage(kind, destination);
 
     public void Dispose() => _renderer.Dispose();
 }

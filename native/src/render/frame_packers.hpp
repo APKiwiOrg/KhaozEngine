@@ -1,0 +1,72 @@
+#pragma once
+
+#include "khaoz/khaoz_render.h"
+
+#include <array>
+#include <cstddef>
+#include <span>
+#include <vector>
+
+namespace khaoz::render {
+
+struct mesh_cutoff_lookup {
+    const void* context{};
+    float (*resolve)(const void*, khaoz_render_resource_token) noexcept {};
+
+    float operator()(uint64_t mesh_key) const noexcept {
+        return resolve == nullptr ? 0.0F : resolve(context, mesh_key);
+    }
+};
+
+struct rigid_run {
+    uint64_t mesh_key{};
+    uint32_t start{};
+    uint32_t count{};
+    uint32_t cut_count{};
+};
+
+struct rigid_image {
+    std::array<float, 16> model{};
+    std::array<float, 4> tint{};
+    std::array<float, 4> emissive{};
+    std::array<float, 4> spec_params{};
+    float dynamic{};
+    float dissolve{};
+    float dissolve_edge_width{};
+    float dissolve_complement{};
+};
+
+static_assert(sizeof(rigid_image) == 128);
+
+class packed_rigid_instances {
+  public:
+    void reserve(uint32_t count);
+    void pack(std::span<const std::byte> records, const khaoz_render_frame_view& view, mesh_cutoff_lookup cutoff);
+
+    std::vector<rigid_run> runs;
+    std::vector<rigid_image> images;
+
+  private:
+    std::vector<uint32_t> buckets_;
+    std::vector<uint32_t> slots_;
+    std::vector<std::array<uint32_t, 2>> cursors_;
+};
+
+struct packed_frame_images {
+    std::array<float, 384> model{};
+    packed_rigid_instances rigid;
+    std::array<float, 4> tone{};
+    std::array<float, 16> edge{};
+    std::array<float, 4> final{};
+    std::array<float, 8> starfield{};
+    std::array<float, 16> display_view_projection{};
+    std::vector<khaoz_render_line_vertex> display_lines;
+    bool has_tone{};
+    bool has_starfield{};
+
+    void pack_uniforms(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post,
+                       khaoz_gpu_backend backend) noexcept;
+    bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
+};
+
+} // namespace khaoz::render

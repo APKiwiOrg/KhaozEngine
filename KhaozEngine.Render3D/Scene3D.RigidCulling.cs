@@ -21,7 +21,7 @@ namespace KhaozEngine.Render3D
         // can see. A SHADOW-ONLY instance (#974) is a caster, so it is never early-rejected here, and it must not
         // be: rejecting it would drop the shadow of geometry that is hidden precisely because it is between the
         // camera and what it shades.
-        internal ReadOnlySpan<bool> CullOptedOutInstances(in FrustumPlanes frustum)
+        internal ReadOnlySpan<bool> CullOptedOutInstances(scoped in FrustumPlanes frustum)
         {
             _earlyCulledInstances = 0;
             if (!FrustumCulling) return default;

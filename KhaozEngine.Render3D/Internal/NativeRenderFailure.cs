@@ -19,6 +19,9 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
         NativeRendererRefusal reason = (khaoz_render_reason)Details.reason switch
         {
             KHAOZ_RENDER_REASON_FEATURE_UNPORTED => NativeRendererRefusal.FeatureUnported,
+            KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND => NativeRendererRefusal.PackedImageKind,
+            KHAOZ_RENDER_REASON_PACKED_IMAGE_CAPACITY => NativeRendererRefusal.PackedImageCapacity,
+            KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED => NativeRendererRefusal.FrameNotPrepared,
             >= KHAOZ_RENDER_REASON_PACKET_BUFFER and <= KHAOZ_RENDER_REASON_BLOCK_MISSING
                 => NativeRendererRefusal.PacketMalformed,
             KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE => NativeRendererRefusal.DescriptorSize,
@@ -43,7 +46,8 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             _ => NativeRendererRefusal.NativeFailure,
         };
         bool packet = reason == NativeRendererRefusal.PacketMalformed;
-        bool carriesExpectedAndActual = packet || reason == NativeRendererRefusal.ProgramBackendMismatch;
+        bool carriesExpectedAndActual = packet || reason is NativeRendererRefusal.ProgramBackendMismatch
+            or NativeRendererRefusal.PackedImageCapacity;
         return new NativeRendererException(reason, $"The native renderer refused the operation ({reason}).")
         {
             Backend = Backend,
@@ -58,6 +62,8 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             PacketBlockIndex = packet && Details.block_index != KhaozNative.KHAOZ_RENDER_PACKET_NO_BLOCK
                 ? Details.block_index : null,
             PacketBlockKind = packet && Details.block_kind != 0 ? Details.block_kind : null,
+            PackedImageKind = reason is NativeRendererRefusal.PackedImageKind or NativeRendererRefusal.PackedImageCapacity
+                or NativeRendererRefusal.FrameNotPrepared ? Details.descriptor_value : null,
             Expected = carriesExpectedAndActual ? Details.expected : null,
             Actual = carriesExpectedAndActual ? Details.actual : null,
             ProgramIndex = programIndex,

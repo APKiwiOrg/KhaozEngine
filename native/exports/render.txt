@@ -1,3 +1,4 @@
+khaoz_render_copy_packed_image
 khaoz_render_prepare
 khaoz_render_program_resolve
 khaoz_render_programs_register

@@ -161,6 +161,102 @@ void check_only_existing_leaf(const ShapeWorld& world, const khaoz_installed_sha
 } // namespace
 
 TEST_SUITE("physics_shapes") {
+    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2141
+    TEST_CASE("Box rays report their entry face at a shared edge or corner") {
+        ShapeWorld world;
+        khaoz_installed_shape installed{};
+        khaoz_vec3 origin{};
+        khaoz_vec3 direction{0, -1, 0};
+        float range = 80;
+        uint32_t leaf = 0;
+        constexpr khaoz_vec3 half{1, 0.6f, 1};
+        SUBCASE("top edge") {
+            installed = add_box(world, body(1), half);
+            origin = {1, 40, 0};
+        }
+        SUBCASE("top corner") {
+            installed = add_box(world, body(1), half);
+            origin = {1, 40, 1};
+        }
+        SUBCASE("quarter turn") {
+            constexpr khaoz_quat quarter{0, 0.70710677f, 0, 0.70710677f};
+            installed = add_box(world, body(1, {{0, 0, 0}, quarter}), {1, half.y, 2});
+            origin = {1, 40, -1};
+        }
+        SUBCASE("compound child") {
+            const std::array children{
+                khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{-4, 0, 0}, identity.orientation}, half},
+                khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{4, 0, 0}, identity.orientation}, half},
+            };
+            installed = add_leaves(world, body(1), children);
+            origin = {5, 40, 0};
+            leaf = 1;
+        }
+        SUBCASE("oblique entry against two faces") {
+            installed = add_box(world, body(1), half);
+            origin = {4, 4.6f, 0};
+            direction = {-0.6f, -0.8f, 0};
+            range = 10;
+        }
+        const khaoz_selection selection{nullptr, installed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const khaoz_query ray{KHAOZ_QUERY_RAY, 0, {origin, identity.orientation}, direction, range, 0, 0};
+        khaoz_query_result hit{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &ray, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.leaf_id == leaf);
+        CHECK(hit.normal.x == 0);
+        CHECK(hit.normal.y == 1);
+        CHECK(hit.normal.z == 0);
+    }
+
+    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2141
+    TEST_CASE("Hull rays report the entry plane selected by their direction") {
+        ShapeWorld world;
+        const std::array points{
+            khaoz_vec3{-1, -1, -1}, khaoz_vec3{1, -1, -1}, khaoz_vec3{-1, 1, -1}, khaoz_vec3{1, 1, -1},
+            khaoz_vec3{-1, -1, 1},  khaoz_vec3{1, -1, 1},  khaoz_vec3{-1, 1, 1},  khaoz_vec3{1, 1, 1},
+        };
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_HULL, 0, uint32_t(points.size()), 0, 0, identity, {}};
+        const khaoz_shape_desc desc{&leaf, points.data(), nullptr, 1, uint32_t(points.size()), 0};
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        const auto target = body(1);
+        REQUIRE(khaoz_physics_install_shape(world.token, &desc, &target, &installed, &error) == KHAOZ_OK);
+        const khaoz_selection selection{nullptr, installed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const std::array rays{
+            khaoz_query{KHAOZ_QUERY_RAY, 0, {{3, 1, 1}, identity.orientation}, {-1, 0, 0}, 4, 0, 0},
+            khaoz_query{KHAOZ_QUERY_RAY, 0, {{1, 3, 1}, identity.orientation}, {0, -1, 0}, 4, 0, 0},
+            khaoz_query{KHAOZ_QUERY_RAY, 0, {{1, 1, 3}, identity.orientation}, {0, 0, -1}, 4, 0, 0},
+        };
+        std::array<khaoz_query_result, rays.size()> hits{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, rays.data(), uint32_t(rays.size()), hits.data(),
+                                    uint32_t(hits.size()), &counts) == KHAOZ_OK);
+        for (size_t i = 0; i < hits.size(); ++i) {
+            REQUIRE((hits[i].fields & KHAOZ_HIT_NORMAL) != 0);
+            CHECK(hits[i].normal.x == -rays[i].direction.x);
+            CHECK(hits[i].normal.y == -rays[i].direction.y);
+            CHECK(hits[i].normal.z == -rays[i].direction.z);
+        }
+    }
+
+    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2141
+    TEST_CASE("A ray along a cylinder cap enters through the rim side") {
+        ShapeWorld world;
+        const khaoz_shape_leaf_desc cylinder{KHAOZ_SHAPE_CYLINDER, 0, 0, 0, 0, identity, {1, 2, 0}};
+        const auto installed = add_leaves(world, body(1), std::span(&cylinder, 1));
+        const khaoz_selection selection{nullptr, installed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const khaoz_query ray{KHAOZ_QUERY_RAY, 0, {{3, 2, 0}, identity.orientation}, {-1, 0, 0}, 4, 0, 0};
+        khaoz_query_result hit{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &ray, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.normal.x == 1);
+        CHECK(hit.normal.y == 0);
+        CHECK(hit.normal.z == 0);
+    }
+
     TEST_CASE("Coplanar padding preserves all authored stock cook corners") {
         ShapeWorld world;
         std::vector<khaoz_vec3> points;

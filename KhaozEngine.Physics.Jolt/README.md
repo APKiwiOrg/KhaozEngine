@@ -65,6 +65,8 @@ frame. The static evidence tree widens each leaf by its drift, including bounds 
 The world and its views return true for `IPhysicsStaticEvidence.MayDriftFromAuthored`. The feature overload of
 `RaycastStaticEvidence` supplies the selected authored mesh triangle within its installed leaf.
 Static ray evidence validates that hit against the installed inventory without collecting capsule sweep candidates.
+Ordinary and static evidence rays report the same entry normal at a box edge, stock hull edge or
+cylinder rim.
 
 Installation audits primitive placement against the exact normalized authored rotations, including compound
 leaves and cylinder recentering. A bound above 1 mm refuses with `PhysicsWorldFailureReason.ShapeGeometryAuditFailed`.

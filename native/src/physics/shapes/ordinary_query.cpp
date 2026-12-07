@@ -3,6 +3,7 @@
 #include "physics/shapes/box_face_query.hpp"
 #include "physics/shapes/hull_partition_query.hpp"
 #include "physics/shapes/mesh_cast_clearance.hpp"
+#include "physics/shapes/ray_entry_normal.hpp"
 
 #include "physics/world/fp_scope.hpp"
 
@@ -293,8 +294,8 @@ template <class FindBody> class RayCollector final : public QueryCollector<JPH::
         const bool has_normal =
             hit.mFraction > 0 || this->body_->GetShape()->GetLeafShape(hit.mSubShapeID2, remainder)->GetSubType() ==
                                      JPH::EShapeSubType::Mesh;
-        const auto normal =
-            has_normal ? this->body_->GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point) : JPH::Vec3::sZero();
+        const auto normal = has_normal ? ray_surface_normal(*this->body_, hit.mSubShapeID2, ray_, point, hit.mFraction)
+                                       : JPH::Vec3::sZero();
         this->record(hit.mSubShapeID2, hit.mFraction * range_, point, normal, has_normal);
     }
 

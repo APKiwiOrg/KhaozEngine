@@ -66,6 +66,10 @@ otherwise accumulate at the root until the first simulation step. Bounded naviga
 query the world before it steps, so the native world periodically lets Jolt reorganize its spatial
 index without advancing simulation time or changing the published geometry.
 
+When a ray enters a box, stock hull or cylinder at positive distance, Jolt reports the entry normal.
+When several faces contain the hit within the ray's rounding, it chooses the outward normal that
+most opposes the ray. Static evidence rays use the same native result.
+
 ### Jolt box faces
 
 For an upright capsule at the interior of a Jolt box face, the raw query answers from the ideal face

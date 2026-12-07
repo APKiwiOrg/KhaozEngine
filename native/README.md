@@ -869,6 +869,8 @@ Maintenance runs during installation and checkpoint reconstruction and leaves th
 and published geometry untouched.
 [The physics pipeline](../docs/PHYSICS-PIPELINE.md) describes upright capsule contact at box faces and
 when tangential sweeps continue past an initial touch.
+Positive-distance rays against box, stock hull and cylinder leaves select the entering face in leaf
+coordinates. At incident faces tied within binary32 rounding, the most opposed outward normal wins.
 
 Positive-mass rigid bodies use convex collision shapes. Nonpositive mass selects a kinematic
 body that moves by velocity and appears in nonstatic queries, including when its shape is a mesh.

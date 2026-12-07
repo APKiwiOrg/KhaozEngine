@@ -30,6 +30,7 @@ ROSTER = [
     'tools/Coverage.Verify.Tests/Coverage.Verify.Tests.csproj',
     'tools/Coverage.Verify/Coverage.Verify.csproj',
     'tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj',
+    'tools/MetalWindowSystemProbe/MetalWindowSystemProbe.csproj',
     'tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj',
     'tools/Physics.Rebase.Perf.Tests/Physics.Rebase.Perf.Tests.csproj',
     'tools/PhysicsTrace.Tests/PhysicsTrace.Tests.csproj',

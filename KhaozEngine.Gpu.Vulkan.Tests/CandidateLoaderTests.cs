@@ -124,6 +124,16 @@ public sealed partial class CandidateTests
             return VerifyInstanceVersion(args[0]);
         if (args[0].StartsWith("texture-probe-", StringComparison.Ordinal))
             return VerifyTextureAdmission(args[0]);
+        if (args[0] == "window-frame-fixture")
+            return VerifyWindowFrameFixture(WindowFrameFixture.Rendering);
+        if (args[0] == "window-capture-fixture")
+            return VerifyWindowFrameFixture(WindowFrameFixture.Rendering, VerifyWindowCapture);
+        if (args[0] == "window-copy-refusals-fixture")
+            return VerifyWindowFrameFixture(WindowFrameFixture.Rendering, VerifyWindowCopyRefusals);
+        if (args[0] == "window-close-fixture")
+            return VerifyWindowFrameFixture(WindowFrameFixture.HeldAcquire);
+        if (args[0] == "window-detach-fixture")
+            return VerifyWindowFrameFixture(WindowFrameFixture.DetachAllocationFailure);
         if (args[0] == "testkit-default")
         {
             _ = KhaozEngine.Gpu.TestKit.GpuTestGate.SkipReason();
@@ -157,6 +167,12 @@ public sealed partial class CandidateTests
             "missing-pipeline-export" => ExpectedAbi,
             _ => throw new ArgumentOutOfRangeException(nameof(args)),
         }, error.ActualAbi);
+        var windowed = Assert.Throws<VulkanBackendCreationUnsupportedException>(() =>
+            provider.CreateForWindow(new(new(GpuWindowKind.Cocoa, 1), 320, 240, true)));
+        Assert.Equal(error.Reason, windowed.Reason);
+        Assert.Equal(error.RuntimeIdentifier, windowed.RuntimeIdentifier);
+        Assert.Equal(error.ExpectedAbi, windowed.ExpectedAbi);
+        Assert.Equal(error.ActualAbi, windowed.ActualAbi);
         return 0;
     }
     static void PointSilkAt(string loader)

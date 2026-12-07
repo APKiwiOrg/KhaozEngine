@@ -267,6 +267,8 @@ public class GpuPublicApiTests
             "KhaozEngine.Gpu.Vulkan.VulkanLayoutArgumentException",
             "KhaozEngine.Gpu.Vulkan.VulkanLayoutRefusal",
             "KhaozEngine.Gpu.Vulkan.VulkanLayoutStateException",
+            "KhaozEngine.Gpu.Vulkan.VulkanPresentationException",
+            "KhaozEngine.Gpu.Vulkan.VulkanPresentationRefusal",
             "KhaozEngine.Gpu.Vulkan.VulkanResourceSetRingException",
             "KhaozEngine.Gpu.Vulkan.VulkanResourceSetRingRefusal",
             "KhaozEngine.Gpu.Vulkan.VulkanResultException",

@@ -159,7 +159,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (21), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (22), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -202,6 +202,113 @@ The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa sof
 The sized `khaoz_gpu_device_describe_v2` record reports the adapter's
 `maxPerStageDescriptorStorageBuffers` for fragment layouts. Initialize its size and version
 before calling. The legacy describe entry keeps its original output layout.
+
+`khaoz_gpu_device_create_windowed` validates its descriptor, borrowed-window record, and nested startup
+options before handing the request to a backend. It takes framebuffer pixels, initial VSync, and a separate
+drawable-availability flag. Reserved fields must be zero. The window record carries an HWND and its HINSTANCE,
+an Xlib Display and XID, a Wayland display and surface, a Cocoa window, or a checked platform window token.
+The Cocoa and checked-platform-token routes return typed unavailable results. On Win32 and Linux the
+foreign Vulkan route creates a surface from a private instance and admits a device against that surface.
+It requires the two instance WSI extensions, Vulkan's existing device requirements, `VK_KHR_swapchain`,
+a presenting queue, a color format the engine can express, and a present mode. It prefers a graphics
+and compute family that also presents, even when that family comes later. Otherwise it opens separate
+graphics and present queues. Timestamp limits come from the selected graphics family.
+Adapter selection sees each adapter's structured surface rejection before ranking. The callback
+takes precedence over the name filter. A decline with an admitted adapter and a set of mixed
+surface failures have separate reasons. The mixed refusal carries a mask of the surface failures.
+With `KHAOZ_GPU_WINDOW_ADMISSION_ONLY`, successful admission returns zero in the device output and
+releases its unpublished device and lease. Admission submits no work.
+
+The internal frame route opens a swapchain on an available foreign window. It uses a fixed surface
+extent or clamps the requested pixels to the surface bounds, and prefers linear BGRA8 in the
+sRGB nonlinear color space. It requests color attachment and transfer destination usage. A capture
+request adds transfer source usage on the next generation if the surface supports it.
+A generation owns its swapchain, image views and synchronization, and borrows the swapchain images.
+If initial acquisition fails, startup revokes its reserved framebuffer and device tokens without allocating,
+then releases the generation, surface and host lease outside the registry lock.
+`khaoz_gpu_device_read_presentation` reports the borrowed device-owned framebuffer, extent, color
+format, applied VSync, drawable, recovery and capture flags, generation and publication sequence,
+acquire, writer and present counts, and the last recovery result. The capture flags separately report
+the latest request, the most recently queried surface support, and whether the acquired image is
+copyable. An orphan is uncopyable. Headless and admission-only devices have no presentation
+framebuffer. `khaoz_gpu_device_configure_presentation` publishes extent, VSync and capture intent
+independently for the owner thread to apply at the next frame boundary.
+
+`khaoz_gpu_commands_copy_swapchain_color` copies the acquired image bound by that recording.
+The list and destination belong to the same device. The destination matches the image's extent
+and color format and has one mip and one sample. The copy ends rendering and applies any pending
+clear first. Sealing restores the image's present layout. A list that bound a superseded image
+cannot copy the new acquire. The existing submission fence and fenced staging map deliver the
+bytes, including when the frame's swapchain generation has been replaced.
+
+Binding that framebuffer retains an acquired image and its generation or the renderable orphan with
+the recording. Binding while neither exists and submitting a recording after its acquired image was
+superseded give typed refusals. The first actual image writer waits on acquisition. Additional writers keep the same
+frame until the boundary, which signals its present semaphore after the last writer's graphics
+receipt. Split families use concurrent image sharing. The window owner presents on the presenting
+queue and acquires the next image. A boundary with no image writer keeps its current acquire.
+Graphics timelines track acquire semaphore reuse, recording retirement and abandoned acquisition
+waits. The frame route requires KHR or EXT swapchain maintenance with its matching instance
+dependencies and device feature. A render-finished semaphore belongs to its image. The matching
+present fence gates reuse and generation retirement alongside all graphics use and recording
+references. A fence poll error preserves the remaining retirements for a retry. Out-of-date and
+surface-lost presents still enqueue their waits. An out-of-memory
+enqueue rejection keeps the graphics signal available for retry.
+
+An out-of-date acquire allows one recreate and reacquire at a boundary. Suboptimal acquire keeps
+the drawable for its frame. Out-of-date and suboptimal presents request recreation. Either a zero
+surface extent or an explicit unavailable drawable suspends swapchain use and exposes a one-pixel
+render target with the same format. If the host still reports an available drawable while Vulkan
+reports zero extent, each next boundary checks the surface once. It can restore at the previous size
+without a new host notification. The latest extent and VSync request wins. Passing an old
+swapchain to Vulkan retires it even on failure, and a retry omits that handle. An incompatible
+replacement format stays on the orphan path until the stable format returns. Surface loss leaves
+orphan rendering available and ends WSI for that device. Device loss latches and allows terminal
+cleanup, including the instance surface.
+
+Window close withdraws acquisition and waits for graphics and each outstanding present outside
+the device and queue gates. Inconclusive completion or a post-drain registry allocation failure
+returns `KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE`, retaining the device token, surface and host
+lease. A registry allocation failure reports `detach_device` in `driver_call` and zero in `driver_result`.
+Retry destroy on the owner thread and keep the host window alive until it succeeds. Windowed
+capability stays gated by profile qualification.
+
+The private window lease belongs to the window owner thread. The GPU holds it until the instance surface and
+its dependent GPU resources have been released. A borrowed host keeps its own window alive. A window provider
+can defer destruction through the paired private retain and release hooks. Its published snapshot carries pixel
+extent, drawable availability, and a sequence that advances on expose, restore, and pixel-size changes.
+A same-size restore can advance the sequence. A hidden Wayland host stays unavailable through its first
+show/configure. The surface operations use the GPU instance's loader and allocator, with a provider destroy
+hook or the instance's destroy command. The lease rolls back a published hold or destroyable surface on
+failure. Providers clean up unpublished work. Only success transfers the resource into its GPU owner.
+
+The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
+Xlib/Xvfb and Wayland/headless Weston on hosted Linux x64 and ARM64, and pinned lavapipe and
+SwiftShader profiles on hosted Windows. Select `vulkan-window-system-probe` in the `legs` input to `cross-platform-gpu.yml`.
+Probe dispatches use an independent concurrency group. Linux installs from a fixed Ubuntu snapshot and
+checks the loader, lavapipe, validation layer and manifest digests for its architecture.
+The x64 runner uses the snapshot's `amd64v3` index and reinstalls the pinned Vulkan runtime packages to
+replace any same-version packages on the image.
+Each session runs the standalone WSI probe and the engine frame probe in separate processes.
+The standalone probe records the selected WSI extension, adapter and queues, acquire/present results,
+matching completion and validation sink evidence. The engine probe calls the windowed native export
+and records the selected adapter, actual surface support results, queue indices, format and mode
+counts, shader-free clears and presents across resize and restore, a minimize transition when the
+session reports one, clean close, frame counters and validation status. It verifies two known
+colors from fenced staging before present, including the sampled-image route used by frame taps,
+and proves that refusing the old staging extent after resize leaves its pixels intact. It reports
+row pitch and channel bytes separately from present progress and matching completion at close.
+The probe keeps its window
+and validation sink alive for one owner-thread close retry. If retry fails, the process exits before
+unwinding its SDL host. Headless Weston does a round
+trip resize because xdg-shell leaves unminimize to the compositor. The deterministic fixtures cover
+zero extent and same-size restore. The hosted Windows job temporarily registers one verified ICD
+manifest at a time and the pinned Khronos validation manifest in the 64-bit registry because
+the elevated loader ignores path overrides. The loader witness uses a headless instance and
+device, so it can prove the manifest, loaded driver DLL and active validation layer even when WSI
+discovery refuses. A profile qualifies when that witness and both window probes pass under the
+same registration. The job fails unless every pinned driver qualifies, so one driver's pass never
+hides another driver's failure.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or
@@ -519,7 +626,7 @@ updates against earlier reads. Recorded uploads target the current segment. Publ
 copies use the supplied offsets in the underlying allocation. Shader writes are visible to a later
 staging copy. Recordings retain geometry buffers, pipelines, sets and attachments through submission completion.
 Eligible color textures support recorded mipmap generation. Depth uploads and copies use the depth
-aspect, and multisampled color attachments support explicit resolve. Windowed presentation remains unavailable.
+aspect, and multisampled color attachments support explicit resolve.
 
 Compute recording holds a per-list lock and releases the device mutex before entering Vulkan.
 The same list lock orders other commands that touch the recording.

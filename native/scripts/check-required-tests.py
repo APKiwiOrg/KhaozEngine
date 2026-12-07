@@ -52,6 +52,16 @@ REQUIRED = {
     "managed-gpu": {
         GPU_CLASS + case for case in (
             "HeadlessCreationUsesTheCandidate",
+            "CandidateWindowedRefusalIdentifiesTheCocoaRouteAndMalformedPair",
+            "ManagedWindowAdmissionReleasesBeforeRefusingPresentation(idleFails: False)",
+            "ManagedWindowAdmissionReleasesBeforeRefusingPresentation(idleFails: True)",
+            "ManagedWindowAdmissionKeepsEachAdapterRefusal",
+            "ManagedWindowPresentRoutesTheBorrowedFramebufferAndRejectsStaleRecordings",
+            "ManagedWindowClosePreservesTheDeviceForContextRetry",
+            "ManagedWindowDetachAllocationFailureRetainsDeviceForRetry",
+            "ManagedWindowCaptureSeparatesRequestedSupportAndCurrentImage",
+            "ManagedWindowCopyReportsTheRefusingRuleAndIdentifiers",
+            "ContextPreparesTheWin32PairOutsideTheCreationGate",
             "ResourceSetCreatesGraphicsDescriptors",
             'GraphicsLayoutAdmitsWritableDescriptors(kind: StructuredBufferReadWrite)',
             'GraphicsLayoutAdmitsWritableDescriptors(kind: TextureReadWrite)',

@@ -146,6 +146,7 @@ khaoz_status khaoz::vulkan::legacy::submit(khaoz_gpu_handle owner, khaoz_gpu_han
         std::unique_lock queue(device.submission_gate, std::defer_lock);
         state.unlock();
         queue.lock();
+        device.require_queue_available();
         state.lock();
         device.require_live();
         const submission_admission admission{queue, state};
@@ -154,6 +155,7 @@ khaoz_status khaoz::vulkan::legacy::submit(khaoz_gpu_handle owner, khaoz_gpu_han
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_SEALED, "Submit requires a sealed command list",
                    id);
         }
+        device.require_current_frame(*list->active, id);
         const auto require_unmapped_resources = [&] {
             for (const auto& resource : list->active->buffers)
                 require_unmapped(*resource, id);

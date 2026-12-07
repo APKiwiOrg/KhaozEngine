@@ -4,44 +4,7 @@ using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
-    /// <summary>
-    /// DECISION V-W1 AND V-W2 AS A PURE FUNCTION: what format, what colour space, what present mode, how many
-    /// images and what extent a swapchain is created with, reproduced from the incumbent except in the two places
-    /// the incumbent was wrong.
-    ///
-    /// <para><b>REPRODUCED EXACTLY, BECAUSE IT IS VISIBLE ONLY TO A HUMAN EYE AND CHANGING IT BUYS NOTHING THIS
-    /// PHASE IS MEASURING.</b> Phase 2 took the flip-model swapchain off the table for its v1 on the grounds that
-    /// the swapchain is the one area with zero automated coverage anywhere in the net, and that reasoning applies
-    /// here with MORE force: the Vulkan golden legs are headless and a headless Vulkan device enables no surface
-    /// extension at all, so not one line of this path runs in CI, on any leg, ever (MV9). What is reproduced is
-    /// the surface format and colour space, the present-mode preference order, the image count, the usage bits,
-    /// the composite alpha and <c>clipped</c>. The one addition is <c>TRANSFER_SRC</c> while a frame capture is
-    /// requested, which the incumbent had no use for and which is off on every frame without one. What has no
-    /// Vulkan analogue at all is phase 2's actual subject: rendering here goes DIRECTLY into the swapchain image,
-    /// so there is no blit-versus-flip question to have.</para>
-    ///
-    /// <para><b>FIFO_RELAXED UNDER A VSYNC REQUEST IS ARGUABLY THE WRONG ANSWER AND IS REPRODUCED ANYWAY.</b> It
-    /// permits tearing on a late frame, which is not what somebody asking for vsync asked for. It stays because
-    /// the pacing work (https://github.com/APKiwiOrg/KhaozEngine/issues/380) is where that gets decided WITH A
-    /// MEASUREMENT, and this phase must not move the variable underneath it. Changing it here would make every
-    /// pacing capture taken against this backend incomparable with every one taken against the incumbent, which
-    /// is the one thing the reproduction exists to prevent.</para>
-    ///
-    /// <para><b>DEPARTURE ONE (V-W2): <c>preTransform</c> READS <c>currentTransform</c></b> rather than being
-    /// hardcoded to <c>IDENTITY</c>. Hardcoding identity on a surface reporting a rotation is wrong on any device
-    /// that would reach it, and this fleet's desktop surfaces all report identity, so the departure costs nothing
-    /// where it is exercised and is correct where it is not. Reproducing a bug a different device WOULD reach is
-    /// not parity.</para>
-    ///
-    /// <para><b>DEPARTURE TWO (V-W2): THE sRGB FALLBACK'S THROW IS REACHABLE HERE.</b> The incumbent meant to
-    /// refuse a surface that offers no sRGB format when sRGB was requested, and its check compared a variable it
-    /// had already set to <c>VK_FORMAT_UNDEFINED</c> against an sRGB format, so the condition was never true and
-    /// the throw was dead code. That shape is not copied. <see cref="ChooseFormat"/> refuses for real, which is
-    /// the only way the request means anything.</para>
-    ///
-    /// <para>Everything here is pure and takes a <see cref="VulkanSurfaceReport"/>, so every value the create-info
-    /// will carry is asserted under <c>dotnet test</c> on a machine with no Vulkan loader and no window.</para>
-    /// </summary>
+    /// <summary>Decides the swapchain create-info from the surface report, per design V-W1 and V-W2.</summary>
     internal static class VulkanSwapchainPolicy
     {
         /// <summary>The colour space every shipped path presents in.</summary>
@@ -83,11 +46,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 ColourSpace: format.ColourSpace,
                 Extent: ChooseExtent(surface, requested),
                 PresentMode: ChoosePresentMode(surface.PresentModes, syncToVerticalBlank),
-                // DEPARTURE ONE. See the type remarks.
+                // Design V-W2: the surface's own transform, not the incumbent's hardcoded identity.
                 PreTransform: surface.CurrentTransform,
                 CompositeAlpha: VulkanSwapchainSpec.Opaque,
                 Usage: usage,
-                Clipped: true);
+                Clipped: (usage & ImageUsageFlags.TransferSrcBit) == 0);
         }
 
         /// <summary>
@@ -156,8 +119,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             if (syncToVerticalBlank)
             {
-                // FIFO_RELAXED UNDER A VSYNC REQUEST. See the type remarks: this permits tearing on a late frame
-                // and is reproduced deliberately, because the pacing work is where it gets decided.
+                // Design V-W1: FIFO_RELAXED can tear on a late frame and stays reproduced until pacing decides it.
                 return Has(supported, PresentModeKHR.FifoRelaxedKhr)
                     ? PresentModeKHR.FifoRelaxedKhr
                     : PresentModeKHR.FifoKhr;

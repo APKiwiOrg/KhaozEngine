@@ -6,7 +6,7 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe partial class CppGpuDevice : IGpuDeviceDiagnosticConfiguration
+internal unsafe partial class CppGpuDevice : IGpuDeviceDiagnosticConfiguration
 {
     public GpuEffectiveDiagnosticConfiguration DiagnosticConfiguration { get; }
     internal VulkanPipelineDiagnostics PipelineEvidence { get; }

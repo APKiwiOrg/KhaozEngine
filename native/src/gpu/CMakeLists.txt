@@ -10,9 +10,11 @@ target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
     shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp resolve_api.cpp attachment_clear_api.cpp
     timestamp_api.cpp diagnostics_api.cpp diagnostic_json.cpp device_api.cpp legacy_api.cpp
+    presentation/window_host.cpp presentation/windowed_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
-    vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
-    vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/validation.cpp
+    vulkan/surface_admission.cpp vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
+    vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/window_frames.cpp vulkan/window_recovery.cpp
+    vulkan/swapchain_generation.cpp vulkan/swapchain_capture.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/vertex_pipeline_input.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
@@ -25,24 +27,110 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/texture_mipmaps.cpp vulkan/texture_resolve.cpp vulkan/texture_support.cpp vulkan/timestamp_pool.cpp
     vulkan/pipeline_diagnostics.cpp)
 
-if(APPLE)
+if(WIN32)
+    target_sources(khaoz_native_objects PRIVATE presentation/win32_vulkan_window.cpp)
+    target_link_libraries(khaoz_native_objects PRIVATE user32)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(khaoz_native_objects PRIVATE presentation/xlib_vulkan_window.cpp
+        presentation/wayland_vulkan_window.cpp)
+elseif(APPLE)
     add_subdirectory(metal)
+endif()
+
+option(KHAOZ_NATIVE_BUILD_WINDOW_PROBE "Build the diagnostic Vulkan window frame probe" OFF)
+if(KHAOZ_NATIVE_BUILD_WINDOW_PROBE)
+    add_subdirectory("${PROJECT_SOURCE_DIR}/probes/window-system/candidate"
+        "${PROJECT_BINARY_DIR}/window-system-candidate-build")
 endif()
 
 if(BUILD_TESTING)
     add_executable(khaoz_gpu_cold_owner_tests ../../tests/doctest_main.cpp ../../tests/test_gpu_cold_owner.cpp)
     target_include_directories(khaoz_gpu_cold_owner_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_gpu_cold_owner_tests PRIVATE
-        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+        khaoz_native_objects khaoz_native_gpu_deps khaoz_native_doctest khaoz_native_warnings)
     khaoz_add_doctest(gpu.Abi.ColdLegacyCallsPreserveAdmissionBeforeRegistryAllocation 1
         TARGET khaoz_gpu_cold_owner_tests --case-sensitive=true
         --test-case=ColdLegacyCallsPreserveAdmissionBeforeRegistryAllocation)
+    khaoz_add_doctest(gpu.Abi.WindowStartupRevokesBothTokensUnderHostAllocationFailure 1
+        TARGET khaoz_gpu_cold_owner_tests --case-sensitive=true
+        --test-case=WindowStartupRevokesBothTokensUnderHostAllocationFailure)
+    set_tests_properties(gpu.Abi.WindowStartupRevokesBothTokensUnderHostAllocationFailure PROPERTIES TIMEOUT 15)
 
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
         ../../tests/test_gpu_counter_contract.cpp ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp
-        ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_attachment_clear_contract.cpp)
+        ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_attachment_clear_contract.cpp
+        ../../tests/test_gpu_windowed_contract.cpp
+        ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp
+        ../../tests/test_gpu_vulkan_window_frames.cpp ../../tests/test_gpu_vulkan_swapchain_capture.cpp)
+    add_library(khaoz_gpu_window_fixture SHARED ../../tests/gpu_window_fixture.cpp)
+    target_include_directories(khaoz_gpu_window_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_compile_definitions(khaoz_gpu_window_fixture PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)
+    target_link_libraries(khaoz_gpu_window_fixture PRIVATE khaoz_native_objects khaoz_native_gpu_deps
+        khaoz_native_warnings)
+    set_target_properties(khaoz_gpu_window_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    foreach(case WindowSelectionRanksOnlyAdmittedAdapters WindowLogicalDeviceUsesOneQueueForCombinedFamilies
+        WindowAdmissionReportsMixedAdapterRejections WindowSelectorDeclineIgnoresAnOtherwiseRejectedName
+        WindowDeviceDestroyRequiresTheOwnerThread WindowOpenUnwindsTheDeviceSurfaceInstanceAndLease)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuVulkanWindowLifetime "--test-case=${case}")
+    endforeach()
+    foreach(case WindowFramePreservesAnUnusedAcquire WindowFrameOffscreenWorkDoesNotConsumeTheAcquire
+        WindowFramePresentsAfterTheLastImageWriterOnEitherQueue WindowFrameWaitsBeforeReusingAnAcquireSemaphore
+        WindowFrameRejectsARecordedImageAfterItWasPresented
+        WindowFrameCannotBindUntilItHasAnAcquiredImage WindowFrameSnapshotUsesSurfaceExtentAndKeepsItsBorrowedToken
+        WindowPresentationSnapshotRejectsAnInvalidHeader WindowFrameRejectedWriterLeavesAcquireAvailableForRetry
+        WindowFrameHostReentryCanReadStateWhileQueueAdmissionIsReserved
+        WindowFrameRecoversFromAnOutOfDateFirstAcquire WindowFrameBoundsAnOutOfDateReacquireAndOffersAnOrphan
+        WindowFrameSuboptimalAcquireKeepsTheRenderableImage WindowFrameRetirementWaitsForTheMatchingPresent
+        WindowFramePollFailurePreservesPendingRetirement
+        WindowFrameZeroExtentRestoresAtTheSameSize WindowFrameHiddenHostDoesNotAcquireBeforeItsFirstConfigure
+        WindowFrameCoalescesExtentAndVsyncBeforeAcquiring
+        WindowFrameFailedReplacementNeverReusesTheRetiredOldSwapchain WindowFrameIncompatibleReplacementPreservesTheFramebufferFormat
+        WindowFrameSurfaceLossKeepsOffscreenRenderingAndEndsWsi WindowFrameDeviceLossLatchesAndReleasesTheInstanceChild
+        WindowFramePresentEnqueueFailureCanRetryTheSameSignal WindowFrameCloseIsRefusedDuringFirstAcquireAndCanRetryWhileItsSignalIsHeld
+        WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive WindowFrameFailedAttachReleasesTheWindowAndPartialGeneration
+        WindowFrameRefusesAnAdapterThatCannotProvePresentCompletion)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuVulkanWindowFrames "--test-case=${case}")
+        set_tests_properties("gpu.Abi.${case}" PROPERTIES TIMEOUT 15)
+    endforeach()
+    foreach(case WindowCaptureRequeriesSurfaceUsageOnRecreation WindowCaptureRejectsInvalidConfigurationWithoutQueuingAChange
+        WindowCaptureRefusesForeignHandlesWithoutRecording WindowCaptureRejectsPreviouslyBoundImageAfterPresent
+        WindowCaptureReportsTheAcquiredShapeForAMismatchedDestination
+        WindowCaptureCopiesThePendingClearOfTheBoundImage)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuVulkanWindowCapture "--test-case=${case}")
+    endforeach()
+    foreach(case WindowExtensionsRequireEachLeaseExtension WindowQueuesPreferACombinedFamilyEvenAfterSplitIsPossible
+        WindowQueuesKeepDistinctGraphicsAndPresentFamilies WindowQueuesRejectAnAdapterWithoutSwapchain
+        WindowQueuesRejectAQueueWithoutSurfaceSupport WindowQueuesRejectAnUnusableSurfaceProfile
+        WindowQueueQueryPreservesTheVulkanFailure)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuVulkanSurfaceAdmission "--test-case=${case}")
+    endforeach()
+    foreach(case
+        WindowedHeadersRejectSizeAndVersionSeparately
+        WindowedRejectsUnassignedFlagsAndReservedFields
+        WindowedRejectsUnknownKindAndIncorrectHandlePairs
+        WindowedReusesValidatedStartupOptions
+        WindowedExportIdentifiesUnavailableRoutes
+        WindowLeaseRetainsOnlyProviderOwnedWindows
+        WindowLeaseRejectsTheWrongOwnerThread
+        WindowLeaseRejectsAProviderKindMismatch
+        WindowLeasePublishesASameSizeRestore
+        WindowLeaseAcceptsACocoaViewOrLayer
+        WindowSurfaceUnwindsBeforeInstanceAndLease
+        WindowLeaseRollsBackAnAcquiredHold
+        WindowSurfaceRollsBackCreationBeforeOwnershipTransfers
+        WindowSurfaceCanUseInstanceDestroy
+        ForeignSurfaceDoesNotDestroyOutputFromAFailedDriverCall
+    )
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuWindowedContract "--test-case=${case}")
+    endforeach()
     foreach(case AttachmentClearStateRoutesToTheRequestedRecording AttachmentClearStateRejectsUnsupportedBackends
         AttachmentClearStateRejectsNullOutput AttachmentClearStateRejectsWrongSize AttachmentClearStateRejectsWrongVersion
         AttachmentClearStateRejectsValidationReentry AttachmentClearStateRejectsAReleasedRecording

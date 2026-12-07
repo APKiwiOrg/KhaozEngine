@@ -635,6 +635,19 @@ objects at destruction. Host-memory paths reached only through the managed host 
 The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) supports multiple
 renderers on one live GPU device. The creating thread can destroy a renderer after device teardown.
 
+The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
+Use the host's recording thread and keep its borrowed device, command and target tokens live
+through their use. The renderer releases the resources it creates while the device is live.
+Validation sinks must return before calling the render ABI. Nested GPU refusals retain their
+operation, status and structured fields independently of the thread-local diagnostic.
+
+Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
+A fence wait probes the fence, waits on the device queue if needed, then checks the fence again.
+The explicit frame-boundary operation follows GPU ABI support, which currently covers Vulkan.
+RGBA readback takes the source description from the caller. Submit writes to the single-level,
+single-sample RGBA8 source before calling it between recordings. The helper copies to a staging
+texture and returns packed top-left-origin rows.
+
 ## Audio and image domains
 
 ### Device-free audio mixer
@@ -942,7 +955,8 @@ The required GPU roster is independent of CTest registration. Both ABI and drive
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
 When `render` is selected, driver-free jobs require `render.Abi.Descriptors`, and the staged and
-sanitized Vulkan driver jobs require `render.Device.Lifetime`.
+sanitized Vulkan driver jobs require `render.Device.Lifetime` and `render.Device.Gfx`.
+The macOS native suite also runs the graphics fixture on Metal as `render.Metal.Gfx`.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory

@@ -244,14 +244,15 @@ class NativeCiTests(unittest.TestCase):
             declaration.parent.mkdir(parents=True)
             declaration.write_text(f"{abi}\n{driver}\n", encoding="utf-8")
             render_abi = "render.Abi.Descriptors"
-            render_driver = "render.Device.Lifetime"
-            (declaration.parent / "render.txt").write_text(f"{render_abi}\n{render_driver}\n", encoding="utf-8")
+            render_drivers = ["render.Device.Lifetime", "render.Device.Gfx"]
+            (declaration.parent / "render.txt").write_text(
+                "\n".join([render_abi, *render_drivers]) + "\n", encoding="utf-8")
             for suite, domains, names, required in (
                 ("ctest", "gpu", CTEST_NAMES + [abi], abi),
                 ("ctest-gpu-abi", "", [abi], abi),
                 ("ctest-gpu", "", [driver], driver),
                 ("ctest-gpu", "gpu", [driver], driver),
-                ("ctest-gpu", "gpu;render", [driver, render_driver], render_driver),
+                *(("ctest-gpu", "gpu;render", [driver, *render_drivers], case) for case in render_drivers),
                 ("ctest", "gpu;render", CTEST_NAMES + [abi, render_abi], render_abi),
             ):
                 with self.subTest(suite=suite, domains=domains):
@@ -263,8 +264,9 @@ class NativeCiTests(unittest.TestCase):
     def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
         gpu_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
                      if line.startswith(("gpu.Device.", "gpu.Wait."))]
-        render_case = "render.Device.Lifetime"
-        cases = [*gpu_cases, render_case]
+        render_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/render.txt").read_text().splitlines()
+                        if line.startswith("render.Device.")]
+        cases = [*gpu_cases, *render_cases]
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)
             fixture = temp / "ctest-fixture.py"
@@ -306,7 +308,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                    "ASAN_OPTIONS": "detect_leaks=0", "UBSAN_OPTIONS": "halt_on_error=0"}
             command = ["sh", str(SCRIPTS / "test-sanitized-gpu-driver.sh"), str(temp), str(temp / "driver.xml"),
                        "gpu;render"]
-            for missing, expected in ((None, 0), (gpu_cases[-1], 1), (render_case, 1)):
+            for missing in [None, gpu_cases[-1], *render_cases]:
+                expected = int(missing is not None)
                 with self.subTest(missing=missing):
                     reported = [case for case in cases if case != missing]
                     result = subprocess.run(command, env={**env, "NATIVE_DRIVER_CASES": json.dumps(reported)},

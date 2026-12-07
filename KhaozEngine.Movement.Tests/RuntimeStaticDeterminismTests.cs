@@ -48,7 +48,7 @@ public class RuntimeStaticDeterminismTests
         Assert.True(blockedAtCorner);
         if (contact) Assert.True(runtimeSupport);
         // Pre-existing selected provenance and analytic exclusions survive the complete timeline.
-        using var read = a.Scene.Physics.AcquireQueryReadLease();
+        using var read = ((IPhysicsQueryLeaseSource)a.Scene.Physics).AcquireQueryReadLease();
         Assert.True(a.Scene.Physics.Raycast(new(-10, 5, -10), -Vector3.UnitY, 6, out var hit));
         Assert.Equal(MovementAvailability.Known, a.Scene.Registration.TryBind(read, hit.Body!.Value, 0, out var owner));
         Assert.Equal(new MovementSupportKey("world", "untouched"), owner);

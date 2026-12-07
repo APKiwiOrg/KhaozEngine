@@ -3,7 +3,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -149,9 +148,9 @@ public class DirectMoveToRangeDropTests
     }
 
     // A 4 by 2 by 4 m box with its top at 2 m and its east edge at x = 1 on a flat floor.
-    internal static BepuPhysicsWorld LedgeWorld()
+    internal static IPhysicsWorld LedgeWorld()
     {
-        BepuPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
+        IPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
         world.AddStatic(new BoxShape(new Vector3(2f, 1f, 2f)), Pose.At(new Vector3(-1f, 1f, 0f)));
         return world;
     }

@@ -14,21 +14,24 @@ public sealed class CertifiedHullSweepTests
 {
     internal static ConvexHullShape Tetrahedron() => new([Vector3.Zero, new(2, 0, 0), new(0, 2, 0), new(0, 0, 2)]);
 
-    [Fact]
-    public void HullTetrahedronEmptyAabbCornerIsClear()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void HullTetrahedronEmptyAabbCornerIsClear(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         world.AddStatic(Tetrahedron(), Pose.Identity);
         Clear(Read(world, new(1.5f), new(0.125f, 0, 0), length: 0), 0.125f);
     }
 
-    [Fact]
-    public void HullFaceEdgeVertexAndInteriorUseInstalledTopology()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void HullFaceEdgeVertexAndInteriorUseInstalledTopology(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle handle = world.AddStatic(Tetrahedron(), Pose.Identity);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        ConvexHullShape tetrahedron = Tetrahedron();
+        world.AddStatic(tetrahedron, Pose.Identity);
         Vector3 centre = new(-2, 0.75f, 0.25f), delta = new(4, 0, 0);
-        var expected = CertifiedSweepExactOracle.HullEntry(world, handle, centre, 0.25f, 0.5f, delta);
+        var expected = CertifiedSweepExactOracle.HullEntry(tetrahedron, Pose.Identity, centre, 0.25f, 0.5f, delta);
         Assert.InRange(expected.Lower, 1.749999999999, 1.75);
         Assert.InRange(expected.Upper, 1.75, 1.750000000001);
         CapsuleSweepResult face = Read(world, centre, delta);
@@ -37,14 +40,15 @@ public sealed class CertifiedHullSweepTests
             HitContains(Read(world, point, Vector3.Zero, length: 0), 0, 0);
     }
 
-    [Fact]
-    public void HullIsolatedVertexTangencyAtOneThirdCannotBeSampledAway()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void HullIsolatedVertexTangencyAtOneThirdCannotBeSampledAway(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var hull = new ConvexHullShape([Vector3.Zero, new(2, 2, 0), new(2, 0, 2), new(2, 2, 2)]);
-        StaticHandle handle = world.AddStatic(hull, Pose.Identity);
+        world.AddStatic(hull, Pose.Identity);
         Vector3 centre = new(-1, -0.25f, 0), delta = new(3, 0, 0);
-        var expected = CertifiedSweepExactOracle.HullEntry(world, handle, centre, 0.25f, 0, delta);
+        var expected = CertifiedSweepExactOracle.HullEntry(hull, Pose.Identity, centre, 0.25f, 0, delta);
         Assert.InRange(expected.Lower, 0.999999999999, 1);
         Assert.InRange(expected.Upper, 1, 1.000000000001);
         CapsuleSweepResult isolatedTangent = Read(world, centre, delta, length: 0);
@@ -80,7 +84,7 @@ public sealed class CertifiedHullSweepTests
         Assert.NotEqual(expectedInstalledVertexBits, InstalledVertexBits(world, replacement));
         Assert.Equal(InstalledVertexBits(world, replacement), CapturedVertexBits(captures[replacement.Value]!));
         Vector3 start = translation + new Vector3(-2, 0.75f, 0.25f), delta = new(4, 0, 0);
-        var expected = CertifiedSweepExactOracle.HullEntry(world, replacement, start, 0.25f, 0.5f, delta);
+        var expected = CertifiedSweepExactOracle.HullEntry(replacementShape, Pose.At(translation), start, 0.25f, 0.5f, delta);
         HitContains(Read(world, start, delta), expected.Lower, expected.Upper);
         HitContains(Read(world, start, delta), 2.25, 2.25);
         InstalledSweepGeometry current = captures[replacement.Value]!;
@@ -89,10 +93,11 @@ public sealed class CertifiedHullSweepTests
         world.ReplaceStaticSweepCaptureForTests(replacement, current);
     }
 
-    [Fact]
-    public void FarHullAndMobilityExclusionsNoLongerPoisonClear()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void FarHullAndMobilityExclusionsNoLongerPoisonClear(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         StaticHandle far = world.AddStatic(Tetrahedron(), Pose.At(new(100, 0, 0)));
         Vector3 start = new(-2, 0.75f, 0.25f), delta = new(4, 0, 0);
         Clear(Read(world, start, delta), 4);

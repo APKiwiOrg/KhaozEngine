@@ -262,8 +262,7 @@ public partial class SupportFootprintTests
     {
         Vector3 normal = Vector3.Cross(source[1] - source[0], source[2] - source[0]);
         if (normal.Y < 0) source = [.. source.Reverse()];
-        Assert.True(BepuInstalledPose.TryCreate(new BepuPhysics.RigidPose(centre, Quaternion.Identity),
-            out var map));
+        var map = SupportFootprintSourceFixture.Map(Pose.At(centre));
         var polygon = new SupportPolygon();
         polygon.Begin(new StaticHandle(42), 7, source.Length);
         polygon.BeginSource(map);

@@ -1,8 +1,9 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -92,13 +93,13 @@ public class OrdinaryTileWaterFrameTests
         float localX, float localZ, bool wet)
     {
         var field = MovementWaterFieldTests.SingleWaterTile(tileX, 0, tileSize);
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3 origin = new(originX, 0, 0);
         var extent = new OrdinaryMovementExtent(new(originX - 4, -4, -4), new(originX + 8, 4, 4), -4, -4);
         var builder = OrdinaryMovementRegistration.CreateBuilder("water-world", physics, extent);
         physics.Rebase(origin);
         OrdinaryMovementRegistration registration;
-        using (var read = physics.AcquireQueryReadLease()) registration = builder.Build(read);
+        using (var read = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease()) registration = builder.Build(read);
         using var binding = EffectiveMovementBinding.Ordinary(OrdinaryTileWaterTests.Tuning(WaterTraversalMode.SurfaceSwimmer),
             physics, registration, (_, _) => -4, null,
             MovementBoundary.Rectangle(originX - 4, -4, originX + 8, 4), field);
@@ -136,7 +137,7 @@ public class OrdinaryTileWaterFrameTests
 
     sealed class FramedTileScene : IDisposable
     {
-        readonly BepuPhysicsWorld _physics = new(Vector3.Zero);
+        readonly IPhysicsWorld _physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         readonly TileColliderRegistration _installed;
         internal EffectiveMovementBinding Binding { get; }
         internal MovementFrameDescriptor Frame { get; }

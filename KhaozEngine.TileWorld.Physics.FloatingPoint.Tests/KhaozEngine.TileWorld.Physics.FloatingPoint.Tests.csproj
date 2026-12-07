@@ -24,12 +24,14 @@
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.TileWorld.Physics/KhaozEngine.TileWorld.Physics.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
+    <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
     <ProjectReference Include="../KhaozEngine.NetWorld/KhaozEngine.NetWorld.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shared with KhaozEngine.TileWorld.Physics.Tests, which owns these files. Its split classes keep their default
          rows there and their changed-control rows here, under the same test names. -->
     <Using Include="KhaozEngine.TileWorld" />
+    <Compile Include="../test-shared/PhysicsBackendWorlds.cs" Link="Physics/PhysicsBackendWorlds.cs" />
     <Compile Include="../test-shared/WaterPrismCensus/*.cs" Link="Fixtures/WaterPrismCensus/%(Filename)%(Extension)" />
     <Compile Include="../KhaozEngine.TileWorld.Physics.Tests/Fixtures/FrozenWater/*.cs" Link="Fixtures/FrozenWater/%(Filename)%(Extension)" />
     <Compile Include="../KhaozEngine.TileWorld.Physics.Tests/Fixtures/WaterFloatingPointEnvironment.cs" Link="Fixtures/WaterFloatingPointEnvironment.cs" />

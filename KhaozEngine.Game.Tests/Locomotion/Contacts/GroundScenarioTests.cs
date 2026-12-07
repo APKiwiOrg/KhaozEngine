@@ -31,7 +31,7 @@ public class GroundScenarioTests(ITestOutputHelper output)
         GroundCore.Step(feet, displacement, Dt, tuning, Settings, DryQueries.For(null, null, world, lease, tuning));
 
     static GroundStepResult Step(FootSupportScene scene, in MoveTuning tuning, Vector3 feet, Vector2 displacement) =>
-        Step(scene.World, scene.Lease, tuning, feet, displacement);
+        Step(scene.Physics, scene.Lease, tuning, feet, displacement);
 
     // The support the core itself queries at a tick start: the start axis, a band of StepHeight both ways.
     static SupportSample Support(IPhysicsWorld world, IPhysicsQueryLease lease, in MoveTuning tuning, Vector2 axis,
@@ -52,7 +52,7 @@ public class GroundScenarioTests(ITestOutputHelper output)
     }
 
     static Vector3 Rest(FootSupportScene scene, in MoveTuning tuning, Vector2 axis, float guessY) =>
-        Rest(scene.World, scene.Lease, tuning, axis, guessY);
+        Rest(scene.Physics, scene.Lease, tuning, axis, guessY);
 
     // A scene's queries through a CountingQueryView over a real view with no exclusions, under one lease taken
     // through the view. The scene's own lease must stay untouched while this is alive.
@@ -62,7 +62,7 @@ public class GroundScenarioTests(ITestOutputHelper output)
 
         internal Counted(FootSupportScene scene)
         {
-            _inner = scene.World.CreateQueryViewExcludingStatics([]);
+            _inner = scene.Physics.CreateQueryViewExcludingStatics([]);
             View = new CountingQueryView(_inner);
             Lease = View.AcquireQueryReadLease();
         }
@@ -182,7 +182,7 @@ public class GroundScenarioTests(ITestOutputHelper output)
         bool reached = false;
         for (int tick = 1; tick <= 150 && !reached; tick++)
         {
-            SupportSample start = Support(scene.World, scene.Lease, Tuning, Axis(feet), feet.Y);
+            SupportSample start = Support(scene.Physics, scene.Lease, Tuning, Axis(feet), feet.Y);
             GroundStepResult result = Step(scene, Tuning, feet, move);
             double explained = start.Status is SupportStatus.Walkable or SupportStatus.Steep
                 ? PlaneAt(start, Axis(feet), Axis(result.Feet)) - start.Height
@@ -463,11 +463,11 @@ public class GroundScenarioTests(ITestOutputHelper output)
     {
         (FootSupportScene built, FootSupportQuery query) = CostScene(name);
         using FootSupportScene scene = built;
-        SupportSample warm = FootSupport.Find(null, null, scene.World, scene.Lease, query);
+        SupportSample warm = FootSupport.Find(null, null, scene.Physics, scene.Lease, query);
 
         SupportSample support = default;
         long allocated = AllocationMeasurement.Measure($"{nameof(SupportFindAllocation)} {name}", () =>
-            support = FootSupport.Find(null, null, scene.World, scene.Lease, query));
+            support = FootSupport.Find(null, null, scene.Physics, scene.Lease, query));
 
         output.WriteLine($"ALLOC {name}: {allocated} bytes, status {support.Status} (warm {warm.Status}), " +
             $"stack at most {SupportFindStackBytes()} bytes");

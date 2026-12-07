@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Physics.Geometry;
 
 namespace KhaozEngine.Physics.Jolt;
 
@@ -13,7 +14,7 @@ public enum JoltWorkerMode
 public readonly record struct JoltWorldOptions(Vector3 Gravity, uint BodyCapacity, uint PairCapacity,
     uint ContactCapacity, uint ScratchCapacity, JoltWorkerMode WorkerMode)
 {
-    public static JoltWorldOptions Default { get; } = new(new Vector3(0f, -9.81f, 0f), 4096, 8192, 8192,
+    public static JoltWorldOptions Default { get; } = new(new Vector3(0f, -9.81f, 0f), 65_536, 8192, 8192,
         16 * 1024 * 1024, JoltWorkerMode.Single);
 }
 
@@ -25,6 +26,10 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
     private readonly JoltEvidencePublisher _proofEvidence;
     private readonly JoltFootprintWorkspacePool _footprintWorkspaces = new();
     private readonly JoltContactWorkspacePool _contactWorkspaces = new();
+    private readonly JoltProofWorkspacePool<CapsuleSweepProofScratch> _sweepWorkspaces = new(static () => new());
+    private readonly JoltProofWorkspacePool<CapsuleFeatureWorkspace> _featureWorkspaces = new(static () => new());
+    private readonly JoltProofWorkspacePool<JoltNeighborhoodWorkspace> _neighborhoodWorkspaces = new(static () => new());
+    private readonly JoltProofWorkspacePool<JoltStaticEvidence> _evidenceWorkspaces = new(static () => new());
 
     private readonly JoltWorldGate _gate = new();
     private bool _disposed;
@@ -73,7 +78,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
             contact_capacity = options.ContactCapacity,
             scratch_capacity = options.ScratchCapacity,
             worker_mode = (uint)options.WorkerMode,
-        });
+        }, evidenceReadInterceptor);
         try
         {
             return new JoltPhysicsWorld(native, evidenceReadInterceptor);
@@ -188,6 +193,10 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
         _proofEvidence.Clear();
         _footprintWorkspaces.Dispose();
         _contactWorkspaces.Dispose();
+        _sweepWorkspaces.Dispose();
+        _featureWorkspaces.Dispose();
+        _neighborhoodWorkspaces.Dispose();
+        _evidenceWorkspaces.Dispose();
         _statics.Clear();
         _dynamics.Clear();
         _constraints.Clear();

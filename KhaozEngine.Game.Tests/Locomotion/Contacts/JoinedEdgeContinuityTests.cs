@@ -8,6 +8,7 @@ using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
@@ -43,32 +44,38 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         return new Pose(-BoxHalf.Y * up - BoxHalf.X * across, orientation);
     }
 
-    internal static FootSupportScene Partition(string partition) => partition switch
+    internal static FootSupportScene Partition(string partition, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) => (partition switch
     {
-        "one-polygon" => new FootSupportScene(SceneVariant.Box).Add("a", new BoxShape(BoxHalf), BoxPose()),
-        "one-mesh" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", [.. TriangleA(), .. TriangleB()]),
-        "split-statics" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", TriangleA()).Mesh("b", TriangleB()),
+        "one-polygon" => new FootSupportScene(SceneVariant.Box, candidate: candidate).Add("a", new BoxShape(BoxHalf), BoxPose()),
+        "one-mesh" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", [.. TriangleA(), .. TriangleB()]),
+        "split-statics" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", TriangleA()).Mesh("b", TriangleB()),
         // B moved 0.001 along +Z, beyond the unchanged 0.0001 join band, in one mesh or as its own static.
-        "gap-mesh" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", [.. TriangleA(), .. GappedB()]),
-        "gap-statics" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", TriangleA()).Mesh("b", GappedB()),
+        "gap-mesh" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", [.. TriangleA(), .. GappedB()]),
+        "gap-statics" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", TriangleA()).Mesh("b", GappedB()),
         // Three coplanar pieces over z [-1, -0.05], [-0.05, 0.05] and [0.05, 1], two triangles each, in one mesh.
         // Elements 0 and 1 are piece A, 2 and 3 piece B and 4 and 5 piece C.
-        "strip" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", [
+        "strip" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", [
             .. Up(V(0, -1), V(0, -0.05f), V(-1, -0.05f)), .. Up(V(-1, -1), V(0, -1), V(-1, -0.05f)),
             .. Up(V(-1, -0.05f), V(0, -0.05f), V(0, 0.05f)), .. Up(V(-1, -0.05f), V(0, 0.05f), V(-1, 0.05f)),
             .. Up(V(0, 0.05f), V(0, 1), V(-1, 0.05f)), .. Up(V(-1, 0.05f), V(0, 1), V(-1, 1))]),
         _ => throw new ArgumentOutOfRangeException(nameof(partition)),
-    };
+    }).CaptureFacesBeforeQueries();
 
     static Vector3[] GappedB() => Up(V(-1, 0.001f), V(0, 0.001f), V(0, 1));
 
     static string[] Statics(string partition) => partition is "split-statics" or "gap-statics" ? ["a", "b"] : ["a"];
 
     // The installed faces in binary64: the box from its float half extents and pose, a mesh from the backend.
-    static List<OracleFace> Faces(FootSupportScene scene, string partition, string name) =>
-        partition == "one-polygon"
-            ? SupportNeighborhoodOracle.Box(scene[name], BoxHalf, scene.PoseOf(name))
-            : scene.InstalledFaces(name);
+    static List<OracleFace> Faces(FootSupportScene scene, string partition, string name, bool authored)
+    {
+        if (partition != "one-polygon") return scene.InstalledFaces(name);
+        Pose pose = scene.PoseOf(name);
+        return scene.Physics is JoltPhysicsWorld
+            ? authored ? [.. SupportNeighborhoodOracle.FixtureFaces(scene[name], new BoxShape(BoxHalf), pose,
+                InstalledPoseOracle.NormalizedIdeal(pose.Orientation))]
+                : scene.InstalledFaces(name)
+            : SupportNeighborhoodOracle.Box(scene[name], BoxHalf, pose);
+    }
 
     static FootSupportQuery Query(Vector2 axis, float feetY) =>
         new(axis, feetY, FootRadius, Reach, Reach, CosMaxSlope);
@@ -81,12 +88,12 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
     internal readonly record struct Expected(double Height, StaticHandle Static, int ElementId);
 
     internal static Expected Oracle(FootSupportScene scene, string partition, Vector2 axis, double radius = FootRadius,
-        double cosine = 0)
+        double cosine = 0, bool authored = false)
     {
         cosine = cosine == 0 ? CosMaxSlope : cosine;
         Expected best = new(double.NegativeInfinity, default, -1);
         foreach (string name in Statics(partition))
-            foreach (OracleFace face in Faces(scene, partition, name))
+            foreach (OracleFace face in Faces(scene, partition, name, authored))
             {
                 OracleVector[] v = face.Vertices;
                 OracleVector n = OracleVector.Cross(v[1] - v[0], v[2] - v[0]);
@@ -94,7 +101,9 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
                 if (!(Math.Abs(n.Y) / length >= cosine)) continue;
                 double gx = -n.X / n.Y, gz = -n.Z / n.Y;
                 double Plane(double x, double z) => v[0].Y + gx * (x - v[0].X) + gz * (z - v[0].Z);
-                double? maximum = DiscMaximum(v, axis, radius, gx, gz, Plane);
+                double? maximum = partition == "one-polygon" && scene.Physics is JoltPhysicsWorld && !authored
+                    ? SupportFootprintExactOracle.Disc(face, axis.X, axis.Y, InstalledPoseOracle.R.From(radius))?.Maximum.Middle
+                    : DiscMaximum(v, axis, radius, gx, gz, Plane);
                 if (maximum is not double top) continue;
                 double height = Math.Min(top, Plane(axis.X, axis.Y));
                 if (height > best.Height) best = new(height, face.Static, face.ElementId);
@@ -182,7 +191,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
     internal static bool? RawJoin(FootSupportScene scene, IPhysicsQueryLease lease, in FootSupportQuery query,
         in SupportSample a, in SupportSample b)
     {
-        RawFootprint raw = RawFootprint.Query(scene.World, lease, query);
+        RawFootprint raw = RawFootprint.Query(scene.Physics, lease, query);
         Assert.Equal(CapsuleFeatureStatus.Complete, raw.Result.Status);
         int i = raw.IndexOf(a), j = raw.IndexOf(b);
         if (i < 0 || j < 0) return null;
@@ -219,7 +228,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
             Queries = new DryContactQueryContext(null, null, world, lease, tuning ?? Tuning, null, Memo);
         }
 
-        internal OpenInterval(FootSupportScene scene) : this(scene.World, scene.Lease) { }
+        internal OpenInterval(FootSupportScene scene) : this(scene.Physics, scene.Lease) { }
 
         internal SupportRequestMemo Memo { get; } = new();
         internal ContactQueryContext Queries { get; }
@@ -267,11 +276,19 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         if (reverse) (from, to) = (to, from);
         Expected origin = Oracle(scene, partition, from), expected = Oracle(scene, partition, to);
         double longitudinal = (double)to.Y + Math.Sqrt((double)FootRadius * FootRadius - (double)to.X * to.X);
-        Assert.InRange(Math.Abs(expected.Height - 0.7f * longitudinal), 0, 1e-6);
+        if (partition == "one-polygon" && scene.Physics is JoltPhysicsWorld)
+        {
+            double drift = scene.InstallationDrift(scene["a"]);
+            AssertAuthoredHeight(scene, partition, from, origin.Height, drift);
+            double authored = AssertAuthoredHeight(scene, partition, to, expected.Height, drift);
+            Assert.InRange(Math.Abs(authored - 0.7f * longitudinal), 0, 1e-6);
+        }
+        else Assert.InRange(Math.Abs(expected.Height - 0.7f * longitudinal), 0, 1e-6);
         float startFeetY = (float)origin.Height;
         SupportSample start = Find(queries, from, startFeetY);
         Assert.Equal(SupportStatus.Walkable, start.Status);
-        Assert.True(Math.Abs((double)start.Height - origin.Height) <= start.HeightError);
+        Assert.True(Math.Abs((double)start.Height - origin.Height) <= start.HeightError,
+            $"Installed plane height {origin.Height:R} was outside support {start.Height:R} +/- {start.HeightError:R}.");
 
         GroundSeatResult seat = GroundSeat.Resolve(queries, start, from, startFeetY, to, Vector2.Normalize(to - from),
             FootRadius, Tuning, CosMaxSlope);
@@ -299,6 +316,17 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
             $"{seat.FeetY:R} against {expected.Height:R} within {seat.Support.HeightError:R}");
     }
 
+    static double AssertAuthoredHeight(FootSupportScene scene, string partition, Vector2 axis,
+        double represented, double drift)
+    {
+        // The aperture moves by at most the placement bound, and the axis-plane cap also depends on grade.
+        double heightDrift = drift * (1 + Math.Sqrt(2) * 0.7f);
+        double lower = Oracle(scene, partition, axis, FootRadius - drift, authored: true).Height - heightDrift;
+        double upper = Oracle(scene, partition, axis, FootRadius + drift, authored: true).Height + heightDrift;
+        Assert.InRange(represented, lower, upper);
+        return Oracle(scene, partition, axis, authored: true).Height;
+    }
+
     // A 0.001 crack and a transitive A-B-C chain both leave the selected pair without a direct join, so the crossing
     // keeps the unjoined residual: at these overhung endpoints the level rise.
     [Theory]
@@ -313,7 +341,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         using var interval = new OpenInterval(scene);
         var (start, seat, startFeetY) = Cross(interval.Queries, scene, partition, from, to);
         FootSupportQuery target = GroundSeat.Query(to, start, startFeetY, FootRadius, Tuning, CosMaxSlope);
-        RawFootprint raw = RawFootprint.Query(scene.World, scene.Lease, target);
+        RawFootprint raw = RawFootprint.Query(scene.Physics, scene.Lease, target);
         int a = raw.IndexOf(start), c = raw.IndexOf(seat.Support);
         Assert.True(a >= 0 && c >= 0 && a != c, $"members {a} and {c}");
         Assert.False(raw.Joined(a, c) || raw.Joined(c, a));
@@ -403,7 +431,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
     public void JoinedEdgeGradeExcessAndDropsKeepTheClimbBudget(string partition, bool reverse)
     {
         using FootSupportScene scene = Partition(partition);
-        SupportSample installed = Find(DryQueries.For(null, null, scene.World, scene.Lease, Tuning),
+        SupportSample installed = Find(DryQueries.For(null, null, scene.Physics, scene.Lease, Tuning),
             new(0.18f, -0.125f), (float)Oracle(scene, partition, new(0.18f, -0.125f)).Height);
         SupportSample Flat(float height, float error) => new(SupportStatus.Walkable, height, error, Vector3.UnitY,
             installed.Static, installed.FeatureId, new(0, height, 0));
@@ -495,7 +523,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
     public void JoinedEdgeEvidenceSurvivesScratchButNotItsInterval()
     {
         using FootSupportScene scene = Partition("one-mesh");
-        BepuPhysicsWorld world = scene.World;
+        IPhysicsWorld world = scene.Physics;
         Vector2 from = new(0.18f, -0.125f), to = new(0.18f, -0.025f);
         float feet = (float)Oracle(scene, "one-mesh", from).Height;
         FootSupportQuery startQuery = Query(from, feet);
@@ -503,7 +531,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         // A view is created and released outside any read interval.
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
         var memo = new SupportRequestMemo();
-        IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+        IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         memo.Open(lease);
         try { AcrossIntervals(scene, world, view, lease, memo, from, to, startQuery, targetQuery); }
         finally
@@ -513,7 +541,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         }
     }
 
-    void AcrossIntervals(FootSupportScene scene, BepuPhysicsWorld world, IPhysicsWorld view, IPhysicsQueryLease lease,
+    void AcrossIntervals(FootSupportScene scene, IPhysicsWorld world, IPhysicsWorld view, IPhysicsQueryLease lease,
         SupportRequestMemo memo, Vector2 from, Vector2 to, FootSupportQuery startQuery, FootSupportQuery targetQuery)
     {
         SupportSample Read(IPhysicsWorld receiver, IPhysicsQueryLease interval, in FootSupportQuery query) =>
@@ -578,7 +606,8 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         // Another selected view over the same lease is another receiver, and another thread is not the interval's.
         SupportSample viewed = Read(view, lease, targetQuery);
         Assert.Equal(target, viewed);
-        Assert.Throws<InvalidOperationException>(() => SupportContinuity.IsContinuous(start, from, viewed, to, CosMaxSlope));
+        PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+            () => SupportContinuity.IsContinuous(start, from, viewed, to, CosMaxSlope));
         Exception? foreign = null;
         var thread = new Thread(() =>
         {
@@ -604,7 +633,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
 
         // A same-generation replacement reopens the same arena and reuses its slots. The closed interval's handles name
         // those slots but not the new epoch, so they cannot read the new rows.
-        using (IPhysicsQueryLease replacement = world.AcquireQueryReadLease())
+        using (IPhysicsQueryLease replacement = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
         {
             Assert.Equal(generation, replacement.GeometryGeneration);
             memo.Open(replacement);
@@ -630,7 +659,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         StaticHandle reinstalled = world.AddStatic(new TriangleMeshShape([.. TriangleA(), .. TriangleB()],
             [0, 1, 2, 3, 4, 5]), Pose.Identity);
         output.WriteLine($"static {original} reinstalled as {reinstalled}");
-        using (IPhysicsQueryLease rebuilt = world.AcquireQueryReadLease())
+        using (IPhysicsQueryLease rebuilt = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
         {
             Assert.NotEqual(generation, rebuilt.GeometryGeneration);
             memo.Open(rebuilt);
@@ -641,7 +670,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
             memo.Close();
         }
         world.Rebase(new(1, 0, 0));
-        using (IPhysicsQueryLease rebased = world.AcquireQueryReadLease())
+        using (IPhysicsQueryLease rebased = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
         {
             memo.Open(rebased);
             Assert.Throws<InvalidOperationException>(() =>
@@ -659,8 +688,8 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         using (FootSupportScene full = Fan(SupportFootprintResult.MaximumElements))
         {
             using var interval = new OpenInterval(full);
-            SupportSample sample = FootSupport.Find(null, full.World, full.Lease, query, null, interval.Memo);
-            RawFootprint raw = RawFootprint.Query(full.World, full.Lease, query);
+            SupportSample sample = FootSupport.Find(null, full.Physics, full.Lease, query, null, interval.Memo);
+            RawFootprint raw = RawFootprint.Query(full.Physics, full.Lease, query);
             Assert.Equal(SupportStatus.Walkable, sample.Status);
             Assert.Equal(SupportFootprintResult.MaximumElements, raw.Result.Members);
             int selected = raw.IndexOf(sample);
@@ -672,11 +701,11 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         }
         using FootSupportScene over = Fan(SupportFootprintResult.MaximumElements + 1);
         using var refusing = new OpenInterval(over);
-        SupportSample refused = FootSupport.Find(null, over.World, over.Lease, query, null, refusing.Memo);
+        SupportSample refused = FootSupport.Find(null, over.Physics, over.Lease, query, null, refusing.Memo);
         Assert.Equal(SupportStatus.Refused, refused.Status);
         Assert.True(refused.Continuity.IsEmpty);
         Assert.Equal(0, refusing.Memo.Arena.Count);
-        RawFootprint capacity = RawFootprint.Query(over.World, over.Lease, query);
+        RawFootprint capacity = RawFootprint.Query(over.Physics, over.Lease, query);
         Assert.Equal(CapsuleFeatureStatus.CapacityExceeded, capacity.Result.Status);
         Assert.Equal(SupportFootprintResult.MaximumElements + 1, capacity.Result.RequiredElements);
         Assert.All(capacity.Joins, word => Assert.Equal(0UL, word));
@@ -704,18 +733,18 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
             SupportNeighborhoodJoins.Joined(west, unresolved, request.ContactBand, new()));
 
         using var installed = new SupportFootprintScene();
-        using IPhysicsQueryLease lease = installed.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)installed.Physics).AcquireQueryReadLease();
         var collector = new SupportFootprintCollector();
         Assert.True(collector.Begin(request));
         collector.SeedMembersForTests([(west, westValue), (unresolved, eastValue)]);
         var raw = new RawFootprint();
-        raw.Result = collector.Commit(installed.World, lease,
+        raw.Result = collector.Commit(installed.Physics, lease,
             raw.Members, raw.Joins, true);
         Assert.Equal(CapsuleFeatureStatus.Unsupported, raw.Result.Status);
         Assert.Equal(0, raw.Result.Members);
         Assert.All(raw.Members, member => Assert.Equal(default, member));
         Assert.All(raw.Joins, word => Assert.Equal(0UL, word));
-        Assert.Equal(-1, SupportCertification.CertifyFootprint((IPhysicsSupportFootprint)installed.World, lease,
+        Assert.Equal(-1, SupportCertification.CertifyFootprint((IPhysicsSupportFootprint)installed.Physics, lease,
             raw.Result, raw.Members, raw.Joins, request.Axis, request.CosMaxSlope,
             new FootprintContribution[2 * SupportFootprintResult.MaximumElements]));
         FootSupportQuery query = Query(request.Axis, 0);

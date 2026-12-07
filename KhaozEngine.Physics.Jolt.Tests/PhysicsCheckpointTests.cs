@@ -336,6 +336,29 @@ public sealed class PhysicsCheckpointTests
     }
 
     [NativeFact]
+    public void RestoreRequiresTheEnvelopeOriginToMatchTheNativeFrame()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var frame = new Vector3(16, -2, 4);
+        world.Rebase(frame);
+        world.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
+        var checkpoint = world.ReadCheckpoint();
+        using var control = JoltPhysicsWorld.Restore(checkpoint);
+        Assert.Equal(frame, control.Origin);
+        using var lease = control.AcquireQueryReadLease();
+        Assert.Equal(frame, lease.Origin);
+
+        int metadata = 16 + BinaryPrimitives.ReadInt32LittleEndian(checkpoint.AsSpan(8));
+        BinaryPrimitives.WriteSingleLittleEndian(checkpoint.AsSpan(metadata + 3 * sizeof(long)), 17);
+        Seal(checkpoint);
+        var refused = Assert.Throws<PhysicsCheckpointException>(() =>
+        {
+            using var restored = JoltPhysicsWorld.Restore(checkpoint);
+        });
+        Assert.Equal(PhysicsCheckpointFailure.Corrupt, refused.Reason);
+    }
+
+    [NativeFact]
     public void RestoreRefusesCoherentPacketWhenLiveEvidenceDoesNotMatchItsOwner()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

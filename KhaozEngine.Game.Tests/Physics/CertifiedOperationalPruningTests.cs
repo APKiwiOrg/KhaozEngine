@@ -96,7 +96,7 @@ public sealed class CertifiedOperationalPruningTests
     [InlineData(true, true)]
     public void UnboundedOperationalEnclosureRetainsCandidatesForLeafRefusal(bool view, bool dimensions)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new SphereShape(1), Pose.At(new(-1.25001f, 0, 0)));
         Vector3 centre = new(float.MaxValue / 32, 0, 0);
         // The original aperture remains finite, but the operational spacing account
@@ -113,7 +113,7 @@ public sealed class CertifiedOperationalPruningTests
         return CapsuleGeneralSweep.SweepLeaf(leaf, new(0.25f, 0), centre, delta, ref work, new CapsuleSweepScratch());
     }
 
-    static StaticHandle Decoy(BepuPhysicsWorld world) =>
+    static StaticHandle Decoy(IPhysicsWorld world) =>
         world.AddStatic(new BoxShape(new(0.25f)), Pose.At(new(0, 10, 0)));
 
     static PhysicsShape Shape(string family) => family switch

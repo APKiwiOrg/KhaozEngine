@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -28,7 +28,7 @@ public class SwimTraversalProbeTests
     [Fact]
     public void FloatEdgeAcrossDeepWaterIsAccepted()
     {
-        using BepuPhysicsWorld world = PoolWorld();
+        using IPhysicsWorld world = PoolWorld();
         GroundMoveContext context = PoolContext(world);
         Vector3 from = new(-0.5f, FloatY, 0f), to = new(0.5f, FloatY, 0f);
 
@@ -40,7 +40,7 @@ public class SwimTraversalProbeTests
     [Fact]
     public void FloatHoldIsRefusedWhenGroundHeightLiesAboveTheFloatLine()
     {
-        using BepuPhysicsWorld world = PoolWorld();
+        using IPhysicsWorld world = PoolWorld();
         var flat = new GroundMoveContext((_, _) => 0f, physics: world, medium: PoolMedium);
         Vector3 feet = new(0f, FloatY, 0f);
 
@@ -51,7 +51,7 @@ public class SwimTraversalProbeTests
     [Fact]
     public void NarrowDeckBetweenCellCentresIsRefusedByClearance()
     {
-        using BepuPhysicsWorld world = PoolWorld();
+        using IPhysicsWorld world = PoolWorld();
         // 0.1 m wide in X, centred at x 0.25, underside 0.49 m above the float feet.
         float underside = FloatY + 0.49f;
         world.AddStatic(new BoxShape(new Vector3(0.05f, 0.05f, 1f)), Pose.At(new Vector3(0.25f, underside + 0.05f, 0f)));
@@ -69,7 +69,7 @@ public class SwimTraversalProbeTests
     [Fact]
     public void PostBesideTheLineRefusesFloatEdges()
     {
-        using BepuPhysicsWorld world = PoolWorld();
+        using IPhysicsWorld world = PoolWorld();
         world.AddStatic(new BoxShape(new Vector3(0.1f, 1.5f, 0.1f)), Pose.At(new Vector3(0f, -0.5f, 0.25f)));
         GroundMoveContext context = PoolContext(world);
         Vector3 from = new(-0.5f, FloatY, 0f), to = new(0.5f, FloatY, 0f);
@@ -83,7 +83,7 @@ public class SwimTraversalProbeTests
     [Fact]
     public void ZeroSwimSpeedRefusesFloatEdges()
     {
-        using BepuPhysicsWorld world = PoolWorld();
+        using IPhysicsWorld world = PoolWorld();
         GroundMoveContext context = PoolContext(world);
         MoveTuning still = Duck with { SwimSpeed = 0f };
         Vector3 from = new(-0.5f, FloatY, 0f), to = new(0.5f, FloatY, 0f);
@@ -96,7 +96,7 @@ public class SwimTraversalProbeTests
     [Fact]
     public void SliceTravelNeverExceedsTheRadius()
     {
-        using BepuPhysicsWorld world = PoolWorld();
+        using IPhysicsWorld world = PoolWorld();
         var positions = new List<Vector2>();
         var context = new GroundMoveContext((x, z) =>
         {
@@ -137,7 +137,7 @@ public class SwimTraversalProbeTests
     {
         // Wading at bed -0.3, floating over bed -0.38. Swimming starts on the terrace at -0.34 from x 4.
         Vector3 wade = new(3.625f, RampBed(3.625f), 0f), afloat = new(4.625f, FloatY, 0f);
-        using (BepuPhysicsWorld world = RampWorld())
+        using (IPhysicsWorld world = RampWorld())
         {
             GroundMoveContext context = RampContext(world);
             Assert.True(Probe(context, Duck, wade, false, afloat, true));
@@ -147,7 +147,7 @@ public class SwimTraversalProbeTests
         // A beam over the swimming stretch only: its underside is below a floating capsule's top, and the walking
         // stretch stays more than a radius away from it. The core does not collide a swimmer, so only the clearance
         // check can refuse these edges.
-        using BepuPhysicsWorld beamed = RampWorld();
+        using IPhysicsWorld beamed = RampWorld();
         beamed.AddStatic(new BoxShape(new Vector3(0.02f, 0.075f, 2f)), Pose.At(new Vector3(4.25f, 0.225f, 0f)));
         GroundMoveContext blocked = RampContext(beamed);
         Assert.True(Probe(blocked, Duck, wade, false, wade, false));
@@ -159,7 +159,7 @@ public class SwimTraversalProbeTests
     [Fact]
     public void BedGrazeNearTheShoreIsClear()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(4f, 1f, 4f)), Pose.At(new Vector3(0f, -1f, 0f)));
         var context = new GroundMoveContext((_, _) => 0f, physics: world);
 
@@ -178,9 +178,9 @@ public class SwimTraversalProbeTests
         new((x, _) => RampBed(x), physics: world, medium: (_, _, feetY) => new MovementMedium(0f, feetY < 0f, zoneScale));
 
     /// <summary>The physics of <see cref="RampBed"/>: a land box, 30 terrace boxes and a bed box beyond.</summary>
-    internal static BepuPhysicsWorld RampWorld()
+    internal static IPhysicsWorld RampWorld()
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(4f, 0.1f, 8f)), Pose.At(new Vector3(-4f, -0.1f, 0f)));
         for (int k = 0; k < 30; k++)
         {
@@ -202,9 +202,10 @@ public class SwimTraversalProbeTests
         new((x, z) => InPit(x, z) ? -2f : 0f, physics: world, medium: PoolMedium);
 
     /// <summary>A flat floor with its top at 0 around a 3 m square pit whose bed is at -2.</summary>
-    internal static BepuPhysicsWorld PoolWorld()
+    internal static IPhysicsWorld PoolWorld() => PoolWorld(PhysicsBackendWorlds.CreateDefault());
+
+    internal static IPhysicsWorld PoolWorld(IPhysicsWorld world)
     {
-        var world = new BepuPhysicsWorld();
         float side = (8f - PitHalf) / 2f, centre = PitHalf + side;
         world.AddStatic(new BoxShape(new Vector3(side, 0.1f, 8f)), Pose.At(new Vector3(-centre, -0.1f, 0f)));
         world.AddStatic(new BoxShape(new Vector3(side, 0.1f, 8f)), Pose.At(new Vector3(centre, -0.1f, 0f)));

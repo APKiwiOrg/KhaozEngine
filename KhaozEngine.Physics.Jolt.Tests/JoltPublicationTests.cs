@@ -13,20 +13,32 @@ public sealed class JoltPublicationTests
     private const float Tick = 1f / 60f;
     private static readonly TriangleMeshShape Triangle = new([new(-2, 0, -2), new(2, 0, -2), new(-2, 0, 2)], [0, 1, 2]);
 
-    [NativeFact]
-    public unsafe void RebaseRefusesMissingProofBeforePublishingTheNewFrame()
+    [NativeTheory]
+    [InlineData("manifest")]
+    [InlineData("aligned bounds")]
+    [InlineData("rotated bounds")]
+    public unsafe void RebaseRefusesInvalidProofBeforePublishingTheNewFrame(string fault)
     {
         bool inject = false;
         bool refuseLiveCopy = false;
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default,
             (bool shape, uint kind, void* payload, int status, ref khaoz_counts counts) =>
             {
-                if (refuseLiveCopy && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS)
+                if (refuseLiveCopy && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE)
                     return (int)khaoz_status_code.KHAOZ_ERROR_INTERNAL;
-                return inject ? LoseRecord("manifest", shape, kind, payload, status, ref counts) : status;
+                if (!inject) return status;
+                if (fault == "manifest") return LoseRecord(fault, shape, kind, payload, status, ref counts);
+                if (!shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_REBASE_LEAF_EVIDENCE && payload is not null && status == 0)
+                {
+                    ref var row = ref ((khaoz_leaf_evidence*)payload)->bounds;
+                    row.minimum.x = row.pose.position.x;
+                }
+                return status;
             });
-        world.Step(Tick);
-        var floor = world.AddStatic(new BoxShape(new(1, 0.5f, 1)), Pose.At(new(0, -0.5f, 0)));
+        if (fault == "manifest") world.Step(Tick);
+        var rotation = fault == "rotated bounds" ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f) : Quaternion.Identity;
+        var floor = world.AddStatic(new BoxShape(new(1, 0.5f, 1)), new Pose(new(0, -0.5f, 0), rotation));
+        if (fault != "manifest") world.Step(Tick);
         long staticGeneration = world.StaticGeometryGeneration;
         long geometryGeneration;
         using (var before = world.AcquireQueryReadLease())
@@ -50,7 +62,7 @@ public sealed class JoltPublicationTests
         inject = false;
         world.Rebase(origin);
         Assert.Equal(origin, world.Origin);
-        Assert.Equal(staticGeneration + 1, world.StaticGeometryGeneration);
+        Assert.Equal(staticGeneration, world.StaticGeometryGeneration);
         Assert.Equal(1ul, world.CompletedTick);
         refuseLiveCopy = true;
         using var lease = world.AcquireQueryReadLease();
@@ -89,7 +101,7 @@ public sealed class JoltPublicationTests
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default,
             (bool shape, uint kind, void* payload, int status, ref khaoz_counts counts) =>
             {
-                if (reject && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS &&
+                if (reject && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_EVIDENCE &&
                     payload is not null && status == 0)
                     counts.written--;
                 return status;
@@ -172,6 +184,15 @@ public sealed class JoltPublicationTests
         Assert.Empty(world.ReadCompletedLeafBounds().ToArray());
         var stopped = Assert.Throws<PhysicsWorldException>(() => world.Raycast(Vector3.UnitY, -Vector3.UnitY, 2, out _));
         Assert.Equal(PhysicsWorldFailureReason.Faulted, stopped.Reason);
+        var replacementPose = Pose.At(new(8, 0, 0));
+        var replacementShape = new BoxShape(Vector3.One);
+        var armed = Assert.Throws<PhysicsWorldException>(() => world.AddStatic(replacementShape, replacementPose));
+        Assert.Equal(PhysicsWorldFailureReason.Faulted, armed.Reason);
+        inject = false;
+        var disarmed = Assert.Throws<PhysicsWorldException>(() => world.AddStatic(replacementShape, replacementPose));
+        Assert.Equal(PhysicsWorldFailureReason.Faulted, disarmed.Reason);
+        Assert.Equal(completed, world.CompletedTick);
+        Assert.Empty(world.ReadCompletedLeafBounds().ToArray());
     }
 
     [NativeTheory]

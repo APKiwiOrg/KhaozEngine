@@ -1,19 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using BepuPhysics.Collidables;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
-using BepuSim = BepuPhysics.Simulation;
 
 namespace KhaozEngine.Tests.Physics;
 
 // Independent configuration-space oracle. The moving axis is absorbed into a finite convex hull.
 // Hull facets are discovered by exhaustive rational sidedness, rather than the production regimes.
 // All allocation and exact rational root isolation belong outside allocation measurement windows.
-internal static class CertifiedSweepExactOracle
+internal static partial class CertifiedSweepExactOracle
 {
     internal static bool WithinArrivalBall(Vector3 actual, Vector3 target, float radius)
     {
@@ -27,24 +24,18 @@ internal static class CertifiedSweepExactOracle
     // Independent rational predicates for point probes. The entry fixtures use a signed
     // permutation and a path whose midpoint is inside the solid. Convexity then makes
     // bisection on the initial half-path an independent first-event oracle.
-    internal static (double Lower, double Upper) CurvedEntry(BepuPhysicsWorld world, StaticHandle handle,
+    internal static (double Lower, double Upper) CurvedEntry(PhysicsShape leaf, Pose pose, Vector3 centre,
+        float radius, Vector3 delta) => leaf switch
+    {
+        SphereShape sphere => CurvedEntry(pose, R.From(sphere.Radius), R.Zero, false, centre, radius, delta),
+        CapsuleShape capsule => CurvedEntry(pose, R.From(capsule.Radius), R.From(capsule.Length / 2), false, centre, radius, delta),
+        CylinderShape cylinder => CurvedEntry(pose, R.From(cylinder.Radius), R.From(cylinder.Length / 2), true, centre, radius, delta),
+        _ => throw new ArgumentException("Expected a curved leaf.", nameof(leaf)),
+    };
+
+    static (double Lower, double Upper) CurvedEntry(Pose pose, R leafRadius, R half, bool cylinder,
         Vector3 centre, float radius, Vector3 delta)
     {
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        var simulation = CertifiedGeneralSweepFixture.Sim(world);
-        var entry = CertifiedGeneralSweepFixture.Static(world, handle);
-        simulation.Statics.GetDescription(entry.Handle, out var installed);
-        var pose = installed.Pose;
-        TypedIndex index = entry.Shape;
-        if (index.Type == default(Compound).TypeId)
-        {
-            ref Compound wrapper = ref simulation.Shapes.GetShape<Compound>(index.Index);
-            Assert.Equal(1, wrapper.Children.Length);
-            var child = wrapper.Children[0];
-            Compound.GetWorldPose(child.LocalPose, pose, out var composed);
-            pose = composed;
-            index = child.ShapeIndex;
-        }
         M map = Real(pose.Orientation);
         Assert.Equal(R.One, V.Dot(map.X, map.X));
         Assert.Equal(R.One, V.Dot(map.Y, map.Y));
@@ -52,23 +43,6 @@ internal static class CertifiedSweepExactOracle
         Assert.Equal(R.Zero, V.Dot(map.X, map.Y));
         Assert.Equal(R.Zero, V.Dot(map.X, map.Z));
         Assert.Equal(R.Zero, V.Dot(map.Y, map.Z));
-        R leafRadius, half;
-        bool cylinder = index.Type == default(Cylinder).TypeId;
-        if (cylinder)
-        {
-            ref Cylinder shape = ref simulation.Shapes.GetShape<Cylinder>(index.Index);
-            leafRadius = R.From(shape.Radius); half = R.From(shape.HalfLength);
-        }
-        else if (index.Type == default(Capsule).TypeId)
-        {
-            ref Capsule shape = ref simulation.Shapes.GetShape<Capsule>(index.Index);
-            leafRadius = R.From(shape.Radius); half = R.From(shape.HalfLength);
-        }
-        else
-        {
-            Assert.Equal(default(Sphere).TypeId, index.Type);
-            leafRadius = R.From(simulation.Shapes.GetShape<Sphere>(index.Index).Radius); half = R.Zero;
-        }
         V start = map.Transpose.Apply(V.From(centre) - V.From(pose.Position));
         V motion = map.Transpose.Apply(V.From(delta));
         bool Contact(R t)
@@ -94,55 +68,27 @@ internal static class CertifiedSweepExactOracle
         return (Down(lo * length.Lower), Up(hi * length.Upper));
     }
 
-    internal static (double Lower, double Upper) BoxEntry(BepuPhysicsWorld world, StaticHandle handle,
+    internal static (double Lower, double Upper) BoxEntry(Vector3 halfExtents, Pose pose,
         Vector3 centre, float radius, float halfCylinderLength, Vector3 delta)
     {
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        var simulation = world.SimulationForTests;
-        var handles = world.StaticHandlesForTests;
-        var entry = handles[handle.Value];
-        simulation.Statics.GetDescription(entry.Handle, out var installed);
-        Assert.Equal(default(Box).TypeId, entry.Shape.Type);
-        ref Box box = ref simulation.Shapes.GetShape<Box>(entry.Shape.Index);
-        V translation = V.From(installed.Pose.Position);
-        // Enclose the real installed polynomial and the independently evaluated represented map.
-        // Neither is replaced by a normalized quaternion or its assumed inverse.
-        var exact = Entry(Real(installed.Pose.Orientation), translation, box, centre, radius, halfCylinderLength, delta);
-        var represented = Entry(Represented(installed.Pose.Orientation), translation, box, centre, radius, halfCylinderLength, delta);
-        lease.AssertCurrent();
-        return (Math.Min(exact.Lower, represented.Lower), Math.Max(exact.Upper, represented.Upper));
+        var local = new V[8];
+        for (int i = 0; i < local.Length; i++)
+            local[i] = V.From(new Vector3((i & 1) == 0 ? -halfExtents.X : halfExtents.X,
+                (i & 2) == 0 ? -halfExtents.Y : halfExtents.Y, (i & 4) == 0 ? -halfExtents.Z : halfExtents.Z));
+        return PolyhedralEntry(local, pose, centre, radius, halfCylinderLength, delta);
     }
 
-    internal static (double Lower, double Upper) HullEntry(BepuPhysicsWorld world, StaticHandle handle,
-        Vector3 centre, float radius, float halfCylinderLength, Vector3 delta)
+    internal static (double Lower, double Upper) HullEntry(ConvexHullShape hull, Pose pose,
+        Vector3 centre, float radius, float halfCylinderLength, Vector3 delta) =>
+        PolyhedralEntry(Array.ConvertAll(hull.Points, V.From), pose, centre, radius, halfCylinderLength, delta);
+
+    internal static (double Lower, double Upper) TriangleEntry(Vector3 a, Vector3 b, Vector3 c, Pose pose,
+        Vector3 centre, float radius, float halfCylinderLength, Vector3 delta) =>
+        PolyhedralEntry([V.From(a), V.From(b), V.From(c)], pose, centre, radius, halfCylinderLength, delta);
+
+    static (double Lower, double Upper) PolyhedralEntry(IReadOnlyCollection<V> points, Pose pose, Vector3 centre,
+        float radius, float halfCylinderLength, Vector3 delta)
     {
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        var simulation = CertifiedGeneralSweepFixture.Sim(world);
-        var entry = CertifiedGeneralSweepFixture.Static(world, handle);
-        simulation.Statics.GetDescription(entry.Handle, out var installed);
-        var pose = installed.Pose;
-        TypedIndex index = entry.Shape;
-        if (index.Type == default(Compound).TypeId)
-        {
-            ref Compound compound = ref simulation.Shapes.GetShape<Compound>(index.Index);
-            Assert.Equal(1, compound.Children.Length);
-            var child = compound.Children[0];
-            Compound.GetWorldPose(child.LocalPose, pose, out var worldPose);
-            pose = worldPose;
-            index = child.ShapeIndex;
-        }
-        Assert.Equal(default(ConvexHull).TypeId, index.Type);
-        ref ConvexHull hull = ref simulation.Shapes.GetShape<ConvexHull>(index.Index);
-        var points = new HashSet<V>();
-        for (int face = 0; face < hull.FaceToVertexIndicesStart.Length; face++)
-        {
-            hull.GetVertexIndicesForFace(face, out var indices);
-            for (int i = 0; i < indices.Length; i++)
-            {
-                hull.GetPoint(indices[i], out Vector3 point);
-                points.Add(V.From(point));
-            }
-        }
         (double Lower, double Upper) Evaluate(M map)
         {
             var vertices = new V[points.Count * 2];
@@ -158,49 +104,7 @@ internal static class CertifiedSweepExactOracle
         }
         var exact = Evaluate(Real(pose.Orientation));
         var represented = Evaluate(Represented(pose.Orientation));
-        lease.AssertCurrent();
         return (Math.Min(exact.Lower, represented.Lower), Math.Max(exact.Upper, represented.Upper));
-    }
-
-    internal static (double Lower, double Upper) TriangleEntry(BepuPhysicsWorld world, StaticHandle handle,
-        int triangleIndex, Vector3 centre, float radius, float halfCylinderLength, Vector3 delta)
-    {
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        var simulation = CertifiedGeneralSweepFixture.Sim(world);
-        var entry = CertifiedGeneralSweepFixture.Static(world, handle);
-        simulation.Statics.GetDescription(entry.Handle, out var installed);
-        ref Mesh mesh = ref simulation.Shapes.GetShape<Mesh>(entry.Shape.Index);
-        mesh.GetLocalChild(triangleIndex, out Triangle triangle);
-        (double Lower, double Upper) Evaluate(M map)
-        {
-            var vertices = new List<V>();
-            foreach (Vector3 point in new[] { triangle.A, triangle.B, triangle.C })
-            {
-                V transformed = map.Apply(V.From(point)) + V.From(installed.Pose.Position);
-                V shift = V.UnitY * R.From(halfCylinderLength);
-                vertices.Add(transformed - shift); vertices.Add(transformed + shift);
-            }
-            return Entry(vertices.ToArray(), centre, radius, delta);
-        }
-        var exact = Evaluate(Real(installed.Pose.Orientation));
-        var represented = Evaluate(Represented(installed.Pose.Orientation));
-        lease.AssertCurrent();
-        return (Math.Min(exact.Lower, represented.Lower), Math.Max(exact.Upper, represented.Upper));
-    }
-
-    static (double Lower, double Upper) Entry(M map, V translation, Box box, Vector3 centre,
-        float radius, float halfCylinderLength, Vector3 delta)
-    {
-        var vertices = new V[16];
-        for (int i = 0; i < vertices.Length; i++)
-        {
-            var local = V.From(new Vector3((i & 1) == 0 ? -box.HalfWidth : box.HalfWidth,
-                (i & 2) == 0 ? -box.HalfHeight : box.HalfHeight,
-                (i & 4) == 0 ? -box.HalfLength : box.HalfLength));
-            V shift = V.UnitY * R.From((i & 8) == 0 ? -halfCylinderLength : halfCylinderLength);
-            vertices[i] = map.Apply(local) + translation + shift;
-        }
-        return Entry(vertices, centre, radius, delta);
     }
 
     static (double Lower, double Upper) Entry(V[] vertices, Vector3 centre, float radius, Vector3 delta)

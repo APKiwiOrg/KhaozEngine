@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -23,7 +22,7 @@ public class ControllerOnPhysicsTests
     [Fact]
     public void Capsule_RestsOnDomeFlank_WithoutPenetrating()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new SphereShape(2f), Pose.At(new Vector3(0f, -1f, 0f)));
         world.Step(1f / 60f);
 
@@ -66,7 +65,7 @@ public class ControllerOnPhysicsTests
     [Fact]
     public void Capsule_CannotWalkThroughAWall()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(3f, 2f, 0.25f)), Pose.At(new Vector3(0f, 1f, 2f)));
         world.Step(1f / 60f);
 
@@ -92,7 +91,7 @@ public class ControllerOnPhysicsTests
     [Fact]
     public void Capsule_SlidesAlongObliqueWall_CorrectlyAdvances()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         // Box rotated 30 degrees (pi/6) around Y so its face normal has both X and Z components.
         // Wide enough (10 m) to block the character for the full 2-second test.
         var rot30 = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 6f);
@@ -118,7 +117,7 @@ public class ControllerOnPhysicsTests
     [Fact]
     public void Capsule_WalksThroughADoorwayGap()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         // Left panel: centred at x=-2, half-width 1.5 => occupies x in [-3.5, -0.5].
         world.AddStatic(new BoxShape(new Vector3(1.5f, 2f, 0.25f)), Pose.At(new Vector3(-2.0f, 1f, 2f)));
         // Right panel: centred at x=+2, half-width 1.5 => occupies x in [0.5, 3.5].
@@ -157,7 +156,7 @@ public class ControllerOnPhysicsTests
     [Fact]
     public void Capsule_MountsDomeFromSide_ByJumping()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new SphereShape(2f), Pose.At(new Vector3(0f, -1f, 0f)));
         world.Step(1f / 60f);
 
@@ -212,7 +211,7 @@ public class ControllerOnPhysicsTests
     [Fact]
     public void GroundedCapsule_WalksOffLedge_ReleasesAndFalls()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         // Raised platform: half-extents (2, 1.5, 2) centred at (0, 1.5, 0) => top surface at y = 3.0, spanning
         // x,z in [-2, 2]. The only static in the world; the terrain below is analytic (Flat => y=0), so once the
         // capsule clears the box footprint there is genuinely nothing under its feet in the physics world.
@@ -259,7 +258,7 @@ public class ControllerOnPhysicsTests
     [Fact]
     public void Capsule_BlockedAtDomeBase_DoesNotPenetrate()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new SphereShape(2f), Pose.At(new Vector3(0f, -1f, 0f)));
         world.Step(1f / 60f);
 

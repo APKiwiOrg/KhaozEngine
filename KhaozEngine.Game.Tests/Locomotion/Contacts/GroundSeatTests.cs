@@ -27,8 +27,8 @@ public class GroundSeatTests
     static GroundSeatResult Seat(FootSupportScene scene, Vector2 startAxis, float startFeetY, Vector2 axis,
         out SupportSample start)
     {
-        start = Start(null, null, scene.World, scene.Lease, startAxis, startFeetY);
-        return GroundSeat.Resolve(DryQueries.For(null, null, scene.World, scene.Lease, Tuning), start, startAxis, startFeetY,
+        start = Start(null, null, scene.Physics, scene.Lease, startAxis, startFeetY);
+        return GroundSeat.Resolve(DryQueries.For(null, null, scene.Physics, scene.Lease, Tuning), start, startAxis, startFeetY,
             axis, Vector2.Normalize(axis - startAxis), FootRadius, Tuning, CosMaxSlope);
     }
 
@@ -278,7 +278,7 @@ public class GroundSeatTests
     public void CurvedPropSeatsOnItsTop()
     {
         using FootSupportScene scene = new FootSupportScene(SceneVariant.Box).Flat("floor", -4, 6, -5, 5, 0);
-        StaticHandle sphere = scene.World.AddStatic(new SphereShape(0.25f), Pose.At(new Vector3(0.3f, 0, 0)));
+        StaticHandle sphere = scene.Physics.AddStatic(new SphereShape(0.25f), Pose.At(new Vector3(0.3f, 0, 0)));
         GroundSeatResult result = Seat(scene, new Vector2(-0.2f, 0), 0, new Vector2(0.3f, 0), out SupportSample start);
 
         Assert.Equal(SupportStatus.Walkable, start.Status);

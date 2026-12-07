@@ -1,7 +1,8 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.TileWorld.Physics.Fixtures;
@@ -11,7 +12,7 @@ namespace KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 /// envelope follows from it as in production.</summary>
 internal sealed class WaterBoundaryParityLease : IDisposable
 {
-    readonly BepuPhysicsWorld _physics = new(Vector3.Zero);
+    readonly IPhysicsWorld _physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
     readonly EffectiveMovementBinding _binding;
     internal MovementQueryLease Lease { get; }
     internal MovementFrameDescriptor Frame { get; }
@@ -25,7 +26,7 @@ internal sealed class WaterBoundaryParityLease : IDisposable
                 new(minimum, maximum, minimum.Y, minimum.Y));
             if (origin != Vector3.Zero) _physics.Rebase(origin);
             OrdinaryMovementRegistration registration;
-            using (var read = _physics.AcquireQueryReadLease()) registration = builder.Build(read);
+            using (var read = ((IPhysicsQueryLeaseSource)_physics).AcquireQueryReadLease()) registration = builder.Build(read);
             float ground = minimum.Y;
             _binding = EffectiveMovementBinding.Ordinary(tuning, _physics, registration, (_, _) => ground, null,
                 MovementBoundary.Rectangle(minimum.X, minimum.Z, maximum.X, maximum.Z), field);

@@ -4,14 +4,17 @@ using KhaozEngine.Physics;
 
 namespace KhaozEngine.Physics.Geometry;
 
+internal enum CapsuleFeatureAxisWitness { Lower, Upper, Interior }
+
 internal readonly record struct CapsuleFeaturePolyhedronCandidate(CapsuleFeaturePolyhedron Leaf, int FeatureId,
     CapsuleFeatureKind Kind, FeaturePoint Axis, FeaturePoint Geometry, FeatureNumber SquaredDistance,
-    int[] IncidentFaces);
+    int[] IncidentFaces, CapsuleFeatureAxisWitness AxisWitness);
 
 /// <summary>Complete finite boundary enumeration for a segment and an admitted convex solid.
 /// Interior face, interior edge and vertex candidates are disjoint strata. Endpoints and stationary
 /// segment/edge pairs cover their constrained minima. Parallel continua retain competing witnesses.</summary>
-internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
+internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence, bool exactAxialProjection = false,
+    ExactLengthArrays<int>? incidenceRows = null)
 {
     internal const int MaximumCandidates = 128;
     internal List<CapsuleFeaturePolyhedronCandidate> Candidates { get; } = [];
@@ -19,9 +22,6 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
     FeatureNumber _bandRadius, _axisSquared, _bandSquared;
     FeaturePoint[] _facePoints = [];
     CapsuleFeatureStatus _status = CapsuleFeatureStatus.Complete;
-
-    internal CapsuleFeaturePolyhedraClosest(FeaturePoint lower, FeaturePoint upper, FeatureNumber bandRadius)
-        : this(retainIncidence: true) => Reset(lower, upper, bandRadius);
 
     internal void Reset(FeaturePoint lower, FeaturePoint upper, FeatureNumber bandRadius)
     {
@@ -54,14 +54,21 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
         FeaturePoint geometry = leaf.Vertices[vertex];
         if (Far([geometry])) return;
         FeaturePoint axis = _lower;
+        var witness = CapsuleFeatureAxisWitness.Lower;
         if (_axisSquared.Sign != GeometrySign.Zero)
         {
             FeatureNumber t = FeaturePoint.Dot(FeaturePoint.Subtract(geometry, _lower), _direction).Divide(_axisSquared);
             if (!Clamp(t, out FeatureNumber clamped)) return;
             axis = FeaturePoint.Add(_lower, FeaturePoint.Scale(_direction, clamped));
+            witness = !clamped.IsExact ? CapsuleFeatureAxisWitness.Interior : clamped.Value switch
+            {
+                0 => CapsuleFeatureAxisWitness.Lower,
+                1 => CapsuleFeatureAxisWitness.Upper,
+                _ => CapsuleFeatureAxisWitness.Interior,
+            };
         }
         Admit(leaf, leaf.Faces.Length + leaf.Edges.Length + vertex, CapsuleFeatureKind.Vertex,
-            axis, geometry, retainIncidence ? leaf.VertexFaces[vertex] : []);
+            axis, geometry, witness, [], retainIncidence ? leaf.VertexFaces[vertex] : null);
     }
 
     void Edge(CapsuleFeaturePolyhedron leaf, int id)
@@ -72,12 +79,18 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
         FeaturePoint a = first, e = leaf.EdgeDirection(edge.A, edge.B);
         FeatureNumber c = FeaturePoint.Dot(e, e);
         if (c.Sign != GeometrySign.Positive) { _status = CapsuleFeatureStatus.Unresolved; return; }
-        EdgeEndpoint(leaf, id, a, e, c, _lower);
-        if (!_lower.SameExact(_upper)) EdgeEndpoint(leaf, id, a, e, c, _upper);
+        EdgeEndpoint(leaf, id, a, e, c, _lower, CapsuleFeatureAxisWitness.Lower);
+        if (!_lower.SameExact(_upper)) EdgeEndpoint(leaf, id, a, e, c, _upper, CapsuleFeatureAxisWitness.Upper);
         if (_status != CapsuleFeatureStatus.Complete || _axisSquared.Sign == GeometrySign.Zero) return;
         FeaturePoint r = FeaturePoint.Subtract(_lower, a);
         FeatureNumber b = FeaturePoint.Dot(_direction, e), d = FeaturePoint.Dot(_direction, r), f = FeaturePoint.Dot(e, r);
         FeatureNumber determinant = _axisSquared.Multiply(c).Subtract(b.Multiply(b));
+        if (exactAxialProjection && determinant.Sign == GeometrySign.Unresolved)
+        {
+            // The cross product can prove parallel axes even when the Gram products lose their common factors.
+            var cross = FeaturePoint.Cross(_direction, e, exactZeroProducts: true);
+            determinant = FeaturePoint.Dot(cross, cross);
+        }
         if (determinant.Sign == GeometrySign.Zero)
         {
             // A parallel minimizer reaches a parameter boundary. The endpoint/vertex candidates
@@ -89,21 +102,22 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
         FeatureNumber u = _axisSquared.Multiply(f).Subtract(b.Multiply(d)).Divide(determinant);
         if (!Interior(t) || !Interior(u)) return;
         AdmitEdge(leaf, id, FeaturePoint.Add(_lower, FeaturePoint.Scale(_direction, t)),
-            FeaturePoint.Add(a, FeaturePoint.Scale(e, u)));
+            FeaturePoint.Add(a, FeaturePoint.Scale(e, u)), CapsuleFeatureAxisWitness.Interior);
     }
 
     void EdgeEndpoint(CapsuleFeaturePolyhedron leaf, int id, FeaturePoint a, FeaturePoint e,
-        FeatureNumber squared, FeaturePoint axis)
+        FeatureNumber squared, FeaturePoint axis, CapsuleFeatureAxisWitness witness)
     {
         FeatureNumber u = FeaturePoint.Dot(FeaturePoint.Subtract(axis, a), e).Divide(squared);
-        if (Interior(u)) AdmitEdge(leaf, id, axis, FeaturePoint.Add(a, FeaturePoint.Scale(e, u)));
+        if (Interior(u)) AdmitEdge(leaf, id, axis, FeaturePoint.Add(a, FeaturePoint.Scale(e, u)), witness);
     }
 
-    void AdmitEdge(CapsuleFeaturePolyhedron leaf, int id, FeaturePoint axis, FeaturePoint geometry)
+    void AdmitEdge(CapsuleFeaturePolyhedron leaf, int id, FeaturePoint axis, FeaturePoint geometry,
+        CapsuleFeatureAxisWitness witness)
     {
         CapsuleFeaturePolyhedronEdge edge = leaf.Edges[id];
-        Admit(leaf, leaf.Faces.Length + id, CapsuleFeatureKind.ConvexCrease, axis, geometry,
-            retainIncidence ? [edge.FirstFace, edge.SecondFace] : []);
+        Admit(leaf, leaf.Faces.Length + id, CapsuleFeatureKind.ConvexCrease, axis, geometry, witness,
+            [edge.FirstFace, edge.SecondFace]);
     }
 
     void Face(CapsuleFeaturePolyhedron leaf, int id)
@@ -116,8 +130,8 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
         FeaturePoint origin = points[0], n = leaf.Normals[id];
         FeatureNumber squared = FeaturePoint.Dot(n, n);
         if (squared.Sign != GeometrySign.Positive) { _status = CapsuleFeatureStatus.Unresolved; return; }
-        FaceEndpoint(leaf, id, origin, n, squared, _lower);
-        if (!_lower.SameExact(_upper)) FaceEndpoint(leaf, id, origin, n, squared, _upper);
+        FaceEndpoint(leaf, id, origin, n, squared, _lower, CapsuleFeatureAxisWitness.Lower);
+        if (!_lower.SameExact(_upper)) FaceEndpoint(leaf, id, origin, n, squared, _upper, CapsuleFeatureAxisWitness.Upper);
         if (_status != CapsuleFeatureStatus.Complete || _axisSquared.Sign == GeometrySign.Zero) return;
         FeatureNumber derivative = FeaturePoint.Dot(n, _direction);
         if (derivative.Sign == GeometrySign.Zero) return;
@@ -132,14 +146,29 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
     }
 
     void FaceEndpoint(CapsuleFeaturePolyhedron leaf, int id, FeaturePoint origin, FeaturePoint normal,
-        FeatureNumber squared, FeaturePoint axis)
+        FeatureNumber squared, FeaturePoint axis, CapsuleFeatureAxisWitness witness)
     {
-        FeatureNumber scale = FeaturePoint.Dot(FeaturePoint.Subtract(axis, origin), normal).Divide(squared);
-        FeaturePoint geometry = FeaturePoint.Subtract(axis, FeaturePoint.Scale(normal, scale));
+        FeaturePoint geometry = ProjectToPlane(axis, origin, normal, squared);
         GeometrySign membership = leaf.FaceInterior(id, geometry);
         if (membership == GeometrySign.Unresolved) { _status = CapsuleFeatureStatus.Unresolved; return; }
         if (membership == GeometrySign.Positive)
-            Admit(leaf, id, CapsuleFeatureKind.FaceInterior, axis, geometry, retainIncidence ? [id] : []);
+            Admit(leaf, id, CapsuleFeatureKind.FaceInterior, axis, geometry, witness, [id]);
+    }
+
+    private FeaturePoint ProjectToPlane(FeaturePoint axis, FeaturePoint origin, FeaturePoint normal,
+        FeatureNumber squared)
+    {
+        if (exactAxialProjection)
+        {
+            // Dividing by an unnormalized axial normal loses the exact plane coordinate on thin faces.
+            if (ExactZero(normal.Y) && ExactZero(normal.Z)) return axis with { X = origin.X };
+            if (ExactZero(normal.X) && ExactZero(normal.Z)) return axis with { Y = origin.Y };
+            if (ExactZero(normal.X) && ExactZero(normal.Y)) return axis with { Z = origin.Z };
+        }
+        FeatureNumber scale = FeaturePoint.Dot(FeaturePoint.Subtract(axis, origin), normal).Divide(squared);
+        return FeaturePoint.Subtract(axis, FeaturePoint.Scale(normal, scale));
+
+        static bool ExactZero(FeatureNumber value) => value.IsExact && value.Value == 0;
     }
 
     bool Clamp(FeatureNumber parameter, out FeatureNumber result)
@@ -165,7 +194,7 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
     }
 
     void Admit(CapsuleFeaturePolyhedron leaf, int feature, CapsuleFeatureKind kind, FeaturePoint axis,
-        FeaturePoint geometry, int[] faces)
+        FeaturePoint geometry, CapsuleFeatureAxisWitness witness, ReadOnlySpan<int> faces, int[]? ownedFaces = null)
     {
         if (_status != CapsuleFeatureStatus.Complete) return;
         FeaturePoint delta = FeaturePoint.Subtract(axis, geometry);
@@ -179,7 +208,8 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
         if (inBand == GeometrySign.Unresolved) { _status = CapsuleFeatureStatus.Unresolved; return; }
         // No prefix is published. A failed cap makes the entire enumeration unusable.
         if (Candidates.Count == MaximumCandidates) { _status = CapsuleFeatureStatus.CapacityExceeded; return; }
-        Candidates.Add(new(leaf, feature, kind, axis, geometry, distance, faces));
+        var incidence = retainIncidence ? ownedFaces ?? incidenceRows?.Copy(faces) ?? faces.ToArray() : [];
+        Candidates.Add(new(leaf, feature, kind, axis, geometry, distance, incidence, witness));
     }
 
     bool Far(ReadOnlySpan<FeaturePoint> points)

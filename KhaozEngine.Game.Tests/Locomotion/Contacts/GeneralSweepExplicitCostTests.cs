@@ -53,9 +53,9 @@ public sealed partial class GeneralSweepExplicitCostTests(ITestOutputHelper outp
         using var restricted = run.World.CreateQueryViewExcludingStatics([]);
         Vector3 centre = name == "hidden crate" ? new(0, 1.1010001f, 0) : new(0.525f, 1.6010002f, 0);
         Vector3 delta = new(0, 0.4f, 0);
-        using var lease = run.World.AcquireQueryReadLease();
+        using var lease = ((IPhysicsQueryLeaseSource)run.World).AcquireQueryReadLease();
         foreach (IPhysicsCapsuleGeometryQueries receiver in new IPhysicsCapsuleGeometryQueries[]
-            { run.World, (IPhysicsCapsuleGeometryQueries)restricted })
+            { Assert.IsAssignableFrom<IPhysicsCapsuleGeometryQueries>(run.World), (IPhysicsCapsuleGeometryQueries)restricted })
         {
             foreach (CapsuleQueryDimensions dimensions in new CapsuleQueryDimensions[]
                 { new(0.4f, 0.59999996f), new(0.40000007f, 0.6000001f) })

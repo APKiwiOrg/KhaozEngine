@@ -28,7 +28,7 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
 
     internal IPhysicsSupportFootprintReuseSession Open(IPhysicsQueryLease lease, IPhysicsWorld? receiver = null)
     {
-        Xunit.Assert.True(((IPhysicsSupportFootprintReuseSource)(receiver ?? World)).TryOpenSupportFootprintReuse(lease, out var session));
+        Xunit.Assert.True(((IPhysicsSupportFootprintReuseSource)(receiver ?? Physics)).TryOpenSupportFootprintReuse(lease, out var session));
         Xunit.Assert.NotNull(session);
         session.ResetSource(Domain);
         return session;
@@ -37,9 +37,9 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
     internal SupportFootprintResult Query(IPhysicsQueryLease lease) =>
         ((IPhysicsSupportFootprint)Physics).QuerySupportFootprint(lease, Request, Members, Joins);
 
-    internal static IPhysicsSupportFootprintReuseSession Open(BepuPhysicsWorld world, IPhysicsQueryLease lease)
+    internal static IPhysicsSupportFootprintReuseSession Open(IPhysicsWorld world, IPhysicsQueryLease lease)
     {
-        Assert.True(world.TryOpenSupportFootprintReuse(lease, out var session));
+        Assert.True(((IPhysicsSupportFootprintReuseSource)world).TryOpenSupportFootprintReuse(lease, out var session));
         Assert.NotNull(session);
         session.ResetSource(new(new object(), new object()));
         return session;
@@ -48,10 +48,10 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
     internal static SupportFootprintScene Geometry(string scenario, out SupportFootprintRequest request)
     {
         request = SupportFootprintTests.Request();
-        if (scenario == "mesh-edge-joins") return SupportFootprintScenes.Grid(2);
-        if (scenario == "coincident-statics") return SupportFootprintScenes.Cluster(3, false, FootprintPartition.Boxes);
-        if (scenario == "coincident-children") return SupportFootprintScenes.Cluster(3, false, FootprintPartition.Compound);
-        var scene = new SupportFootprintScene();
+        if (scenario == "mesh-edge-joins") return SupportFootprintScenes.Grid(2, candidate: false);
+        if (scenario == "coincident-statics") return SupportFootprintScenes.Cluster(3, false, FootprintPartition.Boxes, candidate: false);
+        if (scenario == "coincident-children") return SupportFootprintScenes.Cluster(3, false, FootprintPartition.Compound, candidate: false);
+        var scene = new SupportFootprintScene(candidate: false);
         switch (scenario)
         {
             case "tilted-cylinder":

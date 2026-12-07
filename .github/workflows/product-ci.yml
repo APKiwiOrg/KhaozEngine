@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, unlabeled]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -15,14 +16,18 @@ on:
         default: false
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('product-ci-pr-{0}', github.event.pull_request.number) || format('product-ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 &&
+        format('product-ci-pr-{0}', github.event.pull_request.number) ||
+        format('product-ci-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 }}
 
 permissions:
   contents: read
 
 jobs:
   scope:
+    if: github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch'
     name: Scope
     runs-on: ubuntu-26.04
     timeout-minutes: 11
@@ -42,6 +47,13 @@ jobs:
       native-domains: ${{ steps.native-domains.outputs.domains }}
       native-matrix: ${{ steps.native-recipe.outputs.matrix }}
       native-llvm: ${{ steps.native-recipe.outputs.llvm }}
+      pr-gpu: ${{ steps.plan.outputs.pr-gpu }}
+      pr-terrain: ${{ steps.plan.outputs.pr-terrain }}
+      pr-nav: ${{ steps.plan.outputs.pr-nav }}
+      pr-tooling: ${{ steps.plan.outputs.pr-tooling }}
+      pr-tooling-suites: ${{ steps.plan.outputs.pr-tooling-suites }}
+      pr-full: ${{ steps.plan.outputs.pr-full }}
+      pr-full-skips: ${{ steps.plan.outputs.pr-full-skips }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,8 +86,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           XDG_CACHE_HOME: ${{ runner.temp }}/scope-native-cache
         run: |
+          pr_args=()
+          if [[ "$SCOPE_EVENT" == pull_request ]]; then
+            pr_args=(--pr-event-file "$GITHUB_EVENT_PATH")
+          fi
           plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
-            --native-base "$PR_BASE" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON")
+            --native-base "$PR_BASE" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON" "${pr_args[@]}")
           echo "$SCOPE_REASON"
           if [[ "$TESTED" != true || $(jq -r '.valid_rules' <<< "$plan") != true ]]; then
             plan=$(bash scripts/ci-product-physics-stage.sh "$RUNNER_TEMP/physics-retained" <<< "$plan")
@@ -99,21 +115,50 @@ jobs:
             echo "candidate=$(jq -r '.candidate' <<< "$plan")"
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
             echo "physics=$(jq -r '.physics_rids | length > 0' <<< "$plan")"
+            jq -r '.pr_routes | to_entries[] | "pr-\(.key)=\(.value)"' <<< "$plan"
+            echo "pr-tooling-suites=$(jq -c '.pr_tooling_suites' <<< "$plan")"
+            echo "pr-full=$(jq -r '.pr_full' <<< "$plan")"
+            echo "pr-full-skips=$(jq -c '.pr_full_skips' <<< "$plan")"
+            jq -r '(.physics_rids + .pr_physics_rids + (if .candidate then ["linux-x64", "osx-arm64"] else [] end)) | unique[] | "retained-\(.)=true"' <<< "$plan"
+            echo "retained-proof=$(jq -r '.pr_physics_rids | length > 0' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
+          if [[ "$SCOPE_EVENT" == pull_request ]]; then
+            printf '\n### Pull request validation\n\n' >> "$GITHUB_STEP_SUMMARY"
+            jq -r '.pr_reasons | to_entries[] | "- \(.key): \(.value)"' \
+              <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && (steps.plan.outputs.physics == 'true' || steps.plan.outputs.candidate == 'true')
+        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-linux-x64 == 'true'
         with:
           name: physics-retained-stage-linux-x64
           path: ${{ runner.temp }}/physics-retained/linux-x64
           if-no-files-found: error
           retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && (steps.plan.outputs.water == 'true' || steps.plan.outputs.candidate == 'true')
+        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-osx-arm64 == 'true'
         with:
           name: physics-retained-stage-osx-arm64
           path: ${{ runner.temp }}/physics-retained/osx-arm64
           if-no-files-found: error
           retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-win-x64 == 'true'
+        with:
+          name: physics-retained-stage-win-x64
+          path: ${{ runner.temp }}/physics-retained/win-x64
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-proof == 'true'
+        with:
+          name: physics-retained-stage-qualification
+          path: ${{ runner.temp }}/physics-retained/qualification
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
       - id: native-domains
         name: Resolve native build domains
         if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'true'
@@ -133,7 +178,7 @@ jobs:
     name: Linux x64 product
     needs: [scope, native-build]
     if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+      ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
           (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 75
@@ -181,6 +226,7 @@ jobs:
           sh scripts/tests/check-fp-control-tests.test.sh
           sh scripts/tests/check-agent-instructions.test.sh
           sh scripts/tests/ci-prior-gate.test.sh
+          python3 -B scripts/tests/ci-prior-pr-verdict.test.py
           sh scripts/tests/build-release-tests.test.sh
           python3 scripts/tests/renderer-tooling-selection.test.py
           python3 scripts/tests/outside-solution-projects.test.py
@@ -315,7 +361,7 @@ jobs:
     name: macOS ARM64 water
     needs: [scope, native-build]
     if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+      ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
           needs.scope.outputs.water == 'true' &&
           (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: macos-26
@@ -574,11 +620,58 @@ jobs:
           path: ${{ runner.temp }}/native-stage
           if-no-files-found: error
           retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
+
+  gpu-pr:
+    name: GPU
+    needs: [scope, native-build]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.pr-gpu == 'true' &&
+      (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
+    uses: ./.github/workflows/cross-platform-gpu.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      pr-stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+
+  terrain-pr:
+    name: Terrain format
+    needs: [scope, native-build]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.pr-terrain == 'true' &&
+      (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
+    uses: ./.github/workflows/terrain-format.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      pr-stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+
+  tooling-pr:
+    name: Tooling validation
+    needs: [scope, native-build]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' &&
+      (needs.scope.outputs.pr-nav == 'true' || needs.scope.outputs.pr-tooling == 'true')
+    uses: ./.github/workflows/tooling-validation.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      suite: renderer
+      ref: ${{ github.sha }}
+      trusted-ref: ${{ github.sha }}
+      product-pr: true
+      product-pr-suites: ${{ needs.scope.outputs.pr-tooling-suites }}
+      pr-stage-source: >-
+        ${{ needs.scope.outputs.native == 'false' && 'retained' ||
+            needs.native-build.result == 'success' && 'current' || 'unavailable' }}
 
   native-pack:
     name: 'Package: native'
     needs: [scope, native-build]
-    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    if: github.event.action != 'unlabeled' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
@@ -1067,7 +1160,7 @@ jobs:
   native-lint:
     name: 'Test: native-lint'
     needs: scope
-    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    if: github.event.action != 'unlabeled' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -1178,7 +1271,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64]
+    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1198,15 +1291,42 @@ jobs:
       - name: Compare packaged physics traces across RIDs
         if: needs.native-smoke.result == 'success' && contains(format(';{0};', needs.scope.outputs.native-domains), ';physics;')
         run: python3 -B native/scripts/check-physics-traces.py compare "$RUNNER_TEMP/physics-traces"
+      - name: Evaluate carried verdict
+        id: carried-verdict
+        if: github.event.action == 'unlabeled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          result=success
+          python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" || result=failure
+          verdict=$(jq -c --arg result "$result" '.["prior-verdict"] = {result: $result}' <<< "$NEEDS")
+          echo "needs=$verdict" >> "$GITHUB_OUTPUT"
       - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@b1bed5d207afb9174432e91af30548f2c1e12143
         with:
-          needs: ${{ toJSON(needs) }}
+          needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}
           allow-skipped: >-
-            ${{ needs.scope.result == 'success' && format('{0} {1} {2} {3}',
-                needs.scope.outputs.reuse == 'true' && 'linux' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false') && 'water-arm64' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-lint native-pack native-smoke native-smoke-unsupported' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64 native-gpu-osx-arm64' || '') || '' }}
-          full: ${{ needs.scope.result == 'success' && needs.scope.outputs.reuse == 'true' && 'false' || needs.scope.outputs.full }}
+            ${{ (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
+                'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 native-gpu-osx-arm64 gpu-pr terrain-pr tooling-pr' ||
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
+                (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-lint native-pack native-smoke native-smoke-unsupported' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64 native-gpu-osx-arm64' || '',
+                (github.event_name == 'pull_request' && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
+                (github.event_name == 'pull_request' && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
+                (github.event_name == 'pull_request' && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
+          # Standalone events instantiate only the skipped PR call wrappers.
+          allow-skipped-always: >-
+            ${{ github.event_name != 'pull_request' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
+                needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
+          full: >-
+            ${{ needs.scope.outputs.reuse == 'true' && 'false' ||
+                github.event_name == 'pull_request' && (needs.scope.outputs.pr-full || 'false') || needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
-          scope-reason: ${{ needs.scope.outputs.reason }}
+          scope-reason: >-
+            ${{ needs.scope.outputs.reason || (github.event.action == 'unlabeled' && needs.scope.result == 'skipped' &&
+                'Label removal did not release any validation lanes.') || '' }}

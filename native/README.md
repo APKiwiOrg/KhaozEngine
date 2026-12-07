@@ -904,6 +904,8 @@ and opaque tokens.
 The build flag audit keeps Jolt settings out of shared sources and allows the JPEG thumbnail
 decoder's source-local rounding option.
 The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.
+The `physics.ShapeStorage` CTest checks that removal releases owned mesh and compound storage.
+It verifies that reinstall restores a single live owner.
 
 World creation accepts a scratch arena from 1 byte through 256 MiB. A size outside that range
 returns `KHAOZ_ERROR_INVALID_ARGUMENT`. Failure to allocate the initial arena returns
@@ -922,11 +924,26 @@ result buffer untouched. The preparing thread can inspect a pending tick before 
 A completed tick retains its body and contact records until the next successful publication,
 and a short read returns the required count while leaving the destination untouched.
 
+`khaoz_physics_read` exposes the following evidence selectors. The existing body,
+contact and leaf-bound selectors keep their layouts.
+
+| Selector | Read key and buffer |
+| --- | --- |
+| `KHAOZ_RECORD_LEAF_EVIDENCE` (5) | Tick ID and a `khaoz_leaf_evidence` buffer. A pending tick is readable by its preparing thread. |
+| `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE` (6) | Live geometry generation and a `khaoz_leaf_evidence` buffer. |
+| `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` (7) | Live geometry generation and a `khaoz_rebase_evidence` request containing the target origin and row buffer. Previews the translated rows without changing the world. |
+| `KHAOZ_RECORD_LIVE_ORIGIN` (8) | Live geometry generation and a one-row `khaoz_vec3` buffer. |
+
+`cap` counts output rows, including for a rebase preview. Selectors 6 and 8 require a live world between
+prepared ticks. A `khaoz_leaf_evidence` row adds `authored_drift` in metres to `khaoz_leaf_bounds`.
+The drift bounds the static leaf in the row's frame. Infinity means no finite bound can be published.
+
 Static shapes cover boxes, spheres, capsules, base-aligned cylinders and hulls, one-sided triangle
 meshes and flattened convex compounds. Installation copies represented geometry, including authored
-leaf and feature identities, and refuses a geometry audit whose error exceeds 1 mm. Hull correspondence
+leaf and feature identities. Cooking audits shape-local correspondences within 1 mm. Hull correspondence
 bounds distance to the represented solid and includes leaf pose drift. Exact vertex matches add zero
-error. Other witnesses bound roundoff from the operations used to measure distance. Static installs
+error. Other witnesses bound roundoff from the operations used to measure distance. The primitive
+installation audit also covers the body's world placement and refuses drift above 1 mm. Static installs
 and ordered box adds validate publishable leaf bounds before assigning a body ID. Shape tokens and
 live and retained leaf bounds describe the installed representation. Rays, capsule sweeps and static
 penetration queries address a stable world generation. They filter by mobility, layer and excluded
@@ -934,6 +951,11 @@ static IDs before comparing distance or penetration depth. Ordinary capsule swee
 side of a mesh by default and report the contact normal toward the capsule. Explicit back-face
 culling tests the authored front normal against the sweep direction. Equal results prefer stable logical body,
 authored leaf and feature IDs, followed by witness and normal ordering.
+The native world bounds pending individual insertions with incremental broadphase maintenance.
+Maintenance runs during installation and checkpoint reconstruction and leaves the simulation clock
+and published geometry untouched.
+[The physics pipeline](../docs/PHYSICS-PIPELINE.md) describes upright capsule contact at box faces and
+when tangential sweeps continue past an initial touch.
 
 Positive-mass rigid bodies use convex collision shapes. Nonpositive mass selects a kinematic
 body that moves by velocity and appears in nonstatic queries, including when its shape is a mesh.
@@ -964,8 +986,9 @@ the translated body and contact rows in its reusable pending buffers as part of 
 A warmed rebase allocates no managed memory.
 
 `KhaozEngine.Physics.Jolt` is the opt-in managed adapter package. Its explicit factory checks the
-runtime ABI and the world, shapes, dynamics and checkpoint exports before constructing a world. A refusal carries its reason,
-the RID and the ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
+runtime ABI and the world, shapes, dynamics and checkpoint exports, then probes all four evidence selectors on
+the empty world. A failed selector probe reports `MissingEvidenceRecords` even with a matching ABI. A refusal
+carries its reason, RID and ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
 thread, admits concurrent readers and keeps the owner alive until it releases. A selected query view retains
 the exact source world, copies the requested logical static exclusions and rejects mutations. Removing
 an excluded static leaves a later replacement visible to the view.
@@ -979,12 +1002,32 @@ Before publication, the adapter verifies complete identity and placement against
 conservative outward bounds. The owner and exact selected view authenticate the read, including when another
 world or view has the same generation. A lease acquired through a Jolt view authenticates that view for
 proof queries. An owner-issued lease can authenticate its views. Contact samples retain the admitted snapshot
-and selection that produced them. Contact proof scratch is private to each reader. Mesh contacts retain the source
-topology decision for the life of the installed shape. Admitted meshes update vertices and normals in place and
-recheck the placement when the mesh moves. Readers of the same placement share the validated capture. The sweep
-coordinate limits apply to every selected leaf. Candidate pruning uses the engine's bounds index with a closed aperture.
-A prepared step or rebase stages the matching evidence before publishing the new generation. Footprint reads
-materialize support forms for selected placements on demand, so a warmed rebase can republish validated
+and selection that produced them. Certified sweeps, contacts, features, neighborhoods and footprints
+borrow private scratch from the owning world for the duration of the query. Static evidence also stages
+its complete payload in borrowed scratch before visiting any faces. Each reader thread retains
+one workspace per nesting depth, up to four per query family. Deeper calls use temporary storage.
+Nested and simultaneous calls have separate loans. When a sweep first needs general
+geometry, its workspace provisions the topology and exact predicate buffers it uses. Footprint proposal
+checks reuse a box topology in their workspace, updating the extents and vertices for each box. When the
+source faces exceed the footprint workspace's member limit or have no cached world form, the proof
+visits validated faces using one temporary polygon and retains storage only for admitted members.
+Axis-aligned contact faces keep their exact plane coordinate when projecting a witness.
+Mesh contacts retain the source topology decision for the life of the installed shape. Admitted meshes
+update vertices and normals in place and recheck the placement when the mesh moves. Contact and feature
+readers of the same placement share the validated capture. The stored coordinate limit applies to
+every selected sweep leaf. The general query limits apply when the selection contains general-family
+leaves. A selection of only identity boxes uses the identity-box query domain. The prepared bounds
+index checks unproved registrations against the selection within a separate examination ceiling.
+Its closed aperture prunes before leaf filtering. Node
+visits and intersecting leaf callbacks are capped independently of the 4,096 selected candidates. Inventory
+scans, including unbounded queries, refuse when they exceed their scan budget.
+A prepared step or rebase stages the matching evidence before publishing the new generation. A live
+generation mismatch makes represented evidence unavailable. Shape geometry records carry the
+primitive installation audit or the hull and mesh shape-local audit. Leaf evidence records pair each
+placement with its current-frame authored drift. The bound for a static hull or mesh includes
+world-pose drift and can exceed 1 mm at a far installation origin. All static bounds account for
+changes in represented translation from the original installation frame. Footprint reads materialize
+support forms for selected placements on demand, so a warmed rebase can republish validated
 bounds without rebuilding every static's support geometry.
 The transient footprint read keeps its acquisition token alongside the public result. Continuity evidence
 retains both so a later lease over the same generation cannot authenticate an earlier read.
@@ -994,11 +1037,54 @@ addresses are available to internal grading queries through a parallel output, w
 capsule-feature address. Public records and locomotion continue to use represented feature identities.
 [Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification)
 
+Jolt publishes the original authored triangle index for each retained mesh face. Exact zero-area faces and
+same-winding duplicates are omitted before packing. Installation reports `MeshCookingTriangleLoss` if no
+faces remain or a remaining face fails Jolt's degeneracy check before or after packing. The check uses the
+binary32 edge cross product and rejects squared length at most 1e-12. Installation also refuses if packing
+loses a face's identity or winding.
+
+Raw queries operate at the scale of the decoded triangle. Let `N` be its edge cross product and
+`h = |N| / longest edge` its smallest altitude.
+
+- A ray with a positive range can miss the interior when Jolt's binary32 determinant, about
+  `range * abs(dot(unit direction, N))`, falls below 1e-12. At normal incidence this is the range
+  times the cross length. Shorter rays and grazing angles reduce it. An admitted face has `|N|`
+  above 1e-6, so a ray clears the limit whenever its range times the cosine of its angle to `N`
+  exceeds 1e-6. A zero-range ray is tested with a unit direction and reports only a hit at its start.
+- A moving sphere can pass the plane and still get only an edge or vertex hit. Jolt skips the
+  plane test for cross length below 1e-6 or normal sweep displacement at most 1e-6. On a skinny
+  face its barycentric test can also reject the interior when the binary32 Gram determinant of its
+  chosen edges is at most 1e-6 times their squared lengths multiplied together.
+- Sphere overlaps, sphere contacts and casts starting within one radius of the plane use a
+  closest-point test. Below squared cross length 1e-10 it searches the perimeter. Even above that
+  threshold, binary32 region tests can classify an interior point on a skinny face as an edge or
+  vertex. A radius small compared with `h` can reach the face while missing every edge. For a
+  closest point restricted to the nearest perimeter, the geometric distance overestimate is at
+  most the inradius, which is less than `h`. A perimeter contact can also change the normal.
+
+Certified support footprints and capsule geometry proofs use the represented triangles directly and
+do not depend on raw face-interior hits. Static ray evidence (`RaycastStaticEvidence`) runs the
+ordinary ray query, so it and the descent column bindings built from it inherit the ray limit above.
+
+The primitive installation audit uses the exact rotations of the normalized authored body and leaf
+quaternions. It encloses displacement to both the published pose and Jolt's composed collision transform,
+including the centre shift for base-authored cylinders. The bound covers the float residue against
+ideal box face planes for every authored quarter turn.
+
 ### Checkpoint area
 
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
-the completed tick and Jolt solver state. This solver state is specific to the build that wrote it.
+the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and
+exact absolute coordinates. Restore recovers the installation frame from these inputs, recooks each
+shape and stages its original pose. It checks the saved frame, represented centre and installation audit.
+After Jolt restores the solver state, each live static must match its recertified rotation and saved
+current pose and centre. A shared completed static must also match that final solver transform.
+Each accepted rebase folds the previous shift into the completed solver centres in binary32 order.
+The checkpoint keeps their common frame and at most one pending shift, including for removed statics.
+A new completed tick clears the shift. Restore checks the resulting frame, centre and body pose before
+publishing evidence. The managed adapter reads one `khaoz_vec3` through `KHAOZ_RECORD_LIVE_ORIGIN`
+at the restored live generation and verifies the envelope origin against it.
 Restore accepts only trusted snapshots the engine emitted. Keep restore outside untrusted network,
 content and save ingestion. Build and schema checks establish compatibility, and the unkeyed checksum
 detects corruption. The host establishes checkpoint provenance separately.
@@ -1062,9 +1148,12 @@ with no skips. The loader suite additionally requires its named cases.
 
 Product CI stages verified host parts before building selected physics tests. Release CI, the
 main and scheduled or dispatched GPU and terrain lanes, and the rebase and navigation research
-lanes resolve retained Product CI artifacts. The GPU, terrain and navigation PR lanes still use
-the Bepu defaults. A narrow CI filter uses the `NativePhysicsStageCanary` trait to require one
-successful Jolt test before applying its regular filter.
+lanes resolve retained Product CI artifacts. On pull requests targeting main, GPU, terrain and
+navigation use their RID part from the Product CI run or an attested retained part resolved by
+Scope. They set `KE_NATIVE_PHYSICS=1` and keep their normal filters. A narrow CI filter uses the
+`NativePhysicsStageCanary` trait to require one successful Jolt test before applying its regular
+filter. The PR receipt binds the producer run, attempt, job and upload digest to the RID, ABI,
+digest and path of the native image loaded in that canary's test host.
 
 For a local Release test build, `scripts/build-release-tests.sh` resolves an explicit
 `KHAOZ_NATIVE_STAGE`, a verified cache entry, or a matching hosted RID part. It can build a
@@ -1125,7 +1214,8 @@ package, with two uninterrupted runs and one restore in each worker mode.
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
-a cache miss from matching artifacts on a successful Product CI run. A pull request run counts only
+a cache miss from matching artifacts on a successful Product CI run.
+A pull request run counts only
 when its head repository is this repository, because a fork's pull request runs the fork's workflow
 and its logged checkout and uploads cannot be trusted. If the stage is unavailable,
 dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and

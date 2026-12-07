@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using Xunit;
 using static KhaozEngine.Tests.Physics.SupportNeighborhoodTests;
 
@@ -73,11 +74,11 @@ public class SupportNeighborhoodCurvedTests
     public void CapsuleBarrelAndCapNormals()
     {
         // A capsule of radius 0.3 and length 1.2 lying along X: its local +Y end is at world (-0.6, 0.5, 0).
-        using var scene = new Scene();
+        using var scene = Scene.BepuControl();
         const double capsuleRadius = 0.3;
         var pose = new Pose(new Vector3(0, 0.5f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
         StaticHandle capsule = scene.World.AddStatic(new CapsuleShape((float)capsuleRadius, 1.2f), pose);
-        OracleTangent installed = Assert.Single(SupportNeighborhoodOracle.InstalledCurved(scene.World, capsule));
+        OracleTangent installed = Assert.Single(SupportNeighborhoodOracle.InstalledCurved((BepuPhysicsWorld)scene.World, capsule));
         Assert.True((installed.Axis - new OracleVector(-1, 0, 0)).Length < 1e-6, "The core lies along X.");
 
         // The barrel: straight above the core at x 0.2.
@@ -164,10 +165,10 @@ public class SupportNeighborhoodCurvedTests
     {
         // A log of radius 0.3 and length 2 placed at (1, 0.3, 0) and rotated 90 degrees about Z. Its base aligned
         // leaf lifts one half length along local Y, which now points along -X, so the log's centre is (0, 0.3, 0).
-        using var scene = new Scene();
+        using var scene = Scene.BepuControl();
         var pose = new Pose(new Vector3(1, 0.3f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
         StaticHandle log = scene.World.AddStatic(new CylinderShape(0.3f, 2), pose);
-        List<OracleTangent> installed = SupportNeighborhoodOracle.InstalledCurved(scene.World, log);
+        List<OracleTangent> installed = SupportNeighborhoodOracle.InstalledCurved((BepuPhysicsWorld)scene.World, log);
         Assert.Equal(3, installed.Count);
         OracleVector centre = installed[0].Centre;
         Assert.True((centre - new OracleVector(0, 0.3f, 0)).Length < 1e-6, "The log's centre is (0, 0.3, 0).");
@@ -214,11 +215,11 @@ public class SupportNeighborhoodCurvedTests
     {
         // A capsule of length zero is round about its centre. The probe's upper end rests one radius out along a
         // direction 20 degrees below the centre plane, so the whole axis lies below that plane.
-        using var scene = new Scene();
+        using var scene = Scene.BepuControl();
         var centre = new Vector3(0.5f, 1, -0.25f);
         const double capsuleRadius = 0.4;
         StaticHandle capsule = scene.World.AddStatic(new CapsuleShape((float)capsuleRadius, 0), Pose.At(centre));
-        List<OracleTangent> installed = SupportNeighborhoodOracle.InstalledCurved(scene.World, capsule);
+        List<OracleTangent> installed = SupportNeighborhoodOracle.InstalledCurved((BepuPhysicsWorld)scene.World, capsule);
         Assert.Equal(0, Assert.Single(installed).HalfLength);
         double below = -20 * Math.PI / 180;
         OracleVector upperEnd = OracleVector.From(centre) +
@@ -261,7 +262,7 @@ public class SupportNeighborhoodCurvedTests
         int poses = 0;
         for (int solid = 0; solid < 50; solid++)
         {
-            using var scene = new Scene();
+            using var scene = Scene.BepuControl();
             Quaternion rotation = Quaternion.Normalize(new Quaternion(Signed(random), Signed(random), Signed(random),
                 Signed(random)));
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
@@ -279,7 +280,7 @@ public class SupportNeighborhoodCurvedTests
                     Signed(random)) * 0.5f, Quaternion.Normalize(new Quaternion(Signed(random), Signed(random),
                     Signed(random), Signed(random)))))]);
             StaticHandle handle = scene.World.AddStatic(shape, new Pose(position, rotation));
-            List<OracleTangent> tangents = SupportNeighborhoodOracle.InstalledCurved(scene.World, handle);
+            List<OracleTangent> tangents = SupportNeighborhoodOracle.InstalledCurved((BepuPhysicsWorld)scene.World, handle);
             for (int sample = 0; sample < 10; sample++, poses++)
             {
                 OracleTangent element = tangents[random.Next(tangents.Count)];

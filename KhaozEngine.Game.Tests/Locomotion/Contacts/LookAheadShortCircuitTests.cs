@@ -96,14 +96,14 @@ public sealed class LookAheadShortCircuitTests(ITestOutputHelper output)
         SupportCostRow row = Row("stairs box");
         MoveTuning tuning = SupportGateCostScenes.Tuning;
         using SupportFootprintScene scene = SupportGateCostScenes.Build(row);
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, lease, tuning);
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, lease, tuning);
         var axis = new Vector2(row.Feet.X, row.Feet.Z);
         FootSupportQuery query = row.Query;
-        SupportSample owed = FootSupport.Find(null, null, scene.World, lease, query);
+        SupportSample owed = FootSupport.Find(null, null, scene.Physics, lease, query);
         // Feet on the support owe nothing. The row's own feet sit a riser below it.
         float feetY = disjunct == "owed climb" ? row.Feet.Y : owed.Height;
-        SupportSample support = FootSupport.Find(null, null, scene.World, lease, query with { FeetY = feetY });
+        SupportSample support = FootSupport.Find(null, null, scene.Physics, lease, query with { FeetY = feetY });
         Assert.Equal(SupportStatus.Walkable, support.Status);
         Assert.Equal(disjunct == "owed climb", support.Height - feetY > 0.01f);
         bool riseSeen = disjunct == "rise seen";

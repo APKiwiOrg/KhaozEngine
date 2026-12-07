@@ -5,7 +5,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-public partial class BepuCertifiedCapsuleSweepTests
+public partial class CertifiedCapsuleSweepTests
 {
     [Trait("Category", "PhysicsParity")]
     [Theory]

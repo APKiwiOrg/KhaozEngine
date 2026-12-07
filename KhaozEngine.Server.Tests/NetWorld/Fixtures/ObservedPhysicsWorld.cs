@@ -1,7 +1,7 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 
 namespace KhaozEngine.Tests.NetWorld.Fixtures;
 
@@ -9,21 +9,21 @@ namespace KhaozEngine.Tests.NetWorld.Fixtures;
 internal sealed partial class ObservedPhysicsWorld : PhysicsForwarder, IPhysicsQueryLeaseSource,
     IPhysicsStaticGeometrySource, IPhysicsCapsuleContacts, IPhysicsCapsuleSweep, IPhysicsSupportFootprint
 {
-    internal BepuPhysicsWorld Backend { get; }
+    internal IPhysicsWorld Backend { get; }
     internal int ReadCount { get; private set; }
-    public long StaticGeometryGeneration => Backend.StaticGeometryGeneration;
+    public long StaticGeometryGeneration => ((IPhysicsStaticGeometrySource)Backend).StaticGeometryGeneration;
     internal int ViewCreations { get; private set; }
     internal int ViewDisposals { get; private set; }
     internal int SourceDisposals { get; private set; }
     internal bool Selectable { get; init; } = true;
     internal bool CertifiedSweep { get; init; } = true;
     internal System.Collections.Generic.List<string> DisposalOrder { get; } = [];
-    internal ObservedPhysicsWorld() : this(new BepuPhysicsWorld(Vector3.Zero)) { }
-    ObservedPhysicsWorld(BepuPhysicsWorld backend) : base(backend) => Backend = backend;
+    internal ObservedPhysicsWorld() : this(PhysicsBackendWorlds.CreateDefault(Vector3.Zero)) { }
+    ObservedPhysicsWorld(IPhysicsWorld backend) : base(backend) => Backend = backend;
     public IPhysicsQueryLease AcquireQueryReadLease()
     {
         ReadCount++;
-        return new Read(this, Backend.AcquireQueryReadLease());
+        return new Read(this, ((IPhysicsQueryLeaseSource)Backend).AcquireQueryReadLease());
     }
     public override IPhysicsWorldQueryView CreateQueryViewExcludingStatics(ReadOnlySpan<StaticHandle> handles)
     {
@@ -36,9 +36,9 @@ internal sealed partial class ObservedPhysicsWorld : PhysicsForwarder, IPhysicsQ
 
     public CapsuleContactResult QueryCapsuleContacts(CapsuleShape capsule, Pose pose, float separation,
         Span<CapsuleContact> destination, QueryFilter filter = default) =>
-        Backend.QueryCapsuleContacts(capsule, pose, separation, destination, filter);
+        ((IPhysicsCapsuleContacts)Backend).QueryCapsuleContacts(capsule, pose, separation, destination, filter);
     public CapsuleSweepResult SweepCapsuleCertified(CapsuleShape capsule, Pose pose, Vector3 displacement,
-        QueryFilter filter = default) => Backend.SweepCapsuleCertified(capsule, pose, displacement, filter);
+        QueryFilter filter = default) => ((IPhysicsCapsuleSweep)Backend).SweepCapsuleCertified(capsule, pose, displacement, filter);
     public SupportFootprintResult QuerySupportFootprint(IPhysicsQueryLease lease, in SupportFootprintRequest request,
         Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter = default) =>
         Footprint(this, Backend, lease, request, members, joins, filter);

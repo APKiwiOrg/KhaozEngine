@@ -27,6 +27,7 @@ class render_pass {
     MTL::ScissorRect scissor() const noexcept;
     MTL::RenderCommandEncoder& prepare(MTL::CommandBuffer& commands);
     bool has_pending_color_clear_for(const texture& target) const noexcept;
+    khaoz_gpu_attachment_clear_state attachment_clear_state() const noexcept;
     void finish(MTL::CommandBuffer& commands);
     uint64_t epoch() const noexcept { return epoch_; }
     void close() noexcept;
@@ -41,6 +42,7 @@ class render_pass {
     std::optional<khaoz_gpu_scissor_desc> scissor_;
     NS::SharedPtr<MTL::RenderCommandEncoder> encoder_;
     uint64_t epoch_{};
+    uint64_t consumed_clear_batches_{};
 };
 
 } // namespace khaoz::metal

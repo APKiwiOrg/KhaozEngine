@@ -5,8 +5,7 @@ using KhaozEngine.Gpu.Metal.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>Records clear provenance at the actual commands and confirms consumption through Metal's
-/// successful pass-begin serial. Never flushes an encoder, submits, waits or changes a native command.</summary>
+/// <summary>Matches pending clear requests to successful Metal encoder begins.</summary>
 internal sealed class CoverageRecessionDeferredClears(Func<int> currentScope)
 {
     internal readonly record struct Origin(int Request, int Scope, int Attachment);
@@ -15,7 +14,7 @@ internal sealed class CoverageRecessionDeferredClears(Func<int> currentScope)
     Consumption[][] samples = [];
     int[] counts = [];
     bool[] available = [];
-    MetalCommandList? native;
+    IMetalAttachmentClearDiagnostics? native;
     ulong serial;
     int sample, issued, maximumRequests;
     bool discovering;
@@ -30,20 +29,20 @@ internal sealed class CoverageRecessionDeferredClears(Func<int> currentScope)
     internal void BeginFrame(IGpuCommandList list, int id)
     {
         Reset(id); counts[id] = 0;
-        native = list as MetalCommandList;
-        serial = native?.Passes.EncodedClearBatchesForTests ?? 0;
+        native = list as IMetalAttachmentClearDiagnostics;
+        serial = native?.ReadAttachmentClears().ConsumedBatches ?? 0;
         available[id] = native is not null;
     }
     void Reset(int id) { sample = id; issued = 0; native = null; pending.Clear(); }
 
     internal void Cleared(IGpuCommandList list, uint? colour)
     {
-        Observe(list);
-        if (native is null) return;
-        var state = native.Passes.PendingClearForTests(colour);
+        if (list is not IMetalAttachmentClearDiagnostics metal) return;
+        var state = metal.ReadAttachmentClears(colour);
+        Observe(metal, state);
         issued++;
         if (discovering) maximumRequests = Math.Max(maximumRequests, issued);
-        if (!state.Pending) return;
+        if (!state.AttachmentPending) return;
         var origin = new Origin(issued, currentScope(), state.Attachment);
         // Another request for this attachment overwrites the deferred clear without executing it.
         for (int i = 0; i < pending.Count; i++)
@@ -53,8 +52,13 @@ internal sealed class CoverageRecessionDeferredClears(Func<int> currentScope)
 
     internal void Observe(IGpuCommandList list)
     {
-        if (list is not MetalCommandList metal) return;
-        ulong encoded = metal.Passes.EncodedClearBatchesForTests;
+        if (list is IMetalAttachmentClearDiagnostics metal)
+            Observe(metal, metal.ReadAttachmentClears());
+    }
+
+    void Observe(IMetalAttachmentClearDiagnostics metal, MetalAttachmentClearObservation state)
+    {
+        ulong encoded = state.ConsumedBatches;
         // Begin discards the previous recording, including its deferred clears and diagnostic serial.
         if (!ReferenceEquals(native, metal) || encoded < serial)
         { native = metal; serial = encoded; pending.Clear(); }
@@ -73,7 +77,7 @@ internal sealed class CoverageRecessionDeferredClears(Func<int> currentScope)
         }
         // A failed native begin followed by a target replacement can discard an unconsumed request.
         // It must never appear as GPU clear work in the replacement interval.
-        if (!metal.Passes.HasPendingClears) pending.Clear();
+        if (!state.AnyPending) pending.Clear();
     }
 
     internal ReadOnlySpan<Consumption> For(int id) => samples[id].AsSpan(0, counts[id]);

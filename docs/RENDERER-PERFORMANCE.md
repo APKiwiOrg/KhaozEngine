@@ -83,8 +83,8 @@ evidence, rather than scope-name matching or inferred tick gaps. Parent annotati
 `UnscopedDeferredClears`. False availability identifies absent backend provenance, not zero deferral.
 Read these annotations before calling an interval draw work. Deferred loads, encoder-ending stores and
 state re-emission remain part of the native bracket. Explicit resolves complete their encoder sequence
-within their scope but leave pending clears untouched. Texture copies flush those clears and are labelled
-when they consume them. Buffer copies, dispatches and mip generation leave them pending. The full
+within their scope but leave pending clears untouched. The coverage guide lists the
+[commands that consume a pending clear](EQUIPMENT-COVERAGE.md#verification-boundaries). The full
 [boundary semantics](EQUIPMENT-COVERAGE.md#verification-boundaries) describe those cases.
 The counting wrapper retains its existing default framebuffer-store fallback. These measurements do not
 cover the scene owner's dead-attachment discard optimization, and the new provenance does not alter it.

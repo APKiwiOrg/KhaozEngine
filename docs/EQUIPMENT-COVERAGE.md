@@ -463,8 +463,9 @@ store and a later load. Pipeline, resource, vertex-stream, viewport and scissor 
 boundary is re-emitted by the next consuming draw or dispatch. Those costs are part of the bracket.
 An explicit MSAA resolve opens and closes its own native pass before returning, so its resolve work is
 bracketed there, while pending clears remain pending. Texture copies flush pending clears first and
-receive their clear annotations. Buffer copies, compute dispatches and mip generation do not perform
-that clear flush. A subsequent draw, framebuffer replacement or End can still consume those clears.
+receive their clear annotations. Mip generation receives the annotation when its own base level has
+a clear to apply before the blit. Buffer copies, compute dispatches and mip generation on independent
+textures leave clears queued for a subsequent draw, framebuffer replacement or End.
 None of these annotations separates shader execution from native load/store, resolve or state work.
 The existing cost driver's counting wrapper uses the interface's default framebuffer-store fallback,
 so it records default store actions. This instrumentation preserves that recording policy. It does not

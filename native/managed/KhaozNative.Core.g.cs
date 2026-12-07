@@ -31,8 +31,8 @@ internal static unsafe partial class KhaozNative
     [return: NativeTypeName("uint32_t")]
     public static extern uint khaoz_last_error_message([NativeTypeName("char *")] sbyte* dst, [NativeTypeName("uint32_t")] uint cap);
 
-    [NativeTypeName("#define KHAOZ_NATIVE_ABI_VERSION 20u")]
-    public const uint KHAOZ_NATIVE_ABI_VERSION = 20U;
+    [NativeTypeName("#define KHAOZ_NATIVE_ABI_VERSION 21u")]
+    public const uint KHAOZ_NATIVE_ABI_VERSION = 21U;
 }
 
 /// <summary>Defines the type of a member as it was used in the native signature.</summary>

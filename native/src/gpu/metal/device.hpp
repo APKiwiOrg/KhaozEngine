@@ -35,6 +35,7 @@ class device final : public gpu::backend_device {
     gpu::resolve_textures inspect_resolve(gpu::resolve_recording recording,
                                           const khaoz_gpu_texture_resolve_desc& request) override;
     void resolve(gpu::resolve_recording recording, const khaoz_gpu_texture_resolve_desc& request) override;
+    khaoz_gpu_attachment_clear_state read_attachment_clear_state(gpu::attachment_clear_target target) override;
     khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override;
     khaoz_gpu_handle create_timestamp_pool(gpu::timestamp_pool_request request) override;
     gpu::timestamp_recording_info inspect_timestamp_recording(gpu::timestamp_recording_target target) override;

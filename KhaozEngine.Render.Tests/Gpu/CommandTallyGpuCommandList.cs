@@ -175,7 +175,11 @@ namespace KhaozEngine.Tests.Gpu
         public void CopyTextureSubresource(IGpuTexture src, uint srcMipLevel, uint srcArrayLayer,
             IGpuTexture dst, uint dstMipLevel, uint dstArrayLayer, uint width, uint height)
         { Inner.CopyTextureSubresource(src, srcMipLevel, srcArrayLayer, dst, dstMipLevel, dstArrayLayer, width, height); CommandCompletedObserver?.Invoke(); }
-        public void GenerateMipmaps(IGpuTexture texture) => Inner.GenerateMipmaps(texture);
+        public void GenerateMipmaps(IGpuTexture texture)
+        {
+            Inner.GenerateMipmaps(texture);
+            CommandCompletedObserver?.Invoke();
+        }
         public void SetComputePipeline(IGpuComputePipeline p) { computePipeline = p; Inner.SetComputePipeline(p); }
         public void SetComputeResourceSet(uint slot, IGpuResourceSet set) => Inner.SetComputeResourceSet(slot, set);
         public void SetComputeResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset)

@@ -81,13 +81,18 @@ cocoa_attachment::cocoa_attachment(std::unique_ptr<gpu::window_lease> lease) : c
             refuse_layer("The Cocoa view could not allocate a CAMetalLayer", "CAMetalLayer.new");
         layer_ = (__bridge_retained void*)layer;
         installed_ = true;
-        // AppKit requires the layer before wantsLayer when the view hosts a caller-supplied layer.
-        view.layer = layer;
-        if (view.layer != layer)
-            refuse_layer("The Cocoa view declined the CAMetalLayer", "setLayer:");
-        view.wantsLayer = YES;
-        if (view.layer != layer || !view.wantsLayer)
-            refuse_layer("The Cocoa view did not host the CAMetalLayer", "setWantsLayer:");
+        try {
+            // AppKit requires the layer before wantsLayer when the view hosts a caller-supplied layer.
+            view.layer = layer;
+            if (view.layer != layer)
+                refuse_layer("The Cocoa view declined the CAMetalLayer", "setLayer:");
+            view.wantsLayer = YES;
+            if (view.layer != layer || !view.wantsLayer)
+                refuse_layer("The Cocoa view did not host the CAMetalLayer", "setWantsLayer:");
+        } catch (...) {
+            restore_host();
+            throw;
+        }
     }
 }
 
@@ -97,15 +102,38 @@ cocoa_attachment::~cocoa_attachment() {
     if (pthread_main_np() == 0)
         std::terminate();
     @autoreleasepool {
-        auto* view = (__bridge_transfer NSView*)view_;
-        auto* layer = (__bridge_transfer CAMetalLayer*)layer_;
-        if (installed_ && view.layer == layer) {
-            if (!wanted_layer_)
-                view.wantsLayer = NO;
-            if (view.layer == layer)
-                view.layer = nil;
-        }
+        static_cast<void>(rollback_operation());
+        static_cast<void>((__bridge_transfer CAMetalLayer*)layer_);
+        static_cast<void>((__bridge_transfer NSView*)view_);
     }
+}
+
+const char* cocoa_attachment::rollback_operation() noexcept {
+    if (!installed_)
+        return nullptr;
+    @autoreleasepool {
+        auto* view = (__bridge NSView*)view_;
+        auto* layer = (__bridge CAMetalLayer*)layer_;
+        auto* current = view.layer;
+        if (current != nil && current != layer)
+            return "setLayer:";
+        if (view.wantsLayer != wanted_layer_)
+            view.wantsLayer = wanted_layer_;
+        if (view.layer == layer)
+            view.layer = nil;
+        if (view.layer != nil)
+            return "setLayer:";
+        if (view.wantsLayer != wanted_layer_)
+            return "setWantsLayer:";
+        installed_ = false;
+        return nullptr;
+    }
+}
+
+void cocoa_attachment::restore_host() {
+    require_main_thread();
+    if (const char* operation = rollback_operation())
+        refuse_layer("The Cocoa view did not restore its backing state", operation);
 }
 
 khaoz_gpu_handle admit_cocoa_window(gpu::device_open_options options, std::unique_ptr<gpu::window_lease> lease) {
@@ -114,7 +142,8 @@ khaoz_gpu_handle admit_cocoa_window(gpu::device_open_options options, std::uniqu
         gpu::refuse_window(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
                            "Cocoa presentation requires two or three frames in flight", cocoa);
 
-    const cocoa_attachment attachment{std::move(lease)};
+    cocoa_attachment attachment{std::move(lease)};
+    attachment.restore_host();
     if (!options.window_admission_only)
         gpu::refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE,
                            "The Metal candidate can admit the Cocoa host but cannot open a swapchain yet", cocoa);

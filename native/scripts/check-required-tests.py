@@ -391,7 +391,8 @@ COCOA_ADMISSION = {
     "gpu.Abi.CocoaCustodyPreservesHostMetalLayers",
     "gpu.Abi.CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost",
     "gpu.Abi.CocoaCustodyCanRecreateAfterAnAttachmentRefusal",
-    "gpu.Abi.CocoaAdmissionReturnsNoDeviceAndPreservesProvisionalRefusal",
+    "gpu.Abi.CocoaAdmissionRequiresReversibleLayerAttachment",
+    "gpu.Abi.CocoaWindowedExportAdmitsLiveWindowsAndReportsTypedRefusals",
 }
 
 

@@ -207,8 +207,10 @@ before calling. The legacy describe entry keeps its original output layout.
 options before handing the request to a backend. It takes framebuffer pixels, initial VSync, and a separate
 drawable-availability flag. Reserved fields must be zero. The window record carries an HWND and its HINSTANCE,
 an Xlib Display and XID, a Wayland display and surface, a Cocoa window, or a checked platform window token.
-The Cocoa and checked-platform-token routes return typed unavailable results. On Win32 and Linux the
-foreign Vulkan route creates a surface from a private instance and admits a device against that surface.
+Vulkan Cocoa and Metal Cocoa on non-Apple platforms return typed unavailable results. Checked platform
+tokens also return a typed unavailable result. On macOS, Metal Cocoa accepts two or three frames in
+flight, with zero selecting the default of three. On Win32 and Linux the foreign Vulkan route creates
+a surface from a private instance and admits a device against that surface.
 It requires the two instance WSI extensions, Vulkan's existing device requirements, `VK_KHR_swapchain`,
 a presenting queue, a color format the engine can express, and a present mode. It prefers a graphics
 and compute family that also presents, even when that family comes later. Otherwise it opens separate
@@ -289,15 +291,17 @@ hook or the instance's destroy command. The lease rolls back a published hold or
 failure. Providers clean up unpublished work. Only success transfers the resource into its GPU owner.
 
 The C++ Metal candidate admits Cocoa attachments on the AppKit main thread. A foreign caller
-supplies a live `NSWindow` and permits attachment to its content view. An existing `CAMetalLayer`
-is retained. The candidate installs its own layer only when the view has no backing layer, and
-removes that layer while returning the lease if it is still installed. An incompatible backing
-layer is refused with `KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`, and a missing content view
-reports `KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING`. The private target can also lend a
-provider-owned `CAMetalLayer`, which stays with the provider. Platform-owned windows must use
-their platform lease. An admission-only call returns a zero device token after returning the lease.
-A regular Cocoa Metal window request reports `KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE`
-after successful attachment admission. Vulkan Cocoa still reports its unavailable reason.
+supplies a live `NSWindow` and permits reversible attachment to its content view. An existing
+`CAMetalLayer` is retained. The candidate installs its own layer only when the view has no backing
+layer. It checks restoration of the layer and hosting state before returning the lease. A view
+that refuses installation or restoration, or has an incompatible backing layer, reports
+`KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`. The refusal identifies the failing Cocoa
+operation when a setter declines the change. A missing content view reports
+`KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING`. The private target can also lend a provider-owned
+`CAMetalLayer`, which stays with the provider. Platform-owned windows must use their platform lease.
+An admission-only call returns a zero device token after returning the lease. A regular Cocoa
+Metal window request reports `KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE` after successful
+attachment admission.
 
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
 Xlib/Xvfb and native Wayland through Weston nested under Xvfb on hosted Linux x64 and arm64. It checks pinned lavapipe and

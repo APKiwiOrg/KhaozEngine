@@ -17,9 +17,12 @@ class cocoa_attachment {
     cocoa_attachment& operator=(const cocoa_attachment&) = delete;
 
     void* layer() const noexcept { return layer_; }
+    void restore_host();
 
   private:
     cocoa_attachment() = default;
+
+    const char* rollback_operation() noexcept;
 
     std::unique_ptr<gpu::window_lease> lease_;
     void* view_{};

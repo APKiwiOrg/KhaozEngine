@@ -1,0 +1,33 @@
+#pragma once
+
+#include "gpu/device_open.hpp"
+#include "gpu/presentation/window_host.hpp"
+
+#include <memory>
+
+namespace khaoz::metal {
+
+gpu::cocoa_window_target borrowed_cocoa_target(const gpu::window_host&);
+
+class cocoa_attachment {
+  public:
+    explicit cocoa_attachment(std::unique_ptr<gpu::window_lease>);
+    ~cocoa_attachment();
+    cocoa_attachment(const cocoa_attachment&) = delete;
+    cocoa_attachment& operator=(const cocoa_attachment&) = delete;
+
+    void* layer() const noexcept { return layer_; }
+
+  private:
+    cocoa_attachment() = default;
+
+    std::unique_ptr<gpu::window_lease> lease_;
+    void* view_{};
+    void* layer_{};
+    bool installed_{};
+    bool wanted_layer_{};
+};
+
+khaoz_gpu_handle admit_cocoa_window(gpu::device_open_options, std::unique_ptr<gpu::window_lease>);
+
+} // namespace khaoz::metal

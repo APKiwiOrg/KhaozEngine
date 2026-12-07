@@ -21,10 +21,18 @@ public enum MetalBackendCreationRefusal
     EligibleDeviceMissing,
     /// <summary>Refuses a Metal device that cannot create its native command queue.</summary>
     CommandQueueUnavailable,
-    /// <summary>The Metal candidate cannot create a window.</summary>
+    /// <summary>The Metal candidate cannot create a swapchain for the requested window.</summary>
     CandidateHeadlessOnly,
     /// <summary>The Metal candidate can open only the system default adapter.</summary>
     CandidateDefaultAdapterOnly,
     /// <summary>The loaded native library does not contain the Metal backend.</summary>
     CandidateUnavailable,
+    /// <summary>Cocoa admission must run on the AppKit main thread.</summary>
+    WindowOwnerThreadRequired,
+    /// <summary>The Cocoa handle pair is invalid or does not identify an NSWindow.</summary>
+    InvalidWindowHandles,
+    /// <summary>The prepared request contains invalid windowed device options.</summary>
+    InvalidWindowedOptions,
+    /// <summary>The platform-owned window requires a native platform lease.</summary>
+    PlatformWindowLeaseUnavailable,
 }

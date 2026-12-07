@@ -386,6 +386,14 @@ REQUIRED = {
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
 
+COCOA_ADMISSION = {
+    "gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread",
+    "gpu.Abi.CocoaCustodyPreservesHostMetalLayers",
+    "gpu.Abi.CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost",
+    "gpu.Abi.CocoaCustodyCanRecreateAfterAnAttachmentRefusal",
+    "gpu.Abi.CocoaAdmissionReturnsNoDeviceAndPreservesProvisionalRefusal",
+}
+
 
 def domain_ctest_names(domains, native):
     required = set()
@@ -429,7 +437,7 @@ def check_textured_golden_proof(root, identity):
             raise ValueError(f"Expected armed validation with a clean teardown for {name}")
 
 
-def check_results(root, suite, domains="", native=NATIVE):
+def check_results(root, suite, domains="", native=NATIVE, *, require_cocoa=False):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
@@ -451,6 +459,8 @@ def check_results(root, suite, domains="", native=NATIVE):
         if "gpu" in selected:
             abi, _ = gpu_ctest_groups(native)
             required = required | abi
+            if require_cocoa:
+                required |= COCOA_ADMISSION
     elif suite in ("ctest-gpu-abi", "ctest-gpu"):
         abi, driver = gpu_ctest_groups(native)
         required = abi if suite == "ctest-gpu-abi" else driver
@@ -469,11 +479,14 @@ def main():
     parser.add_argument("results")
     parser.add_argument("--suite", choices=REQUIRED, required=True)
     parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
+    parser.add_argument("--require-cocoa", action="store_true", help="require Cocoa admission cases when GPU tests run")
     args = parser.parse_args()
     if args.domains and args.suite != "ctest":
         parser.error("--domains requires the ctest suite")
+    if args.require_cocoa and args.suite != "ctest":
+        parser.error("--require-cocoa requires the ctest suite")
     try:
-        count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains)
+        count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains, require_cocoa=args.require_cocoa)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

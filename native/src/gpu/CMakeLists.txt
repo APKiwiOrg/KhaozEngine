@@ -131,6 +131,16 @@ if(BUILD_TESTING)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuWindowedContract "--test-case=${case}")
     endforeach()
+    if(APPLE)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_cocoa_attachment.mm)
+        khaoz_add_doctest(gpu.Abi.CocoaMetalAdmissionRequiresTheProcessMainThread 1
+            --case-sensitive=true --test-suite=GpuWindowedContract --test-case=CocoaMetalAdmissionRequiresTheProcessMainThread)
+        foreach(case CocoaCustodyPreservesHostMetalLayers CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost
+            CocoaCustodyCanRecreateAfterAnAttachmentRefusal CocoaAdmissionReturnsNoDeviceAndPreservesProvisionalRefusal)
+            khaoz_add_doctest("gpu.Abi.${case}" 1
+                --case-sensitive=true --test-suite=GpuCocoaAttachment "--test-case=${case}")
+        endforeach()
+    endif()
     foreach(case AttachmentClearStateRoutesToTheRequestedRecording AttachmentClearStateRejectsUnsupportedBackends
         AttachmentClearStateRejectsNullOutput AttachmentClearStateRejectsWrongSize AttachmentClearStateRejectsWrongVersion
         AttachmentClearStateRejectsValidationReentry AttachmentClearStateRejectsAReleasedRecording

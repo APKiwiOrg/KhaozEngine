@@ -267,14 +267,14 @@ public sealed class MetalCandidateRefusalTests
     }
 
     [MetalCandidateFact]
-    public void CandidateCannotCreateACocoaDevice()
+    public void CandidateRejectsAMissingCocoaHandle()
     {
         IGpuBackendProvider provider = GpuBackendProviders.Require(GpuBackendKind.MetalNative);
-        var failure = Assert.Throws<MetalBackendCreationUnsupportedException>(() =>
+        var failure = Assert.Throws<MetalBackendCreationArgumentException>(() =>
             provider.CreateForWindow(new(new(GpuWindowKind.Cocoa, IntPtr.Zero), 8, 8, false)));
-        Assert.Equal(MetalBackendCreationRefusal.CandidateHeadlessOnly, failure.Reason);
+        Assert.Equal(MetalBackendCreationRefusal.WindowHandleMissing, failure.Reason);
         Assert.Equal(GpuWindowKind.Cocoa, failure.WindowKind);
-        Assert.Equal(GpuBackendKind.MetalNative, failure.Backend);
+        Assert.Equal("window", failure.ParamName);
     }
 
     [MetalCandidateFact]

@@ -788,7 +788,7 @@
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsOnlyAnExplicitCandidate",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.ProviderSelectionComesFromOneExplicitValue",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.TestProcessCannotSelectBothProviders",
-      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateCannotCreateACocoaDevice",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateRejectsAMissingCocoaHandle",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ForeignDiagnosticSettingsUseTheBackendArgumentContract"
     ],
     "KhaozEngine.TileEdit.Tests": [

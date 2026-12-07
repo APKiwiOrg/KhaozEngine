@@ -403,7 +403,7 @@
       "reason": "Requires the explicitly selected Metal candidate.",
       "methods": [
         "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal",
-        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateCannotCreateACocoaDevice",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateRejectsAMissingCocoaHandle",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DiagnosticSettingsFreezeTheRequestedEvidence",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedDeviceRevokesFactoryAdmission",

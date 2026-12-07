@@ -210,11 +210,12 @@ enum khaoz_gpu_reason {
     /* actual_kind: window tag. invalid_value: backend at dispatch. */
     /* Private host mismatches set expected_kind to the required kind and leave invalid_value zero. */
     KHAOZ_GPU_REASON_WINDOW_KIND = 125,
-    /* actual_kind: window tag. invalid_value: backend. The pair is incomplete or unrepresentable. */
+    /* actual_kind: window tag. invalid_value: backend. */
+    /* The pair is incomplete, unrepresentable or fails host validation. */
     KHAOZ_GPU_REASON_WINDOW_HANDLES = 126,
     /* actual_kind: wire window kind, invalid_value: GPU backend. */
     KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED = 127,
-    /* actual_kind: private host kind. */
+    /* actual_kind: window kind. invalid_value: backend at dispatch, zero for private host refusals. */
     KHAOZ_GPU_REASON_WINDOW_THREAD = 128,
     /* actual_kind: window tag. invalid_value: GPU backend. */
     KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE = 129,
@@ -253,7 +254,11 @@ enum khaoz_gpu_reason {
     /* subject is the command list that has not bound the currently acquired image. */
     KHAOZ_GPU_REASON_SWAPCHAIN_NOT_BOUND = 146,
     /* subject is the destination. limit, invalid_value and actual_kind are the source width, height and format. */
-    KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE = 147
+    KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE = 147,
+    /* actual_kind is Cocoa and invalid_value is the Metal backend. */
+    /* driver_call contains the Cocoa selector or operation. */
+    KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING = 148,
+    KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE = 149
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -1395,6 +1400,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_swapchain_color(khaoz_
                                                                           khaoz_gpu_handle destination,
                                                                           khaoz_gpu_refusal* refusal);
 /* Call on the window owner thread and keep the borrowed handles live through device destruction. */
+/* Cocoa Metal requires an NSWindow on the AppKit main thread. Only Cocoa attachment admission is available. */
+/* Reserve raw Cocoa handles for hosts that allow GPU attachment. Platform-owned windows use the platform tag. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_windowed(const khaoz_gpu_device_windowed_desc* request,
                                                                    khaoz_gpu_handle* device,
                                                                    khaoz_gpu_refusal* refusal);

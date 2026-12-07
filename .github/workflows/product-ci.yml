@@ -464,7 +464,7 @@ jobs:
             --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
           build="$PWD/$BUILD_DIR"
           (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -LE gpu-driver -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
-          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" --require-cocoa
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -R '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest-cocoa.xml")
             KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/khaoz_native_tests" \

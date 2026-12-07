@@ -159,7 +159,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (23), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (24), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -287,6 +287,17 @@ A same-size restore can advance the sequence. A hidden Wayland host stays unavai
 show/configure. The surface operations use the GPU instance's loader and allocator, with a provider destroy
 hook or the instance's destroy command. The lease rolls back a published hold or destroyable surface on
 failure. Providers clean up unpublished work. Only success transfers the resource into its GPU owner.
+
+The C++ Metal candidate admits Cocoa attachments on the AppKit main thread. A foreign caller
+supplies a live `NSWindow` and permits attachment to its content view. An existing `CAMetalLayer`
+is retained. The candidate installs its own layer only when the view has no backing layer, and
+removes that layer while returning the lease if it is still installed. An incompatible backing
+layer is refused with `KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`, and a missing content view
+reports `KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING`. The private target can also lend a
+provider-owned `CAMetalLayer`, which stays with the provider. Platform-owned windows must use
+their platform lease. An admission-only call returns a zero device token after returning the lease.
+A regular Cocoa Metal window request reports `KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE`
+after successful attachment admission. Vulkan Cocoa still reports its unavailable reason.
 
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
 Xlib/Xvfb and native Wayland through Weston nested under Xvfb on hosted Linux x64 and arm64. It checks pinned lavapipe and

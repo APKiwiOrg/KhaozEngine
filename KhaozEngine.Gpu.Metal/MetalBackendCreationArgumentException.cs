@@ -22,4 +22,10 @@ public sealed class MetalBackendCreationArgumentException : ArgumentException
 
     /// <summary>RequiredWindowKind associated with the refused operation, when applicable.</summary>
     public GpuWindowKind? RequiredWindowKind { get; init; }
+
+    /// <summary>The refused creation operation.</summary>
+    public string? Operation { get; init; }
+
+    /// <summary>The native operation that refused the request, when supplied.</summary>
+    public string? NativeOperation { get; init; }
 }

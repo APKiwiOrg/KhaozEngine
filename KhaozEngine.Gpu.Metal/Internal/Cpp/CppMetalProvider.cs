@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using KhaozEngine.Diagnostics;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_diagnostic_feature;
@@ -9,7 +10,7 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider
+internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider, IGpuWindowHostPreparation
 {
     static readonly ILogger DeviceLog = Log.Get("MetalCandidateDevice");
 
@@ -27,8 +28,13 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
     }
 
     public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request)
-        => throw new MetalBackendCreationUnsupportedException(MetalBackendCreationRefusal.CandidateHeadlessOnly,
-            "The Metal candidate can create headless devices.") { Backend = GpuBackendKind.MetalNative, WindowKind = request.Window.Kind };
+        => CppMetalWindowedDevice.Open(CppMetalWindowedDevice.Prepare(new(request)));
+
+    GpuWindowHostRequest IGpuWindowHostPreparation.PrepareWindow(in GpuWindowHostRequest request)
+        => CppMetalWindowedDevice.Prepare(in request);
+
+    GpuProviderDevice IGpuWindowHostPreparation.CreateForPreparedWindow(in GpuWindowHostRequest request)
+        => CppMetalWindowedDevice.Open(in request);
 
     public IGpuHeadlessDiagnosticSettings ResolveHeadlessSettings(GpuPipelineDiagnosticRequest request)
         => MetalHeadlessDiagnosticSettings.Resolve(request, Environment.GetEnvironmentVariable, MetalValidationReader.Current());

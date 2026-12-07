@@ -1,6 +1,9 @@
 #include "foreign_vulkan_window.hpp"
 
 #include "gpu/abi.hpp"
+#if defined(__APPLE__)
+#include "gpu/metal/cocoa_attachment.hpp"
+#endif
 
 #include <array>
 #include <bit>
@@ -51,24 +54,31 @@ decltype(vulkan_window_operations::create) borrowed_surface_creator(uint32_t kin
 
 } // namespace
 
-void refuse_window(khaoz_status status, khaoz_gpu_reason reason, const char* message, window_refusal_context context) {
+void refuse_window(khaoz_status status, khaoz_gpu_reason reason, const char* message, window_refusal_context context,
+                   const char* operation) {
     khaoz_gpu_refusal details{};
     details.reason = abi_u32(reason);
     details.actual_kind = context.kind;
     details.expected_kind = context.expected_kind;
     details.invalid_value = context.backend;
+    details.driver_call = operation;
     throw refusal_error{status, details, message};
 }
 
 window_host borrowed_window_host(const khaoz_gpu_borrowed_window_desc& window, drawable_pixels pixels) {
-    return {.owner = std::this_thread::get_id(),
-            .kind = static_cast<khaoz_gpu_window_kind>(window.kind),
-            .pixels = pixels,
-            .window = window.window,
-            .display_or_module = window.display_or_module,
-            .vulkan = {.extensions = borrowed_vulkan_extensions,
-                       .create = borrowed_surface_creator(window.kind),
-                       .destroy = nullptr}};
+    window_host host{.owner = std::this_thread::get_id(),
+                     .kind = static_cast<khaoz_gpu_window_kind>(window.kind),
+                     .pixels = pixels,
+                     .window = window.window,
+                     .display_or_module = window.display_or_module,
+                     .vulkan = {.extensions = borrowed_vulkan_extensions,
+                                .create = borrowed_surface_creator(window.kind),
+                                .destroy = nullptr}};
+#if defined(__APPLE__)
+    if (window.kind == KHAOZ_GPU_WINDOW_COCOA)
+        host.cocoa = metal::borrowed_cocoa_target;
+#endif
+    return host;
 }
 
 window_acquisition::~window_acquisition() {

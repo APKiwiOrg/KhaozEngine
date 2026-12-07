@@ -93,7 +93,8 @@ public sealed partial class AppWindow
         WindowHandleKind = handle.Kind;
         var device = new GpuWindowedDeviceRequest(handle, (uint)Math.Max(1, width), (uint)Math.Max(1, height),
             SyncToVerticalBlank: _presentMode == PresentMode.Vsync);
-        return GpuDeviceContext.CreateForWindow(new GpuWindowHostRequest(device, DrawableAvailable: false), preference);
+        return GpuDeviceContext.CreateForWindow(
+            new GpuWindowHostRequest(device, DrawableAvailable: false, PlatformOwned: UsesNativeWindow), preference);
     }
 
     void RegisterSilkClipboard()

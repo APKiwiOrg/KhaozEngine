@@ -1,9 +1,13 @@
 using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
+using KhaozEngine.Native.Interop;
 using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -76,5 +80,75 @@ public sealed class MetalCreationRefusalTests
         Assert.Equal(MetalBackendCreationRefusal.NativeResourceUnavailableOnPlatform, resource.Reason);
         Assert.Equal("A GPU buffer", resource.ResourceKind);
         Assert.Equal("macOS", resource.RequiredOperatingSystem);
+    }
+
+    [Fact]
+    public void CandidatePreparationKeepsPlatformWindowsOffTheBorrowedRoute()
+    {
+        IGpuBackendProvider provider = new CppMetalProvider();
+        var valid = new GpuWindowHostRequest(new(new(GpuWindowKind.Cocoa, 1), 320, 240, false));
+        if (!OperatingSystem.IsMacOS())
+        {
+            var platform = Assert.Throws<MetalBackendCreationUnsupportedException>(() => provider.CreateForWindow(valid.Device));
+            Assert.Equal(MetalBackendCreationRefusal.CandidateHeadlessOnly, platform.Reason);
+            Assert.Equal(GpuWindowKind.Cocoa, platform.WindowKind);
+            return;
+        }
+
+        var preparation = Assert.IsAssignableFrom<IGpuWindowHostPreparation>(provider);
+        Assert.Equal(valid, preparation.PrepareWindow(valid));
+        var platformOwned = valid with { PlatformOwned = true };
+        var failure = Assert.Throws<MetalBackendCreationUnsupportedException>(() => preparation.PrepareWindow(platformOwned));
+        Assert.Equal(MetalBackendCreationRefusal.PlatformWindowLeaseUnavailable, failure.Reason);
+        Assert.Equal(GpuWindowKind.Cocoa, failure.WindowKind);
+    }
+
+    [Theory]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_THREAD, MetalBackendCreationRefusal.WindowOwnerThreadRequired)]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_HANDLES, MetalBackendCreationRefusal.InvalidWindowHandles)]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING, MetalBackendCreationRefusal.ContentViewMissing)]
+    public void CandidateProjectsTypedCocoaArgumentRefusals(uint nativeReason, MetalBackendCreationRefusal expected)
+    {
+        var native = new khaoz_gpu_refusal { reason = nativeReason };
+        var failure = Assert.IsType<MetalBackendCreationArgumentException>(
+            CppMetalWindowedDevice.ProjectRefusal(in native, "Cocoa argument refused."));
+        Assert.Equal(expected, failure.Reason);
+        Assert.Equal(GpuWindowKind.Cocoa, failure.WindowKind);
+        Assert.Equal(nameof(IGpuBackendProvider.CreateForWindow), failure.Operation);
+    }
+
+    [Fact]
+    public unsafe void CandidateDistinguishesLayerRefusalFromProvisionalPresentation()
+    {
+        var native = new khaoz_gpu_refusal { reason = (uint)KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE };
+        var provision = Assert.IsType<MetalBackendCreationUnsupportedException>(
+            CppMetalWindowedDevice.ProjectRefusal(in native, "Cocoa presentation deferred."));
+        Assert.Equal(MetalBackendCreationRefusal.CandidateHeadlessOnly, provision.Reason);
+        Assert.Equal(GpuWindowKind.Cocoa, provision.WindowKind);
+        Assert.Equal(GpuBackendKind.MetalNative, provision.Backend);
+
+        native.reason = (uint)KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE;
+        fixed (byte* operation = "setLayer:\0"u8)
+        {
+            native.driver_call = (sbyte*)operation;
+            var layer = Assert.IsType<MetalBackendCreationStateException>(
+                CppMetalWindowedDevice.ProjectRefusal(in native, "Cocoa layer unavailable."));
+            Assert.Equal(MetalBackendCreationRefusal.NativeLayerUnavailable, layer.Reason);
+            Assert.Equal(GpuWindowKind.Cocoa, layer.WindowKind);
+            Assert.Equal("CAMetalLayer", layer.NativeClass);
+            Assert.Equal("setLayer:", layer.NativeOperation);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CandidateCarriesDrawableReadinessSeparatelyFromThePixelExtent(bool ready)
+    {
+        var host = new GpuWindowHostRequest(new(new(GpuWindowKind.Cocoa, 1), 320, 240, true), ready);
+        var request = CppMetalWindowedDevice.BuildRequest(in host);
+        Assert.Equal(host.Device.Width, request.width);
+        Assert.Equal(host.Device.Height, request.height);
+        Assert.Equal(ready, (request.flags & (uint)khaoz_gpu_window_flag.KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE) != 0);
     }
 }

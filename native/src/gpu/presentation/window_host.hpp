@@ -122,6 +122,7 @@ struct window_refusal_context {
     uint32_t expected_kind{};
 };
 
-[[noreturn]] void refuse_window(khaoz_status, khaoz_gpu_reason, const char*, window_refusal_context);
+[[noreturn]] void refuse_window(khaoz_status, khaoz_gpu_reason, const char*, window_refusal_context,
+                                const char* operation = nullptr);
 
 } // namespace khaoz::gpu

@@ -500,6 +500,8 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(KHAOZ_GPU_REASON_SWAPCHAIN_NOT_COPYABLE == 145, "gpu-reason-swapchain-not-copyable");',
         '_Static_assert(KHAOZ_GPU_REASON_SWAPCHAIN_NOT_BOUND == 146, "gpu-reason-swapchain-not-bound");',
         '_Static_assert(KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE == 147, "gpu-reason-swapchain-copy-shape");',
+        '_Static_assert(KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING == 148, "gpu-reason-window-cocoa-view-missing");',
+        '_Static_assert(KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE == 149, "gpu-reason-window-cocoa-layer-unavailable");',
         '_Static_assert(KHAOZ_GPU_WINDOW_VSYNC == 1, "gpu-window-vsync");',
         '_Static_assert(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE == 2, "gpu-window-drawable-available");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_KIND == 125, "gpu-reason-window-kind");',

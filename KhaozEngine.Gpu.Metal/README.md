@@ -92,6 +92,13 @@ capacity or driver error details.
 `SamplerBorderColor` carries the requested sampler description in `Sampler`.
 The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
 
+The C++ candidate checks Cocoa attachment admission on the AppKit main thread
+through the prepared window path. A missing host, wrong calling thread or unavailable layer
+reports its own `MetalBackendCreationRefusal`. After a successful attachment check,
+`CreateForWindow` still reports `CandidateHeadlessOnly` until the candidate can present.
+Platform-owned AppWindow hosts require their own platform lease. See the
+[native window lease contract](../native/README.md) for Cocoa attachment custody.
+
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the
 `osx-arm64` runtime asset. See [the Metal comparison workflow](../docs/CROSS-PLATFORM.md#metal-provider-comparison)
 for qualified library staging and test receipts.

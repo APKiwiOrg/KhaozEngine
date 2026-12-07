@@ -27,8 +27,6 @@ public sealed partial class AppWindow
     readonly nint _nativeWindow;
     readonly int _nativeOwner;
     bool _nativeClosed;
-    bool _nativeDisposing;
-    bool _nativeDisposed;
     GpuWindowKind _nativeWindowKind;
     (int Width, int Height) _nativeSwapchainSize;
 
@@ -91,30 +89,24 @@ public sealed partial class AppWindow
         }
     }
 
-    bool BeginNativeDisposal()
+    void BeginNativeDisposal()
     {
-        RequireNativeOwner();
-        if (_nativeDisposed || _nativeDisposing) return false;
         // A host callback must pass the native re-entry check before managed teardown starts.
         ReadNativeMetrics();
-        _nativeDisposing = true;
         _nativeClosed = true;
         s_nativeWindows?.Remove(this);
-        return true;
     }
 
     unsafe void DestroyNativeWindow()
     {
-        try
-        {
-            khaoz_platform_result result;
-            CheckNative(khaoz_platform_window_destroy(NativeWindow, &result), result, "destroy window");
-            _nativeDisposed = true;
-        }
-        finally
-        {
-            _nativeDisposing = false;
-        }
+        khaoz_platform_result result;
+        CheckNative(khaoz_platform_window_destroy(NativeWindow, &result), result, "destroy window");
+    }
+
+    unsafe void HideNativeWindow()
+    {
+        khaoz_platform_result result;
+        khaoz_platform_window_hide(NativeWindow, &result);
     }
 
     void RequireNativeOwner()

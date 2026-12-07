@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Game;
 using Xunit;
 
@@ -52,6 +53,54 @@ namespace KhaozEngine.Tests.Game
             // default - opting in is explicit.
             Assert.False(GameAppOptions.For("t", 640, 480).SingleInstance);
             Assert.False(default(GameAppOptions).SingleInstance);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void CloseRetryKeepsTheSingleInstanceLockUntilTheWindowCloses(bool reportsTeardownError)
+        {
+            var disposal = new GameAppDisposal();
+            using var instanceLock = new HeldLock();
+            var pending = new InvalidOperationException();
+            var teardownError = new InvalidOperationException();
+            bool resourcesReleased = false;
+            bool windowClosed = false;
+            bool canClose = false;
+
+            Assert.Same(pending, Record.Exception(Dispose));
+            Assert.True(resourcesReleased);
+            Assert.True(instanceLock.Held);
+            Assert.False(disposal.IsDisposed);
+
+            canClose = true;
+            Assert.Same(reportsTeardownError ? teardownError : null, Record.Exception(Dispose));
+            Assert.True(windowClosed);
+            Assert.False(instanceLock.Held);
+            Assert.True(disposal.IsDisposed);
+            Dispose();
+
+            void Dispose() => disposal.Dispose(ReleaseResources, CloseWindow, () => windowClosed, instanceLock);
+
+            void ReleaseResources()
+            {
+                if (resourcesReleased) throw new ObjectDisposedException(nameof(ReleaseResources));
+                resourcesReleased = true;
+            }
+
+            void CloseWindow()
+            {
+                if (windowClosed) throw new ObjectDisposedException(nameof(CloseWindow));
+                if (!canClose) throw pending;
+                windowClosed = true;
+                if (reportsTeardownError) throw teardownError;
+            }
+        }
+
+        sealed class HeldLock : IDisposable
+        {
+            public bool Held { get; private set; } = true;
+            public void Dispose() => Held = false;
         }
     }
 }

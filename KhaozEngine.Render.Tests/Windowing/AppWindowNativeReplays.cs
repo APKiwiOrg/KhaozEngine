@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Platform;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Tests.Native;
@@ -592,6 +594,11 @@ public sealed partial class AppWindowDisposalTests
     [NativeFact]
     public Task Native_disposal_is_owner_bound_and_last_window_shuts_down_the_session() => Run("disposal");
 
+    [NativeTheory]
+    [InlineData("disposal-close-retry")]
+    [InlineData("disposal-close-failure")]
+    public Task Native_disposal_reports_gpu_close_outcome_and_retains_only_pending_windows(string scenario) => Run(scenario);
+
     [NativeFact]
     public Task Shipping_native_provider_refuses_presentation_on_the_offscreen_driver() =>
         Run("shipping", fixture: false);
@@ -623,6 +630,43 @@ public sealed partial class AppWindowDisposalTests
         second.Dispose();
         Assert.Equal(0u, Initialized());
         Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
+    }
+
+    internal static void ReplayNativeGpuClose(bool inconclusive)
+    {
+        const string title = "GPU close replay";
+        var failure = new VulkanResultException(inconclusive ? VulkanResultRefusal.PresentationCloseInconclusive
+            : VulkanResultRefusal.CompletionWaitInconclusive, "Injected close result");
+        bool canClose = false;
+        var window = CreateWindow(title, new FakeGpuDevice(GpuBackendKind.VulkanNative)
+        {
+            OnDispose = () => { if (!canClose) throw failure; },
+        });
+        window.Show();
+        uint id = Window(title);
+        Assert.Equal(1, IsVisible(id));
+
+        Exception? error = Record.Exception(window.Dispose);
+        if (inconclusive)
+        {
+            Assert.Same(failure, error);
+            Assert.Equal(id, FindWindow(title));
+            Assert.Equal(0, IsVisible(id));
+
+            var wrongOwner = new Thread(() => error = Record.Exception(window.Dispose));
+            wrongOwner.Start();
+            wrongOwner.Join();
+            Assert.Equal(WindowPlatformFailureReason.WrongOwner, Assert.IsType<NativeWindowException>(error).Reason);
+            Assert.Equal(id, FindWindow(title));
+
+            canClose = true;
+            window.Dispose();
+        }
+        else Assert.Same(failure, Assert.Single(Assert.IsType<GpuDiagnosticFailureException>(error).Failures).Error);
+
+        Assert.Equal(0u, FindWindow(title));
+        window.Dispose();
+        Assert.Equal(0u, Initialized());
     }
 
     [NativeFact]

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Platform;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Windowing;
@@ -122,6 +123,34 @@ public sealed partial class AppWindowDisposalTests
         }
 
         ThrowingConsumer Consumer() => new(Release, Query);
+    }
+
+    [Fact]
+    public void ManagedTeardownFailureSurfacesAfterTheGpuCloseRetryCompletes()
+    {
+        var pending = new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive, "Injected close result");
+        var releaseFailure = new InvalidOperationException();
+        bool canClose = false;
+        bool hostAlive = true;
+        using var inner = new SubmissionTestDevice(0) { AllowCommandList = true };
+        var device = new TeardownDevice(inner, () => { if (!canClose) throw pending; });
+        var context = new GpuDeviceContext(device, null, null,
+            new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
+        var commands = device.Factory.CreateCommandList();
+        var frame = new Frame { Commands = commands };
+        frame.BeginSubmission(device);
+        Assert.True(frame.Submission.TryRetain(new ThrowingConsumer(() => throw releaseFailure, () => false), out _));
+        frame.Submission.Submit(commands);
+        var window = AppWindow.CreateForTests(frame, context, commands, NoopRumble.Instance,
+            DisposalProxy.Create<IInputContext>(() => { }), DisposalProxy.Create<IWindow>(() => hostAlive = false));
+
+        Assert.Same(pending, Record.Exception(window.Dispose));
+        Assert.True(hostAlive);
+
+        canClose = true;
+        var error = Assert.Throws<GpuDiagnosticFailureException>(window.Dispose);
+        Assert.Same(releaseFailure, Assert.Single(error.Failures).Error);
+        Assert.False(hostAlive);
     }
 
     sealed class ThrowingConsumer(Action release, Func<bool> query) : IGpuFrameCompletionConsumer

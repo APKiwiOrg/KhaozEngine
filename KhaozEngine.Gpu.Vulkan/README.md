@@ -120,8 +120,8 @@ restore and VSync changes, Win32 iconification and restore, and final GPU close 
 The M4 lease publishes a new sequence on restore, expose and pixel size changes, including same-size restore.
 The native platform-handle tag is reserved for M4. M4 owns SDL lease acquisition through the platform
 registry, refusal to destroy a leased window, and gating `SDL_Quit` on the last lease. If GPU close is
-inconclusive, Silk `AppWindow.Dispose` keeps its GLFW window and GPU context alive and propagates the
-Vulkan close result. M4 owns the provider-neutral owner-thread retry path.
+inconclusive, `AppWindow.Dispose` keeps the window and GPU context alive and propagates the Vulkan
+close result. See [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
 T8 owns Cocoa main-thread content-view and Metal layer handling and keeps SDL's view and backing layer
 intact. T9 owns packaged native proof and the Windows player run.
 
@@ -1598,11 +1598,12 @@ Device loss ends presentation and still permits destruction of owned native obje
 windowed close attempts independent child releases in dependency order. It destroys the device only
 after all mandatory children have been released, then destroys the surface and returns the instance
 lease. Pipeline cache persistence is best effort. Unresolved child or device ownership retains the
-device, surface, instance lease and Silk host with `VulkanResultRefusal.PresentationCloseInconclusive`.
+device, surface, instance lease and borrowed host window with `VulkanResultRefusal.PresentationCloseInconclusive`.
 This includes a release that failed earlier when recreating the swapchain or switching to the orphan target.
 If an earlier drain failed before release began, final close can drain and release that generation.
 A failed surface release after device destruction retains the surface, instance lease and host.
-Retry of an inconclusive close is deferred. [Vulkan device destruction](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyDevice.html)
+Retry of an inconclusive close is deferred in the managed Vulkan backend. Another disposal attempt
+reports its stored refusal. [Vulkan device destruction](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyDevice.html)
 
 **A creation that fails at a creatable extent takes the old generation with it, and keeping it would be the
 bug.** `vkCreateSwapchainKHR` retires the swapchain handed to it as `oldSwapchain` as an effect of the CALL
@@ -1935,8 +1936,8 @@ complete. `VulkanResultRefusal.PresentationCloseInconclusive` leaves the device 
 live for owner-thread retry. `GpuDeviceContext.Dispose` exposes that exception in the
 `gpu.context.dispose.native` failure of `GpuDiagnosticFailureException`. A timeout waiting for an
 unused acquire reports `vkWaitSemaphores` and the `Timeout` result token. A post-drain registry
-allocation failure reports `detach_device` with null `ResultCode` and `ResultToken`. Window
-integration must keep the window alive while close remains pending.
+allocation failure reports `detach_device` with null `ResultCode` and `ResultToken`. `AppWindow` retains
+the window while close is pending and retries the candidate when the owner thread calls `Dispose()` again.
 
 Headless `Present()` advances the uniform segment and releases retired resources once their
 submissions complete. The next recorded uniform write uses the segment opened by `Present()`.

@@ -1,0 +1,93 @@
+using System;
+using System.Runtime.ExceptionServices;
+using System.Threading;
+using KhaozEngine.Gpu;
+
+namespace KhaozEngine.Windowing;
+
+public sealed partial class AppWindow
+{
+    enum DisposalPhase { ManagedResources, Gpu, Window, Complete }
+
+    DisposalPhase _disposalPhase;
+    bool _disposing;
+    ExceptionDispatchInfo? _disposalFailure;
+
+    internal bool IsDisposed => _disposalPhase == DisposalPhase.Complete;
+
+    public void Dispose()
+    {
+        if (IsDisposed) return;
+        if (UsesNativeWindow) RequireNativeOwner();
+        if (_disposing) return;
+        if (UsesNativeWindow) BeginNativeDisposal();
+
+        _disposing = true;
+        try
+        {
+            if (_disposalPhase == DisposalPhase.ManagedResources)
+            {
+                ReleaseManagedResources();
+                _disposalPhase = DisposalPhase.Gpu;
+            }
+            if (_disposalPhase == DisposalPhase.Gpu)
+            {
+                CloseGpu();
+                _disposalPhase = DisposalPhase.Window;
+            }
+
+            if (UsesNativeWindow) DestroyNativeWindow();
+            else
+            {
+                try { _window?.Dispose(); } catch { }
+            }
+            _disposalPhase = DisposalPhase.Complete;
+        }
+        finally { _disposing = false; }
+
+        var failure = _disposalFailure;
+        _disposalFailure = null;
+        failure?.Throw();
+    }
+
+    void ReleaseManagedResources()
+    {
+        try { if (UsesNativeWindow) DetachNativeGestures(); else _nativeGestures?.Dispose(); }
+        catch (Exception failure) { _disposalFailure ??= ExceptionDispatchInfo.Capture(failure); }
+        try { Interlocked.Exchange(ref _clipboardRegistration, null)?.Dispose(); }
+        catch (Exception failure) { _disposalFailure ??= ExceptionDispatchInfo.Capture(failure); }
+        try { _rumble?.StopAll(); } catch { }
+        try { _input?.Dispose(); } catch { }
+        try { _frame.DisposeSubmission(); }
+        catch (Exception failure) { _disposalFailure ??= ExceptionDispatchInfo.Capture(failure); }
+        try { _captureTaps?.Dispose(); } catch { }
+        try { _cl?.Dispose(); } catch { }
+    }
+
+    void CloseGpu()
+    {
+        try { _gpu?.Dispose(); }
+        catch (GpuDiagnosticFailureException failure)
+        {
+            foreach (var item in failure.Failures)
+            {
+                if (item.Error is not IGpuCloseOutcome { CloseInconclusive: true }) continue;
+                HideWindowDuringClose();
+                ExceptionDispatchInfo.Throw(item.Error);
+            }
+            if (_gpu?.Backend == GpuBackendKind.VulkanNative)
+                _disposalFailure ??= ExceptionDispatchInfo.Capture(failure);
+        }
+        catch { }
+    }
+
+    void HideWindowDuringClose()
+    {
+        try
+        {
+            if (UsesNativeWindow) HideNativeWindow();
+            else if (_window is not null) _window.IsVisible = false;
+        }
+        catch { }
+    }
+}

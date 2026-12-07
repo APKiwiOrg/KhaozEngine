@@ -439,6 +439,18 @@ created while the drawable was hidden, even if the initial pixel dimensions stay
 request a refresh during resize. A refresh received while a frame is active leaves that frame's
 recording intact and the regular loop renders at the updated size.
 
+## Retrying window disposal
+
+Call `AppWindow.Dispose()` on the window's UI owner thread. If the GPU cannot confirm that presentation
+has finished, disposal attempts to hide the window, retains its native handle and GPU context, and throws
+the backend's close exception. Vulkan reports `VulkanResultException` with reason
+`VulkanResultRefusal.PresentationCloseInconclusive`.
+
+Call `Dispose()` again on the same thread to retry GPU close. Both Silk and SDL destroy the window once
+the backend releases it. A backend that still cannot finish the close reports the same outcome again.
+Managed teardown runs on the first attempt, and any saved teardown error surfaces once close completes.
+Disposing a closed window does nothing.
+
 ## Native desktop provider
 
 Set `KE_WINDOW_PROVIDER=native` before the first `AppWindow` or `AppWindow.Scaled` call to select

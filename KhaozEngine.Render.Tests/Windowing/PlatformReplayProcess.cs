@@ -63,6 +63,8 @@ internal static class PlatformReplayProcess
             case "fullscreen-reentry": AppWindowDisposalTests.ReplayReentrantControl(); break;
             case "fullscreen-engine": AppWindowDisposalTests.ReplayEngineFullscreen(); break;
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
+            case "disposal-close-retry": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: true); break;
+            case "disposal-close-failure": AppWindowDisposalTests.ReplayNativeGpuClose(inconclusive: false); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
             case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(); break;
@@ -208,6 +210,9 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_window", CallingConvention = CallingConvention.Cdecl)]
     internal static extern uint FindWindow([MarshalAs(UnmanagedType.LPUTF8Str)] string title);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_visible", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int IsVisible(uint window);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_focus", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetFocus(uint window);

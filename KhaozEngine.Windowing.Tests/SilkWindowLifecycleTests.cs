@@ -25,22 +25,33 @@ public sealed class SilkWindowLifecycleTests
         Assert.False(host.Alive);
     }
 
-    [Fact]
-    public void InconclusiveGpuCloseSurfacesBeforeTheBorrowedWindowIsDestroyed()
+    [Theory]
+    [InlineData(GpuBackendKind.VulkanNative, false)]
+    [InlineData(GpuBackendKind.MetalNative, false)]
+    [InlineData(GpuBackendKind.MetalNative, true)]
+    public void InconclusiveGpuCloseKeepsTheBorrowedWindowForRetry(GpuBackendKind backend, bool hideFails)
     {
-        var failure = new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive, "Injected close result")
-        {
-            Call = "vkWaitForFences (present)",
-            ResultCode = -1,
-        };
-        var host = new Host { GpuCloseFailure = failure };
+        Exception failure = backend == GpuBackendKind.VulkanNative
+            ? new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive, "Injected close result")
+              { Call = "vkWaitForFences (present)", ResultCode = -1 }
+            : new PendingCloseException();
+        var host = new Host { Backend = backend, GpuCloseFailure = failure, HideFails = hideFails };
         var window = host.Open();
         window.Run(_ => throw new InvalidOperationException());
+        Assert.True(host.Visible);
 
-        Assert.Same(failure, Assert.Throws<VulkanResultException>(window.Dispose));
+        Assert.Same(failure, Record.Exception(window.Dispose));
         Assert.True(host.Alive);
+        Assert.Equal(hideFails, host.Visible);
         Assert.True(host.GpuClosedWhileWindowAlive);
-        Assert.Equal(GpuBackendKind.VulkanNative, window.BackendSelection.Backend);
+        Assert.Equal(backend, window.BackendSelection.Backend);
+
+        host.GpuCloseFailure = null;
+        window.Dispose();
+        Assert.False(host.Alive);
+
+        window.Dispose();
+        Assert.True(host.GpuClosedWhileWindowAlive);
     }
 
     [Fact]
@@ -79,7 +90,9 @@ public sealed class SilkWindowLifecycleTests
         internal bool GpuClosedWhileWindowAlive { get; private set; }
         internal (uint, uint)? Drawable { get; private set; }
 
-        internal Exception? GpuCloseFailure { get; init; }
+        internal GpuBackendKind Backend { get; init; } = GpuBackendKind.VulkanNative;
+        internal bool HideFails { get; init; }
+        internal Exception? GpuCloseFailure { get; set; }
         internal AppWindow Open() => new(CallbackProxy.Create<IWindow>(WindowCall),
             CallbackProxy.Create<IGpuDevice>(GpuCall));
 
@@ -90,7 +103,11 @@ public sealed class SilkWindowLifecycleTests
                 case "get_IsClosing": return _closing;
                 case "get_Size": return new Vector2D<int>(480, 360);
                 case "get_FramebufferSize": return Visible ? new Vector2D<int>(960, 720) : default(Vector2D<int>);
-                case "set_IsVisible": Visible = (bool)args[0]!; return null;
+                case "set_IsVisible":
+                    bool visible = (bool)args[0]!;
+                    if (!visible && HideFails) throw new InvalidOperationException();
+                    Visible = visible;
+                    return null;
                 case "Run": ((Action)args[0]!)(); return null;
                 case "DoEvents": _closing = true; return null;
                 case "Reset":
@@ -106,7 +123,7 @@ public sealed class SilkWindowLifecycleTests
         {
             switch (member)
             {
-                case "get_Backend": return GpuBackendKind.VulkanNative;
+                case "get_Backend": return Backend;
                 case "get_Capabilities": return default(GpuCapabilities);
                 case "get_Factory": return CallbackProxy.Create<IGpuResourceFactory>((name, _) => name == "CreateCommandList"
                     ? CallbackProxy.Create<IGpuCommandList>((_, _) => null)
@@ -119,6 +136,11 @@ public sealed class SilkWindowLifecycleTests
                 default: throw new InvalidOperationException(member);
             }
         }
+    }
+
+    sealed class PendingCloseException : Exception, IGpuCloseOutcome
+    {
+        bool IGpuCloseOutcome.CloseInconclusive => true;
     }
 
     public class CallbackProxy : DispatchProxy

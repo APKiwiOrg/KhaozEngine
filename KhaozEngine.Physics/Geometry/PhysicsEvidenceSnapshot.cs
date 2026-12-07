@@ -8,6 +8,7 @@ internal sealed class PhysicsEvidenceSnapshot
 {
     AdmittedColliderLeaf[] _leaves;
     int _count;
+    PhysicsSweepEligibility? _sweepEligibility;
 
     PhysicsEvidenceSnapshot(long generation, AdmittedColliderLeaf[] leaves, IPhysicsWorld? sourceWorld = null,
         bool indexAuthoredBounds = false)
@@ -22,6 +23,7 @@ internal sealed class PhysicsEvidenceSnapshot
     internal IPhysicsWorld? SourceWorld { get; }
     internal long Generation { get; private set; }
     internal PhysicsCandidateIndex Index { get; }
+    internal PhysicsSweepEligibility? SweepEligibility => _sweepEligibility;
     internal ReadOnlySpan<AdmittedColliderLeaf> Leaves => _leaves.AsSpan(0, _count);
 
     internal static PhysicsEvidenceSnapshot CreateStaging(IPhysicsWorld sourceWorld) => new(0, [], sourceWorld, indexAuthoredBounds: true);
@@ -36,6 +38,7 @@ internal sealed class PhysicsEvidenceSnapshot
     internal Span<AdmittedColliderLeaf> Stage(long generation, int count)
     {
         Reserve(count);
+        _sweepEligibility?.Invalidate();
         if (count < _count)
             _leaves.AsSpan(count, _count - count).Clear();
         Generation = generation;
@@ -46,10 +49,19 @@ internal sealed class PhysicsEvidenceSnapshot
     internal void Release()
     {
         Index.Release();
+        _sweepEligibility = null;
         _leaves = [];
         _count = 0;
         Generation = 0;
     }
+
+    internal void Prepare(PhysicsEvidenceSnapshot prior)
+    {
+        Index.Prepare(prior.Index);
+        PrepareSweepEligibility();
+    }
+
+    private void PrepareSweepEligibility() => (_sweepEligibility ??= new()).Prepare(Leaves);
 
     internal void SortStagedLeaves() => _leaves.AsSpan(0, _count).Sort(ByInstalledKey);
 
@@ -106,6 +118,7 @@ internal sealed class PhysicsEvidenceSnapshot
             installed[i] = admitted;
         }
         snapshot = new(generation, installed, sourceWorld);
+        snapshot.PrepareSweepEligibility();
         return true;
     }
 

@@ -547,12 +547,13 @@ The workflow's `renderer` input defaults to `managed`, which runs the existing m
 `renderTestFilter` still apply to the managed suite selection. The native renderer jobs use the
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
 contracts. Each candidate job requires one passing result per paired case, refusal roster variant,
-shader bundle check and backend-specific frame contract. The managed suite includes the CPU
+packed-image parity case, shader bundle check and backend-specific frame contract. The managed suite includes the CPU
 comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
 managed run writes a frame packet for comparison and the native run returns its digest from prepare.
 Each frame must match digests before native recording and full-resolution RGBA8 comparison.
+The packed-image cases compare native prepare output against the managed renderer's actual uploads.
 The harness also compares two managed captures on the same device to verify both readbacks and the pixel bar. The
 initial bar is 2/255 per channel with at most 0.1% of pixels above 1/255, pending measurement on
 the first ported scenes. Failures of the pixel bar

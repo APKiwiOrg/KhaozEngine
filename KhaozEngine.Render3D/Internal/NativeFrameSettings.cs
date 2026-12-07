@@ -1,0 +1,73 @@
+using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.khaoz_render_post_flags;
+
+namespace KhaozEngine.Render3D.Internal;
+
+internal readonly struct NativeFrameSettings
+{
+    internal readonly khaoz_render_post_settings Post;
+    internal readonly khaoz_render_quality_settings Quality;
+
+    internal NativeFrameSettings(PixelPostProcessSettings settings)
+    {
+        Post = CapturePost(settings);
+        Quality = new khaoz_render_quality_settings
+        {
+            render_scale = (uint)settings.EffectiveRenderScale,
+            pixelated = settings.Pixelated ? 1u : 0u,
+        };
+    }
+
+    internal static bool UsesColorGrade(PixelPostProcessSettings settings) =>
+        settings.Hdr.Enabled && settings.ColorGrade.Look is { IsIdentity: false } && settings.ColorGrade.Strength != 0f;
+
+    private static khaoz_render_post_settings CapturePost(PixelPostProcessSettings settings)
+    {
+        khaoz_render_post_flags flags = 0;
+        if (settings.Hdr.Enabled) flags |= KHAOZ_RENDER_POST_HDR;
+        if (settings.Outline) flags |= KHAOZ_RENDER_POST_OUTLINE;
+        if (settings.OutlineDistanceFade) flags |= KHAOZ_RENDER_POST_DISTANCE_FADE;
+        if (settings.TransparentBackground) flags |= KHAOZ_RENDER_POST_TRANSPARENT;
+
+        var packed = new khaoz_render_post_settings
+        {
+            flags = (uint)flags,
+            exposure = settings.Hdr.Exposure,
+            chroma_preservation = settings.Hdr.ChromaPreservation,
+            tone_operator = (int)settings.Hdr.Operator,
+            grade_strength = UsesColorGrade(settings) ? settings.ColorGrade.Strength : 0f,
+            outline_depth_threshold = settings.OutlineDepthThreshold,
+            outline_normal_threshold = settings.OutlineNormalThreshold,
+            outline_fade_start = settings.OutlineFadeStart,
+            outline_fade_end = settings.OutlineFadeEnd,
+            cel_bands = settings.CelBands,
+            indirect_mode = (uint)settings.IndirectDiffuse,
+            background = (uint)settings.Background,
+        };
+        Copy(packed.key_direction, Vector3.Normalize(settings.LightDirection));
+        Copy(packed.fill_direction, Vector3.Normalize(settings.FillLightDirection));
+        Copy(packed.key_color, settings.LightColor.ToVector4());
+        Copy(packed.fill_color, settings.FillLightColor.ToVector4());
+        Copy(packed.ambient_color, settings.AmbientColor.ToVector4());
+        Copy(packed.clear_color, settings.BackgroundColor.ToVector4());
+        Copy(packed.outline_color, settings.OutlineColor.ToVector4());
+        return packed;
+    }
+
+    private static void Copy<T>(Span<float> target, in T value) where T : unmanaged =>
+        MemoryMarshal.Write(MemoryMarshal.AsBytes(target), in value);
+}
+
+internal struct NativeFrameFeatures
+{
+    internal ulong Bits { get; private set; }
+
+    internal void Add(NativeRendererFeature feature) => Bits |= 1UL << ((int)feature - 1);
+    internal void AddWhen(bool required, NativeRendererFeature feature)
+    {
+        if (required) Add(feature);
+    }
+}

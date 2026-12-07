@@ -92,6 +92,19 @@ internal sealed unsafe class NativeRendererHandle : SafeHandle
         return results.packet_digest;
     }
 
+    internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination)
+    {
+        ObjectDisposedException.ThrowIf(IsClosed, this);
+        uint size;
+        khaoz_render_refusal refusal;
+        int status;
+        fixed (byte* bytes = destination)
+            status = KhaozNative.khaoz_render_copy_packed_image(Token, bytes, (uint)destination.Length, &size, (uint)kind, &refusal);
+        GC.KeepAlive(this);
+        new NativeRenderFailure(status, refusal, Backend).ThrowIfFailed();
+        return checked((int)size);
+    }
+
     internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target)
     {
         ObjectDisposedException.ThrowIf(IsClosed, this);

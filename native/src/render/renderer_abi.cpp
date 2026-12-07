@@ -1,8 +1,10 @@
 #include "abi/abi_guard.hpp"
 #include "frame_packet.hpp"
+
 #include "gfx/error.hpp"
 #include "khaoz/khaoz_render.h"
 #include "program_table.hpp"
+#include <cstring>
 
 #include <atomic>
 #include <cstring>
@@ -272,7 +274,7 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
         return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
             if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
                 return status;
-            khaoz::render::prepared_frame frame{};
+            khaoz::render::frame_packet frame{};
             khaoz_render_refusal failure{};
             failure.renderer = renderer;
             if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure))
@@ -283,8 +285,56 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
             } catch (const khaoz::render::gfx::error& error) {
                 return retirement_failure(renderer, entry.state->gpu.borrow(), refusal, error.refusal.reason);
             }
-            entry.frame = frame;
+            const auto backend = entry.state->programs.declared_format() == khaoz::render::gfx::payload_kind::msl
+                                     ? KHAOZ_GPU_BACKEND_METAL
+                                     : KHAOZ_GPU_BACKEND_VULKAN;
+            frame.pack(entry.frame, backend);
             *results = frame.results;
+            return KHAOZ_OK;
+        });
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token renderer, void* destination,
+                                                       uint32_t capacity, uint32_t* size, uint32_t kind,
+                                                       khaoz_render_refusal* refusal) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        if (refusal != nullptr)
+            *refusal = {};
+        if (size == nullptr) {
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED;
+            details.renderer = renderer;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "A packed image size output is required");
+        }
+        *size = 0;
+        return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
+            khaoz_render_refusal details{};
+            details.renderer = renderer;
+            details.device = entry.device;
+            details.descriptor_value = kind;
+            if (entry.frame.results.block_count == 0) {
+                details.reason = KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED;
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The renderer has no prepared frame");
+            }
+
+            std::span<const std::byte> image;
+            if (!entry.frame.images.image(kind, image)) {
+                details.reason = KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND;
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The packed image kind is unknown");
+            }
+            *size = static_cast<uint32_t>(image.size());
+            if (destination == nullptr && capacity == 0)
+                return KHAOZ_OK;
+            if (destination == nullptr || capacity < *size) {
+                details.reason = KHAOZ_RENDER_REASON_PACKED_IMAGE_CAPACITY;
+                details.expected = *size;
+                details.actual = destination == nullptr ? 0 : capacity;
+                return refuse(refusal, KHAOZ_ERROR_INSUFFICIENT_CAPACITY, details,
+                              "The packed image destination is too small");
+            }
+            if (!image.empty())
+                std::memcpy(destination, image.data(), image.size());
             return KHAOZ_OK;
         });
     });
@@ -310,6 +360,10 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
             details.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED;
             details.device = entry.device;
             details.renderer = renderer;
+            details.feature = entry.frame.first_unported_feature();
+            if (details.feature != 0)
+                return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details,
+                              "The frame requires an unported renderer feature");
             details.feature = KHAOZ_RENDER_FEATURE_FRAME_RECORDING;
             return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details, "Native frame recording is not available");
         });

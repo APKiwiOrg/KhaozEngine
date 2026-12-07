@@ -22,7 +22,7 @@ TEXTURED_GOLDEN_CASES = {
 PAIRED_RENDERER_CASES = {
     f"KhaozEngine.Tests.Gpu.NativeRendererParityTests.{method}({argument}: {value})"
     for method, argument in (
-        ("ManagedCaptureControlReachesFullResolutionComparison", "differentBackground"),
+        ("ManagedCaptureControlReachesFullResolutionComparison", "differentMesh"),
         ("PairedCaptureChecksTheRealPacketsBeforeRecordingNative", "changeNativeInput"),
     )
     for value in ("False", "True")
@@ -65,6 +65,20 @@ NATIVE_RENDERER_ROSTER_CASES = {
     f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
     f'(name: "{name}", alternate: {alternate})'
     for name in L0_NATIVE_RENDERER_SCENES
+    for alternate in (("False", "True") if name in L0_NATIVE_RENDERER_ALTERNATES else ("False",))
+}
+P1_PACKED_IMAGE_SCENES = {
+    "DefaultPost_RendersUprightWithoutOutline",
+    "Golden_AtmosphereOffMatchesExistingScene",
+    "Golden3D_FixedAsymmetricScene",
+    "Golden3D_OutlineToggle_DoesNotFlip",
+    "Golden3D_PerspectiveOutline",
+    "Golden3D_TexturedMesh",
+}
+P1_PACKED_IMAGE_CASES = {
+    'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads'
+    f'(name: "{name}", alternate: {alternate})'
+    for name in P1_PACKED_IMAGE_SCENES
     for alternate in (("False", "True") if name in L0_NATIVE_RENDERER_ALTERNATES else ("False",))
 }
 REQUIRED = {
@@ -450,7 +464,8 @@ REQUIRED = {
 }
 
 
-NATIVE_RENDERER_DISPATCH_CASES = PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | REQUIRED["managed-gpu-render-programs"]
+NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
+                                  | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 
@@ -469,10 +484,10 @@ def domain_ctest_names(domain, native):
 
 def ctest_groups(domain, native):
     names = domain_ctest_names(domain, native)
-    abi = {name for name in names if name.startswith(f"{domain}.Abi.")}
+    abi = {name for name in names if name.startswith((f"{domain}.Abi.", f"{domain}.Cpu."))}
     driver = {name for name in names if name.startswith(DRIVER_CTEST_PREFIXES[domain])}
     if not abi or not driver:
-        raise ValueError(f"{domain} required CTest roster needs both ABI and driver cases")
+        raise ValueError(f"{domain} required CTest roster needs both driver-free and driver cases")
     if len(abi) + len(driver) != len(names):
         raise ValueError(f"{domain} required CTest roster contains an unrecognised case group")
     return abi, driver

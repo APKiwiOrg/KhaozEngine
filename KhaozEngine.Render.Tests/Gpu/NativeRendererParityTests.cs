@@ -18,18 +18,21 @@ public sealed class NativeRendererParityTests(ITestOutputHelper output)
     [NativeRendererCandidateTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ManagedCaptureControlReachesFullResolutionComparison(bool differentBackground)
+    public void ManagedCaptureControlReachesFullResolutionComparison(bool differentMesh)
     {
         using var gpu = OpenCandidate();
         int scenes = 0;
         PairedPixelComparison Capture() => PairedRendererParity.Run(gpu.GpuDevice, "paired_control", 64, 48, scene =>
         {
             scene.Post.Starfield = false;
-            scene.Post.BackgroundColor = ++scenes == 2 && differentBackground ? Color.White : Color.Black;
-            return _ => { };
+            scene.Post.BackgroundColor = Color.Black;
+            bool change = ++scenes == 2 && differentMesh;
+            var mesh = scene.LoadMesh(MeshPrimitives.Box(change ? .05f : 2f));
+            scene.Camera.Frame(Vector3.Zero, new Vector3(3f));
+            return _ => scene.Draw(mesh, Matrix4x4.Identity);
         }, output, compareGolden: false, comparisonRenderer: RendererKind.Managed);
 
-        if (differentBackground)
+        if (differentMesh)
             Assert.Throws<TrueException>(() => Capture());
         else
         {
@@ -71,7 +74,7 @@ public sealed class NativeRendererParityTests(ITestOutputHelper output)
         }
     }
 
-    static GpuDeviceContext OpenCandidate()
+    internal static GpuDeviceContext OpenCandidate()
     {
         var gpu = GpuDeviceContext.CreateHeadless();
         if (gpu.GpuDevice is CppGpuDevice or CppMetalDevice) return gpu;

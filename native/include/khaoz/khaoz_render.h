@@ -51,14 +51,57 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_RESOURCE_RETIREMENT = 31,
     KHAOZ_RENDER_REASON_DESCRIPTOR_BACKEND = 32,
     KHAOZ_RENDER_REASON_PROGRAM_BACKEND_MISMATCH = 33,
-    KHAOZ_RENDER_REASON_PROGRAM_HOST_ALLOCATION = 34
+    KHAOZ_RENDER_REASON_PROGRAM_HOST_ALLOCATION = 34,
+    KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND = 35,
+    KHAOZ_RENDER_REASON_PACKED_IMAGE_CAPACITY = 36,
+    KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED = 37
 };
 
 enum khaoz_render_feature {
     KHAOZ_RENDER_FEATURE_FRAME_RECORDING = 1,
-    KHAOZ_RENDER_FEATURE_RIGID_DRAWS = 2,
-    KHAOZ_RENDER_FEATURE_BACKGROUND = 3,
-    KHAOZ_RENDER_FEATURE_POST_CHAIN = 4
+    KHAOZ_RENDER_FEATURE_SKY = 2,
+    KHAOZ_RENDER_FEATURE_ATMOSPHERE = 3,
+    KHAOZ_RENDER_FEATURE_LDR = 4,
+    KHAOZ_RENDER_FEATURE_BLOOM = 5,
+    KHAOZ_RENDER_FEATURE_COLOR_GRADE = 6,
+    KHAOZ_RENDER_FEATURE_QUANTIZATION = 7,
+    KHAOZ_RENDER_FEATURE_DITHER = 8,
+    KHAOZ_RENDER_FEATURE_FXAA = 9,
+    KHAOZ_RENDER_FEATURE_TEMPORAL = 10,
+    KHAOZ_RENDER_FEATURE_AMBIENT_OCCLUSION = 11,
+    KHAOZ_RENDER_FEATURE_MSAA = 12,
+    KHAOZ_RENDER_FEATURE_SUPERSAMPLING = 13,
+    KHAOZ_RENDER_FEATURE_KEY_SHADOW_MAP = 14,
+    KHAOZ_RENDER_FEATURE_BLOB_SHADOWS = 15,
+    KHAOZ_RENDER_FEATURE_POINT_LIGHTS = 16,
+    KHAOZ_RENDER_FEATURE_POINT_SHADOWS = 17,
+    KHAOZ_RENDER_FEATURE_GROUND_DECALS = 18,
+    KHAOZ_RENDER_FEATURE_WATER = 19,
+    KHAOZ_RENDER_FEATURE_PARTICLES = 20,
+    KHAOZ_RENDER_FEATURE_DISTORTION = 21,
+    KHAOZ_RENDER_FEATURE_DISPLAY_BILLBOARDS = 22,
+    KHAOZ_RENDER_FEATURE_TEXTURED_BILLBOARDS = 23,
+    KHAOZ_RENDER_FEATURE_BEAMS = 24,
+    KHAOZ_RENDER_FEATURE_TRAILS = 25,
+    KHAOZ_RENDER_FEATURE_OVERLAY_MESHES = 26,
+    KHAOZ_RENDER_FEATURE_SILHOUETTES = 27,
+    KHAOZ_RENDER_FEATURE_TARGET_OUTLINES = 28,
+    KHAOZ_RENDER_FEATURE_DISPLAY_FILLS = 29,
+    KHAOZ_RENDER_FEATURE_DEPTH_LINES = 30,
+    KHAOZ_RENDER_FEATURE_TRANSITION = 31,
+    KHAOZ_RENDER_FEATURE_INTERIOR_CUT = 32,
+    KHAOZ_RENDER_FEATURE_DEBUG_VIEW = 33,
+    KHAOZ_RENDER_FEATURE_SKINNING = 34,
+    KHAOZ_RENDER_FEATURE_COVERAGE = 35,
+    KHAOZ_RENDER_FEATURE_FOLIAGE = 36,
+    KHAOZ_RENDER_FEATURE_SPLAT = 37,
+    KHAOZ_RENDER_FEATURE_TILE_GROUND = 38,
+    KHAOZ_RENDER_FEATURE_TERRAIN = 39,
+    KHAOZ_RENDER_FEATURE_MATERIAL_MAPS = 40,
+    KHAOZ_RENDER_FEATURE_DISSOLVE = 41,
+    KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT = 42,
+    KHAOZ_RENDER_FEATURE_MIP_DOWNSAMPLE = 43,
+    KHAOZ_RENDER_FEATURE_LIT_VISIBILITY = 44
 };
 
 enum khaoz_render_block_kind {
@@ -69,7 +112,9 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS = 5,
     KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS = 6,
     KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS = 7,
-    KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS = 8
+    KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS = 8,
+    KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES = 9,
+    KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10
 };
 
 enum khaoz_render_rigid_flags {
@@ -78,7 +123,8 @@ enum khaoz_render_rigid_flags {
     KHAOZ_RENDER_RIGID_SHADOW_ONLY = 1u << 2u,
     KHAOZ_RENDER_RIGID_INVERT_SHADOW_DISSOLVE = 1u << 3u,
     KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW = 1u << 4u,
-    KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS = 1u << 5u
+    KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS = 1u << 5u,
+    KHAOZ_RENDER_RIGID_EARLY_CULLED = 1u << 6u
 };
 
 typedef struct khaoz_render_renderer_desc {
@@ -150,6 +196,75 @@ typedef struct khaoz_render_rigid_instance {
     float dissolve_complement;
     uint32_t flags;
 } khaoz_render_rigid_instance;
+
+enum khaoz_render_post_flags {
+    KHAOZ_RENDER_POST_HDR = 1u << 0u,
+    KHAOZ_RENDER_POST_OUTLINE = 1u << 1u,
+    KHAOZ_RENDER_POST_DISTANCE_FADE = 1u << 2u,
+    KHAOZ_RENDER_POST_TRANSPARENT = 1u << 3u
+};
+
+enum khaoz_render_background {
+    KHAOZ_RENDER_BACKGROUND_SOLID = 0,
+    KHAOZ_RENDER_BACKGROUND_STARFIELD = 1,
+    KHAOZ_RENDER_BACKGROUND_SKY = 2
+};
+
+enum khaoz_render_scale {
+    KHAOZ_RENDER_SCALE_FIXED_INTERNAL = 0,
+    KHAOZ_RENDER_SCALE_MATCH_VIEWPORT = 1,
+    KHAOZ_RENDER_SCALE_TEMPORAL = 2
+};
+
+/* Directions are normalized by the producer with System.Numerics before writing. Colours are RGBA. */
+typedef struct khaoz_render_post_settings {
+    float key_direction[3];
+    float fill_direction[3];
+    float key_color[4];
+    float fill_color[4];
+    float ambient_color[4];
+    float clear_color[4];
+    float outline_color[4];
+    float exposure;
+    float chroma_preservation;
+    float outline_depth_threshold;
+    float outline_normal_threshold;
+    float outline_fade_start;
+    float outline_fade_end;
+    uint32_t flags;
+    int32_t tone_operator;
+    int32_t cel_bands;
+    uint32_t indirect_mode;
+    uint32_t background;
+    float grade_strength;
+} khaoz_render_post_settings;
+
+typedef struct khaoz_render_quality_settings {
+    uint32_t render_scale;
+    uint32_t pixelated;
+} khaoz_render_quality_settings;
+
+/* A required feature with id n occupies bit n - 1. Unknown ids are refused at record. */
+typedef struct khaoz_render_required_features {
+    uint64_t bits;
+} khaoz_render_required_features;
+
+/* Paired vertices in render-relative space using the unjittered frame view-projection. */
+typedef struct khaoz_render_line_vertex {
+    float position[3];
+    float color[4];
+} khaoz_render_line_vertex;
+
+enum khaoz_render_image_kind {
+    KHAOZ_RENDER_IMAGE_MODEL_FRAME = 1,
+    KHAOZ_RENDER_IMAGE_RIGID_INSTANCES = 2,
+    KHAOZ_RENDER_IMAGE_TONE = 3,
+    KHAOZ_RENDER_IMAGE_EDGE = 4,
+    KHAOZ_RENDER_IMAGE_FINAL = 5,
+    KHAOZ_RENDER_IMAGE_STARFIELD = 6,
+    KHAOZ_RENDER_IMAGE_DISPLAY_VIEW_PROJECTION = 7,
+    KHAOZ_RENDER_IMAGE_DISPLAY_LINES = 8
+};
 
 typedef struct khaoz_render_prepare_results {
     uint64_t packet_digest;
@@ -271,7 +386,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
                                                                khaoz_render_program_refusal* refusal);
 
 /* The packet and each block start must satisfy PACKET_ALIGNMENT. Version 1 requires one frame view and */
-/* permits one rigid stream, including an empty stream. The settings kinds are reserved. Metadata is checked */
+/* permits the post, quality and feature records plus the rigid and display line streams. Metadata is checked */
 /* before reading payloads. The caller keeps the bytes unchanged and readable for this call only. */
 /* The digest is FNV-1a over each block payload's size bytes in table order, including record padding. */
 /* Start at 14695981039346656037, XOR each unsigned byte, then multiply by 1099511628211 modulo 2^64. */
@@ -280,8 +395,16 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token rend
                                                        uint32_t packet_size, khaoz_render_prepare_results* results,
                                                        khaoz_render_refusal* refusal);
 
-/* The host retains its command list and target. This implementation refuses frame recording before */
-/* using either token. Results are zeroed on refusal. */
+/* Diagnostics copy of a shader-layout image from the last successful prepare. A null destination with zero */
+/* capacity queries the byte count. An absent image has size zero. Image layouts follow the shaders. */
+/* Image-kind and capacity refusals carry the kind in descriptor_value. Capacity refusals set expected to */
+/* the required bytes and actual to the supplied capacity (zero for null), and still return the image size. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token renderer, void* destination,
+                                                                 uint32_t capacity, uint32_t* size, uint32_t kind,
+                                                                 khaoz_render_refusal* refusal);
+
+/* The host retains its command list and target. An unsupported required feature refuses recording before */
+/* using either token, with the lowest required unported id. Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle host_command_list,
                                                       khaoz_gpu_handle host_target,
                                                       khaoz_render_record_results* results,

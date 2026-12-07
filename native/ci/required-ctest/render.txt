@@ -1,4 +1,5 @@
 render.Abi.Descriptors
+render.Cpu.Packers
 render.Device.Lifetime
 render.Device.FramePacket
 render.Device.Loss

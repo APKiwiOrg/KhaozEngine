@@ -5,6 +5,7 @@ using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Native;
 using Xunit;
 using static KhaozEngine.Native.Interop.khaoz_render_rigid_flags;
@@ -65,11 +66,11 @@ public sealed class NativeFramePacketTests
                         KhaozNative.khaoz_render_prepare(renderer, bytes, (uint)packet.Length, &results, &refusal));
                 }
                 Assert.Equal(digest, results.packet_digest);
-                Assert.Equal(2u, results.block_count);
+                Assert.Equal(6u, results.block_count);
                 Assert.Equal(2u, results.rigid_instance_count);
 
                 var blocks = MemoryMarshal.Cast<byte, khaoz_render_packet_block>(
-                    packet.Slice(sizeof(khaoz_render_packet_header), 2 * sizeof(khaoz_render_packet_block)));
+                    packet.Slice(sizeof(khaoz_render_packet_header), 6 * sizeof(khaoz_render_packet_block)));
                 var packedView = MemoryMarshal.Read<khaoz_render_frame_view>(packet[(int)blocks[0].offset..]);
                 Assert.Equal(view.AbsoluteViewProjection.M41, packedView.absolute_view_projection[12]);
                 Assert.Equal(view.RenderOrigin.X, packedView.render_origin[0]);
@@ -81,7 +82,7 @@ public sealed class NativeFramePacketTests
                 Assert.Equal(1u, packedView.camera_cut);
                 Assert.Equal(output.EffectTimeSeconds, packedView.effect_time_seconds);
 
-                var instances = MemoryMarshal.Cast<byte, khaoz_render_rigid_instance>(packet[(int)blocks[1].offset..]);
+                var instances = MemoryMarshal.Cast<byte, khaoz_render_rigid_instance>(packet.Slice((int)blocks[4].offset, (int)blocks[4].size));
                 uint commonFlags = (uint)(KHAOZ_RENDER_RIGID_CASTS_SHADOWS | KHAOZ_RENDER_RIGID_SHADOW_ONLY |
                     KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW | KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS);
                 Assert.Equal(commonFlags, instances[0].flags);
@@ -117,13 +118,24 @@ public sealed class NativeFramePacketTests
         var view = MakeView();
         var output = new NativeFrameViewInputs(0, 0, 640, 360, 1280, 720, Vector3.Zero, false, 0);
         var draws = new NativeRigidDraw[32];
+        var post = new PixelPostProcessSettings { CelBands = 4, Outline = true };
+        var settings = new NativeFrameSettings(post);
+        var features = new NativeFrameFeatures();
+        features.Add(NativeRendererFeature.Dissolve);
+        LineRenderer.LineVertex[] lines =
+            [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One)];
 
-        writer.Write(in view, in output, draws, out ulong populatedDigest);
-        writer.Write(in view, in output, [], out ulong emptyDigest);
+        writer.Write(in view, in output, draws, out ulong populatedDigest, in settings, features, lines);
+        writer.Write(in view, in output, [], out ulong emptyDigest, in settings);
         long before = GC.GetAllocatedBytesForCurrentThread();
         ulong digest = 0;
         for (int i = 0; i < 16; i++)
-            writer.Write(in view, in output, draws.AsSpan(0, i % 2 == 0 ? 0 : draws.Length), out digest);
+        {
+            if ((i & 1) == 0)
+                writer.Write(in view, in output, [], out digest, in settings);
+            else
+                writer.Write(in view, in output, draws, out digest, in settings, features, lines);
+        }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0, allocated);

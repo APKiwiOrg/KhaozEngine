@@ -25,16 +25,20 @@ The default is `Managed`. This selection is separate from the GPU backend choice
 another provider with `Native` selected raises `NativeRendererException` with
 `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
 
-The native path latches the view and sends the view and queued rigid draws to native preparation.
+The native path sends a frame packet with the view, internal and display sizes, rigid draws,
+display lines, post and quality settings, and the frame's required features. Settings blocks
+have independent revisions that change with their bytes. Prepare packs shader upload images,
+which are available through the native ABI's [packed image diagnostics](../native/README.md#render-domain).
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
-Create, prepare, record and dispose the native scene on the same thread. The host still owns the device,
+Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission.
 
-Native record currently raises `NativeRendererException` with `Reason == FeatureUnported` and
-`Feature == NativeRendererFeature.FrameRecording`. The exception carries typed refusal details for
-other failures, including the native renderer and device tokens or the offending packet block when
-the failure identifies them. `Scene3D.LastFrameRenderer` starts at null and identifies the latest
-record attempt, including a native refusal. A 3D golden bake requires the managed renderer.
+Record raises `NativeRendererException` with `Reason == FeatureUnported` and the lowest id in the
+frame's set of unported features. Frames within the current packer's scope report
+`NativeRendererFeature.FrameRecording` while native recording is pending. Prepare can succeed for
+either refusal. The exception carries the renderer and device tokens or the offending packet
+block where applicable. `Scene3D.LastFrameRenderer` starts at null and identifies the latest record
+attempt, including a native refusal. A 3D golden bake requires the managed renderer.
 
 ### Cameras and scene features
 

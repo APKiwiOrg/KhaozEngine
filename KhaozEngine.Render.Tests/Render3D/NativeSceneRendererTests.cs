@@ -117,7 +117,8 @@ public sealed class NativeSceneRendererTests
         var inputs = new NativeFrameViewInputs(0, 0, Width, Height, Width, Height, scene.Camera.Eye, true, 2.5f);
         var writer = new NativeFramePacketWriter();
         ulong meshToken = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
-        writer.Write(in view, in inputs, [new(meshToken, draw, anchor)], out ulong digest);
+        var settings = new NativeFrameSettings(scene.Post);
+        writer.Write(in view, in inputs, [new(meshToken, draw, anchor)], out ulong digest, in settings);
         Assert.Equal(digest, scene.LastNativePacketDigest);
         Assert.Null(scene.LastFrameRenderer);
 

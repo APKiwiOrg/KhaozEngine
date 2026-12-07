@@ -1,0 +1,209 @@
+using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render3D;
+using KhaozEngine.Tests.Gpu;
+using Xunit;
+using Xunit.Abstractions;
+using Feature = KhaozEngine.Render3D.NativeRendererFeature;
+
+namespace KhaozEngine.Tests.Render3D;
+
+public sealed class NativeFrameCensusTests(ITestOutputHelper output)
+{
+    [Theory]
+    [InlineData(Feature.Sky, nameof(GoldenSnapshotTests.Golden3D_SkyWorldSun))]
+    [InlineData(Feature.Ldr, nameof(GoldenSnapshotTests.Golden3D_HdrOff_MatchesLegacyChain))]
+    [InlineData(Feature.Bloom, nameof(GoldenSnapshotTests.Golden3D_Bloom))]
+    [InlineData(Feature.Msaa, nameof(GoldenSnapshotTests.Golden3D_HdrMsaa))]
+    [InlineData(Feature.KeyShadowMap, nameof(GoldenSnapshotTests.Golden3D_ShadowMap))]
+    [InlineData(Feature.BlobShadows, nameof(GoldenSnapshotTests.Golden3D_ShadowBlob))]
+    [InlineData(Feature.GroundDecals, nameof(GoldenSnapshotTests.Golden3D_GroundDecals))]
+    [InlineData(Feature.Water, nameof(GoldenSnapshotTests.Golden3D_Water))]
+    [InlineData(Feature.Particles, nameof(GoldenSnapshotTests.Golden3D_ParticlesModern))]
+    [InlineData(Feature.Distortion, nameof(GoldenSnapshotTests.Golden3D_Distortion))]
+    [InlineData(Feature.DisplayBillboards, nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap))]
+    [InlineData(Feature.TexturedBillboards, nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved))]
+    [InlineData(Feature.Beams, nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved))]
+    [InlineData(Feature.DisplayFills, nameof(GoldenSnapshotTests.Golden3D_FilledOverlay))]
+    [InlineData(Feature.Skinning, nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness))]
+    [InlineData(Feature.Splat, nameof(GoldenSnapshotTests.Golden3D_SplatShadow))]
+    [InlineData(Feature.MaterialMaps, nameof(GoldenSnapshotTests.Golden3D_NormalRoughness))]
+    public void GoldenQueueContributesItsFeature(NativeRendererFeature feature, string name)
+    {
+        void Verify(int width, int height, Action<Scene3D> setup, Action<Scene3D, int> draw, ShadowSettings? shadows)
+        {
+            using var device = new FakeGpuDevice(maxMsaaSampleCount: 4);
+            using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+                (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+            using var target = device.Factory.CreateFramebuffer(null, texture);
+            using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Managed);
+            scene.EnableManagedFrameDigestCapture();
+            setup(scene);
+            scene.Begin();
+            draw(scene, 0);
+            scene.LatchFrameView(width, height);
+            AssertRequired(scene, feature);
+            throw new NativeGoldenCapture.Verified();
+        }
+
+        var fixture = new GoldenSnapshotTests(output) { VerifyFirstRecord = Verify };
+        Assert.Throws<NativeGoldenCapture.Verified>(() => NativeGoldenCapture.Run(fixture, name, false));
+    }
+
+    [Theory]
+    [InlineData(Feature.Atmosphere)]
+    [InlineData(Feature.ColorGrade)]
+    [InlineData(Feature.Quantization)]
+    [InlineData(Feature.Dither)]
+    [InlineData(Feature.Fxaa)]
+    [InlineData(Feature.Temporal)]
+    [InlineData(Feature.AmbientOcclusion)]
+    [InlineData(Feature.Supersampling)]
+    [InlineData(Feature.PointLights)]
+    [InlineData(Feature.PointShadows)]
+    [InlineData(Feature.Trails)]
+    [InlineData(Feature.OverlayMeshes)]
+    [InlineData(Feature.Silhouettes)]
+    [InlineData(Feature.TargetOutlines)]
+    [InlineData(Feature.DepthLines)]
+    [InlineData(Feature.Transition)]
+    [InlineData(Feature.InteriorCut)]
+    [InlineData(Feature.DebugView)]
+    [InlineData(Feature.Foliage)]
+    [InlineData(Feature.TileGround)]
+    [InlineData(Feature.Terrain)]
+    [InlineData(Feature.Dissolve)]
+    [InlineData(Feature.DirectionalIndirect)]
+    [InlineData(Feature.MipDownsample)]
+    [InlineData(Feature.LitVisibility)]
+    public void SceneInputsContributeRequiredFeature(NativeRendererFeature feature)
+    {
+        using var device = new FakeGpuDevice();
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            480, 320, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var scene = new Scene3D(device, target.Outputs, requestLitVisibility: feature == Feature.LitVisibility,
+            renderer: RendererKind.Managed);
+        scene.EnableManagedFrameDigestCapture();
+        scene.Begin();
+        using var foliage = Submit(scene, feature);
+        scene.LatchFrameView(480, 320);
+        AssertRequired(scene, feature);
+    }
+
+    [Fact]
+    public void QueuedCoverageContributesBeforeManagedPreparation()
+    {
+        using var fixture = new CoveragePublicationFixture();
+        fixture.Scene.EnableManagedFrameDigestCapture();
+        fixture.Begin();
+        fixture.Queue();
+        fixture.Scene.LatchFrameView(128, 96);
+        AssertRequired(fixture.Scene, Feature.Coverage);
+    }
+
+    private static FoliageBatch? Submit(Scene3D scene, NativeRendererFeature feature)
+    {
+        switch (feature)
+        {
+            case Feature.Atmosphere:
+                scene.Post.Atmosphere.Enabled = true;
+                break;
+            case Feature.ColorGrade:
+                scene.Post.ColorGrade.Look = new ColorGradeLut(new Vector3[ColorGradeLut.SampleCount]);
+                break;
+            case Feature.Quantization:
+            case Feature.Dither:
+                scene.Post.Quantize = true;
+                scene.Post.Dither = feature == Feature.Dither;
+                break;
+            case Feature.Fxaa:
+                scene.Post.Quality.AntiAliasing = AntiAliasing.Fxaa;
+                break;
+            case Feature.Temporal:
+                scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+                break;
+            case Feature.AmbientOcclusion:
+                scene.Post.AmbientOcclusion.Enabled = true;
+                break;
+            case Feature.Supersampling:
+                scene.Post.Quality.AntiAliasing = AntiAliasing.Ssaa(2f);
+                break;
+            case Feature.PointLights:
+                scene.AddLight(Vector3.Zero, Color.White, 3, 1);
+                break;
+            case Feature.PointShadows:
+                scene.Post.Quality.Shadows.PointShadows.Enabled = true;
+                scene.AddLight(Vector3.Zero, Color.White, 3, 1, LightShadow.Dynamic);
+                break;
+            case Feature.Trails:
+                scene.DrawTrail([new(Vector3.Zero, .25f, 1), new(Vector3.UnitX, .25f, 1)], TrailStyle.Default);
+                break;
+            case Feature.OverlayMeshes:
+                scene.DrawOverlayMesh(scene.LoadMesh(MeshPrimitives.Box()), Matrix4x4.Identity);
+                break;
+            case Feature.Silhouettes:
+                scene.DrawMeshSilhouette(scene.LoadMesh(MeshPrimitives.Box()), Matrix4x4.Identity, Color.White, .1f);
+                break;
+            case Feature.TargetOutlines:
+                scene.DrawMeshOutline(scene.LoadMesh(MeshPrimitives.Box()), Matrix4x4.Identity, Color.White, 2);
+                break;
+            case Feature.DepthLines:
+                scene.DebugWireSphere(Vector3.Zero, 1, Color.White);
+                break;
+            case Feature.Transition:
+                var blink = new HardBlink();
+                blink.Begin();
+                scene.ScreenTransition = blink;
+                break;
+            case Feature.InteriorCut:
+                scene.InteriorCut = InteriorHeightFieldBuilder.Build([new InteriorVolume
+                {
+                    Outline = [new(0, 0), new(2, 0), new(2, 2), new(0, 2)], FloorY = -1, CeilingY = 4,
+                }], new InteriorWindow(Vector2.Zero, .25f, 16), InteriorEncoding.For(-1, 4));
+                break;
+            case Feature.DebugView:
+                scene.DebugView = SceneDebugView.MotionVectors;
+                break;
+            case Feature.Foliage:
+                var mesh = scene.LoadMesh(MeshPrimitives.Box());
+                var batch = scene.CreateFoliageBatch([new FoliageInstance(mesh, Matrix4x4.Identity, .1f)]);
+                Assert.True(scene.DrawFoliage(batch, Vector3.Zero, new FoliageRenderSettings()) > 0);
+                return batch;
+            case Feature.Terrain:
+            case Feature.TileGround:
+                var material = scene.LoadTileGroundMaterial(1, 1, GroundLayerImages.FlatGroundLayers(1));
+                scene.Draw(scene.LoadMesh(GroundLayerImages.FlatTileMesh(), material), Matrix4x4.Identity);
+                break;
+            case Feature.Dissolve:
+                scene.Draw(new RigidInstanceDraw(scene.LoadMesh(MeshPrimitives.Box()), Matrix4x4.Identity)
+                {
+                    Dissolve = .4f,
+                });
+                break;
+            case Feature.DirectionalIndirect:
+                scene.Post.IndirectDiffuse = IndirectDiffuseMode.Directional;
+                break;
+            case Feature.MipDownsample:
+                scene.Post.MipFilterFixedInternalDownscale = true;
+                break;
+            case Feature.LitVisibility:
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(feature), feature, null);
+        }
+        return null;
+    }
+
+    private static void AssertRequired(Scene3D scene, NativeRendererFeature feature)
+    {
+        var packet = scene.LastManagedFramePacket;
+        var block = NativeFrameSettingsTests.Block(packet, khaoz_render_block_kind.KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES);
+        ulong bits = MemoryMarshal.Read<khaoz_render_required_features>(packet[(int)block.offset..]).bits;
+        Assert.True((bits & (1UL << ((int)feature - 1))) != 0, $"Required feature {feature} is missing from {bits:X}.");
+    }
+}

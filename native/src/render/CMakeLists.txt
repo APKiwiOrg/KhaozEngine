@@ -4,12 +4,20 @@ endif()
 
 add_library(khaoz_render_objects OBJECT
     frame_packet.cpp
+    frame_packers.cpp
+    rigid_packer.cpp
     program_table.cpp
     renderer_abi.cpp
     resource_registry.cpp
     gfx/device.cpp
     gfx/readback.cpp
     gfx/recorder.cpp)
+if(MSVC)
+    set(render_packer_fp /fp:precise)
+else()
+    set(render_packer_fp -fno-fast-math -ffp-contract=off)
+endif()
+set_source_files_properties(frame_packers.cpp rigid_packer.cpp PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
@@ -19,9 +27,11 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_render_renderer.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_packers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_programs.cpp")
 
+    khaoz_add_doctest(render.Cpu.Packers 6 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
 
     function(khaoz_add_render_driver_tests)
@@ -31,7 +41,7 @@ if(BUILD_TESTING)
         endif()
 
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
-        khaoz_add_doctest(render.Device.FramePacket 6 ${portable} --test-suite=RenderPacket)
+        khaoz_add_doctest(render.Device.FramePacket 8 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.Gfx 5 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)
         khaoz_add_doctest(render.Device.Resources 2 ${portable} --test-suite=RenderResources)

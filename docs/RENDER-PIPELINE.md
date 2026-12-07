@@ -19,13 +19,14 @@ is separate from renderer selection. Providers without a native device token rai
 Both renderers use the `Scene3D` front end for scene submission and the frame view. A native scene
 registers the Render3D shader bundle during construction and creates each shader on first use.
 `PrepareFrame(width, height)` latches the view and writes packet v1 in a reusable pinned arena.
-The packet carries the viewport, camera and transforms, frame timing inputs and the live rigid draw
-stream. Native prepare validates the packet, retains the inputs it needs and returns a digest of
-the block payloads. [Native render ABI](../native/README.md#render-domain)
+The packet carries the viewport, camera and transforms, frame timing inputs, post and quality settings,
+rigid draws, display lines and required features. Native prepare validates the packet, packs the
+first-frame upload images and returns a digest of the block payloads. [Native render ABI](../native/README.md#render-domain)
 
 Prepare before opening the host command list. Record on the same thread with the prepared viewport
-and the host's command list and framebuffer. The host owns submission. Native record currently
-refuses with `NativeRendererRefusal.FeatureUnported` and `NativeRendererFeature.FrameRecording`.
+and the host's command list and framebuffer. The host owns submission. Native record refuses with
+`NativeRendererRefusal.FeatureUnported` and identifies the lowest required unported feature.
+Frames within the native packer's scope report `NativeRendererFeature.FrameRecording`.
 `Scene3D.LastFrameRenderer` identifies the latest recording attempt, including a refused attempt.
 The flow below describes the managed renderer that produces the current images.
 

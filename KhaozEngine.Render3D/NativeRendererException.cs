@@ -32,15 +32,8 @@ public enum NativeRendererRefusal
     ProgramCreation,
     ProgramBackendMismatch,
     ProgramHostAllocation,
-}
-
-/// <summary>A feature identified by a native renderer refusal.</summary>
-public enum NativeRendererFeature : uint
-{
-    FrameRecording = 1,
-    RigidDraws,
-    Background,
-    PostChain,
+    PackedImageKind,
+    PackedImageCapacity,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>
@@ -58,6 +51,7 @@ public sealed class NativeRendererException : InvalidOperationException
     public int? NativeStatus { get; internal init; }
     public uint? NativeReasonCode { get; internal init; }
     public uint? PacketBlockIndex { get; internal init; }
+    public uint? PackedImageKind { get; internal init; }
     public uint? PacketBlockKind { get; internal init; }
     public ulong? Expected { get; internal init; }
     public ulong? Actual { get; internal init; }

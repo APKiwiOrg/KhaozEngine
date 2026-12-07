@@ -1,5 +1,8 @@
 using System;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D;
@@ -17,6 +20,13 @@ public sealed partial class Scene3D
 
     internal void EnableManagedFrameDigestCapture() => _managedFramePacket ??= new();
 
+    internal ReadOnlySpan<byte> LastManagedFramePacket =>
+        _managedFramePacket is { } packet ? packet.Packet : default;
+
+    internal int CopyNativePackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
+        (_nativeRenderer ?? throw new InvalidOperationException("Select the native renderer first."))
+        .CopyPackedImage(kind, destination);
+
     NativeFrameViewInputs FramePacketInputs(int width, int height) =>
         new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds);
 
@@ -25,7 +35,10 @@ public sealed partial class Scene3D
         if (_managedFramePacket is not { } packet) return;
 
         var inputs = FramePacketInputs(width, height);
-        packet.Write(in _currentFrameView, in inputs, _instances.Items, _slots, out ulong digest);
+        var settings = new NativeFrameSettings(Post);
+        var features = CaptureNativeFrameFeatures(width, height);
+        packet.Write(in _currentFrameView, in inputs, _instances.Items, _slots, PacketRetention(), in settings,
+            features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest);
         LastManagedPacketDigest = digest;
     }
 
@@ -57,10 +70,17 @@ public sealed partial class Scene3D
         Camera.AspectRatio = (float)width / height;
         LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
         var inputs = FramePacketInputs(width, height);
-        native.Prepare(in _currentFrameView, in inputs, _instances.Items, _slots);
+        var settings = new NativeFrameSettings(Post);
+        var features = CaptureNativeFrameFeatures(width, height);
+        native.Prepare(in _currentFrameView, in inputs, _instances.Items, _slots, PacketRetention(), in settings,
+            features, CollectionsMarshal.AsSpan(_lineVerts));
         _cameraCutRequested = false;
         _framePrepared = true;
     }
+
+    ReadOnlySpan<bool> PacketRetention() => FrustumCulling
+        ? CullOptedOutInstances(FrustumPlanes.Extract(_currentFrameView.AbsoluteViewProjection))
+        : default;
 
     internal bool TryRecordNativeFrame(IGpuCommandList commands, int width, int height, IGpuFramebuffer target,
         out NativeRenderFailure failure)

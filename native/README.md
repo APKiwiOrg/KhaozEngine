@@ -751,12 +751,26 @@ renderers on one live GPU device. The creating thread owns registration, lookup,
 and destroy. It can destroy a renderer after device teardown. Renderer operations that require a
 live device report loss as unavailable with the renderer and device identifiers.
 
-Prepare borrows a version 1 frame packet, validates the full block table, then latches the view and
-returns the rigid instance count and an FNV-1a digest of the payloads in table order. One view is
-required. The rigid stream is optional and carries either an absolute transform or an integer anchor
-and local transform. Render3D writes the packet into a pinned arena that grows at frame boundaries.
-The digest excludes the header, table and alignment gaps. Record returns a typed frame-recording
-refusal with the renderer and device identifiers.
+Prepare borrows a version 1 frame packet and checks every block's bounds, size, stride and count
+before reading any payload. The required frame view separates internal target and display sizes.
+The rigid stream carries an absolute transform or an integer anchor and local transform, plus the
+early cull decision. Display lines carry pairs of 28-byte render-relative vertices and use the
+view's unjittered matrix. The post and quality blocks carry lighting, background, tone, edge and
+blit settings. Their producer revisions advance when the corresponding payload bytes change.
+The fixed-width feature set uses bit `n - 1` for feature id `n`.
+
+Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
+record count and an FNV-1a digest of the payloads in table order. The digest excludes the header,
+table and alignment gaps. Prepare packs the first-frame upload layouts, even when the packet
+requires a feature outside that renderer's support. Record refuses with the lowest required
+unsupported feature id, or with `FrameRecording` while native recording is pending.
+
+`khaoz_render_copy_packed_image` is a diagnostic on the creating thread. It copies one CPU image
+from the last successful prepare. Pass a null destination and zero capacity to query its size.
+An inactive image has size zero. A short destination returns the capacity refusal, the image
+kind and required and supplied byte counts. The diagnostics layouts follow the shaders.
+The model, instance and post images reuse capacity across frames. Both candidate GPU backends
+use identity clip correction, with Vulkan's negative-height viewport matching Metal's clip Y.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live

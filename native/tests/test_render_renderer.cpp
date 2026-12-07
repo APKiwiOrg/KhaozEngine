@@ -1,7 +1,6 @@
 #include "gpu_test_device.hpp"
 #include "khaoz/khaoz_render.h"
 
-#include <bit>
 #include <thread>
 
 using khaoz::gpu::test::headless;
@@ -25,7 +24,8 @@ khaoz_renderer_token create_renderer(khaoz_gpu_handle device) {
 TEST_SUITE("RenderAbi") {
     TEST_CASE("CreateRefusesTruncatedDescriptor") {
         alignas(khaoz_render_renderer_desc) const uint32_t size = sizeof(uint32_t);
-        const auto* truncated = std::bit_cast<const khaoz_render_renderer_desc*>(&size);
+        const void* bytes = &size;
+        const auto* truncated = static_cast<const khaoz_render_renderer_desc*>(bytes);
         khaoz_renderer_token renderer = 1;
         khaoz_render_refusal refusal{};
         CHECK(khaoz_render_renderer_create(truncated, &renderer, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);

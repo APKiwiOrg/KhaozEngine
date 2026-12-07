@@ -58,24 +58,26 @@ class renderer_registry {
     }
 
     khaoz_status destroy(khaoz_renderer_token renderer, khaoz_render_refusal* refusal) {
+        khaoz_render_refusal details{};
+        details.renderer = renderer;
         if (renderer != 0 && (renderer & tag_mask) != tag) {
-            return refuse(refusal, KHAOZ_ERROR_WRONG_KIND,
-                          {.reason = KHAOZ_RENDER_REASON_RENDERER_KIND, .renderer = renderer},
-                          "The token has the wrong kind for a renderer");
+            details.reason = KHAOZ_RENDER_REASON_RENDERER_KIND;
+            return refuse(refusal, KHAOZ_ERROR_WRONG_KIND, details, "The token has the wrong kind for a renderer");
         }
 
         std::lock_guard lock(mutex_);
         const auto index = static_cast<uint32_t>(renderer & (capacity - 1u));
         const auto generation = static_cast<uint32_t>(renderer >> index_bits);
         if (index >= slots_.size() || slots_[index].device == 0 || slots_[index].generation != generation) {
-            return refuse(refusal, KHAOZ_ERROR_STALE_HANDLE,
-                          {.reason = KHAOZ_RENDER_REASON_RENDERER_STALE, .renderer = renderer},
+            details.reason = KHAOZ_RENDER_REASON_RENDERER_STALE;
+            return refuse(refusal, KHAOZ_ERROR_STALE_HANDLE, details,
                           "The renderer token is invalid or has been released");
         }
         auto& entry = slots_[index];
         if (entry.owner_thread != thread_token()) {
-            return refuse(refusal, KHAOZ_ERROR_WRONG_OWNER,
-                          {.reason = KHAOZ_RENDER_REASON_WRONG_THREAD, .device = entry.device, .renderer = renderer},
+            details.reason = KHAOZ_RENDER_REASON_WRONG_THREAD;
+            details.device = entry.device;
+            return refuse(refusal, KHAOZ_ERROR_WRONG_OWNER, details,
                           "The renderer must be destroyed on its creating thread");
         }
 
@@ -106,16 +108,19 @@ khaoz_status validate_device(khaoz_gpu_handle device, khaoz_render_refusal* refu
     const auto status = khaoz_gpu_device_describe_v3(device, &info, &gpu_refusal);
     if (status == KHAOZ_OK)
         return KHAOZ_OK;
+    khaoz_render_refusal details{};
+    details.device = device;
     if (gpu_refusal.reason == KHAOZ_GPU_REASON_STALE) {
-        return refuse(refusal, KHAOZ_ERROR_STALE_HANDLE, {.reason = KHAOZ_RENDER_REASON_DEVICE_STALE, .device = device},
+        details.reason = KHAOZ_RENDER_REASON_DEVICE_STALE;
+        return refuse(refusal, KHAOZ_ERROR_STALE_HANDLE, details,
                       "The renderer's GPU device token is invalid or has been released");
     }
     if (gpu_refusal.reason == KHAOZ_GPU_REASON_KIND) {
-        return refuse(refusal, KHAOZ_ERROR_WRONG_KIND, {.reason = KHAOZ_RENDER_REASON_DEVICE_KIND, .device = device},
-                      "The renderer requires a GPU device token");
+        details.reason = KHAOZ_RENDER_REASON_DEVICE_KIND;
+        return refuse(refusal, KHAOZ_ERROR_WRONG_KIND, details, "The renderer requires a GPU device token");
     }
-    return refuse(refusal, KHAOZ_ERROR_FAULTED, {.reason = KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE, .device = device},
-                  "The renderer's GPU device is unavailable");
+    details.reason = KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE;
+    return refuse(refusal, KHAOZ_ERROR_FAULTED, details, "The renderer's GPU device is unavailable");
 }
 
 } // namespace
@@ -126,7 +131,9 @@ khaoz_status KHAOZ_CALL khaoz_render_renderer_create(const khaoz_render_renderer
         if (refusal != nullptr)
             *refusal = {};
         if (renderer == nullptr) {
-            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, {.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED},
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
                           "A renderer token output pointer is required");
         }
         *renderer = 0;
@@ -134,14 +141,16 @@ khaoz_status KHAOZ_CALL khaoz_render_renderer_create(const khaoz_render_renderer
         if (desc != nullptr)
             std::memcpy(&size, desc, sizeof(size));
         if (size != sizeof(khaoz_render_renderer_desc)) {
-            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT,
-                          {.reason = KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE, .descriptor_value = size},
-                          "Invalid renderer descriptor size");
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE;
+            details.descriptor_value = size;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Invalid renderer descriptor size");
         }
         if (desc->version != KHAOZ_RENDER_DESCRIPTOR_VERSION) {
-            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT,
-                          {.reason = KHAOZ_RENDER_REASON_DESCRIPTOR_VERSION, .descriptor_value = desc->version},
-                          "Unsupported renderer descriptor version");
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_DESCRIPTOR_VERSION;
+            details.descriptor_value = desc->version;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Unsupported renderer descriptor version");
         }
         if (const auto status = validate_device(desc->device, refusal); status != KHAOZ_OK)
             return status;

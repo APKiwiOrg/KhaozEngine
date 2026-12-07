@@ -4,6 +4,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 
 #include <atomic>
+#include <cstdio>
 
 @interface ProbeLayer : CAMetalLayer
 @property(nonatomic, weak) id<CAMetalDrawable> lastDrawable;
@@ -19,13 +20,24 @@
 
 @interface PresentReceipt : NSObject {
   @public
-    std::atomic<double> presentedTime;
-    NSUInteger drawableId;
+    std::atomic<bool> called;
+    double presentedTime;
+    NSUInteger expectedDrawableId;
+    NSUInteger presentedDrawableId;
 }
 @end
 
 @implementation PresentReceipt
 @end
+
+namespace {
+const char* session_flag(CFDictionaryRef session, CFStringRef key) {
+    const auto* value = session == nullptr ? nullptr : CFDictionaryGetValue(session, key);
+    if (value == nullptr || CFGetTypeID(value) != CFBooleanGetTypeID())
+        return "unknown";
+    return CFBooleanGetValue(static_cast<CFBooleanRef>(value)) ? "true" : "false";
+}
+} // namespace
 
 extern "C" {
 
@@ -87,6 +99,29 @@ const char* probe_device_class(void* windowHandle) {
     }
 }
 
+void probe_log_window_state(void* windowHandle) {
+    @autoreleasepool {
+        auto* window = (__bridge NSWindow*)windowHandle;
+        auto* layer = (ProbeLayer*)window.contentView.layer;
+        const auto bounds = layer.bounds;
+        const auto drawableSize = layer.drawableSize;
+        CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+        std::printf("windowVisible=%d occlusionVisible=%d hasScreen=%d "
+                    "backingScaleFactor=%.3f "
+                    "layerBounds=%.3f,%.3f,%.3f,%.3f contentsScale=%.3f "
+                    "drawableSize=%.3fx%.3f "
+                    "onConsole=%s screenLocked=%s\n",
+                    window.isVisible, (window.occlusionState & NSWindowOcclusionStateVisible) != 0,
+                    window.screen != nil, window.backingScaleFactor, bounds.origin.x, bounds.origin.y,
+                    bounds.size.width, bounds.size.height, layer.contentsScale, drawableSize.width, drawableSize.height,
+                    session_flag(session, kCGSessionOnConsoleKey),
+                    session_flag(session, CFSTR("CGSSessionScreenIsLocked")));
+        if (session != nullptr)
+            CFRelease(session);
+        std::fflush(stdout);
+    }
+}
+
 void probe_pump() {
     @autoreleasepool {
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false);
@@ -110,21 +145,29 @@ void* probe_watch_drawable(void* windowHandle) {
         if (drawable == nil)
             return nullptr;
         PresentReceipt* receipt = [PresentReceipt new];
-        receipt->drawableId = drawable.drawableID;
+        receipt->expectedDrawableId = drawable.drawableID;
         [drawable addPresentedHandler:^(id<MTLDrawable> actual) {
           @autoreleasepool {
-              if (actual.drawableID == receipt->drawableId)
-                  receipt->presentedTime.store(actual.presentedTime);
+              receipt->presentedDrawableId = actual.drawableID;
+              receipt->presentedTime = actual.presentedTime;
+              receipt->called.store(true, std::memory_order_release);
           }
         }];
         return (__bridge_retained void*)receipt;
     }
 }
 
-uint64_t probe_drawable_id(void* receiptHandle) { return ((__bridge PresentReceipt*)receiptHandle)->drawableId; }
+uint64_t probe_drawable_id(void* receiptHandle) {
+    return ((__bridge PresentReceipt*)receiptHandle)->expectedDrawableId;
+}
 
-double probe_presented_time(void* receiptHandle) {
-    return ((__bridge PresentReceipt*)receiptHandle)->presentedTime.load();
+bool probe_try_read_presentation(void* receiptHandle, uint64_t* drawableId, double* presentedTime) {
+    auto* receipt = (__bridge PresentReceipt*)receiptHandle;
+    if (!receipt->called.load(std::memory_order_acquire))
+        return false;
+    *drawableId = receipt->presentedDrawableId;
+    *presentedTime = receipt->presentedTime;
+    return true;
 }
 
 void probe_release_receipt(void* receiptHandle) { (void)(__bridge_transfer PresentReceipt*)receiptHandle; }

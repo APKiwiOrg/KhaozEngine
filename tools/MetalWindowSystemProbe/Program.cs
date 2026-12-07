@@ -8,6 +8,7 @@ using KhaozEngine.Primitives;
 internal static partial class Program
 {
     const string Cocoa = "cocoa_probe";
+    const int MaxFrames = 4;
 
     static int Main()
     {
@@ -43,19 +44,27 @@ internal static partial class Program
             Require(ProbeInstallLayer(window), "attach-layer");
             ProbePump();
             Console.WriteLine("stage=open-managed-control");
-            using var context = GpuDeviceContext.CreateForWindow(new(GpuWindowKind.Cocoa, window),
+            var context = GpuDeviceContext.CreateForWindow(new(GpuWindowKind.Cocoa, window),
                 160u, 120u, false, GpuBackendKind.MetalNative);
-            var device = context.GpuDevice;
-            string? deviceClass = Marshal.PtrToStringUTF8(ProbeDeviceClass(window));
-            ulong registryId = ProbeDeviceId(window);
-            Console.WriteLine($"device={device.Capabilities.DeviceName} class={deviceClass} registryId={registryId:x}");
-            Require(registryId != 0 && deviceClass?.Contains("Debug", StringComparison.Ordinal) == true,
-                "metal-debug-device");
-            ClearAndPresent(window, device);
-            Console.WriteLine("stage=dispose-device");
+            try
+            {
+                var device = context.GpuDevice;
+                string? deviceClass = Marshal.PtrToStringUTF8(ProbeDeviceClass(window));
+                ulong registryId = ProbeDeviceId(window);
+                Console.WriteLine($"device={device.Capabilities.DeviceName} class={deviceClass} registryId={registryId:x}");
+                Require(registryId != 0 && deviceClass?.Contains("Debug", StringComparison.Ordinal) == true,
+                    "metal-debug-device");
+                ClearAndPresent(window, device);
+            }
+            finally
+            {
+                Console.WriteLine("stage=dispose-device");
+                context.Dispose();
+            }
         }
         finally
         {
+            Console.WriteLine("stage=close-window");
             ProbeCloseWindow(window);
             Console.WriteLine("stage=window-closed");
         }
@@ -70,69 +79,74 @@ internal static partial class Program
         GpuPixelFormat format = framebuffer.Outputs.Colour[0];
         Require(format is GpuPixelFormat.B8G8R8A8UNorm or GpuPixelFormat.R8G8B8A8UNorm, "framebuffer-format");
         var capture = (IGpuSwapchainCapture)device;
-        capture.SwapchainCopySourceRequested = true;
         Console.WriteLine("stage=enable-drawable-copy");
-        device.Present();
-        ProbePump();
+        capture.SwapchainCopySourceRequested = true;
 
         using var staging = device.Factory.CreateTexture(
             GpuTextureDescription.Texture2D(width, height, format, GpuTextureUsage.Staging));
         using var commands = device.Factory.CreateCommandList();
-        Console.WriteLine($"stage=acquire-drawable pixels={width}x{height} format={format}");
-        for (int slot = 0; slot <= 3; slot++)
+        ProbeLogWindowState(window);
+        for (int frame = 1; frame <= MaxFrames; frame++)
         {
             commands.Begin();
+            Console.WriteLine($"stage=acquire-drawable frame={frame} pixels={width}x{height} format={format}");
             commands.SetFramebuffer(framebuffer);
             commands.ClearColorTarget(0, Color.FromBytes(255, 0, 255, 255));
             bool copyable = capture.SwapchainCopyable;
             if (copyable) capture.CopySwapchainColor(commands, staging);
             commands.End();
             device.Submit(commands);
-            if (!copyable)
-            {
-                device.Present();
-                ProbePump();
-                continue;
-            }
 
-            nint receipt = ProbeWatchDrawable(window);
-            Require(receipt != 0, "observe-acquired-drawable");
-            try
-            {
-                Console.WriteLine("stage=schedule-present");
-                device.Present();
-                ObservePresentation(receipt);
-                Console.WriteLine("stage=readback");
-                device.WaitForIdle();
-                Require(CentrePixel(device, staging, width, height) == unchecked((int)0xffff00ffu), "readback-color");
-                Console.WriteLine("readback=ff00ffff");
-                return;
-            }
-            finally
-            {
-                ProbeReleaseReceipt(receipt);
-            }
+            bool presented = PresentAndObserve(window, device, frame);
+            if (!presented || !copyable) continue;
+
+            Console.WriteLine("stage=readback");
+            device.WaitForIdle();
+            Require(CentrePixel(device, staging, width, height) == unchecked((int)0xffff00ffu), "readback-color");
+            Console.WriteLine("readback=ff00ffff");
+            return;
         }
-        throw new InvalidOperationException("acquire-copyable-drawable");
+        throw new InvalidOperationException("present-copyable-drawable");
     }
 
-    static void ObservePresentation(nint receipt)
+    static bool PresentAndObserve(nint window, IGpuDevice device, int frame)
     {
-        Console.WriteLine($"stage=wait-presented drawableId={ProbeDrawableId(receipt)}");
-        var deadline = Stopwatch.StartNew();
-        double time;
-        do
+        nint receipt = ProbeWatchDrawable(window);
+        try
         {
-            time = ProbePresentedTime(receipt);
-            if (time > 0)
+            Console.WriteLine($"stage=schedule-present frame={frame}");
+            device.Present();
+            if (receipt == 0)
             {
-                Console.WriteLine(FormattableString.Invariant($"presentedTime={time:R}"));
-                return;
+                ProbePump();
+                Console.WriteLine($"frame={frame} drawableId=none handler=not-called");
+                return false;
             }
-            ProbePump();
+
+            ulong expectedId = ProbeDrawableId(receipt);
+            Console.WriteLine($"stage=wait-presented frame={frame} drawableId={expectedId}");
+            var wait = Stopwatch.StartNew();
+            do
+            {
+                ProbePump();
+                if (ProbeTryReadPresentation(receipt, out ulong actualId, out double time))
+                {
+                    string handler = time > 0 ? "called-with-time" : "called-with-zero";
+                    Console.WriteLine(FormattableString.Invariant(
+                        $"frame={frame} drawableId={expectedId} reportedDrawableId={actualId} handler={handler} presentedTime={time:R}"));
+                    Require(actualId == expectedId, "presented-drawable-id");
+                    return time > 0;
+                }
+            }
+            while (wait.Elapsed < TimeSpan.FromSeconds(1));
+
+            Console.WriteLine($"frame={frame} drawableId={expectedId} handler=not-called");
+            return false;
         }
-        while (deadline.Elapsed < TimeSpan.FromSeconds(5));
-        throw new InvalidOperationException("wait-presented");
+        finally
+        {
+            if (receipt != 0) ProbeReleaseReceipt(receipt);
+        }
     }
 
     static int CentrePixel(IGpuDevice device, IGpuTexture staging, uint width, uint height)
@@ -174,6 +188,9 @@ internal static partial class Program
     [LibraryImport(Cocoa, EntryPoint = "probe_device_class")]
     private static partial nint ProbeDeviceClass(nint window);
 
+    [LibraryImport(Cocoa, EntryPoint = "probe_log_window_state")]
+    private static partial void ProbeLogWindowState(nint window);
+
     [LibraryImport(Cocoa, EntryPoint = "probe_pump")]
     private static partial void ProbePump();
 
@@ -183,8 +200,9 @@ internal static partial class Program
     [LibraryImport(Cocoa, EntryPoint = "probe_drawable_id")]
     private static partial ulong ProbeDrawableId(nint receipt);
 
-    [LibraryImport(Cocoa, EntryPoint = "probe_presented_time")]
-    private static partial double ProbePresentedTime(nint receipt);
+    [LibraryImport(Cocoa, EntryPoint = "probe_try_read_presentation")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static partial bool ProbeTryReadPresentation(nint receipt, out ulong drawableId, out double presentedTime);
 
     [LibraryImport(Cocoa, EntryPoint = "probe_release_receipt")]
     private static partial void ProbeReleaseReceipt(nint receipt);

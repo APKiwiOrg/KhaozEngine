@@ -576,8 +576,11 @@ Select `legs=metal-window-system-probe` in the GPU workflow to check the hosted 
 profile. The probe opens a real Cocoa window on the AppKit main thread and attaches a
 tracked CAMetalLayer for the Objective-C control. Each of two window lifetimes must produce
 the known-color readback and a presented handler for the same drawable with a positive
-presentation timestamp. The receipt identifies the device class, validation tier and last
-reached operation. It is a capability observation for the hosted profile.
+presentation timestamp. The probe pumps AppKit between a bounded number of frames and
+records whether each drawable's handler returned a positive timestamp, returned zero, or
+had not run by the end of its observation window. The receipt records window visibility,
+screen and session state, layer geometry, the device class, the validation tier, and the
+last reached operation. It is a capability observation for the hosted profile.
 
 ### Vulkan window-system qualification
 

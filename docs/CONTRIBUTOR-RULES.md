@@ -504,7 +504,10 @@ commit. Commit subjects use `area(scope): summary`. A release commit uses the ne
 
 Packing is cumulative and occurs on every package-bearing finish. The local-feed wrapper and release
 call `scripts/pack-packages.sh`, which packs the solution, `tools/Coverage.Verify` and
-`KhaozEngine.Native`. Build those two outside-solution projects before using `--no-build`.
+`KhaozEngine.Native`. Build those two outside-solution projects in Release before using `--no-build`. The solution
+pack keeps every project reference in Release with `ShouldUnsetParentConfigurationAndPlatform=false`, as
+`scripts/build-release-tests.sh` does, because MSBuild otherwise resolves the tool packages' reference to
+`KhaozEngine.Native` to its Debug output.
 The distribution pack verifies `KHAOZ_NATIVE_STAGE` against the current committed `native/` tree
 and exports the verified absolute path before running any `dotnet pack` command. A complete stage
 covers all four shipping RIDs. Pass `-o` or `--output` to the distribution pack. It checks the resulting

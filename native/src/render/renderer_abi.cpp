@@ -86,24 +86,25 @@ class renderer_registry {
 
   private:
     khaoz_status find_owner(khaoz_renderer_token renderer, khaoz_render_refusal* refusal, slot*& entry) {
+        khaoz_render_refusal details{};
+        details.renderer = renderer;
         if (renderer != 0 && (renderer & tag_mask) != tag) {
-            return refuse(refusal, KHAOZ_ERROR_WRONG_KIND,
-                          {.reason = KHAOZ_RENDER_REASON_RENDERER_KIND, .renderer = renderer},
-                          "The token has the wrong kind for a renderer");
+            details.reason = KHAOZ_RENDER_REASON_RENDERER_KIND;
+            return refuse(refusal, KHAOZ_ERROR_WRONG_KIND, details, "The token has the wrong kind for a renderer");
         }
 
         const auto index = static_cast<uint32_t>(renderer & (capacity - 1u));
         const auto generation = static_cast<uint32_t>(renderer >> index_bits);
         if (index >= slots_.size() || slots_[index].device == 0 || slots_[index].generation != generation) {
-            return refuse(refusal, KHAOZ_ERROR_STALE_HANDLE,
-                          {.reason = KHAOZ_RENDER_REASON_RENDERER_STALE, .renderer = renderer},
+            details.reason = KHAOZ_RENDER_REASON_RENDERER_STALE;
+            return refuse(refusal, KHAOZ_ERROR_STALE_HANDLE, details,
                           "The renderer token is invalid or has been released");
         }
         if (slots_[index].owner_thread != thread_token()) {
-            return refuse(
-                refusal, KHAOZ_ERROR_WRONG_OWNER,
-                {.reason = KHAOZ_RENDER_REASON_WRONG_THREAD, .device = slots_[index].device, .renderer = renderer},
-                "The renderer must be used on its creating thread");
+            details.reason = KHAOZ_RENDER_REASON_WRONG_THREAD;
+            details.device = slots_[index].device;
+            return refuse(refusal, KHAOZ_ERROR_WRONG_OWNER, details,
+                          "The renderer must be used on its creating thread");
         }
         entry = &slots_[index];
         return KHAOZ_OK;
@@ -126,21 +127,22 @@ khaoz_status validate_device(khaoz_gpu_handle device, khaoz_render_refusal* refu
     info.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
     khaoz_gpu_refusal gpu_refusal{};
     const auto status = khaoz_gpu_device_describe_v3(device, &info, &gpu_refusal);
-    if (status == KHAOZ_OK)
+    if (status == KHAOZ_OK && info.legacy.device_lost == 0)
         return KHAOZ_OK;
+    khaoz_render_refusal details{};
+    details.device = device;
+    details.renderer = renderer;
     if (gpu_refusal.reason == KHAOZ_GPU_REASON_STALE) {
-        return refuse(refusal, KHAOZ_ERROR_STALE_HANDLE,
-                      {.reason = KHAOZ_RENDER_REASON_DEVICE_STALE, .device = device, .renderer = renderer},
+        details.reason = KHAOZ_RENDER_REASON_DEVICE_STALE;
+        return refuse(refusal, KHAOZ_ERROR_STALE_HANDLE, details,
                       "The renderer's GPU device token is invalid or has been released");
     }
     if (gpu_refusal.reason == KHAOZ_GPU_REASON_KIND) {
-        return refuse(refusal, KHAOZ_ERROR_WRONG_KIND,
-                      {.reason = KHAOZ_RENDER_REASON_DEVICE_KIND, .device = device, .renderer = renderer},
-                      "The renderer requires a GPU device token");
+        details.reason = KHAOZ_RENDER_REASON_DEVICE_KIND;
+        return refuse(refusal, KHAOZ_ERROR_WRONG_KIND, details, "The renderer requires a GPU device token");
     }
-    return refuse(refusal, KHAOZ_ERROR_FAULTED,
-                  {.reason = KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE, .device = device, .renderer = renderer},
-                  "The renderer's GPU device is unavailable");
+    details.reason = KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE;
+    return refuse(refusal, KHAOZ_ERROR_FAULTED, details, "The renderer's GPU device is unavailable");
 }
 
 } // namespace
@@ -151,7 +153,9 @@ khaoz_status KHAOZ_CALL khaoz_render_renderer_create(const khaoz_render_renderer
         if (refusal != nullptr)
             *refusal = {};
         if (renderer == nullptr) {
-            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, {.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED},
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
                           "A renderer token output pointer is required");
         }
         *renderer = 0;
@@ -159,14 +163,16 @@ khaoz_status KHAOZ_CALL khaoz_render_renderer_create(const khaoz_render_renderer
         if (desc != nullptr)
             std::memcpy(&size, desc, sizeof(size));
         if (size != sizeof(khaoz_render_renderer_desc)) {
-            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT,
-                          {.reason = KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE, .descriptor_value = size},
-                          "Invalid renderer descriptor size");
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE;
+            details.descriptor_value = size;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Invalid renderer descriptor size");
         }
         if (desc->version != KHAOZ_RENDER_DESCRIPTOR_VERSION) {
-            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT,
-                          {.reason = KHAOZ_RENDER_REASON_DESCRIPTOR_VERSION, .descriptor_value = desc->version},
-                          "Unsupported renderer descriptor version");
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_DESCRIPTOR_VERSION;
+            details.descriptor_value = desc->version;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Unsupported renderer descriptor version");
         }
         if (const auto status = validate_device(desc->device, refusal); status != KHAOZ_OK)
             return status;
@@ -188,8 +194,10 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
         if (refusal != nullptr)
             *refusal = {};
         if (results == nullptr) {
-            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT,
-                          {.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED, .renderer = renderer},
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED;
+            details.renderer = renderer;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
                           "A renderer prepare output pointer is required");
         }
         *results = {};
@@ -197,7 +205,8 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
             if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
                 return status;
             khaoz::render::prepared_frame frame{};
-            khaoz_render_refusal failure{.renderer = renderer};
+            khaoz_render_refusal failure{};
+            failure.renderer = renderer;
             if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure))
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
 
@@ -214,20 +223,22 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
         if (refusal != nullptr)
             *refusal = {};
         if (results == nullptr) {
-            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT,
-                          {.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED, .renderer = renderer},
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED;
+            details.renderer = renderer;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
                           "A renderer record output pointer is required");
         }
         *results = {};
         return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
             if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
                 return status;
-            return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED,
-                          {.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED,
-                           .device = entry.device,
-                           .renderer = renderer,
-                           .feature = KHAOZ_RENDER_FEATURE_FRAME_RECORDING},
-                          "Native frame recording is not available");
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED;
+            details.device = entry.device;
+            details.renderer = renderer;
+            details.feature = KHAOZ_RENDER_FEATURE_FRAME_RECORDING;
+            return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details, "Native frame recording is not available");
         });
     });
 }

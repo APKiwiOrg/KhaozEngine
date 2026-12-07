@@ -263,8 +263,9 @@ class NativeCiTests(unittest.TestCase):
     def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
         gpu_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
                      if line.startswith(("gpu.Device.", "gpu.Wait."))]
-        render_case = "render.Device.Lifetime"
-        cases = [*gpu_cases, render_case]
+        render_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/render.txt").read_text().splitlines()
+                        if line.startswith("render.Device.")]
+        cases = [*gpu_cases, *render_cases]
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)
             fixture = temp / "ctest-fixture.py"
@@ -306,12 +307,12 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                    "ASAN_OPTIONS": "detect_leaks=0", "UBSAN_OPTIONS": "halt_on_error=0"}
             command = ["sh", str(SCRIPTS / "test-sanitized-gpu-driver.sh"), str(temp), str(temp / "driver.xml"),
                        "gpu;render"]
-            for missing, expected in ((None, 0), (gpu_cases[-1], 1), (render_case, 1)):
+            for missing in (None, gpu_cases[-1], *render_cases):
                 with self.subTest(missing=missing):
                     reported = [case for case in cases if case != missing]
                     result = subprocess.run(command, env={**env, "NATIVE_DRIVER_CASES": json.dumps(reported)},
                                             capture_output=True, text=True)
-                    self.assertEqual(expected, result.returncode, result.stderr)
+                    self.assertEqual(int(missing is not None), result.returncode, result.stderr)
 
     def test_gpu_manifest_rejects_an_empty_abi_or_driver_group(self):
         abi = "gpu.Abi.DescriptorSize"
@@ -352,6 +353,15 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         self.assertEqual(CHECK_RESULTS(results(suite, names), suite), 2)
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, names, skipped=names[1]), suite)
+
+    def test_managed_render_packet_requires_the_named_round_trip(self):
+        suite = "managed-gpu-render-packet"
+        case = "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare"
+        self.assertEqual(CHECK_RESULTS(results(suite, [case]), suite), 1)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, ["unrelated passing case"]), suite)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, [case], skipped=case), suite)
 
     def test_showcase_registration_requires_physics_and_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]

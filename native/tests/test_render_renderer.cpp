@@ -1,7 +1,6 @@
 #include "gpu_test_device.hpp"
 #include "khaoz/khaoz_render.h"
 
-#include <bit>
 #include <thread>
 
 using khaoz::gpu::test::headless;
@@ -25,7 +24,8 @@ khaoz_renderer_token create_renderer(khaoz_gpu_handle device) {
 TEST_SUITE("RenderAbi") {
     TEST_CASE("CreateRefusesTruncatedDescriptor") {
         alignas(khaoz_render_renderer_desc) const uint32_t size = sizeof(uint32_t);
-        const auto* truncated = std::bit_cast<const khaoz_render_renderer_desc*>(&size);
+        const void* bytes = &size;
+        const auto* truncated = static_cast<const khaoz_render_renderer_desc*>(bytes);
         khaoz_renderer_token renderer = 1;
         khaoz_render_refusal refusal{};
         CHECK(khaoz_render_renderer_create(truncated, &renderer, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
@@ -51,13 +51,17 @@ TEST_SUITE("RenderDevice") {
         headless device;
         const auto desc = request(device.id);
         khaoz_renderer_token renderer{};
-        khaoz_render_refusal refusal{.reason = KHAOZ_RENDER_REASON_DEVICE_KIND, .device = device.id};
+        khaoz_render_refusal refusal{};
+        refusal.reason = KHAOZ_RENDER_REASON_DEVICE_KIND;
+        refusal.device = device.id;
         ok(khaoz_render_renderer_create(&desc, &renderer, &refusal));
         CHECK(renderer != 0);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_NONE);
         CHECK(refusal.device == 0);
 
-        refusal = {.reason = KHAOZ_RENDER_REASON_RENDERER_STALE, .renderer = renderer};
+        refusal = {};
+        refusal.reason = KHAOZ_RENDER_REASON_RENDERER_STALE;
+        refusal.renderer = renderer;
         ok(khaoz_render_renderer_destroy(renderer, &refusal));
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_NONE);
         CHECK(refusal.renderer == 0);
@@ -153,10 +157,11 @@ TEST_SUITE("RenderDevice") {
     TEST_CASE("RendererCanBeDestroyedAfterDeviceTeardown") {
         headless device;
         const auto renderer = create_renderer(device.id);
-        khaoz_render_refusal refusal{.reason = KHAOZ_RENDER_REASON_DEVICE_STALE,
-                                     .descriptor_value = 1,
-                                     .device = device.id,
-                                     .renderer = renderer};
+        khaoz_render_refusal refusal{};
+        refusal.reason = KHAOZ_RENDER_REASON_DEVICE_STALE;
+        refusal.descriptor_value = 1;
+        refusal.device = device.id;
+        refusal.renderer = renderer;
         device.verify_and_close();
 
         ok(khaoz_render_renderer_destroy(renderer, &refusal));

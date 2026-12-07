@@ -371,6 +371,9 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage",
         "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
+    "managed-gpu-render-packet": {
+        "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
+    },
     "ctest-gpu-abi": set(),
     "ctest-gpu": set(),
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},

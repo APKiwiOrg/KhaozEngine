@@ -634,7 +634,8 @@ objects at destruction. Host-memory paths reached only through the managed host 
 
 The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) supports multiple
 renderers on one live GPU device. The creating thread owns prepare, record and destroy, and can
-destroy a renderer after device teardown.
+destroy a renderer after device teardown. Prepare and record report a lost device as unavailable
+with the renderer and device identifiers.
 
 Prepare borrows a version 1 frame packet, validates the full block table, then latches the view and
 returns the rigid instance count and an FNV-1a digest of the payloads in table order. One view is
@@ -950,7 +951,9 @@ The required GPU roster is independent of CTest registration. Both ABI and drive
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
 When `render` is selected, driver-free jobs require `render.Abi.Descriptors`, and the staged and
-sanitized Vulkan driver jobs require `render.Device.Lifetime` and `render.Device.FramePacket`.
+sanitized Vulkan driver jobs require `render.Device.Lifetime`, `render.Device.FramePacket` and
+`render.Device.Loss`. The managed GPU candidate job also requires the Render3D packet digest round trip
+against the staged native library with the regular Vulkan loader.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory

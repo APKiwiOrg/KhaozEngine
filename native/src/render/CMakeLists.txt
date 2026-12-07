@@ -23,6 +23,15 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 6 ${portable} --test-suite=RenderPacket)
         set_tests_properties(render.Device.Lifetime render.Device.FramePacket PROPERTIES LABELS gpu-driver)
+        if(UNIX)
+            khaoz_add_doctest(render.Device.Loss 1 ${portable} --test-suite=RenderDeviceLoss)
+            set_tests_properties(render.Device.Loss PROPERTIES LABELS gpu-driver
+                ENVIRONMENT "KHAOZ_NATIVE_VULKAN_LOADER=$<TARGET_FILE:khaoz_gpu_wait_fixture>")
+            if(portable)
+                file(APPEND "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake"
+                    "set_tests_properties(render.Device.Loss PROPERTIES ENVIRONMENT \"KHAOZ_NATIVE_VULKAN_LOADER=./libkhaoz_gpu_wait_fixture.so\")\n")
+            endif()
+        endif()
     endfunction()
 
     # The GPU domain initializes the portable CTest roster before other domains can append.

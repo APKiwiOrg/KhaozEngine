@@ -882,6 +882,16 @@ jobs:
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-preflight.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-preflight.trx" --suite managed-gpu-render
 
+      - name: 'Test: managed native render packet'
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          packet='FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare'
+          env -u KHAOZ_NATIVE_VULKAN_LOADER dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            "/TestCaseFilter:$packet" \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-packet.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-packet.trx" --suite managed-gpu-render-packet
+
       - name: 'Test: textured Vulkan golden on the control and candidate'
         env:
           KE_GRAPHICS_BACKEND: vulkan-native

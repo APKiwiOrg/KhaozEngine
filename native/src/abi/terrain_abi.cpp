@@ -202,7 +202,7 @@ khaoz_status KHAOZ_CALL khaoz_terrain_cover_decide(const khaoz_terrain_cover_des
     const auto settings = *desc;
     const auto address = *candidate;
     const auto sample = *surface;
-    return decide_cover(scope, settings, address, sample, *decision);
+    return khaoz::abi::guard([&] { return decide_cover(scope, settings, address, sample, *decision); });
 }
 
 khaoz_status KHAOZ_CALL khaoz_terrain_apply_feature(

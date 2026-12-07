@@ -20,6 +20,6 @@ inline constexpr int32_t cover_channel_count = 7;
 float cover_channel(const fp::FpScope& scope, cover_address address, uint32_t channel) noexcept;
 cover_candidate make_cover_candidate(const fp::FpScope& scope, cover_address address, float spacing) noexcept;
 khaoz_status decide_cover(const fp::FpScope& scope, const cover_desc& desc, const cover_candidate& candidate,
-                          const cover_surface& surface, cover_decision& decision) noexcept;
+                          const cover_surface& surface, cover_decision& decision);
 
 } // namespace khaoz::worlddata::terrain

@@ -918,7 +918,10 @@ crossing. A miss writes a zero record. A negative distance still checks the orig
 and skips the march. A NaN distance, a nonpositive or NaN step, or a negative
 bisection count returns `KHAOZ_ERROR_INVALID_ARGUMENT`.
 
-Scatter walks unjittered cell centres in Z then X order inside a half-open window.
+Scatter checks unjittered cell centres against half-open bounds in Z then X order.
+It rejects cell sizes at or below zero. With NaN or positive infinity, a NaN
+centre can pass the bound comparisons even in a zero-width window, matching
+managed scatter.
 The first matching biome and override supply the density and kind mix. Exclusions
 apply at the jittered point. Companions visit hosts in the supplied order and
 hash their centimetre-rounded coordinates. Callers assign ID indices by ordinal
@@ -930,7 +933,9 @@ An empty result succeeds with a zero capacity.
 Ground-cover candidate creation reads both jitter channels. Channel numbers 0
 through 6 represent jitter X, jitter Z, density, model, scale, yaw and rank.
 The decision kernel takes a sampled surface and model weights in pick order,
-with a precomputed total. Its evaluated-channel mask records the reads made
+with a precomputed total. It copies the weights on acceptance before selecting
+a model. If that allocation fails it returns `KHAOZ_ERROR_OUT_OF_MEMORY` and
+leaves the decision untouched. Its evaluated-channel mask records the reads made
 during that call, excluding the earlier jitter reads. Outside-surface and
 zero-density decisions read no channels. Density rejection reads density only.
 Acceptance reads all five remaining channels and returns the normalized normal,

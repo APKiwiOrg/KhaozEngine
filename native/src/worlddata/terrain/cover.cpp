@@ -3,6 +3,8 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <span>
+#include <vector>
 
 namespace khaoz::worlddata::terrain {
 namespace {
@@ -26,15 +28,14 @@ bool valid_sample(const cover_surface& surface) noexcept {
            normal.y > 0.0f && length_squared_dotnet(normal) >= 1e-12f;
 }
 
-uint32_t pick_model(const cover_desc& desc, float pick) noexcept {
-    const float target = pick * desc.total_weight;
+uint32_t pick_model(std::span<const float> weights, float target) noexcept {
     float running = 0.0f;
-    for (uint32_t i = 0; i < desc.model_count; ++i) {
-        running += desc.model_weights[i];
+    for (uint32_t i = 0; i < weights.size(); ++i) {
+        running += weights[i];
         if (target < running)
             return i;
     }
-    return desc.model_count - 1;
+    return static_cast<uint32_t>(weights.size() - 1);
 }
 
 } // namespace
@@ -63,7 +64,7 @@ cover_candidate make_cover_candidate(const fp::FpScope& scope, cover_address add
 }
 
 khaoz_status decide_cover(const fp::FpScope& scope, const cover_desc& desc, const cover_candidate& candidate,
-                          const cover_surface& surface, cover_decision& decision) noexcept {
+                          const cover_surface& surface, cover_decision& decision) {
     if (surface.present > 1 || (surface.present && !valid_sample(surface)))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
@@ -80,8 +81,9 @@ khaoz_status decide_cover(const fp::FpScope& scope, const cover_desc& desc, cons
     else if (hash(density_channel) >= surface.density)
         result.kind = KHAOZ_TERRAIN_COVER_DENSITY_REJECTED;
     else {
+        const std::vector<float> weights(desc.model_weights, desc.model_weights + desc.model_count);
         result.kind = KHAOZ_TERRAIN_COVER_ACCEPTED;
-        result.model_index = pick_model(desc, hash(model_channel));
+        result.model_index = pick_model(weights, hash(model_channel) * desc.total_weight);
         result.scale = desc.scale_min + hash(scale_channel) * (desc.scale_max - desc.scale_min);
         result.yaw = hash(yaw_channel) * tau;
         result.normal = normalize_dotnet(surface.normal);

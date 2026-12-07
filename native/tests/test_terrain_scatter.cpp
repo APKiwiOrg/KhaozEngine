@@ -5,6 +5,7 @@
 
 #include <array>
 #include <bit>
+#include <cmath>
 #include <limits>
 #include <span>
 
@@ -27,7 +28,7 @@ struct scatter_terrain : khaoz::test::OwnedWorldDocument {
 
 class scatter_lease {
   public:
-    explicit scatter_lease(const scatter_terrain& doc) {
+    explicit scatter_lease(const khaoz::test::OwnedWorldDocument& doc) {
         khaoz_worldstore_lease_info info{};
         REQUIRE(khaoz_worldstore_lease_current(doc.token, &info) == KHAOZ_OK);
         token = info.lease;
@@ -156,6 +157,61 @@ TEST_SUITE("terrain_scatter") {
 
         const scatter_lease updated(doc);
         REQUIRE(khaoz_terrain_scatter(updated.token, &desc, nullptr, 0, &counts) == KHAOZ_OK);
+        CHECK(counts.required == 0);
+        CHECK(counts.written == 0);
+
+        const khaoz::test::OwnedWorldDocument meadow;
+        const scatter_lease meadow_lease(meadow);
+        constexpr khaoz_terrain_biome_rule meadow_rule{0, {}, 1, 0, 1};
+        khaoz_terrain_scatter_desc boundary{};
+        boundary.byte_size = sizeof(boundary);
+        boundary.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        boundary.seed = -31;
+        boundary.scale_min = 0.75f;
+        boundary.scale_max = 1.5f;
+        boundary.max_z = 1;
+        boundary.biomes = &meadow_rule;
+        boundary.biome_count = 1;
+        boundary.kinds = kinds.data();
+        boundary.kind_count = 1;
+        struct cell_window {
+            float cell_size;
+            float max_x;
+        };
+        constexpr std::array windows{
+            cell_window{std::numeric_limits<float>::quiet_NaN(), 1.0f},
+            cell_window{std::numeric_limits<float>::infinity(), 0.0f},
+        };
+        for (const auto& window : windows) {
+            CAPTURE(window.cell_size);
+            CAPTURE(window.max_x);
+            boundary.cell_size = window.cell_size;
+            boundary.max_x = window.max_x;
+            khaoz_terrain_placement placement{};
+            CHECK(khaoz_terrain_scatter(meadow_lease.token, &boundary, &placement, 1, &counts) == KHAOZ_OK);
+            CHECK(counts.required == 1);
+            CHECK(counts.written == 1);
+            if (counts.written == 1) {
+                CHECK(placement.id_index == 0);
+                CHECK(placement.variant == 0);
+                CHECK(std::isnan(placement.x));
+                CHECK(std::isnan(placement.y));
+                CHECK(std::isnan(placement.z));
+                CHECK(std::bit_cast<uint32_t>(placement.scale) == 0x3f58387au);
+                CHECK(std::bit_cast<uint32_t>(placement.yaw) == 0x3f120dc7u);
+            }
+        }
+
+        constexpr khaoz_terrain_area containing_box{KHAOZ_TERRAIN_AREA_BOX, {.box = {-1, -1, 1, 1}}};
+        constexpr khaoz_terrain_scatter_override density_override{0, 2, 0, 0};
+        boundary.seed = -508609828;
+        boundary.cell_size = 1;
+        boundary.max_x = 1;
+        boundary.areas = &containing_box;
+        boundary.area_count = 1;
+        boundary.overrides = &density_override;
+        boundary.override_count = 1;
+        CHECK(khaoz_terrain_scatter(lease.token, &boundary, placements.data(), placements.size(), &counts) == KHAOZ_OK);
         CHECK(counts.required == 0);
         CHECK(counts.written == 0);
     }

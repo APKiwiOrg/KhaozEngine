@@ -217,9 +217,10 @@ khaoz_status count_then_fill(std::span<placement> dst, khaoz_worldstore_change_c
 
 bool scan_scatter(const fp::FpScope& scope, const version& snapshot, const scatter_desc& desc, const scatter_rows& rows,
                   placement_output& output) {
-    if (rows.biomes.empty() || rows.kinds.empty() || desc.min_x >= desc.max_x || desc.min_z >= desc.max_z)
-        return true;
     const float cell_size = desc.cell_size;
+    if (rows.biomes.empty() || rows.kinds.empty() ||
+        (std::isfinite(cell_size) && (desc.min_x >= desc.max_x || desc.min_z >= desc.max_z)))
+        return true;
     const int32_t x_lo = floor_to_int(desc.min_x / cell_size);
     const int32_t x_hi = trunc_to_int(std::ceil(desc.max_x / cell_size));
     const int32_t z_lo = floor_to_int(desc.min_z / cell_size);
@@ -306,7 +307,7 @@ bool scan_companions(const fp::FpScope& scope, const version& snapshot, const co
 
 khaoz_status scatter(const fp::FpScope& scope, const version& snapshot, const scatter_desc& desc,
                      std::span<placement> dst, khaoz_worldstore_change_counts& counts) {
-    if (!(desc.cell_size > 0.0f) || desc.has_max_height > 1 || !has_rows(desc.biomes, desc.biome_count) ||
+    if (desc.cell_size <= 0.0f || desc.has_max_height > 1 || !has_rows(desc.biomes, desc.biome_count) ||
         !has_rows(desc.kinds, desc.kind_count) || !has_rows(desc.areas, desc.area_count) ||
         !has_rows(desc.points, desc.point_count) || !has_rows(desc.exclusions, desc.exclusion_count) ||
         !has_rows(desc.overrides, desc.override_count))

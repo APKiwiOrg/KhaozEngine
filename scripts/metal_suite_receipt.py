@@ -76,7 +76,7 @@ def recorded_device_open(events, provider, device):
     event_id = device.get("openEvent")
     expected = {field: device.get(field) for field in OPEN_FIELDS}
     expected.update(id=event_id, fault=device.get("openFault"))
-    return isinstance(event_id, str) and events.pop(event_id, None) == (
+    return isinstance(event_id, str) and events.get(event_id) == (
         DEVICE_DIAGNOSTICS[provider], {"purpose": "device-open", "data": expected})
 
 

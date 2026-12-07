@@ -21,7 +21,11 @@ public sealed class FoliageShadowGpuScene : IDisposable
     {
         get
         {
-            if (_preview is not null) return _preview.Scene;
+            if (_preview is not null)
+            {
+                MetalSuiteObservation.ObserveDeviceUse(_gpu!.GpuDevice);
+                return _preview.Scene;
+            }
             _gpu = GpuDeviceContext.CreateHeadless();
             _preview = new Render3DPreview(_gpu.GpuDevice, Width, Height,
                 new ShadowSettings { ShadowMapResolution = 512, ShadowCascadeCount = 3 });

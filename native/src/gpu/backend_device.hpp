@@ -46,6 +46,11 @@ struct resolve_textures {
     bool recording;
 };
 
+struct attachment_clear_target {
+    khaoz_gpu_handle owner;
+    khaoz_gpu_handle commands;
+};
+
 using dispatch_groups = std::array<uint32_t, 3>;
 
 class backend_device {
@@ -71,6 +76,7 @@ class backend_device {
                                              const khaoz_gpu_texture_resolve_desc& request);
     // The backend rechecks the live recording and handles before emitting work.
     virtual void resolve(resolve_recording recording, const khaoz_gpu_texture_resolve_desc& request);
+    virtual khaoz_gpu_attachment_clear_state read_attachment_clear_state(attachment_clear_target target);
 
     // Publish the token under the backend lifetime gate and consume borrowed spans before returning.
     virtual khaoz_gpu_handle create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind,

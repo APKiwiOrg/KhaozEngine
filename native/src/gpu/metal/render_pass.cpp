@@ -108,14 +108,17 @@ MTL::RenderCommandEncoder& render_pass::prepare(MTL::CommandBuffer& commands) {
     if (encoder_)
         return *encoder_.get();
     const auto desc = NS::TransferPtr(MTL::RenderPassDescriptor::alloc()->init());
+    bool consumes_clears = depth_.has_value();
     for (size_t index = 0; index < target.colors.size(); ++index) {
         auto* color = desc->colorAttachments()->object(index);
         color->setTexture(target.colors[index]->image.get());
         color->setStoreAction(store((stores_.discard_color_mask & (uint64_t{1} << index)) != 0));
         const auto& clear = colors_[index];
         color->setLoadAction(clear ? MTL::LoadActionClear : MTL::LoadActionLoad);
-        if (clear)
+        if (clear) {
+            consumes_clears = true;
             color->setClearColor(*clear);
+        }
     }
     if (target.depth) {
         const auto load = depth_ ? MTL::LoadActionClear : MTL::LoadActionLoad;
@@ -138,6 +141,8 @@ MTL::RenderCommandEncoder& render_pass::prepare(MTL::CommandBuffer& commands) {
     if (!encoder_)
         refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open a Metal render encoder", 0,
                       "renderCommandEncoderWithDescriptor");
+    if (consumes_clears)
+        ++consumed_clear_batches_;
     colors_.fill(std::nullopt);
     depth_.reset();
     ++epoch_;
@@ -156,6 +161,19 @@ bool render_pass::has_pending_color_clear_for(const texture& target) const noexc
 
 bool render_pass::has_pending_clears() const noexcept {
     return depth_ || std::ranges::any_of(colors_, [](const auto& clear) { return clear.has_value(); });
+}
+
+khaoz_gpu_attachment_clear_state render_pass::attachment_clear_state() const noexcept {
+    uint64_t pending_colors = 0;
+    for (size_t index = 0; index < colors_.size(); ++index)
+        if (colors_[index])
+            pending_colors |= uint64_t{1} << index;
+    return {sizeof(khaoz_gpu_attachment_clear_state),
+            KHAOZ_GPU_DESCRIPTOR_VERSION,
+            consumed_clear_batches_,
+            pending_colors,
+            depth_ ? 1u : 0u,
+            0u};
 }
 
 void render_pass::finish(MTL::CommandBuffer& commands) {

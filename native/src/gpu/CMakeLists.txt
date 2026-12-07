@@ -8,7 +8,7 @@ target_compile_definitions(khaoz_native_gpu_deps PUBLIC
 target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
-    shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp resolve_api.cpp
+    shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp resolve_api.cpp attachment_clear_api.cpp
     timestamp_api.cpp diagnostics_api.cpp diagnostic_json.cpp device_api.cpp legacy_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
     vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
@@ -42,7 +42,14 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
         ../../tests/test_gpu_counter_contract.cpp ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp
-        ../../tests/test_gpu_staging_cleanup.cpp)
+        ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_attachment_clear_contract.cpp)
+    foreach(case AttachmentClearStateRoutesToTheRequestedRecording AttachmentClearStateRejectsUnsupportedBackends
+        AttachmentClearStateRejectsNullOutput AttachmentClearStateRejectsWrongSize AttachmentClearStateRejectsWrongVersion
+        AttachmentClearStateRejectsValidationReentry AttachmentClearStateRejectsAReleasedRecording
+        AttachmentClearStateRejectsTheWrongKind AttachmentClearStateRejectsAForeignRecording)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuAttachmentClearContract "--test-case=${case}")
+    endforeach()
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
         FrameBoundaryRejectsAResourceHandle)
         khaoz_add_doctest("gpu.Abi.${case}" 1
@@ -203,6 +210,7 @@ if(BUILD_TESTING)
             MetalWrappedUniformWaitsForAnEarlierCompletionReceipt MetalMslProgramDistinguishesSourceEntryAndStage
             MetalUndeclaredFragmentTextureReportsItsArgumentIdentity
             MetalReflectedArgumentsSampleMipsWithTheRecordedUniformSegment MetalWholeTextureCopyRequiresMatchingMipCounts
+            MetalAttachmentClearStateRequiresAnOpenOrSealedRecording
             MetalClearOnlyPassStoresBeforeChangingTheAttachment MetalOffscreenDrawReadsBackAfterResourcesAreRevoked
             MetalDepthClearControlsAnOffscreenDraw MetalResolvesMultisampledColorAndPreservesTheSource
             MetalFramebufferBindsCloseComputeOnlyForAnOwedClear MetalComputeDispatchRequiresRecordingAndPipeline MetalComputePipelineChecksLocalSizeAndReflectedLayout

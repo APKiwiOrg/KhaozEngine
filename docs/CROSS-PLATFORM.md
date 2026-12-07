@@ -566,6 +566,7 @@ The receipt matches the loaded image's path, RID, ABI and digest to the qualifie
 with the TRX and checks independently declared oracle rows. Each Metal test host records diagnostics to
 a JSON Lines transcript. The receipt matches the host and each required live device to events written by
 that sink, including a native or Objective-C provider's device-open diagnostic for each observed device.
+Cases sharing a fixture's device each record its use and reference the same device-open diagnostic.
 It checks fault entries and requires the recorder's completion status to report successful writes.
 The test host configures its armed logging once per process, so a copy of the test assembly loaded into
 another load context cannot replace the logger and close the recorder.

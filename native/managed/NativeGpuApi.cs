@@ -30,6 +30,7 @@ internal static unsafe class NativeGpuApi
         nameof(khaoz_gpu_framebuffer_create), nameof(khaoz_gpu_commands_require_recording),
         nameof(khaoz_gpu_commands_set_framebuffer),
         nameof(khaoz_gpu_commands_clear_color), nameof(khaoz_gpu_commands_clear_depth),
+        nameof(khaoz_gpu_commands_read_attachment_clear_state),
         nameof(khaoz_gpu_commands_set_pipeline), nameof(khaoz_gpu_commands_set_graphics_resource_set),
         nameof(khaoz_gpu_commands_set_scissor), nameof(khaoz_gpu_commands_set_full_scissor),
         nameof(khaoz_gpu_commands_draw), nameof(khaoz_gpu_commands_draw_indexed),

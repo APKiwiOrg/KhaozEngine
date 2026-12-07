@@ -43,6 +43,35 @@ typedef struct khaoz_terrain_field_sample {
     khaoz_terrain_biome_weights weights;
 } khaoz_terrain_field_sample;
 
+enum khaoz_terrain_ground_channels {
+    KHAOZ_TERRAIN_GROUND_HEIGHT = 1,
+    KHAOZ_TERRAIN_GROUND_NORMAL = 2,
+    KHAOZ_TERRAIN_GROUND_WALKABLE = 4
+};
+
+typedef struct khaoz_terrain_ground_sample {
+    float height;
+    khaoz_terrain_vec3 normal;
+    uint8_t walkable;
+    uint8_t reserved[3];
+} khaoz_terrain_ground_sample;
+
+typedef struct khaoz_terrain_ray_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_terrain_vec3 origin;
+    khaoz_terrain_vec3 direction;
+    float max_distance;
+    float step;
+    int32_t bisect_iterations;
+} khaoz_terrain_ray_desc;
+
+typedef struct khaoz_terrain_ray_hit {
+    khaoz_terrain_vec3 position;
+    uint8_t hit;
+    uint8_t reserved[3];
+} khaoz_terrain_ray_hit;
+
 enum khaoz_terrain_feature_kind {
     KHAOZ_TERRAIN_LAKE = 0,
     KHAOZ_TERRAIN_RIDGE = 1,
@@ -164,6 +193,13 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_patch_sculpt(khaoz_worldstore_to
 /* Samples one current version. Unrequested fields are zero. Weights include the dominant band. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_sample_field(khaoz_worldstore_token token, float x, float z,
                                                              uint32_t channels, khaoz_terrain_field_sample* sample);
+/* Samples one current version. Unrequested fields are zero and the slope cutoff is inclusive. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_ground(khaoz_worldstore_token token, float x, float z,
+                                                       float max_slope_radians, uint32_t channels,
+                                                       khaoz_terrain_ground_sample* sample);
+/* Marches origin + direction * t through max_distance on one version. A miss writes a zero record. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_raycast(khaoz_worldstore_token token,
+                                                        const khaoz_terrain_ray_desc* desc, khaoz_terrain_ray_hit* hit);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_apply_feature(const khaoz_terrain_feature* feature,
                                                               const khaoz_terrain_rim_pass* passes, uint32_t pass_count,
                                                               float x, float z, float height, float* result);

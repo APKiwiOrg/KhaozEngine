@@ -4,6 +4,7 @@
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/terrain/features.hpp"
 #include "worlddata/terrain/field.hpp"
+#include "worlddata/terrain/queries.hpp"
 #include "worlddata/terrain/sculpt.hpp"
 
 #include <cmath>
@@ -42,6 +43,18 @@ template <class Edit> khaoz_status edit_document(khaoz_worldstore_token token, E
     });
 }
 
+template <class Result, class Sample>
+khaoz_status sample_document(khaoz_worldstore_token token, Result& result, Sample sample) noexcept {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        std::shared_ptr<document> owner;
+        if (const auto status = acquire_document(token, owner); status != KHAOZ_OK)
+            return status;
+        const auto snapshot = owner->lease_current();
+        result = sample(*snapshot);
+        return KHAOZ_OK;
+    });
+}
+
 } // namespace
 
 khaoz_status KHAOZ_CALL khaoz_terrain_set_config(khaoz_worldstore_token token, const khaoz_terrain_config_desc* desc) {
@@ -74,25 +87,45 @@ khaoz_status KHAOZ_CALL khaoz_terrain_sample_field(khaoz_worldstore_token token,
     if (!sample || (channels & ~all_channels) != 0u)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const khaoz::fp::FpScope scope;
-    return khaoz::abi::guard([&]() -> khaoz_status {
-        std::shared_ptr<document> owner;
-        if (const auto status = acquire_document(token, owner); status != KHAOZ_OK)
-            return status;
-        const auto snapshot = owner->lease_current();
+    return sample_document(token, *sample, [&](const version& snapshot) {
         field_sample result{};
         if ((channels & channel_height) != 0u)
-            result.height = sample_height(scope, *snapshot, x, z);
+            result.height = sample_height(scope, snapshot, x, z);
         if ((channels & channel_normal) != 0u)
-            result.normal = sample_normal(scope, *snapshot, x, z);
+            result.normal = sample_normal(scope, snapshot, x, z);
         if ((channels & channel_weights) != 0u)
-            result.weights = sample_biomes(scope, *snapshot, z);
+            result.weights = sample_biomes(scope, snapshot, z);
         else if ((channels & channel_dominant) != 0u)
-            result.weights.dominant = sample_biomes(scope, *snapshot, z).dominant;
+            result.weights.dominant = sample_biomes(scope, snapshot, z).dominant;
         if ((channels & channel_water) != 0u)
-            result.water_level = sample_water_level(*snapshot);
-        *sample = result;
-        return KHAOZ_OK;
+            result.water_level = sample_water_level(snapshot);
+        return result;
     });
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The public C ABI fixes this parameter order.
+khaoz_status KHAOZ_CALL khaoz_terrain_ground(khaoz_worldstore_token token, float x, float z, float max_slope_radians,
+                                             uint32_t channels, khaoz_terrain_ground_sample* sample) {
+    if (!sample || (channels & ~all_ground_channels) != 0u)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const khaoz::fp::FpScope scope;
+    return sample_document(token, *sample, [&](const version& snapshot) {
+        return sample_ground(scope, snapshot, x, z, max_slope_radians, channels);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_terrain_raycast(khaoz_worldstore_token token, const khaoz_terrain_ray_desc* desc,
+                                              khaoz_terrain_ray_hit* hit) {
+    if (const auto status = descriptor_status(desc); status != KHAOZ_OK)
+        return status;
+    if (!hit)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+
+    const khaoz::fp::FpScope scope;
+    const auto ray = *desc;
+    if (!(ray.step > 0.0f) || std::isnan(ray.max_distance) || ray.bisect_iterations < 0)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    return sample_document(token, *hit, [&](const version& snapshot) { return raycast(scope, snapshot, ray); });
 }
 
 khaoz_status KHAOZ_CALL khaoz_terrain_apply_feature(

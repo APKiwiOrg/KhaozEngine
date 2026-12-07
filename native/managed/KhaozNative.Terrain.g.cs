@@ -79,6 +79,69 @@ internal partial struct khaoz_terrain_field_sample
     public khaoz_terrain_biome_weights weights;
 }
 
+internal enum khaoz_terrain_ground_channels
+{
+    KHAOZ_TERRAIN_GROUND_HEIGHT = 1,
+    KHAOZ_TERRAIN_GROUND_NORMAL = 2,
+    KHAOZ_TERRAIN_GROUND_WALKABLE = 4,
+}
+
+internal partial struct khaoz_terrain_ground_sample
+{
+    public float height;
+
+    public khaoz_terrain_vec3 normal;
+
+    [NativeTypeName("uint8_t")]
+    public byte walkable;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal partial struct khaoz_terrain_ray_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    public khaoz_terrain_vec3 origin;
+
+    public khaoz_terrain_vec3 direction;
+
+    public float max_distance;
+
+    public float step;
+
+    [NativeTypeName("int32_t")]
+    public int bisect_iterations;
+}
+
+internal partial struct khaoz_terrain_ray_hit
+{
+    public khaoz_terrain_vec3 position;
+
+    [NativeTypeName("uint8_t")]
+    public byte hit;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
 internal enum khaoz_terrain_feature_kind
 {
     KHAOZ_TERRAIN_LAKE = 0,
@@ -320,6 +383,14 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_terrain_sample_field([NativeTypeName("khaoz_worldstore_token")] ulong token, float x, float z, [NativeTypeName("uint32_t")] uint channels, khaoz_terrain_field_sample* sample);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_terrain_ground([NativeTypeName("khaoz_worldstore_token")] ulong token, float x, float z, float max_slope_radians, [NativeTypeName("uint32_t")] uint channels, khaoz_terrain_ground_sample* sample);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_terrain_raycast([NativeTypeName("khaoz_worldstore_token")] ulong token, [NativeTypeName("const khaoz_terrain_ray_desc *")] khaoz_terrain_ray_desc* desc, khaoz_terrain_ray_hit* hit);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

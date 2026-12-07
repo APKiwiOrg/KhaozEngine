@@ -905,6 +905,19 @@ defaults. The normal step is 1 m for analytic terrain or the cell size when tile
 present. Terrain arithmetic runs at round-to-nearest with subnormals enabled and restores
 the caller's FP controls and status flags.
 
+
+`khaoz_terrain_ground` selects height, normal and walkability independently on one
+version. Walkability compares the correctly rounded angle from +Y against an inclusive
+radian limit. Unrequested fields are zero.
+
+`khaoz_terrain_raycast` marches in parameter units with the supplied direction and
+uses one version for every height sample. An origin at or below ground hits at the
+origin. The final step clamps to the distance limit, and a crossing returns the
+surface height after the requested bisections. Zero bisections report the coarse
+crossing. A miss writes a zero record. A negative distance still checks the origin
+and skips the march. A NaN distance, a nonpositive or NaN step, or a negative
+bisection count returns `KHAOZ_ERROR_INVALID_ARGUMENT`.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first. On glibc Linux it

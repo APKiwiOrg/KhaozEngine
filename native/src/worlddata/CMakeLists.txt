@@ -13,6 +13,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     terrain/features.cpp
     terrain/field.cpp
     terrain/noise.cpp
+    terrain/queries.cpp
     terrain/sculpt.cpp)
 set_target_properties(khaoz_native_worlddata_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_native_worlddata_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -30,7 +31,7 @@ endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     json/json_reader.cpp json/json_writer.cpp "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
-    "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")
@@ -48,7 +49,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_worldstore.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worldmath.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp")
     target_include_directories(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(khaoz_native_worlddata_tests PRIVATE
@@ -78,6 +80,7 @@ if(BUILD_TESTING)
     add_test(NAME worlddata.Layout COMMAND khaoz_native_worldstore_layout_fixture)
 
     khaoz_add_doctest(worlddata.TerrainField 5 --test-suite=terrain_field)
+    khaoz_add_doctest(worlddata.TerrainQueries 2 --test-suite=terrain_queries)
     add_executable(khaoz_native_terrain_layout_fixture "${PROJECT_SOURCE_DIR}/tests/terrain_layout_fixture.c")
     target_link_libraries(khaoz_native_terrain_layout_fixture PRIVATE khaoz_native khaoz_native_warnings)
     if(CMAKE_CXX_FLAGS MATCHES "(^| )-fsanitize=([^ ]*,)?undefined(,| |$)")

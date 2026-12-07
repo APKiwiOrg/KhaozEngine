@@ -11,6 +11,18 @@ _Static_assert(sizeof(khaoz_terrain_field_sample) == 48, "field sample size");
 _Static_assert(offsetof(khaoz_terrain_field_sample, normal) == 8, "field normal offset");
 _Static_assert(offsetof(khaoz_terrain_field_sample, weights) == 20, "field weights offset");
 
+_Static_assert(sizeof(khaoz_terrain_ground_sample) == 20, "ground sample size");
+_Static_assert(offsetof(khaoz_terrain_ground_sample, normal) == 4, "ground normal offset");
+_Static_assert(offsetof(khaoz_terrain_ground_sample, walkable) == 16, "walkable offset");
+_Static_assert(sizeof(khaoz_terrain_ray_desc) == 44, "ray descriptor size");
+_Static_assert(offsetof(khaoz_terrain_ray_desc, origin) == 8, "ray origin offset");
+_Static_assert(offsetof(khaoz_terrain_ray_desc, direction) == 20, "ray direction offset");
+_Static_assert(offsetof(khaoz_terrain_ray_desc, max_distance) == 32, "ray maximum distance offset");
+_Static_assert(offsetof(khaoz_terrain_ray_desc, step) == 36, "ray step offset");
+_Static_assert(offsetof(khaoz_terrain_ray_desc, bisect_iterations) == 40, "ray bisections offset");
+_Static_assert(sizeof(khaoz_terrain_ray_hit) == 16, "ray hit size");
+_Static_assert(offsetof(khaoz_terrain_ray_hit, hit) == 12, "ray hit flag offset");
+
 _Static_assert(sizeof(khaoz_terrain_lake) == 24, "lake constructor size");
 _Static_assert(sizeof(khaoz_terrain_ridge) == 32, "ridge constructor size");
 _Static_assert(sizeof(khaoz_terrain_flatten) == 20, "flatten constructor size");

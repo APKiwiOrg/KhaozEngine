@@ -40,6 +40,10 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.ManyPointLightsGpuTests.AnOverflowedClusterFallsBackToTheCompleteQueueWithoutLosingLight"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests.ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt"
       ]
     ],
     "render-9": [
@@ -143,6 +147,10 @@
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.GpuReadbackRingGpuTests.Three_slots_cycle_through_six_frames_without_a_device_wait"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests.ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt"
     ],
     [
       "KhaozEngine.Gpu.Vulkan.Tests",
@@ -413,25 +421,6 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Render.Tests",
-      "reason": "the VulkanNative device reports SupportedMsaaSampleCounts = One, without the 4 this test asks for, so AntiAliasing.ResolveFor would downgrade the request and the test would measure a different sample count",
-      "provider": "candidate",
-      "requires_missing_msaa": true,
-      "methods": [
-        "KhaozEngine.Tests.Gpu.MsaaPostFxaaGpuTests.PostFilterRunsAfterMultisampleResolveAndPreservesColor",
-        "KhaozEngine.Tests.Gpu.MsaaResolveTargetGoldenTests.Golden3D_MsaaResolvedDepthAndNormalCarryTheSameFrameTheSingleSamplePathDoes",
-        "KhaozEngine.Tests.Gpu.PreservingResolveGoldenTests.GoldenMsaaPreservingResolveSurvivesFurtherDrawingAndTheFinalResolve",
-        "KhaozEngine.Tests.Gpu.TemporalAcceptanceRigGpuTests.On_the_fence_pan_raw_flips_cannot_tell_msaa_from_aliasing_and_the_temporal_error_can",
-        "KhaozEngine.Tests.Gpu.TemporalConvergedStabilityGpuTests.A_slow_pan_over_thin_geometry_flickers_less_than_Msaa4x_once_UltraPerformance_converges",
-        "KhaozEngine.Tests.Gpu.TemporalConvergedStabilityGpuTests.A_slow_pan_over_thin_geometry_on_a_wall_flickers_less_than_Msaa4x_once_UltraPerformance_converges",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryFlickersLessThanMsaa4xAtNative",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryFlickersLessThanMsaa4xAtQuality",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryOnAWallFlickersLessThanMsaa4xAtNative",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryOnAWallFlickersLessThanMsaa4xAtQuality",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.TheMotionClarityTablePrintsEveryRun"
       ]
     },
     {

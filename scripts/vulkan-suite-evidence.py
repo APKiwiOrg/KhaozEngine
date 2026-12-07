@@ -63,7 +63,7 @@ def observations(directory, provider, digest, validation, hosts, problems):
             problems.append("ACTIVE_VULKAN_VERSIONS_MISSING")
         if proof["NativeSha256"] != digest:
             problems.append("NATIVE_DIGEST_MISMATCH")
-        if not proof["CompletionFences"] or (provider == "control" and not proof["MsaaFour"]):
+        if not (proof["CompletionFences"] and proof["MsaaFour"]):
             problems.append("REFERENCE_CAPABILITY_MISSING")
         records.append({"assembly": assembly, "host": host, "device": proof, "instances": armed_instances,
                         "driver": drivers[-1] if drivers else None, "pumps": pumps, "lifetimes": lifetimes})
@@ -122,8 +122,6 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
         problems.append("SKIP_APPROVAL_ASSEMBLY_MISSING")
     allowed = {(row["assembly"], method, row["reason"]) for row in roster["skips"] if row.get("assembly")
                and row.get("provider", provider) == provider
-               and (not row.get("requires_missing_msaa") or (devices and all(not entry["device"]["MsaaFour"]
-                                                                            for entry in devices)))
                for method in row["methods"]}
     skipped = [{key: row[key] for key in ("assembly", "test", "method", "reason")}
                for row in rows if row["outcome"] == "NotExecuted"]
@@ -139,7 +137,7 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     refusals, unattributed, failures = classify(rows, rules, roster.get("shared_shader_helpers", []))
     return {"provider": provider, "devices": devices, "control_only_hosts": consumer_hosts, "discovered": sum(inventory.values()),
             "executed": totals["Passed"] + totals["Failed"], "outcomes": dict(totals), "census": census,
-            "required_capabilities": {"completion_fences": True, "sample_mask": 5 if provider == "control" else 1},
+            "required_capabilities": {"completion_fences": True, "sample_mask": 5},
             "unproven_result_hosts": missing_hosts, "missing_required": missing, "skipped": skipped, "unexpected_skips": unexpected,
             "validation_errors": errors, "expected_validation_errors": expected_errors,
             "known_control_findings": findings, "refusals": refusals, "unattributed_failures": unattributed,

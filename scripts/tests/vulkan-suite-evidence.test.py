@@ -55,7 +55,7 @@ class ReceiptTests(unittest.TestCase):
         self.proof = {
             "Provider": "CppVulkanProvider", "Device": "CppGpuDevice", "Adapter": "llvmpipe",
             "Armed": True, "Software": True, "Errors": 0, "NativeSha256": "digest",
-            "CompletionFences": True, "MsaaFour": False,
+            "CompletionFences": True, "MsaaFour": True, "SampleMask": 5,
         }
         self.trace = lifetime(1)
         self.suite_instances = []
@@ -109,6 +109,18 @@ class ReceiptTests(unittest.TestCase):
         self.proof["Provider"] = "VulkanBackendProvider"
         self.proof["Device"] = "VulkanGpuDevice"
         self.assertIn("PROVIDER_SUBSTITUTION", self.receipt()["problems"])
+
+    def test_both_providers_must_expose_the_reference_sample_counts(self):
+        for provider, identity in EVIDENCE["PROVIDERS"].items():
+            with self.subTest(provider=provider):
+                self.proof.update(Provider=identity[0], Device=identity[1],
+                                  NativeSha256="digest" if provider == "candidate" else None,
+                                  MsaaFour=True, SampleMask=5)
+                result = self.receipt(provider=provider)
+                self.assertEqual([], result["problems"])
+                self.assertEqual(5, result["required_capabilities"]["sample_mask"])
+                self.proof.update(MsaaFour=False, SampleMask=1)
+                self.assertIn("REFERENCE_CAPABILITY_MISSING", self.receipt(provider=provider)["problems"])
 
     def test_empty_selector(self):
         self.assertEqual(1, self.receipt()["executed"])
@@ -225,7 +237,7 @@ class ReceiptTests(unittest.TestCase):
         self.pumps[0]["Managed"] = False
         self.assertEqual(2, self.receipt(provider="control")["validation_errors"])
         self.pumps[0]["Managed"] = True
-        self.proof.update(Provider="CppVulkanProvider", Device="CppGpuDevice", NativeSha256="digest", MsaaFour=False)
+        self.proof.update(Provider="CppVulkanProvider", Device="CppGpuDevice", NativeSha256="digest")
         self.assertEqual(2, self.receipt()["validation_errors"])
 
     def test_capability_skip_requires_the_declared_test_and_reason(self):

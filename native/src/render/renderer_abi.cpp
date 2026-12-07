@@ -1,11 +1,12 @@
 #include "abi/abi_guard.hpp"
+#include "frame_packet.hpp"
 #include "khaoz/khaoz_render.h"
 
 #include <atomic>
 #include <cstring>
+#include <deque>
 #include <limits>
 #include <mutex>
-#include <vector>
 
 namespace {
 
@@ -35,6 +36,7 @@ class renderer_registry {
         uint64_t owner_thread{};
         uint32_t generation{};
         uint32_t next_free{capacity};
+        khaoz::render::prepared_frame frame{};
     };
 
   public:
@@ -53,18 +55,43 @@ class renderer_registry {
         auto& entry = slots_[index];
         entry.device = device;
         entry.owner_thread = thread_token();
+        entry.frame = {};
         renderer = tag | (uint64_t{++entry.generation} << index_bits) | index;
         return KHAOZ_OK;
     }
 
     khaoz_status destroy(khaoz_renderer_token renderer, khaoz_render_refusal* refusal) {
+        std::lock_guard lock(mutex_);
+        slot* entry{};
+        if (const auto status = find_owner(renderer, refusal, entry); status != KHAOZ_OK)
+            return status;
+        entry->device = 0;
+        if (entry->generation != std::numeric_limits<uint32_t>::max()) {
+            entry->next_free = free_;
+            free_ = static_cast<uint32_t>(renderer & (capacity - 1u));
+        }
+        return KHAOZ_OK;
+    }
+
+    khaoz_status with_owner(khaoz_renderer_token renderer, khaoz_render_refusal* refusal, auto&& operation) {
+        slot* entry{};
+        {
+            std::lock_guard lock(mutex_);
+            if (const auto status = find_owner(renderer, refusal, entry); status != KHAOZ_OK)
+                return status;
+        }
+        // Deque growth preserves the slot address, and only this thread can use or release this live renderer.
+        return operation(*entry);
+    }
+
+  private:
+    khaoz_status find_owner(khaoz_renderer_token renderer, khaoz_render_refusal* refusal, slot*& entry) {
         if (renderer != 0 && (renderer & tag_mask) != tag) {
             return refuse(refusal, KHAOZ_ERROR_WRONG_KIND,
                           {.reason = KHAOZ_RENDER_REASON_RENDERER_KIND, .renderer = renderer},
                           "The token has the wrong kind for a renderer");
         }
 
-        std::lock_guard lock(mutex_);
         const auto index = static_cast<uint32_t>(renderer & (capacity - 1u));
         const auto generation = static_cast<uint32_t>(renderer >> index_bits);
         if (index >= slots_.size() || slots_[index].device == 0 || slots_[index].generation != generation) {
@@ -72,24 +99,18 @@ class renderer_registry {
                           {.reason = KHAOZ_RENDER_REASON_RENDERER_STALE, .renderer = renderer},
                           "The renderer token is invalid or has been released");
         }
-        auto& entry = slots_[index];
-        if (entry.owner_thread != thread_token()) {
-            return refuse(refusal, KHAOZ_ERROR_WRONG_OWNER,
-                          {.reason = KHAOZ_RENDER_REASON_WRONG_THREAD, .device = entry.device, .renderer = renderer},
-                          "The renderer must be destroyed on its creating thread");
+        if (slots_[index].owner_thread != thread_token()) {
+            return refuse(
+                refusal, KHAOZ_ERROR_WRONG_OWNER,
+                {.reason = KHAOZ_RENDER_REASON_WRONG_THREAD, .device = slots_[index].device, .renderer = renderer},
+                "The renderer must be used on its creating thread");
         }
-
-        entry.device = 0;
-        if (entry.generation != std::numeric_limits<uint32_t>::max()) {
-            entry.next_free = free_;
-            free_ = index;
-        }
+        entry = &slots_[index];
         return KHAOZ_OK;
     }
 
-  private:
     std::mutex mutex_;
-    std::vector<slot> slots_;
+    std::deque<slot> slots_;
     uint32_t free_{capacity};
 };
 
@@ -98,7 +119,8 @@ renderer_registry& registry() {
     return value;
 }
 
-khaoz_status validate_device(khaoz_gpu_handle device, khaoz_render_refusal* refusal) {
+khaoz_status validate_device(khaoz_gpu_handle device, khaoz_render_refusal* refusal,
+                             khaoz_renderer_token renderer = 0) {
     khaoz_gpu_device_info_v3 info{};
     info.size = sizeof(info);
     info.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
@@ -107,14 +129,17 @@ khaoz_status validate_device(khaoz_gpu_handle device, khaoz_render_refusal* refu
     if (status == KHAOZ_OK)
         return KHAOZ_OK;
     if (gpu_refusal.reason == KHAOZ_GPU_REASON_STALE) {
-        return refuse(refusal, KHAOZ_ERROR_STALE_HANDLE, {.reason = KHAOZ_RENDER_REASON_DEVICE_STALE, .device = device},
+        return refuse(refusal, KHAOZ_ERROR_STALE_HANDLE,
+                      {.reason = KHAOZ_RENDER_REASON_DEVICE_STALE, .device = device, .renderer = renderer},
                       "The renderer's GPU device token is invalid or has been released");
     }
     if (gpu_refusal.reason == KHAOZ_GPU_REASON_KIND) {
-        return refuse(refusal, KHAOZ_ERROR_WRONG_KIND, {.reason = KHAOZ_RENDER_REASON_DEVICE_KIND, .device = device},
+        return refuse(refusal, KHAOZ_ERROR_WRONG_KIND,
+                      {.reason = KHAOZ_RENDER_REASON_DEVICE_KIND, .device = device, .renderer = renderer},
                       "The renderer requires a GPU device token");
     }
-    return refuse(refusal, KHAOZ_ERROR_FAULTED, {.reason = KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE, .device = device},
+    return refuse(refusal, KHAOZ_ERROR_FAULTED,
+                  {.reason = KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE, .device = device, .renderer = renderer},
                   "The renderer's GPU device is unavailable");
 }
 
@@ -154,5 +179,55 @@ khaoz_status KHAOZ_CALL khaoz_render_renderer_destroy(khaoz_renderer_token rende
         if (refusal != nullptr)
             *refusal = {};
         return registry().destroy(renderer, refusal);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, const void* packet, uint32_t packet_size,
+                                             khaoz_render_prepare_results* results, khaoz_render_refusal* refusal) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        if (refusal != nullptr)
+            *refusal = {};
+        if (results == nullptr) {
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT,
+                          {.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED, .renderer = renderer},
+                          "A renderer prepare output pointer is required");
+        }
+        *results = {};
+        return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
+            if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
+                return status;
+            khaoz::render::prepared_frame frame{};
+            khaoz_render_refusal failure{.renderer = renderer};
+            if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure))
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
+
+            entry.frame = frame;
+            *results = frame.results;
+            return KHAOZ_OK;
+        });
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle, khaoz_gpu_handle,
+                                            khaoz_render_record_results* results, khaoz_render_refusal* refusal) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        if (refusal != nullptr)
+            *refusal = {};
+        if (results == nullptr) {
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT,
+                          {.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED, .renderer = renderer},
+                          "A renderer record output pointer is required");
+        }
+        *results = {};
+        return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
+            if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
+                return status;
+            return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED,
+                          {.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED,
+                           .device = entry.device,
+                           .renderer = renderer,
+                           .feature = KHAOZ_RENDER_FEATURE_FRAME_RECORDING},
+                          "Native frame recording is not available");
+        });
     });
 }

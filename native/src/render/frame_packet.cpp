@@ -1,0 +1,221 @@
+#include "frame_packet.hpp"
+
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstring>
+#include <limits>
+
+static_assert(std::endian::native == std::endian::little);
+static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
+
+#define PIN_SIZE(record, size)                                                                                         \
+    static_assert(sizeof(khaoz_render_##record) == size && size % KHAOZ_RENDER_PACKET_ALIGNMENT == 0)
+#define PIN_FIELD(record, field, offset) static_assert(offsetof(khaoz_render_##record, field) == offset)
+
+PIN_SIZE(packet_header, 16);
+PIN_FIELD(packet_header, version, 0);
+PIN_FIELD(packet_header, header_size, 4);
+PIN_FIELD(packet_header, total_size, 8);
+PIN_FIELD(packet_header, block_count, 12);
+
+PIN_SIZE(packet_block, 24);
+PIN_FIELD(packet_block, kind, 0);
+PIN_FIELD(packet_block, offset, 4);
+PIN_FIELD(packet_block, size, 8);
+PIN_FIELD(packet_block, count, 12);
+PIN_FIELD(packet_block, stride, 16);
+PIN_FIELD(packet_block, revision, 20);
+
+PIN_SIZE(frame_view, 344);
+PIN_FIELD(frame_view, frame_index, 0);
+PIN_FIELD(frame_view, absolute_view_projection, 8);
+PIN_FIELD(frame_view, view, 72);
+PIN_FIELD(frame_view, projection, 136);
+PIN_FIELD(frame_view, view_projection, 200);
+PIN_FIELD(frame_view, render_origin, 264);
+PIN_FIELD(frame_view, jitter_pixels, 276);
+PIN_FIELD(frame_view, jitter_clip, 284);
+PIN_FIELD(frame_view, camera_position, 292);
+PIN_FIELD(frame_view, viewport_x, 304);
+PIN_FIELD(frame_view, viewport_y, 308);
+PIN_FIELD(frame_view, viewport_width, 312);
+PIN_FIELD(frame_view, viewport_height, 316);
+PIN_FIELD(frame_view, internal_width, 320);
+PIN_FIELD(frame_view, internal_height, 324);
+PIN_FIELD(frame_view, display_width, 328);
+PIN_FIELD(frame_view, display_height, 332);
+PIN_FIELD(frame_view, camera_cut, 336);
+PIN_FIELD(frame_view, effect_time_seconds, 340);
+
+PIN_SIZE(rigid_instance, 176);
+PIN_FIELD(rigid_instance, mesh_token, 0);
+PIN_FIELD(rigid_instance, motion_key, 8);
+PIN_FIELD(rigid_instance, anchor_x, 16);
+PIN_FIELD(rigid_instance, anchor_y, 24);
+PIN_FIELD(rigid_instance, anchor_z, 32);
+PIN_FIELD(rigid_instance, transform, 40);
+PIN_FIELD(rigid_instance, tint, 104);
+PIN_FIELD(rigid_instance, emissive, 120);
+PIN_FIELD(rigid_instance, dissolve_edge_color, 136);
+PIN_FIELD(rigid_instance, specular, 152);
+PIN_FIELD(rigid_instance, shininess, 156);
+PIN_FIELD(rigid_instance, dissolve, 160);
+PIN_FIELD(rigid_instance, dissolve_edge_width, 164);
+PIN_FIELD(rigid_instance, dissolve_complement, 168);
+PIN_FIELD(rigid_instance, flags, 172);
+
+PIN_SIZE(prepare_results, 16);
+PIN_FIELD(prepare_results, packet_digest, 0);
+PIN_FIELD(prepare_results, block_count, 8);
+PIN_FIELD(prepare_results, rigid_instance_count, 12);
+
+PIN_SIZE(record_results, 8);
+PIN_FIELD(record_results, recorded_pass_count, 0);
+PIN_FIELD(record_results, recorded_draw_count, 4);
+
+PIN_SIZE(refusal, 56);
+PIN_FIELD(refusal, reason, 0);
+PIN_FIELD(refusal, descriptor_value, 4);
+PIN_FIELD(refusal, device, 8);
+PIN_FIELD(refusal, renderer, 16);
+PIN_FIELD(refusal, block_index, 24);
+PIN_FIELD(refusal, block_kind, 28);
+PIN_FIELD(refusal, expected, 32);
+PIN_FIELD(refusal, actual, 40);
+PIN_FIELD(refusal, feature, 48);
+PIN_FIELD(refusal, reserved, 52);
+
+#undef PIN_FIELD
+#undef PIN_SIZE
+
+namespace khaoz::render {
+
+namespace {
+
+constexpr uint32_t no_block = KHAOZ_RENDER_PACKET_NO_BLOCK;
+constexpr uint32_t alignment = KHAOZ_RENDER_PACKET_ALIGNMENT;
+constexpr uint64_t header_bytes = sizeof(khaoz_render_packet_header);
+constexpr uint64_t block_bytes = sizeof(khaoz_render_packet_block);
+
+struct block_shape {
+    uint32_t kind;
+    uint32_t stride;
+};
+
+constexpr std::array block_shapes{block_shape{KHAOZ_RENDER_BLOCK_FRAME_VIEW, sizeof(khaoz_render_frame_view)},
+                                  block_shape{KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, sizeof(khaoz_render_rigid_instance)}};
+
+struct block_range {
+    uint32_t index{no_block};
+    khaoz_render_packet_block block{};
+
+    uint64_t end() const noexcept { return uint64_t{block.offset} + block.size; }
+
+    bool overlaps(const block_range& other) const noexcept {
+        return block.size != 0 && other.block.size != 0 && block.offset < other.end() && other.block.offset < end();
+    }
+};
+
+bool invalid(khaoz_render_refusal& refusal, uint32_t reason, uint64_t expected, uint64_t actual,
+             uint32_t index = no_block, uint32_t kind = 0) noexcept {
+    refusal.reason = reason;
+    refusal.block_index = index;
+    refusal.block_kind = kind;
+    refusal.expected = expected;
+    refusal.actual = actual;
+    return false;
+}
+
+bool validate_block(const block_range& candidate, uint64_t table_end, uint32_t size,
+                    std::array<block_range, block_shapes.size()>& ranges, khaoz_render_refusal& refusal) noexcept {
+    const auto& block = candidate.block;
+    auto fail = [&](uint32_t reason, uint64_t expected, uint64_t actual) {
+        return invalid(refusal, reason, expected, actual, candidate.index, block.kind);
+    };
+
+    for (std::size_t slot = 0; slot < block_shapes.size(); ++slot) {
+        const auto& shape = block_shapes[slot];
+        if (block.kind != shape.kind)
+            continue;
+
+        auto& range = ranges[slot];
+        if (range.index != no_block)
+            return fail(KHAOZ_RENDER_REASON_BLOCK_DUPLICATE, range.index, candidate.index);
+        if (block.stride != shape.stride)
+            return fail(KHAOZ_RENDER_REASON_BLOCK_STRIDE, shape.stride, block.stride);
+        const auto payload_bytes = uint64_t{block.count} * block.stride;
+        if (block.size != payload_bytes)
+            return fail(KHAOZ_RENDER_REASON_BLOCK_SIZE, payload_bytes, block.size);
+        if (block.kind == KHAOZ_RENDER_BLOCK_FRAME_VIEW && block.count != 1)
+            return fail(KHAOZ_RENDER_REASON_BLOCK_COUNT, 1, block.count);
+        if (block.offset % alignment != 0)
+            return fail(KHAOZ_RENDER_REASON_BLOCK_ALIGNMENT, alignment, block.offset);
+        if (block.offset < table_end)
+            return fail(KHAOZ_RENDER_REASON_BLOCK_BOUNDS, table_end, block.offset);
+        if (candidate.end() > size)
+            return fail(KHAOZ_RENDER_REASON_BLOCK_BOUNDS, size, candidate.end());
+        for (const auto& previous : ranges) {
+            if (candidate.overlaps(previous))
+                return fail(KHAOZ_RENDER_REASON_BLOCK_OVERLAP, previous.index, candidate.index);
+        }
+        range = candidate;
+        return true;
+    }
+
+    return fail(KHAOZ_RENDER_REASON_BLOCK_KIND, 0, block.kind);
+}
+
+uint64_t hash_block(uint64_t hash, const uint8_t* bytes, const khaoz_render_packet_block& block) noexcept {
+    const auto* payload = bytes + block.offset;
+    for (uint32_t i = 0; i < block.size; ++i)
+        hash = (hash ^ payload[i]) * UINT64_C(1099511628211);
+    return hash;
+}
+
+} // namespace
+
+bool read_frame_packet(const void* packet, uint32_t size, prepared_frame& frame,
+                       khaoz_render_refusal& refusal) noexcept {
+    if (packet == nullptr || size < header_bytes)
+        return invalid(refusal, KHAOZ_RENDER_REASON_PACKET_BUFFER, header_bytes, packet == nullptr ? 0 : size);
+    if (const auto remainder = reinterpret_cast<uintptr_t>(packet) % alignment; remainder != 0)
+        return invalid(refusal, KHAOZ_RENDER_REASON_PACKET_ALIGNMENT, alignment, remainder);
+
+    khaoz_render_packet_header header{};
+    std::memcpy(&header, packet, sizeof(header));
+    if (header.version != KHAOZ_RENDER_PACKET_VERSION)
+        return invalid(refusal, KHAOZ_RENDER_REASON_PACKET_VERSION, KHAOZ_RENDER_PACKET_VERSION, header.version);
+    if (header.header_size != header_bytes)
+        return invalid(refusal, KHAOZ_RENDER_REASON_PACKET_HEADER_SIZE, header_bytes, header.header_size);
+    if (header.total_size != size)
+        return invalid(refusal, KHAOZ_RENDER_REASON_PACKET_TOTAL_SIZE, size, header.total_size);
+    const auto table_end = header_bytes + uint64_t{header.block_count} * block_bytes;
+    if (table_end > size)
+        return invalid(refusal, KHAOZ_RENDER_REASON_PACKET_TABLE_BOUNDS, table_end, size);
+
+    const auto* bytes = static_cast<const uint8_t*>(packet);
+    std::array<block_range, block_shapes.size()> ranges{};
+    for (uint32_t i = 0; i < header.block_count; ++i) {
+        block_range candidate{.index = i};
+        std::memcpy(&candidate.block, bytes + header_bytes + uint64_t{i} * block_bytes, sizeof(candidate.block));
+        if (!validate_block(candidate, table_end, size, ranges, refusal))
+            return false;
+    }
+
+    const auto& [view, rigid] = ranges;
+    if (view.index == no_block)
+        return invalid(refusal, KHAOZ_RENDER_REASON_BLOCK_MISSING, 1, 0, no_block, KHAOZ_RENDER_BLOCK_FRAME_VIEW);
+
+    std::memcpy(&frame.view, bytes + view.block.offset, sizeof(frame.view));
+    uint64_t digest = UINT64_C(14695981039346656037);
+    if (rigid.index < view.index)
+        digest = hash_block(digest, bytes, rigid.block);
+    digest = hash_block(digest, bytes, view.block);
+    if (rigid.index > view.index && rigid.index != no_block)
+        digest = hash_block(digest, bytes, rigid.block);
+    frame.results = {digest, header.block_count, rigid.block.count};
+    return true;
+}
+
+} // namespace khaoz::render

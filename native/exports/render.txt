@@ -1,2 +1,4 @@
+khaoz_render_prepare
+khaoz_render_record
 khaoz_render_renderer_create
 khaoz_render_renderer_destroy

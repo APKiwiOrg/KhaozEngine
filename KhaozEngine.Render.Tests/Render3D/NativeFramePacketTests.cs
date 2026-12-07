@@ -1,0 +1,139 @@
+using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Native;
+using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_render_rigid_flags;
+using static KhaozEngine.Native.Interop.khaoz_status_code;
+
+namespace KhaozEngine.Tests.Render3D;
+
+public sealed class NativeFramePacketTests
+{
+    [NativeFact]
+    public unsafe void WriterRoundTripsThroughNativePrepare()
+    {
+        var desc = new khaoz_gpu_device_desc
+        {
+            size = (uint)sizeof(khaoz_gpu_device_desc),
+            version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
+        };
+        ulong device;
+        Assert.Equal((int)KHAOZ_OK, KhaozNative.khaoz_gpu_device_create(&desc, &device, null));
+        try
+        {
+            var rendererDesc = new khaoz_render_renderer_desc
+            {
+                size = (uint)sizeof(khaoz_render_renderer_desc),
+                version = KhaozNative.KHAOZ_RENDER_DESCRIPTOR_VERSION,
+                device = device,
+            };
+            ulong renderer;
+            Assert.Equal((int)KHAOZ_OK, KhaozNative.khaoz_render_renderer_create(&rendererDesc, &renderer, null));
+            try
+            {
+                var writer = new NativeFramePacketWriter();
+                var view = MakeView();
+                var output = new NativeFrameViewInputs(10, 20, 640, 360, 1280, 720, new Vector3(129, 2, 3), true, 2.5f);
+                var rigid = new RigidInstanceDraw(default, Matrix4x4.CreateTranslation(.25f, 2, 3))
+                {
+                    Motion = MotionKey.From(0xabc),
+                    Tint = new Color(.25f, .5f, .75f, 1),
+                    Material = new Material(new Color(.5f, 0, .25f), .125f, 64),
+                    Dissolve = .5f,
+                    DissolveEdgeWidth = .25f,
+                    DissolveEdgeColor = new Color(0, .25f, 1),
+                    DissolveComplement = .75f,
+                    ShadowMobility = ShadowCasterMobility.Dynamic,
+                    ShadowOnly = true,
+                    CutInsideInteriors = true,
+                };
+                NativeRigidDraw[] draws = [new(41, rigid), new(42, rigid, new RenderAnchor(16777217, -9, 12))];
+                ReadOnlySpan<byte> packet = writer.Write(in view, in output, draws, out ulong digest);
+                khaoz_render_prepare_results results;
+                khaoz_render_refusal refusal;
+                fixed (byte* bytes = packet)
+                {
+                    Assert.Equal((int)KHAOZ_OK,
+                        KhaozNative.khaoz_render_prepare(renderer, bytes, (uint)packet.Length, &results, &refusal));
+                }
+                Assert.Equal(digest, results.packet_digest);
+                Assert.Equal(2u, results.block_count);
+                Assert.Equal(2u, results.rigid_instance_count);
+
+                var blocks = MemoryMarshal.Cast<byte, khaoz_render_packet_block>(
+                    packet.Slice(sizeof(khaoz_render_packet_header), 2 * sizeof(khaoz_render_packet_block)));
+                var packedView = MemoryMarshal.Read<khaoz_render_frame_view>(packet[(int)blocks[0].offset..]);
+                Assert.Equal(view.AbsoluteViewProjection.M41, packedView.absolute_view_projection[12]);
+                Assert.Equal(view.RenderOrigin.X, packedView.render_origin[0]);
+                Assert.Equal(view.JitterClip.X, packedView.jitter_clip[0]);
+                Assert.Equal(output.ViewportX, packedView.viewport_x);
+                Assert.Equal(view.Width, packedView.internal_width);
+                Assert.Equal(output.DisplayWidth, packedView.display_width);
+                Assert.Equal(view.FrameIndex, packedView.frame_index);
+                Assert.Equal(1u, packedView.camera_cut);
+                Assert.Equal(output.EffectTimeSeconds, packedView.effect_time_seconds);
+
+                var instances = MemoryMarshal.Cast<byte, khaoz_render_rigid_instance>(packet[(int)blocks[1].offset..]);
+                uint commonFlags = (uint)(KHAOZ_RENDER_RIGID_CASTS_SHADOWS | KHAOZ_RENDER_RIGID_SHADOW_ONLY |
+                    KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW | KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS);
+                Assert.Equal(commonFlags, instances[0].flags);
+                Assert.Equal(commonFlags | (uint)KHAOZ_RENDER_RIGID_ANCHORED, instances[1].flags);
+                Assert.Equal(draws[1].MeshToken, instances[1].mesh_token);
+                Assert.Equal(draws[1].Anchor!.Value.X, instances[1].anchor_x);
+                Assert.Equal(rigid.World.M41, instances[1].transform[12]);
+                Assert.Equal(rigid.Motion.Value, instances[1].motion_key);
+                Assert.Equal(rigid.Tint.B, instances[1].tint[2]);
+                Assert.Equal(rigid.Material.Emissive.R, instances[1].emissive[0]);
+                Assert.Equal(rigid.Material.Specular, instances[1].specular);
+                Assert.Equal(rigid.Material.Shininess, instances[1].shininess);
+                Assert.Equal(rigid.Dissolve, instances[1].dissolve);
+                Assert.Equal(rigid.DissolveEdgeWidth, instances[1].dissolve_edge_width);
+                Assert.Equal(rigid.DissolveEdgeColor.G, instances[1].dissolve_edge_color[1]);
+                Assert.Equal(rigid.DissolveComplement, instances[1].dissolve_complement);
+            }
+            finally
+            {
+                KhaozNative.khaoz_render_renderer_destroy(renderer, null);
+            }
+        }
+        finally
+        {
+            KhaozNative.khaoz_gpu_device_destroy(device, null);
+        }
+    }
+
+    [Fact]
+    public void WarmWriterAllocatesNoManagedBytes()
+    {
+        var writer = new NativeFramePacketWriter();
+        var view = MakeView();
+        var output = new NativeFrameViewInputs(0, 0, 640, 360, 1280, 720, Vector3.Zero, false, 0);
+        var draws = new NativeRigidDraw[32];
+
+        writer.Write(in view, in output, draws, out ulong populatedDigest);
+        writer.Write(in view, in output, [], out ulong emptyDigest);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        ulong digest = 0;
+        for (int i = 0; i < 16; i++)
+            writer.Write(in view, in output, draws.AsSpan(0, i % 2 == 0 ? 0 : draws.Length), out digest);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(0, allocated);
+        Assert.NotEqual(emptyDigest, populatedDigest);
+        Assert.Equal(populatedDigest, digest);
+    }
+
+    private static FrameView MakeView()
+    {
+        var view = Matrix4x4.CreateTranslation(-1, -2, -3);
+        var projection = Matrix4x4.CreateOrthographic(20, 10, 1, 100);
+        var absoluteViewProjection = Matrix4x4.CreateTranslation(-128, 0, 0) * view * projection;
+        return new FrameView(view, projection, view * projection, absoluteViewProjection,
+            new Vector3(128, 0, 0), 640, 360, 5, new Vector2(.25f, -.125f));
+    }
+}

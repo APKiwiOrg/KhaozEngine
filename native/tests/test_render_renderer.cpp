@@ -51,13 +51,13 @@ TEST_SUITE("RenderDevice") {
         headless device;
         const auto desc = request(device.id);
         khaoz_renderer_token renderer{};
-        khaoz_render_refusal refusal{KHAOZ_RENDER_REASON_DEVICE_KIND, 0, device.id, 0};
+        khaoz_render_refusal refusal{.reason = KHAOZ_RENDER_REASON_DEVICE_KIND, .device = device.id};
         ok(khaoz_render_renderer_create(&desc, &renderer, &refusal));
         CHECK(renderer != 0);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_NONE);
         CHECK(refusal.device == 0);
 
-        refusal = {KHAOZ_RENDER_REASON_RENDERER_STALE, 0, 0, renderer};
+        refusal = {.reason = KHAOZ_RENDER_REASON_RENDERER_STALE, .renderer = renderer};
         ok(khaoz_render_renderer_destroy(renderer, &refusal));
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_NONE);
         CHECK(refusal.renderer == 0);
@@ -153,7 +153,10 @@ TEST_SUITE("RenderDevice") {
     TEST_CASE("RendererCanBeDestroyedAfterDeviceTeardown") {
         headless device;
         const auto renderer = create_renderer(device.id);
-        khaoz_render_refusal refusal{KHAOZ_RENDER_REASON_DEVICE_STALE, 1, device.id, renderer};
+        khaoz_render_refusal refusal{.reason = KHAOZ_RENDER_REASON_DEVICE_STALE,
+                                     .descriptor_value = 1,
+                                     .device = device.id,
+                                     .renderer = renderer};
         device.verify_and_close();
 
         ok(khaoz_render_renderer_destroy(renderer, &refusal));

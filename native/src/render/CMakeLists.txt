@@ -2,14 +2,15 @@ if(NOT "gpu" IN_LIST KHAOZ_NATIVE_DOMAINS)
     message(FATAL_ERROR "The render native domain requires the gpu domain")
 endif()
 
-add_library(khaoz_render_objects OBJECT renderer_abi.cpp)
+add_library(khaoz_render_objects OBJECT frame_packet.cpp renderer_abi.cpp)
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
 target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_render_objects> Threads::Threads)
 
 if(BUILD_TESTING)
-    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_renderer.cpp")
+    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_render_renderer.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp")
 
     khaoz_add_doctest(render.Abi.Descriptors 2 --test-suite=RenderAbi)
 
@@ -20,7 +21,8 @@ if(BUILD_TESTING)
         endif()
 
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
-        set_tests_properties(render.Device.Lifetime PROPERTIES LABELS gpu-driver)
+        khaoz_add_doctest(render.Device.FramePacket 6 ${portable} --test-suite=RenderPacket)
+        set_tests_properties(render.Device.Lifetime render.Device.FramePacket PROPERTIES LABELS gpu-driver)
     endfunction()
 
     # The GPU domain initializes the portable CTest roster before other domains can append.

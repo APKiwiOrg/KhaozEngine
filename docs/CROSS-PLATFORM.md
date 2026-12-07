@@ -596,11 +596,12 @@ The receipt matches those fields against the TRX and requires distinct execution
 use serializable discovery arguments, including stable case names for fixtures built during execution.
 The WorldMap GUI consumer tests use stock registration in both arms and the receipt lists them as
 control-only. Both Vulkan providers must report completion fences and 4x MSAA on the pinned adapter.
-The comparison roster requires the steady temporal allocation theory on render-8 and names the
-exact assembly, method and reason triples for permitted skips. The candidate's scene shader reuse
-skips cover checks that read control shader caches. A filed control
-validation finding is reported against its issue only for the named test and VUID within the recorded
-count limit. An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
+The render-8 roster declares all four steady temporal allocation cases. Each provider must discover
+and pass every case, with the same VSTest case ID in its discovery and TRX. The comparison roster
+names the exact assembly, method and reason triples for permitted skips. The candidate's scene
+shader reuse skips cover checks that read control shader caches. A filed control validation finding
+is reported against its issue only for the named test and VUID within the recorded count limit.
+An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
 census fails the receipt and the shard check. The failed test boundary preserves typed refusals
 through exception wrappers and MapEditor render results. Each candidate failure records its first
 typed refusal and wrapper chain. The roster uses the first producer after skipping declared

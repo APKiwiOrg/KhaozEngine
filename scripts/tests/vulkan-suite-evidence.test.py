@@ -91,7 +91,7 @@ class ReceiptTests(unittest.TestCase):
             "".join(json.dumps(row) + "\n" for row in (*self.trace, *self.suite_instances)))
 
 
-    def receipt(self, validation="strict", observed=True, provider="candidate"):
+    def receipt(self, validation="strict", observed=True, provider="candidate", scope="render-1"):
         discovery = self.root / "discover.jsonl"
         entries = [(self.ASSEMBLY, test) for test in self.inventory] + self.consumer_inventory
         discovery.write_text("".join(
@@ -102,7 +102,7 @@ class ReceiptTests(unittest.TestCase):
         ET.ElementTree(self.results).write(self.root / "suite.trx")
         return EVIDENCE["receipt"](provider, self.observations, self.root, discovery,
                                    "digest" if provider == "candidate" else None,
-                                   validation, "render-1", self.roster)
+                                   validation, scope, self.roster)
 
     def test_substituted_provider(self):
         self.assertEqual([], self.receipt()["problems"])
@@ -347,6 +347,35 @@ class ReceiptTests(unittest.TestCase):
         self.results.clear()
         self.row("Example.Other", "Passed")
         self.assertIn("REQUIRED_FACT_MISSING", self.receipt()["problems"])
+
+    def test_render_8_requires_each_temporal_allocation_case_in_both_censuses(self):
+        self.ASSEMBLY = "KhaozEngine.Render.Tests"
+        self.roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
+        anchor = ("KhaozEngine.Tests.Gpu.ManyPointLightsGpuTests."
+                  "AnOverflowedClusterFallsBackToTheCompleteQueueWithoutLosingLight")
+        method = ("KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests."
+                  "ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt")
+        cases = [f"{method}(gpuSkinning: {skinning}, resolve: {resolve})"
+                 for skinning in (False, True) for resolve in (False, True)]
+
+        def receipt_for_cases(provider, selected):
+            self.inventory[:] = [anchor, *selected]
+            self.results.clear()
+            for test in self.inventory:
+                self.row(test, "Passed", method=test.partition("(")[0])
+            return self.receipt(provider=provider, scope="render-8")
+
+        for provider, (provider_type, device_type) in EVIDENCE["PROVIDERS"].items():
+            self.proof.update(Provider=provider_type, Device=device_type,
+                              NativeSha256="digest" if provider == "candidate" else None)
+            with self.subTest(provider=provider):
+                self.assertEqual([], receipt_for_cases(provider, cases)["problems"])
+            for display in cases:
+                with self.subTest(provider=provider, missing=display):
+                    result = receipt_for_cases(provider, [case for case in cases if case != display])
+                    self.assertFalse(any(result["census"].values()))
+                    self.assertEqual(["REQUIRED_FACT_MISSING"], result["problems"])
+                    self.assertEqual([(self.ASSEMBLY, method, display)], result["missing_required"])
 
     def test_refusal_metadata_follows_the_failed_result_boundary(self):
         refusal = {"type": "KhaozEngine.Gpu.OwnerException", "reason": "DifferentDevice", "call": "Submit",

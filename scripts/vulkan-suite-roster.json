@@ -131,6 +131,20 @@
       ]
     ]
   },
+  "required_theory_rows": {
+    "render-8": [
+      {
+        "assembly": "KhaozEngine.Render.Tests",
+        "method": "KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests.ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt",
+        "suffixes": [
+          "(gpuSkinning: False, resolve: False)",
+          "(gpuSkinning: False, resolve: True)",
+          "(gpuSkinning: True, resolve: False)",
+          "(gpuSkinning: True, resolve: True)"
+        ]
+      }
+    ]
+  },
   "positive": [
     [
       "KhaozEngine.Render.Tests",

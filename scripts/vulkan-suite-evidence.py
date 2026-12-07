@@ -108,13 +108,24 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
         problems.append("SUITE_RESULT_HOST_UNPROVEN")
 
     outcomes = {}
+    passed_cases = set()
     for row in rows:
-        outcomes.setdefault((row["assembly"], row["method"]), []).append(row["outcome"])
+        method = (row["assembly"], row["method"])
+        outcomes.setdefault(method, []).append(row["outcome"])
+        case = (*method, row["test"])
+        if row["outcome"] == "Passed" and (*case, row["case_id"]) in inventory:
+            passed_cases.add(case)
     required = set(map(tuple, declared))
     anchors = set(map(tuple, roster["positive"]))
     required.update(anchors & {(assembly, method) for assembly, method, _, _ in inventory})
-    missing = sorted(key for key in required if not outcomes.get(key)
-                     or "NotExecuted" in outcomes[key] or (key in anchors and set(outcomes[key]) != {"Passed"}))
+    missing = {key for key in required if not outcomes.get(key)
+               or "NotExecuted" in outcomes[key] or (key in anchors and set(outcomes[key]) != {"Passed"})}
+    required_cases = {
+        (theory["assembly"], theory["method"], theory["method"] + suffix)
+        for theory in roster.get("required_theory_rows", {}).get(scope, [])
+        for suffix in theory["suffixes"]
+    }
+    missing.update(required_cases - passed_cases)
     if missing:
         problems.append("REQUIRED_FACT_MISSING")
 
@@ -138,7 +149,8 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     return {"provider": provider, "devices": devices, "control_only_hosts": consumer_hosts, "discovered": sum(inventory.values()),
             "executed": totals["Passed"] + totals["Failed"], "outcomes": dict(totals), "census": census,
             "required_capabilities": {"completion_fences": True, "sample_mask": 5},
-            "unproven_result_hosts": missing_hosts, "missing_required": missing, "skipped": skipped, "unexpected_skips": unexpected,
+            "unproven_result_hosts": missing_hosts, "missing_required": sorted(missing),
+            "skipped": skipped, "unexpected_skips": unexpected,
             "validation_errors": errors, "expected_validation_errors": expected_errors,
             "known_control_findings": findings, "refusals": refusals, "unattributed_failures": unattributed,
             "failure_attribution": failures,

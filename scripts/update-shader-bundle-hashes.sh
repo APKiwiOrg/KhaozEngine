@@ -6,7 +6,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 project="$root/KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
 library=$(cd "$root" && sh scripts/resolve-release-test-stage.sh "$project" "$@")
 if [ -n "$library" ]; then
-  set -- "$@" "-p:KhaozNativeLibPath=$library" -p:KhaozNativeLibraryOnly=true
+  export KhaozNativeLibPath="$library" KhaozNativeLibraryOnly=true
 fi
 KE_UPDATE_SHADER_BUNDLE_HASHES=1 dotnet test "$project" -c Release \
     --filter "FullyQualifiedName~ShaderBundleHashTests" "$@"

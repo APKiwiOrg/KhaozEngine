@@ -278,8 +278,10 @@ grep -qxF true "$PREREQUISITE_COMMANDS"
 
 : > "$PREREQUISITE_COMMANDS"
 status=0
-sh scripts/update-shader-bundle-hashes.sh --logger 'console;verbosity=quiet' > "$task_tmp/output" 2>&1 || status=$?
+sh scripts/update-shader-bundle-hashes.sh --logger 'console;verbosity=quiet' -- RunConfiguration.MaxCpuCount=1 > "$task_tmp/output" 2>&1 || status=$?
 [ "$status" -eq 91 ]
-grep -qxF "dotnet test $root/KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --filter FullyQualifiedName~ShaderBundleHashTests --logger console;verbosity=quiet -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true" "$PREREQUISITE_COMMANDS"
+grep -qxF "dotnet test $root/KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --filter FullyQualifiedName~ShaderBundleHashTests --logger console;verbosity=quiet -- RunConfiguration.MaxCpuCount=1" "$PREREQUISITE_COMMANDS"
+grep -qxF "$FIXTURE_STAGE" "$PREREQUISITE_COMMANDS"
+grep -qxF true "$PREREQUISITE_COMMANDS"
 grep -qxF 1 "$PREREQUISITE_COMMANDS"
 printf 'test-health and shader hash maintenance stage their first command\n'

@@ -51,6 +51,13 @@ WORLD_DATA_STAGE_WATCHED = (
     'native/scripts/native_binary_identity.py',
     'native/scripts/native_source.py',
     'native/scripts/native_stage.py',
+    'scripts/gpu_suite_stage.py',
+    'native/scripts/check-stage.py',
+    'native/scripts/compile_commands.py',
+    'native/scripts/native_archive.py',
+    'native/scripts/native_isa.py',
+    'native/scripts/native_notices.py',
+    'native/scripts/ninja_qualification.py',
 )
 ITEMS_WATCHED = (
     *WORLD_DATA_STAGE_WATCHED,

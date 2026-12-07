@@ -240,8 +240,10 @@ See [Metal provider comparison](../CROSS-PLATFORM.md#metal-provider-comparison).
 Manual Vulkan runs can also select `control`, `candidate` or `both` with `vulkanImplementation`.
 The provider tag partitions the strict shards, sync subset and artifacts. Candidate rows stage
 a native library from a verified same-repository Product CI stage whose recipe and native
-inputs match the checkout. The resolver checks the completed run attempt and the producing
-jobs' logged artifact IDs and archive digests for every dispatch stage. The shard summary also
+inputs match the checkout. Before no-build discovery and testing, the probe clears the MSBuild
+copy source so the probe and suite use the explicit RID copies. The resolver checks the completed
+run attempt and the producing jobs' logged artifact IDs and archive digests for every dispatch
+stage. The shard summary also
 requires a passing receipt, which reconciles discovery, execution and GPU host proofs. The receipt
 joins each suite validation pump to its native instance, messenger and devices, checking the
 layer, sync feature, messenger mode, error and validation subscription and teardown. Deliberate

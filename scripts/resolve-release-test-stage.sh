@@ -6,6 +6,7 @@ if [ -n "${KhaozNativeLibPath:-}" ] || [ ! -d native ]; then exit 0; fi
 expect_property=false
 for argument do
   case "$argument" in
+    --) break ;;
     --[pP][rR][oO][pP][eE][rR][tT][yY])
       expect_property=true
       continue

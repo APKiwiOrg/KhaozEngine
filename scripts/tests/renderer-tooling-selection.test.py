@@ -161,7 +161,11 @@ function dotnet {
         for path in ('build/WorldDataTestStage.targets', 'scripts/world_data_projects.py',
                      'scripts/resolve-release-test-stage.sh', 'scripts/resolve-native-stage.py',
                      'scripts/native_host_stage.py', 'native/scripts/build-qualified.py',
-                     'native/scripts/check-native-abi.py', '.github/actions/physics-test-stage/action.yml'):
+                     'native/scripts/check-native-abi.py', '.github/actions/physics-test-stage/action.yml',
+                     'scripts/gpu_suite_stage.py', 'native/scripts/check-stage.py',
+                     'native/scripts/compile_commands.py', 'native/scripts/native_archive.py',
+                     'native/scripts/native_isa.py', 'native/scripts/native_notices.py',
+                     'native/scripts/ninja_qualification.py'):
             for event in ('push', 'pull_request'):
                 for suite in ('items', 'nav'):
                     with self.subTest(path=path, event=event, suite=suite):

@@ -6,7 +6,7 @@ using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Render3D.Internal;
 
-internal sealed unsafe class NativeRendererHandle : SafeHandle
+internal sealed unsafe partial class NativeRendererHandle : SafeHandle
 {
     readonly Thread _owner = Thread.CurrentThread;
     readonly IGpuDevice _device;

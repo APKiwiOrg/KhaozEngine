@@ -1,0 +1,37 @@
+#pragma once
+
+#include "program_table.hpp"
+
+#include <array>
+
+namespace khaoz::render {
+
+class rigid_resources {
+  public:
+    static constexpr uint32_t frame_uniform_bytes = 1536;
+    static constexpr uint32_t binding_count = 23;
+
+    rigid_resources(gfx::device gpu, resource_registry& resources);
+    void initialize();
+    [[nodiscard]] gfx::layout_handle layout() const;
+    [[nodiscard]] std::span<const gfx::layout_element> layout_elements() const noexcept { return elements_; }
+    [[nodiscard]] gfx::buffer_handle frame_uniform() const;
+    [[nodiscard]] gfx::sampler_handle point_sampler() const;
+    [[nodiscard]] gfx::sampler_handle linear_sampler() const;
+    [[nodiscard]] gfx::texture_handle placeholder(uint32_t binding) const;
+    [[nodiscard]] gfx::owned_handle<gfx::object_kind::resource_set>
+    create_set(const program_table& programs, gfx::texture_handle albedo, gfx::sampler_handle sampler);
+
+  private:
+    void ensure_layout(const program_table& programs);
+    gfx::device gpu_;
+    resource_registry& resources_;
+    resource_token layout_{};
+    resource_token point_{};
+    resource_token linear_{};
+    std::array<resource_token, binding_count> defaults_{};
+    std::vector<gfx::layout_element> elements_;
+    std::array<gfx::resource_binding, binding_count> bindings_{};
+};
+
+} // namespace khaoz::render

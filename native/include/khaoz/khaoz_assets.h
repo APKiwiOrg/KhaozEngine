@@ -1,0 +1,139 @@
+#ifndef KHAOZ_ASSETS_H
+#define KHAOZ_ASSETS_H
+
+#include "khaoz_render.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define KHAOZ_ASSETS_DESCRIPTOR_VERSION 1u
+
+enum khaoz_assets_kind {
+    KHAOZ_ASSETS_TEXTURE = 1,
+    KHAOZ_ASSETS_MATERIAL = 2,
+    KHAOZ_ASSETS_MESH = 3,
+    KHAOZ_ASSETS_SAMPLING_RETIREMENT = 4
+};
+
+enum khaoz_assets_field {
+    KHAOZ_ASSETS_WIDTH = 1,
+    KHAOZ_ASSETS_HEIGHT = 2,
+    KHAOZ_ASSETS_FORMAT = 3,
+    KHAOZ_ASSETS_MIP_POLICY = 4,
+    KHAOZ_ASSETS_PIXELS = 5,
+    KHAOZ_ASSETS_PIXEL_BYTES = 6,
+    KHAOZ_ASSETS_ALPHA_CUTOFF = 7,
+    KHAOZ_ASSETS_VERTEX_STRIDE = 8,
+    KHAOZ_ASSETS_VERTEX_COUNT = 9,
+    KHAOZ_ASSETS_VERTICES = 10,
+    KHAOZ_ASSETS_VERTEX_BYTES = 11,
+    KHAOZ_ASSETS_OUTLINE_STRIDE = 12,
+    KHAOZ_ASSETS_OUTLINE_NORMALS = 13,
+    KHAOZ_ASSETS_OUTLINE_BYTES = 14,
+    KHAOZ_ASSETS_INDEX_FORMAT = 15,
+    KHAOZ_ASSETS_INDEX_COUNT = 16,
+    KHAOZ_ASSETS_INDICES = 17,
+    KHAOZ_ASSETS_INDEX_BYTES = 18,
+    KHAOZ_ASSETS_CALLER_KEY = 19
+};
+
+/* All asset reasons set renderer, device and block_kind (khaoz_assets_kind, or 0 when unknown). */
+enum khaoz_assets_reason {
+    /* expected and actual are the required and supplied bytes (0 for a null descriptor). */
+    KHAOZ_ASSETS_REASON_DESCRIPTOR_SIZE = 64,
+    /* expected and actual are the supported and supplied versions. */
+    KHAOZ_ASSETS_REASON_DESCRIPTOR_VERSION = 65,
+    /* block_index is a khaoz_assets_field. expected and actual are the required and supplied values. */
+    KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD = 66,
+    /* actual is the supplied token and expected is the required khaoz_assets_kind (0 for release). */
+    KHAOZ_ASSETS_REASON_STALE = 67,
+    /* actual is the supplied token and expected is the required khaoz_assets_kind (0 for release). */
+    KHAOZ_ASSETS_REASON_KIND = 68,
+    /* actual is the supplied token and expected is the number of outstanding references. */
+    KHAOZ_ASSETS_REASON_IN_USE = 69,
+    /* The default model.rigid graphics program has no registration. */
+    KHAOZ_ASSETS_REASON_PROGRAM_REQUIRED = 70,
+    /* The default model.rigid registration cannot provide the P1 set 0. */
+    KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT = 71,
+    /* descriptor_value is the nested khaoz_gpu_reason, or 0 if the drain did not complete. */
+    KHAOZ_ASSETS_REASON_GPU_FAILURE = 72,
+    KHAOZ_ASSETS_REASON_HOST_ALLOCATION = 73,
+    /* actual is the caller key already bound to a live mesh. */
+    KHAOZ_ASSETS_REASON_DUPLICATE_KEY = 74
+};
+
+enum khaoz_assets_mip_policy { KHAOZ_ASSETS_MIPS_FULL = 0, KHAOZ_ASSETS_MIPS_NONE = 1 };
+
+typedef struct khaoz_assets_texture_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t width;
+    uint32_t height;
+    uint32_t format; /* P1 accepts only KHAOZ_GPU_FORMAT_RGBA8_UNORM. */
+    uint32_t mip_policy;
+    const void* pixels;
+    uint32_t pixel_bytes;
+} khaoz_assets_texture_desc;
+
+typedef struct khaoz_assets_material_desc {
+    uint32_t size;
+    uint32_t version;
+    khaoz_render_resource_token albedo; /* Zero selects the shared white map and linear sampler. */
+    float alpha_cutoff;
+} khaoz_assets_material_desc;
+
+typedef struct khaoz_assets_mesh_desc {
+    uint32_t size;
+    uint32_t version;
+    khaoz_render_resource_token material;
+    uint64_t caller_key; /* A nonzero renderer-independent identity used by frame packets. */
+    uint32_t vertex_count;
+    uint32_t vertex_stride;
+    const void* vertices;
+    uint32_t vertex_bytes;
+    uint32_t outline_stride;
+    const void* outline_normals;
+    uint32_t outline_bytes;
+    uint32_t index_count;
+    const void* indices;
+    uint32_t index_bytes;
+    uint32_t index_format; /* khaoz_gpu_index_format */
+} khaoz_assets_mesh_desc;
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_texture_create(khaoz_renderer_token renderer,
+                                                              const khaoz_assets_texture_desc* desc,
+                                                              khaoz_render_resource_token* texture,
+                                                              khaoz_render_refusal* refusal);
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_material_create(khaoz_renderer_token renderer,
+                                                               const khaoz_assets_material_desc* desc,
+                                                               khaoz_render_resource_token* material,
+                                                               khaoz_render_refusal* refusal);
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_mesh_create(khaoz_renderer_token renderer,
+                                                           const khaoz_assets_mesh_desc* desc,
+                                                           khaoz_render_resource_token* mesh,
+                                                           khaoz_render_refusal* refusal);
+
+/* Rebind textured materials to clamp(requested, 1, 16). Release retired after the last old reader completes. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_set_anisotropy(khaoz_renderer_token renderer, int32_t requested,
+                                                              khaoz_render_resource_token* retired,
+                                                              khaoz_render_refusal* refusal);
+
+/* Remove the packet lookup immediately. The mesh and its dependencies remain alive until release. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_mesh_unpublish(khaoz_renderer_token renderer,
+                                                              khaoz_render_resource_token mesh,
+                                                              khaoz_render_refusal* refusal);
+
+/* The host proves GPU completion before release. */
+/* Release meshes before their materials and materials before their textures. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer,
+                                                       khaoz_render_resource_token resource,
+                                                       khaoz_render_refusal* refusal);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

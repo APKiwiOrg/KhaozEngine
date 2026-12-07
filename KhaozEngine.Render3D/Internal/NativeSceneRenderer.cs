@@ -4,10 +4,19 @@ using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Render3D.Internal;
 
-internal sealed class NativeSceneRenderer(IGpuDevice device) : IDisposable
+internal sealed class NativeSceneRenderer : IDisposable
 {
     readonly NativeFramePacketWriter _writer = new();
-    readonly NativeRendererHandle _renderer = NativeRendererHandle.Create(device);
+    readonly NativeRendererHandle _renderer;
+    internal NativeSceneAssets Assets { get; }
+
+    internal NativeSceneRenderer(IGpuDevice device)
+    {
+        _renderer = NativeRendererHandle.Create(device);
+        try { Assets = new NativeSceneAssets(_renderer); }
+        catch { _renderer.Dispose(); throw; }
+    }
+
     (int Width, int Height) _viewport;
 
     internal ulong? LastPacketDigest { get; private set; }
@@ -34,5 +43,9 @@ internal sealed class NativeSceneRenderer(IGpuDevice device) : IDisposable
     internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target) =>
         _renderer.Record(commands, target);
 
-    public void Dispose() => _renderer.Dispose();
+    public void Dispose()
+    {
+        _renderer.Dispose();
+        Assets.Clear();
+    }
 }

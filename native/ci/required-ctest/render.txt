@@ -6,3 +6,4 @@ render.Device.Gfx
 render.Device.Programs
 render.Device.Resources
 render.Device.Destroy
+render.Device.Assets

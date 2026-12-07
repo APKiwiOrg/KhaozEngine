@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.Render3D;
 [Collection("GraphicsBackendGlobalState")]
 [Trait("NativeRendererGpu", "Required")]
 [Trait("GpuCandidate", "Required")]
-public sealed class NativeSceneRendererTests
+public sealed partial class NativeSceneRendererTests
 {
     const int Width = 64;
     const int Height = 48;

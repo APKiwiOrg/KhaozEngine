@@ -19,6 +19,7 @@ class resource_owner {
     ~resource_owner() noexcept;
 
     void reset();
+    void abandon() noexcept { id_ = 0; }
 
   protected:
     resource_owner() = default;
@@ -36,6 +37,7 @@ template <object_kind Kind> class owned_handle : private resource_owner {
   public:
     owned_handle() = default;
 
+    using resource_owner::abandon;
     using resource_owner::reset;
     [[nodiscard]] borrowed_handle<Kind> borrow() const noexcept { return borrowed_handle<Kind>{id()}; }
 
@@ -75,6 +77,7 @@ class device {
     [[nodiscard]] bool drain(uint64_t timeout_ns = UINT64_MAX) const;
     void reset_fence(fence_handle fence) const;
     void frame_boundary() const;
+    [[nodiscard]] bool supports_sampler_anisotropy() const;
 
     [[nodiscard]] device_handle borrow() const noexcept { return handle_; }
 

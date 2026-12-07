@@ -1,6 +1,7 @@
 #ifndef KHAOZ_NATIVE_H
 #define KHAOZ_NATIVE_H
 
+#include "khaoz_assets.h"
 #include "khaoz_audio.h"
 #include "khaoz_checkpoint.h"
 #include "khaoz_core.h"

@@ -31,6 +31,7 @@ class document {
     }
 
     void remove(block_key key, change_cause cause);
+    void discard_drafts() noexcept { drafts_.clear(); }
     version_lease publish();
     version_lease lease_current() const;
 

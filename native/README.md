@@ -832,7 +832,7 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 ## World data domain
 
-Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath` ABI.
+Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath` and `terrain` ABIs.
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags. The managed
@@ -861,8 +861,8 @@ and chooses which properties to emit.
 
 A document has one writer. Its first draft of a key copies the published block, and
 subsequent drafts before publication use the same copy. A draft after a pending removal
-starts with a default block. A draft reference is valid until the key is removed or the
-next successful publication. When edits and residency changes touch the same key
+starts with a default block. A draft reference is valid until the key is removed, the writer discards its drafts,
+or the next publication succeeds. When edits and residency changes touch the same key
 before a publication, the edit cause wins.
 
 Publication assigns a new generation and shares unchanged blocks with older versions.
@@ -890,6 +890,20 @@ Create a document with a sized descriptor carrying the library ABI version.
 `khaoz_worldstore_read_changes` takes two live leases from the same document.
 On a short read, the required count is reported in rows and the destination is left
 untouched. Release each lease with `khaoz_worldstore_release_lease`.
+
+Terrain uses an ordinary worldstore document. Area 1 holds the config at kind 0,
+sculpt cell size at kind 1 when tiles exist, and individual Z-major delta tiles at
+kind 2, keyed by tile X and Z. Every terrain block uses index 0. Config and sculpt patches
+copy their inputs. A patch applies removals before upserts and publishes once. Unchanged
+tiles retain their generation, and sculpt metadata changes only when the layer becomes empty or
+nonempty, or when the cell size changes. A failed publication discards its drafts.
+
+A field sample holds one version for all requested channels and normal taps. Heights
+compose biome shape, noise, features in authored order, and the bilinearly interpolated
+sculpt delta. Empty biome spans use a meadow band, and an unset config uses the terrain
+defaults. The normal step is 1 m for analytic terrain or the cell size when tiles are
+present. Terrain arithmetic runs at round-to-nearest with subnormals enabled and restores
+the caller's FP controls and status flags.
 
 ## Managed loader
 

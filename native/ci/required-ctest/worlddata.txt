@@ -2,3 +2,5 @@ worlddata.Store
 worlddata.Layout
 worlddata.Math
 worlddata.Json
+worlddata.TerrainField
+worlddata.TerrainLayout

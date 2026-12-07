@@ -9,6 +9,7 @@
 #include "khaoz_image.h"
 #include "khaoz_platform.h"
 #include "khaoz_shapes.h"
+#include "khaoz_terrain.h"
 #include "khaoz_world.h"
 #include "khaoz_worldmath.h"
 #include "khaoz_worldstore.h"

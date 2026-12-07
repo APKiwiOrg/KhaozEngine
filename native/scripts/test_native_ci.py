@@ -358,11 +358,16 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
     def test_managed_render_packet_requires_the_named_round_trip(self):
         suite = "managed-gpu-render-packet"
         case = "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare"
-        self.assertEqual(CHECK_RESULTS(results(suite, [case]), suite), 1)
+        scene_cases = [
+            "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesThePacketAndRefusesUnportedRecording",
+            "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
+        ]
+        names = [case, *scene_cases]
+        self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))
         with self.assertRaises(ValueError):
-            CHECK_RESULTS(results(suite, ["unrelated passing case"]), suite)
+            CHECK_RESULTS(results(suite, ["unrelated passing case", *scene_cases]), suite)
         with self.assertRaises(ValueError):
-            CHECK_RESULTS(results(suite, [case], skipped=case), suite)
+            CHECK_RESULTS(results(suite, names, skipped=case), suite)
 
     def test_managed_renderer_candidate_requires_the_bundle_program_case(self):
         suite = "managed-gpu-render-programs"

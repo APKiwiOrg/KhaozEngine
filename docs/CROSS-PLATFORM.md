@@ -627,8 +627,11 @@ validation state with the receipt. [Vulkan host lease and support boundary](../K
 
 ### Dedicated hosted headless qualification
 
-Dispatch Product CI on the integration ref first. Use its successful native build and package
-before dispatching these `cross-platform-gpu.yml` routes on the same ref.
+Dispatch Product CI on the integration branch first. When it succeeds, dispatch these
+`cross-platform-gpu.yml` routes on the same branch and commit. Set `productCiRunId` to the
+successful Product CI dispatch run ID for both headless Vulkan routes. The Vulkan stage job
+authenticates that run and attempt, then requires the package checkout and RID stage to match
+the dispatch commit and tree.
 
 | `legs` | Runner | Evidence |
 | --- | --- | --- |
@@ -645,10 +648,17 @@ discovery and TRX case census, the approved skip policy and clean validation rec
 provisioning log and TRX. The receipts agree on the adapter, driver and loader and layer
 digests. The candidate uses the qualified stage in `vulkan-headless-native-<rid>`.
 
-The Windows reference job renders with the managed provider into a scratch directory. The
-`vulkan-headless-windows-reference` artifact freezes and hashes every Vulkan grid and identifies
-its source tree and driver. Both providers verify the artifact before comparing and record its
-digest in their paired receipt. The tracked cross-backend grids do not participate in this bake.
+The Windows reference job renders with the managed provider into a scratch directory.
+The elevated Windows loader selects the pinned lavapipe ICD and validation layer through the
+64-bit registry. The bake and each suite shard require a loader witness that observes the
+pinned driver and layer before running with the same registry selection. Each job restores the
+previous registry values after the command and archives the witness log.
+
+The `vulkan-headless-windows-reference` artifact freezes and hashes every Vulkan grid and
+identifies its source tree and driver. The bake also publishes the manifest and managed
+suite receipt digests from the original files. Each shard verifies both digests and the grids
+before comparing and rechecks them when writing its paired receipt. The Vulkan-only test
+override selects the scratch or downloaded grid directory for the bake and comparison.
 
 `metal-packed-macos-15` requires a Product CI package produced from the same integration tree.
 Its receipt identifies the producer run and attempt, uploaded package and stage, Native and

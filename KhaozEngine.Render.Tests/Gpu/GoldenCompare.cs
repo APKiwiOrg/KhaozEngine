@@ -76,13 +76,7 @@ namespace KhaozEngine.Tests.Gpu
         public static float[] Downsample(byte[] rgba, int w, int h)
             => KhaozEngine.Imaging.GoldenGrid.Downsample(rgba, w, h, GridW, GridH);
 
-        /// <summary>
-        /// Capture-and-check entry point. Downsamples <paramref name="rgba"/>; when <c>KE_UPDATE_GOLDENS=1</c>
-        /// writes the reference for <paramref name="name"/> and skips the assert, otherwise compares against the
-        /// selected reference and fails listing the worst-offending cells. On failure / missing golden / bake it
-        /// also writes viewable PNG evidence (see the internal overload) so the outcome can be eyeballed without
-        /// re-running: the got frame, the reconstructed want image, and a per-cell diff heat map.
-        /// </summary>
+        /// <summary>Downsample a captured frame, then compare or update its backend reference grid.</summary>
         public static void AssertOrUpdate(string name, byte[] rgba, int w, int h)
         {
             KhaozEngine.Gpu.GpuBackendKind kind = KhaozEngine.Gpu.GpuBackendSelector.Select();
@@ -314,16 +308,7 @@ namespace KhaozEngine.Tests.Gpu
         static float[] Deserialize(string text)
             => KhaozEngine.Imaging.GoldenGrid.Deserialize(text);
 
-        /// <summary>
-        /// Resolve <c>Gpu/goldens/&lt;name&gt;.&lt;backend&gt;.txt</c> next to this source file, where
-        /// <c>&lt;backend&gt;</c> is the active <see cref="KhaozEngine.Gpu.GpuBackendSelector.Select()"/> result
-        /// mapped through <see cref="GoldenBackendToken"/> (metal / metal-native / vulkan / vulkan-native /
-        /// direct3d11 / direct3d11-native / opengl). Each rendering API gets its own reference grid because a
-        /// software rasterizer (lavapipe, WARP) won't match Metal pixel-for-pixel, and since <c>17.41.0</c> each
-        /// IMPLEMENTATION of an API gets one too, seeded as a byte-identical copy of the incumbent's. Using
-        /// <see cref="CallerFilePathAttribute"/> makes the path independent of <c>dotnet test</c>'s working
-        /// directory and the build output layout. Hosted Windows Vulkan qualification uses its frozen reference.
-        /// </summary>
+        /// <summary>Resolve the selected backend reference grid for a named capture.</summary>
         public static string GoldenPath(string name, [CallerFilePath] string thisFile = "")
         {
             // Through GoldenBackendToken, the same as the compare/bake site above. These are the TWO places the

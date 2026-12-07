@@ -128,7 +128,7 @@ else:
                 shutil.copytree(stage / kind / rid, part / kind / rid)
             write_inventory(part, {rid: inventory[rid]})
 
-    def publish(self, *, substituted=False, run_id=42, commit=None, checkout=None, event="push", stage=None):
+    def publish(self, *, substituted=False, run_id=42, commit=None, checkout=None, event="push", stage=None, branch="main"):
         def api(path):
             return self.hosted / path.replace("/", "_")
 
@@ -137,7 +137,7 @@ else:
         if stage:
             parts = self.temp / f"parts {run_id}"
             self.write_parts(stage, parts)
-        identity = dict(id=run_id, head_sha=commit, event=event, path=".github/workflows/product-ci.yml",
+        identity = dict(id=run_id, head_sha=commit, head_branch=branch, event=event, path=".github/workflows/product-ci.yml",
                         status="completed", conclusion="success", run_attempt=1,
                         repository=dict(id=9, full_name="APKiwiOrg/KhaozEngine"), head_repository=dict(id=9))
         run = f"actions/runs/{run_id}"
@@ -618,6 +618,46 @@ sys.exit(main())
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, code, result.stderr)
         return output
+
+    def test_headless_vulkan_workflow_qualifies_the_specified_product_dispatch(self):
+        self.publish(event="workflow_dispatch", run_id=41, branch="qualification")
+        self.publish(event="workflow_dispatch", branch="another-branch")
+        result, qualification = self.headless_vulkan_stage(run_id=41)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads(qualification.read_text())
+        self.assertEqual(receipt["producer"]["run"], 41)
+        self.assertEqual(receipt["producer"]["branch"], "qualification")
+        self.assertEqual(receipt["producer_source"], receipt["consumer_source"])
+        self.assertEqual(receipt["producer_source"]["commit"], self.commit)
+
+    def test_headless_vulkan_workflow_refuses_a_producer_from_another_branch(self):
+        self.publish(event="workflow_dispatch", run_id=41, branch="qualification")
+        self.publish(event="workflow_dispatch", branch="another-branch")
+        result, qualification = self.headless_vulkan_stage()
+        self.assertEqual(result.returncode, 22, result.stderr)
+        self.assertFalse(qualification.exists())
+
+    def test_headless_vulkan_workflow_refuses_a_producer_from_an_older_checkout(self):
+        self.publish(event="workflow_dispatch", branch="qualification")
+        (self.repo / "managed.txt").write_text("Qualification checkout")
+        self.git("add", "managed.txt")
+        self.git("commit", "-qm", "Change managed inputs only")
+        result, qualification = self.headless_vulkan_stage()
+        self.assertEqual(result.returncode, 22, result.stderr)
+        self.assertFalse(qualification.exists())
+
+    def headless_vulkan_stage(self, *, run_id=42):
+        workflow = (ROOT / ".github/workflows/vulkan-headless-qualification.yml").read_text()
+        step = workflow.split("      - name: Authenticate the Product CI artifact\n", 1)[1].split("\n      - ", 1)[0]
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        runner = self.temp / "headless-runner"
+        runner.mkdir()
+        result = subprocess.run(["bash", "-e", "-c", command], cwd=self.repo,
+                                env={**self.env, "FIXTURE_HOSTED": "true", "FIXTURE_EVENTS": '{"42":"workflow_dispatch"}',
+                                     "GITHUB_REF": "refs/heads/qualification", "PRODUCT_CI_RUN_ID": str(run_id),
+                                     "RID": RID, "RUNNER_TEMP": str(runner)},
+                                capture_output=True, text=True)
+        return result, runner / "qualified/qualification.json"
 
     def test_window_system_workflow_resolves_the_verified_rid_part(self):
         self.publish(event="workflow_dispatch")

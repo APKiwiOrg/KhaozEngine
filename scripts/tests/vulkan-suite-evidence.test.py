@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -541,7 +542,7 @@ class MatrixTests(unittest.TestCase):
 
 
 class HostedReferenceTests(unittest.TestCase):
-    def test_windows_reference_rejects_a_changed_grid_or_driver(self):
+    def test_windows_reference_requires_the_produced_manifest_receipt_profile_and_grids(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             target = root / "grids"
@@ -562,18 +563,26 @@ class HostedReferenceTests(unittest.TestCase):
             runtime = root / "profile.json"
             runtime.write_text(json.dumps(profile))
             HEADLESS["freeze"](root, suite)
-            receipt = HEADLESS["verify_reference"](root, runtime)
+            manifest = root / "reference.json"
+            manifest_digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+            suite_digest = hashlib.sha256(suite.read_bytes()).hexdigest()
+            receipt = HEADLESS["verify_reference"](root, runtime, manifest_digest, suite_digest)
             self.assertEqual({path.name for path in committed}, set(receipt["grids"]))
+
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime, manifest_digest, "0" * 64)
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime, "0" * 64, suite_digest)
 
             runtime.write_text(json.dumps({"driver": "substituted-driver"}))
             with self.assertRaises(ValueError):
-                HEADLESS["verify_reference"](root, runtime)
+                HEADLESS["verify_reference"](root, runtime, manifest_digest, suite_digest)
             runtime.write_text(json.dumps(profile))
 
             changed = target / committed[0].name
             changed.write_bytes(changed.read_bytes() + b"\n")
             with self.assertRaises(ValueError):
-                HEADLESS["verify_reference"](root, runtime)
+                HEADLESS["verify_reference"](root, runtime, manifest_digest, suite_digest)
 
 
 if __name__ == "__main__":

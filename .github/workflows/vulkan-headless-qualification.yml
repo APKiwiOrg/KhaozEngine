@@ -7,6 +7,10 @@ on:
         description: Hosted Vulkan qualification RID
         type: string
         required: true
+      product-ci-run-id:
+        description: Successful Product CI dispatch run ID on this branch and commit
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -28,6 +32,7 @@ jobs:
           RID: ${{ inputs.rid }}
         run: |
           case "$RID" in linux-arm64|win-x64) ;; *) exit 2 ;; esac
+          python3 -B scripts/tests/vulkan-suite-evidence.test.py
           python3 -B scripts/gpu-test-shards.py headless-scopes >> "$GITHUB_OUTPUT"
 
   stage:
@@ -49,9 +54,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RID: ${{ inputs.rid }}
+          PRODUCT_CI_RUN_ID: ${{ inputs.product-ci-run-id }}
         run: |
+          if [[ "$GITHUB_REF" != refs/heads/* || -z "$PRODUCT_CI_RUN_ID" ]]; then
+            printf '%s\n' 'Dispatch on the branch of the specified successful Product CI run.' >&2
+            exit 2
+          fi
           mkdir -p "$RUNNER_TEMP/qualified"
           stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only --single-rid \
+            --gpu-suite-product-run "$PRODUCT_CI_RUN_ID" "${GITHUB_REF#refs/heads/}" \
             --gpu-suite-rid "$RID" --gpu-suite-qualification "$RUNNER_TEMP/qualified/qualification.json")
           cp "$stage/lib/$RID/"* "$RUNNER_TEMP/qualified/"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -64,10 +75,13 @@ jobs:
 
   reference:
     name: 'Test: freeze the managed Windows Vulkan reference'
-    needs: scope
+    needs: stage
     if: inputs.rid == 'win-x64'
     runs-on: windows-latest
     timeout-minutes: 70
+    outputs:
+      manifest-sha256: ${{ steps.digests.outputs.manifest-sha256 }}
+      suite-sha256: ${{ steps.digests.outputs.suite-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +95,16 @@ jobs:
         run: |
           export VULKAN_WINDOWS_REFERENCE
           VULKAN_WINDOWS_REFERENCE=$(cygpath -am "$RUNNER_TEMP/windows-reference")
-          bash scripts/run-vulkan-headless-qualification.sh reference
+          pwsh -NoProfile -File scripts/run-vulkan-headless-windows.ps1 -Bash "$(cygpath -am "$BASH")" -Scope reference
+      - name: Publish the reference digests
+        id: digests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = (Get-FileHash -LiteralPath "$env:RUNNER_TEMP/windows-reference/reference.json").Hash.ToLowerInvariant()
+          $suite = (Get-FileHash -LiteralPath 'TestResults/reference-control/suite.json').Hash.ToLowerInvariant()
+          "manifest-sha256=$manifest", "suite-sha256=$suite" |
+            Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: '!cancelled()'
         with:
@@ -131,6 +154,8 @@ jobs:
         shell: bash
         env:
           SCOPE: ${{ matrix.scope }}
+          VULKAN_WINDOWS_REFERENCE_MANIFEST_SHA256: ${{ needs.reference.outputs.manifest-sha256 }}
+          VULKAN_WINDOWS_REFERENCE_SUITE_SHA256: ${{ needs.reference.outputs.suite-sha256 }}
         run: |
           runtime="$RUNNER_TEMP"
           file=libkhaoz_native.so
@@ -142,7 +167,11 @@ jobs:
           export VULKAN_SUITE_NATIVE="$runtime/qualified/$file"
           export VULKAN_STAGE_QUALIFICATION="$runtime/qualified/qualification.json"
           export KhaozNativeLibPath="$runtime/qualified" KhaozNativeLibraryOnly=true KE_NATIVE_PHYSICS=1
-          bash scripts/run-vulkan-headless-qualification.sh "$SCOPE"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pwsh -NoProfile -File scripts/run-vulkan-headless-windows.ps1 -Bash "$(cygpath -am "$BASH")" -Scope "$SCOPE"
+          else
+            bash scripts/run-vulkan-headless-qualification.sh "$SCOPE"
+          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: '!cancelled()'
         with:

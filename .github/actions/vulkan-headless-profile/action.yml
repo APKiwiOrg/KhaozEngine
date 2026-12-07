@@ -42,11 +42,13 @@ runs:
         $audit = "$env:RUNNER_TEMP/vulkan-suite-loader.dll"
         cl.exe /nologo /std:c++20 /EHsc /W4 /WX /LD /I native/third_party/vulkan-headers/include `
           "/Fo$env:RUNNER_TEMP/vulkan-suite-loader.obj" scripts/vulkan-suite-loader.cpp /link "/OUT:$audit"
+        $witness = "$env:RUNNER_TEMP/vulkan-loader-witness"
+        cmake -S native/probes/window-system -B "$witness" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DSDL3_DIR=$env:SDL3_DIR"
+        cmake --build "$witness" --target window-system-probe
         "KE_VULKAN_SUITE_SYSTEM_LOADER=$env:KHAOZ_NATIVE_VULKAN_LOADER", "KE_VULKAN_SUITE_LOADER=$audit",
-          "KHAOZ_NATIVE_VULKAN_LOADER=$audit", "VK_DRIVER_FILES=$env:KE_WSI_LAVAPIPE_ICD",
-          "VK_ICD_FILENAMES=$env:KE_WSI_LAVAPIPE_ICD", "VK_LAYER_PATH=$(Split-Path $env:KE_WSI_VALIDATION_MANIFEST)",
-          'VULKAN_SUITE_PYTHON=python' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-    - name: Record the loaded profile inputs
+          "KHAOZ_NATIVE_VULKAN_LOADER=$audit", 'VULKAN_SUITE_PYTHON=python' |
+          Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+    - name: Record the pinned profile inputs
       shell: bash
       run: |
         "${VULKAN_SUITE_PYTHON:-python3}" -B scripts/vulkan-headless-evidence.py profile TestResults/profile.json

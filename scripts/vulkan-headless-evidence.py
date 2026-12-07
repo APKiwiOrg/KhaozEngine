@@ -26,8 +26,12 @@ def profile(output):
     def binary(manifest, section):
         return manifest.parent / read(manifest)[section]["library_path"]
 
-    icd = Path(os.environ["VK_DRIVER_FILES"])
-    layer = Path(os.environ["VK_LAYER_PATH"]) / "VkLayer_khronos_validation.json"
+    if os.name == "nt":
+        icd = Path(os.environ["KE_WSI_LAVAPIPE_ICD"])
+        layer = Path(os.environ["KE_WSI_VALIDATION_MANIFEST"])
+    else:
+        icd = Path(os.environ["VK_DRIVER_FILES"])
+        layer = Path(os.environ["VK_LAYER_PATH"]) / "VkLayer_khronos_validation.json"
     files = {"driver": binary(icd, "ICD"), "validation": binary(layer, "layer"),
              "loader": Path(os.environ["KE_VULKAN_SUITE_SYSTEM_LOADER"])}
     write(output, {role: sha256(path) for role, path in files.items()})
@@ -77,8 +81,13 @@ def freeze(root, receipt_path):
                                     "provider": receipt["provider"], "suite_sha256": sha256(receipt_path)})
 
 
-def verify_reference(root, runtime_profile):
-    reference = read(root / "reference.json")
+def verify_reference(root, runtime_profile, manifest_sha256, suite_sha256):
+    manifest = root / "reference.json"
+    if sha256(manifest) != manifest_sha256:
+        raise ValueError("The Windows golden reference manifest differs from the producer output")
+    reference = read(manifest)
+    if reference["suite_sha256"] != suite_sha256:
+        raise ValueError("The Windows golden reference differs from the managed bake receipt")
     tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
     if (reference["tree"] != tree or reference["provider"] != "control"
             or reference["profile"] != read(runtime_profile) or reference["grids"] != grids(root)):
@@ -86,7 +95,7 @@ def verify_reference(root, runtime_profile):
     return reference
 
 
-def pair(results, scope, reference_path):
+def pair(results, scope, frozen):
     control, candidate = (read(results / provider / "suite.json") for provider in ("control", "candidate"))
     device = device_identity(control)
     if (control["provider"], candidate["provider"]) != ("control", "candidate"):
@@ -101,11 +110,11 @@ def pair(results, scope, reference_path):
     if not control_cases or control_cases != candidate_cases:
         raise ValueError("Vulkan provider receipts disagree on the discovered cases")
     frozen_digest = None
-    if reference_path:
-        reference = verify_reference(reference_path, results / "profile.json")
+    if frozen:
+        root, frozen_digest, suite_digest = frozen
+        reference = verify_reference(Path(root), results / "profile.json", frozen_digest, suite_digest)
         if reference["device"] != device or reference["profile"] != candidate["profile"]:
             raise ValueError("The providers used a different Vulkan driver than the frozen reference")
-        frozen_digest = sha256(reference_path / "reference.json")
     write(results / "pair.json", {"scope": scope, "validation": validation, "tree": candidate["tree"],
                                   "native_inputs": candidate["native_inputs"], "device": device,
                                   "profile": candidate["profile"], "cases": sum(control_cases.values()),
@@ -138,10 +147,13 @@ def main():
         command = commands.add_parser(name)
         command.add_argument("reference", type=Path)
         command.add_argument("input", type=Path)
+        if name == "verify-reference":
+            command.add_argument("manifest_sha256")
+            command.add_argument("suite_sha256")
     comparison = commands.add_parser("pair")
     comparison.add_argument("results", type=Path)
     comparison.add_argument("scope")
-    comparison.add_argument("--reference", type=Path)
+    comparison.add_argument("--reference", nargs=3, metavar=("ROOT", "MANIFEST_SHA256", "SUITE_SHA256"))
     summary = commands.add_parser("summarize")
     summary.add_argument("results", type=Path)
     summary.add_argument("scopes", type=json.loads)
@@ -154,7 +166,7 @@ def main():
         case "freeze":
             freeze(args.reference, args.input)
         case "verify-reference":
-            verify_reference(args.reference, args.input)
+            verify_reference(args.reference, args.input, args.manifest_sha256, args.suite_sha256)
         case "pair":
             pair(args.results, args.scope, args.reference)
         case "summarize":

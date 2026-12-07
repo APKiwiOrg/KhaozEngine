@@ -277,6 +277,10 @@ on:
         type: choice
         default: all
         options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe, vulkan-headless-linux-arm64, vulkan-headless-windows, metal-packed-macos-15]
+      productCiRunId:
+        description: 'Successful Product CI dispatch run ID for either dedicated headless Vulkan route.'
+        type: string
+        default: ''
       vulkanImplementation:
         description: 'Vulkan implementation for the vulkan-native leg. Candidate and both compare against checked-in goldens.'
         type: choice
@@ -391,6 +395,7 @@ jobs:
     uses: ./.github/workflows/vulkan-headless-qualification.yml
     with:
       rid: linux-arm64
+      product-ci-run-id: ${{ inputs.productCiRunId }}
 
   vulkan-headless-windows:
     if: github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-headless-windows'
@@ -400,6 +405,7 @@ jobs:
     uses: ./.github/workflows/vulkan-headless-qualification.yml
     with:
       rid: win-x64
+      product-ci-run-id: ${{ inputs.productCiRunId }}
 
   metal-packed-macos-15:
     if: github.event_name == 'workflow_dispatch' && inputs.legs == 'metal-packed-macos-15'

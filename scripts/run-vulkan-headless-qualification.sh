@@ -57,9 +57,11 @@ fi
 
 frozen=()
 if [[ -n "$reference" ]]; then
-    "$python" -B scripts/vulkan-headless-evidence.py verify-reference "$reference" "$profile"
+    manifest_digest=${VULKAN_WINDOWS_REFERENCE_MANIFEST_SHA256:?A frozen reference requires its producer manifest digest}
+    suite_digest=${VULKAN_WINDOWS_REFERENCE_SUITE_SHA256:?A frozen reference requires its managed bake receipt digest}
+    "$python" -B scripts/vulkan-headless-evidence.py verify-reference "$reference" "$profile" "$manifest_digest" "$suite_digest"
     export KE_VULKAN_GOLDEN_REFERENCE="$reference/grids"
-    frozen=(--reference "$reference")
+    frozen=(--reference "$reference" "$manifest_digest" "$suite_digest")
 fi
 
 filter='Category!=LiveSocket&Category!=Diagnostic'

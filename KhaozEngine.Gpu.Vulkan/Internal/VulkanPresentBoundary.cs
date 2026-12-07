@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Internal;
 using Silk.NET.Vulkan;
@@ -26,6 +27,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly ulong _surface;
 
         VulkanSwapchainGeneration? _generation;
+        (string Call, Exception Error)? _generationRetirementFailure;
         VulkanExtent _requested;
         GpuPixelFormat _seamFormat = GpuPixelFormat.B8G8R8A8UNorm;
         VulkanFrameSemaphores _frame;
@@ -273,6 +275,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         public void Dispose()
         {
             CloseDeviceObjects();
+            if (_generationRetirementFailure is { } failure) ExceptionDispatchInfo.Throw(failure.Error);
             ReleaseSurface();
         }
 
@@ -292,7 +295,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 }
                 else
                 {
-                    close.Release("release_swapchain_generation", () => RetireGeneration(close));
+                    if (_generationRetirementFailure is { } failure) close.Record(failure.Call, failure.Error);
+                    close.Release("release_swapchain_generation", () => RetireGeneration(close: close));
                     close.Release("release_acquire_semaphores", () => _ring.Dispose(close));
                     close.Release("release_swapchain_fences", () => _swapchains.ReleaseCloseFences(close));
                 }
@@ -430,11 +434,19 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             ForgetHeldImage();
         }
 
-        void RetireGeneration(VulkanCloseSequence? close = null)
+        void RetireGeneration(VulkanSwapchainGeneration? replacement = null, VulkanCloseSequence? close = null)
         {
-            VulkanSwapchainGeneration? dying = _generation;
-            _generation = null;
-            dying?.Dispose(close);
+            VulkanSwapchainGeneration? retiring = _generation;
+            _generation = replacement;
+            if (retiring is null) return;
+
+            var releases = close ?? new VulkanCloseSequence();
+            retiring.Dispose(releases);
+            if (close is null && releases.Failure is { } failure)
+            {
+                _generationRetirementFailure ??= failure;
+                ExceptionDispatchInfo.Throw(failure.Error);
+            }
         }
 
         // THE HELD IMAGE AND THE FRAME'S SEMAPHORE PAIR, ABANDONED, and EVERY path that retires a generation goes

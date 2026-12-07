@@ -54,8 +54,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 if (made is not null)
                 {
                     Adopt(made, imageIndex: 0);
-                    RetireGeneration();
-                    _generation = made;
+                    RetireGeneration(replacement: made);
                     ++SwapchainGeneration;
 
                     if (_mode == VulkanAcquireMode.Semaphore) _ring.Rebuild(made.ImageCount);

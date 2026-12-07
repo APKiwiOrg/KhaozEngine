@@ -99,12 +99,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <returns>How many destroys ran.</returns>
         internal int Drain(ulong completedValue) => Release(completedValue);
 
-        /// <summary>
-        /// Run EVERY held destroy regardless of its value. The teardown drain, and legal in exactly one place: the
-        /// device's own <c>Dispose</c>, AFTER its <c>vkDeviceWaitIdle</c> has returned. At that point the GPU is
-        /// idle by definition, so every recorded value has been passed and the values have nothing left to say.
-        /// </summary>
-        /// <returns>How many destroys ran.</returns>
+        /// <summary>Runs all held destroys after <c>vkDeviceWaitIdle</c> returns or on terminal device loss that skips the wait.</summary>
         internal int DrainAll() => Release(ulong.MaxValue);
 
         /// <summary>

@@ -131,6 +131,7 @@ namespace KhaozEngine.Tests.Gpu
 
         internal bool HoldPresentation { get; set; }
         public bool SupportsPresentFences { get; set; }
+        internal Action? BeforeDestroyImageView { get; set; }
         internal List<ulong> DestroyedWhileInUse { get; } = new();
         internal HashSet<ulong> LivePresentFences { get; } = new();
         internal bool MissingPresentFence { get; private set; }
@@ -263,6 +264,7 @@ namespace KhaozEngine.Tests.Gpu
         /// <inheritdoc/>
         public void DestroyImageView(ulong view)
         {
+            BeforeDestroyImageView?.Invoke();
             if (_viewImages.Remove(view, out ulong image)
                 && _queuedPresents.Exists(present => present.Swapchain == image >> 8))
                 DestroyedWhileInUse.Add(view);

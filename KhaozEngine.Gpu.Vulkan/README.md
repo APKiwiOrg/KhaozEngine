@@ -1665,6 +1665,8 @@ windowed close attempts independent child releases in dependency order. It destr
 after all mandatory children have been released, then destroys the surface and returns the instance
 lease. Pipeline cache persistence is best effort. Unresolved child or device ownership retains the
 device, surface, instance lease and Silk host with `VulkanResultRefusal.PresentationCloseInconclusive`.
+This includes a release that failed earlier when recreating the swapchain or switching to the orphan target.
+If an earlier drain failed before release began, final close can drain and release that generation.
 A failed surface release after device destruction retains the surface, instance lease and host.
 Retry of an inconclusive close is deferred. [Vulkan device destruction](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyDevice.html)
 

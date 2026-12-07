@@ -9,34 +9,119 @@ bool same_owner(const auto& reference, const auto& owner) noexcept {
     return !reference.owner_before(owner) && !owner.owner_before(reference);
 }
 
+class flight_wait {
+  public:
+    flight_wait(std::thread::id builder_id, const std::atomic<bool>& completion)
+        : waiter_(std::this_thread::get_id()), builder_(builder_id), ready_(completion) {
+        std::scoped_lock lock(mutex_);
+        if (ready_.load(std::memory_order_acquire))
+            return;
+
+        // A thread has one blocking wait, so following live builder edges detects cycles across keys and caches.
+        auto next_builder = builder_;
+        while (next_builder != waiter_) {
+            auto* edge = first_;
+            while (edge && (edge->waiter_ != next_builder || edge->ready_.load(std::memory_order_acquire)))
+                edge = edge->next_;
+            if (!edge) {
+                next_ = std::exchange(first_, this);
+                registered_ = true;
+                return;
+            }
+            next_builder = edge->builder_;
+        }
+        throw product_dependency_cycle{};
+    }
+
+    ~flight_wait() {
+        if (!registered_)
+            return;
+        std::scoped_lock lock(mutex_);
+        auto** edge = &first_;
+        while (*edge != this)
+            edge = &(*edge)->next_;
+        *edge = next_;
+    }
+
+    flight_wait(const flight_wait&) = delete;
+    flight_wait& operator=(const flight_wait&) = delete;
+
+  private:
+    static inline std::mutex mutex_;
+    static inline flight_wait* first_ = nullptr;
+
+    std::thread::id waiter_;
+    std::thread::id builder_;
+    const std::atomic<bool>& ready_;
+    flight_wait* next_ = nullptr;
+    bool registered_ = false;
+};
+
 } // namespace
 
 uint64_t product_cache::product_request::generation(std::span<const block_key> keys) const {
     return topology ? product_generation(keys, snapshot) : fixed_generation;
 }
 
-std::shared_ptr<const product_cache::cached_product>
-product_cache::product_history::find(const product_request& request, input_list& inputs) const {
-    const auto matches = [&](const std::shared_ptr<const cached_product>& candidate) {
-        if (!candidate || request.topology != candidate->topology ||
-            (!request.topology && !std::ranges::equal(request.inputs, *candidate->inputs)))
-            return false;
-        if (!inputs)
-            inputs = candidate->inputs;
-        return candidate->generation == request.generation(*candidate->inputs);
-    };
-
-    const auto& owner = request.snapshot.owner_;
-    if (same_owner(latest_owner, owner) && matches(latest))
-        return latest;
-
-    for (const auto& row : recorded) {
-        if (!same_owner(row.owner, owner))
-            continue;
-        if (const auto product = row.product.lock(); product != latest && matches(product))
-            return product;
+std::shared_ptr<const product_cache::cached_product> product_cache::flight::await() const {
+    if (!ready.load(std::memory_order_acquire)) {
+        const flight_wait wait(builder, ready);
+        ready.wait(false, std::memory_order_acquire);
     }
-    return {};
+    if (failure)
+        std::rethrow_exception(failure);
+    return result;
+}
+
+product_cache::product_access product_cache::find_or_reserve(product_history& history, const product_request& request,
+                                                             input_list& inputs) {
+    std::shared_ptr<const cached_product> hit;
+    std::shared_ptr<const cached_product> retired;
+    {
+        std::scoped_lock lock(mutex_);
+        const auto matches = [&](const product_stamp& candidate) {
+            if (request.topology != candidate.topology ||
+                (!request.topology && !std::ranges::equal(request.inputs, *candidate.inputs)))
+                return false;
+            if (!inputs)
+                inputs = candidate.inputs;
+            return candidate.generation == request.generation(*candidate.inputs);
+        };
+
+        const auto& owner = request.snapshot.owner_;
+        if (history.latest && same_owner(history.latest_owner, owner) && matches(*history.latest->stamp))
+            hit = history.latest;
+
+        if (!hit) {
+            for (const auto& row : history.recorded) {
+                if (!same_owner(row.owner, owner))
+                    continue;
+                if (const auto stamp = row.stamp.lock(); stamp && matches(*stamp)) {
+                    hit = row.product.lock();
+                    if (hit)
+                        break;
+                }
+            }
+        }
+
+        if (hit) {
+            retired = history.promote(request, hit);
+        } else {
+            for (const auto& work : history.pending) {
+                if (same_owner(work->owner, owner) && matches(*work->stamp))
+                    return {{}, work, false};
+            }
+            if (!inputs)
+                return {};
+
+            auto work = std::make_shared<flight>();
+            work->stamp = std::make_shared<const product_stamp>(inputs, request.topology, request.generation(*inputs));
+            work->owner = owner;
+            history.pending.push_back(work);
+            return {{}, std::move(work), true};
+        }
+    }
+    return {std::move(hit), {}, false};
 }
 
 std::shared_ptr<const product_cache::cached_product>
@@ -55,7 +140,35 @@ product_cache::product_history::promote(const product_request& request,
 void product_cache::product_history::record(const product_request& request,
                                             const std::shared_ptr<const cached_product>& product) {
     std::erase_if(recorded, [](const auto& row) { return row.product.expired(); });
-    recorded.push_back({request.snapshot.owner_, product});
+    recorded.push_back({request.snapshot.owner_, product->stamp, product});
+}
+
+void product_cache::complete(product_history& history, const product_request& request,
+                             const std::shared_ptr<flight>& work) {
+    std::shared_ptr<const cached_product> retired;
+    {
+        std::scoped_lock lock(mutex_);
+        if (work->result && !work->failure) {
+            try {
+                history.record(request, work->result);
+                retired = history.promote(request, work->result);
+            } catch (...) {
+                work->failure = std::current_exception();
+            }
+        }
+        std::erase(history.pending, work);
+    }
+    work->ready.store(true, std::memory_order_release);
+    work->ready.notify_all();
+}
+
+void product_cache::retain(product_history& history, const product_request& request,
+                           const std::shared_ptr<const cached_product>& product) {
+    std::shared_ptr<const cached_product> retired;
+    {
+        std::scoped_lock lock(mutex_);
+        retired = history.promote(request, product);
+    }
 }
 
 bool product_cache::bind_lineage(const version& snapshot) {
@@ -65,11 +178,27 @@ bool product_cache::bind_lineage(const version& snapshot) {
     return same_owner(lineage_, snapshot.owner_);
 }
 
+product_cache::read_scope::read_scope(product_cache& owner, typed_key id)
+    : cache(owner), key(id), history(cache.acquire_history(key)) {}
+
+product_cache::read_scope::~read_scope() { cache.release_history(key, history); }
+
 std::shared_ptr<product_cache::product_history> product_cache::acquire_history(const typed_key& key) {
     std::scoped_lock lock(mutex_);
-    if (const auto found = products_.find(key); found != products_.end())
-        return found->second;
-    return products_.emplace(key, std::make_shared<product_history>()).first->second;
+    auto found = products_.find(key);
+    if (found == products_.end())
+        found = products_.emplace(key, std::make_shared<product_history>()).first;
+    ++found->second->readers;
+    return found->second;
+}
+
+void product_cache::release_history(const typed_key& key, const std::shared_ptr<product_history>& history) {
+    std::scoped_lock lock(mutex_);
+    if (--history->readers != 0 || history->latest)
+        return;
+    const auto found = products_.find(key);
+    if (found != products_.end() && found->second == history)
+        products_.erase(found);
 }
 
 void product_cache::detach(const typed_key& key) {

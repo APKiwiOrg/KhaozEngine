@@ -491,7 +491,21 @@ TEST_SUITE("terrain_chunk_samples") {
         CHECK(offset == managed_chunk_rows.size());
     }
 
-    TEST_CASE("ConcurrentChunkReadsShareOneBuild") {
+    TEST_CASE("ChunkTracksConfigOnlyChanges") {
+        const chunk_document doc;
+        doc.set_flat_height(3);
+        chunk_sample_cache cache(1);
+        constexpr chunk_grid_request request{0, 0, 1, 1};
+        const auto original = read_grid(cache, doc.owner->lease_current(), request);
+        CHECK(original->heights().front() == 3);
+
+        doc.set_flat_height(7);
+        const auto updated = read_grid(cache, doc.owner->lease_current(), request);
+        CHECK(updated->heights().front() == 7);
+        CHECK(updated->generation() > original->generation());
+    }
+
+    TEST_CASE("ConcurrentChunkReadsShareProductIdentity") {
         const chunk_document doc;
         doc.set_flat_height(3);
         const std::array sculpt{tile_at({0, 0}, 0, 2), tile_at({1, 0}, 0, 8), tile_at({0, 1}, 0, 13)};
@@ -509,16 +523,25 @@ TEST_SUITE("terrain_chunk_samples") {
         std::array<khaoz_status, worker_count> statuses{};
         std::array<std::shared_ptr<const chunk_sample_grid>, worker_count> grids{};
         {
-            std::latch start(worker_count);
+            std::latch ready(worker_count);
+            std::latch start(1);
             std::array<std::jthread, worker_count> workers;
-            for (std::size_t i = 0; i < workers.size(); ++i) {
-                workers[i] = std::jthread([&, i] {
-                    const auto request = requests[i % requests.size()];
-                    chunk_sample_refusal refusal{};
-                    start.arrive_and_wait();
-                    statuses[i] = read_chunk_samples(cache, snapshot, request, grids[i], refusal);
-                });
+            try {
+                for (std::size_t i = 0; i < workers.size(); ++i) {
+                    workers[i] = std::jthread([&, i] {
+                        const auto request = requests[i % requests.size()];
+                        chunk_sample_refusal refusal{};
+                        ready.count_down();
+                        start.wait();
+                        statuses[i] = read_chunk_samples(cache, snapshot, request, grids[i], refusal);
+                    });
+                }
+            } catch (...) {
+                start.count_down();
+                throw;
             }
+            ready.wait();
+            start.count_down();
         }
         for (std::size_t i = 0; i < grids.size(); ++i) {
             REQUIRE(statuses[i] == KHAOZ_OK);

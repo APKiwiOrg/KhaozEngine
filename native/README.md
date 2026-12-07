@@ -919,8 +919,11 @@ the managed chunk builder.
 
 A chunk read takes a configured snapshot. The product generation includes config,
 sculpt metadata, and every tile used by the grid and its four normal taps, including
-absent tiles. Warm reads reuse the dependency list and allocate nothing. Render residency
-can retire a key without invalidating product handles already held by render jobs.
+absent tiles. Warm reads reuse the dependency list and allocate nothing. Concurrent misses
+for the same key and input stamps share one build and receive its result even if the
+originating reader releases it first. Different keys can build concurrently. The cache
+retains the newest snapshot's product and keeps historical products while readers hold them.
+Render residency can retire a key without invalidating handles already held by render jobs.
 
 `khaoz_terrain_ground` selects height, normal and walkability independently on one
 version. Walkability compares the correctly rounded angle from +Y against an inclusive

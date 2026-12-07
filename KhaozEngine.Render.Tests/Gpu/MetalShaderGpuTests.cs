@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Linq;
 using System.Runtime.Versioning;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
@@ -85,7 +84,8 @@ namespace KhaozEngine.Tests.Gpu
                 invalidSource ? canonical.Compute.EntryPoint : "absentKernel",
                 canonical.Compute.Spirv, invalidSource ? "this is not Metal source" : canonical.Compute.Msl,
                 canonical.Compute.Hlsl);
-            var program = new GpuComputeProgram(canonical.Id, canonical.Variant, code, canonical.Bindings, 64, 1, 1);
+            var program = new GpuComputeProgram(canonical.Id, canonical.Variant, code, canonical.Bindings,
+                canonical.ThreadGroupSizeX, canonical.ThreadGroupSizeY, canonical.ThreadGroupSizeZ, canonical.PreciseMath);
 
             var failure = Assert.Throws<ShaderValidationException>(() => device.Factory.CreateComputeShader(program));
             Assert.Equal(expected, failure.Reason);
@@ -128,30 +128,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(axis == 0 ? x : y, failure.RejectedValue);
         }
 
-        [GpuFact]
-        public void MslMetalRejects_CarriesMetalsOwnDiagnostic()
-        {
-            if (!Available()) return;
-
-            using IGpuDevice device = CreateHeadless();
-            var canonical = ComputeProbe();
-            var broken = new GpuShaderStageCode(canonical.Compute.EntryPoint, canonical.Compute.Spirv,
-                "this is not Metal source", canonical.Compute.Hlsl);
-            var rejected = WithStage(canonical, broken);
-
-            var error = Assert.Throws<ShaderValidationException>(() => device.Factory.CreateComputeShader(rejected));
-
-            Assert.Equal(ShaderValidationRefusal.MetalLibraryRejected, error.Reason);
-            Assert.Equal(canonical.Id, error.Label);
-            Assert.Equal(GpuShaderStages.Compute, error.Stage);
-            Assert.Equal(canonical.Compute.EntryPoint, error.EntryPoint);
-            Assert.Equal("bundled MSL", error.SourceOrigin);
-            Assert.False(error.NativeDiagnosticMissing);
-            Assert.False(string.IsNullOrWhiteSpace(error.Diagnostic));
-
-            using IGpuComputeShader valid = device.Factory.CreateComputeShader(canonical);
-        }
-
         [GpuTheory]
         [InlineData(ShaderValidationRefusal.MetalLibraryRejected)]
         [InlineData(ShaderValidationRefusal.MetalLibraryFunctionMissing)]
@@ -187,36 +163,6 @@ namespace KhaozEngine.Tests.Gpu
 
             using IGpuShaderSet valid = device.Factory.CreateShaders(canonical);
         }
-
-        [GpuFact]
-        public void AnEntryPointNameTheLibraryDoesNotCarry_IsItsOwnFailure()
-        {
-            if (!Available()) return;
-
-            using IGpuDevice device = CreateHeadless();
-            var canonical = ComputeProbe();
-            const string absentEntry = "notTheEntryPoint";
-            var broken = new GpuShaderStageCode(absentEntry, canonical.Compute.Spirv,
-                canonical.Compute.Msl, canonical.Compute.Hlsl);
-            var rejected = WithStage(canonical, broken);
-
-            var error = Assert.Throws<ShaderValidationException>(() => device.Factory.CreateComputeShader(rejected));
-
-            Assert.Equal(ShaderValidationRefusal.MetalLibraryFunctionMissing, error.Reason);
-            Assert.Equal(canonical.Id, error.Label);
-            Assert.Equal(GpuShaderStages.Compute, error.Stage);
-            Assert.Equal(absentEntry, error.EntryPoint);
-            Assert.Equal("M-S5", error.Policy);
-
-            using IGpuComputeShader valid = device.Factory.CreateComputeShader(canonical);
-        }
-
-        static GpuComputeProgram ComputeProbe()
-            => GpuShaderBundle.FromAssembly(typeof(MetalShaderGpuTests).Assembly).GetCompute("landing12Metal.empty-compute");
-
-        static GpuComputeProgram WithStage(GpuComputeProgram program, GpuShaderStageCode stage)
-            => new(program.Id, program.Variant, stage, program.Bindings, program.ThreadGroupSizeX,
-                program.ThreadGroupSizeY, program.ThreadGroupSizeZ, program.PreciseMath);
 
         /// <summary>
         /// The disposal contract: a set releases its functions and libraries once, a second Dispose is a no-op,

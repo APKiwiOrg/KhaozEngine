@@ -548,6 +548,10 @@ Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-nat
 The candidate runs the headless Render and TileEdit comparison cases declared in
 `scripts/metal-suite-roster.json`.
 
+The render shards require the bundled Fine history, frozen resolve history, gather and load bits,
+materialized visibility, lock arithmetic and precise vertex cases for both providers. The roster pins
+the theory rows so a matching discovery and execution census still fails if a required case disappears.
+
 For the first textured checker, use `renderTestFilter=FullyQualifiedName~Golden3D_TexturedMesh` with
 `bake=false`. The checker uses its regular two frames, readback and 0.01 tolerance.
 The candidate reports failures at the operations it still refuses.

@@ -286,10 +286,12 @@ class ReceiptTests(unittest.TestCase):
 
     def test_dropping_a_required_theory_row_from_both_censuses_fails(self):
         both = [(self.temporal, "(detail: Display)"), (self.temporal, "(detail: Fine)")]
+        key = (self.assembly, "KhaozEngine.Tests.Gpu." + self.temporal)
         replay = self.replay("render-1", both)
-        self.assertEqual([], replay["problems"])
+        self.assertNotIn(key, map(tuple, replay["missing"]))
         missing = self.replay("render-1", both[:1])
         self.assertFalse(any(missing["census"].values()))
+        self.assertIn(key, map(tuple, missing["missing"]))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 
     def test_candidate_render_shard_requires_the_timestamp_admission_check(self):

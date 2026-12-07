@@ -1,9 +1,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
-using BepuPhysics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using Number = KhaozEngine.Physics.Geometry.SupportCurvedSourceArithmetic.Number;
@@ -195,13 +193,12 @@ public partial class SupportFootprintTests
     [InlineData(-0.24f, 0.1f, 0.4f)]
     public void CurvedTiltedSideRegionsContainOracleWitness(float x, float z, float cosine)
     {
-        var pose = new RigidPose(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6));
-        using var scene = new SupportFootprintScene();
-        var owner = scene.Install(new CylinderShape(0.3f, 2), new(pose.Position, pose.Orientation));
-        var installed = SupportFootprintCurvedProofOracle.Installed(scene.World, owner)[0];
-        var centre = installed.Centre.Middle;
-        pose.Position = new((float)centre.X, (float)centre.Y, (float)centre.Z);
-        var leaf = RepresentedLeaf(SupportCurvedShape.Cylinder, pose, 0.3f, 1);
+        var pose = new Pose(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6));
+        var shape = new CylinderShape(0.3f, 2);
+        var basis = InstalledPoseOracle.Represented(pose.Orientation);
+        Pose centre = SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis);
+        var installed = SupportFootprintCurvedProofOracle.Parts(new(1), shape, centre, basis.Y)[0];
+        var leaf = RepresentedLeaf(SupportCurvedShape.Cylinder, centre, 0.3f, 1);
         var kernel = new SupportTiltedCurvedGeometry(NewCurvedWork());
         Assert.True(kernel.Begin(leaf, x, z, 0.2f));
         GeometrySign status = kernel.Side(cosine, out var witness, out var maximum);

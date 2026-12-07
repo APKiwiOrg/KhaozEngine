@@ -5,6 +5,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
 using KhaozEngine.TileWorld.Physics;
 using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
+using KhaozEngine.Tests.Physics;
 using KhaozEngine.Tests.WaterPrismCensus;
 using Xunit;
 using Xunit.Abstractions;
@@ -31,12 +32,13 @@ public sealed class ContactQueryCostOracleTests(ITestOutputHelper output)
         var recorded = new HashSet<MovementMediumSweepQuery>();
         scene.Field.Recorded = (q, r, s, c) => queries.Add((q, r, s, c));
         var command = ContactQueryCostCases.Command(name);
-        var state = scene.Basis;
+        var basis = scene.Basis;
+        var state = basis;
         int total = 0, large = 0;
         long selected = 0;
         foreach (bool advancing in new[] { false, true })
         {
-            state = scene.Basis;
+            state = basis;
             int ticks = advancing ? 32 : 2;
             for (int tick = 0; tick < ticks; tick++)
             {
@@ -72,15 +74,36 @@ public sealed class ContactQueryCostOracleTests(ITestOutputHelper output)
             }
         }
         Assert.True(total > 0);
-        if (name.EndsWith("stand", StringComparison.Ordinal)) Assert.Equal(scene.Basis.Position, state.Position);
+        if (name.EndsWith("stand", StringComparison.Ordinal)) Assert.Equal(basis.Position, state.Position);
         else
         {
-            Assert.NotEqual(scene.Basis.Position, state.Position);
+            Assert.NotEqual(basis.Position, state.Position);
             Assert.True(recorded.Count > 32);
         }
-        if (name == "dry-colliders") Assert.True(selected > 0);
+        if (name == "dry-colliders")
+        {
+            Assert.True(state.Move.SupportGranted);
+            bool reportsSelectedStatics = PhysicsBackendWorlds.Default == PhysicsBackend.Bepu;
+            if (reportsSelectedStatics) Assert.True(selected > 0);
+            else Assert.Equal(0, selected);
+        }
         if (name == "shore-walk") Assert.True(large > 0);
         output.WriteLine($"QUERY_COST_ORACLE case={name}, traces={total}, distinct={recorded.Count}, large={large}, selected-statics={selected}");
+    }
+
+    [Fact]
+    public void RaisedPlatformGrantsSupportAboveAnalyticGround()
+    {
+        using var dry = ContactQueryCostCases.Create("dry-walk");
+        using var platform = new ContactQueryCostPlatformProbe(dry);
+        var command = ContactQueryCostCases.Command("dry-colliders");
+        var state = platform.Basis;
+        for (int tick = 0; tick < 8; tick++) state = platform.Step(state, command);
+
+        Assert.True(state.Move.SupportGranted);
+        float analyticHeight = dry.Colliders.MovementGroundHeight(state.Position.X, state.Position.Z);
+        Assert.True(state.Position.Y - WaterPrismScenario.Tuning.CapsuleHalfHeight > analyticHeight,
+            $"Support at {state.Position} must come from the platform above analytic height {analyticHeight:R}.");
     }
 
     [Fact]

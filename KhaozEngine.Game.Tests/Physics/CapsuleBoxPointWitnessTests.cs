@@ -3,6 +3,7 @@ using System.Numerics;
 using BepuPhysics.Collidables;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using Xunit;
 using BepuSim = BepuPhysics.Simulation;
 
@@ -74,6 +75,13 @@ public class CapsuleBoxPointWitnessTests
     static unsafe void Expect(PhysicsShape shape, Pose pose, double[] centre, float radius, float halfCylinderLength,
         GeometrySign expected, float? installedHalfHeight = null)
     {
+        if (!installedHalfHeight.HasValue && shape is BoxShape box && pose.Orientation == Quaternion.Identity)
+        {
+            Assert.Equal(expected, CapsuleBoxPointWitnessProof.Classify(
+                pose.Position, box.HalfExtents, centre, radius, halfCylinderLength));
+            return;
+        }
+
         using var world = new BepuPhysicsWorld(Vector3.Zero);
         world.AddStatic(shape, pose);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using BepuUtilities;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
 using Xunit;
@@ -53,20 +52,10 @@ public sealed class CertifiedStoredBoundsResidualTests
             out Vector3 min, out _));
         Assert.True(min.X > CapsuleGeneralSweepPolicy.MaximumStoredCoordinate);
 
-        // Evaluate the pinned transpose graph directly. Its centre lies inside the
-        // query sphere about the box origin, proving an operational initial contact.
-        var q = new QuaternionWide
-        {
-            X = new(rotation.X),
-            Y = new(rotation.Y),
-            Z = new(rotation.Z),
-            W = new(rotation.W)
-        };
-        QuaternionWide.Conjugate(q, out var inverse);
-        Vector3Wide.Broadcast(centre, out var offset);
-        QuaternionWide.TransformWithoutOverlap(offset, inverse, out var local);
-        double x = local.X[0], y = local.Y[0], z = local.Z[0];
-        Assert.True(x * x + y * y + z * z < (double)radius * radius);
+        var inverse = InstalledPoseOracle.Represented(rotation).Transpose;
+        var local = InstalledPoseOracle.RoundedPoint(inverse, InstalledPoseOracle.V.Zero,
+            InstalledPoseOracle.V.From(centre));
+        Assert.True(local.LengthSquared < InstalledPoseOracle.R.From(radius).Square());
 
         // The general domain refuses before a stored enclosure can prune this contact.
         // No stored bound admitted by GS-3 can intersect the original aperture.

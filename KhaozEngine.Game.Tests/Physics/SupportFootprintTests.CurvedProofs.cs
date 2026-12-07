@@ -3,6 +3,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using Xunit;
 using Bounds = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
 using Point = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Point;
@@ -52,8 +53,8 @@ public partial class SupportFootprintTests
         _output.WriteLine($"Anisotropic geometric={geometricContribution:R} alternate={alternatePointContribution:R} supremum=[{supremum.Lower:R}, {supremum.Upper:R}]");
 
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
-        Proof.InstalledPart part = Assert.Single(Proof.Installed(scene.World, owner));
+        StaticHandle owner = scene.InstallCurvedFixture(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
+        Proof.InstalledPart part = Assert.Single(scene.CurvedParts(owner));
         SupportFootprintRequest request = Request(x: 0.35f);
         Proof.Reading installed = Proof.Sphere(new R(-1, 4), part.Radius, R.From(request.Axis.X),
             R.From(request.Radius), R.From(request.CosMaxSlope).Square());
@@ -96,8 +97,12 @@ public partial class SupportFootprintTests
         }
         // Inverting local Y makes the independent bottom cap the upward-facing raw part.
         if (kind == 4) pose = pose with { Orientation = Quaternion.Multiply(rotation, new Quaternion(1, 0, 0, 0)) };
-        StaticHandle owner = scene.Install(shape, pose);
-        Proof.InstalledPart part = Proof.Installed(scene.World, owner).Single(p => kind switch
+        // The rotated compound cylinder's inner lift retains the backend's original binary32 centre.
+        bool rawCompoundCylinder = kind >= 3 && tilted && compound;
+        StaticHandle owner = rawCompoundCylinder ? scene.Install(shape, pose) : scene.InstallCurvedFixture(shape, pose);
+        var parts = rawCompoundCylinder && scene.Physics is BepuPhysicsWorld control
+            ? Proof.Installed(control, owner) : scene.CurvedParts(owner);
+        Proof.InstalledPart part = parts.Single(p => kind switch
         {
             3 => p.Tangent.Surface == OracleSurface.CylinderTop,
             4 => p.Tangent.Surface == OracleSurface.CylinderBottom,
@@ -116,7 +121,7 @@ public partial class SupportFootprintTests
         Assert.Equal(exact.Status, SupportFootprintOracle.Select([member], request).Status);
         if (kind is 3 or 4)
         {
-            var other = Proof.Installed(scene.World, owner).Single(p => p.Tangent.Surface ==
+            var other = parts.Single(p => p.Tangent.Surface ==
                 (kind == 3 ? OracleSurface.CylinderBottom : OracleSurface.CylinderTop));
             FootprintOracleMember? lower = SupportFootprintOracle.Curved(other.Tangent, request);
             Assert.NotNull(lower);
@@ -132,9 +137,9 @@ public partial class SupportFootprintTests
     public void CurvedOracleHorizontalBarrelEndAndAxisMissStrata(bool cylinder, bool beyondEnd)
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(cylinder ? new CylinderShape(0.25f, 1) : new CapsuleShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(cylinder ? new CylinderShape(0.25f, 1) : new CapsuleShape(0.25f, 1),
             new(Vector3.Zero, new Quaternion(0.5f, 0.5f, 0.5f, 0.5f)));
-        Proof.InstalledPart part = Proof.Installed(scene.World, owner).First();
+        Proof.InstalledPart part = scene.CurvedParts(owner).First();
         float axisZ = (float)part.Tangent.Centre.Z + (beyondEnd ? 0.75f : 0);
         SupportFootprintRequest request = Request(x: 0.35f, z: axisZ, radius: beyondEnd ? 0.5f : 0.2f);
         FootprintOracleMember member = SupportFootprintOracle.Curved(part.Tangent, request)!;
@@ -158,9 +163,9 @@ public partial class SupportFootprintTests
     public void CurvedOracleHorizontalCylinderFiniteEndAndDiscBoundaryConstrainTheMaximum()
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new CylinderShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(new CylinderShape(0.25f, 1),
             new(Vector3.Zero, new Quaternion(0.5f, 0.5f, 0.5f, 0.5f)));
-        Proof.InstalledPart part = Proof.Installed(scene.World, owner).First();
+        Proof.InstalledPart part = scene.CurvedParts(owner).First();
         Assert.Equal(OracleSurface.CylinderSide, part.Tangent.Surface);
         Assert.Equal(new Point(R.Zero, R.Zero, R.One), part.Axis);
         Assert.Equal(new R(1, 2), part.Half);
@@ -207,9 +212,9 @@ public partial class SupportFootprintTests
     public void CurvedOracleHorizontalCapsuleEndAndBarrelSeamAreAttained(bool seam)
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new CapsuleShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(new CapsuleShape(0.25f, 1),
             new(Vector3.Zero, new Quaternion(0.5f, 0.5f, 0.5f, 0.5f)));
-        Proof.InstalledPart part = Assert.Single(Proof.Installed(scene.World, owner));
+        Proof.InstalledPart part = Assert.Single(scene.CurvedParts(owner));
         SupportFootprintRequest request = Request(z: seam ? 0.5f : 0.85f);
         Proof.Reading exact = Proof.Sphere(R.Zero, part.Radius, R.From(request.Axis.Y) - part.Half,
             R.From(request.Radius), R.From(request.CosMaxSlope).Square());
@@ -244,15 +249,15 @@ public partial class SupportFootprintTests
         bool lying = kind is 3 or 5;
         Pose pose = new(new(0, kind is 2 or 4 ? -0.5f : -0.25f, 0),
             lying ? new Quaternion(0.5f, 0.5f, 0.5f, 0.5f) : Quaternion.Identity);
-        StaticHandle owner = scene.Install(shape, pose);
-        var parts = Proof.Installed(scene.World, owner);
+        StaticHandle owner = scene.InstallCurvedFixture(shape, pose);
+        var parts = scene.CurvedParts(owner);
         SupportFootprintRequest request = Request();
         FootprintOracleMember[] before = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))
             .OfType<FootprintOracleMember>().ToArray();
         Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 3);
         StaticHandle wedge = scene.Install(new BoxShape(new(0.1f, 0.1f, 0.3f)),
             new(new Vector3(0.2f, 0.25f, 0) + Vector3.Transform(new Vector3(0, -0.1f, 0), tilt), tilt));
-        Assert.True(scene.World.SweepCapsule(request.FootProposal.Probe, request.FootProposal.Start,
+        Assert.True(scene.Physics.SweepCapsule(request.FootProposal.Probe, request.FootProposal.Start,
             -Vector3.UnitY, request.FootProposal.Distance, out SweepHit hit));
         Assert.Equal(wedge, hit.Body);
         FootprintOracleMember[] after = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))
@@ -281,9 +286,9 @@ public partial class SupportFootprintTests
     public void CurvedOracleTiltedSideHasAnExactHighestWalkableBoundaryCertificate()
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new CapsuleShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(new CapsuleShape(0.25f, 1),
             new(Vector3.Zero, new Quaternion(0, 0, 0.5f, MathF.Sqrt(3) / 2)));
-        Proof.InstalledPart capsule = Assert.Single(Proof.Installed(scene.World, owner));
+        Proof.InstalledPart capsule = Assert.Single(scene.CurvedParts(owner));
         Proof.InstalledPart part = capsule with { Tangent = capsule.Tangent with { Surface = OracleSurface.CylinderSide } };
         SupportFootprintRequest request = Request(z: 0.29f, cosine: 0.8f);
         Proof.Boundary exact = Proof.WalkableBoundary(part, request);
@@ -307,9 +312,9 @@ public partial class SupportFootprintTests
     public void CurvedOracleTiltedCapAndSideShareAnAttainedRimWithIndependentNormals()
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new CylinderShape(0.25f, 0.5f),
+        StaticHandle owner = scene.InstallCurvedFixture(new CylinderShape(0.25f, 0.5f),
             new(Vector3.Zero, Quaternion.Normalize(new Quaternion(0.1f, 0.2f, 0.3f, 0.9f))));
-        var parts = Proof.Installed(scene.World, owner);
+        var parts = scene.CurvedParts(owner);
         Proof.InstalledPart side = parts.Single(p => p.Tangent.Surface == OracleSurface.CylinderSide);
         Proof.InstalledPart cap = parts.Single(p => p.Tangent.Surface == OracleSurface.CylinderTop);
         OracleVector end = cap.Tangent.Centre + cap.Tangent.Axis * cap.Tangent.HalfLength;
@@ -327,10 +332,10 @@ public partial class SupportFootprintTests
     public void CurvedOracleVerticalCapsRemainContextAndFlatCapDiscTangencySupports()
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle horizontal = scene.Install(new CylinderShape(0.25f, 0.5f),
+        StaticHandle horizontal = scene.InstallCurvedFixture(new CylinderShape(0.25f, 0.5f),
             new(Vector3.Zero, new Quaternion(0.5f, 0.5f, 0.5f, 0.5f)));
         SupportFootprintRequest request = Request(radius: 0.5f);
-        foreach (var cap in Proof.Installed(scene.World, horizontal).Where(p => p.Tangent.Surface != OracleSurface.CylinderSide))
+        foreach (var cap in scene.CurvedParts(horizontal).Where(p => p.Tangent.Surface != OracleSurface.CylinderSide))
         {
             FootprintOracleMember member = SupportFootprintOracle.Curved(cap.Tangent, request)!;
             Assert.NotNull(member);
@@ -342,8 +347,8 @@ public partial class SupportFootprintTests
             Assert.Equal((double.NegativeInfinity, double.NegativeInfinity), SupportFootprintOracle.PerPointSupremum(cap.Tangent, request));
             _output.WriteLine($"Vertical cap {cap.Tangent.ElementId} attainedHeight=0.25 geometric=none perPoint=empty");
         }
-        StaticHandle upright = scene.Install(new CylinderShape(0.25f, 0.5f), Pose.At(new(0, -0.5f, 0)));
-        Proof.InstalledPart flat = Proof.Installed(scene.World, upright).Single(p => p.Tangent.Surface == OracleSurface.CylinderTop);
+        StaticHandle upright = scene.InstallCurvedFixture(new CylinderShape(0.25f, 0.5f), Pose.At(new(0, -0.5f, 0)));
+        Proof.InstalledPart flat = scene.CurvedParts(upright).Single(p => p.Tangent.Surface == OracleSurface.CylinderTop);
         request = Request(x: 0.5f, radius: 0.25f, cosine: 1);
         FootprintOracleMember tangent = SupportFootprintOracle.Curved(flat.Tangent, request)!;
         FootprintOracleWitness witness = Assert.Single(tangent.Witnesses);
@@ -359,9 +364,9 @@ public partial class SupportFootprintTests
     public void CurvedOracleTiltedCapDiscIntersectionIsTheOnlyMaximumStratum()
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new CylinderShape(0.25f, 0.5f), new(new(0.45f, -0.4f, 0.25f),
+        StaticHandle owner = scene.InstallCurvedFixture(new CylinderShape(0.25f, 0.5f), new(new(0.45f, -0.4f, 0.25f),
             Quaternion.Normalize(new Quaternion(0, 0, MathF.Sqrt(0.1f), MathF.Sqrt(0.9f)))));
-        Proof.InstalledPart cap = Proof.Installed(scene.World, owner).Single(p => p.Tangent.Surface == OracleSurface.CylinderTop);
+        Proof.InstalledPart cap = scene.CurvedParts(owner).Single(p => p.Tangent.Surface == OracleSurface.CylinderTop);
         SupportFootprintRequest request = Request();
         FootprintOracleMember member = SupportFootprintOracle.Curved(cap.Tangent, request)!;
         FootprintOracleWitness witness = Assert.Single(member.Witnesses);

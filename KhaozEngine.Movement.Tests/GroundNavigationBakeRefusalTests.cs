@@ -1,10 +1,10 @@
+using KhaozEngine.Physics;
 using System;
 using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using KhaozEngine.Movement;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using static KhaozEngine.Tests.Movement.GroundNavigationBakeRoundTripTests;
 
@@ -463,7 +463,7 @@ public class GroundNavigationBakeRefusalTests
     {
         var options = new PhysicsNavBakeOptions(-8f, -8f, 8f, 8f, 0.25f, 5f, 6f, 0.8f, 4096, 4096);
         NavBakeProfile[] profiles = [new("player", GroundTraversalProbeTests.Tuning, default)];
-        using BepuPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
+        using IPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
         using PhysicsNavBake capture = PhysicsNavBake.Capture(new GroundMoveContext((_, _) => 0f, physics: world), options, _ => 0u);
         GroundNavigationBake bake = GroundNavigationBake.Create(capture, Sources(), profiles);
         return new Baked(bake, new NavBakeExpectation(options, Sources(), profiles), Write(bake));

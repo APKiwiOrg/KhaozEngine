@@ -29,6 +29,30 @@ internal sealed class ContactTickWorkspace
     /// producer's analytic sample and binding run for every read, hit or miss.</summary>
     internal SupportRequestMemo SupportMemo { get; } = new();
 
+    private PhysicsEvidenceVisitor? _groundRangeVisitor;
+    private bool _groundRangeObstructed;
+
+    internal bool GroundRangeUnobstructed(IPhysicsStaticEvidence evidence, IPhysicsQueryLease physics,
+        Vector3 lower, Vector3 upper)
+    {
+        bool enclosing = _groundRangeObstructed;
+        _groundRangeObstructed = false;
+        try
+        {
+            // Only the selected receiver can certify its own exclusions.
+            var captured = evidence.CaptureStaticEvidence(physics, lower, upper, SupportFootprintResult.MaximumElements,
+                _groundRangeVisitor ??= ObstructGroundRange);
+            return captured == PhysicsEvidenceStatus.Complete && !_groundRangeObstructed;
+        }
+        finally { _groundRangeObstructed = enclosing; }
+    }
+
+    private bool ObstructGroundRange(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+    {
+        _groundRangeObstructed = true;
+        return false;
+    }
+
     internal void Enter(MovementQueryLease lease)
     {
         if (_lease is not null) throw new InvalidOperationException("The contact workspace is already borrowed.");

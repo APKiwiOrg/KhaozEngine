@@ -97,7 +97,7 @@ public partial class ContactLeasedQueryTests
                 coyotePressed |= coyoteJump;
                 bufferPressed |= bufferedJump;
                 dry = ContactController.Step(dry, direction, 0.5f, scenario == "commitment", jump, dt,
-                    Height, tuning, analytic ? Normal : null, geometry.World, null, null);
+                    Height, tuning, analytic ? Normal : null, geometry.Physics, null, null);
                 using var scene = new QueryScene(geometry);
                 if (analytic)
                     scene.Environment.OnAnalyticGround = (in MovementSupportRequest request, out MovementAnalyticGround? ground) =>

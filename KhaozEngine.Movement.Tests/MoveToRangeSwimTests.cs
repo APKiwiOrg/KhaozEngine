@@ -1,10 +1,11 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using static KhaozEngine.Tests.Movement.MoveToRangeTests;
 
@@ -36,7 +37,7 @@ public class MoveToRangeSwimTests
         const float groundY = 100_000f, dt = 0.1f;
         MoveTuning tuning = Tuning with { CapsuleHalfHeight = 0.9f, SwimEnterDepthFraction = 0.5f,
             SwimExitDepthFraction = 0.4f };
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.Rebase(new(0, groundY, 0));
         var body = new MoveState { Position = new(0, groundY + tuning.CapsuleHalfHeight, 0), Grounded = true };
         float surfaceY = body.Position.Y;
@@ -182,7 +183,7 @@ public class MoveToRangeSwimTests
     [Fact]
     public void SwimPermissionRequiresAnAquaticProfile()
     {
-        using BepuPhysicsWorld world = AquaticProfileTests.ChannelWorld();
+        using IPhysicsWorld world = AquaticProfileTests.ChannelWorld();
         using PhysicsNavBake capture = PhysicsNavBake.Capture(Channel(world), AquaticProfileTests.Wet, _ => 0u);
         GroundNavigation ground = capture.BuildProfile(Duck, default);
         GroundNavigation aquatic = capture.BuildProfile(Duck, default, new GroundProfileOptions { Aquatic = true });
@@ -196,7 +197,7 @@ public class MoveToRangeSwimTests
     [Fact]
     public void DefaultOptionsLeaveSwimmingBodiesSuspended()
     {
-        using BepuPhysicsWorld world = AquaticProfileTests.ChannelWorld();
+        using IPhysicsWorld world = AquaticProfileTests.ChannelWorld();
         GroundMoveContext context = Channel(world);
         using PhysicsNavBake capture = PhysicsNavBake.Capture(context, AquaticProfileTests.Wet, _ => 0u);
         GroundNavigation aquatic = capture.BuildProfile(Duck, default, new GroundProfileOptions { Aquatic = true });
@@ -233,7 +234,7 @@ public class MoveToRangeSwimTests
         SpeedScale = 1f,
     };
 
-    internal static GroundMoveContext Channel(BepuPhysicsWorld world) => new(AquaticProfileTests.ChannelGround,
+    internal static GroundMoveContext Channel(IPhysicsWorld world) => new(AquaticProfileTests.ChannelGround,
         physics: world, medium: AquaticProfileTests.ChannelMedium);
 
     private static MoveToRange Mover(RouteApproachOptions options)

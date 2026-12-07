@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using Xunit;
 
@@ -16,15 +16,18 @@ internal sealed class AnalyticSlopedMovementEnvironment : IDisposable
 {
     const float Skin = 0.001f;
     public const float Error = 0.00001f;
+    public const float SolidHalfThickness = 0.1f;
     readonly bool _ceiling;
     readonly float _slope;
     readonly float _height;
     readonly double _length;
     readonly IPhysicsWorldQueryView _view;
-    public BepuPhysicsWorld Physics { get; } = new(Vector3.Zero);
+    public IPhysicsWorld Physics { get; } = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
     public MovementQueryLease Lease { get; }
     public bool MissingDependency;
     public Vector3 WetNormal { get; }
+    public StaticHandle Solid { get; }
+    public Pose AuthoredSolidPose { get; }
     public static readonly MovementSpaceKey Room = new("world", "room");
     public static readonly MovementDomainKey Water = new("world", "water");
     public static readonly MovementQueryIdentity Identity = new("closure", 1u, "scope");
@@ -41,8 +44,9 @@ internal sealed class AnalyticSlopedMovementEnvironment : IDisposable
         WetNormal = new Vector3((float)(-sign * slope / _length), (float)(sign / _length), 0f);
         Vector3 upward = Vector3.Normalize(new Vector3(-slope, 1f, 0f));
         Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.Atan(slope));
-        Vector3 centre = Vector3.UnitY * height + upward * (ceiling ? 0.1f : -0.1f);
-        Physics.AddStatic(new BoxShape(new Vector3(10f, 0.1f, 10f)), new Pose(centre, rotation));
+        Vector3 centre = Vector3.UnitY * height + upward * (ceiling ? SolidHalfThickness : -SolidHalfThickness);
+        AuthoredSolidPose = new Pose(centre, rotation);
+        Solid = Physics.AddStatic(new BoxShape(new Vector3(10f, SolidHalfThickness, 10f)), AuthoredSolidPose);
         _view = Physics.CreateQueryViewExcludingStatics([]);
         var frame = new MovementFrameDescriptor(WorldFrame.Origin, Vector3.Zero, 1ul);
         var scope = new MovementQueryScope(new Vector3(-8f), new Vector3(8f), 0f, 0f, Room, Identity, frame);

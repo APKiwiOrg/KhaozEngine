@@ -6,6 +6,7 @@ using KhaozEngine.NetWorld;
 using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Tests.NetWorld.Fixtures;
+using KhaozEngine.Tests.Physics;
 using KhaozEngine.Tests.WaterPrismCensus;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -59,8 +60,17 @@ public partial class PlayerColdPlacementTests
         }
         output.WriteLine($"{history}: proposal-hits={proposalHits}, bypasses={proposalBypasses}, " +
             $"small-hits={smallHits}, result-hits={resultHits}, uncached-cleared={cleared}");
-        Assert.True(proposalHits > 0, "Optimized history must execute proposal-cache hits.");
-        Assert.True(proposalBypasses > 0, "Uncached history must execute the original admission predicate.");
+        bool usesProposalMemo = PhysicsBackendWorlds.Default == PhysicsBackend.Bepu;
+        if (usesProposalMemo)
+        {
+            Assert.True(proposalHits > 0, "Optimized history must execute proposal-cache hits.");
+            Assert.True(proposalBypasses > 0, "Uncached history must execute the original admission predicate.");
+        }
+        else
+        {
+            Assert.Equal(0, proposalHits);
+            Assert.Equal(0, proposalBypasses);
+        }
         if (history == "flat-water") Assert.True(resultHits > 0, "Flat water must replay the result tier.");
         if (history is "shore" or "motion" or "reconcile" or "rebase")
             Assert.True(smallHits + resultHits > 0, "Shore history must execute water-cache hits.");

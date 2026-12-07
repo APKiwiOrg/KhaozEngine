@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
@@ -14,11 +14,11 @@ public class OrdinaryMovementEnvironmentTests
     [Fact]
     public void OrdinaryPinAuthenticatesWorldIdentityFrameAndGeneration()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var field = new ObservedField(MovementWaterField.Level("world", 0, -4));
         var tuning = OrdinaryContactScene.DefaultTuning;
         OrdinaryMovementRegistration registration;
-        using (var read = world.AcquireQueryReadLease()) registration = OrdinaryMovementRegistration.CreateBuilder(
+        using (var read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease()) registration = OrdinaryMovementRegistration.CreateBuilder(
             "world", world, new(new(-20, -4, -20), new(20, 4, 20), 0, 0)).Build(read);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var provider = new OrdinaryMovementEnvironment(view, registration, tuning, (_, _) => 0, null,
@@ -106,10 +106,10 @@ public class OrdinaryMovementEnvironmentTests
     [Fact]
     public void BorrowedViewsSurviveDisposalAndOwnedReadsRefuseDisposal()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var tuning = OrdinaryContactScene.DefaultTuning;
         OrdinaryMovementRegistration registration;
-        using (var read = world.AcquireQueryReadLease()) registration = OrdinaryMovementRegistration.CreateBuilder(
+        using (var read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease()) registration = OrdinaryMovementRegistration.CreateBuilder(
             "world", world, new(new(-20, -4, -20), new(20, 4, 20), 0, 0)).Build(read);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var boundary = MovementBoundary.Rectangle(-20, -20, 20, 20);
@@ -131,7 +131,7 @@ public class OrdinaryMovementEnvironmentTests
         using (ownedLease) Assert.Throws<InvalidOperationException>(owned.Dispose);
         owned.Dispose();
         owned.Dispose();
-        using var readAfter = world.AcquireQueryReadLease();
+        using var readAfter = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         readAfter.AssertCurrent();
     }
 

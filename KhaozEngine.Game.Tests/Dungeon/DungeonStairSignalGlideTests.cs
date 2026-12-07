@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -6,7 +7,6 @@ using KhaozEngine.Dungeon;
 using KhaozEngine.Game;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Windowing;
 using Xunit;
@@ -68,7 +68,7 @@ namespace KhaozEngine.Tests.Dungeon
             var plot = new DungeonPlotTransform(0f, 0f, 0f, 0f);
             DungeonStampResult stamp = DungeonStamp.Build(layout, kit, plot);
 
-            IPhysicsWorld world = new BepuPhysicsWorld();
+            IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             foreach ((PhysicsShape shape, Pose pose) in stamp.Statics) world.AddStatic(shape, pose);
             world.Step(Dt);
 

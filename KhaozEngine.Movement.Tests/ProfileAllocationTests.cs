@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -61,7 +61,7 @@ public class ProfileAllocationTests
             new PhysicsNavBakeOptions(-1.5f, -0.5f, 1.5f, 0.5f, 1f, 5f, 6f, 0.8f, 128, 512), _ => 0u))
             warm.BuildProfile(Tuning, default);
 
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(9f, 0.1f, 9f)), Pose.At(new Vector3(0f, -0.1f, 0f)));
         using var bake = PhysicsNavBake.Capture(new GroundMoveContext((_, _) => 0f, physics: world),
             new PhysicsNavBakeOptions(-8f, -8f, 8f, 8f, 0.25f, 5f, 6f, 0.8f, 4096, 4096), _ => 0u);

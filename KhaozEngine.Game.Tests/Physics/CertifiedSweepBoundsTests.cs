@@ -12,17 +12,17 @@ public sealed class CertifiedSweepBoundsTests
 {
     [Trait("Category", "PhysicsParity")]
     [Theory]
-    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    [MemberData(nameof(CertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(CertifiedCapsuleSweepTests))]
     public void RotatedBoxFarBoundsAndExcludedUnsupportedSelectionAreIndependent(bool jolt)
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
         world.AddStatic(new BoxShape(new(0.5f)), new Pose(new(100, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f)));
-        BepuCertifiedCapsuleSweepTests.Clear(BepuCertifiedCapsuleSweepTests.Read(world), 4);
+        CertifiedCapsuleSweepTests.Clear(CertifiedCapsuleSweepTests.Read(world), 4);
         // A 257-face hull stays unsupported under GS-3 as more leaf families are admitted.
-        StaticHandle hull = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.At(new(100, 0, 0)));
-        Refused(BepuCertifiedCapsuleSweepTests.Read(world));
+        StaticHandle hull = CertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.At(new(100, 0, 0)));
+        Refused(CertifiedCapsuleSweepTests.Read(world));
         using (var view = world.CreateQueryViewExcludingStatics([hull]))
-            BepuCertifiedCapsuleSweepTests.Clear(BepuCertifiedCapsuleSweepTests.Read(view), 4);
+            CertifiedCapsuleSweepTests.Clear(CertifiedCapsuleSweepTests.Read(view), 4);
         if (world is not BepuPhysicsWorld bepu) return;
 
         Mutate(bepu, simulation =>
@@ -36,11 +36,11 @@ public sealed class CertifiedSweepBoundsTests
 
     [Trait("Category", "PhysicsParity")]
     [Theory]
-    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    [MemberData(nameof(CertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(CertifiedCapsuleSweepTests))]
     public void LargeAuthoredHullPreservesSolidQueries(bool jolt)
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
-        StaticHandle body = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        StaticHandle body = CertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
         var outside = new Vector3(-3, 0.25f, 0.125f);
         var inside = new Vector3(-0.75f, 0.25f, 0.125f);
         var probe = new CapsuleShape(0.25f, 0.5f);
@@ -85,11 +85,11 @@ public sealed class CertifiedSweepBoundsTests
 
     [Trait("Category", "PhysicsParity")]
     [Theory]
-    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    [MemberData(nameof(CertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(CertifiedCapsuleSweepTests))]
     public void LargeAuthoredHullReportsInsideRayInBothDirections(bool jolt)
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
-        StaticHandle body = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        StaticHandle body = CertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
         // The radial coordinates of prism vertex 43 scaled inward by one binary32 step from one.
         var origin = new Vector3(0, 3.9143424f, 6.976956f);
         using (var excluded = world.CreateQueryViewExcludingStatics([body]))
@@ -110,25 +110,25 @@ public sealed class CertifiedSweepBoundsTests
 
     [Trait("Category", "PhysicsParity")]
     [Theory]
-    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    [MemberData(nameof(CertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(CertifiedCapsuleSweepTests))]
     public void ScaledOverCapHullPreservesSelectionWideRefusal(bool jolt)
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
         var shape = PhysicsShapeScale.Uniform(OverFaceCapHull(), 0.125f);
         var hull = world.AddStatic(shape, Pose.At(new(100, 0, 0)));
 
-        Refused(BepuCertifiedCapsuleSweepTests.Read(world, Pose.Identity));
+        Refused(CertifiedCapsuleSweepTests.Read(world, Pose.Identity));
         using var excluded = world.CreateQueryViewExcludingStatics([hull]);
-        BepuCertifiedCapsuleSweepTests.Clear(BepuCertifiedCapsuleSweepTests.Read(excluded, Pose.Identity), 4);
+        CertifiedCapsuleSweepTests.Clear(CertifiedCapsuleSweepTests.Read(excluded, Pose.Identity), 4);
     }
 
     [Trait("Category", "PhysicsParity")]
     [Theory]
-    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    [MemberData(nameof(CertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(CertifiedCapsuleSweepTests))]
     public void LargeAuthoredHullRequiresPositiveDepthForPenetration(bool jolt)
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
-        BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        CertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
         var capsule = new CapsuleShape(0.25f, 0.5f);
 
         Assert.False(world.ComputePenetration(capsule, Pose.At(new(1.25f, 0, 0)), out Vector3 tangent));
@@ -157,8 +157,8 @@ public sealed class CertifiedSweepBoundsTests
     [MemberData(nameof(TouchingHullSweeps))]
     public void LargeAuthoredHullSweepResolvesInitialCapContact(bool jolt, float directionX, float range)
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
-        var hull = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        var hull = CertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
 
         const float tangentX = -1.25f;
         const float margin = 1f / 1024;
@@ -213,8 +213,8 @@ public sealed class CertifiedSweepBoundsTests
     [MemberData(nameof(TranslatedRimCases))]
     public void TranslatedHullPreservesOneStepGapAndOverlap(bool jolt, bool overlaps, bool vertex)
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
-        var hull = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.At(new(0, -8, 0)));
+        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        var hull = CertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.At(new(0, -8, 0)));
         float y = vertex ? 0.75f : 0.875f;
         var pose = Pose.At(new(vertex ? 1.375f : 0, overlaps ? MathF.BitDecrement(y) : MathF.BitIncrement(y), 0));
         var capsule = new CapsuleShape(0.625f, 0.5f);
@@ -251,8 +251,8 @@ public sealed class CertifiedSweepBoundsTests
 
     private static void AssertRimTouch(bool jolt, float directionX, float range, Vector3 center)
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
-        var hull = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        var hull = CertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
         Assert.True(world.SweepCapsule(new CapsuleShape(0.625f, 0.5f), Pose.At(center),
             Vector3.UnitX * directionX, range, out SweepHit hit));
         Assert.Equal(hull, hit.Body);

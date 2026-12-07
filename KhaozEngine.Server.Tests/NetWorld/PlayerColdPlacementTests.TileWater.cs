@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using KhaozEngine.Tests.TileWorld.Physics;
@@ -28,7 +28,7 @@ public partial class PlayerColdPlacementTests
             }
         document.SetCornerHeightCm(60, 3, 0, 2);
         var colliders = TileWorldColliders.Build(document, TileWorldPhysicsTestData.Catalogs(), "water-world");
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var installed = colliders.AddTo(physics);
         var tuning = Fixtures.OrdinaryPlayerWorld.Tuning with { Water = new(mode, 7) };
         using var simulator = new PlayerMoveSimulator(colliders.MovementGroundHeight, tuning,

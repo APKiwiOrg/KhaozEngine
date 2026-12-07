@@ -18,7 +18,7 @@ public partial class ExplicitCharacterMovementTests
         var state = scene.State(new(0, 0.752f, 0), grounded: true);
         var water = new WaterTraversalPolicy(WaterTraversalMode.SurfaceSwimmer, 30);
         MoveState dry = ContactController.Step(state.State, Vector2.Zero, 0, false, true,
-            0.1f, (_, _) => -1000, Tuning, null, dryScene.World, null, null);
+            0.1f, (_, _) => -1000, Tuning, null, dryScene.Physics, null, null);
         Assert.Equal(7, dry.VerticalVelocity);
         Assert.True(dry.SupportGranted);
         Assert.False(dry.Grounded);
@@ -96,10 +96,10 @@ public partial class ExplicitCharacterMovementTests
         var input = scene.State(new(0, 0.402f, 0), grounded: true);
         // Required shell span is 2 * 0.4 - 0.4 = 0.4, below its diameter 2 * 0.25 = 0.5.
         var failure = Assert.Throws<ArgumentException>(() => ContactController.Step(input.State,
-            Vector2.UnitX, 1, false, false, 1, (_, _) => -1000, tuning, null, dry.World, null, null));
+            Vector2.UnitX, 1, false, false, 1, (_, _) => -1000, tuning, null, dry.Physics, null, null));
         Assert.Equal("tuning", failure.ParamName);
         // Only the shell span reads the half height, so the same call at the valid one must be admitted.
-        ContactController.Step(input.State, Vector2.UnitX, 1, false, false, 1, (_, _) => -1000, Tuning, null, dry.World,
+        ContactController.Step(input.State, Vector2.UnitX, 1, false, false, 1, (_, _) => -1000, Tuning, null, dry.Physics,
             null, null);
         var result = ExplicitCharacterMovement.StepTowards(input, Vector2.UnitX, false, 1, tuning,
             new(WaterTraversalMode.WadeOnly), scene.Lease);

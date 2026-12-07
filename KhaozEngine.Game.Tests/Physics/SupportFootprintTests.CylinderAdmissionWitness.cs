@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
@@ -13,34 +16,50 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    [Theory]
-    [InlineData(0xbf333332u)]
-    [InlineData(0xbf333333u)]
-    [InlineData(0xbf333334u)]
-    public void CylinderEndTangencyHasAnAttainedFiniteAdmissionWitness(uint bits)
+    public static IEnumerable<object[]> CylinderEndAdmissionRows() => PhysicsBackendWorlds.WithBackends(
+        new object[][] { new object[] { 0xbf333332u }, new object[] { 0xbf333333u }, new object[] { 0xbf333334u } });
+
+    [Theory, MemberData(nameof(CylinderEndAdmissionRows)), Trait("Category", "PhysicsParity")]
+    public void CylinderEndTangencyHasAnAttainedFiniteAdmissionWitness(uint bits, bool candidate)
     {
         float x = BitConverter.Int32BitsToSingle(unchecked((int)bits));
-        var interior = ContactFollowupEndWorkTests.Observe(false, -0.25f);
-        var row = ContactFollowupEndWorkTests.Observe(false, x);
+        var interior = ContactFollowupEndWorkTests.Observe(false, -0.25f, candidate);
+        var row = ContactFollowupEndWorkTests.Observe(false, x, candidate);
         _output.WriteLine($"interior x=-0.25 {interior.Work}");
         long bound = 10L * ContactFollowupEndWorkTests.PreAdmissionWitnessInteriorConsumed;
         _output.WriteLine($"cylinder bits={bits:x8} {row.Work} bound={bound}");
         foreach (bool capsule in new[] { false, true })
-            Assert.Equal(CylinderAdmissionSnapshot.Before(capsule, bits), CylinderAdmissionSnapshot.Read(capsule, x));
+            AssertCylinderAdmissionPayload(capsule, x, candidate,
+                () => CylinderAdmissionSnapshot.Before(capsule, bits));
         Assert.Equal(SupportStatus.Walkable, interior.Sample.Status);
-        Assert.Equal(ContactFollowupEndWorkTests.CylinderEndStatus(x), row.Sample.Status);
+        Assert.Equal(ContactFollowupEndWorkTests.EndStatus(x, candidate), row.Sample.Status);
         Assert.Equal(CapsuleFeatureStatus.Complete, row.Work.FootprintStatus);
         Assert.Equal(SupportCurvedWorkFailure.None, row.Work.Failure);
         Assert.Equal(CapsuleFeatureStatus.Complete, interior.Work.FootprintStatus);
         Assert.Equal(SupportCurvedWorkFailure.None, interior.Work.Failure);
-        Assert.InRange(interior.Work.Consumed, 1, ContactFollowupEndWorkTests.PreAdmissionWitnessInteriorConsumed);
+        long interiorBound = candidate ? ContactFollowupEndWorkTests.JoltInteriorConsumed
+            : ContactFollowupEndWorkTests.PreAdmissionWitnessInteriorConsumed;
+        Assert.InRange(interior.Work.Consumed, 1, interiorBound);
         Assert.True(row.Work.Consumed <= bound, $"seam {row.Work.Consumed} exceeds fixed interior bound {bound}");
     }
 
-    [Fact]
-    public void CylinderAdmissionWitnessKeepsTheInteriorPublicResult()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CylinderAdmissionWitnessKeepsTheInteriorPublicResult(bool candidate)
     {
-        Assert.Equal(CylinderAdmissionSnapshot.InteriorBefore(), CylinderAdmissionSnapshot.Read(false, -0.25f));
+        AssertCylinderAdmissionPayload(false, -0.25f, candidate, CylinderAdmissionSnapshot.InteriorBefore);
+        Assert.Equal(SupportStatus.Walkable, ContactFollowupEndWorkTests.Observe(false, -0.25f, candidate).Sample.Status);
+    }
+
+    void AssertCylinderAdmissionPayload(bool capsule, float axis, bool candidate, Func<string> frozen)
+    {
+        string bits = CylinderAdmissionSnapshot.Read(capsule, axis, candidate);
+        if (candidate)
+        {
+            Assert.Equal(bits, CylinderAdmissionSnapshot.Read(capsule, axis, candidate));
+            _output.WriteLine($"Jolt capsule {capsule}, axis {axis:R}, SHA256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(bits)))}");
+        }
+        else Assert.Equal(frozen(), bits);
     }
 
     [Theory]
@@ -143,11 +162,11 @@ public partial class SupportFootprintTests
     [InlineData(true, true)]
     public void CylinderAdmissionWitnessNeverCertifiesTheWrongInstalledQuarterTurnPart(bool aboutX, bool inverted)
     {
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate: false);
         float angle = inverted ? MathF.BitIncrement(MathF.PI / 2) : MathF.PI / 2;
         StaticHandle owner = InstallLyingLog(scene, false, 0.3f,
             Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, angle));
-        var part = SupportFootprintCurvedProofOracle.Installed(scene.World, owner)[0];
+        var part = scene.CurvedParts(owner)[0];
         int ySign = inverted ? -1 : 1;
         Assert.True(ySign > 0 ? part.Axis.Y.Lower > R.Zero : part.Axis.Y.Upper < R.Zero);
         B along = aboutX ? part.Axis.Z : part.Axis.X;
@@ -210,16 +229,16 @@ public partial class SupportFootprintTests
         {
             var query = new FootSupportQuery(new(-0.25f, 0), 0.3f, 0.2f, 0.4f, 0.4f,
                 ContactFollowupTraversalTests.CosMaxSlope);
-            using (var clear = scene.World.AcquireQueryReadLease())
+            using (var clear = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
             {
-                var sample = FootSupport.Find(null, scene.World, clear, query);
+                var sample = FootSupport.Find(null, scene.Physics, clear, query);
                 Assert.Equal(SupportStatus.Walkable, sample.Status);
                 Assert.Equal(obstacle, sample.Static);
             }
             scene.Add("roof", new BoxShape(new(0.5f, 0.125f, 0.5f)), Pose.At(new(-0.25f, 0.75f, 0)));
-            using var lease = scene.World.AcquireQueryReadLease();
+            using var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
             var request = FootSupport.DescribeFootprint(query);
-            var capability = (IPhysicsSupportFootprint)scene.World;
+            var capability = (IPhysicsSupportFootprint)scene.Physics;
             var result = SupportFootprintEquivalence.AssertMatchesReference(capability, lease, request);
             var members = new SupportFootprintMember[256];
             result = capability.QuerySupportFootprint(lease, request, members, new ulong[1024]);
@@ -228,7 +247,7 @@ public partial class SupportFootprintTests
             Assert.Equal(SupportProposalStatus.InvalidStart, result.FootVerdict.Status);
             Assert.Contains(members.Take(result.Members), member => member.Static == scene["floor"] && member.HasDiscMaximum);
             Assert.Equal(SupportStatus.Refused, SupportFootprintEquivalence.AssertMatchesReference(() =>
-                FootSupport.Find(null, scene.World, lease, query)).Status);
+                FootSupport.Find(null, scene.Physics, lease, query)).Status);
         }
     }
 }

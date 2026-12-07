@@ -27,8 +27,8 @@ public sealed class ContactNavigationProofReuseProtectionTests
 
         GroundNavigation Build(string fixture)
         {
-            var reference = ContactNavigationReuseFixture.Build(fixture, ContactNavigationReuseMode.Off, 1);
-            var candidate = ContactNavigationReuseFixture.Build(fixture, mode, 3);
+            var reference = ContactNavigationReuseFixture.Build(fixture, ContactNavigationReuseMode.Off, 1, candidate: false);
+            var candidate = ContactNavigationReuseFixture.Build(fixture, mode, 3, candidate: false);
             Assert.Equal(GroundNavigationBakeRoundTripTests.Write(reference.Bake), GroundNavigationBakeRoundTripTests.Write(candidate.Bake));
             return candidate.Bake.GetProfile("player");
         }
@@ -156,7 +156,7 @@ public sealed class ContactNavigationProofReuseProtectionTests
     public void ArrivalReuseKeepsEuclideanEqualityAndAdjacentFloats(float originX, float originY, float originZ, int budget)
     {
         Vector3 origin = new(originX, originY, originZ);
-        using var scene = new OrdinaryContactScene(Tuning, origin: origin,
+        using var scene = new OrdinaryContactScene(Tuning, origin: origin, candidate: false,
             install: (world, builder) => Box(world, builder, "floor", new(-8, -0.25f, -8), new(8, 0, 8)));
         using var context = Context(scene);
         using var capture = PhysicsNavBake.Capture(context, Options with { MaxEdgeProbeSteps = budget }, _ => 0);

@@ -301,7 +301,7 @@ id is `KhaozEngine.Sharding`, not `KhaozEngine.World`, because a World package s
 ## Build and CI
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
-normally while the [five guarded workflows](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
+normally while the [held validation lanes](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
 their PR jobs. M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches GPU
 validation separately. Landing and milestone gates carry neither label and run every leg.
 
@@ -338,11 +338,16 @@ Canonical project selection uses actual file identity, never a basename match. O
 native engine shards never run or discover the tooling suite. `tooling-validation.yml` owns its free
 three-OS validation and the prerequisite gate for separately authorized renderer campaigns.
 Its `select` job is bounded at five minutes and watches the inputs of the free tooling suites
-on main pushes and pull requests. A new commit on a pull request cancels older runs in its PR group.
+on main pushes. For pull requests, Product CI Scope passes the selected suites to the callee and
+its result gate requires each caller-selected suite to succeed. A new commit on a pull request
+cancels older runs in its PR group.
 Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
 group, so no later event can interrupt a renderer prerequisite and a retried older run cannot cancel
-the current commit's run. Product CI runs its registered tooling fixtures on a full or tooling
-selection.
+the current commit's run. Before publishing a Product CI label-removal verdict, `CI passed` checks
+the newest completed run for the same pull request and head. That run and its latest attempt's
+`CI passed` job must both succeed. Any other matching unfinished run blocks the verdict. For fork
+runs without a pull request association, the lookup matches the head SHA.
+Product CI runs its registered tooling fixtures on a full or tooling selection.
 
 Every workflow job has a time limit, so a hung step stops long before the six hour default. The
 jobs on the release path, in `ci.yml`, `cross-platform-gpu.yml` and `gpu-hosted-bench.yml`, take
@@ -420,14 +425,15 @@ full runs and changes that reach the water inputs. A change to ignored prose omi
 ARM64 differential uses the osx-arm64 native stage. The Linux and ARM64 physics lanes use same-run
 native artifacts or parts verified by Scope, which schedules a native build when retained parts
 are unavailable. The script and hook fixtures run on full runs and
-changes that reach their inputs. `CI passed` reports the verdict. A main push or nightly can reuse
-a recent compatible full pass
-on the exact tree. A manual Product CI run forces full validation.
+changes that reach their inputs. `CI passed` reports the verdict. A label-free, full-scope PR
+validates all of its lanes and records the tested tree after the full audit passes. A main push
+or nightly can reuse a compatible full pass on the exact tree. A manual Product CI run forces
+full validation.
 
 The hosted [native correctness workflows](CROSS-PLATFORM.md#other-native-correctness-workflows)
 use the same dependency scope on pull requests and main pushes. Scope explains a skip before
-the test jobs get runners. Staggered Sunday runs check all native cases. Product CI reports the
-only `CI passed` check and does not wait for native correctness.
+the test jobs get runners. Staggered Sunday runs check all native cases. Product CI includes the
+selected PR GPU, terrain and tooling jobs in its `CI passed` verdict.
 
 The release workflow `ci` retains its manual and tag paths. A manual run restores, builds, tests
 and packs, executes the three SQL Server jobs and never publishes. A tag push reuses the hosted
@@ -517,7 +523,7 @@ admit the bundled glibc files only on glibc hosts.
 The local-feed wrapper validates an explicit `KHAOZ_NATIVE_STAGE`. When unset, it looks in
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/`, keyed by the Git
 tree ID of `native/`. On a cache miss it uses `gh` to download and validate artifacts from the
-newest successful Product CI run with the matching inventory, then caches the verified stage.
+newest successful Product CI run with matching inventory, then caches the verified stage.
 A pull request artifact is eligible only if its head is reachable from the packing commit or a
 fetched ref from the canonical origin.
 `--dry-run` resolves and reports the stage and feed. If the stage is unavailable, dispatch

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
@@ -16,15 +17,16 @@ public sealed class SupportCostRoofOracleTests(ITestOutputHelper output)
     // A paced climb along +X from the floor toward a 0.25 tread at x 0.3, beside a ceiling over z 0.1 and beyond, its
     // underside at 1.85. The roof point that stops the climb is the ceiling's edge, off the axis, where the capsule's
     // rounded top lies below its apex.
-    [Fact]
-    public void AnOffAxisRoofLimitIsWhereThePacedBodyStops()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void AnOffAxisRoofLimitIsWhereThePacedBodyStops(bool candidate)
     {
-        using var scene = new SupportFootprintScene();
-        scene.Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
-        scene.Install(new BoxShape(new(1.35f, 0.125f, 2)), Pose.At(new(1.65f, 0.125f, 0)));
-        scene.Install(new BoxShape(new(2, 0.1f, 1)), Pose.At(new(0, 1.95f, 1.1f)));
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, lease, Tuning);
+        using var scene = new SupportFootprintScene(candidate);
+        Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
+        Install(new BoxShape(new(1.35f, 0.125f, 2)), Pose.At(new(1.65f, 0.125f, 0)));
+        Install(new BoxShape(new(2, 0.1f, 1)), Pose.At(new(0, 1.95f, 1.1f)));
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, lease, Tuning);
         const float dt = 1f / 30f;
         double budget = (double)Tuning.MaxStepClimbSpeed * dt;
         GroundStepResult result = GroundCore.Step(Vector3.Zero, new Vector2(Tuning.WalkSpeed * dt, 0), dt, Tuning,
@@ -47,5 +49,38 @@ public sealed class SupportCostRoofOracleTests(ITestOutputHelper output)
         // A lag beyond the roof limit fails, though a flat top model would have excused it.
         Assert.True(limit - 0.005 > flatTop - 0.001);
         Assert.False(SupportCostExecution.PacedEndReaches(limit - 0.005, 0.25, 0, budget, limit));
+
+        void Install(BoxShape box, Pose pose)
+        {
+            if (candidate) SupportFootprintSourceFixture.InstallPolyhedron(scene, box, pose);
+            else scene.Install(box, pose);
+        }
+    }
+
+    public static IEnumerable<object[]> AuthoredCostRows() => PhysicsBackendWorlds.WithBackends([["box"], ["hull"], ["mesh"]]);
+
+    [Theory, MemberData(nameof(AuthoredCostRows)), Trait("Category", "PhysicsParity")]
+    public void DryCostTickKeepsItsAuthoredSupportAndPlacement(string kind, bool candidate)
+    {
+        var row = new SupportCostRow("flat " + kind);
+        using var execution = new SupportCostExecution(row, "DryTick", SupportGateCostScenes.AuthoredFlat(kind, candidate));
+        var reads = new List<SupportFindObservation>();
+        var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true) with { Find = reads.Add });
+        SupportCostOutput tick;
+        try { tick = execution.Invoke(); }
+        finally { SupportQueryDiagnostics.Exchange(prior); }
+
+        Assert.NotEmpty(reads);
+        bool matched = true;
+        foreach (var read in reads)
+        {
+            execution.CheckFind(read, out bool agrees);
+            matched &= agrees;
+        }
+        var checkedTick = execution.CheckGeometry(tick, matched);
+        Assert.True(checkedTick.GeometryMatchesOracle);
+        Assert.True(checkedTick.GeometryPassed);
+        Assert.InRange(Math.Abs(checkedTick.EndFeet.Y), 0, 0.001);
+        Assert.True(checkedTick.Motion.X > 0);
     }
 }

@@ -55,7 +55,7 @@ public sealed class SupportMemberRiseTests(ITestOutputHelper output)
     public void SlopedOverhungEdgeRiseIsNotAStepPart()
     {
         using FootSupportScene scene = SlopedEdge();
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, scene.Lease, Tuning);
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, scene.Lease, Tuning);
         SupportSample start = SlopedEdgeStart(scene, queries);
         GroundSeatResult seat = GroundSeat.Resolve(queries, start, new(-0.18f, 1), start.Height, new(-0.18f, 1.1f),
             Vector2.UnitY, FootRadius, Tuning, CosMaxSlope);
@@ -75,7 +75,7 @@ public sealed class SupportMemberRiseTests(ITestOutputHelper output)
     public void WalkingAlongASlopedOverhungEdgeIsNotThrottled()
     {
         using FootSupportScene scene = SlopedEdge();
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, scene.Lease, Tuning);
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, scene.Lease, Tuning);
         SupportSample start = SlopedEdgeStart(scene, queries);
         const float dt = 1f / 30f;
         var feet = new Vector3(-0.18f, start.Height, 1);
@@ -111,7 +111,7 @@ public sealed class SupportMemberRiseTests(ITestOutputHelper output)
     public void RampTopEdgeEndingInADropChargesNoStepPart(float startX, float x)
     {
         using FootSupportScene scene = Ramp(SceneVariant.Box, 2 * MathF.Tan(Radians(20)));
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, scene.Lease, Tuning);
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, scene.Lease, Tuning);
         const double lag = 0.05, budget = 0.02;
         SupportSample start = Find(queries, new(startX, 0), 0.7f);
         Assert.Equal(SupportStatus.Walkable, start.Status);
@@ -148,7 +148,7 @@ public sealed class SupportMemberRiseTests(ITestOutputHelper output)
             .. FootSupportScene.Quad(new(-2, 0, -1), new(0, 0, -1), new(-2, 0, 1), new(0, 0, 1)),
             .. FootSupportScene.Quad(new(0, tread, -1), new(2, tread, -1), new(0, tread, 1), new(2, tread, 1)),
         ]);
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, scene.Lease, Tuning);
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, scene.Lease, Tuning);
         // The start disc reaches x -0.1, short of the tread. The new disc reaches x 0.1, onto it.
         SupportSample start = Find(queries, new(-0.3f, 0), 0);
         GroundSeatResult seat = GroundSeat.Resolve(queries, start, new(-0.3f, 0), 0, new(-0.1f, 0), Vector2.UnitX,
@@ -185,7 +185,7 @@ public sealed class SupportMemberRiseTests(ITestOutputHelper output)
     public void ClimbingOntoACurvedPropChargesTheRiseBeyondWalkableGrade()
     {
         using FootSupportScene scene = CurvedProp();
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, scene.Lease, Tuning);
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, scene.Lease, Tuning);
         SupportSample start = CurvedPropStart(scene, queries);
         GroundSeatResult seat = GroundSeat.Resolve(queries, start, new(-0.3f, 0), start.Height, new(-0.2f, 0),
             Vector2.UnitX, FootRadius, Tuning, CosMaxSlope);
@@ -209,7 +209,7 @@ public sealed class SupportMemberRiseTests(ITestOutputHelper output)
     public void ACurvedPropClimbIsPacedAndReportedAsAStep()
     {
         using FootSupportScene scene = CurvedProp();
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, scene.Lease, Tuning);
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, scene.Lease, Tuning);
         SupportSample start = CurvedPropStart(scene, queries);
         const double budget = 0.02;
         var feet = new Vector3(-0.3f, start.Height, 0);
@@ -230,7 +230,7 @@ public sealed class SupportMemberRiseTests(ITestOutputHelper output)
     public void SteppingDownOffACurvedPropReportsTheDropBeyondWalkableGrade()
     {
         using FootSupportScene scene = CurvedProp();
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, scene.Lease, Tuning);
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, scene.Lease, Tuning);
         SupportSample start = Find(queries, new(-0.2f, 0), 0.3f);
         Assert.Equal(scene["prop"], start.Static);
         Assert.InRange(Math.Abs(start.Height - 0.3), 0, start.HeightError + 1e-5);
@@ -268,7 +268,7 @@ public sealed class SupportMemberRiseTests(ITestOutputHelper output)
     public void WalkingStraightAtASlopedOverhungEdgeChargesTheChordRise()
     {
         using FootSupportScene scene = SlopedEdge();
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, scene.Lease, Tuning);
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, scene.Lease, Tuning);
         static double Edge(double x) => 1 + 0.7 * (1 + Math.Min(-x, Math.Sqrt(0.2 * 0.2 - x * x)));
         const float x0 = -0.1995f, x1 = -0.145f;
         SupportSample start = Find(queries, new(x0, 1), 1.7f);
@@ -302,8 +302,8 @@ public sealed class SupportMemberRiseTests(ITestOutputHelper output)
         double edge = 0.25 + 0.05 * Math.Sqrt(3), slabTop = edge + 0.05;
         StaticHandle slab = scene.Install(new BoxShape(new(0.15f, 0.01f, 0.2f)),
             Pose.At(new(0.47f, (float)slabTop - 0.01f, 0)));
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, lease, Tuning);
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, lease, Tuning);
         SupportSample start = Find(queries, new(0.1f, 0), 0.3f);
         Assert.Equal(box, start.Static);
         Assert.True(start.Normal.X > 0.4f, $"The start keeps the face normal {start.Normal}");

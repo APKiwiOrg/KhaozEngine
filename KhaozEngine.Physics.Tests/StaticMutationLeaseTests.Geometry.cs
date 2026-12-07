@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Reflection;
@@ -21,46 +20,8 @@ public sealed partial class StaticMutationLeaseTests
     public void StaticEditsInvalidateInstalledSupportAndCertifiedSweepEvidence(bool leased)
     {
         using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle floor = world.AddStatic(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -1, 0)));
-        AssertSupport(floor, 0);
-        int captures = SupportCaptures(world);
-        AssertSupport(floor, 0);
-        Assert.Equal(captures, SupportCaptures(world));
-        Assert.Equal(CapsuleSweepStatus.Clear, Sweep(world).Status);
-
-        using (IPhysicsStaticMutationLease? writer = leased ? Acquire(world) : null)
-        {
-            world.RemoveStatic(floor);
-            floor = world.AddStatic(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -0.875f, 0)));
-            world.AddStatic(Box, Pose.At(new(2, 2, 0)));
-            writer?.AssertCurrent();
-        }
-
-        AssertSupport(floor, 0.125);
-        Assert.True(SupportCaptures(world) > captures);
-        Assert.Equal(CapsuleSweepStatus.Hit, Sweep(world).Status);
-        using (IPhysicsStaticMutationLease? writer = leased ? Acquire(world) : null)
-            world.RemoveStatic(floor);
-        using IPhysicsQueryLease read = world.AcquireQueryReadLease();
-        var members = new SupportFootprintMember[16];
-        var joins = new ulong[16];
-        SupportFootprintResult absent = world.QuerySupportFootprint(read, FootprintRequest(), members, joins);
-        Assert.Equal(CapsuleFeatureStatus.Complete, absent.Status);
-        Assert.Equal(0, absent.Members);
-
-        void AssertSupport(StaticHandle expected, double height)
-        {
-            using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-            var members = new SupportFootprintMember[16];
-            var joins = new ulong[16];
-            SupportFootprintResult result = world.QuerySupportFootprint(lease, FootprintRequest(), members, joins);
-            Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-            SupportFootprintMember member = Assert.Single(members.Take(result.Members));
-            Assert.Equal(expected, member.Static);
-            Assert.True(member.HasDiscMaximum);
-            Assert.Equal(height, member.DiscHeightUpper);
-            world.AssertFootprintCurrent(result, lease);
-        }
+        StaticMutationLeaseChecks.StaticEditsInvalidateInstalledSupportAndCertifiedSweepEvidence(world, leased,
+            () => SupportCaptures(world));
     }
 
     [Theory]
@@ -69,7 +30,7 @@ public sealed partial class StaticMutationLeaseTests
     public void FailedStaticInstallationRetainsConservativeInvalidationAndReleasesItsInterval(bool leased)
     {
         using var world = new BepuPhysicsWorld(Vector3.Zero);
-        Assert.Equal(CapsuleSweepStatus.Clear, Sweep(world).Status);
+        Assert.Equal(CapsuleSweepStatus.Clear, StaticMutationLeaseChecks.Sweep(world).Status);
         long geometry = ReadGeneration(world), statics = world.StaticGeometryGeneration;
 
         Assert.Throws<NotSupportedException>(() =>
@@ -80,10 +41,10 @@ public sealed partial class StaticMutationLeaseTests
 
         Assert.Equal(geometry + 1, ReadGeneration(world));
         Assert.Equal(statics + 1, world.StaticGeometryGeneration);
-        Assert.Equal(CapsuleSweepStatus.Unresolved, Sweep(world).Status);
+        Assert.Equal(CapsuleSweepStatus.Unresolved, StaticMutationLeaseChecks.Sweep(world).Status);
         LeaseTestThread.Start(() => world.AddStatic(Box, Pose.At(new(2, 2, 0)))).Join();
         // A later successful edit must not heal failed installation evidence.
-        Assert.Equal(CapsuleSweepStatus.Unresolved, Sweep(world).Status);
+        Assert.Equal(CapsuleSweepStatus.Unresolved, StaticMutationLeaseChecks.Sweep(world).Status);
     }
 
     [Theory]
@@ -119,18 +80,6 @@ public sealed partial class StaticMutationLeaseTests
         world.RemoveStatic(second);
         writer.AssertCurrent();
     }
-
-    static CapsuleSweepResult Sweep(BepuPhysicsWorld world)
-    {
-        using IPhysicsQueryLease read = world.AcquireQueryReadLease();
-        return world.SweepCapsuleCertified(new CapsuleShape(0.25f, 0.5f),
-            Pose.At(new(0, 2, 0)), new(4, 0, 0), QueryFilter.StaticsOnly);
-    }
-
-    static SupportFootprintRequest FootprintRequest() => new(Vector2.Zero, 0.2f, -0.4, 0.4,
-        0.70710677f, 0.0001f,
-        new(new CapsuleShape(0.01f, 0.01f), Pose.At(new(0, 0.416f, 0)), 0.802f),
-        new(new CapsuleShape(0.2f, 0.01f), Pose.At(new(0, 0.606f, 0)), 0.802f));
 
     static int SupportCaptures(BepuPhysicsWorld world) => world.InstalledSupportGeometryForTests.Constructions;
 

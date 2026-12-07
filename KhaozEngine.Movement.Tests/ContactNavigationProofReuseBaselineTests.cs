@@ -7,6 +7,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
@@ -17,6 +18,12 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
 {
     public static IEnumerable<object[]> Matrix => ContactNavigationBaselineTests.Baselines.SelectMany(row =>
         new[] { 1, 2, 3, 8, Rows((string)row[0]) + 1 }.Select(degree => new object[] { row[0], row[1], degree }));
+
+    public static IEnumerable<object[]> OrderMatrix()
+    {
+        foreach (object[] row in Matrix) yield return [.. row, false];
+        if (PhysicsBackendWorlds.CandidateEnabled) yield return ["multi-layer-row-bands", "", 3, true];
+    }
 
     internal static int Rows(string fixture) => fixture switch
     {
@@ -31,7 +38,7 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
     [MemberData(nameof(Matrix))]
     public void EveryPinnedFileAndDegreeMatchesUnchangedSerialBytes(string fixture, string hash, int degree)
     {
-        var reference = ContactNavigationReuseFixture.Build(fixture, ContactNavigationReuseMode.Off, 1);
+        var reference = ContactNavigationReuseFixture.Build(fixture, ContactNavigationReuseMode.Off, 1, candidate: false);
         byte[] serialActualFile = GroundNavigationBakeRoundTripTests.Write(reference.Bake);
         int totalRows = reference.Bake.GetProfile(fixture == "mixed-legacy-contact" ? "z-contact" : "player")
             .Space.Layers.Sum(grid => grid.Height);
@@ -39,7 +46,7 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
         Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(ContactNavigationBaselineTests.NormalizeFile(reference))));
         foreach (ContactNavigationReuseMode mode in Enum.GetValues<ContactNavigationReuseMode>())
         {
-            var candidate = ContactNavigationReuseFixture.Build(fixture, mode, degree);
+            var candidate = ContactNavigationReuseFixture.Build(fixture, mode, degree, candidate: false);
             Assert.Equal(serialActualFile, GroundNavigationBakeRoundTripTests.Write(candidate.Bake));
             Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(ContactNavigationBaselineTests.NormalizeFile(candidate))));
             foreach (string name in reference.Bake.ProfileNames)
@@ -49,12 +56,13 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
         }
     }
 
-    [Theory]
-    [MemberData(nameof(Matrix))]
-    public void SourceAndDirectionOrderDoNotChangeBakeBytes(string fixture, string hash, int degree)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(OrderMatrix))]
+    public void SourceAndDirectionOrderDoNotChangeBakeBytes(string fixture, string hash, int degree, bool candidate)
     {
-        foreach (ContactNavigationReuseMode mode in Enum.GetValues<ContactNavigationReuseMode>())
-            InPinnedScene(fixture, (context, options, profiles) =>
+        ContactNavigationReuseMode[] modes = candidate ? [ContactNavigationReuseMode.Off] : Enum.GetValues<ContactNavigationReuseMode>();
+        foreach (ContactNavigationReuseMode mode in modes)
+            InPinnedScene(fixture, candidate, (context, options, profiles) =>
             {
                 using var hooks = ContactNavigationBuildHooks.Install(ContactNavigationReuseFixture.Hooks(mode));
                 var execution = new NavBakeExecution(degree) { UseStableContactHoldReuse = mode == ContactNavigationReuseMode.Combined };
@@ -62,7 +70,8 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
                 var expected = new NavBakeExpectation(options, ContactBakeFile.Sources(), profiles);
                 var bake = GroundNavigationBake.Create(capture, expected.Sources, profiles, execution);
                 byte[] canonical = GroundNavigationBakeRoundTripTests.Write(bake);
-                Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(
+                if (candidate) ContactNavigationBaselineTests.AssertFixture(fixture, new(bake, expected));
+                else Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(
                     ContactNavigationBaselineTests.NormalizeFile(new(bake, expected)))));
                 foreach (var order in new[] { (true, false), (false, true), (true, true) })
                 {
@@ -76,12 +85,13 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
     }
 
     // Independent reconstruction retains every original operand. Its first file must still match the original pin.
-    static void InPinnedScene(string fixture, Action<GroundMoveContext, PhysicsNavBakeOptions, NavBakeProfile[]> run)
+    static void InPinnedScene(string fixture, bool candidate, Action<GroundMoveContext, PhysicsNavBakeOptions, NavBakeProfile[]> run)
     {
         if (fixture is "low-lip-bank" or "wade-only-pool" or "mixed-legacy-contact")
         {
-            using var world = fixture == "low-lip-bank" ? LowLipTraversalTests.LipWorld() :
-                fixture == "wade-only-pool" ? SwimTraversalProbeTests.PoolWorld() : GroundTraversalProbeTests.FlatWorld();
+            IPhysicsWorld backend = PhysicsBackendWorlds.Create(candidate);
+            using var world = fixture == "low-lip-bank" ? LowLipTraversalTests.LipWorld(backend) :
+                fixture == "wade-only-pool" ? SwimTraversalProbeTests.PoolWorld(backend) : GroundTraversalProbeTests.FlatWorld(backend);
             IMovementWaterField? water = fixture == "wade-only-pool" ? MovementWaterField.Level("world", 0, -4) :
                 fixture == "mixed-legacy-contact" ? MovementWaterField.Level("world", 0.1f, -4) : null;
             using var context = Context(world, fixture == "wade-only-pool" ? ContactNavigationWaterTests.PoolHeight : null,
@@ -102,7 +112,7 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
         MoveTuning tuning = stairs ? Tuning with
         { CapsuleRadius = 0.04f, CapsuleHalfHeight = 0.15625f, StepHeight = 0.21f, MaxStepClimbSpeed = 0 } :
             fixture == "rebased-origin" ? Tuning with { CapsuleRadius = 0.3f } : Tuning;
-        using var scene = new OrdinaryContactScene(tuning,
+        using var scene = new OrdinaryContactScene(tuning, candidate: candidate,
             origin: fixture == "rebased-origin" || stairs && !extended ? new(8, 2, -4) : Vector3.Zero,
             install: (world, builder) =>
             {

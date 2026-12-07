@@ -6,7 +6,7 @@ internal readonly struct CapsuleFeatureEvaluation(CapsuleFeatureResult result, C
     int[]? addresses = null, int featureAddress = -1)
 {
     internal CapsuleFeatureResult Result { get; } = result;
-    internal ReadOnlySpan<CapsuleIncidentFace> Faces => faces;
+    internal ReadOnlySpan<CapsuleIncidentFace> Faces => faces.AsSpan(0, Result.Written);
 
     internal static CapsuleFeatureEvaluation Refused(CapsuleFeatureStatus status, int required = 0) =>
         new(CapsuleFeatureResult.Refused(status, required));
@@ -15,8 +15,8 @@ internal readonly struct CapsuleFeatureEvaluation(CapsuleFeatureResult result, C
     {
         authoredFeature = Result.Status == CapsuleFeatureStatus.Complete ? featureAddress : -1;
         if (faces is null) return;
-        faces.AsSpan().CopyTo(destination);
+        Faces.CopyTo(destination);
         if (addresses is null) return;
-        for (int i = 0; i < addresses.Length; i++) authored.Write(i, addresses[i]);
+        for (int i = 0; i < Result.Written; i++) authored.Write(i, addresses[i]);
     }
 }

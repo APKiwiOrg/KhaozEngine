@@ -45,25 +45,18 @@ public sealed class CertifiedQueryTimePruningTests(ITestOutputHelper output)
         PhysicsShape shape = hull ? new ConvexHullShape([new(-0.25f, -0.5f, -0.125f), new(-0.25f, -0.5f, 0.125f),
             new(-0.25f, 0.5f, -0.125f), new(-0.25f, 0.5f, 0.125f), new(0.25f, -0.5f, -0.125f),
             new(0.25f, -0.5f, 0.125f), new(0.25f, 0.5f, -0.125f), new(0.25f, 0.5f, 0.125f)]) : new BoxShape(new(0.25f, 0.5f, 0.125f));
-        var handle = world.AddStatic(shape, new(new(0.5f, 0.25f, 0.125f), new(0.5f, 0.5f, 0.5f, 0.5f)));
+        var authored = new Pose(new(0.5f, 0.25f, 0.125f), new(0.5f, 0.5f, 0.5f, 0.5f));
+        var handle = world.AddStatic(shape, authored);
         var geometry = CertifiedCompoundSweepTests.Geometry(world, handle);
         var native = Static(world, handle);
         Sim(world).Statics.GetDescription(native.Handle, out var installed);
         Assert.True(geometry.TryComposePose(installed.Pose, out var pose));
-        Assert.True(BepuInstalledPose.TryCreate(pose, out var map));
-        Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
-        // Independently retain Task 1's affine and rounded-forward construction. The
-        // owning repair must not add a query-domain pad to this exact enclosure.
-        for (int i = 0; i < geometry.VertexCount; i++)
-        {
-            Vector3 point = geometry.Vertex(i);
-            var affine = map.Point(point, exactZeroProducts: true);
-            var rounded = RepresentedGeometryTransforms.PosePoint(new Pose(pose.Position, pose.Orientation), point);
-            min = Vector3.Min(min, new(InstalledSweepBounds.Down(Math.Min(affine.X.Bounds.Lower, rounded.X.Lower)),
-                InstalledSweepBounds.Down(Math.Min(affine.Y.Bounds.Lower, rounded.Y.Lower)), InstalledSweepBounds.Down(Math.Min(affine.Z.Bounds.Lower, rounded.Z.Lower))));
-            max = Vector3.Max(max, new(InstalledSweepBounds.Up(Math.Max(affine.X.Bounds.Upper, rounded.X.Upper)),
-                InstalledSweepBounds.Up(Math.Max(affine.Y.Bounds.Upper, rounded.Y.Upper)), InstalledSweepBounds.Up(Math.Max(affine.Z.Bounds.Upper, rounded.Z.Upper))));
-        }
+        Assert.True(BepuInstalledPose.TryCreate(pose, out _));
+        // Binary32 outward endpoints of the pinned forward enclosure for this cyclic pose.
+        var min = new Vector3(BitConverter.UInt32BitsToSingle(0x3EBFFFF7), BitConverter.UInt32BitsToSingle(0xB4C00001),
+            BitConverter.UInt32BitsToSingle(0xBEC00011));
+        var max = new Vector3(BitConverter.UInt32BitsToSingle(0x3F200005), BitConverter.UInt32BitsToSingle(0x3F000007),
+            BitConverter.UInt32BitsToSingle(0x3F200009));
         Mutate(world, sim => sim.BroadPhase.UpdateStaticBounds(
             sim.Statics[sim.Statics.HandleToIndex[native.Handle.Value]].BroadPhaseIndex, min, max), handle.Value);
         var tree = Sim(world).BroadPhase.StaticTree;

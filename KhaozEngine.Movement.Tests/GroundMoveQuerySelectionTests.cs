@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using System.Reflection;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -59,7 +59,7 @@ public class GroundMoveQuerySelectionTests
     [Fact]
     public void NullSelectionRetainsFullPhysicsMovement()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         AddWall(world);
         var old = new GroundMoveContext((_, _) => 0f, physics: world);
         var explicitNull = new GroundMoveContext((_, _) => 0f, null, world, null, null, null);
@@ -77,7 +77,7 @@ public class GroundMoveQuerySelectionTests
     [Fact]
     public void SelectedMovementUsesSameSourceWhilePhysicsStaysComplete()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         StaticHandle wall = AddWall(world);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([wall]);
         var context = new GroundMoveContext((_, _) => 0f, null, world, null, null, view);
@@ -101,8 +101,8 @@ public class GroundMoveQuerySelectionTests
     [Fact]
     public void ConstructorRejectsDifferentSourceEvenWithEqualOrigin()
     {
-        using var complete = new BepuPhysicsWorld();
-        using var other = new BepuPhysicsWorld();
+        using var complete = PhysicsBackendWorlds.CreateDefault();
+        using var other = PhysicsBackendWorlds.CreateDefault();
         complete.Rebase(RebasedOrigin);
         other.Rebase(RebasedOrigin);
         using IPhysicsWorldQueryView view = other.CreateQueryViewExcludingStatics([]);
@@ -117,7 +117,7 @@ public class GroundMoveQuerySelectionTests
     [Fact]
     public void ConstructorRejectsSelectedViewWithoutPhysics()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
 
         ArgumentException error = Assert.Throws<ArgumentException>(() =>
@@ -129,7 +129,7 @@ public class GroundMoveQuerySelectionTests
     [Fact]
     public void LogicalDecoratorSourceIsAccepted()
     {
-        using var backend = new BepuPhysicsWorld();
+        using var backend = PhysicsBackendWorlds.CreateDefault();
         var decorator = new LogicalDecorator(backend, forwardBackendIdentity: false);
         StaticHandle wall = AddWall(decorator);
         using IPhysicsWorldQueryView view = decorator.CreateQueryViewExcludingStatics([wall]);
@@ -148,7 +148,7 @@ public class GroundMoveQuerySelectionTests
     [Fact]
     public void ForwardedBackendIdentityThroughDecoratorIsRejected()
     {
-        using var backend = new BepuPhysicsWorld();
+        using var backend = PhysicsBackendWorlds.CreateDefault();
         var decorator = new LogicalDecorator(backend, forwardBackendIdentity: true);
         using IPhysicsWorldQueryView view = decorator.CreateQueryViewExcludingStatics([]);
         Assert.Same(backend, view.SourceWorld);
@@ -163,8 +163,8 @@ public class GroundMoveQuerySelectionTests
     [Fact]
     public void SelectedOriginTracksSourceRebaseBetweenSteps()
     {
-        using var world = new BepuPhysicsWorld();
-        using var controlWorld = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
+        using var controlWorld = PhysicsBackendWorlds.CreateDefault();
         var platform = new BoxShape(new Vector3(4f, 0.25f, 4f));
         Pose platformPose = Pose.At(new Vector3(104f, 3.75f, -76f));
         StaticHandle floor = world.AddStatic(platform, platformPose);
@@ -215,7 +215,7 @@ public class GroundMoveQuerySelectionTests
     [InlineData(3, true)]
     public void SelectedOriginMutationDuringProviderIsRejected(int provider, bool rebaseSource)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using var view = new SelectedQueryView(world, world.CreateQueryViewExcludingStatics([]));
         bool mutate = true, mutated = false;
         GroundMoveContext context = WithMutation(world, view, provider, () =>
@@ -241,8 +241,8 @@ public class GroundMoveQuerySelectionTests
     [InlineData(3)]
     public void SelectedSourceMutationDuringProviderIsRejected(int provider)
     {
-        using var world = new BepuPhysicsWorld();
-        using var other = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
+        using var other = PhysicsBackendWorlds.CreateDefault();
         using var view = new SelectedQueryView(world, world.CreateQueryViewExcludingStatics([]));
         bool mutate = true, mutated = false;
         GroundMoveContext context = WithMutation(world, view, provider, () =>
@@ -265,8 +265,8 @@ public class GroundMoveQuerySelectionTests
     [InlineData(true)]
     public void SelectedMismatchAtStepEntryIsRejectedBeforeSampling(bool changeSource)
     {
-        using var world = new BepuPhysicsWorld();
-        using var other = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
+        using var other = PhysicsBackendWorlds.CreateDefault();
         using var view = new SelectedQueryView(world, world.CreateQueryViewExcludingStatics([]));
         bool sampled = false;
         var context = new GroundMoveContext((_, _) => { sampled = true; return 0f; },

@@ -1,6 +1,5 @@
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -43,7 +42,7 @@ public class MeshSweepNearestHitTests
     [InlineData(0.5f, false)]
     public void CapsuleSweepKeepsTheNearerOfTwoEdgeSharingMeshes(float rampFarY, bool floorFirst)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle floorHandle, rampHandle;
         if (floorFirst)
         {
@@ -84,7 +83,7 @@ public class MeshSweepNearestHitTests
     [Fact]
     public void ShortCapsuleSweepReachesALoneMeshWithinItsDistance()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle floorHandle = world.AddStatic(new TriangleMeshShape(Floor, Indices), Pose.Identity);
         Pose start = Pose.At(new Vector3(-0.1f, 0.255f, 0)); // lowest point at Y 0.05
 

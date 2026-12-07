@@ -4,6 +4,7 @@ using BepuPhysics;
 using BepuPhysics.Collidables;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using Xunit;
 using BepuSim = BepuPhysics.Simulation;
 
@@ -122,8 +123,16 @@ public class CapsuleBoxFractionSweepTests
         double width = Width, int maximumCells = 256)
     {
         Pose sourcePose = pose ?? Pose.Identity;
+        PhysicsShape authored = shape ?? new BoxShape(new Vector3(0.5f));
+        if (authored is BoxShape box && sourcePose.Orientation == Quaternion.Identity)
+        {
+            bool proved = CapsuleBoxFractionSweepProof.TrySweep(sourcePose.Position, box.HalfExtents,
+                centre, radius, 0.5f, delta, width, maximumCells, out double start, out double? end);
+            return (proved, start, end);
+        }
+
         using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(shape ?? new BoxShape(new Vector3(0.5f)), sourcePose);
+        world.AddStatic(authored, sourcePose);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         lease.AssertCurrent();

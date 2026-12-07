@@ -882,40 +882,9 @@ and their change stamp. For each product key and type, the cache retains the res
 latest requested snapshot within the document, even when that snapshot reuses an older product.
 A matching historical product stays reusable while a caller holds it and can be rebuilt on the
 next request after release.
-Builders borrow the snapshot and return products independent of version leases.
-Retiring a key detaches its history and drops the cache's own reference to the newest result at once.
-A call that was already checking its stamps on that history keeps the one result it can still match
-until it resolves. Calls on the detached history finish there and share builds among themselves, and
-the detached history never takes a newest result again.
-
-Concurrent calls for one product key share work, and three cases are distinct. A call that joins a
-build still in flight always receives that build's value, empty result or exception. A call that was
-listed on the key before a matching result was published, and is still checking its stamps, finds that
-result even after every other holder dropped it. A call listed after the publication sees only the
-ordinary retention above, so a historical result that nobody holds is built again. A rebuild repeats
-the same inputs and yields the same bits.
-
-Retention for a call that is checking its stamps is bounded to one result. Among the results of one
-input list in one document, only the one with the greatest stamp not above a snapshot can match that
-snapshot, because a later stamp proves that an input changed after every earlier one. So each listed
-call holds at most that one result: the newest result when it was listed, replaced by any later
-publication of its own input list with a greater stamp that is still not above its snapshot. A result
-whose stamp is above the call's snapshot, or that belongs to another input list or document, is never
-held for it. A stalled call therefore keeps one result alive however many are published meanwhile. A
-call that is building or waiting for a build holds only that build.
-
-A selectable result is one reachable through a stamp row, which holds it weakly. Retention only keeps
-a value alive and never selects it: a call always takes its result from the row for the stamp it
-scanned itself, so a held value that does not match is released unused.
-
-| Step | Transition | Synchronization and reason |
-|---|---|---|
-| Register | Find or create the key's history and count the call. | Cache mutex, fixed work. It guards the key map and the call counts and no key's contents, and is never held together with a per-key mutex, so work on one key cannot delay a hit on another. |
-| List | Take the newest result when its input list and document match and its stamp is not above the snapshot. If the snapshot also lies between that stamp and the last snapshot it matched, it is the answer and the call is not listed. Otherwise the call is listed as checking its stamps. A newest result that fails the test is not taken at all. | Per-key mutex, fixed work. Every later step on this key uses the same mutex, one section at a time. |
-| Identify inputs | Explicit requests are identified by document, a digest of the ordered keys and one unlocked comparison of the keys. Lazy requests are identified by document and topology, and the first one runs the loader while the others wait. An explicit list whose digest equals a different list's on the same key is built for its caller alone and not shared. | One table lookup under the per-key mutex. Each identity has one row, which the input list removes when its last result, build or call releases it, so a lookup never scans released rows. |
-| Resolve the stamp | Scan the keys against the caller's snapshot. Take the completed result with that stamp, join its build, or reserve one, and leave the list of calls checking stamps. | Scan unlocked. One per-key section decides between hit, join and reserve and unlists the call, so two calls cannot reserve one stamp. The held result is released after the section. |
-| Build and publish | The builder runs unlocked and receives a copy of the stamp. Publication records the result, clears the reservation and offers the result to each listed call it can still match, replacing an older held result. A failed or empty build removes its reservation, reaches the joined calls and leaves a retry free. | Per-key sections that visit the calls still checking stamps on that key, with one comparison each. A replaced value is released between sections. Waits use an atomic flag and a wait graph that refuses a cycle with `product_dependency_cycle`. |
-| Leave | Unlist if still listed. Apply the newest-snapshot retention rule to the result. Uncount the call and remove a history that never published. | One per-key section, then one cache mutex section. The displaced result and every value the call owns are released after unlocking, because a value's destructor may call back into the cache. |
+Builders and dependency scans run outside the cache lock. Concurrent misses can each build,
+and publication reuses an existing matching product if another caller publishes first. A failed
+build leaves no new history. Builders borrow the snapshot and can return products that outlive it.
 
 Create a document with a sized descriptor carrying the library ABI version.
 `khaoz_worldstore_lease_current` returns a lease token and its generation.
@@ -949,14 +918,16 @@ the managed chunk builder.
 
 A chunk read takes a configured snapshot. The product generation includes config,
 sculpt metadata, and every tile used by the grid and its four normal taps, including
-absent tiles. Warm reads reuse the dependency list and allocate nothing. Readers of the
-same chunk and sculpt cell size share outstanding dependency discovery across snapshots.
-Each reader checks the keys against its own snapshot, and matching stamps share one build.
-Readers already checking the input stamps or waiting for the build can still receive
-its result after the originating reader releases it.
-Dependency scans and builds leave other keys available for hits and builds. The cache
-retains the newest snapshot's product and keeps historical products while readers hold them.
-Render residency can retire a key without invalidating handles already held by render jobs.
+absent tiles. Warm reads borrow the dependency list for the sculpt cell size and allocate
+nothing. Calls for the same chunk and snapshot generation share one in-flight read. They
+receive the same grid or failure status, and a later call can retry a failure. A same-thread
+read of the in-flight key returns `ReentrantRead` with the request. Calls for different keys
+or snapshot generations can build independently.
+
+The product cache keeps the newest snapshot's grid strong and keeps older grids while readers
+hold them. An older snapshot may rebuild after its last reader releases the grid. Unchanged
+inputs produce identical sample bits. Retiring a key drops the cache's retention. Reads
+already in flight can finish for their callers, and held grids stay valid.
 
 `khaoz_terrain_ground` selects height, normal and walkability independently on one
 version. Walkability compares the correctly rounded angle from +Y against an inclusive

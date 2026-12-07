@@ -4,10 +4,13 @@
 #include "common/fp_scope.hpp"
 #include "sculpt.hpp"
 
+#include <atomic>
 #include <bit>
 #include <cmath>
+#include <condition_variable>
 #include <limits>
 #include <set>
+#include <thread>
 
 namespace khaoz::worlddata::terrain {
 namespace {
@@ -54,11 +57,62 @@ std::vector<block_key> chunk_inputs(const chunk_positions& positions, float cell
     return {inputs.begin(), inputs.end()};
 }
 
+struct chunk_outcome {
+    khaoz_status status = KHAOZ_ERROR_INTERNAL;
+    std::shared_ptr<const chunk_sample_grid> grid;
+};
+
+class chunk_waiter {
+  public:
+    chunk_outcome receive() noexcept {
+        std::unique_lock lock(mutex_);
+        ready_.wait(lock, [&] { return completed_; });
+        return std::move(outcome_);
+    }
+
+    void deliver(const chunk_outcome& outcome) noexcept {
+        const std::scoped_lock lock(mutex_);
+        outcome_ = outcome;
+        completed_ = true;
+        // The waiting caller can destroy its stack slot once this mutex is unlocked.
+        ready_.notify_one();
+    }
+
+    chunk_waiter* next = nullptr;
+
+  private:
+    std::mutex mutex_;
+    std::condition_variable ready_;
+    chunk_outcome outcome_;
+    bool completed_ = false;
+};
+
 } // namespace
+
+struct chunk_sample_cache::flight {
+    product_key key;
+    uint64_t generation;
+    std::thread::id builder;
+    flight* next = nullptr;
+    chunk_waiter* waiters = nullptr;
+    std::atomic<bool> retired{false};
+};
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Chunk keys use the origin X, Z order.
 void chunk_sample_cache::retire(int32_t x, int32_t z, uint32_t resolution) {
-    products_.retire<chunk_sample_grid>(chunk_key({x, z, scale_, resolution}));
+    const auto key = chunk_key({x, z, scale_, resolution});
+    std::unique_lock lock(flights_mutex_);
+    auto** slot = &flights_;
+    while (auto* active = *slot) {
+        if (active->key == key) {
+            *slot = active->next;
+            active->retired.store(true, std::memory_order_relaxed);
+        } else {
+            slot = &active->next;
+        }
+    }
+    const auto detached = products_.detach<chunk_sample_grid>(key);
+    lock.unlock();
 }
 
 khaoz_status read_chunk_samples(chunk_sample_cache& cache, const version_lease& snapshot, chunk_grid_request request,
@@ -90,27 +144,76 @@ khaoz_status read_chunk_samples(chunk_sample_cache& cache, const version_lease& 
         if (!cache.products_.bind_lineage(*snapshot))
             return KHAOZ_ERROR_WRONG_OWNER;
 
-        const auto count = static_cast<std::size_t>(cols * cols);
-        const auto cell_size = sculpt_cell_size(*snapshot);
-        const chunk_positions positions{request, origin};
-        result = cache.products_.get_or_build<chunk_sample_grid>(
-            chunk_key(request), std::bit_cast<uint32_t>(cell_size), *snapshot,
-            [&] { return chunk_inputs(positions, cell_size); },
-            [&](const version& source, uint64_t generation) {
-                auto grid = std::make_shared<chunk_sample_grid>();
-                grid->request_ = request;
-                grid->generation_ = generation;
-                grid->heights_.reserve(count);
-                grid->normals_.reserve(count);
-                grid->weights_.reserve(count);
-                positions.for_each([&](point position) {
-                    grid->heights_.push_back(sample_height(scope, source, position.x, position.z));
-                    grid->normals_.push_back(sample_normal(scope, source, position.x, position.z));
-                    grid->weights_.push_back(sample_biomes(scope, source, position.z));
-                });
-                return grid;
-            });
-        return KHAOZ_OK;
+        // Stack registrations let readers join before dependency scans without allocating on warm reads.
+        chunk_sample_cache::flight active{chunk_key(request), snapshot->generation(), std::this_thread::get_id()};
+        chunk_waiter waiting;
+        bool joined = false;
+        {
+            const std::scoped_lock lock(cache.flights_mutex_);
+            for (auto* pending = cache.flights_; pending; pending = pending->next) {
+                if (pending->key != active.key || pending->generation != active.generation)
+                    continue;
+                if (pending->builder == active.builder)
+                    return reject(chunk_sample_refusal_reason::ReentrantRead);
+                waiting.next = pending->waiters;
+                pending->waiters = &waiting;
+                joined = true;
+                break;
+            }
+            if (!joined) {
+                active.next = cache.flights_;
+                cache.flights_ = &active;
+            }
+        }
+
+        if (joined) {
+            if (cache.wait_observer_)
+                cache.wait_observer_(cache.wait_observer_context_);
+            auto completed = waiting.receive();
+            result = std::move(completed.grid);
+            return completed.status;
+        }
+
+        chunk_outcome built;
+        built.status = abi::guard([&]() -> khaoz_status {
+            const auto count = static_cast<std::size_t>(cols * cols);
+            const auto cell_size = sculpt_cell_size(*snapshot);
+            const chunk_positions positions{request, origin};
+            built.grid = cache.products_.get_or_build<chunk_sample_grid>(
+                active.key, std::bit_cast<uint32_t>(cell_size), *snapshot,
+                [&] { return chunk_inputs(positions, cell_size); },
+                [&](const version& source, uint64_t generation) {
+                    auto grid = std::make_shared<chunk_sample_grid>();
+                    grid->request_ = request;
+                    grid->generation_ = generation;
+                    grid->heights_.reserve(count);
+                    grid->normals_.reserve(count);
+                    grid->weights_.reserve(count);
+                    positions.for_each([&](point position) {
+                        grid->heights_.push_back(sample_height(scope, source, position.x, position.z));
+                        grid->normals_.push_back(sample_normal(scope, source, position.x, position.z));
+                        grid->weights_.push_back(sample_biomes(scope, source, position.z));
+                    });
+                    return grid;
+                },
+                &active.retired);
+            return KHAOZ_OK;
+        });
+        {
+            const std::scoped_lock lock(cache.flights_mutex_);
+            auto** slot = &cache.flights_;
+            while (*slot && *slot != &active)
+                slot = &(*slot)->next;
+            if (*slot)
+                *slot = active.next;
+        }
+        for (auto* waiter = active.waiters; waiter;) {
+            auto* next = waiter->next;
+            waiter->deliver(built);
+            waiter = next;
+        }
+        result = std::move(built.grid);
+        return built.status;
     });
     if (status != KHAOZ_OK)
         result.reset();

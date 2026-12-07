@@ -3,6 +3,8 @@
 #include "worlddata/store/product_cache.hpp"
 #include "worlddata/terrain/field.hpp"
 
+#include <mutex>
+
 namespace khaoz::worlddata::terrain {
 
 struct chunk_grid_request {
@@ -12,7 +14,13 @@ struct chunk_grid_request {
     uint32_t resolution;
 };
 
-enum class chunk_sample_refusal_reason : uint8_t { None, InvalidScale, InvalidResolution, MissingConfig };
+enum class chunk_sample_refusal_reason : uint8_t {
+    None,
+    InvalidScale,
+    InvalidResolution,
+    MissingConfig,
+    ReentrantRead
+};
 
 struct chunk_sample_refusal {
     chunk_grid_request request;
@@ -49,8 +57,17 @@ class chunk_sample_cache {
     friend khaoz_status read_chunk_samples(chunk_sample_cache&, const version_lease&, chunk_grid_request,
                                            std::shared_ptr<const chunk_sample_grid>&, chunk_sample_refusal&) noexcept;
 
+    friend struct chunk_sample_cache_test_access;
+
+    void (*wait_observer_)(void*) noexcept = nullptr;
+    void* wait_observer_context_ = nullptr;
+
+    struct flight;
+
     const float scale_;
     product_cache products_;
+    std::mutex flights_mutex_;
+    flight* flights_ = nullptr;
 };
 
 khaoz_status read_chunk_samples(chunk_sample_cache& cache, const version_lease& snapshot, chunk_grid_request request,

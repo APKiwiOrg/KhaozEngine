@@ -10,6 +10,10 @@
 struct yyjson_doc;
 struct yyjson_val;
 
+namespace khaoz::fp {
+class FpScope;
+}
+
 namespace khaoz::worlddata::json {
 
 enum class value_kind : std::uint8_t { missing, null, boolean, number, string, array, object };
@@ -33,7 +37,7 @@ class node {
 
 class reader {
   public:
-    [[nodiscard]] static bool read(std::string_view text, const std::function<void(node)>& visit);
+    [[nodiscard]] static bool read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit);
 
   private:
     explicit reader(std::string_view text) noexcept;
@@ -45,8 +49,7 @@ class reader {
     std::unique_ptr<yyjson_doc, doc_deleter> document_;
 };
 
-// Call inside a document read, which establishes the canonical FP environment.
-[[nodiscard]] bool parse_number(std::string_view text, float& value) noexcept;
-[[nodiscard]] bool parse_number(std::string_view text, double& value) noexcept;
+[[nodiscard]] bool parse_number(const fp::FpScope&, std::string_view text, float& value) noexcept;
+[[nodiscard]] bool parse_number(const fp::FpScope&, std::string_view text, double& value) noexcept;
 
 } // namespace khaoz::worlddata::json

@@ -839,7 +839,9 @@ tokens. Within that callback, fast_float rounds complete JSON numbers directly t
 IEEE width on every RID. A rejected token leaves the destination unchanged.
 
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
-The boundary restores the caller's floating-point controls and status flags after the callback.
+The numeric helpers require the active FP scope. The reader passes it to the callback
+with the root node, and the writer passes it to number formatting. The boundary restores
+the caller's floating-point controls and status flags after the callback.
 
 The canonical writer matches MapDoc and TileWorld token text. The compact and two-space
 indented modes share .NET shortest round-trip numbers and default JavaScript string escaping.

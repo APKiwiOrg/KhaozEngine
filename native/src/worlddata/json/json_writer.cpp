@@ -21,7 +21,8 @@ template <typename Integer> auto integer_text(std::array<char, 21>& buffer, Inte
 
 } // namespace
 
-writer::writer(writer_options options) noexcept : options_(options) {}
+writer::writer(const fp::FpScope& document_fp, writer_options options) noexcept
+    : document_fp_(document_fp), options_(options) {}
 
 void writer::begin_object() { begin_scope(scope_kind::object, '{'); }
 void writer::end_object() { end_scope(scope_kind::object, '}'); }
@@ -135,7 +136,7 @@ template <typename Float> void writer::floating(Float number) {
         throw std::invalid_argument("A JSON number must be finite");
     }
     before_value();
-    append_number(text_, number);
+    append_number(document_fp_, text_, number);
 }
 
 void writer::value(float number) { floating(number); }
@@ -143,7 +144,7 @@ void writer::value(double number) { floating(number); }
 
 std::string writer::write(writer_options options, const std::function<void(writer&)>& body) {
     const fp::FpScope document_fp;
-    writer output(options);
+    writer output(document_fp, options);
     body(output);
     if (output.text_.empty() || !output.scopes_.empty()) {
         throw std::logic_error("The JSON document is incomplete");

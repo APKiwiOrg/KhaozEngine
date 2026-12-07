@@ -81,17 +81,19 @@ reader::reader(std::string_view text) noexcept
 
 void reader::doc_deleter::operator()(yyjson_doc* document) const noexcept { yyjson_doc_free(document); }
 
-bool reader::read(std::string_view text, const std::function<void(node)>& visit) {
+bool reader::read(std::string_view text, const std::function<void(const fp::FpScope&, node)>& visit) {
     const fp::FpScope document_fp;
     const reader decoded(text);
     if (!decoded.document_) {
         return false;
     }
-    visit(node(yyjson_doc_get_root(decoded.document_.get())));
+    visit(document_fp, node(yyjson_doc_get_root(decoded.document_.get())));
     return true;
 }
 
-bool parse_number(std::string_view text, float& value) noexcept { return parse_float(text, value); }
-bool parse_number(std::string_view text, double& value) noexcept { return parse_float(text, value); }
+bool parse_number(const fp::FpScope&, std::string_view text, float& value) noexcept { return parse_float(text, value); }
+bool parse_number(const fp::FpScope&, std::string_view text, double& value) noexcept {
+    return parse_float(text, value);
+}
 
 } // namespace khaoz::worlddata::json

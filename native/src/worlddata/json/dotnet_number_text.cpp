@@ -76,7 +76,7 @@ template <typename Float> void append_float(std::string& output, Float value) {
 
 } // namespace
 
-void append_number(std::string& output, float value) { append_float(output, value); }
-void append_number(std::string& output, double value) { append_float(output, value); }
+void append_number(const fp::FpScope&, std::string& output, float value) { append_float(output, value); }
+void append_number(const fp::FpScope&, std::string& output, double value) { append_float(output, value); }
 
 } // namespace khaoz::worlddata::json

@@ -21,6 +21,16 @@
 namespace {
 
 using namespace khaoz::worlddata::json;
+
+template <typename Float>
+concept can_parse_without_scope = requires(std::string_view text, Float& value) { parse_number(text, value); };
+
+template <typename Float>
+concept can_append_without_scope = requires(std::string& text, Float value) { append_number(text, value); };
+
+static_assert(!can_parse_without_scope<float> && !can_parse_without_scope<double>);
+static_assert(!can_append_without_scope<float> && !can_append_without_scope<double>);
+
 constexpr std::string_view fixture_dir = "fixtures/json/";
 
 std::ifstream open_fixture(std::string_view file) {
@@ -53,18 +63,20 @@ template <typename Bits, typename Check> void check_number_rows(std::string_view
     REQUIRE(count >= 20'000);
 }
 
-template <typename Float, typename Bits> void check_number_text(std::string_view file) {
-    check_number_rows<Bits>(file, [](Bits bits, std::string_view text) {
+template <typename Float, typename Bits>
+void check_number_text(const khaoz::fp::FpScope& scope, std::string_view file) {
+    check_number_rows<Bits>(file, [&scope](Bits bits, std::string_view text) {
         std::string actual;
-        append_number(actual, std::bit_cast<Float>(bits));
+        append_number(scope, actual, std::bit_cast<Float>(bits));
         REQUIRE(actual == text);
     });
 }
 
-template <typename Float, typename Bits> void check_number_parse(std::string_view file) {
-    check_number_rows<Bits>(file, [](Bits bits, std::string_view text) {
+template <typename Float, typename Bits>
+void check_number_parse(const khaoz::fp::FpScope& scope, std::string_view file) {
+    check_number_rows<Bits>(file, [&scope](Bits bits, std::string_view text) {
         Float actual{};
-        REQUIRE(parse_number(text, actual));
+        REQUIRE(parse_number(scope, text, actual));
         REQUIRE(std::bit_cast<Bits>(actual) == bits);
     });
 }
@@ -114,14 +126,15 @@ void write_sample(writer& json) {
 TEST_SUITE("worlddata_json") {
 
     TEST_CASE("NumberTextMatchesFixtures") {
-        check_number_text<float, std::uint32_t>("numbers-float.txt");
-        check_number_text<double, std::uint64_t>("numbers-double.txt");
+        const khaoz::fp::FpScope scope;
+        check_number_text<float, std::uint32_t>(scope, "numbers-float.txt");
+        check_number_text<double, std::uint64_t>(scope, "numbers-double.txt");
     }
 
     TEST_CASE("NumberParseMatchesFixtures") {
         const khaoz::fp::FpScope scope;
-        check_number_parse<float, std::uint32_t>("numbers-float.txt");
-        check_number_parse<double, std::uint64_t>("numbers-double.txt");
+        check_number_parse<float, std::uint32_t>(scope, "numbers-float.txt");
+        check_number_parse<double, std::uint64_t>(scope, "numbers-double.txt");
     }
 
     TEST_CASE("EscapingMatchesFixtures") {
@@ -171,8 +184,8 @@ TEST_SUITE("worlddata_json") {
             CAPTURE(row.text);
             float single{};
             double wide{};
-            REQUIRE(parse_number(row.text, single));
-            REQUIRE(parse_number(row.text, wide));
+            REQUIRE(parse_number(scope, row.text, single));
+            REQUIRE(parse_number(scope, row.text, wide));
             CHECK(std::bit_cast<std::uint32_t>(single) == row.direct);
             CHECK(std::bit_cast<std::uint32_t>(static_cast<float>(wide)) == row.through_double);
         }
@@ -182,7 +195,7 @@ TEST_SUITE("worlddata_json") {
         constexpr std::string_view source = R"({
             "items": [-0, 12.3000e+04, 1E+4000, /* note */ true, null, "a\u0000b",],
         })";
-        REQUIRE(reader::read(source, [](node root) {
+        REQUIRE(reader::read(source, [](const khaoz::fp::FpScope&, node root) {
             CHECK((root.kind() == value_kind::object));
             const auto items = root.find("items");
             REQUIRE(items.size() == 6);
@@ -196,7 +209,8 @@ TEST_SUITE("worlddata_json") {
             CHECK((items.at(6).kind() == value_kind::missing));
             CHECK((root.find("missing").kind() == value_kind::missing));
         }));
-        CHECK_FALSE(reader::read("[1, 02]", [](node) { FAIL("Invalid JSON reached the visitor"); }));
+        CHECK_FALSE(
+            reader::read("[1, 02]", [](const khaoz::fp::FpScope&, node) { FAIL("Invalid JSON reached the visitor"); }));
     }
 
     TEST_CASE("JsonDocumentsRestoreTheCallerFloatingPointEnvironment") {
@@ -224,12 +238,12 @@ TEST_SUITE("worlddata_json") {
         float tiny{};
         double wide{};
         constexpr std::string_view source = "[0.1,1E-45,5E-324]";
-        REQUIRE(reader::read(source, [&](node root) {
+        REQUIRE(reader::read(source, [&](const khaoz::fp::FpScope& scope, node root) {
             CHECK(std::fetestexcept(FE_ALL_EXCEPT) == 0);
             khaoz::test::check_solver_fp(khaoz::test::observe_fp());
-            CHECK(parse_number(root.at(0).number_text(), ordinary));
-            CHECK(parse_number(root.at(1).number_text(), tiny));
-            CHECK(parse_number(root.at(2).number_text(), wide));
+            CHECK(parse_number(scope, root.at(0).number_text(), ordinary));
+            CHECK(parse_number(scope, root.at(1).number_text(), tiny));
+            CHECK(parse_number(scope, root.at(2).number_text(), wide));
         }));
         CHECK(std::bit_cast<std::uint32_t>(ordinary) == 0x3DCCCCCDU);
         CHECK(std::bit_cast<std::uint32_t>(tiny) == 1U);

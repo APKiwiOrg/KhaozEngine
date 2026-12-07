@@ -7,6 +7,10 @@
 #include <string_view>
 #include <vector>
 
+namespace khaoz::fp {
+class FpScope;
+}
+
 namespace khaoz::worlddata::json {
 
 enum class line_ending : std::uint8_t { lf, crlf };
@@ -19,6 +23,9 @@ struct writer_options {
 class writer {
   public:
     [[nodiscard]] static std::string write(writer_options options, const std::function<void(writer&)>& body);
+
+    writer(const writer&) = delete;
+    writer& operator=(const writer&) = delete;
 
     void begin_object();
     void end_object();
@@ -37,7 +44,7 @@ class writer {
     void value(double number);
 
   private:
-    explicit writer(writer_options options) noexcept;
+    writer(const fp::FpScope& document_fp, writer_options options) noexcept;
 
     enum class scope_kind : std::uint8_t { object, array };
     struct scope {
@@ -56,6 +63,7 @@ class writer {
 
     template <typename Float> void floating(Float number);
 
+    const fp::FpScope& document_fp_;
     writer_options options_;
     std::string text_;
     std::vector<scope> scopes_;

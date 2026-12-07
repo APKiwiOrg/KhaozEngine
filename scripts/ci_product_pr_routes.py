@@ -9,6 +9,7 @@ PRODUCT_HOLD = 'ci/product-only'
 GPU_HOLD = 'ci/gpu-by-dispatch'
 # GitHub reports the literal display name of a skipped matrix before expansion.
 FULL_PR_NON_TEST_SKIPS = (
+    'released-lanes', 'Test: released validation lanes',
     'Terrain format / Scope',
     'GPU / Build: Linux x64 native stage', 'GPU / Build: macOS ARM64 native stage',
     'GPU / Build: Windows x64 native stage', 'GPU / Verify native stage for the Metal candidate',

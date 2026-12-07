@@ -1,4 +1,9 @@
 name: Product CI
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('Product CI pull request {0} / {1}',
+      github.event.pull_request.number, github.event.action != 'unlabeled' && 'test' ||
+      github.event.label.name == 'ci/product-only' && 'release-product' ||
+      github.event.label.name == 'ci/gpu-by-dispatch' && 'release-gpu' || 'carry') || '' }}
 
 on:
   push:
@@ -1162,9 +1167,40 @@ jobs:
           dotnet tool restore
           sh native/scripts/generate-bindings.sh --check
 
+  released-lanes:
+    name: 'Test: released validation lanes'
+    needs: [scope, native-build, gpu-pr, terrain-pr, tooling-pr]
+    if: >-
+      always() && github.event.action == 'unlabeled' &&
+      (github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check release prerequisites
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          NATIVE: ${{ needs.native-build.result }}
+        run: test "$SCOPE" = success && { test "$NATIVE" = success || test "$NATIVE" = skipped; }
+      - name: GPU
+        if: always() && needs.scope.outputs.pr-gpu == 'true'
+        env:
+          RESULT: ${{ needs.gpu-pr.result }}
+        run: test "$RESULT" = success
+      - name: Terrain format
+        if: always() && needs.scope.outputs.pr-terrain == 'true'
+        env:
+          RESULT: ${{ needs.terrain-pr.result }}
+        run: test "$RESULT" = success
+      - name: Tooling validation
+        if: always() && (needs.scope.outputs.pr-nav == 'true' || needs.scope.outputs.pr-tooling == 'true')
+        env:
+          RESULT: ${{ needs.tooling-pr.result }}
+        run: test "$RESULT" = success
+
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, gpu-pr, terrain-pr, tooling-pr]
+    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, gpu-pr, terrain-pr, tooling-pr, released-lanes]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1184,22 +1220,27 @@ jobs:
       - name: Compare packaged physics traces across RIDs
         if: needs.native-smoke.result == 'success' && contains(format(';{0};', needs.scope.outputs.native-domains), ';physics;')
         run: python3 -B native/scripts/check-physics-traces.py compare "$RUNNER_TEMP/physics-traces"
-      - name: Evaluate carried verdict
-        id: carried-verdict
-        if: github.event.action == 'unlabeled'
+      - id: carried-verdict
+        name: Prepare verdict inputs
         env:
+          EVENT_ACTION: ${{ github.event.action }}
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          result=success
-          python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" || result=failure
-          verdict=$(jq -c --arg result "$result" '.["prior-verdict"] = {result: $result}' <<< "$NEEDS")
+          if [[ "$EVENT_ACTION" == unlabeled ]]; then
+            result=success
+            python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" || result=failure
+            verdict=$(jq -c --arg result "$result" '.["prior-verdict"] = {result: $result}' <<< "$NEEDS")
+          else
+            verdict=$(jq -c . <<< "$NEEDS")
+          fi
           echo "needs=$verdict" >> "$GITHUB_OUTPUT"
-      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@b1bed5d207afb9174432e91af30548f2c1e12143
+      - id: publish-verdict
+        uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@b1bed5d207afb9174432e91af30548f2c1e12143
         with:
-          needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}
+          needs: ${{ steps.carried-verdict.outputs.needs }}
           allow-skipped: >-
             ${{ (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 gpu-pr terrain-pr tooling-pr' ||
@@ -1214,8 +1255,10 @@ jobs:
                 (github.event_name == 'pull_request' && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
           # Standalone events instantiate only the skipped PR call wrappers.
           allow-skipped-always: >-
-            ${{ github.event_name != 'pull_request' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
-                needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
+            ${{ github.event_name != 'pull_request' && '["released-lanes","Test: released validation lanes","gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
+                needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips ||
+                (github.event.action != 'unlabeled' || (github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch')) &&
+                '["released-lanes","Test: released validation lanes"]' || '[]' }}
           full: >-
             ${{ needs.scope.outputs.reuse == 'true' && 'false' ||
                 github.event_name == 'pull_request' && (needs.scope.outputs.pr-full || 'false') || needs.scope.outputs.full }}

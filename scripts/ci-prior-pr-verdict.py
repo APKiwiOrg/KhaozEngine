@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require the latest completed Product CI verdict for this pull request head."""
+"""Require tested Product CI and any newer released validation for this pull request head."""
 
 import argparse
 from datetime import datetime
@@ -11,6 +11,10 @@ import sys
 from time import monotonic
 
 WORKFLOW = 'product-ci.yml'
+RUN_TITLE = re.compile(r'Product CI pull request ([1-9][0-9]*) / (test|release-product|release-gpu|carry)')
+RELEASE_JOB = 'Test: released validation lanes'
+PREREQUISITES = 'Check release prerequisites'
+LANES = {'GPU', 'Terrain format', 'Tooling validation'}
 
 
 class UnfinishedRun(Exception):
@@ -41,8 +45,8 @@ def read_rows(endpoint, key, deadline):
     return rows
 
 
-def matches_pr_head(run, number, head, current_run):
-    if (run['id'] == current_run or run['head_sha'] != head or run['event'] != 'pull_request'
+def matches_pr_head(run, number, head):
+    if (run['head_sha'] != head or run['event'] != 'pull_request'
             or run['path'] != f'.github/workflows/{WORKFLOW}'):
         return False
     pull_requests = run['pull_requests']
@@ -53,19 +57,101 @@ def matches_pr_head(run, number, head, current_run):
     return not pull_requests or any(pr['number'] == number for pr in pull_requests)
 
 
-def latest_completed_run(listing, number, head, current_run, deadline):
-    runs = read_rows(listing, 'workflow_runs', deadline)
-    matching = [run for run in runs if matches_pr_head(run, number, head, current_run)]
-    for run in matching:
-        run_id = run['id']
-        if type(run_id) is not int or run_id <= 0:
-            raise ValueError('Invalid prior run ID')
+def run_order(run):
+    return datetime.fromisoformat(run['created_at']), run['id']
+
+
+def evidence_runs(listing, number, head, current_run, deadline):
+    tested, releases, unclassified = [], [], []
+    for run in read_rows(listing, 'workflow_runs', deadline):
+        if not matches_pr_head(run, number, head):
+            continue
+        if any(type(run[key]) is not int or run[key] <= 0 for key in ('id', 'run_attempt')):
+            raise ValueError('Invalid prior run or attempt ID')
+        title = RUN_TITLE.fullmatch(run['display_title'])
+        if title is None:
+            if run['status'] != 'completed':
+                raise UnfinishedRun(run['id'])
+            unclassified.append(run)
+            continue
+        if int(title[1]) != number and not run['pull_requests']:
+            continue
+        if int(title[1]) != number:
+            raise ValueError('Wrong Product CI pull request')
+        kind = title[2]
+        if kind == 'carry':
+            continue
+        if kind == 'test':
+            if run['id'] == current_run:
+                continue
+            if run['status'] != 'completed':
+                raise UnfinishedRun(run['id'])
+            tested.append(run)
+        else:
+            releases.append((kind, run))
+    latest = max(tested, key=run_order, default=None)
+    if latest is None:
+        return None, []
+    if any(run_order(run) > run_order(latest) for run in unclassified):
+        raise ValueError('Missing Product CI run type')
+    return latest, sorted(((kind, run) for kind, run in releases if run_order(run) > run_order(latest)),
+                          key=lambda release: run_order(release[1]), reverse=True)
+
+
+def release_results(prefix, run, head, deadline):
+    run_id, attempt = run['id'], run['run_attempt']
+    jobs = read_rows(f'{prefix}/runs/{run_id}/jobs?filter=all&per_page=100', 'jobs', deadline)
+    markers = {}
+    for job in jobs:
+        if job['name'] != RELEASE_JOB:
+            continue
+        number = job['run_attempt']
+        if ((job['run_id'], job['head_sha']) != (run_id, head)
+                or type(number) is not int or not 0 < number <= attempt or number in markers):
+            raise ValueError('Invalid released validation job identity')
+        markers[number] = job
+    marker_attempt = max(markers, default=0)
+    # A failed-jobs retry can reuse a successful job once its dependent publisher has started.
+    reused = marker_attempt and any(job['name'] == 'CI passed' and job['run_attempt'] == attempt
+                                   and job.get('started_at') and job['status'] in ('in_progress', 'completed')
+                                   for job in jobs)
+    marker = markers.get(marker_attempt)
+    if marker is None or (marker_attempt != attempt and not reused) or marker['status'] != 'completed':
         if run['status'] != 'completed':
             raise UnfinishedRun(run_id)
-    latest = max(matching, key=lambda run: (datetime.fromisoformat(run['created_at']), run['id']), default=None)
-    if latest is not None and (type(latest['run_attempt']) is not int or latest['run_attempt'] <= 0):
-        raise ValueError('Invalid prior attempt ID')
-    return latest
+        return {PREREQUISITES: 'missing'}
+    results = {}
+    for step in marker['steps']:
+        name = step['name']
+        if name in LANES or name == PREREQUISITES:
+            if name in results or step['status'] != 'completed' or not step['conclusion']:
+                raise ValueError('Invalid released validation step')
+            results[name] = step['conclusion']
+    if results.keys() != LANES | {PREREQUISITES}:
+        return {PREREQUISITES: 'incomplete'}
+    if marker['conclusion'] != 'success' and set(results.values()) <= {'success', 'skipped'}:
+        return {PREREQUISITES: marker['conclusion'] or 'incomplete'}
+    return results
+
+
+def released_lane_refusal(prefix, releases, head, deadline):
+    remaining = LANES.copy()
+    for kind, run in releases:
+        possible = LANES if kind == 'release-product' else {'GPU'}
+        relevant = remaining & possible
+        if not relevant:
+            continue
+        results = release_results(prefix, run, head, deadline)
+        if results[PREREQUISITES] != 'success':
+            return run['id'], run['run_attempt'], f"Released validation prerequisites concluded {results[PREREQUISITES]}."
+        for lane in sorted(relevant):
+            result = results[lane]
+            if result == 'skipped':
+                continue
+            if result != 'success':
+                return run['id'], run['run_attempt'], f'{lane} released validation concluded {result}.'
+            remaining.remove(lane)
+    return None
 
 
 def prior_verdict(repo, number, head, current_run):
@@ -73,20 +159,25 @@ def prior_verdict(repo, number, head, current_run):
     prefix = f'repos/{repo}/actions'
     query = f'event=pull_request&head_sha={head}&per_page=100'
     listing = f'{prefix}/workflows/{WORKFLOW}/runs?{query}'
-    latest = latest_completed_run(listing, number, head, current_run, deadline)
+    latest, releases = evidence_runs(listing, number, head, current_run, deadline)
     if latest is None:
         return None
     run_id, attempt = latest['id'], latest['run_attempt']
     if latest['conclusion'] != 'success':
         return run_id, attempt, f"The prior Product CI run concluded {latest['conclusion']}."
     jobs = read_rows(f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs?per_page=100', 'jobs', deadline)
-    refreshed = latest_completed_run(listing, number, head, current_run, deadline)
+    if refusal := released_lane_refusal(prefix, releases, head, deadline):
+        return refusal
+    refreshed, refreshed_releases = evidence_runs(listing, number, head, current_run, deadline)
     if refreshed is None:
         return run_id, attempt, 'The selected Product CI run disappeared from the matching run history.'
     if refreshed['id'] != run_id:
         return run_id, attempt, f"Run {refreshed['id']} is now the newest matching Product CI run."
     if (refreshed['run_attempt'], refreshed['conclusion']) != (attempt, latest['conclusion']):
         return run_id, attempt, 'The selected Product CI run changed attempt or conclusion during the verdict lookup.'
+    release_attempts = [(kind, run['id'], run['run_attempt']) for kind, run in releases]
+    if release_attempts != [(kind, run['id'], run['run_attempt']) for kind, run in refreshed_releases]:
+        return run_id, attempt, 'Released validation runs changed during the verdict lookup.'
     verdicts = [job for job in jobs if job['name'] == 'CI passed']
     if len(verdicts) == 1:
         job, = verdicts

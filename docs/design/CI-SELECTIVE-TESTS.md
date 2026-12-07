@@ -341,15 +341,22 @@ labelled.
 
 Removing a skip label lets the lanes it guards run against the current PR diff, subject to normal
 scope and any remaining skip label. Adding a label starts no run. Label removals use separate
-concurrency groups. After the released lanes finish, `CI passed` looks up the newest completed
-Product CI run for the same pull request and head SHA on every attempt. Its latest attempt must
-have one completed, successful `CI passed` job and the run must have succeeded. When GitHub returns
-an empty pull request association list for a fork, the lookup matches by head SHA. An association
-without a positive integer pull request number refuses the carry. After reading
-the job, `CI passed` refreshes the list and requires the same newest run, attempt and conclusion.
-Both reads exclude the current run and refuse an unfinished match, naming it in the failure.
-Removing an unrelated label starts only `CI passed`, which performs the same lookup. Like other
-pull request checks, a carried verdict is not re-tested when the base branch moves.
+concurrency groups. The workflow run name records the pull request number and whether the event
+tests the head, releases a hold or publishes a verdict from existing results. Before publishing,
+`CI passed` requires the newest tested Product CI run for that pull request and head SHA to have
+succeeded and its latest attempt to have one completed, successful `CI passed` job. An unfinished
+matching test run blocks the carry. For forks with an empty pull request association list, the
+head SHA and the pull request number in the run name identify the run. A malformed association
+refuses the carry.
+
+Each hold removal records its prerequisites and the selected GPU, terrain and tooling results in
+`Test: released validation lanes`. A skipped lane leaves its previous result in force. The newest
+selected result for each lane since the tested run governs that lane. A failed result blocks the
+carry until that lane passes again or a newer tested run supplies the baseline. The lookup refreshes
+the run list after reading the evidence and refuses a changed tested run or release attempt. A
+failed-jobs retry can reuse a released-lane result once its dependent publisher starts. Removing
+an unrelated label starts only `CI passed`. An aggregate verdict from another label removal has no
+effect on the lookup. The results remain tied to the pull request head as the base branch moves.
 
 ## As implemented
 

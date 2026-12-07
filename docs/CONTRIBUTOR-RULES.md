@@ -343,10 +343,10 @@ its result gate requires each caller-selected suite to succeed. A new commit on 
 cancels older runs in its PR group.
 Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
 group, so no later event can interrupt a renderer prerequisite and a retried older run cannot cancel
-the current commit's run. Before publishing a Product CI label-removal verdict, `CI passed` checks
-the newest completed run for the same pull request and head. That run and its latest attempt's
-`CI passed` job must both succeed. Any other matching unfinished run blocks the verdict. For fork
-runs without a pull request association, the lookup matches the head SHA.
+the current commit's run. Label removals carry the tested Product CI verdict and the latest selected
+result for each released lane on the same pull request and head. The
+[held pull request rules](design/CI-SELECTIVE-TESTS.md#held-pull-requests) describe the evidence
+each run provides.
 Product CI runs its registered tooling fixtures on a full or tooling selection.
 
 Every workflow job has a time limit, so a hung step stops long before the six hour default. The

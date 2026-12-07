@@ -2,6 +2,7 @@ using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan;
+using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
@@ -76,8 +77,10 @@ public sealed partial class CandidateTests
         GpuBackendProviders.Register(backend, candidate);
         try
         {
-            var refusal = Assert.Throws<VulkanBackendCreationUnsupportedException>(() =>
-                GpuDeviceContext.CreateForWindow(new(GpuWindowKind.Win32, hwnd), 320, 240, true, backend));
+            VulkanBackendCreationUnsupportedException refusal;
+            using (VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal))
+                refusal = Assert.Throws<VulkanBackendCreationUnsupportedException>(() =>
+                    GpuDeviceContext.CreateForWindow(new(GpuWindowKind.Win32, hwnd), 320, 240, true, backend));
             Assert.Equal(GpuWindowKind.Win32, refusal.WindowKind);
             Assert.Equal(OperatingSystem.IsWindows() ? VulkanBackendCreationRefusal.InvalidWindowHandles
                 : VulkanBackendCreationRefusal.WindowKindUnsupported, refusal.Reason);
@@ -94,14 +97,17 @@ public sealed partial class CandidateTests
     {
         var provider = KhaozEngineVulkan.CreateCandidate();
         var request = new GpuWindowedDeviceRequest(new(GpuWindowKind.Cocoa, 1), 320, 240, true);
-        var cocoa = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateForWindow(request));
+        VulkanBackendCreationUnsupportedException cocoa, pair;
+        using (VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal))
+            cocoa = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateForWindow(request));
         Assert.Equal(VulkanBackendCreationRefusal.CocoaSurfaceUnsupported, cocoa.Reason);
         Assert.Equal(GpuWindowKind.Cocoa, cocoa.WindowKind);
         Assert.Equal("MoltenVK", cocoa.RequiredTranslationLayer);
         Assert.Equal("VK_EXT_metal_surface", cocoa.RequiredExtension);
 
         var invalid = request with { Window = new(GpuWindowKind.Cocoa, 1, 2) };
-        var pair = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateForWindow(invalid));
+        using (VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal))
+            pair = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateForWindow(invalid));
         Assert.Equal(VulkanBackendCreationRefusal.InvalidWindowHandles, pair.Reason);
         Assert.Equal(GpuWindowKind.Cocoa, pair.WindowKind);
     }

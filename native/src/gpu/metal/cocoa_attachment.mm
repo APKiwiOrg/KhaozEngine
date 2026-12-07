@@ -102,7 +102,9 @@ cocoa_attachment::~cocoa_attachment() {
     if (pthread_main_np() == 0)
         std::terminate();
     @autoreleasepool {
-        static_cast<void>(rollback_operation());
+        // A checked restore already reported the host's final state, so teardown must not change it.
+        if (!restore_checked_)
+            static_cast<void>(rollback_operation());
         static_cast<void>((__bridge_transfer CAMetalLayer*)layer_);
         static_cast<void>((__bridge_transfer NSView*)view_);
     }
@@ -132,6 +134,7 @@ const char* cocoa_attachment::rollback_operation() noexcept {
 
 void cocoa_attachment::restore_host() {
     require_main_thread();
+    restore_checked_ = true;
     if (const char* operation = rollback_operation())
         refuse_layer("The Cocoa view did not restore its backing state", operation);
 }

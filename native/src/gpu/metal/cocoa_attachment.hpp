@@ -29,6 +29,7 @@ class cocoa_attachment {
     void* layer_{};
     bool installed_{};
     bool wanted_layer_{};
+    bool restore_checked_{};
 };
 
 khaoz_gpu_handle admit_cocoa_window(gpu::device_open_options, std::unique_ptr<gpu::window_lease>);

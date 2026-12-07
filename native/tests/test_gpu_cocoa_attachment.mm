@@ -12,6 +12,7 @@
 @interface AttachmentTestView : NSView
 @property(nonatomic) BOOL declinesLayer;
 @property(nonatomic) BOOL declinesRollback;
+@property(nonatomic) BOOL declinesRollbackOnce;
 @end
 
 @implementation AttachmentTestView
@@ -21,6 +22,10 @@
 }
 
 - (void)setWantsLayer:(BOOL)wanted {
+    if (!wanted && self.declinesRollbackOnce) {
+        self.declinesRollbackOnce = NO;
+        return;
+    }
     if (wanted || !self.declinesRollback)
         [super setWantsLayer:wanted];
 }
@@ -150,14 +155,27 @@ TEST_SUITE("GpuCocoaAttachment") {
             khaoz_gpu_handle token = 1;
             REQUIRE((view.layer == nil));
             REQUIRE_FALSE(view.wantsLayer);
+            bool refused_once = false;
             SUBCASE("restore the view before returning the lease") {}
             SUBCASE("the view refuses to restore its backing state") { view.declinesRollback = YES; }
+            SUBCASE("teardown keeps a refused restore as reported") {
+                view.declinesRollbackOnce = YES;
+                refused_once = true;
+            }
             const auto status = call(&refusal, [&] {
                 token = khaoz::metal::admit_cocoa_window({.frames_in_flight = 2, .window_admission_only = true},
                                                          lease_for(state));
             });
             CHECK_FALSE(state.held);
-            if (view.declinesRollback) {
+            if (refused_once) {
+                CHECK(status == KHAOZ_ERROR_UNSUPPORTED);
+                CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE);
+                REQUIRE(refusal.driver_call != nullptr);
+                CHECK(std::string_view{refusal.driver_call} == "setWantsLayer:");
+                CHECK(token == 1);
+                CHECK(state.released_with_wants_layer);
+                view.wantsLayer = NO;
+            } else if (view.declinesRollback) {
                 CHECK(status == KHAOZ_ERROR_UNSUPPORTED);
                 CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE);
                 CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_COCOA);

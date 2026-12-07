@@ -506,8 +506,7 @@
       "family": "foliage",
       "owner": "T6 S7",
       "reason": [
-        "CompiledProgramsUnavailable",
-        "ComputeNotImplemented"
+        "CompiledProgramsUnavailable"
       ],
       "operation": [
         "CreateShaders",
@@ -537,16 +536,14 @@
         "KhaozEngine.Render3D.Rendering.PointShadowRenderer.CreateFoliagePreparation"
       ],
       "reason": [
-        "CompiledProgramsUnavailable",
-        "ComputeNotImplemented"
+        "CompiledProgramsUnavailable"
       ]
     },
     {
       "family": "temporal",
       "owner": "T6 S7",
       "reason": [
-        "CompiledProgramsUnavailable",
-        "ComputeNotImplemented"
+        "CompiledProgramsUnavailable"
       ],
       "operation": [
         "CreateShaders",
@@ -560,8 +557,7 @@
       "family": "coverage",
       "owner": "T6 S7",
       "reason": [
-        "CompiledProgramsUnavailable",
-        "ComputeNotImplemented"
+        "CompiledProgramsUnavailable"
       ],
       "operation": [
         "CreateShaders",
@@ -594,31 +590,6 @@
     },
     {
       "reason": [
-        "GraphicsResourcesNotImplemented"
-      ],
-      "family": "bundled-graphics",
-      "owner": "T6 S3"
-    },
-    {
-      "reason": [
-        "TextureTransferNotImplemented"
-      ],
-      "family": "texture-transfer",
-      "owner": "T6 S4"
-    },
-    {
-      "reason": [
-        "ComputeNotImplemented"
-      ],
-      "operation": [
-        "CreateTexture",
-        "CreateResourceSet"
-      ],
-      "family": "compute",
-      "owner": "T6 S5"
-    },
-    {
-      "reason": [
         "TimestampUnsupported"
       ],
       "family": "timestamps-and-diagnostics",
@@ -626,19 +597,6 @@
     },
     {
       "reason": [
-        "PresentationNotImplemented"
-      ],
-      "operation": [
-        "Present",
-        "ResizeSwapchain",
-        "SyncToVerticalBlank"
-      ],
-      "family": "headless-presentation",
-      "owner": "T6 S4"
-    },
-    {
-      "reason": [
-        "PresentationNotImplemented",
         "CandidateHeadlessOnly"
       ],
       "family": "window-and-presentation",

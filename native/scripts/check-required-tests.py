@@ -397,6 +397,9 @@ COCOA_TESTS = {
     "gpu.Metal.MetalNilDrawableRefusesTheWriteAndLeavesTheRecordingRetryable",
     "gpu.Metal.MetalPresentationBindingDefersAcquisitionUntilAWrite",
     "gpu.Metal.MetalSplitRetryProtectsEachSubmittedPrefix",
+    "gpu.Metal.MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer",
+    "gpu.Metal.MetalCocoaCloseRefusesFromAPresentCallback",
+    "gpu.Metal.MetalCocoaCloseRetiresTheLeaseWithNoHostCall",
 }
 
 

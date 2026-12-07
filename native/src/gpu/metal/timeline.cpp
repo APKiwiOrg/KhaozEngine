@@ -59,13 +59,33 @@ void device_activity::leave() noexcept {
         idle_.signal();
 }
 
-bool device_activity::close() noexcept {
-    const auto previous = count_.fetch_or(closed_bit);
-    if ((previous & closed_bit) != 0)
-        return false;
-    if (previous != 0)
+bool device_activity::enter_host(host_operation operation) noexcept {
+    const auto bit = static_cast<uint64_t>(operation);
+    const auto blocked = closed_bit | (operation == host_operation::present ? host_bits : bit);
+    auto count = count_.load();
+    while ((count & blocked) == 0) {
+        if (count_.compare_exchange_weak(count, count | bit))
+            return true;
+    }
+    return false;
+}
+
+void device_activity::leave_host(host_operation operation) noexcept {
+    count_.fetch_and(~static_cast<uint64_t>(operation));
+}
+
+device_activity::close_result device_activity::close() noexcept {
+    auto count = count_.load();
+    do {
+        if ((count & closed_bit) != 0)
+            return close_result::already_closing;
+        if ((count & host_bits) != 0)
+            return close_result::host_busy;
+    } while (!count_.compare_exchange_weak(count, count | closed_bit));
+
+    if (count != 0)
         static_cast<void>(idle_.wait(DISPATCH_TIME_FOREVER));
-    return true;
+    return close_result::admitted;
 }
 
 void device_activity::cancel_close() noexcept {

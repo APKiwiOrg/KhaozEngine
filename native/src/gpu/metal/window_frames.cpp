@@ -80,7 +80,8 @@ void window_frames::require_current(const recording& work) const {
     throw gpu::refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal recording refers to an earlier frame"};
 }
 
-void window_frames::acquire(device& device, recording& work) {
+void window_frames::acquire(device& device, recording& work, khaoz_gpu_handle owner) {
+    std::optional<device_activity::host_call> host;
     {
         const std::lock_guard lock(device.state());
         require_current(work);
@@ -92,38 +93,31 @@ void window_frames::acquire(device& device, recording& work) {
             work.frame_drawable_id = drawable_id_;
             return;
         }
-        if (!host_available_ || acquiring_thread_ != std::thread::id{})
+        if (!host_available_)
             unavailable(framebuffer_token());
-        acquiring_thread_ = std::this_thread::get_id();
-    }
-    try {
-        auto acquired = next_cocoa_drawable(attachment_.layer());
-        device.route().require_live();
-        if (!acquired.texture || acquired.texture->width() != snapshot_.width ||
-            acquired.texture->height() != snapshot_.height ||
-            acquired.texture->pixelFormat() != MTL::PixelFormatBGRA8Unorm)
+        host.emplace(device.activity(), device_activity::host_operation::acquire_drawable);
+        if (!*host) {
+            if (device.activity().closing())
+                gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
             unavailable(framebuffer_token());
-        const auto id = acquired.drawable->drawableID();
-        auto target = frame_target({snapshot_.width, snapshot_.height, true, 0}, std::move(acquired.texture));
-        const std::lock_guard lock(device.state());
-        drawable_ = std::move(acquired.drawable);
-        drawable_id_ = id;
-        target_ = std::move(target);
-        ++snapshot_.acquisitions;
-        snapshot_.flags |= KHAOZ_GPU_PRESENTATION_DRAWABLE;
-        work.frame_sequence = sequence();
-        work.window_target = target_;
-        work.frame_drawable_id = drawable_id_;
-        acquiring_thread_ = {};
-    } catch (...) {
-        release_acquire(device);
-        throw;
+        }
     }
-}
-
-void window_frames::release_acquire(device& device) noexcept {
+    auto acquired = next_cocoa_drawable(attachment_.layer());
+    device.route().require_live();
+    if (!acquired.texture || acquired.texture->width() != snapshot_.width ||
+        acquired.texture->height() != snapshot_.height || acquired.texture->pixelFormat() != MTL::PixelFormatBGRA8Unorm)
+        unavailable(framebuffer_token());
+    const auto id = acquired.drawable->drawableID();
+    auto target = frame_target({snapshot_.width, snapshot_.height, true, 0}, std::move(acquired.texture));
     const std::lock_guard lock(device.state());
-    acquiring_thread_ = {};
+    drawable_ = std::move(acquired.drawable);
+    drawable_id_ = id;
+    target_ = std::move(target);
+    ++snapshot_.acquisitions;
+    snapshot_.flags |= KHAOZ_GPU_PRESENTATION_DRAWABLE;
+    work.frame_sequence = sequence();
+    work.window_target = target_;
+    work.frame_drawable_id = drawable_id_;
 }
 
 void window_frames::accept_writer(render_receipt writer) noexcept {
@@ -131,28 +125,16 @@ void window_frames::accept_writer(render_receipt writer) noexcept {
     ++snapshot_.image_submissions;
 }
 
-void window_frames::check_boundary(khaoz_gpu_handle owner) const {
-    if (acquiring_thread_ != std::thread::id{})
-        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY,
-                    "The Metal frame is acquiring a drawable", owner);
-}
-
-void window_frames::check_close(khaoz_gpu_handle owner) const {
-    if (acquiring_thread_ == std::this_thread::get_id())
-        check_boundary(owner);
-}
-
 void window_frames::decorate_present_buffer(NS::SharedPtr<MTL::CommandBuffer>& commands) const {
     if (policy_.decorate_present_buffer != nullptr)
         commands = policy_.decorate_present_buffer(attachment_.layer(), *commands.get());
 }
 
-NS::SharedPtr<MTL::Drawable> window_frames::withdraw() {
+withdrawn_frame window_frames::withdraw() {
     ++snapshot_.sequence;
     snapshot_.flags &= ~gpu::abi_u32(KHAOZ_GPU_PRESENTATION_DRAWABLE);
     writer_ = {};
-    target_.reset();
-    return std::move(drawable_);
+    return {std::move(drawable_), std::move(target_)};
 }
 
 void window_frames::describe_present(present_receipt& receipt) const {

@@ -5,11 +5,13 @@
 
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <objc/runtime.h>
 
 #include <bit>
 
 @interface MetalReceiptLayer : CAMetalLayer
 @property(nonatomic, strong) id<MTLSharedEvent> presentGate;
+@property(nonatomic, copy) void (^beforePresent)();
 @property(nonatomic) metal_test_drawable_binding scheduledPresent;
 @end
 
@@ -23,6 +25,10 @@
 
 @implementation MetalReceiptCommandBuffer
 - (void)presentDrawable:(id<MTLDrawable>)drawable {
+    if (auto callback = self.layer.beforePresent) {
+        self.layer.beforePresent = nil;
+        callback();
+    }
     [self.commands presentDrawable:drawable];
     self.layer.scheduledPresent = metal_test_drawable_binding{
         drawable.drawableID, std::bit_cast<uintptr_t>((__bridge void*)self.commands.commandQueue)};
@@ -37,9 +43,6 @@ namespace {
 
 NS::SharedPtr<MTL::CommandBuffer> observe_present_buffer(void* host, MTL::CommandBuffer& commands) {
     auto* layer = (__bridge MetalReceiptLayer*)host;
-    if (![layer isKindOfClass:[MetalReceiptLayer class]])
-        return NS::RetainPtr(&commands);
-
     auto* proxy = [MetalReceiptCommandBuffer new];
     proxy.commands = (__bridge id<MTLCommandBuffer>)&commands;
     proxy.layer = layer;
@@ -57,21 +60,29 @@ khaoz_gpu_handle create_window(const khaoz_gpu_device_windowed_desc& request, kh
     using namespace khaoz::metal;
     if (options.window_admission_only)
         return admit_cocoa_window(options, std::move(lease));
+    cocoa_frame_policy policy{split, framebuffer_only, !attached};
     if constexpr (!attached) {
         auto host = lease->host();
+        __unsafe_unretained id object = (__bridge id)std::bit_cast<void*>(static_cast<uintptr_t>(host.window));
+        if (object_getClass(object) == [MetalReceiptLayer class])
+            policy.decorate_present_buffer = observe_present_buffer;
         host.cocoa = [](const window_host& owner) {
             return cocoa_window_target{cocoa_target_kind::metal_layer,
                                        std::bit_cast<void*>(static_cast<uintptr_t>(owner.window))};
         };
         lease = std::make_unique<window_lease>(host, host.kind);
     }
-    return open_cocoa_frame_device(request.startup.legacy, options, std::move(lease),
-                                   {split, framebuffer_only, !attached, attached ? nullptr : observe_present_buffer});
+    return open_cocoa_frame_device(request.startup.legacy, options, std::move(lease), policy);
 }
 
 } // namespace
 
 void* KHAOZ_CALL khaoz_test_metal_new_layer() { return (__bridge_retained void*)[MetalReceiptLayer new]; }
+
+void khaoz_test_metal_before_present(void* host, void (^callback)()) {
+    auto* layer = (__bridge MetalReceiptLayer*)host;
+    layer.beforePresent = callback;
+}
 
 void* KHAOZ_CALL khaoz_test_metal_hold_present(void* host) {
     auto* layer = (__bridge MetalReceiptLayer*)host;

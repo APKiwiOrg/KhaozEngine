@@ -129,12 +129,13 @@ std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list, bool re
 }
 
 void device::close(khaoz_gpu_handle owner) {
-    if (cocoa_owner_) {
+    if (cocoa_owner_)
         require_cocoa_main_thread();
-        const std::lock_guard lock(state_);
-        window_->check_close(owner);
-    }
-    if (!activity_.close())
+    const auto close = activity_.close();
+    if (close == device_activity::close_result::host_busy)
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY,
+                    "The Metal device is in a Cocoa host call", owner);
+    if (close == device_activity::close_result::already_closing)
         return;
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     for (const auto& item : pending_) {

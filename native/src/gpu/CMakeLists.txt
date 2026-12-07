@@ -139,7 +139,9 @@ if(BUILD_TESTING)
             ../../tests/metal_window_recording_fixture.cpp)
         target_include_directories(khaoz_gpu_window_fixture SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalPresentationBindingDefersAcquisitionUntilAWrite MetalCocoaFrameConfiguresAndReturnsTheOwnedView
-            MetalNilDrawableRefusesTheWriteAndLeavesTheRecordingRetryable MetalSplitRetryProtectsEachSubmittedPrefix)
+            MetalNilDrawableRefusesTheWriteAndLeavesTheRecordingRetryable MetalSplitRetryProtectsEachSubmittedPrefix
+            MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer MetalCocoaCloseRefusesFromAPresentCallback
+            MetalCocoaCloseRetiresTheLeaseWithNoHostCall)
             khaoz_add_doctest("gpu.Metal.${case}" 1 --case-sensitive=true --test-suite=GpuMetalWindowFrames
                 "--test-case=${case}")
             set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 15)

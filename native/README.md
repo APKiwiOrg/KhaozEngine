@@ -311,8 +311,11 @@ The device owns one stable presentation framebuffer token. Its sized snapshot gi
 pixel extent before acquisition. A binding or empty present leaves the layer untouched. The first
 drawable write acquires with the layer timeout enabled and reports `WINDOW_FRAME_UNAVAILABLE` with
 the framebuffer token if the layer returns nil. A write can retry on the same recording.
-A destroy reentered by the device's drawable acquisition reports `WINDOW_QUEUE_BUSY` with
-the device token and leaves the lease active.
+Drawable acquisition and synchronous present host calls share an admission gate with close.
+While either host call is in flight on any thread, owner-thread destroy reports `WINDOW_QUEUE_BUSY`
+with the device token and leaves the lease active for a retry. Once admitted, close prevents new
+host calls. A write or boundary that reaches host admission after close reports `STALE` with the
+device token before touching the host.
 
 If an offscreen prefix has encoded work, the candidate commits it before acquiring the drawable.
 The tail keeps the same uniform segment and protects the CPU-visible ranges of every submitted

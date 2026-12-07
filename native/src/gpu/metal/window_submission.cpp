@@ -59,7 +59,7 @@ void device::prepare_drawable_write(recording& work) {
         return;
     if (window_->split_enabled() && work.encoded && !work.timestamps)
         submit_prefix(work);
-    window_->acquire(*this, work);
+    window_->acquire(*this, work, owner_);
     work.render.pass.attach_drawable(work.window_target);
 }
 
@@ -104,43 +104,64 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
     if (!active)
         gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
 
+    std::optional<device_activity::host_call> host;
+    const auto refuse_busy = [owner] {
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY,
+                    "The Metal device is in a Cocoa host call", owner);
+    };
+    const auto enter_host = [&] {
+        host.emplace(activity_, device_activity::host_operation::present);
+        if (*host)
+            return;
+        if (activity_.closing())
+            gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
+        refuse_busy();
+    };
+    if (activity_.hosting())
+        refuse_busy();
+
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-    NS::SharedPtr<MTL::Drawable> drawable;
+    withdrawn_frame frame;
     {
         const submission_turn turn(*this);
         const std::lock_guard lock(state_);
-        window_->check_boundary(owner);
+        if (activity_.hosting())
+            refuse_busy();
         if (!window_->has_writer()) {
-            drawable = window_->withdraw();
+            if (window_->has_drawable())
+                enter_host();
+            frame = window_->withdraw();
             return;
         }
     }
 
     auto present = open_recording(owner);
+    enter_host();
     window_->decorate_present_buffer(present->commands);
     const auto receipt = std::make_shared<present_receipt>();
     const auto route = completion_;
     const auto slot = present->slot;
-    const submission_turn turn(*this);
-    route->require_live();
     {
+        const submission_turn turn(*this);
+        route->require_live();
         const std::lock_guard lock(state_);
-        window_->check_boundary(owner);
+        if (activity_.hosting(device_activity::host_operation::acquire_drawable))
+            refuse_busy();
         if (!window_->has_writer()) {
-            drawable = window_->withdraw();
+            frame = window_->withdraw();
             return;
         }
         window_->describe_present(*receipt);
-        drawable = window_->withdraw();
+        frame = window_->withdraw();
     }
-    receipt->drawable_id = drawable->drawableID();
-    drawable->addPresentedHandler(^(MTL::Drawable* reported) {
+    receipt->drawable_id = frame.drawable->drawableID();
+    frame.drawable->addPresentedHandler(^(MTL::Drawable* reported) {
       const auto callback_pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
       receipt->reported_drawable_id.store(reported->drawableID(), std::memory_order_relaxed);
       receipt->presented_time.store(reported->presentedTime(), std::memory_order_relaxed);
       receipt->presented_callback.store(true, std::memory_order_release);
     });
-    present->commands->presentDrawable(drawable.get());
+    present->commands->presentDrawable(frame.drawable.get());
     present->commands->addCompletedHandler(^(MTL::CommandBuffer* finished) {
       if (route->enabled() && finished->status() == MTL::CommandBufferStatusError) {
           const auto callback_pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
@@ -150,6 +171,7 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
       slot->release();
       receipt->buffer_completed.signal();
     });
+    const submission_turn turn(*this);
     present->commands->commit();
     const std::lock_guard lock(state_);
     window_->publish_present(receipt);

@@ -43,3 +43,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_hold_commands(khaoz_gpu_handl
                                                                  khaoz_gpu_refusal*);
 KHAOZ_API void KHAOZ_CALL khaoz_test_metal_release_commands(void*);
 }
+
+#ifdef __OBJC__
+void khaoz_test_metal_before_present(void* layer, void (^callback)());
+#endif

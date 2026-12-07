@@ -19,17 +19,58 @@ TEXTURED_GOLDEN_CASES = {
     "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh",
     "KhaozEngine.Tests.Gpu.GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders",
 }
+PAIRED_RENDERER_CASES = {
+    f"KhaozEngine.Tests.Gpu.NativeRendererParityTests.{method}({argument}: {value})"
+    for method, argument in (
+        ("ManagedCaptureControlReachesFullResolutionComparison", "differentBackground"),
+        ("PairedCaptureChecksTheRealPacketsBeforeRecordingNative", "changeNativeInput"),
+    )
+    for value in ("False", "True")
+}
+L0_NATIVE_RENDERER_SCENES = (
+    "DefaultPost_RendersUprightWithoutOutline",
+    "Golden_AtmosphereOffMatchesExistingScene",
+    "Golden3D_AlphaOverlap",
+    "Golden3D_Beam_DepthInterleaved",
+    "Golden3D_Bloom",
+    "Golden3D_Distortion",
+    "Golden3D_FilledOverlay",
+    "Golden3D_FixedAsymmetricScene",
+    "Golden3D_GroundDecals",
+    "Golden3D_HdrEmissiveBloom",
+    "Golden3D_HdrMsaa",
+    "Golden3D_HdrOff_MatchesLegacyChain",
+    "Golden3D_NormalRoughness",
+    "Golden3D_OutlineToggle_DoesNotFlip",
+    "Golden3D_ParticlesFlipbook",
+    "Golden3D_ParticlesModern",
+    "Golden3D_PerspectiveOutline",
+    "Golden3D_ShadowBlob",
+    "Golden3D_ShadowMap",
+    "Golden3D_SkinnedNormalRoughness",
+    "Golden3D_Sky",
+    "Golden3D_SkyWorldSun",
+    "Golden3D_SplatShadow",
+    "Golden3D_TelegraphGroundVoid",
+    "Golden3D_TelegraphModern",
+    "Golden3D_TexturedBillboard_DepthInterleaved",
+    "Golden3D_TexturedMesh",
+    "Golden3D_Water",
+)
+L0_NATIVE_RENDERER_ALTERNATES = {
+    "Golden_AtmosphereOffMatchesExistingScene",
+    "Golden3D_OutlineToggle_DoesNotFlip",
+}
+NATIVE_RENDERER_ROSTER_CASES = {
+    f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
+    f'(name: "{name}", alternate: {alternate})'
+    for name in L0_NATIVE_RENDERER_SCENES
+    for alternate in (("False", "True") if name in L0_NATIVE_RENDERER_ALTERNATES else ("False",))
+}
 REQUIRED = {
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
-    "vulkan-paired-renderer": {
-        f"KhaozEngine.Tests.Gpu.NativeRendererParityTests.{method}({argument}: {value})"
-        for method, argument in (
-            ("ManagedCaptureControlReachesFullResolutionComparison", "differentBackground"),
-            ("PairedCaptureChecksTheRealPacketsBeforeRecordingNative", "changeNativeInput"),
-        )
-        for value in ("False", "True")
-    },
+    "vulkan-paired-renderer": PAIRED_RENDERER_CASES,
     "loader": {
         LOADER_CLASS + case for case in (
             "LoaderRefusesUninstalledLibrary",
@@ -407,6 +448,11 @@ REQUIRED = {
     "ctest-gpu": set(),
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
+
+
+NATIVE_RENDERER_DISPATCH_CASES = PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | REQUIRED["managed-gpu-render-programs"]
+REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
+REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 
 
 DRIVER_CTEST_PREFIXES = {

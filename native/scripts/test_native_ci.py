@@ -20,7 +20,8 @@ from zipfile import ZipFile
 SCRIPTS = Path(__file__).resolve().parent
 WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
 SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
-CHECK_RESULTS = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))["check_results"]
+REQUIRED_TEST_GATE = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))
+CHECK_RESULTS = REQUIRED_TEST_GATE["check_results"]
 LOADER_NAMES = [
     "KhaozEngine.Tests.Native.NativeLoaderTests." + name for name in (
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
@@ -384,6 +385,26 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             CHECK_RESULTS(results(suite, cases[1:]), suite)
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, cases, skipped=cases[0]), suite)
+
+    def test_native_renderer_dispatch_requires_both_rows_of_an_alternate_scene(self):
+        alternate = ('KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
+                     '(name: "Golden_AtmosphereOffMatchesExistingScene", alternate: True)')
+        default = alternate.replace("alternate: True", "alternate: False")
+        for suite, expected_count in (("metal-native-renderer", 38), ("vulkan-native-renderer", 39)):
+            with self.subTest(suite=suite):
+                cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
+                self.assertEqual(len(cases), expected_count)
+                self.assertIn(default, cases)
+                self.assertIn(alternate, cases)
+                self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), expected_count)
+
+                without_alternate = [name for name in cases if name != alternate]
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, without_alternate + ["UnrelatedPassingFact"]), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, without_alternate + [default]), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, cases, skipped=alternate), suite)
 
     def test_managed_renderer_candidate_requires_the_bundle_program_case(self):
         suite = "managed-gpu-render-programs"

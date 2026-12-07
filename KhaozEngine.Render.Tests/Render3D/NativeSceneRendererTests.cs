@@ -73,6 +73,15 @@ public sealed class NativeSceneRendererTests
             Assert.Equal(0, status);
             Assert.NotEqual(0ul, program);
         }
+
+        var duplicate = Assert.Throws<NativeRendererException>(() => NativeBundlePrograms.Register(renderer, device.Backend));
+        Assert.Equal(NativeRendererRefusal.ProgramDuplicate, duplicate.Reason);
+        Assert.Equal(renderer, duplicate.RendererToken);
+        var bundle = (GpuShaderBundle)Render3DShaderBundle.Source;
+        uint row = Assert.IsType<uint>(duplicate.ProgramIndex);
+        Assert.InRange(row, 0u, (uint)bundle.Programs.Count - 1);
+        Assert.Equal(bundle.Programs[(int)row].Id, duplicate.ProgramId);
+        Assert.Equal(bundle.Programs[(int)row].Variant, duplicate.ProgramVariant);
     }
 
     [NativeFact]

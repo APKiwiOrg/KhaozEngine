@@ -1484,9 +1484,12 @@ jobs:
             unset KE_METAL_SUITE_EVIDENCE KE_VULKAN_SUITE_EVIDENCE
             export KE_NATIVE_TESTS=1
             filter=$(python3 scripts/gpu-test-shards.py native-renderer-filter "$KE_GRAPHICS_BACKEND") || exit $?
+            receipt="native-renderer-$KE_GRAPHICS_BACKEND.trx"
             dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build \
-              --filter "$filter" --logger trx --logger 'console;verbosity=detailed' \
-              --results-directory TestResults 2>&1 | tee TestResults/suite-output.log
+              --filter "$filter" --logger "trx;LogFileName=$receipt" --logger 'console;verbosity=detailed' \
+              --results-directory TestResults 2>&1 | tee TestResults/suite-output.log || exit $?
+            python3 -B native/scripts/check-required-tests.py "TestResults/$receipt" \
+              --suite "$KE_GRAPHICS_BACKEND-renderer"
             exit $?
           fi
           if [ -n "$KE_VULKAN_SUITE_EVIDENCE" ]; then mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"; fi
@@ -1924,7 +1927,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: native-renderer-tests-${{ matrix.backend }}
-          path: TestResults/*.trx
+          path: TestResults/native-renderer-${{ matrix.backend }}.trx
           retention-days: 7
           if-no-files-found: ignore
 

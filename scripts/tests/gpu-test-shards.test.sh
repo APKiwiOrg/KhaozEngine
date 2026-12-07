@@ -96,6 +96,9 @@ check "native selection includes the opt-in renderer trait" 1 \
 check "Metal native selection excludes the Vulkan-only frame facts" 1 \
   "$(python3 "$PLAN" native-renderer-filter metal-native 2>/dev/null | grep -c 'NativeSceneRendererTests.WarmVulkan' || true)"
 
+check "Vulkan native selection excludes the Metal-only frame facts" 1 \
+  "$(python3 "$PLAN" native-renderer-filter vulkan-native 2>/dev/null | grep -c 'FullyQualifiedName!~NativeSceneRendererTests.WarmMetal' || true)"
+
 echo "check-render: every backend's slices partition a listing exactly once"
 G=KhaozEngine.Tests.Gpu
 cat > "$TMPROOT/list.txt" <<EOF

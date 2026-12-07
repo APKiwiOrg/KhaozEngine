@@ -10,6 +10,7 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_backend;
 using static KhaozEngine.Native.Interop.khaoz_gpu_shader_payload_kind;
 using static KhaozEngine.Native.Interop.khaoz_gpu_shader_stage;
 using static KhaozEngine.Native.Interop.khaoz_render_program_options;
+using static KhaozEngine.Native.Interop.khaoz_render_reason;
 
 namespace KhaozEngine.Render3D.Internal;
 
@@ -77,13 +78,7 @@ internal static unsafe class NativeBundlePrograms
             khaoz_render_program_refusal refusal;
             int status = khaoz_render_programs_register(renderer, &table, resultData, (uint)results.Length, &refusal);
             if (status != 0)
-            {
-                uint? index = refusal.program_index < records.Length ? refusal.program_index : null;
-                var (id, variant) = index.HasValue
-                    ? ProgramKey(bundle, (int)index.Value)
-                    : ((string?)null, (string?)null);
-                throw new NativeRenderFailure(status, refusal.render, backend).ToException(index, id, variant);
-            }
+                throw ToRegistrationException(status, refusal, backend, bundle);
         }
 
         var registrations = new NativeBundleProgramResult[results.Length];
@@ -95,6 +90,19 @@ internal static unsafe class NativeBundlePrograms
                 result.refusal.gpu_status, (khaoz_gpu_reason)result.refusal.gpu_refusal.reason);
         }
         return registrations;
+    }
+
+    internal static NativeRendererException ToRegistrationException(int status,
+        in khaoz_render_program_refusal refusal, GpuBackendKind backend, GpuShaderBundle bundle)
+    {
+        int count = bundle.Programs.Count + bundle.ComputePrograms.Count;
+        uint? index = refusal.render.reason != (uint)KHAOZ_RENDER_REASON_NONE
+            && refusal.program_index < count ? refusal.program_index : null;
+        var details = new NativeRenderFailure(status, refusal.render, backend);
+        if (index is not { } row) return details.ToException();
+
+        var (id, variant) = ProgramKey(bundle, (int)row);
+        return details.ToException(row, id, variant);
     }
 
     static (string Id, string Variant) ProgramKey(GpuShaderBundle bundle, int index)

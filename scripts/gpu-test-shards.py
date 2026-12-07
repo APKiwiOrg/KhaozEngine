@@ -668,6 +668,9 @@ def cmd_native_renderer_filter(args):
         selection = (f"({selection})&FullyQualifiedName!~NativeSceneRendererTests.Vulkan"
                      "&FullyQualifiedName!~NativeSceneRendererTests.WarmVulkan"
                      "&FullyQualifiedName!~NativeFramePacketTests.WriterRoundTripsThroughNativePrepare")
+    else:
+        selection = (f"({selection})&FullyQualifiedName!~NativeSceneRendererTests.Metal"
+                     "&FullyQualifiedName!~NativeSceneRendererTests.WarmMetal")
     print(selection)
 
 

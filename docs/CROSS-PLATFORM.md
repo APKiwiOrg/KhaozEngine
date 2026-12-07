@@ -546,7 +546,9 @@ The workflow's `renderer` input defaults to `managed`, which runs the existing m
 `both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
 `renderTestFilter` still apply to the managed suite selection. The native renderer jobs use the
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
-contracts. The managed suite includes the CPU comparison tests and excludes the candidate renderer GPU rows.
+contracts. Each candidate job requires one passing result per paired case, refusal roster variant,
+shader bundle check and backend-specific frame contract. The managed suite includes the CPU
+comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
 managed run writes a frame packet for comparison and the native run returns its digest from prepare.

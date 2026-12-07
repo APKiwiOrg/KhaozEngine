@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -7,7 +8,6 @@ using KhaozEngine.Netcode;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Primitives;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Replication;
 using Xunit;
 
@@ -190,7 +190,7 @@ public class AirMomentumReplicationTests
         MoveCommand flight, int lag, int ticks)
     {
         MoveTuning t = Momentum;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world);
         world.Step(Dt);
         var sim = new PlayerMoveSimulator(Ground, t, Normal, physics: world);
@@ -400,7 +400,7 @@ public class AirMomentumReplicationTests
         // HELD into the wall, which is what a client fighting a constraint actually looks like. Releasing it produces
         // one denied tick and then silence, correctly: the wall clips the carry to zero, so from the next tick on the
         // character is intending nothing and there is nothing left to deny.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         var v = new[]
         {
             new Vector3(-20f, -10f, 8f), new Vector3(20f, -10f, 8f),

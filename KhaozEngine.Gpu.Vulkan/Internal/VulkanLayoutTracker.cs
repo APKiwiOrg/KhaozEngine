@@ -95,6 +95,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // barrier of a batch and its emit.
         readonly List<Entry> _staged = new();
         bool _staging;
+        PipelineStageFlags _stagedAcquireStage;
+
+        internal PipelineStageFlags SwapchainAcquireStage { get; private set; }
 
         // GROWN TO THE WIDEST BOUNDARY EVER EMITTED rather than allocated per batch, so a frame that transitions
         // the same four attachments every pass allocates nothing after the first one.
@@ -320,6 +323,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// </summary>
         internal void Reset()
         {
+            SwapchainAcquireStage = default;
             _touched.Clear();
             _staged.Clear();
             _staging = false;
@@ -389,6 +393,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _batch[slot] = Transition(image.Image, range, current, target);
 
             BeginStaging();
+
+            if (current == ImageLayout.PresentSrcKhr && _stagedAcquireStage == 0)
+                _stagedAcquireStage = (PipelineStageFlags)_batch[slot].SrcStageMask;
 
             if (index < 0)
             {
@@ -541,6 +548,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             _staged.Clear();
             _staged.AddRange(_touched);
+            _stagedAcquireStage = default;
             _staging = true;
         }
 
@@ -551,6 +559,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             _touched.Clear();
             _touched.AddRange(_staged);
+            if (SwapchainAcquireStage == 0) SwapchainAcquireStage = _stagedAcquireStage;
         }
 
         void EnsureCapacity(int required)

@@ -13,7 +13,7 @@ enum khaoz_worker_mode { KHAOZ_WORKER_SINGLE = 0, KHAOZ_WORKER_POOL = 1 };
 
 enum khaoz_operation_tag { KHAOZ_OP_ADD_STATIC_BOX = 1, KHAOZ_OP_REMOVE_STATIC = 2 };
 
-enum khaoz_record_kind { KHAOZ_RECORD_BODY = 1, KHAOZ_RECORD_CONTACT = 2 };
+enum khaoz_record_kind { KHAOZ_RECORD_BODY = 1, KHAOZ_RECORD_CONTACT = 2, KHAOZ_RECORD_LIVE_ORIGIN = 8 };
 
 typedef struct khaoz_vec3 {
     float x;

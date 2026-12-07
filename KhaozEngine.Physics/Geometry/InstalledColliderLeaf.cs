@@ -10,6 +10,7 @@ internal readonly record struct InstalledColliderLeaf(int LogicalBodyId, int Lea
     float ErrorMetres, bool Certified)
 {
     internal bool Dynamic { get; init; }
+    internal float AuthoredDriftMetres { get; init; }
     internal RepresentedBasis? Basis { get; init; }
     internal InstalledPoseOperator? ExactMap { get; init; }
     internal int[][]? HullFaces { get; init; }

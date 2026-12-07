@@ -22,7 +22,7 @@ public class GroundCoreTests
         Step(scene, feet, displacement, Tuning);
 
     static GroundStepResult Step(FootSupportScene scene, Vector3 feet, Vector2 displacement, MoveTuning tuning) =>
-        GroundCore.Step(feet, displacement, Dt, tuning, Settings, DryQueries.For(null, null, scene.World, scene.Lease, tuning));
+        GroundCore.Step(feet, displacement, Dt, tuning, Settings, DryQueries.For(null, null, scene.Physics, scene.Lease, tuning));
 
     static GroundStepResult Step(Func<float, float, float> height, Func<float, float, Vector3>? normal,
         Vector3 feet, Vector2 displacement) =>
@@ -250,7 +250,7 @@ public class GroundCoreTests
         double expectedY = scene is null ? grade * (double)move.X : scene.TopHeightAt("slope", move.X, 0);
 
         var queries = DryQueries.For(scene is null ? (x, _) => grade * x : null,
-            scene is null ? (_, _) => normal : null, scene?.World, scene?.Lease, Tuning);
+            scene is null ? (_, _) => normal : null, scene?.Physics, scene?.Lease, Tuning);
         GroundStepResult Gated(float? gate) => GroundCore.Step(feet, move, Dt, Tuning, Settings, queries, gate);
 
         GroundStepResult kept = Gated(banded);
@@ -302,7 +302,7 @@ public class GroundCoreTests
         using FootSupportScene scene = OverCapacityFan();
         var start = new Vector3(-0.3f, 0, 0);
         var move = new Vector2(0.2f, 0);
-        SupportSample target = FootSupport.Find(null, null, scene.World, scene.Lease, new FootSupportQuery(
+        SupportSample target = FootSupport.Find(null, null, scene.Physics, scene.Lease, new FootSupportQuery(
             new Vector2(-0.1f, 0), 0, 0.5f * Tuning.CapsuleRadius, Tuning.StepHeight, Tuning.StepHeight,
             MathF.Cos(Tuning.MaxSlopeRadians)));
         Assert.Equal(SupportStatus.Refused, target.Status);
@@ -394,7 +394,8 @@ public class GroundCoreTests
         AssertFooting(GroundFooting.Walkable, result);
         Assert.False(result.Blocked, $"{result}");
         Assert.Equal(move, result.Achieved);
-        Assert.True(Math.Abs(result.Support.Height - 2 * 0.30f) <= result.Support.HeightError, $"{result}");
+        double upperTread = scene.TopHeightAt("step2", 0.35f, 0);
+        Assert.True(Math.Abs(result.Support.Height - upperTread) <= result.Support.HeightError, $"{result}");
         Assert.True(Math.Abs(result.Rise - budget) <= 1e-6, $"{result}");
     }
 
@@ -483,7 +484,7 @@ public class GroundCoreTests
         Assert.Equal(0f, result.Achieved.Y);
         Assert.True(Math.Abs(result.Rise - budget) <= 1e-6, $"{result}");
         Vector3 centre = ShellGeometry.Centre(result.Feet, Tuning);
-        Assert.False(scene.World.ComputePenetration(ShellGeometry.Shape(Tuning), Pose.At(centre), out _),
+        Assert.False(scene.Physics.ComputePenetration(ShellGeometry.Shape(Tuning), Pose.At(centre), out _),
             $"The shell overlaps at {result}");
 
         GroundStepResult climbed = result;
@@ -492,7 +493,7 @@ public class GroundCoreTests
             climbed = Step(scene, climbed.Feet, new Vector2(0.19f, 0));
             AssertFooting(GroundFooting.Walkable, climbed);
             Assert.True(climbed.Rise <= budget + climbed.Support.HeightError, $"{climbed}");
-            Assert.False(scene.World.ComputePenetration(ShellGeometry.Shape(Tuning),
+            Assert.False(scene.Physics.ComputePenetration(ShellGeometry.Shape(Tuning),
                 Pose.At(ShellGeometry.Centre(climbed.Feet, Tuning)), out _), $"{climbed}");
         }
         Assert.True(climbed.Feet.X >= 3 * 0.35f && climbed.Feet.Y >= 4 * 0.30f - climbed.Support.HeightError,

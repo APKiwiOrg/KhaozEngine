@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using KhaozEngine.Diagnostics;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
@@ -32,10 +33,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// invoked after it is released, so a destroy that retires something else (a compound resource freeing its
     /// parts) appends to a list nobody is iterating.</para>
     ///
-    /// <para><b>A THROWING CALLBACK IS LOGGED AND THE DRAIN CONTINUES.</b> The teardown drain runs between
-    /// <c>vkDeviceWaitIdle</c> and <c>vkDestroyDevice</c>, so a callback that threw its way out of the loop would
-    /// take the device destroy with it and leak the whole device plus every driver allocation behind it. One
-    /// failed destroy is a leak of one object, which is the smaller of the two.</para>
+    /// <para>A failed destroy is logged and retained for windowed close while independent callbacks continue.</para>
     /// </summary>
     internal sealed class VulkanRetireList
     {
@@ -44,6 +42,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly object _gate = new();
         readonly List<Entry> _entries = new();
         readonly ILogger _log;
+        Exception? _failedRelease;
+
+        internal Exception? FailedRelease => Volatile.Read(ref _failedRelease);
 
         /// <param name="logger">The sink, or null for this type's own category logger.</param>
         internal VulkanRetireList(ILogger? logger = null) => _log = logger ?? log;
@@ -73,7 +74,15 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             ArgumentNullException.ThrowIfNull(destroy);
 
-            lock (_gate) _entries.Add(new Entry(value, destroy));
+            try
+            {
+                lock (_gate) _entries.Add(new Entry(value, destroy));
+            }
+            catch (Exception error)
+            {
+                RecordFailedRelease(error);
+                throw;
+            }
         }
 
         /// <summary>
@@ -90,12 +99,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <returns>How many destroys ran.</returns>
         internal int Drain(ulong completedValue) => Release(completedValue);
 
-        /// <summary>
-        /// Run EVERY held destroy regardless of its value. The teardown drain, and legal in exactly one place: the
-        /// device's own <c>Dispose</c>, AFTER its <c>vkDeviceWaitIdle</c> has returned. At that point the GPU is
-        /// idle by definition, so every recorded value has been passed and the values have nothing left to say.
-        /// </summary>
-        /// <returns>How many destroys ran.</returns>
+        /// <summary>Runs all held destroys after <c>vkDeviceWaitIdle</c> returns or on terminal device loss that skips the wait.</summary>
         internal int DrainAll() => Release(ulong.MaxValue);
 
         /// <summary>
@@ -132,16 +136,19 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 for (int i = _entries.Count - 1; i >= 0; i--)
                 {
                     if (_entries[i].Value > ceiling) continue;
-
                     (due ??= new List<Entry>()).Add(_entries[i]);
-                    _entries.RemoveAt(i);
                 }
+
+                if (due is null) return 0;
+
+                // Build the whole snapshot before removing entries so an allocation failure leaves ownership intact.
+                int retained = 0;
+                for (int i = 0; i < _entries.Count; i++)
+                    if (_entries[i].Value > ceiling) _entries[retained++] = _entries[i];
+                _entries.RemoveRange(retained, due.Count);
             }
 
-            if (due is null) return 0;
-
-            // Reversed, because the scan above walks backwards so that removal cannot disturb the indices it has
-            // yet to visit. The destroys themselves go out in retire order.
+            // The snapshot is reversed, so walk it backwards to release children in retirement order.
             for (int i = due.Count - 1; i >= 0; i--) Invoke(due[i]);
             return due.Count;
         }
@@ -152,14 +159,16 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             {
                 entry.Destroy();
             }
-            catch (Exception ex)
+            catch (Exception error)
             {
-                _log.Warn("A deferred native Vulkan destroy threw and was swallowed, so the object it owned is "
-                    + $"leaked for the rest of this device's life. It threw {ex.GetType().Name}: {ex.Message}. The "
-                    + "drain carries on deliberately: at teardown it runs between vkDeviceWaitIdle and "
-                    + "vkDestroyDevice, so letting this out would leak the whole device instead of one object.");
+                RecordFailedRelease(error);
+                VulkanCloseSequence.BestEffort(() => _log.Warn(
+                    $"A deferred native Vulkan destroy failed with {error.GetType().Name}: {error.Message}."));
             }
         }
+
+        internal void RecordFailedRelease(Exception error)
+            => Interlocked.CompareExchange(ref _failedRelease, error, null);
 
         readonly struct Entry
         {

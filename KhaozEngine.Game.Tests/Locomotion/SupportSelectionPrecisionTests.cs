@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -18,14 +18,14 @@ public class SupportSelectionPrecisionTests
     [InlineData(-0.00004687509863288142f, false)]
     public void PublicSelectionChargesTranslationAndExplicitPlacementToOnePrecisionBudget(float bed, bool admitted)
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         physics.Rebase(new(0, -16384, 0));
         using var raw = physics.CreateQueryViewExcludingStatics([]);
         using var view = new EmptyView(raw);
         var builder = OrdinaryMovementRegistration.CreateBuilder("world", physics,
             new(new(-20, -4, -20), new(20, 4, 20), bed, bed));
         OrdinaryMovementRegistration registration;
-        using (var read = physics.AcquireQueryReadLease()) registration = builder.Build(read);
+        using (var read = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease()) registration = builder.Build(read);
         var tuning = MoveTuning.Default with
         {
             Controller = MovementControllerKind.Contact,

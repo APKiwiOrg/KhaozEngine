@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
@@ -6,7 +7,6 @@ using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Physics;
 using KhaozEngine.MapDoc.Prefabs;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.MapDoc.Prefabs;
 using Xunit;
 
@@ -22,7 +22,7 @@ public sealed class MapPrefabRoofStaticTests
         var statics = world.Statics.Select(x => (x.OwnerId, x.Digest, x.Bounds, x.Position, x.Orientation)).ToArray();
         var interactions = world.Placements.Select(x => (x.PlacementId, x.Digest, x.Envelope.Bounds)).ToArray();
         Assert.NotEmpty(statics);
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var registration = MapPhysicsRegistration.Register(world, physics);
         int count = registration.Handles.Count;
         Assert.Equal(statics.Length, count);

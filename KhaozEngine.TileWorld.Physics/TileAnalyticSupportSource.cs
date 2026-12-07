@@ -1,16 +1,23 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 
 namespace KhaozEngine.TileWorld.Physics;
 
 /// <summary>Identity from the same private captured lattice used by the installed ground's analytic field.</summary>
-internal sealed partial class TileAnalyticSupportSource(TileMovementSnapshot snapshot, string worldId) : IMovementFlatAnalyticSupportSource, IMovementAnalyticSupportCandidates
+internal sealed partial class TileAnalyticSupportSource(TileMovementSnapshot snapshot, string worldId,
+    TileColliderProvenance[] provenance) : IMovementFlatAnalyticSupportSource, IMovementAnalyticSupportCandidates, IMovementAnalyticCaptureSource
 {
     readonly string _source = worldId + "/tile-ground-v1/" + snapshot.Ground.Fingerprint;
     readonly MovementSupportKey _owner = new(worldId, "tile-ground");
     readonly Func<float, float, float> _height = snapshot.Height;
     readonly Func<float, float, Vector3> _normal = snapshot.Normal;
+    readonly Dictionary<string, RegionCoord> _groundRegions = provenance.Where(row => row.GroundRegion.HasValue)
+        .ToDictionary(row => row.OwnerLocalId, row => row.GroundRegion!.Value, StringComparer.Ordinal);
+    readonly ConcurrentDictionary<RegionCoord, int[]> _featureEnds = new();
 
     public bool Matches(Func<float, float, float> height, Func<float, float, Vector3>? normal, OrdinaryGroundSpace space) =>
         space == OrdinaryGroundSpace.World && height.Equals(_height) && normal is not null && normal.Equals(_normal);
@@ -36,6 +43,40 @@ internal sealed partial class TileAnalyticSupportSource(TileMovementSnapshot sna
         Vector3 origin = TileWorldSpace.ToWorld(x, 0, z, snapshot.Ground.TileSize);
         feature = new(key, _owner, origin + triangle.A, origin + triangle.B, origin + triangle.C, triangle.Normal);
         return MovementAvailability.Known;
+    }
+
+    public MovementAvailability VisitCaptureCandidates(MovementSupportKey installedOwner, int feature,
+        MovementAnalyticSupportCandidateVisitor visitor)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        if (installedOwner.WorldId != _owner.WorldId || feature < 0 ||
+            !_groundRegions.TryGetValue(installedOwner.LocalId, out var region)) return MovementAvailability.Unresolved;
+        int[] ends = _featureEnds.GetOrAdd(region, BuildFeatureEnds);
+        if (feature >= ends[^1]) return MovementAvailability.Unresolved;
+        int first = 0, last = ends.Length;
+        while (first < last)
+        {
+            int middle = first + (last - first) / 2;
+            if (ends[middle] <= feature) first = middle + 1;
+            else last = middle;
+        }
+        int x = region.OriginX + first % TileRegion.Size, z = region.OriginZ + first / TileRegion.Size;
+        int part = feature - (first == 0 ? 0 : ends[first - 1]);
+        return visitor(new(_source, Address(x, z), part)) ? MovementAvailability.Known : MovementAvailability.CapacityExceeded;
+    }
+
+    private int[] BuildFeatureEnds(RegionCoord region)
+    {
+        var ends = new int[TileRegion.Size * TileRegion.Size];
+        int count = 0;
+        // The ground installer emits TileGroundTriangles.Build order, with only the winding swapped.
+        for (int cell = 0; cell < ends.Length; cell++)
+        {
+            int x = region.OriginX + cell % TileRegion.Size, z = region.OriginZ + cell / TileRegion.Size;
+            count += snapshot.Ground.Triangles(x, z).Length;
+            ends[cell] = count;
+        }
+        return ends;
     }
 
     public bool AreAdjacent(MovementSurfaceFeatureKey first, MovementSurfaceFeatureKey second)

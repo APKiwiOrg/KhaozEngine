@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.MapDoc.Physics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Physics;
@@ -21,7 +21,7 @@ public class MapTerrainSeamTests
         {
             var set = MapTerrainPhysics.Compile(f.View, new MapTerrainChunkPolicy());
             Assert.NotEmpty(set.Chunks);
-            using var physics = new BepuPhysicsWorld();
+            using var physics = PhysicsBackendWorlds.CreateDefault();
             foreach (var c in set.Chunks)
             {
                 var handle = physics.AddStatic(c.Shape, new Pose(new Vector3(c.Anchor.X, c.Anchor.Y, c.Anchor.Z), Quaternion.Identity));
@@ -38,7 +38,7 @@ public class MapTerrainSeamTests
     {
         var f = NativeWorldFixtures.FinePatch();
         var set = MapTerrainPhysics.Compile(f.View, new MapTerrainChunkPolicy(64));
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         foreach (var c in set.Chunks)
             physics.AddStatic(c.Shape, new Pose(new Vector3(c.Anchor.X, c.Anchor.Y, c.Anchor.Z), Quaternion.Identity));
         foreach (var p in f.SeamProbePoints)

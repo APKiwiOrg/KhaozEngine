@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Diagnostics;
 using System.Numerics;
@@ -5,7 +6,6 @@ using System.Runtime.InteropServices;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
@@ -169,7 +169,7 @@ public sealed class OrdinaryContactAllocationTests(ITestOutputHelper output)
     sealed class OrdinaryAllocationScene : IDisposable
     {
         internal const float Dt = 0.1f;
-        internal BepuPhysicsWorld Physics { get; } = new(Vector3.Zero);
+        internal IPhysicsWorld Physics { get; } = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         internal MoveTuning Tuning { get; } = MoveTuning.Default with
         {
             Controller = MovementControllerKind.Contact,
@@ -200,7 +200,7 @@ public sealed class OrdinaryContactAllocationTests(ITestOutputHelper output)
             var handle = Physics.AddStatic(new BoxShape((maximum - minimum) * 0.5f),
                 Pose.At((maximum + minimum) * 0.5f));
             builder.Add(handle, 0, int.MaxValue, new("world", "floor"), minimum, maximum);
-            using var lease = Physics.AcquireQueryReadLease();
+            using var lease = ((IPhysicsQueryLeaseSource)Physics).AcquireQueryReadLease();
             Registration = builder.Build(lease);
             Basis = new()
             {

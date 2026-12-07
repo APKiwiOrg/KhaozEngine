@@ -82,7 +82,7 @@ public class PropCollisionBakeTests
     {
         GltfMesh tree = TestMeshes.LeaningTree();
         PhysicsShape shape = PropCollisionBake.BakeTrunkHull(tree);
-        using KhaozEngine.Physics.IPhysicsWorld world = new KhaozEngine.Physics.Bepu.BepuPhysicsWorld();
+        using KhaozEngine.Physics.IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(shape, KhaozEngine.Physics.Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 

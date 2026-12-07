@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -178,7 +178,7 @@ public class SpeedScaleTests
         // 5x RunSpeed is 60 m/s, ~2 m per 30 Hz tick against a 0.4 m capsule radius and a zero-thickness quad. The
         // swept collide-and-slide substeps at half the radius so it should hold, but "should" was an assumption
         // until this ran: no part of the engine had been driven at boosted speed before.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         var v = new[]
         {
             new Vector3(-20f, 0f, 8f), new Vector3(20f, 0f, 8f),

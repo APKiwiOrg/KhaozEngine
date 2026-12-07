@@ -1,8 +1,9 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld.Physics;
 using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 using KhaozEngine.Tests.WaterPrismCensus;
@@ -104,16 +105,16 @@ public class WaterBoundaryReachLeaseTests
     public void AStalePinThrowsFromItsCertificateAsFromItsTrace()
     {
         var field = new ReachRecordingWaterField(Sampler());
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         OrdinaryMovementRegistration registration;
-        using (var read = physics.AcquireQueryReadLease())
+        using (var read = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease())
             registration = OrdinaryMovementRegistration.CreateBuilder(GrazingWaterBank.Space.WorldId, physics,
                 new(Minimum, Maximum, Minimum.Y, Minimum.Y)).Build(read);
         using var view = physics.CreateQueryViewExcludingStatics([]);
         var provider = new OrdinaryMovementEnvironment(view, registration, GrazingWaterBank.Tuning, (_, _) => Minimum.Y, null,
             MovementBoundary.Rectangle(Minimum.X, Minimum.Z, Maximum.X, Maximum.Z), field);
         var scope = provider.CreateScope(new(default, Vector3.Zero, 1));
-        using var physicsLease = physics.AcquireQueryReadLease();
+        using var physicsLease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
         Assert.Equal(MovementAvailability.Known, provider.TryPinPrepared(scope, physicsLease, out var pin));
         using (pin)
         {

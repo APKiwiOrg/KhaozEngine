@@ -13,4 +13,6 @@ public enum VulkanResultRefusal
     CandidateDeviceLost,
     /// <summary>Refuses a candidate operation when the device cannot proceed.</summary>
     CandidateDeviceFaulted,
+    /// <summary>Window close stayed incomplete and retained the host lease.</summary>
+    PresentationCloseInconclusive,
 }

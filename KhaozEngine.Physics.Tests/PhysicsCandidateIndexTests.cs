@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Geometry;
 using Xunit;
 
@@ -14,11 +13,16 @@ public sealed class PhysicsCandidateIndexTests
     const int Sentinel = -2;
 
     [Theory]
-    [InlineData(0f, false, false)]
-    [InlineData(0f, true, false)]
-    [InlineData(100_000f, true, false)]
-    [InlineData(0f, true, true)]
-    public void OutwardIndexMatchesExhaustiveLeafOracle(float origin, bool rotated, bool compound)
+    [InlineData(0f, false, false, false)]
+    [InlineData(0f, true, false, false)]
+    [InlineData(100_000f, true, false, false)]
+    [InlineData(0f, true, true, false)]
+    [InlineData(0f, false, false, true)]
+    [InlineData(0f, true, false, true)]
+    [InlineData(100_000f, true, false, true)]
+    [InlineData(0f, true, true, true)]
+    [Trait("Issue", "2052")]
+    public void OutwardIndexMatchesExhaustiveLeafOracle(float origin, bool rotated, bool compound, bool prepared)
     {
         var orientation = rotated ? Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.6f) : Quaternion.Identity;
         InstalledColliderLeaf[] installed =
@@ -28,23 +32,34 @@ public sealed class PhysicsCandidateIndexTests
             Box(3, 0, origin + 16, Quaternion.Identity)
         ];
         Assert.True(PhysicsEvidenceSnapshot.TryCreate(Generation, installed, Manifest(installed), out var snapshot));
+        var index = snapshot!.Index;
+        if (prepared) index.Prepare();
+
         var selection = new PhysicsSelection(Generation);
         int[] candidates = new int[installed.Length];
-        foreach (var leaf in installed)
+        bool? indexed = null;
+        var previousAudit = PhysicsCandidateIndex.ExchangeAudit((_, usedIndex, _, _) => indexed = usedIndex);
+        try
         {
-            var bounds = CornerBounds(leaf);
-            var query = new PhysicsAabb(bounds.Upper, bounds.Upper);
-            int[] expected = Enumerable.Range(0, installed.Length)
-                .Where(i => OracleIntersects(query, CornerBounds(installed[i]))).ToArray();
-            Assert.NotEmpty(expected);
-            Assert.Equal(PhysicsEvidenceStatus.Complete, snapshot!.Index.Collect(query, selection, candidates, out int count));
-            Assert.Equal(count, candidates[..count].Distinct().Count());
-            Assert.All(expected, candidate => Assert.Contains(candidate, candidates[..count]));
-            int[] separated = Enumerable.Range(0, installed.Length)
-                .Where(i => !OracleIntersects(query, installed[i].Bounds)).ToArray();
-            Assert.NotEmpty(separated);
-            Assert.All(separated, candidate => Assert.DoesNotContain(candidate, candidates[..count]));
+            foreach (var leaf in installed)
+            {
+                var bounds = CornerBounds(leaf);
+                var query = new PhysicsAabb(bounds.Upper, bounds.Upper);
+                int[] expected = Enumerable.Range(0, installed.Length)
+                    .Where(i => OracleIntersects(query, CornerBounds(installed[i]))).ToArray();
+                Assert.NotEmpty(expected);
+                indexed = null;
+                Assert.Equal(PhysicsEvidenceStatus.Complete, index.Collect(query, selection, candidates, out int count));
+                Assert.Equal<bool?>(prepared, indexed);
+                Assert.Equal(count, candidates[..count].Distinct().Count());
+                Assert.All(expected, candidate => Assert.Contains(candidate, candidates[..count]));
+                int[] separated = Enumerable.Range(0, installed.Length)
+                    .Where(i => !OracleIntersects(query, installed[i].Bounds)).ToArray();
+                Assert.NotEmpty(separated);
+                Assert.All(separated, candidate => Assert.DoesNotContain(candidate, candidates[..count]));
+            }
         }
+        finally { PhysicsCandidateIndex.ExchangeAudit(previousAudit); }
     }
 
     [Theory]
@@ -283,10 +298,11 @@ public sealed class PhysicsCandidateIndexTests
     [InlineData("mismatched", 0f, false)]
     [InlineData("mismatched", 100f, false)]
     [InlineData("matching", 100f, true)]
+    [Trait("Issue", "2053")]
     public void CurvedSourceAdmissionPrecedesBothSupportQueries(string source, float centerX, bool expectedAdmitted)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        using var lease = world.AcquireQueryReadLease();
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         long generation = lease.GeometryGeneration;
         var selection = new PhysicsSelection(generation, SourceWorld: world);
         var y = new FeaturePoint(FeatureNumber.Exact(0), source switch
@@ -323,9 +339,24 @@ public sealed class PhysicsCandidateIndexTests
         var request = new SupportFootprintRequest(Vector2.Zero, probe.Radius, 0.49, 0.51, 0.8f, 0.0001f, proposal, proposal);
         var memberSentinel = new SupportFootprintMember { ElementId = 42 };
         SupportFootprintMember[] members = [memberSentinel];
+        var proof = new SupportFootprintProof();
         var footprintStatus = PhysicsProofQueries.CollectSupportFootprint(input, request,
-            members, joins, candidates, new SupportFootprintProof(), new CapsuleFeatureCaptureScratch());
+            members, joins, candidates, proof, new CapsuleFeatureCaptureScratch());
         Assert.Equal(expectedStatus, footprintStatus);
+        if (expectedAdmitted)
+        {
+            var result = proof.Commit(world, lease, members, joins, certificationJoins: false);
+            Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+            Assert.Same(lease, result.Lease);
+            Assert.Same(world, result.SourceWorld);
+            Assert.Equal(generation, result.GeometryGeneration);
+            Assert.Equal(0, result.Members);
+            Assert.Equal(0, result.Witnesses);
+            Assert.Equal(0, result.RequiredElements);
+            Assert.Equal(0, result.JoinWordsPerRow);
+            Assert.Equal(SupportProposalStatus.Miss, result.AxisVerdict.Status);
+            Assert.Equal(SupportProposalStatus.Miss, result.FootVerdict.Status);
+        }
         Assert.Equal([memberSentinel], members);
         Assert.Equal([ulong.MaxValue], joins);
         Assert.Equal([Sentinel], candidates);

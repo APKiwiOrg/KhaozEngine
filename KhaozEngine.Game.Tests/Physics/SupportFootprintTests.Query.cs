@@ -56,24 +56,24 @@ public partial class SupportFootprintTests
     public void RemoteWholePolygonJoinsAndRingCapsMatchOracle()
     {
         using var scene = new SupportFootprintScene();
-        scene.Install(new TriangleMeshShape([new(-0.001f, -0.0001f, -0.1f), new(0, 0, 3),
+        StaticHandle leftOwner = scene.Install(new TriangleMeshShape([new(-0.001f, -0.0001f, -0.1f), new(0, 0, 3),
             new(-0.001f, -0.0001f, 0.1f)], [0, 1, 2]), Pose.Identity);
-        scene.Install(new TriangleMeshShape([new(0, 0, 0.20004f), new(0.1f, -0.01f, 0.20004f),
+        StaticHandle remoteOwner = scene.Install(new TriangleMeshShape([new(0, 0, 0.20004f), new(0.1f, -0.01f, 0.20004f),
             new(0, 0, 3)], [0, 1, 2]), Pose.Identity);
         // A remote face with an in-band axis plane is excluded by its actual column height.
         scene.Install(new TriangleMeshShape([new(0.15f, 3.1f, -0.1f), new(0.25f, 3.25f, -0.1f),
             new(0.25f, 3.25f, 0.1f)], [0, 1, 2]), Pose.Identity);
         SupportFootprintRequest request = Request(x: 0.05f);
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+        SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
         CheckQueryOracle(scene, request, result, members, joins);
         Assert.Contains(members.Take(result.Members), m => !m.HasDiscMaximum && m.WitnessCount == 0);
-        int left = Array.FindIndex(members, 0, result.Members, m => m.Static.Value == 0 && m.ElementId == 0);
-        OracleFace remoteFace = scene.Faces.Single(f => f.Static.Value == 1 &&
-            f.Vertices.Contains(new OracleVector(0, 0, 3)) && f.Vertices.Count(v => v.X == 0) == 2);
-        int remote = Array.FindIndex(members, 0, result.Members, m => m.Static == remoteFace.Static && m.ElementId == remoteFace.ElementId);
+        OracleFace leftFace = Assert.Single(scene.Faces, face => face.Static == leftOwner);
+        OracleFace remoteFace = Assert.Single(scene.Faces, face => face.Static == remoteOwner);
+        int left = Array.FindIndex(members, 0, result.Members, m => m.Static == leftOwner && m.ElementId == leftFace.ElementId);
+        int remote = Array.FindIndex(members, 0, result.Members, m => m.Static == remoteOwner && m.ElementId == remoteFace.ElementId);
         Assert.True(left >= 0 && remote >= 0);
         Assert.True((joins[left * result.JoinWordsPerRow + remote / 64] & (1UL << (remote % 64))) != 0);
     }

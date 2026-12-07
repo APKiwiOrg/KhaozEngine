@@ -33,6 +33,8 @@ void device::require_open() const {
 
 void device::require_live() const {
     require_open();
+    if (window_frames_.close_pending)
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The window is awaiting close", token_);
     require_unfaulted(fault());
 }
 
@@ -98,7 +100,9 @@ uint64_t device::submit(submission_admission admission, const std::shared_ptr<re
 }
 
 uint64_t device::submit_recording(device_state_lock& lock, const std::shared_ptr<recording>& work) {
-    const auto index = while_unlocked(lock, [&] { return submit_to_queue(work, gate_access::blocking); });
+    const auto sync = window_submit_sync(*work);
+    const auto index = while_unlocked(lock, [&] { return submit_to_queue(work, gate_access::blocking, sync); });
+    publish_image_writer(*work, index);
     for (const auto& resource : work->buffers)
         resource->last_use = index;
     uniforms.note_submission(work->uniform_segments(), index);
@@ -122,7 +126,7 @@ device::retirement_slot* device::reserve_retirement(uint64_t sequence, gate_acce
     return &pending_.back();
 }
 
-uint64_t device::submit_to_queue(const std::shared_ptr<recording>& work, gate_access access) {
+uint64_t device::submit_to_queue(const std::shared_ptr<recording>& work, gate_access access, frame_submit_sync sync) {
     const auto submitted = submitted_.load();
     if (submitted == std::numeric_limits<uint64_t>::max()) {
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The GPU completion timeline is exhausted");
@@ -132,11 +136,20 @@ uint64_t device::submit_to_queue(const std::shared_ptr<recording>& work, gate_ac
     signal.semaphore = timeline_;
     signal.value = index;
     signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    auto commands = info<VkCommandBufferSubmitInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO);
-    commands.commandBuffer = work->commands;
+    const std::array commands{
+        VkCommandBufferSubmitInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, sync.first_layout, 0},
+        VkCommandBufferSubmitInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, work->commands, 0},
+    };
     auto submission = info<VkSubmitInfo2>(VK_STRUCTURE_TYPE_SUBMIT_INFO_2);
-    submission.commandBufferInfoCount = 1;
-    submission.pCommandBufferInfos = &commands;
+    submission.commandBufferInfoCount = sync.first_layout != VK_NULL_HANDLE ? 2u : 1u;
+    submission.pCommandBufferInfos = commands.data() + (2u - submission.commandBufferInfoCount);
+    auto acquire = info<VkSemaphoreSubmitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO);
+    if (sync.acquire != VK_NULL_HANDLE) {
+        acquire.semaphore = sync.acquire;
+        acquire.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        submission.waitSemaphoreInfoCount = 1;
+        submission.pWaitSemaphoreInfos = &acquire;
+    }
     submission.signalSemaphoreInfoCount = 1;
     submission.pSignalSemaphoreInfos = &signal;
 

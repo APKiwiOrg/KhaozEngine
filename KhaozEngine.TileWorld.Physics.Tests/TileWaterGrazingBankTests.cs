@@ -1,7 +1,8 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 using KhaozEngine.Tests.WaterPrismCensus;
@@ -50,11 +51,11 @@ public class TileWaterGrazingBankTests
     {
         var colliders = GrazingWaterBank.Capture();
         IMovementWaterField field = hideCertificate ? new RecordingWaterField(colliders.Medium) : colliders.Medium;
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var builder = OrdinaryMovementRegistration.CreateBuilder(GrazingWaterBank.Space.WorldId, physics,
             new(new(109, -4, -240), new(113, 4, -233), -1.3f, 0));
         OrdinaryMovementRegistration registration;
-        using (var read = physics.AcquireQueryReadLease()) registration = builder.Build(read);
+        using (var read = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease()) registration = builder.Build(read);
         using var binding = EffectiveMovementBinding.Ordinary(GrazingWaterBank.Tuning, physics, registration,
             colliders.MovementGroundHeight, colliders.MovementGroundNormal,
             MovementBoundary.Rectangle(109, -240, 113, -233), field);

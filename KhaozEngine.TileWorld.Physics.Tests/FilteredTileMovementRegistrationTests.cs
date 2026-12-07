@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -17,11 +17,11 @@ public class FilteredTileMovementRegistrationTests
     {
         var fixture = CreateFixture();
         int[] selected = [0, 2, 3, 5];
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using var installed = Select(fixture.Colliders, world, selected);
         var registration = installed.CreateMovementRegistration("tiles");
         using var view = installed.CreateMovementQueryView();
-        using var lease = world.AcquireQueryReadLease();
+        using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Assert.Equal(selected, installed.ColliderIndices);
         Assert.Equal(new[] { installed.Handles[0] }, installed.GroundHandles);
         Assert.Equal(installed.GroundHandles, registration.ExcludedStatics);
@@ -42,10 +42,10 @@ public class FilteredTileMovementRegistrationTests
     {
         var fixture = CreateFixture();
         int[] selected = [2, 5];
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using var installed = Select(fixture.Colliders, world, selected);
         var registration = installed.CreateMovementRegistration("tiles");
-        using var lease = world.AcquireQueryReadLease();
+        using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Assert.Equal(selected, installed.ColliderIndices);
         Assert.Empty(installed.GroundHandles);
         Assert.Empty(registration.ExcludedStatics);
@@ -60,8 +60,8 @@ public class FilteredTileMovementRegistrationTests
         var forward = CreateFixture(new(0, -1), new(1, -1));
         var reverse = CreateFixture(new(1, -1), new(0, -1));
         int[] selected = [1, 3, 4, 6];
-        using var worldA = new BepuPhysicsWorld();
-        using var worldB = new BepuPhysicsWorld();
+        using var worldA = PhysicsBackendWorlds.CreateDefault();
+        using var worldB = PhysicsBackendWorlds.CreateDefault();
         worldB.AddStatic(new BoxShape(Vector3.One), Pose.At(new(1000, 10, 1000)));
         using var installedA = Select(forward.Colliders, worldA, selected);
         using var installedB = Select(reverse.Colliders, worldB, selected);
@@ -72,8 +72,8 @@ public class FilteredTileMovementRegistrationTests
         Assert.Equal(installedA.ColliderIndices, installedB.ColliderIndices);
         Assert.NotEqual(installedA.Handles.ToArray(), installedB.Handles.ToArray());
         Assert.Equal(registrationA.SemanticDigest, registrationB.SemanticDigest);
-        using var leaseA = worldA.AcquireQueryReadLease();
-        using var leaseB = worldB.AcquireQueryReadLease();
+        using var leaseA = ((IPhysicsQueryLeaseSource)worldA).AcquireQueryReadLease();
+        using var leaseB = ((IPhysicsQueryLeaseSource)worldB).AcquireQueryReadLease();
         AssertOwners(forward, installedA, registrationA, leaseA);
         AssertOwners(reverse, installedB, registrationB, leaseB);
         Assert.Equal(Expected(worldA, forward, installedA).Build(leaseA).SemanticDigest, registrationA.SemanticDigest);
@@ -86,11 +86,11 @@ public class FilteredTileMovementRegistrationTests
         var fixture = CreateFixture();
         int[] selected = [0, 2, 3, 5];
         Vector3 origin = new(40.5f, 3.25f, -24.75f);
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.Rebase(origin);
         using var installed = Select(fixture.Colliders, world, selected);
         var registration = installed.CreateMovementRegistration("tiles");
-        using var lease = world.AcquireQueryReadLease();
+        using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Assert.Equal(Expected(world, fixture, installed).Build(lease).SemanticDigest, registration.SemanticDigest);
         Assert.Equal(fixture.Colliders.MovementExtent, registration.Extent);
         Assert.True(fixture.Rows[5].AbsoluteMaximum.X > 64);
@@ -123,7 +123,7 @@ public class FilteredTileMovementRegistrationTests
     public void FilteredSnapshotsDoNotObserveLaterPolicyOrBuilderChanges()
     {
         var fixture = CreateFixture();
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         bool keepGround = true;
         int calls = 0;
         using var installed = fixture.Colliders.AddTo(world, c =>
@@ -132,7 +132,7 @@ public class FilteredTileMovementRegistrationTests
             return keepGround || c.Kind != TileColliderKind.Ground;
         });
         var builder = installed.CreateMovementRegistrationBuilder("tiles");
-        using var lease = world.AcquireQueryReadLease();
+        using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var registration = builder.Build(lease);
         string digest = registration.SemanticDigest;
         long generation = registration.Generation, geometryGeneration = registration.GeometryGeneration;
@@ -156,14 +156,14 @@ public class FilteredTileMovementRegistrationTests
     public void SameWorldIdAndHandleValuesCannotAuthenticateAnotherSource()
     {
         var fixture = CreateFixture();
-        using var own = new BepuPhysicsWorld();
-        using var other = new BepuPhysicsWorld();
+        using var own = PhysicsBackendWorlds.CreateDefault();
+        using var other = PhysicsBackendWorlds.CreateDefault();
         using var installed = Select(fixture.Colliders, own, [2, 3, 5]);
         using var otherInstalled = Select(fixture.Colliders, other, [2, 3, 5]);
         Assert.Equal(installed.Handles, otherInstalled.Handles);
         var builder = installed.CreateMovementRegistrationBuilder("tiles");
-        using var ownLease = own.AcquireQueryReadLease();
-        using var otherSourceLease = other.AcquireQueryReadLease();
+        using var ownLease = ((IPhysicsQueryLeaseSource)own).AcquireQueryReadLease();
+        using var otherSourceLease = ((IPhysicsQueryLeaseSource)other).AcquireQueryReadLease();
         var registration = builder.Build(ownLease);
         Assert.Equal(MovementAvailability.Known, registration.Authenticate(ownLease));
         Assert.Equal(MovementAvailability.Invalid, registration.Authenticate(otherSourceLease));
@@ -174,26 +174,26 @@ public class FilteredTileMovementRegistrationTests
     public void StaticMutationInvalidatesButStepAndRebaseDoNotRefreshSnapshot()
     {
         var fixture = CreateFixture();
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using var installed = Select(fixture.Colliders, world, [2, 3, 5]);
         var registration = installed.CreateMovementRegistration("tiles");
         long generation = registration.Generation, geometryGeneration = registration.GeometryGeneration;
-        long staticGeneration = world.StaticGeometryGeneration;
+        long staticGeneration = ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration;
         world.Step(1f / 60f);
-        using (var afterStep = world.AcquireQueryReadLease())
+        using (var afterStep = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             Assert.Equal(MovementAvailability.Known, registration.Authenticate(afterStep));
         world.Rebase(new(40.5f, 3.25f, -24.75f));
-        using (var afterRebase = world.AcquireQueryReadLease())
+        using (var afterRebase = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
         {
             Assert.NotEqual(geometryGeneration, afterRebase.GeometryGeneration);
             Assert.Equal(MovementAvailability.Known, registration.Authenticate(afterRebase));
         }
-        Assert.Equal(staticGeneration, world.StaticGeometryGeneration);
+        Assert.Equal(staticGeneration, ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration);
         StaticHandle external = world.AddStatic(new BoxShape(Vector3.One), Pose.At(new(5, 2, 5)));
-        using (var afterAdd = world.AcquireQueryReadLease())
+        using (var afterAdd = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             Assert.Equal(MovementAvailability.Unresolved, registration.Authenticate(afterAdd));
         world.RemoveStatic(external);
-        using (var afterRemove = world.AcquireQueryReadLease())
+        using (var afterRemove = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
         {
             Assert.Equal(MovementAvailability.Unresolved, registration.Authenticate(afterRemove));
             var fresh = installed.CreateMovementRegistrationBuilder("tiles").Build(afterRemove);
@@ -224,13 +224,13 @@ public class FilteredTileMovementRegistrationTests
         return (colliders, rows);
     }
 
-    private static TileColliderRegistration Select(TileWorldColliders colliders, BepuPhysicsWorld world, int[] indices)
+    private static TileColliderRegistration Select(TileWorldColliders colliders, IPhysicsWorld world, int[] indices)
     {
         int next = 0;
         return colliders.AddTo(world, _ => indices.Contains(next++));
     }
 
-    private static OrdinaryMovementRegistration.Builder Expected(BepuPhysicsWorld world,
+    private static OrdinaryMovementRegistration.Builder Expected(IPhysicsWorld world,
         (TileWorldColliders Colliders, TileColliderProvenance[] Rows) fixture, TileColliderRegistration installed)
     {
         var builder = OrdinaryMovementRegistration.CreateBuilder("tiles", world, fixture.Colliders.MovementExtent);

@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -113,7 +113,7 @@ public class MovementSelectorTests
     [Fact]
     public void DirectContactAcceptsDryMediumAndClampAndPreservesDirectionChoice()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         MoveTuning tuning = Contact with { FootRadiusFraction = 0.75f };
         var cmd = new MoveCommand(Vector2.UnitX, true, 0.37f, jump: true, faceCamera: true);
         Vector2 direction = new(MathF.Cos(cmd.CameraYaw), -MathF.Sin(cmd.CameraYaw));
@@ -162,7 +162,7 @@ public class MovementSelectorTests
             "slope" => Ordinary with { StepHeight = 0 },
             _ => Ordinary with { CapsuleRadius = float.PositiveInfinity },
         };
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using var view = world.CreateQueryViewExcludingStatics([]);
         Assert.ThrowsAny<ArgumentException>(() => MovementConfigurationValidation.ValidateContactGeometry(tuning));
         Assert.ThrowsAny<ArgumentException>(() => MovementConfigurationValidation.ValidateDryDirect(tuning, world));
@@ -186,7 +186,7 @@ public class MovementSelectorTests
             "walk-nan" => Ordinary with { WalkSpeed = float.NaN },
             _ => Ordinary with { WadeEndDepthFraction = Ordinary.WadeStartDepthFraction },
         };
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using var view = world.CreateQueryViewExcludingStatics([]);
         var ordinary = Assert.Throws<MovementConfigurationException>(() => OrdinaryCheck(tuning, view));
         var explicitFailure = Assert.Throws<MovementConfigurationException>(() => MovementConfigurationValidation.ValidateExplicit(tuning, tuning.Water));
@@ -210,7 +210,7 @@ public class MovementSelectorTests
     [InlineData("medium-without-field")]
     public void OrdinaryRefusesMissingConfiguration(string fault)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using var view = world.CreateQueryViewExcludingStatics([]);
         MoveTuning tuning = fault switch
         {
@@ -245,7 +245,7 @@ public class MovementSelectorTests
     [Fact]
     public void OrdinaryAcceptsCompleteConfigurationAndOptionalDryMedium()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using var view = world.CreateQueryViewExcludingStatics([]);
         OrdinaryCheck(Ordinary, view);
         MovementConfigurationValidation.ValidateOrdinaryContact(Ordinary, view, true, true, false, false);
@@ -258,7 +258,7 @@ public class MovementSelectorTests
     [InlineData("sweep", typeof(IPhysicsCapsuleSweep), MovementConfigurationRefusal.CapsuleSweepRequired)]
     public void OrdinaryRefusesEachMissingViewCapability(string missing, Type capability, MovementConfigurationRefusal reason)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using var view = Missing(world, missing);
         var failure = Assert.Throws<MovementCapabilityException>(() => OrdinaryCheck(Ordinary, view));
         Assert.Equal(reason, failure.Reason);
@@ -272,7 +272,7 @@ public class MovementSelectorTests
     [InlineData("footprint", typeof(IPhysicsSupportFootprint), MovementConfigurationRefusal.SupportFootprintRequired)]
     public void DirectRefusesEachMissingWorldCapability(string missing, Type capability, MovementConfigurationRefusal reason)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using var view = Missing(world, missing);
         var failure = Assert.Throws<MovementCapabilityException>(() =>
             CharacterMovement.Step(Standing, MoveCommand.Idle, Dt, Flat, Contact, world: view));
@@ -287,7 +287,7 @@ public class MovementSelectorTests
     public void UndefinedSelectorIsRefusedAtEveryEntry(int selector)
     {
         MoveTuning tuning = MoveTuning.Default with { Controller = (MovementControllerKind)selector };
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using var view = world.CreateQueryViewExcludingStatics([]);
         Assert.Throws<ArgumentOutOfRangeException>(() => MovementConfigurationValidation.ValidateLegacy(tuning));
         Assert.Throws<ArgumentOutOfRangeException>(() => MovementConfigurationValidation.ValidateContactGeometry(tuning));
@@ -302,7 +302,7 @@ public class MovementSelectorTests
     static void OrdinaryCheck(MoveTuning tuning, IPhysicsWorldQueryView view) =>
         MovementConfigurationValidation.ValidateOrdinaryContact(tuning, view, true, true, true, true);
 
-    static CapabilityView Missing(BepuPhysicsWorld world, string capability) => capability switch
+    static CapabilityView Missing(IPhysicsWorld world, string capability) => capability switch
     {
         "lease" => new WithoutLease(world),
         "footprint" => new WithoutFootprint(world),
@@ -312,7 +312,7 @@ public class MovementSelectorTests
     };
 
     // Each non-owning adapter hides exactly one capability and forwards the others to a real owner.
-    abstract class CapabilityView(BepuPhysicsWorld world) : IPhysicsWorldQueryView
+    abstract class CapabilityView(IPhysicsWorld world) : IPhysicsWorldQueryView
     {
         public IPhysicsWorld SourceWorld => world;
         public StaticHandle AddStatic(PhysicsShape shape, Pose pose, PhysicsMaterial? material = null) => throw new NotSupportedException();
@@ -331,15 +331,15 @@ public class MovementSelectorTests
         public bool SweepCapsule(CapsuleShape capsule, Pose pose, Vector3 direction, float maxDistance, out SweepHit hit, QueryFilter filter = default) => world.SweepCapsule(capsule, pose, direction, maxDistance, out hit, filter);
         public bool ComputePenetration(CapsuleShape capsule, Pose pose, out Vector3 mtv) => world.ComputePenetration(capsule, pose, out mtv);
         public void Dispose() { }
-        public IPhysicsQueryLease AcquireQueryReadLease() => world.AcquireQueryReadLease();
-        public CapsuleContactResult QueryCapsuleContacts(CapsuleShape capsule, Pose pose, float maxSeparationMetres, Span<CapsuleContact> destination, QueryFilter filter = default) => world.QueryCapsuleContacts(capsule, pose, maxSeparationMetres, destination, filter);
-        public CapsuleSweepResult SweepCapsuleCertified(CapsuleShape capsule, Pose pose, Vector3 displacement, QueryFilter filter = default) => world.SweepCapsuleCertified(capsule, pose, displacement, filter);
-        public SupportFootprintResult QuerySupportFootprint(IPhysicsQueryLease lease, in SupportFootprintRequest request, Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter = default) => world.QuerySupportFootprint(lease, request, members, joins, filter);
-        public void AssertFootprintCurrent(in SupportFootprintResult result, IPhysicsQueryLease lease) => world.AssertFootprintCurrent(result, lease);
+        public IPhysicsQueryLease AcquireQueryReadLease() => ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
+        public CapsuleContactResult QueryCapsuleContacts(CapsuleShape capsule, Pose pose, float maxSeparationMetres, Span<CapsuleContact> destination, QueryFilter filter = default) => ((IPhysicsCapsuleContacts)world).QueryCapsuleContacts(capsule, pose, maxSeparationMetres, destination, filter);
+        public CapsuleSweepResult SweepCapsuleCertified(CapsuleShape capsule, Pose pose, Vector3 displacement, QueryFilter filter = default) => ((IPhysicsCapsuleSweep)world).SweepCapsuleCertified(capsule, pose, displacement, filter);
+        public SupportFootprintResult QuerySupportFootprint(IPhysicsQueryLease lease, in SupportFootprintRequest request, Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter = default) => ((IPhysicsSupportFootprint)world).QuerySupportFootprint(lease, request, members, joins, filter);
+        public void AssertFootprintCurrent(in SupportFootprintResult result, IPhysicsQueryLease lease) => ((IPhysicsSupportFootprint)world).AssertFootprintCurrent(result, lease);
     }
 
-    sealed class WithoutLease(BepuPhysicsWorld world) : CapabilityView(world), IPhysicsSupportFootprint, IPhysicsCapsuleContacts, IPhysicsCapsuleSweep;
-    sealed class WithoutFootprint(BepuPhysicsWorld world) : CapabilityView(world), IPhysicsQueryLeaseSource, IPhysicsCapsuleContacts, IPhysicsCapsuleSweep;
-    sealed class WithoutContacts(BepuPhysicsWorld world) : CapabilityView(world), IPhysicsQueryLeaseSource, IPhysicsSupportFootprint, IPhysicsCapsuleSweep;
-    sealed class WithoutSweep(BepuPhysicsWorld world) : CapabilityView(world), IPhysicsQueryLeaseSource, IPhysicsSupportFootprint, IPhysicsCapsuleContacts;
+    sealed class WithoutLease(IPhysicsWorld world) : CapabilityView(world), IPhysicsSupportFootprint, IPhysicsCapsuleContacts, IPhysicsCapsuleSweep;
+    sealed class WithoutFootprint(IPhysicsWorld world) : CapabilityView(world), IPhysicsQueryLeaseSource, IPhysicsCapsuleContacts, IPhysicsCapsuleSweep;
+    sealed class WithoutContacts(IPhysicsWorld world) : CapabilityView(world), IPhysicsQueryLeaseSource, IPhysicsSupportFootprint, IPhysicsCapsuleSweep;
+    sealed class WithoutSweep(IPhysicsWorld world) : CapabilityView(world), IPhysicsQueryLeaseSource, IPhysicsSupportFootprint, IPhysicsCapsuleContacts;
 }

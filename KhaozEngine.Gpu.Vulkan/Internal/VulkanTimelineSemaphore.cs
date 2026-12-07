@@ -124,10 +124,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return waited == Result.Success;
         }
 
-        /// <summary>
-        /// Destroy the semaphore. Called by <see cref="VulkanTimeline.Dispose"/>, which is gated on device
-        /// liveness, so this never runs against a device that has already gone.
-        /// </summary>
+        /// <summary>Destroys the semaphore before its native device is released.</summary>
         public void Dispose()
         {
             if (_disposed) return;

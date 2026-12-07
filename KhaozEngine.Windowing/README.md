@@ -434,6 +434,11 @@ Windowing and input foundation for KhaozEngine.
   unchanged. Contrast with `DesignViewport` (a fixed design canvas Fit-scaled onto the framebuffer, which magnifies
   fractionally on HiDPI): use `DesignViewport` for the letterboxed game field, `UiViewport` for the crisp UI layer.
 
+The Silk host publishes positive framebuffer pixels when it shows the window. This activates a GPU route
+created while the drawable was hidden, even if the initial pixel dimensions stay the same. GLFW can
+request a refresh during resize. A refresh received while a frame is active leaves that frame's
+recording intact and the regular loop renders at the updated size.
+
 ## Native desktop provider
 
 Set `KE_WINDOW_PROVIDER=native` before the first `AppWindow` or `AppWindow.Scaled` call to select

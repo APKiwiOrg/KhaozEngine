@@ -521,7 +521,8 @@ a paid pilot.
 
 ## CI matrix (`.github/workflows/cross-platform-gpu.yml`)
 
-Pull requests and pushes to `main` run a hosted scope check. Changes to any canonical-solution
+Pull requests targeting `main` use Product CI Scope. Main pushes use the standalone hosted scope
+check. Changes to any canonical-solution
 test project that holds a device-gated test select the GPU matrix through that project's
 reference closure. The workflow also selects shared assets, project definitions, its build and
 shard scripts, and every full or unknown case. The Product CI tooling fixture derives the
@@ -536,8 +537,15 @@ why the matrix was selected or skipped. An off-scope change skips the matrix bef
 expands it, so no GPU runner starts. A new first attempt cancels the previous first attempt
 for the same pull request. A rerun uses its own group, and each main push has a distinct group.
 
+Product CI calls the PR matrix after Scope and any needed native build. The GPU jobs remain
+independent of ordinary Product CI test outcomes. They use the current run's RID parts when it
+builds them and verified retained parts when Scope finds them. Each leg attests the image loaded by
+its Jolt canary, including the producer attempt and upload digest. Standalone paths keep their
+hosted resolution and provider comparison receipts.
+
 The Sunday 18:00 UTC schedule still runs all backends in full, including both Vulkan validation
-tiers. The matrix reports its own result independently of Product CI.
+tiers. The standalone workflow calls the Vulkan sync validation workflow when that tier is
+selected. PRs instantiate only the control matrix, which contributes to the Product CI verdict.
 
 ### Metal provider comparison
 
@@ -569,6 +577,49 @@ remains a failed case even when the device evidence corroborates the unsupported
 The launch tier controls the instrument. `push` requires the API debug wrapper, and `deep` requires
 that wrapper with shader validation armed. `capture` requires the capture wrapper. The receipt
 classifies the Objective-C class held by each observed device to check the tier.
+
+### Vulkan window-system qualification
+
+The dispatch-only [window-system probe](../.github/workflows/vulkan-window-system-probe.yml) pins the
+following software ICD and compositor pairs. The native probe verifies surface admission and matching
+present completion. Each row also requires a matched `AppWindow` receipt from the managed control
+and the C++ candidate before it qualifies for application use.
+
+| Window system | Hosted desktop | Pinned software ICD | Application host |
+| --- | --- | --- | --- |
+| X11 | Ubuntu x64 and arm64, Xvfb | Mesa lavapipe 26.2.4 | Silk.NET GLFW, Xlib |
+| Wayland | Ubuntu x64 and arm64, Weston nested on Xvfb | Mesa lavapipe 26.2.4 | Silk.NET GLFW, Wayland |
+| Win32 | Windows x64 desktop | Mesa lavapipe 26.2.4 | Silk.NET GLFW, HWND |
+| Win32 | Windows x64 desktop | SwiftShader 5.0.0.1 | Silk.NET GLFW, HWND |
+
+Both providers run in separate processes under the same session and pinned ICD. Weston runs nested under Xvfb to supply
+a seat. The bundled GLFW crashes during startup on compositors without one. Wayland clients receive
+only the Wayland socket.
+[GLFW issue #2517](https://github.com/glfw/glfw/issues/2517)
+
+Stage the branch in Product CI before dispatching the probe. Each hosted application job resolves its verified
+RID part for the committed native inputs. Both receipts must match the expected checkout, ABI, loaded library digest
+and pinned driver. A local diagnostic build can exercise the same path. Qualification requires the verified stage.
+The comparison records instance and device features, captured pixels and an accepted present for each designated frame.
+Each provider must report the KHR or EXT swapchain maintenance extension it enabled. The managed provider's
+queue idle fallback is for older drivers and cannot qualify on the pinned profiles.
+The checker compares the active mode against the supported modes of that generation, including the preference for mailbox or
+immediate when VSync is off. Silk keeps the borrowed host live through final GPU close.
+The managed smoke reads the latched device loss after disposal returns or throws, including after
+a failed frame. A frame failure occupies `error`, any latched loss records its first Vulkan call
+and numeric result in `deviceLoss`, and a disposal exception goes in `cleanupError`. For a close-only
+failure, `error` carries the device loss or disposal exception, and `cleanupError` carries any
+disposal exception that accompanies the loss. Each failure prevents qualification.
+Win32 also requires observed iconification and a real present after restore. Xvfb without a window manager and Weston supply no portable iconification witness. The job
+records that gap and relies on the native fixture for zero extent and same-size restore. Display
+refresh changes, per-monitor DPI and scale changes, hardware ICDs, fullscreen and display reconfiguration
+still require physical desktop checks.
+
+The smoke's `--physical` mode logs logical and framebuffer size, monitor, VSync and window mode. Run it on
+the target desktop with its actual window-system tag and hardware ICD. Use V to change VSync, Space to
+change colour, F11 to toggle borderless fullscreen and Escape to close. Move the window between physical
+monitors or change the display's refresh or scaling while it runs. Record the active driver, adapter and
+validation state with the receipt. [Vulkan host lease and support boundary](../KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
 
 ### Vulkan provider comparison
 
@@ -992,7 +1043,9 @@ missing debug-utils messenger when `CI=true` (case-insensitive) or `CI=1`, befor
 active. This covers both validation tiers and every shard without depending on log parsing. Validation off
 and non-CI warn-only sessions keep their behavior. Silk's optional extension-lookup string is a layer filter,
 so engine lookups leave it unset. A headless source sweep guards this across the Vulkan backend, including
-the surface and swapchain lookups. Those windowed paths still lack native CI coverage.
+the surface and swapchain lookups. The separate
+[window-system qualification](#vulkan-window-system-qualification) combines the native surface and queue
+probe with a matched AppWindow payload from both providers.
 
 `VulkanValidationComputeGpuTests.TheNativeMessenger_ReceivesAControlledValidationError` is the native
 positive control. Its name selects it in the existing sync subset and the full strict suite's Vulkan shard.

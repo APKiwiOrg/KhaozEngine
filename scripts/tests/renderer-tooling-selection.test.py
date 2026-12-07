@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Run the selector against controlled diffs and immutable call inputs."""
+import fnmatch
 import json
 import importlib.util
 import os
 import pathlib
 import re
+import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -110,18 +113,136 @@ function dotnet {
         self.select('--event', 'workflow_call', '--suite', 'renderer', '--ref', A, success=False)
         self.select('--event', 'workflow_dispatch', '--suite', 'engine', '--ref', A, success=False)
 
-    def test_reusable_completion_refuses_skipped_failed_or_cancelled_renderer(self):
+    def test_reusable_completion_requires_every_selected_suite(self):
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
         marker = '      - name: Require completed tooling validation\n'
         self.assertIn(marker, workflow)
         block = workflow.split(marker, 1)[1]
         body = block.split('        run: |\n', 1)[1]
         commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
-        for outcome in ['failed', 'cancelled', 'skipped', 'success']:
-            result = subprocess.run(['bash', '-e', '-c', commands], capture_output=True, text=True,
-                                    env=dict(os.environ, REQUIRED='true',
-                                             SELECT_RESULT='success', RENDERER_RESULT=outcome), check=False)
-            self.assertEqual(result.returncode, 0 if outcome == 'success' else 1, result.stderr)
+        for suite in ('renderer', 'items', 'nav', 'coverage', 'physics-trace'):
+            for outcome in ('failure', 'cancelled', 'skipped', 'success'):
+                with self.subTest(suite=suite, outcome=outcome):
+                    result = subprocess.run(['bash', '-e', '-c', commands], capture_output=True, text=True,
+                                            env=dict(os.environ, REQUIRED=str(suite == 'renderer').lower(),
+                                                     SELECT_RESULT='success', RENDERER_RESULT=outcome,
+                                                     SELECTED=json.dumps({suite: 'true'}),
+                                                     RESULTS=json.dumps({suite: {'result': outcome}})), check=False)
+                    self.assertEqual(result.returncode, 0 if outcome == 'success' else 1, result.stderr)
+
+    def test_non_ascii_nav_path_reaches_selection_and_verdict(self):
+        product = (ROOT / '.github/workflows/product-ci.yml').read_text()
+        self.assertIn('product-pr-suites: ${{ needs.scope.outputs.pr-tooling-suites }}', product)
+        workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
+        select = workflow.split('      - id: select\n', 1)[1].split('\n  renderer:', 1)[0]
+        gate = workflow.split('      - name: Require completed tooling validation\n', 1)[1]
+
+        def commands(step):
+            return '\n'.join(line[10:] for line in step.split('        run: |\n', 1)[1].splitlines()
+                             if line.startswith('          '))
+
+        with tempfile.TemporaryDirectory() as directory:
+            repo = pathlib.Path(directory)
+            def git(*args):
+                return subprocess.check_output(['git', '-c', 'user.name=Fixture', '-c', 'user.email=ci@example.test',
+                                                '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', *args],
+                                               cwd=repo, text=True).strip()
+
+            git('init', '-q')
+            git('commit', '--allow-empty', '-qm', 'Base')
+            base = git('rev-parse', 'HEAD')
+            changed = repo / 'tools/NavCapture.Research.Tests/Résumé.cs'
+            changed.parent.mkdir(parents=True)
+            changed.touch()
+            git('add', 'tools')
+            git('commit', '-qm', 'Change navigation research')
+            head = git('rev-parse', 'HEAD')
+            diff = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))['pull_request_paths']
+            diff.__globals__['ROOT'] = repo
+            paths = diff(base)
+            self.assertEqual(paths, [changed.relative_to(repo).as_posix()])
+            planner = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
+            event = repo / 'event.json'
+            event.write_text('{"action":"synchronize","pull_request":{"labels":[]}}')
+            plan = planner['plan_routes'](False, [], event, paths)
+            self.assertTrue(plan[0]['nav'])
+            suites = plan[5]
+            self.assertEqual(suites, ['nav'])
+            script = repo / 'scripts' / SCRIPT.name
+            script.parent.mkdir()
+            shutil.copyfile(SCRIPT, script)
+            props = 'test-shared/RendererPerfShared.props'
+            (repo / props).parent.mkdir()
+            shutil.copyfile(ROOT / props, repo / props)
+            output = repo / 'output'
+            env = dict(os.environ, SUITE='renderer', CALLER_EVENT='pull_request', BASE_SHA=base,
+                       PR_STAGE_SOURCE='retained', REQUESTED_SHA=head,
+                       CALL_SHA=head, TRUSTED_SHA=head, RUNNER_TEMP=directory, GITHUB_OUTPUT=str(output),
+                       PRODUCT_PR_SUITES=json.dumps(suites), REQUIRED='false', SELECT_RESULT='success',
+                       RENDERER_RESULT='skipped', SELECTED='{}', RESULTS='{"nav":{"result":"skipped"}}')
+            for source in ('product', 'standalone'):
+                with self.subTest(source=source):
+                    output.write_text('')
+                    selected = subprocess.run(['bash', '-e', '-c', commands(select)], cwd=repo, capture_output=True,
+                                              text=True, env=dict(env, PRODUCT_PR='true' if source == 'product' else '',
+                                                                  SELECTION_EVENT='pull_request' if source == 'product' else 'push'))
+                    self.assertEqual(selected.returncode, 0, selected.stderr)
+                    fields = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                    roster = {'renderer', 'items', 'nav', 'coverage', 'physics-trace'}
+                    self.assertEqual({suite for suite in roster if fields[suite] == 'true'}, {'nav'})
+            for outcome in ('skipped', 'failure', 'cancelled', 'success'):
+                with self.subTest(outcome=outcome):
+                    completion = subprocess.run(['bash', '-e', '-c', commands(gate)], cwd=repo, capture_output=True,
+                                                text=True, env=dict(env, PRODUCT_PR='true',
+                                                                    RESULTS=json.dumps({'nav': {'result': outcome}})))
+                    self.assertEqual(completion.returncode, 0 if outcome == 'success' else 1, completion.stderr)
+
+    def test_every_tooling_evidence_upload_allows_selective_retry(self):
+        workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
+        uploads = re.findall(r'uses: actions/upload-artifact@[^\n]+\n(.*?)(?=\n  \w|\Z)', workflow, re.S)
+        self.assertEqual(len(uploads), 5)
+        for upload in uploads:
+            with self.subTest(upload=next(line.strip() for line in upload.splitlines() if 'name:' in line)):
+                self.assertIn('overwrite: ${{ github.run_attempt > 1 }}', upload)
+                self.assertIn('if-no-files-found: error', upload)
+
+    def test_physics_trace_gate_requires_positive_executed_tests(self):
+        workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
+        job = workflow.split('\n  physics-trace:\n', 1)[1].split('\n  renderer-result:', 1)[0]
+        marker = '      - name: Require executed physics trace tests\n'
+        self.assertIn(marker, job)
+        body = job.split(marker, 1)[1].split('        run: |\n', 1)[1].split('\n      - ', 1)[0]
+        commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
+        self.assertIn("--logger 'trx;LogFileName=physics-trace.trx' --results-directory TestResults", job)
+        self.assertIn('path: TestResults/physics-trace.trx', job)
+        with tempfile.TemporaryDirectory() as directory:
+            results = pathlib.Path(directory) / 'TestResults'
+            results.mkdir()
+            report = results / 'physics-trace.trx'
+            for counters, expected in (
+                    ('<Counters total="2" executed="2" passed="2" />', True),
+                    ('<Counters total="0" executed="0" />', False),
+                    ('<Counters total="2" executed="0" notExecuted="2" />', False),
+                    ('<Counters total="2" />', False),
+                    ('', False)):
+                with self.subTest(counters=counters):
+                    report.write_text(f'<TestRun><ResultSummary>{counters}</ResultSummary></TestRun>')
+                    result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', commands],
+                                            cwd=directory, capture_output=True, text=True, check=False)
+                    self.assertEqual(result.returncode == 0, expected, result.stderr)
+
+    def test_tooling_trace_archive_stays_out_of_the_native_receipt_download(self):
+        product = (ROOT / '.github/workflows/product-ci.yml').read_text()
+        download = product.split('\n      - name: Compare packaged physics traces across RIDs\n', 1)[0]
+        pattern = download.rsplit('          pattern: ', 1)[1].split('\n', 1)[0]
+        native = re.search(r'name: (physics-trace-)\$\{\{ matrix\.rid \}\}', product)
+        tooling = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
+        job = tooling.split('\n  physics-trace:\n', 1)[1].split('\n  renderer-result:', 1)[0]
+        archive = re.search(r'name: (\S+)\$\{\{ matrix\.ref \}\}', job)
+        self.assertIsNotNone(native)
+        self.assertIsNotNone(archive)
+        self.assertTrue(fnmatch.fnmatchcase(native.group(1) + 'linux-x64', pattern))
+        self.assertFalse(fnmatch.fnmatchcase(archive.group(1) + A, pattern))
 
     def test_unknown_diff_runs_renderer_conservatively(self):
         self.assertEqual(len(self.select('--event', 'push', '--ref', A, '--unknown-diff')['include']), 3)
@@ -194,32 +315,47 @@ function dotnet {
                                         cwd=directory, capture_output=True, text=True, check=False)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
 
-    def test_workflow_explicit_routes_run_only_the_requested_suite(self):
+    def test_workflow_preserves_explicit_routes_and_selects_all_pr_suites_once(self):
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
         block = workflow.split('      - id: select\n', 1)[1].split('\n  renderer:', 1)[0]
         body = block.split('        run: |\n', 1)[1]
         commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / 'output'
-            for event, suite in [('workflow_dispatch', 'items'), ('workflow_dispatch', 'nav'),
-                                 ('workflow_dispatch', 'coverage'), ('workflow_call', 'coverage'),
-                                 ('workflow_dispatch', 'physics-trace'), ('workflow_call', 'physics-trace'),
-                                 ('workflow_dispatch', 'renderer'), ('workflow_call', 'renderer')]:
+            roster = {'renderer', 'items', 'nav', 'coverage', 'physics-trace'}
+            for event, suite, source, caller_suites in (
+                ('workflow_dispatch', 'items', '', []),
+                ('workflow_dispatch', 'nav', '', []),
+                ('workflow_dispatch', 'coverage', '', []),
+                ('workflow_call', 'coverage', '', []),
+                ('workflow_dispatch', 'physics-trace', '', []),
+                ('workflow_call', 'physics-trace', '', []),
+                ('workflow_dispatch', 'renderer', '', []),
+                ('workflow_call', 'renderer', '', []),
+                ('pull_request', 'renderer', 'current', sorted(roster)),
+                ('pull_request', 'renderer', 'unavailable', ['items', 'coverage']),
+            ):
                 output.write_text('')
+                product_pr = event == 'pull_request'
                 result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
-                                        env=dict(os.environ, SELECTION_EVENT=event, SUITE=suite,
-                                                 REQUESTED_SHA=A, CALL_SHA=B,
-                                                 TRUSTED_SHA=A if event == 'workflow_call' else '',
+                                        env=dict(os.environ, SELECTION_EVENT='workflow_call' if product_pr else event,
+                                                 SUITE=suite, CALLER_EVENT=event,
+                                                 PRODUCT_PR=str(product_pr).lower(), PRODUCT_PR_SUITES=json.dumps(caller_suites),
+                                                 PR_STAGE_SOURCE=source, BASE_SHA='', REQUESTED_SHA=A,
+                                                 CALL_SHA=A if product_pr else B,
+                                                 TRUSTED_SHA=A if product_pr or event == 'workflow_call' else '',
                                                  GITHUB_OUTPUT=str(output)), check=False)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 fields = dict(line.split('=', 1) for line in output.read_text().splitlines())
-                self.assertEqual(fields[suite], 'true')
-                for other in {'renderer', 'items', 'nav', 'coverage', 'physics-trace'} - {suite}:
+                selected = set(caller_suites) if product_pr else {suite}
+                self.assertEqual({key for key in roster if fields[key] == 'true'}, selected)
+                for other in roster - selected:
                     self.assertEqual(fields[other], 'false')
                     other_matrix = 'matrix' if other == 'renderer' else other + '-matrix'
                     self.assertEqual(json.loads(fields[other_matrix]), {'include': []})
             result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
                                     env=dict(os.environ, SELECTION_EVENT='workflow_call', SUITE='unknown',
+                                             PRODUCT_PR='', PRODUCT_PR_SUITES='[]', PR_STAGE_SOURCE='',
                                              REQUESTED_SHA=A, CALL_SHA=B, TRUSTED_SHA=A,
                                              GITHUB_OUTPUT=str(output)), check=False)
             self.assertNotEqual(result.returncode, 0)
@@ -253,25 +389,23 @@ function dotnet {
                                         cwd=directory, capture_output=True, text=True, check=False)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
 
-    def test_workflow_push_and_pr_filters_are_exactly_the_selector_inputs(self):
+    def test_standalone_push_filters_are_exactly_the_selector_inputs(self):
         spec = importlib.util.spec_from_file_location('selector', SCRIPT)
         selector = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(selector)
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
-        push = workflow.split('  push:\n', 1)[1].split('  pull_request:\n', 1)[0]
-        pr = workflow.split('  pull_request:\n', 1)[1].split('  workflow_dispatch:\n', 1)[0]
+        push = workflow.split('  push:\n', 1)[1].split('  workflow_dispatch:\n', 1)[0]
         inputs = set()
         for suite in ['renderer', 'items', 'nav', 'coverage', 'physics-trace']:
             watched = set(selector.watched_paths(suite))
             self.assertTrue(watched, suite)
             inputs |= watched
-        # A missing path leaves a suite untriggered. An extra one starts a run that selects nothing.
-        for event, block in [('push', push), ('pull_request', pr)]:
-            paths = re.findall(r"^      - '(.+)'$", block, flags=re.M)
-            self.assertEqual(sorted(paths), sorted(inputs), event)
+        paths = re.findall(r"^      - '(.+)'$", push, flags=re.M)
+        self.assertEqual(sorted(paths), sorted(inputs))
 
     def test_coverage_selects_headless_tools_and_runtime_dependencies_only(self):
         for path in ['build/FloatUlp.cs', 'build/FloatUlp.targets',
+                     '.github/workflows/gpu-vulkan-sync.yml',
                      'tools/Coverage.Verify/Program.cs', 'tools/Coverage.Verify.Tests/CoverageVerifyProcessTests.cs',
                      'KhaozEngine.Render3D/Coverage/Table/CoverageRecessionTableBinary.cs',
                      'KhaozEngine.Render3D/Coverage/Gpu/CoverageCarryBatch.cs',

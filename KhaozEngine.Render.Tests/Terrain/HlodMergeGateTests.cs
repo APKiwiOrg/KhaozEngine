@@ -1,7 +1,7 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
 using KhaozEngine.Tests.Gpu;
@@ -253,7 +253,7 @@ namespace KhaozEngine.Tests.Terrain
         public void BuildCpu_ACombinedTierAndDecorToGameplayChangeBuildsGameplayData()
         {
             var source = new CountingSource();
-            using var physics = new BepuPhysicsWorld();
+            using var physics = PhysicsBackendWorlds.CreateDefault();
             var sink = new Scene3DChunkSink(scene: null!, Flat(5f),
                 new[] { PropLayer.PlacementLayer(source, NoMeshes(), 90f) }, chunkSize: 60f,
                 physics: physics, collideTerrain: true);

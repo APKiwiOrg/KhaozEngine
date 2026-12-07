@@ -68,14 +68,14 @@ public sealed class PenetrationEligibilityTests
     [InlineData(true)]
     public void EqualDepthEligibleWallsKeepTheirTieWinnerAmongIgnoredOverlaps(bool reverse)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle hidden = world.AddStatic(new BoxShape(new Vector3(4f)), Pose.Identity);
         float first = reverse ? 0.75f : -0.75f;
         world.AddStatic(Box, Pose.At(new Vector3(first, 0f, 0f)));
         world.AddStatic(Box, Pose.At(new Vector3(-first, 0f, 0f)));
         world.AddDynamic(Box, Pose.Identity, DynamicBodyDescription.WithMass(1f));
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([hidden]);
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Assert.True(view.ComputePenetration(Capsule, Pose.Identity, out Vector3 hit));
         Assert.Equal(new Vector3(reverse ? -0.25f : 0.25f, 0f, 0f), hit);
         AssertBits(reverse ? unchecked((int)0xBE800000) : 0x3E800000, hit);

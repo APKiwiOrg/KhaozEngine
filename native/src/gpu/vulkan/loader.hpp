@@ -18,6 +18,8 @@ class loader {
 
     PFN_vkGetInstanceProcAddr open(const char* override_path);
 
+    void reset() noexcept;
+
     bool loaded() const noexcept { return module_ != nullptr; }
 
   private:

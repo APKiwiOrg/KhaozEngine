@@ -19,7 +19,8 @@ internal sealed partial class ContactNavigationProof
 
     internal void EnableTerrainDescents(PhysicsNavDescentEvidence evidence, ContactTerrainProfileEvidence sources,
         IReadOnlySet<NavLink>? sharpCandidates = null, float? slopeCos = null) =>
-        (_drop ?? throw new InvalidOperationException("This Contact proof has no Drop permission.")).EnableTerrainDescents(evidence, sources, sharpCandidates, slopeCos);
+        (_drop ?? throw new InvalidOperationException("This Contact proof has no Drop permission.")).EnableTerrainDescents(evidence, sources,
+            _bake.Context.MovementRegistration, sharpCandidates, slopeCos);
     internal ContactDropRoute SelectedDropRoute => _drop?.SelectedRoute ?? ContactDropRoute.Sharp;
     internal ContactTerrainDropRefusal TerrainRefusal => _drop?.TerrainRefusal ?? ContactTerrainDropRefusal.None;
 }

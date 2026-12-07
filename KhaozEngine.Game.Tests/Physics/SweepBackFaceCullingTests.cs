@@ -1,6 +1,5 @@
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -44,7 +43,7 @@ public class SweepBackFaceCullingTests
     [Fact]
     public void DownFacingTriangleIsPassedWithCulling()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle floor = world.AddStatic(new TriangleMeshShape(Quad(0f, facesUp: true), Indices), Pose.Identity);
         world.AddStatic(new TriangleMeshShape(Quad(0.1f, facesUp: false), Indices), Pose.Identity);
 
@@ -55,7 +54,7 @@ public class SweepBackFaceCullingTests
     [Fact]
     public void UpFacingTriangleIsHitWithCulling()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new TriangleMeshShape(Quad(0f, facesUp: true), Indices), Pose.Identity);
         StaticHandle upper = world.AddStatic(new TriangleMeshShape(Quad(0.1f, facesUp: true), Indices), Pose.Identity);
 
@@ -71,7 +70,7 @@ public class SweepBackFaceCullingTests
     [InlineData(false)]
     public void VerticalTriangleIsCulledWithCulling(bool towardPlusZ)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle floor = world.AddStatic(new TriangleMeshShape(Quad(0f, facesUp: true), Indices), Pose.Identity);
         Vector3 a = new(-1, 0.1f, 0), b = new(1, 0.1f, 0), c = new(0, -1, 0);
         Vector3[] wall = towardPlusZ ? [a, b, c] : [a, c, b];
@@ -127,7 +126,7 @@ public class SweepBackFaceCullingTests
     [InlineData(0.5f, false)]
     public void MeshNearestHitHoldsWithCulling(float rampFarY, bool floorFirst)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle floor;
         if (floorFirst)
         {

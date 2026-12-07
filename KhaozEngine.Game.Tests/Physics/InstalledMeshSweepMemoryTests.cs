@@ -44,10 +44,11 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
         Assert.True(swept < 192, $"Swept mesh allocated {swept:F3} B/triangle, budget 192.");
     }
 
-    [Fact]
-    public async Task ConcurrentFirstSweepsPublishTheSameCompleteResult()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public async Task ConcurrentFirstSweepsPublishTheSameCompleteResult(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         world.AddStatic(SparseMesh(2048), Pose.Identity);
         using var ready = new Barrier(3);
         Task<CapsuleSweepResult> a = Task.Run(ReadTogether);
@@ -59,7 +60,7 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
 
         CapsuleSweepResult ReadTogether()
         {
-            using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+            using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             ready.SignalAndWait();
             CapsuleSweepResult result = Sweep(world);
             lease.AssertCurrent();
@@ -85,7 +86,7 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
         HitContains(Sweep(world), 1.25, 1.25);
     }
 
-    static CapsuleSweepResult Sweep(BepuPhysicsWorld world) => world.SweepCapsuleCertified(
+    static CapsuleSweepResult Sweep(IPhysicsWorld world) => ((IPhysicsCapsuleGeometryQueries)world).SweepCapsuleCertified(
         new CapsuleQueryDimensions(0.25f, 1), Pose.At(new(-0.5f, 2, -0.25f)), new(0, -4, 0));
 
     static TriangleMeshShape SparseMesh(int count)

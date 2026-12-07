@@ -9,6 +9,7 @@ using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan;
 using SilkKey = Silk.NET.Input.Key;
 using SilkMouseButton = Silk.NET.Input.MouseButton;
 
@@ -447,7 +448,7 @@ namespace KhaozEngine.Windowing
         {
             if (_shown) return;
             if (UsesNativeWindow) ShowNativeWindow();
-            else SilkWindow.IsVisible = true;
+            else ShowSilkWindow();
             _shown = true;
         }
 
@@ -694,7 +695,15 @@ namespace KhaozEngine.Windowing
             catch (Exception failure) { error ??= ExceptionDispatchInfo.Capture(failure); }
             try { _captureTaps?.Dispose(); } catch { }
             try { _cl?.Dispose(); } catch { }
-            try { _gpu?.Dispose(); } catch { }
+            try { _gpu?.Dispose(); }
+            catch (GpuDiagnosticFailureException failure) when (_window is not null)
+            {
+                foreach (var item in failure.Failures)
+                    if (item.Error is VulkanResultException { Reason: VulkanResultRefusal.PresentationCloseInconclusive } close)
+                        ExceptionDispatchInfo.Throw(close);
+                if (_gpu?.Backend == GpuBackendKind.VulkanNative) error ??= ExceptionDispatchInfo.Capture(failure);
+            }
+            catch { }
             try { _window?.Dispose(); } catch { }
             try { if (UsesNativeWindow) DestroyNativeWindow(); }
             catch (Exception failure) { error ??= ExceptionDispatchInfo.Capture(failure); }

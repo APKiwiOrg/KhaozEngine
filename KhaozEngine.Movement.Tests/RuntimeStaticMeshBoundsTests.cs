@@ -19,10 +19,10 @@ public class RuntimeStaticMeshBoundsTests
         var extent = rotated ? new OrdinaryMovementExtent(new(0.2f, -1, -1), new(1, 0, 0), 0, 0)
             : new OrdinaryMovementExtent(new(0.2f, 0, 0), new(1, 1, 1), 0, 0);
         using var scene = new OrdinaryContactScene(extent: extent, origin: rebased ? new(0, 8, -8) : Vector3.Zero);
-        long generation = scene.Physics.StaticGeometryGeneration;
+        long generation = ((IPhysicsStaticGeometrySource)scene.Physics).StaticGeometryGeneration;
         var change = RuntimeStaticChange.Set(new("world", "mesh"), Triangle(), Placement(rotated));
         Assert.Throws<ArgumentException>(() => scene.Registration.ApplyRuntimeStatics([change]));
-        Assert.Equal(generation, scene.Physics.StaticGeometryGeneration);
+        Assert.Equal(generation, ((IPhysicsStaticGeometrySource)scene.Physics).StaticGeometryGeneration);
         using var known = scene.Acquire();
     }
 

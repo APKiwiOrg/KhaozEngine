@@ -39,9 +39,10 @@ public sealed class CoverageUnitSelectionTests
         Assert.Matches(@"device\.Backend is not \(GpuBackendKind\.MetalNative or GpuBackendKind\.VulkanNative or GpuBackendKind\.Direct3D11Native\)", gate);
         Assert.Matches(@"device\.Diagnostics\.SoftwareAdapter != false \|\| GpuFactAttribute\.IsVirtualisedAdapter", gate);
         Assert.Matches(@"device\.Capabilities\.SupportsCompute && device\.Capabilities\.SupportsTimestamps && device\.Capabilities\.SupportsCompletionFences", gate);
-        string workflow = Checkout(".github/workflows/cross-platform-gpu.yml", crlf);
-        Assert.Contains("Category!=Diagnostic", workflow);
-        Assert.Contains("FullyQualifiedName~Compute", workflow);
+        string matrixWorkflow = Checkout(".github/workflows/cross-platform-gpu.yml", crlf);
+        Assert.Contains("Category!=Diagnostic", matrixWorkflow);
+        string syncWorkflow = Checkout(".github/workflows/gpu-vulkan-sync.yml", crlf);
+        Assert.Matches(@"(?m)^[ \t]*filter='[^'\r\n]*FullyQualifiedName~Compute[^'\r\n]*&Category!=Diagnostic'\r?$", syncWorkflow);
         string hosted = Checkout(".github/workflows/gpu-hosted-bench.yml", crlf);
         Assert.Contains("coverage-cost-unit:", hosted);
         Assert.Contains("KE_COVERAGE_COST_UNIT: ${{ inputs.coverage-cost-unit }}", hosted);

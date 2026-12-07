@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -6,7 +7,6 @@ using KhaozEngine.Movement;
 using KhaozEngine.Netcode;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.NetWorld;
@@ -165,6 +165,26 @@ internal sealed partial class PlayerRangeMovementTestRig : IDisposable
     public static MovementBody Shape(in PlayerMoveState state) =>
         new(state.Position, Tuning.CapsuleRadius, Tuning.CapsuleHalfHeight);
 
+    public void AssertGroundedStop(Vector3 anchor, in PlayerMoveState state)
+    {
+        Assert.Equal(new Vector2(anchor.X, anchor.Z), new Vector2(state.Position.X, state.Position.Z));
+        Assert.True(state.Grounded);
+        Assert.Equal(0f, state.Move.VerticalVelocity);
+        if (anchor.Y == state.Position.Y) return;
+
+        float floorCentre = Flat(anchor.X, anchor.Z) + Tuning.CapsuleHalfHeight;
+        Vector3 start = new(anchor.X, floorCentre + Tuning.StepHeight, anchor.Z);
+        var queries = Assert.IsAssignableFrom<IPhysicsCapsuleSweep>(serverPhysics);
+        CapsuleSweepResult floor = queries.SweepCapsuleCertified(CharacterMovement.CapsuleFor(Tuning),
+            Pose.At(start - serverPhysics.Origin), -Vector3.UnitY * (2f * Tuning.StepHeight), QueryFilter.StaticsOnly);
+        Assert.Equal(CapsuleSweepStatus.Hit, floor.Status);
+        float impact = Assert.IsType<float>(floor.ImpactDistance);
+        double minimum = (double)start.Y - impact - floor.CertifiedErrorMetres;
+        double maximum = (double)start.Y - floor.ClearThroughDistance + floor.CertifiedErrorMetres;
+        Assert.InRange((double)anchor.Y, minimum, maximum);
+        Assert.InRange((double)state.Position.Y, minimum, maximum);
+    }
+
     public static PlayerMoveState ReplayOnFlatWorld(in PlayerMoveState basis, params MoveCommand[] commands)
     {
         using IPhysicsWorld physics = CreateWorld(wallAndBox: false);
@@ -187,7 +207,7 @@ internal sealed partial class PlayerRangeMovementTestRig : IDisposable
 
     static IPhysicsWorld CreateWorld(bool wallAndBox)
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(8f, 0.1f, 8f)), Pose.At(new Vector3(0f, -0.1f, 0f)));
         if (wallAndBox)
         {

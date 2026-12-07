@@ -1,6 +1,5 @@
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
 
@@ -13,7 +12,7 @@ public sealed class CertifiedSweepDomainAllocationTests
     [MemberData(nameof(CertifiedStoredBoundsResidualTests.Routes), MemberType = typeof(CertifiedStoredBoundsResidualTests))]
     public void WarmStoredEnclosureAndDomainRefusalAllocateNothing(bool restricted, bool dimensions)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new SphereShape(1), Pose.At(Vector3.Zero));
         using var view = restricted ? world.CreateQueryViewExcludingStatics(
             [world.AddStatic(new BoxShape(new(0.25f)), Pose.At(new(0, 100, 0)))]) : null;

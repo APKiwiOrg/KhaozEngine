@@ -26,7 +26,7 @@ public class FootSupportFiniteContactTests
         }
         var query = new FootSupportQuery(Vector2.Zero, 0, 0.2f, 0.125f, 0.4f, MathF.Cos(MathF.PI / 4));
 
-        SupportSample sample = FootSupport.Find(null, null, scene.World, scene.Lease, query);
+        SupportSample sample = FootSupport.Find(null, null, scene.Physics, scene.Lease, query);
 
         SupportStatus status = steep ? SupportStatus.Steep : SupportStatus.Walkable;
         Assert.Equal(status, sample.Status);

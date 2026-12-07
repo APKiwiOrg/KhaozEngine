@@ -16,7 +16,7 @@ public sealed class CertifiedSweepDomainTests
     [MemberData(nameof(Routes))]
     public void SelectedGeneralLeafRefusesEveryDomainOverflowBeforePruning(bool view, bool dimensions)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new SphereShape(1), Pose.At(Vector3.Zero));
         StaticHandle[]? exclusions = view ? [world.AddStatic(new BoxShape(new(0.25f)), Pose.At(new(0, 10, 0)))] : null;
         Vector3 centre = new(10000, 0, 0), delta = new(0, 0, 0.125f);
@@ -37,7 +37,7 @@ public sealed class CertifiedSweepDomainTests
     [MemberData(nameof(Routes))]
     public void IdentityOnlySelectionKeepsLargeQueriesAfterRemovalAndExclusion(bool view, bool dimensions)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new BoxShape(new(0.25f)), Pose.At(Vector3.Zero));
         StaticHandle general = world.AddStatic(new SphereShape(1), Pose.At(new(100, 0, 0)));
         Vector3 centre = new(10000, 0, 0), delta = new(0, 0, 0.125f);
@@ -53,7 +53,7 @@ public sealed class CertifiedSweepDomainTests
     [MemberData(nameof(Routes))]
     public void DomainIncludesItsClosedBoundary(bool view, bool dimensions)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new SphereShape(1), Pose.At(new(-100, 0, 0)));
         Clear(Read(world, new(1000000, 1000000, 1000000), new(0, 0, -1000000), radius: 1000, length: 2000,
             useDimensions: dimensions, exclusions: view

@@ -8,7 +8,8 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
 internal sealed unsafe partial class CppMetalCommands(CppMetalDevice owner, ulong handle)
-    : CppMetalResource(owner, handle, "command list"), IGpuCommandList, IGpuCommandListTimestampEnd
+    : CppMetalResource(owner, handle, "command list"), IGpuCommandList, IGpuCommandListTimestampEnd,
+      IGpuCommandListNativeRecording
 {
     public void Begin()
     {

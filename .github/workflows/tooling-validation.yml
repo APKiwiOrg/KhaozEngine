@@ -428,6 +428,9 @@ jobs:
     if: needs.select.outputs.items == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.items-matrix) }}
@@ -436,6 +439,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
+          filter: blob:none
           ref: ${{ matrix.ref }}
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
@@ -443,6 +448,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p local-feed
           sh scripts/build-release-tests.sh tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj
@@ -528,6 +535,8 @@ jobs:
           checkout: ${{ github.workspace }}
       - name: Build
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p local-feed
           sh scripts/build-release-tests.sh tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj

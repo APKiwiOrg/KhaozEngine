@@ -6,15 +6,28 @@ set -eu
 cd "$(dirname "$0")/.."
 target=${1:-KhaozEngine.slnx}
 if [ "$#" -gt 0 ]; then shift; fi
-if [ "${GITHUB_ACTIONS:-}" != true ] && [ -z "${KhaozNativeLibPath:-}" ] && [ -d native ]; then
+if [ -z "${KhaozNativeLibPath:-}" ] && [ -d native ]; then
   python=python3
   if [ "${OS:-}" = Windows_NT ]; then python=python; fi
-  if library=$("$python" -B scripts/resolve-native-stage.py --host --allow-local-build); then
-    printf 'Staging native physics from %s.\n' "$library"
-    set -- "$@" "-p:KhaozNativeLibPath=$library" -p:KhaozNativeLibraryOnly=true
-  else
-    status=$?
-    printf 'Native physics stage unavailable (exit %s). Building Release tests without it.\n' "$status" >&2
+  if world_data=$("$python" -B scripts/world_data_projects.py "$target"); then
+    resolve_stage() {
+      if [ "${GITHUB_ACTIONS:-}" != true ]; then set -- "$@" --allow-local-build; fi
+      if [ -n "$world_data" ]; then set -- "$@" --world-data; fi
+      "$python" -B scripts/resolve-native-stage.py --host "$@"
+    }
+    if [ -n "$world_data" ] || [ "${GITHUB_ACTIONS:-}" != true ]; then
+      if library=$(resolve_stage); then
+        printf 'Staging khaoz_native from %s.\n' "$library"
+        set -- "$@" "-p:KhaozNativeLibPath=$library" -p:KhaozNativeLibraryOnly=true
+      else
+        status=$?
+        if [ -n "$world_data" ]; then
+          printf 'Missing khaoz_native stage for world-data tests (resolver exit %s):\n%s\nSet KHAOZ_NATIVE_STAGE to a verified stage or install the local native build prerequisites and rerun.\n' "$status" "$world_data" >&2
+          exit "$status"
+        fi
+        printf 'Native physics stage unavailable (exit %s). Building Release tests without it.\n' "$status" >&2
+      fi
+    fi
   fi
 fi
 # MSBuild unsets Configuration on references the built solution does not list, so they would build in Debug.

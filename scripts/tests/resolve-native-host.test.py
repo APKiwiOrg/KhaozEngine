@@ -190,7 +190,8 @@ from native_source import source_identity
 from native_stage import LIBRARIES, sha256
 rid, preset, path, domains = sys.argv[1:5]
 import os
-assert preset == os.environ['FIXTURE_PRESET'] and domains == '--domains=physics', (rid, preset)
+expected_domains = os.environ.get('FIXTURE_DOMAINS', 'physics')
+assert preset == os.environ['FIXTURE_PRESET'] and domains == f'--domains={expected_domains}', (rid, preset, domains)
 options = json.loads((Path(__file__).parents[1] / 'CMakePresets.json').read_text())
 assert preset in {option['name'] for option in options['configurePresets']}
 if os.environ.get('FIXTURE_BUILD_REFUSED'):
@@ -199,7 +200,7 @@ build = Path(path)
 build.mkdir(parents=True)
 library = build / LIBRARIES[rid]
 shutil.copyfile(os.environ['FIXTURE_LIB'], library)
-receipt = dict(rid=rid, domains=['physics'], source=source_identity(),
+receipt = dict(rid=rid, domains=expected_domains.split(';'), source=source_identity(),
                build_library_sha256=sha256(library))
 (build / 'qualified-build.json').write_text(json.dumps(receipt))
 """)
@@ -526,6 +527,14 @@ sys.exit(main())
                 self.assertEqual(self.resolve("--allow-local-build", rid=rid, FIXTURE_PRESET=preset), cache / "lib" / rid)
                 self.assertEqual(self.resolve("--allow-local-build", rid=rid, FIXTURE_BUILD_REFUSED="1"), cache / "lib" / rid)
                 self.resolve(rid=rid, code=22)
+
+    def test_world_data_fallback_cannot_reuse_a_physics_only_stage(self):
+        self.toolchain()
+        physics = self.resolve("--allow-local-build")
+        world_data = self.resolve("--allow-local-build", "--world-data", FIXTURE_DOMAINS="physics;worlddata")
+        self.assertNotEqual(physics, world_data)
+        self.assertEqual(self.resolve("--allow-local-build", "--world-data", FIXTURE_BUILD_REFUSED="1"), world_data)
+        self.assertEqual(self.resolve("--allow-local-build", FIXTURE_BUILD_REFUSED="1"), physics)
 
     def test_same_run_stage_requires_the_current_build_commit(self):
         path = self.part

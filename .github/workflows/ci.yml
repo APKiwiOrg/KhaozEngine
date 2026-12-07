@@ -242,9 +242,10 @@ jobs:
           stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only)
           echo "KHAOZ_NATIVE_STAGE=$stage" >> "$GITHUB_ENV"
       - uses: ./.github/actions/physics-test-stage
-        if: (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && env.REUSED_GATE != 'true'
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
           stage: ${{ env.KHAOZ_NATIVE_STAGE }}
+          enable-physics: ${{ env.REUSED_GATE != 'true' }}
       - name: Restore (full)
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: dotnet restore

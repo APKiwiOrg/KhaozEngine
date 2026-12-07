@@ -609,11 +609,12 @@ def main():
     parser.add_argument("--rid", help="Resolve this RID instead of detecting the host")
     parser.add_argument("--checkout", type=Path, help="Verify the stage against this checkout's committed native inputs")
     parser.add_argument("--same-run-stage", type=Path, help="Validate an artifact from this build commit")
+    parser.add_argument("--world-data", action="store_true", help="Require the worlddata domain for host tests")
     parser.add_argument("--allow-local-build", action="store_true", help="Use a qualified local build on a hosted miss")
     parser.add_argument("--gpu-suite-rid", choices=LIBRARIES)
     parser.add_argument("--gpu-suite-qualification", type=Path)
     args = parser.parse_args()
-    if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build) and not args.host:
+    if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.world_data) and not args.host:
         parser.error("Host options require --host")
     if bool(args.gpu_suite_rid) != bool(args.gpu_suite_qualification) or args.gpu_suite_rid and not args.hosted_only:
         parser.error("GPU suite qualification requires its RID, output path and --hosted-only")

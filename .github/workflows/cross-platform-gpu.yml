@@ -674,6 +674,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Twice the slowest completed job in the newest 100 runs, read 2026-11-19 (163 minutes, an unsharded Vulkan dispatch).
     timeout-minutes: 330
+    permissions:
+      contents: read
+      actions: read
     # All three legs are blocking, with no continue-on-error on any of them. Each verifies its OWN golden
     # family since 17.41.0, on the rasterizer its deleted incumbent used to share (macOS paravirtual Metal,
     # Windows WARP, Linux Mesa lavapipe), and each blocks by design rather than by record: a native
@@ -1010,6 +1013,7 @@ jobs:
         env:
           BUILD_TARGET: ${{ steps.build-inputs.outputs.target }}
           SHARD: ${{ matrix.shard }}
+          GH_TOKEN: ${{ github.token }}
 
       - name: 'Test: native physics canary'
         if: env.PHYSICS_STAGE_REQUIRED == 'true'

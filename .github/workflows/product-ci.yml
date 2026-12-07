@@ -37,6 +37,7 @@ jobs:
       build: ${{ steps.plan.outputs.build }}
       water: ${{ steps.plan.outputs.water }}
       physics: ${{ steps.plan.outputs.physics }}
+      native-test-stage: ${{ steps.plan.outputs.native-test-stage }}
       native: ${{ steps.plan.outputs.native }}
       candidate: ${{ steps.plan.outputs.candidate }}
       native-domains: ${{ steps.native-domains.outputs.domains }}
@@ -99,9 +100,10 @@ jobs:
             echo "candidate=$(jq -r '.candidate' <<< "$plan")"
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
             echo "physics=$(jq -r '.physics_rids | length > 0' <<< "$plan")"
+            echo "native-test-stage=$(jq -r '.native_test_rids | length > 0' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.physics == 'true'
+        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.native-test-stage == 'true'
         with:
           name: physics-retained-stage-linux-x64
           path: ${{ runner.temp }}/physics-retained/linux-x64
@@ -224,12 +226,13 @@ jobs:
             echo "$name=$(jq -r --arg name "KhaozEngine.$name.Tests" \
               '.test_roots | any(startswith($name + "/"))' "$plan")" >> "$GITHUB_OUTPUT"
           done
-      - name: Stage native physics for x64 tests
-        if: needs.scope.outputs.physics == 'true'
+      - name: Stage khaoz_native for x64 tests
+        if: needs.scope.outputs.native-test-stage == 'true'
         uses: ./.github/actions/physics-test-stage
         with:
           source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
           rid: linux-x64
+          enable-physics: ${{ needs.scope.outputs.physics }}
       - name: Build
         id: build
         if: needs.scope.outputs.build == 'true'

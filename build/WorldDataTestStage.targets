@@ -1,0 +1,37 @@
+<Project>
+  <ItemGroup>
+    <KhaozWorldDataProject Include="KhaozEngine.Terrain/KhaozEngine.Terrain.csproj" />
+    <KhaozWorldDataProject Include="KhaozEngine.TileWorld/KhaozEngine.TileWorld.csproj" />
+    <KhaozWorldDataProject Include="KhaozEngine.MapDoc/KhaozEngine.MapDoc.csproj" />
+  </ItemGroup>
+
+  <Target Name="ResolveWorldDataTestStageRequirement" DependsOnTargets="IncludeTransitiveProjectReferences">
+    <ItemGroup>
+      <_WorldDataProjectPath Include="@(KhaozWorldDataProject->'$(MSBuildThisFileDirectory)../%(Identity)')" />
+      <_NonWorldDataReference Include="@(ProjectReference->'%(FullPath)')" />
+      <_NonWorldDataReference Remove="@(_WorldDataProjectPath->'%(FullPath)')" />
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_NonWorldDataReference->Count())' != '@(ProjectReference->Count())'">
+      <_KhaozWorldDataTest>true</_KhaozWorldDataTest>
+      <_WorldDataStageHelp>Run scripts/build-release-tests.sh to resolve a host stage or set KhaozNativeLibPath to a verified host library directory with the worlddata domain.</_WorldDataStageHelp>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="RequireWorldDataTestStage" BeforeTargets="PrepareForBuild"
+          DependsOnTargets="ResolveWorldDataTestStageRequirement;ResolveKhaozNativeAsset"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(_KhaozWorldDataTest)' == 'true' and ('$(KhaozNativeLibPath)' == '' or !Exists('$(_KhaozNativeSource)'))"
+           Text="Missing khaoz_native stage for world-data test project $(MSBuildProjectName). $(_WorldDataStageHelp)" />
+  </Target>
+
+  <Target Name="StageWorldDataTestAssetsWithoutBuild"
+          DependsOnTargets="StageNativeAssets;_CleanRecordFileWrites"
+          Condition="'$(_KhaozWorldDataTest)' == 'true' and '$(KhaozNativeLibPath)' != ''" />
+
+  <Target Name="RequireBuiltWorldDataTestStage" BeforeTargets="VSTest"
+          DependsOnTargets="ResolveWorldDataTestStageRequirement;ResolveKhaozNativeAsset;StageWorldDataTestAssetsWithoutBuild"
+          Condition="'$(VSTestNoBuild)' == 'true'">
+    <Error Condition="'$(_KhaozWorldDataTest)' == 'true' and !Exists('$(TargetDir)$(_KhaozNativeFileName)')"
+           Text="Missing khaoz_native in the output of world-data test project $(MSBuildProjectName). $(_WorldDataStageHelp)" />
+  </Target>
+</Project>

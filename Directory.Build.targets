@@ -36,10 +36,16 @@
     <DeterministicSourcePaths Condition="'$(DeterministicSourcePaths)' == ''">true</DeterministicSourcePaths>
   </PropertyGroup>
 
-  <!-- Physics-only staging can lack image exports, so ordinary tests keep the managed comparator. -->
+  <!-- Library-only staging can lack image exports, so ordinary tests keep the managed comparator. -->
   <PropertyGroup Condition="'$(IsTestProject)' == 'true' and '$(RunSettingsFilePath)' == '' and '$(KE_RUNTIME_IMAGE_CODEC)' == '' and ('$(KhaozNativeLibPath)' == '' or '$(KhaozNativeLibraryOnly)' == 'true') and '$(KE_NATIVE_TESTS)' != '1'">
     <RunSettingsFilePath>$(MSBuildThisFileDirectory)test-shared/ManagedImageCodec.runsettings</RunSettingsFilePath>
   </PropertyGroup>
+
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true' and '$(_KhaozNativeAssetsImported)' != 'true'">
+    <_KhaozStageWorldDataOnly>true</_KhaozStageWorldDataOnly>
+  </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)build/StageNativeAssets.targets" Condition="'$(_KhaozStageWorldDataOnly)' == 'true'" />
+  <Import Project="$(MSBuildThisFileDirectory)build/WorldDataTestStage.targets" Condition="'$(IsTestProject)' == 'true'" />
 
   <!-- THE LINUX NATIVE LOAD PATH lives in the Foundation package's build folder, because a consumer
        needs the same rule and build/ files do not flow across a ProjectReference (#722). The engine's

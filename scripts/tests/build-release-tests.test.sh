@@ -8,7 +8,7 @@ python3 - "$source" "$task_tmp/source" <<'PY'
 import pathlib, shutil, subprocess, sys
 source, sandbox = map(pathlib.Path, sys.argv[1:])
 for relative in subprocess.check_output(['git', 'ls-files', '-z'], cwd=source).decode().split('\0'):
-    if relative.startswith(('scripts/', '.github/workflows/')) or relative.endswith(('.slnx', '.csproj')):
+    if relative.startswith(('scripts/', '.github/workflows/')) or relative.endswith(('.slnx', '.csproj')) or relative == 'build/WorldDataTestStage.targets':
         path = source / relative
         if path.is_file():
             destination = sandbox / relative
@@ -46,7 +46,7 @@ esac
 STUB
 chmod +x "$task_tmp/bin/dotnet" "$task_tmp/bin/git"
 export PATH="$task_tmp/bin:$PATH"
-export GITHUB_ACTIONS=true
+export GITHUB_ACTIONS=true KhaozNativeLibPath="$task_tmp/existing-stage"
 cd "$root"
 release_references=' -p:ShouldUnsetParentConfigurationAndPlatform=false'
 selected_only() {
@@ -220,3 +220,29 @@ if sh scripts/gpu-shard-build.sh KhaozEngine.slnx > "$task_tmp/debug-output" 2>&
 grep -q 'A Release shard produced Debug output' "$task_tmp/debug-output"
 rmdir "$root/bin/Debug" "$root/bin"
 printf 'native shard still refuses Debug outputs\n'
+
+unset KhaozNativeLibPath
+cat > scripts/resolve-native-stage.py <<'PYTHON'
+import os, sys
+assert sys.argv[1:] == ['--host', '--world-data'], sys.argv
+if os.environ['FIXTURE_STAGE_AVAILABLE'] == 'true':
+    print(os.environ['FIXTURE_STAGE'])
+else:
+    sys.exit(22)
+PYTHON
+project=KhaozEngine.MapEditor.Tests/KhaozEngine.MapEditor.Tests.csproj
+printf '<Solution><Project Path="%s" /></Solution>\n' "$root/$project" > "$task_tmp/world-data.slnx"
+export FIXTURE_STAGE_AVAILABLE=false FIXTURE_STAGE="$task_tmp/worlddata-stage"
+status=0
+run_build "$task_tmp/world-data.slnx" > "$task_tmp/output" 2>&1 || status=$?
+[ "$status" -eq 22 ]
+grep -qF 'khaoz_native' "$task_tmp/output"
+grep -qF "$project" "$task_tmp/output"
+[ ! -s "$PREREQUISITE_COMMANDS" ]
+foundation=KhaozEngine.Foundation.Tests/KhaozEngine.Foundation.Tests.csproj
+run_build "$foundation"
+selected_only "$foundation"
+export FIXTURE_STAGE_AVAILABLE=true
+run_build "$project"
+grep -qxF "dotnet build $project -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true$release_references" "$PREREQUISITE_COMMANDS"
+printf 'transitive world-data builds require and use a stage, while the unrelated slice builds without it\n'

@@ -169,11 +169,13 @@ and unsupported RID smokes. Each build tests the linked C ABI and the managed lo
 native artifact. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 
-Linux product and macOS water tests that reach a physics backend use a verified part for their
-host RID. Native build jobs upload the current parts. On a selection that can reuse native inputs,
-Scope retains verified matching parts for the test jobs and schedules the native build on a lookup
-miss. Physics, ABI and core runtime inputs select physics-dependent segments even where the
-managed project reference graph has no direct edge to those inputs.
+Linux product builds stage a verified host part when they include a physics test or a test project
+that reaches Terrain, TileWorld or MapDoc. This covers outside-solution compile roots and GPU
+candidate build roots as well as selected test roots. The ARM64 water build receives its own
+host part. Native build jobs upload current parts. Scope reuses verified retained parts where
+possible and schedules a native build on a lookup miss. Only the physics selection enables the
+physics canary and backend. Physics, ABI and core runtime inputs select physics-dependent
+segments even where the managed project reference graph has no direct edge to those inputs.
 
 The render segment requires the Linux x64 native Vulkan candidate gate. This includes the scene
 and shader proof tests, shader inputs and both GPU projects. A partial render selection can reuse a

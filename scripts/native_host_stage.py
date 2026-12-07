@@ -1,4 +1,4 @@
-"""Resolve a shipping RID part or a qualified local physics library."""
+"""Resolve a shipping RID part or a qualified local test library."""
 
 import json
 import os
@@ -37,11 +37,11 @@ def shipping_library(stage, rid, domains, source, native, *, same_run=False):
     return (stage / library_path(rid)).parent
 
 
-def local_library(stage, rid, source):
+def local_library(stage, rid, source, domains):
     receipt = json.loads((stage / "physics-build.json").read_text(encoding="utf-8"))
     library = stage / library_path(rid)
     if (receipt["source"]["native_inputs"] != source["native_inputs"] or receipt["rid"] != rid
-            or receipt["domains"] != ["physics"] or receipt["abi"] != abi_version()
+            or receipt["domains"] != domains or receipt["abi"] != abi_version()
             or library.is_symlink() or receipt["build_library_sha256"] != sha256(library)):
         raise ValueError(f"Local physics stage at {stage} does not match its qualified build receipt")
     check_binary_identity(rid, library)
@@ -61,8 +61,9 @@ def require_tools(rid):
         raise HostStageRefusal(24, f"local physics build needs {', '.join(missing)}")
 
 
-def build_local_library(destination, rid, source):
+def build_local_library(destination, rid, source, domains):
     require_tools(rid)
+    domain_argument = "--domains=" + ";".join(domains)
     destination.parent.mkdir(parents=True, exist_ok=True)
     try:
         with tempfile.TemporaryDirectory(prefix=".build-", dir=destination.parent) as directory:
@@ -73,7 +74,7 @@ def build_local_library(destination, rid, source):
             if not any(entry["name"] == preset and not entry.get("hidden", False) for entry in configure):
                 raise ValueError(f"No configure preset {preset} for {rid}")
             subprocess.run([sys.executable, "-B", str(NATIVE / "scripts/build-qualified.py"),
-                            rid, preset, str(build), "--domains=physics"], stdout=sys.stderr, check=True)
+                            rid, preset, str(build), domain_argument], stdout=sys.stderr, check=True)
             receipt = json.loads((build / "qualified-build.json").read_text(encoding="utf-8"))
             if receipt["source"] != source:
                 raise ValueError("Native inputs changed during host build qualification")
@@ -82,16 +83,16 @@ def build_local_library(destination, rid, source):
             library.parent.mkdir(parents=True)
             shutil.copyfile(build / LIBRARIES[rid], library)
             subprocess.run([sys.executable, "-B", str(NATIVE / "scripts/check-native-abi.py"),
-                            "--binary", rid, str(library), "--domains=physics"], stdout=sys.stderr, check=True)
+                            "--binary", rid, str(library), domain_argument], stdout=sys.stderr, check=True)
             receipt["abi"] = abi_version()
             (stage / "physics-build.json").write_text(json.dumps(receipt) + "\n", encoding="utf-8")
-            local_library(stage, rid, source)
+            local_library(stage, rid, source, domains)
             try:
                 stage.rename(destination)
             except OSError:
                 if not destination.is_dir():
                     raise
-            return local_library(destination, rid, source)
+            return local_library(destination, rid, source, domains)
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
         raise HostStageRefusal(25, f"local physics build refused: {error}") from error
 
@@ -110,6 +111,8 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable):
     ).strip())
     if "physics" not in domains:
         raise ValueError("The native manifest does not provide the physics domain")
+    if args.world_data and "worlddata" not in domains:
+        raise ValueError("The native manifest does not provide the worlddata domain")
     if args.same_run_stage:
         return shipping_library(args.same_run_stage, rid, domains, source, native, same_run=True)
     if explicit:
@@ -122,14 +125,17 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable):
         if stage.exists() or stage.is_symlink():
             return shipping_library(stage, rid, domains, source, native)
     allow_local = args.allow_local_build and os.environ.get("GITHUB_ACTIONS") != "true"
+    local_domains = ["physics", "worlddata"] if args.world_data else ["physics"]
     local = cache / "native-host" / native_inputs / rid
+    if args.world_data:
+        local = local.with_name(f"{rid}-worlddata")
     if allow_local and local.exists():
-        return local_library(local, rid, source)
+        return local_library(local, rid, source, local_domains)
     try:
         stage = hosted_stage(part, domains, source, rid=rid, native=native)
     except stage_unavailable as error:
         if not allow_local:
             raise
-        print(f"native-stage: {error} Trying a local qualified physics build.", file=sys.stderr)
-        return build_local_library(local, rid, source)
+        print(f"native-stage: {error} Trying a local qualified build.", file=sys.stderr)
+        return build_local_library(local, rid, source, local_domains)
     return (stage / library_path(rid)).parent

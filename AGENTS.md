@@ -89,7 +89,8 @@ sh scripts/build-release-tests.sh KhaozEngine.slnx
 KE_NATIVE_PHYSICS=1 dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
 ```
 
-Omit `KE_NATIVE_PHYSICS` when the Release build reports that it could not stage native physics.
+The Release wrapper requires a `khaoz_native` stage for test projects that reach Terrain, TileWorld
+or MapDoc. For other builds, omit `KE_NATIVE_PHYSICS` if staging fails.
 
 Also run the checks appropriate to the files changed. Repository governance changes run at least:
 

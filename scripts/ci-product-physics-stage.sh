@@ -2,7 +2,7 @@
 set -euo pipefail
 destination=${1:?retained stage directory is required}
 plan=$(cat)
-if [[ $(jq -r '.native or (.physics_rids | length == 0)' <<< "$plan") == true ]]; then
+if [[ $(jq -r '.native or (.native_test_rids | length == 0)' <<< "$plan") == true ]]; then
   printf '%s\n' "$plan"
   exit 0
 fi
@@ -15,7 +15,7 @@ resolve() {
   fi
 }
 
-rids=$(jq -r '.physics_rids[]' <<< "$plan")
+rids=$(jq -r '.native_test_rids[]' <<< "$plan")
 mkdir -p "$destination"
 while IFS= read -r rid; do
   if library=$(resolve --host --rid "$rid"); then

@@ -157,6 +157,17 @@ function dotnet {
             self.assertEqual(self.select('--event', 'pull_request', '--suite', 'nav', '--ref', A,
                                          '--changed', path), {'include': []})
 
+    def test_world_data_stage_changes_select_items_and_nav(self):
+        for path in ('build/WorldDataTestStage.targets', 'scripts/world_data_projects.py',
+                     'scripts/resolve-release-test-stage.sh', 'scripts/resolve-native-stage.py',
+                     'scripts/native_host_stage.py', 'native/scripts/build-qualified.py',
+                     'native/scripts/check-native-abi.py', '.github/actions/physics-test-stage/action.yml'):
+            for event in ('push', 'pull_request'):
+                for suite in ('items', 'nav'):
+                    with self.subTest(path=path, event=event, suite=suite):
+                        self.assertEqual(self.select('--event', event, '--suite', suite, '--ref', A,
+                                                     '--changed', path)['include'], [dict(ref=A, os='ubuntu-26.04')])
+
     def test_cpu_dispatch_and_shared_inputs_select_explicit_projects(self):
         for suite in ['items', 'nav', 'coverage']:
             self.assertEqual(self.select('--event', 'workflow_dispatch', '--suite', suite, '--ref', A)['include'],

@@ -927,8 +927,28 @@ jobs:
         with:
           name: vulkan-physics-stage-linux-x64
           path: ${{ runner.temp }}/suite-physics-stage
+      - name: Fetch the verified Metal candidate library
+        if: matrix.metalEvidence && matrix.provider == 'candidate'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: metal-suite-native-osx-arm64
+          path: ${{ runner.temp }}/metal-suite-native
+
+      - name: Select the verified Metal candidate for the build
+        if: matrix.metalEvidence && matrix.provider == 'candidate'
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/metal-suite-native"
+          library=$(python3 -B scripts/metal-suite-evidence.py select "$evidence/libkhaoz_native.dylib" "$evidence/qualification.json")
+          {
+            echo "KhaozNativeLibPath=$library"
+            echo "KhaozNativeLibraryOnly=true"
+            if [[ "$PHYSICS_STAGE_REQUIRED" == true ]]; then echo "KE_NATIVE_PHYSICS=1"; fi
+          } >> "$GITHUB_ENV"
+
       - uses: ./.github/actions/physics-test-stage
-        if: env.PHYSICS_STAGE_REQUIRED == 'true'
+        if: env.PHYSICS_STAGE_REQUIRED == 'true' && !(matrix.metalEvidence && matrix.provider == 'candidate')
         with:
           stage: ${{ matrix.backend == 'vulkan-native' && matrix.provider == 'candidate' && format('{0}/suite-physics-stage', runner.temp) || '' }}
           world-data: 'true'
@@ -961,19 +981,13 @@ jobs:
           validation: strict
           native-digest: ${{ needs.vulkan-stage.outputs.digest }}
 
-      - name: Fetch the verified Metal candidate library
-        if: matrix.metalEvidence && matrix.provider == 'candidate'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: metal-suite-native-osx-arm64
-          path: ${{ runner.temp }}/metal-suite-native
-
       - name: Stage the verified Metal library into the test outputs
         if: matrix.metalEvidence && matrix.provider == 'candidate'
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/metal-suite-native"
           python3 -B scripts/metal-suite-evidence.py stage "$evidence/libkhaoz_native.dylib" "$evidence/qualification.json"
+          echo "KhaozNativeLibPath=" >> "$GITHUB_ENV"
 
       # Linux: install Mesa lavapipe (software Vulkan) + the loader. The lavapipe ICD manifest's path/name
       # drifts across Ubuntu runner images, so DISCOVER it rather than hardcoding (the old hardcoded

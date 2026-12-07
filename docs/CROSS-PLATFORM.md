@@ -553,9 +553,11 @@ For the first textured checker, use `renderTestFilter=FullyQualifiedName~Golden3
 The candidate reports failures at the operations it still refuses.
 
 The stage job selects a successful same-repository Product CI producer and attempt for the same native
-inputs. Before candidate test processes start, CI stages its verified `osx-arm64` library in the host output.
-The receipt matches the loaded image's path, RID, ABI and digest to the qualified asset. It reconciles discovery
-with the TRX and checks independently declared oracle rows. Each Metal test host records diagnostics to
+inputs. CI uses its verified `osx-arm64` library for the managed build and the native physics canary.
+The candidate staging step places that same library in the test hosts' RID directories. No-build
+test runs use those staged copies. The receipt matches the loaded image's path, RID, ABI and digest
+to the qualified asset. It reconciles discovery with the TRX and checks independently declared
+oracle rows. Each Metal test host records diagnostics to
 a JSON Lines transcript. The receipt matches the host and each required live device to events written by
 that sink, including a native or Objective-C provider's device-open diagnostic for each observed device.
 Cases sharing a fixture's device each record its use and reference the same device-open diagnostic.

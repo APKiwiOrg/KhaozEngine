@@ -24,6 +24,10 @@ export PREREQUISITE_COMMANDS="$task_tmp/commands"
 cat > "$task_tmp/bin/dotnet" <<'STUB'
 #!/bin/sh
 printf '%s\n' "dotnet $*" >> "$PREREQUISITE_COMMANDS"
+if [ -n "${PREREQUISITE_FIRST_COMMAND:-}" ]; then
+  printf '%s\n' "${KhaozNativeLibPath:-}" "${KhaozNativeLibraryOnly:-}" "${KE_UPDATE_SHADER_BUNDLE_HASHES:-}" >> "$PREREQUISITE_COMMANDS"
+  exit "$PREREQUISITE_FIRST_COMMAND"
+fi
 if [ "$1 $2 $3" = 'tool run dotnet-affected' ]; then
   if [ "${PREREQUISITE_AFFECTED_NONE:-0}" = 1 ]; then exit 166; fi
   while [ "$#" -gt 0 ]; do
@@ -246,10 +250,36 @@ grep -qxF "dotnet build $project -c Release --no-restore -p:KhaozNativeLibPath=$
 property_option="-property:Configuration=Release,KhaozNativeLibPath=$FIXTURE_STAGE"
 sh scripts/build-release-tests.sh "$project" --no-restore "$property_option"
 grep -qxF "dotnet build $project -c Release --no-restore $property_option$release_references" "$PREREQUISITE_COMMANDS"
+: > "$PREREQUISITE_COMMANDS"
+sh scripts/build-release-tests.sh "$project" --no-restore --property "KhaozNativeLibPath=$FIXTURE_STAGE"
+grep -qxF "dotnet build $project -c Release --no-restore --property KhaozNativeLibPath=$FIXTURE_STAGE$release_references" "$PREREQUISITE_COMMANDS"
 foundation=KhaozEngine.Foundation.Tests/KhaozEngine.Foundation.Tests.csproj
 run_build "$foundation"
 selected_only "$foundation"
 export FIXTURE_STAGE_AVAILABLE=true
 run_build "$project"
 grep -qxF "dotnet build $project -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true$release_references" "$PREREQUISITE_COMMANDS"
-printf 'transitive world-data builds require and use a stage, while the unrelated slice builds without it\n'
+directory=${project%/*}
+run_build "$directory"
+grep -qxF "dotnet build $directory -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true$release_references" "$PREREQUISITE_COMMANDS"
+printf 'transitive world-data builds, including project directories, require the stage and preserve explicit properties\n'
+
+: > .testhealth-baseline
+: > "$PREREQUISITE_COMMANDS"
+export PREREQUISITE_FIRST_COMMAND=91
+status=0
+sh scripts/check-test-health.sh --preview > "$task_tmp/output" 2>&1 || status=$?
+[ "$status" -eq 1 ]
+grep -qxF "dotnet build KhaozEngine.slnx -c Release --no-incremental -p:KhaozTestHealthMode=report -p:TreatWarningsAsErrors=false" "$PREREQUISITE_COMMANDS"
+grep -qxF "$FIXTURE_STAGE" "$PREREQUISITE_COMMANDS"
+grep -qxF true "$PREREQUISITE_COMMANDS"
+[ "$(wc -l < "$PREREQUISITE_COMMANDS" | tr -d ' ')" -eq 4 ]
+[ ! -s .testhealth-baseline ]
+
+: > "$PREREQUISITE_COMMANDS"
+status=0
+sh scripts/update-shader-bundle-hashes.sh --logger 'console;verbosity=quiet' > "$task_tmp/output" 2>&1 || status=$?
+[ "$status" -eq 91 ]
+grep -qxF "dotnet test $root/KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --filter FullyQualifiedName~ShaderBundleHashTests --logger console;verbosity=quiet -p:KhaozNativeLibPath=$FIXTURE_STAGE -p:KhaozNativeLibraryOnly=true" "$PREREQUISITE_COMMANDS"
+grep -qxF 1 "$PREREQUISITE_COMMANDS"
+printf 'test-health and shader hash maintenance stage their first command\n'

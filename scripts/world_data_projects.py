@@ -74,6 +74,10 @@ def test_projects(roots, root=ROOT):
 
 
 def build_roots(target):
+    if target.is_dir():
+        return [root for entry in target.iterdir()
+                if entry.is_file() and entry.suffix.lower() in {".slnx", ".sln", ".csproj"}
+                for root in build_roots(entry)]
     if target.suffix.lower() == ".slnx":
         return [target.parent / item.attrib["Path"].replace("\\", "/")
                 for item in document(target).iter("Project") if item.attrib.get("Build") != "false"]

@@ -93,7 +93,7 @@ def worldmath_machine_options(entry, clang):
             f"{source}: expected the static MSVC runtime")
     require(not options & {"/fp:fast", "-fp:fast", "/fp:contract", "-fp:contract"},
             f"{source}: unexpected MSVC floating-point option")
-    required = {"/clang:-march=x86-64", "/clang:-fno-fast-math", "/clang:-ffp-contract=off"}
+    required = {"/clang:-std=gnu11", "/clang:-march=x86-64", "/clang:-fno-fast-math", "/clang:-ffp-contract=off"}
     output = PureWindowsPath(entry["output"])
     expected_dependencies = {"-MD": None, "-MT": output, "-MF": output.with_name(output.name + ".d")}
     for option in machine_options("win-x64", entry):
@@ -110,7 +110,7 @@ def worldmath_machine_options(entry, clang):
         else:
             raise ValueError(f"{source}: unexpected Clang forwarding option {option}")
     require(not expected_dependencies and not required,
-            f"{source}: missing pinned ISA, FP or dependency options")
+            f"{source}: missing pinned language, ISA, FP or dependency options")
     return {"/arch:sse2"}
 
 

@@ -52,7 +52,12 @@ def compiler_options(entry, rid):
     if not options or any(option.startswith("@") for option in options):
         raise ValueError(f"{source}: expected expanded compiler options")
     if "--" in options:
+        separator = options.index("--")
         if rid == "win-x64":
-            raise ValueError(f"{source}: unexpected option terminator for MSVC")
-        options = options[:options.index("--")]
+            directory = PureWindowsPath(entry.get("directory", ""))
+            clang_cl = PureWindowsPath(arguments[0]).stem.casefold() == "clang-cl"
+            if (not clang_cl or separator != len(options) - 2
+                    or directory / options[-1] != directory / source):
+                raise ValueError(f"{source}: unexpected option terminator for MSVC")
+        options = options[:separator]
     return options

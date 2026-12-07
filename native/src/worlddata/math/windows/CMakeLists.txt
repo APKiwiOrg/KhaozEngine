@@ -9,11 +9,11 @@ endif()
 include(../core-math-sources.cmake)
 add_library(khaoz_core_math STATIC ${core_math_sources})
 set_target_properties(khaoz_core_math PROPERTIES
-    C_STANDARD 11
-    C_STANDARD_REQUIRED ON
-    C_EXTENSIONS OFF
+    C_EXTENSIONS ON
     MSVC_RUNTIME_LIBRARY MultiThreaded)
+# CMake selects /std:c11 for both clang-cl C11 modes.
 target_compile_options(khaoz_core_math PRIVATE
+    /clang:-std=gnu11
     /clang:-march=x86-64
     /clang:-fno-fast-math
     /clang:-ffp-contract=off)

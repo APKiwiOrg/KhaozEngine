@@ -27,7 +27,7 @@ struct sample_block final : block {
 constexpr block_key center{1, 2, -3, 4, 5};
 constexpr block_key neighbour{1, 2, -2, 4, 5};
 constexpr block_key unrelated{1, 3, -8, 4, 5};
-constexpr product_key product{1, 1, -3, 4, 5};
+constexpr product_key test_product{1, 1, -3, 4, 5};
 
 const sample_block& sample_at(const version& snapshot, block_key key) {
     const auto* value = dynamic_cast<const sample_block*>(snapshot.find(key));
@@ -245,21 +245,21 @@ TEST_SUITE("worldstore") {
         doc.draft<sample_block>(center, change_cause::edit).value = 3;
         doc.draft<sample_block>(neighbour, change_cause::edit).value = 4;
         const auto base = doc.publish();
-        auto first = cache.get_or_build<int>(product, inputs, *base, build);
-        REQUIRE(first != nullptr);
+        auto first = cache.get_or_build<int>(test_product, inputs, *base, build);
+        REQUIRE(first.get() != nullptr);
         CHECK(*first == 7);
 
         doc.draft<sample_block>(unrelated, change_cause::edit).value = 100;
         const auto with_unrelated = doc.publish();
-        CHECK(cache.get_or_build<int>(product, inputs, *with_unrelated, build) == first);
+        CHECK(cache.get_or_build<int>(test_product, inputs, *with_unrelated, build).get() == first.get());
 
         doc.draft<sample_block>(neighbour, change_cause::edit).value = 8;
         auto changed = doc.publish();
-        auto latest = cache.get_or_build<int>(product, inputs, *changed, build);
-        REQUIRE(latest != nullptr);
+        auto latest = cache.get_or_build<int>(test_product, inputs, *changed, build);
+        REQUIRE(latest.get() != nullptr);
         CHECK(*latest == 11);
-        CHECK(cache.get_or_build<int>(product, inputs, *base, build) == first);
-        CHECK(cache.get_or_build<int>(product, inputs, *with_unrelated, build) == first);
+        CHECK(cache.get_or_build<int>(test_product, inputs, *base, build).get() == first.get());
+        CHECK(cache.get_or_build<int>(test_product, inputs, *with_unrelated, build).get() == first.get());
 
         const std::weak_ptr<const int> historical = first;
         first.reset();
@@ -267,10 +267,10 @@ TEST_SUITE("worldstore") {
 
         const std::weak_ptr<const int> newest = latest;
         latest.reset();
-        auto rebuilt = cache.get_or_build<int>(product, inputs, *base, build);
-        REQUIRE(rebuilt != nullptr);
+        auto rebuilt = cache.get_or_build<int>(test_product, inputs, *base, build);
+        REQUIRE(rebuilt.get() != nullptr);
         CHECK(*rebuilt == 7);
-        CHECK(cache.get_or_build<int>(product, inputs, *with_unrelated, build) == rebuilt);
+        CHECK(cache.get_or_build<int>(test_product, inputs, *with_unrelated, build).get() == rebuilt.get());
         const std::weak_ptr<const int> rebuilt_history = rebuilt;
         rebuilt.reset();
         CHECK(rebuilt_history.expired());
@@ -289,10 +289,10 @@ TEST_SUITE("worldstore") {
         std::weak_ptr<const int> cached;
         {
             product_cache cache;
-            const auto held = cache.get_or_build<int>(product, inputs, *snapshot, [](const version& source) {
+            const auto held = cache.get_or_build<int>(test_product, inputs, *snapshot, [](const version& source) {
                 return std::make_shared<const int>(sample_at(source, center).value);
             });
-            REQUIRE(held != nullptr);
+            REQUIRE(held.get() != nullptr);
             cached = held;
         }
         CHECK(cached.expired());
@@ -311,12 +311,12 @@ TEST_SUITE("worldstore") {
             product_cache cache;
             constexpr std::array inputs{center};
             const auto snapshot = doc.lease_current();
-            const auto held = cache.get_or_build<leased_product>(product, inputs, *snapshot, [&](const version&) {
+            const auto held = cache.get_or_build<leased_product>(test_product, inputs, *snapshot, [&](const version&) {
                 auto value = std::make_shared<const leased_product>(doc.lease_current());
                 built_product = value;
                 return value;
             });
-            REQUIRE(held != nullptr);
+            REQUIRE(held.get() != nullptr);
             CHECK(held->snapshot.get() == snapshot.get());
         }
         CHECK(built_product.expired());

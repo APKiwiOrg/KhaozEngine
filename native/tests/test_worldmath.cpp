@@ -193,65 +193,78 @@ template <typename T> void check_negative_zero(T value) {
     CHECK(std::signbit(value));
 }
 
-template <typename T>
-void check_special_values(T (*exp)(T), T (*sin)(T), T (*cos)(T), T (*acos)(T), T (*pow)(T, T), T (*log2)(T)) {
+template <typename T> struct special_value_functions {
+    T (*exp)(T);
+    T (*sin)(T);
+    T (*cos)(T);
+    T (*acos)(T);
+    T (*pow)(T, T);
+    T (*log2)(T);
+};
+
+template <typename T> void check_special_values(const special_value_functions<T>& functions) {
     const T inf = std::numeric_limits<T>::infinity();
     const T nan = std::numeric_limits<T>::quiet_NaN();
     const T plus_zero{0};
     const T minus_zero = -T{0};
 
-    CHECK(std::isnan(exp(nan)));
-    CHECK(exp(plus_zero) == T{1});
-    CHECK(exp(minus_zero) == T{1});
-    CHECK(exp(inf) == inf);
-    check_positive_zero(exp(-inf));
+    CHECK(std::isnan(functions.exp(nan)));
+    CHECK(functions.exp(plus_zero) == T{1});
+    CHECK(functions.exp(minus_zero) == T{1});
+    CHECK(functions.exp(inf) == inf);
+    check_positive_zero(functions.exp(-inf));
 
-    CHECK(std::isnan(sin(nan)));
-    check_positive_zero(sin(plus_zero));
-    check_negative_zero(sin(minus_zero));
-    CHECK(std::isnan(sin(inf)));
-    CHECK(std::isnan(sin(-inf)));
+    CHECK(std::isnan(functions.sin(nan)));
+    check_positive_zero(functions.sin(plus_zero));
+    check_negative_zero(functions.sin(minus_zero));
+    CHECK(std::isnan(functions.sin(inf)));
+    CHECK(std::isnan(functions.sin(-inf)));
 
-    CHECK(std::isnan(cos(nan)));
-    CHECK(cos(plus_zero) == T{1});
-    CHECK(cos(minus_zero) == T{1});
-    CHECK(std::isnan(cos(inf)));
-    CHECK(std::isnan(cos(-inf)));
+    CHECK(std::isnan(functions.cos(nan)));
+    CHECK(functions.cos(plus_zero) == T{1});
+    CHECK(functions.cos(minus_zero) == T{1});
+    CHECK(std::isnan(functions.cos(inf)));
+    CHECK(std::isnan(functions.cos(-inf)));
 
-    CHECK(std::isnan(acos(nan)));
-    CHECK(acos(plus_zero) == std::numbers::pi_v<T> / T{2});
-    CHECK(acos(minus_zero) == std::numbers::pi_v<T> / T{2});
-    CHECK(std::isnan(acos(inf)));
-    CHECK(std::isnan(acos(-inf)));
-    check_positive_zero(acos(T{1}));
+    CHECK(std::isnan(functions.acos(nan)));
+    CHECK(functions.acos(plus_zero) == std::numbers::pi_v<T> / T{2});
+    CHECK(functions.acos(minus_zero) == std::numbers::pi_v<T> / T{2});
+    CHECK(std::isnan(functions.acos(inf)));
+    CHECK(std::isnan(functions.acos(-inf)));
+    check_positive_zero(functions.acos(T{1}));
 
-    CHECK(std::isnan(pow(nan, T{2})));
-    CHECK(std::isnan(pow(T{2}, nan)));
-    CHECK(pow(nan, plus_zero) == T{1});
-    CHECK(pow(T{1}, nan) == T{1});
-    check_positive_zero(pow(plus_zero, T{3}));
-    check_negative_zero(pow(minus_zero, T{3}));
-    check_positive_zero(pow(minus_zero, T{2}));
-    CHECK(pow(minus_zero, -T{3}) == -inf);
-    CHECK(pow(inf, T{3}) == inf);
-    CHECK(pow(-inf, T{3}) == -inf);
-    CHECK(pow(T{2}, inf) == inf);
-    check_positive_zero(pow(T{2}, -inf));
-    CHECK(std::isnan(pow(-T{2}, T{0.5})));
+    CHECK(std::isnan(functions.pow(nan, T{2})));
+    CHECK(std::isnan(functions.pow(T{2}, nan)));
+    CHECK(functions.pow(nan, plus_zero) == T{1});
+    CHECK(functions.pow(T{1}, nan) == T{1});
+    check_positive_zero(functions.pow(plus_zero, T{3}));
+    check_negative_zero(functions.pow(minus_zero, T{3}));
+    check_positive_zero(functions.pow(minus_zero, T{2}));
+    CHECK(functions.pow(minus_zero, -T{3}) == -inf);
+    CHECK(functions.pow(inf, T{3}) == inf);
+    CHECK(functions.pow(-inf, T{3}) == -inf);
+    CHECK(functions.pow(T{2}, inf) == inf);
+    check_positive_zero(functions.pow(T{2}, -inf));
+    CHECK(std::isnan(functions.pow(-T{2}, T{0.5})));
 
-    CHECK(std::isnan(log2(nan)));
-    CHECK(log2(plus_zero) == -inf);
-    CHECK(log2(minus_zero) == -inf);
-    CHECK(log2(inf) == inf);
-    CHECK(std::isnan(log2(-inf)));
-    CHECK(std::isnan(log2(-T{1})));
-    check_positive_zero(log2(T{1}));
+    CHECK(std::isnan(functions.log2(nan)));
+    CHECK(functions.log2(plus_zero) == -inf);
+    CHECK(functions.log2(minus_zero) == -inf);
+    CHECK(functions.log2(inf) == inf);
+    CHECK(std::isnan(functions.log2(-inf)));
+    CHECK(std::isnan(functions.log2(-T{1})));
+    check_positive_zero(functions.log2(T{1}));
 }
 
 template <typename Bits> struct TrigBits {
     Bits input;
     Bits sine;
     Bits cosine;
+};
+
+template <typename Float> struct trig_pair {
+    Float (*sin)(Float);
+    Float (*cos)(Float);
 };
 
 constexpr TrigBits<std::uint32_t> huge_float_trig[]{
@@ -262,12 +275,11 @@ constexpr TrigBits<std::uint64_t> huge_double_trig[]{
     {0x7e70000000000000ull, 0xbfc460b8ae1c886eull, 0x3fef9785160c8815ull},
 };
 
-template <typename Float, typename Bits>
-void check_trig(Float (*sin)(Float), Float (*cos)(Float), const TrigBits<Bits>& row) {
+template <typename Float, typename Bits> void check_trig(const trig_pair<Float>& functions, const TrigBits<Bits>& row) {
     CAPTURE(row.input);
     const Float value = std::bit_cast<Float>(row.input);
-    CHECK(std::bit_cast<Bits>(sin(value)) == row.sine);
-    CHECK(std::bit_cast<Bits>(cos(value)) == row.cosine);
+    CHECK(std::bit_cast<Bits>(functions.sin(value)) == row.sine);
+    CHECK(std::bit_cast<Bits>(functions.cos(value)) == row.cosine);
 }
 
 } // namespace
@@ -275,10 +287,12 @@ void check_trig(Float (*sin)(Float), Float (*cos)(Float), const TrigBits<Bits>& 
 TEST_SUITE("math") {
 
     TEST_CASE("SpecialValuesFollowIeee") {
-        check_special_values(khaoz_worldmath_expf, khaoz_worldmath_sinf, khaoz_worldmath_cosf, khaoz_worldmath_acosf,
-                             khaoz_worldmath_powf, khaoz_worldmath_log2f);
-        check_special_values(khaoz_worldmath_exp, khaoz_worldmath_sin, khaoz_worldmath_cos, khaoz_worldmath_acos,
-                             khaoz_worldmath_pow, khaoz_worldmath_log2);
+        check_special_values(special_value_functions<float>{khaoz_worldmath_expf, khaoz_worldmath_sinf,
+                                                            khaoz_worldmath_cosf, khaoz_worldmath_acosf,
+                                                            khaoz_worldmath_powf, khaoz_worldmath_log2f});
+        check_special_values(special_value_functions<double>{khaoz_worldmath_exp, khaoz_worldmath_sin,
+                                                             khaoz_worldmath_cos, khaoz_worldmath_acos,
+                                                             khaoz_worldmath_pow, khaoz_worldmath_log2});
     }
 
     TEST_CASE("HardCasesRoundCorrectly") {
@@ -297,8 +311,8 @@ TEST_SUITE("math") {
     }
 
     TEST_CASE("HugeTrigArgumentsReduceCorrectly") {
-        check_trig(khaoz_worldmath_sinf, khaoz_worldmath_cosf, huge_float_trig[0]);
-        check_trig(khaoz_worldmath_sinf, khaoz_worldmath_cosf, huge_float_trig[1]);
-        check_trig(khaoz_worldmath_sin, khaoz_worldmath_cos, huge_double_trig[0]);
+        check_trig(trig_pair<float>{khaoz_worldmath_sinf, khaoz_worldmath_cosf}, huge_float_trig[0]);
+        check_trig(trig_pair<float>{khaoz_worldmath_sinf, khaoz_worldmath_cosf}, huge_float_trig[1]);
+        check_trig(trig_pair<double>{khaoz_worldmath_sin, khaoz_worldmath_cos}, huge_double_trig[0]);
     }
 }

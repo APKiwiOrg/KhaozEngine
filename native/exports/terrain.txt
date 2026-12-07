@@ -1,10 +1,15 @@
 khaoz_terrain_apply_feature
+khaoz_terrain_cover_candidate
+khaoz_terrain_cover_channel
+khaoz_terrain_cover_decide
 khaoz_terrain_fbm
 khaoz_terrain_ground
 khaoz_terrain_hash2
 khaoz_terrain_patch_sculpt
 khaoz_terrain_raycast
 khaoz_terrain_sample_field
+khaoz_terrain_scatter
+khaoz_terrain_scatter_companions
 khaoz_terrain_sculpt_delta
 khaoz_terrain_set_config
 khaoz_terrain_smooth_step

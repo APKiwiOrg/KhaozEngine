@@ -2,9 +2,11 @@
 #include "common/fp_scope.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/document_registry.hpp"
+#include "worlddata/terrain/cover.hpp"
 #include "worlddata/terrain/features.hpp"
 #include "worlddata/terrain/field.hpp"
 #include "worlddata/terrain/queries.hpp"
+#include "worlddata/terrain/scatter.hpp"
 #include "worlddata/terrain/sculpt.hpp"
 
 #include <cmath>
@@ -52,6 +54,20 @@ khaoz_status sample_document(khaoz_worldstore_token token, Result& result, Sampl
         const auto snapshot = owner->lease_current();
         result = sample(*snapshot);
         return KHAOZ_OK;
+    });
+}
+
+template <class Desc>
+khaoz_status scatter_leased(const khaoz::fp::FpScope& scope, khaoz_worldstore_token lease, const Desc* desc,
+                            std::span<placement> dst, khaoz_worldstore_change_counts& counts) noexcept {
+    if (const auto status = descriptor_status(desc); status != KHAOZ_OK)
+        return status;
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        std::shared_ptr<const version> snapshot;
+        if (const auto status = acquire_leased_version(lease, snapshot); status != KHAOZ_OK)
+            return status;
+        const auto settings = *desc;
+        return scatter(scope, *snapshot, settings, dst, counts);
     });
 }
 
@@ -126,6 +142,67 @@ khaoz_status KHAOZ_CALL khaoz_terrain_raycast(khaoz_worldstore_token token, cons
     if (!(ray.step > 0.0f) || std::isnan(ray.max_distance) || ray.bisect_iterations < 0)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return sample_document(token, *hit, [&](const version& snapshot) { return raycast(scope, snapshot, ray); });
+}
+
+khaoz_status KHAOZ_CALL khaoz_terrain_scatter(khaoz_worldstore_token lease, const khaoz_terrain_scatter_desc* desc,
+                                              khaoz_terrain_placement* dst, uint32_t cap,
+                                              khaoz_worldstore_change_counts* counts) {
+    if (!counts)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    *counts = {};
+    if (cap && !dst)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const khaoz::fp::FpScope scope;
+    return scatter_leased(scope, lease, desc, {dst, cap}, *counts);
+}
+
+khaoz_status KHAOZ_CALL khaoz_terrain_scatter_companions(khaoz_worldstore_token lease,
+                                                         const khaoz_terrain_companion_desc* desc,
+                                                         khaoz_terrain_placement* dst, uint32_t cap,
+                                                         khaoz_worldstore_change_counts* counts) {
+    if (!counts)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    *counts = {};
+    if (cap && !dst)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const khaoz::fp::FpScope scope;
+    return scatter_leased(scope, lease, desc, {dst, cap}, *counts);
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The public C ABI fixes this parameter order.
+khaoz_status KHAOZ_CALL khaoz_terrain_cover_candidate(int32_t x, int32_t z, int32_t seed, float spacing,
+                                                      khaoz_terrain_candidate* candidate) {
+    if (!candidate)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const khaoz::fp::FpScope scope;
+    if (!(spacing > 0.0f) || !std::isfinite(spacing))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    *candidate = make_cover_candidate(scope, {x, z, seed}, spacing);
+    return KHAOZ_OK;
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The public C ABI fixes this parameter order.
+khaoz_status KHAOZ_CALL khaoz_terrain_cover_channel(int32_t x, int32_t z, int32_t seed, int32_t channel, float* value) {
+    if (!value || channel < 0 || channel >= cover_channel_count)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const khaoz::fp::FpScope scope;
+    *value = cover_channel(scope, {x, z, seed}, static_cast<uint32_t>(channel));
+    return KHAOZ_OK;
+}
+
+khaoz_status KHAOZ_CALL khaoz_terrain_cover_decide(const khaoz_terrain_cover_desc* desc,
+                                                   const khaoz_terrain_candidate* candidate,
+                                                   const khaoz_terrain_cover_surface* surface,
+                                                   khaoz_terrain_cover_decision* decision) {
+    if (const auto status = descriptor_status(desc); status != KHAOZ_OK)
+        return status;
+    if (!candidate || !surface || !decision || !desc->model_weights || desc->model_count == 0)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const khaoz::fp::FpScope scope;
+    const auto settings = *desc;
+    const auto address = *candidate;
+    const auto sample = *surface;
+    return decide_cover(scope, settings, address, sample, *decision);
 }
 
 khaoz_status KHAOZ_CALL khaoz_terrain_apply_feature(

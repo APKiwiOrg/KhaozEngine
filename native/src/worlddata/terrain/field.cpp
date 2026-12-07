@@ -106,11 +106,15 @@ biome_weights sample_biomes(const fp::FpScope& scope, const version& snapshot, f
     return weights_at(scope, config_at(snapshot).biomes(), z);
 }
 
-vec3 normalize_dotnet(vec3 value) noexcept {
+float length_squared_dotnet(vec3 value) noexcept {
     // .NET Vector3.Dot uses Vector128's pairwise reduction with a zero fourth lane.
     const float xy = value.x * value.x + value.y * value.y;
     const float zw = value.z * value.z + 0.0f;
-    const float length = std::sqrt(xy + zw);
+    return xy + zw;
+}
+
+vec3 normalize_dotnet(vec3 value) noexcept {
+    const float length = std::sqrt(length_squared_dotnet(value));
     return {value.x / length, value.y / length, value.z / length};
 }
 

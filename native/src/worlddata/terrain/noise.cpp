@@ -20,16 +20,17 @@ float clamp_unit(float value) noexcept {
     return value;
 }
 
-int32_t floor_to_int(float value) noexcept {
-    const float whole = std::floor(value);
-    if (std::isnan(whole))
+int32_t trunc_to_int(float value) noexcept {
+    if (std::isnan(value))
         return 0;
-    if (whole >= 0x1p31f)
+    if (value >= 0x1p31f)
         return std::numeric_limits<int32_t>::max();
-    if (whole <= -0x1p31f)
+    if (value <= -0x1p31f)
         return std::numeric_limits<int32_t>::min();
-    return static_cast<int32_t>(whole);
+    return static_cast<int32_t>(value);
 }
+
+int32_t floor_to_int(float value) noexcept { return trunc_to_int(std::floor(value)); }
 
 int32_t add_wrapping(int32_t value, uint32_t increment) noexcept {
     return std::bit_cast<int32_t>(static_cast<uint32_t>(value) + increment);

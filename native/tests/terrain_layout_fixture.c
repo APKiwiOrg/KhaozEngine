@@ -51,4 +51,40 @@ _Static_assert(offsetof(khaoz_terrain_sculpt_patch_desc, removal_count) == 24, "
 _Static_assert(offsetof(khaoz_terrain_sculpt_patch_desc, upserts) == 32, "sculpt upsert pointer offset");
 _Static_assert(offsetof(khaoz_terrain_sculpt_patch_desc, upsert_count) == 40, "sculpt upsert count offset");
 
+_Static_assert(sizeof(khaoz_terrain_placement) == 28, "placement size");
+_Static_assert(offsetof(khaoz_terrain_placement, variant) == 24, "placement variant offset");
+_Static_assert(sizeof(khaoz_terrain_prop_kind) == 8, "prop kind size");
+_Static_assert(sizeof(khaoz_terrain_biome_rule) == 16, "biome rule size");
+_Static_assert(offsetof(khaoz_terrain_biome_rule, density) == 4, "biome density offset");
+_Static_assert(offsetof(khaoz_terrain_biome_rule, kind_offset) == 8, "biome kind offset");
+_Static_assert(sizeof(khaoz_terrain_scatter_override) == 16, "scatter override size");
+_Static_assert(sizeof(khaoz_terrain_point) == 8, "polygon point size");
+_Static_assert(sizeof(khaoz_terrain_area) == 20, "tagged area size");
+_Static_assert(offsetof(khaoz_terrain_area, data) == 4, "area payload offset");
+_Static_assert(sizeof(khaoz_terrain_scatter_desc) == 160, "scatter descriptor size");
+_Static_assert(offsetof(khaoz_terrain_scatter_desc, has_max_height) == 60, "scatter height cap flag offset");
+_Static_assert(offsetof(khaoz_terrain_scatter_desc, biomes) == 64, "scatter biome pointer offset");
+_Static_assert(offsetof(khaoz_terrain_scatter_desc, kinds) == 80, "scatter kind pointer offset");
+_Static_assert(offsetof(khaoz_terrain_scatter_desc, areas) == 96, "scatter area pointer offset");
+_Static_assert(offsetof(khaoz_terrain_scatter_desc, points) == 112, "scatter point pointer offset");
+_Static_assert(offsetof(khaoz_terrain_scatter_desc, exclusions) == 128, "scatter exclusion pointer offset");
+_Static_assert(offsetof(khaoz_terrain_scatter_desc, overrides) == 144, "scatter override pointer offset");
+_Static_assert(sizeof(khaoz_terrain_companion_desc) == 96, "companion descriptor size");
+_Static_assert(offsetof(khaoz_terrain_companion_desc, has_max_height) == 40, "companion height cap flag offset");
+_Static_assert(offsetof(khaoz_terrain_companion_desc, hosts) == 48, "companion host pointer offset");
+_Static_assert(offsetof(khaoz_terrain_companion_desc, host_ids) == 64, "companion host ID pointer offset");
+_Static_assert(offsetof(khaoz_terrain_companion_desc, kinds) == 80, "companion kind pointer offset");
+
+_Static_assert(sizeof(khaoz_terrain_candidate) == 28, "cover candidate size");
+_Static_assert(offsetof(khaoz_terrain_candidate, world_x) == 12, "cover candidate world offset");
+_Static_assert(sizeof(khaoz_terrain_cover_desc) == 40, "cover descriptor size");
+_Static_assert(offsetof(khaoz_terrain_cover_desc, model_weights) == 24, "cover model weight pointer offset");
+_Static_assert(sizeof(khaoz_terrain_cover_surface) == 24, "cover surface size");
+_Static_assert(offsetof(khaoz_terrain_cover_surface, normal) == 12, "cover surface normal offset");
+_Static_assert(sizeof(khaoz_terrain_cover_decision) == 44, "cover decision size");
+_Static_assert(offsetof(khaoz_terrain_cover_decision, evaluated_channels) == 1, "cover channel mask offset");
+_Static_assert(offsetof(khaoz_terrain_cover_decision, model_index) == 4, "cover model offset");
+_Static_assert(offsetof(khaoz_terrain_cover_decision, position) == 20, "cover position offset");
+_Static_assert(offsetof(khaoz_terrain_cover_decision, rank) == 40, "cover rank offset");
+
 int main(void) { return khaoz_terrain_sample_field(0, 0, 0, 0, NULL) != KHAOZ_ERROR_INVALID_ARGUMENT; }

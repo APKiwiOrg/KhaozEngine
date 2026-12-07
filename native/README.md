@@ -918,6 +918,25 @@ crossing. A miss writes a zero record. A negative distance still checks the orig
 and skips the march. A NaN distance, a nonpositive or NaN step, or a negative
 bisection count returns `KHAOZ_ERROR_INVALID_ARGUMENT`.
 
+Scatter walks unjittered cell centres in Z then X order inside a half-open window.
+The first matching biome and override supply the density and kind mix. Exclusions
+apply at the jittered point. Companions visit hosts in the supplied order and
+hash their centimetre-rounded coordinates. Callers assign ID indices by ordinal
+string equality. Each placement's variant is the index within the selected kind
+mix. Keep the same live worldstore lease and settings for sizing and fill. A
+short buffer returns the required placement count without writing any rows.
+An empty result succeeds with a zero capacity.
+
+Ground-cover candidate creation reads both jitter channels. Channel numbers 0
+through 6 represent jitter X, jitter Z, density, model, scale, yaw and rank.
+The decision kernel takes a sampled surface and model weights in pick order,
+with a precomputed total. Its evaluated-channel mask records the reads made
+during that call, excluding the earlier jitter reads. Outside-surface and
+zero-density decisions read no channels. Density rejection reads density only.
+Acceptance reads all five remaining channels and returns the normalized normal,
+root position, model index, scale, yaw and rank. The caller clips to its area,
+samples the surface, notifies observers and builds instance matrices.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first. On glibc Linux it

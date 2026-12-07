@@ -4,4 +4,5 @@ worlddata.Math
 worlddata.Json
 worlddata.TerrainField
 worlddata.TerrainQueries
+worlddata.TerrainScatter
 worlddata.TerrainLayout

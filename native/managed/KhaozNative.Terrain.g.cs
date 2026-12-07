@@ -370,8 +370,444 @@ internal unsafe partial struct khaoz_terrain_sculpt_patch_desc
     public uint reserved2;
 }
 
+internal partial struct khaoz_terrain_placement
+{
+    [NativeTypeName("uint32_t")]
+    public uint id_index;
+
+    public float x;
+
+    public float y;
+
+    public float z;
+
+    public float scale;
+
+    public float yaw;
+
+    [NativeTypeName("int32_t")]
+    public int variant;
+}
+
+internal partial struct khaoz_terrain_prop_kind
+{
+    [NativeTypeName("uint32_t")]
+    public uint id_index;
+
+    public float weight;
+}
+
+internal partial struct khaoz_terrain_biome_rule
+{
+    [NativeTypeName("uint8_t")]
+    public byte biome;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    public float density;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind_offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind_count;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal partial struct khaoz_terrain_scatter_override
+{
+    [NativeTypeName("uint32_t")]
+    public uint area_index;
+
+    public float density_multiplier;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind_offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind_count;
+}
+
+internal enum khaoz_terrain_area_kind
+{
+    KHAOZ_TERRAIN_AREA_DISC = 0,
+    KHAOZ_TERRAIN_AREA_BOX = 1,
+    KHAOZ_TERRAIN_AREA_POLYGON = 2,
+}
+
+internal partial struct khaoz_terrain_point
+{
+    public float x;
+
+    public float z;
+}
+
+internal partial struct khaoz_terrain_disc
+{
+    public float center_x;
+
+    public float center_z;
+
+    public float radius;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal partial struct khaoz_terrain_box
+{
+    public float min_x;
+
+    public float min_z;
+
+    public float max_x;
+
+    public float max_z;
+}
+
+internal partial struct khaoz_terrain_polygon
+{
+    [NativeTypeName("uint32_t")]
+    public uint point_offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint point_count;
+
+    [NativeTypeName("uint32_t[2]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(2)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public uint e0;
+    }
+}
+
+[StructLayout(LayoutKind.Explicit)]
+internal partial struct khaoz_terrain_area_data
+{
+    [FieldOffset(0)]
+    public khaoz_terrain_disc disc;
+
+    [FieldOffset(0)]
+    public khaoz_terrain_box box;
+
+    [FieldOffset(0)]
+    public khaoz_terrain_polygon polygon;
+}
+
+internal partial struct khaoz_terrain_area
+{
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+
+    public khaoz_terrain_area_data data;
+}
+
+internal unsafe partial struct khaoz_terrain_scatter_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("int32_t")]
+    public int seed;
+
+    public float cell_size;
+
+    public float jitter;
+
+    public float clearing_radius;
+
+    public float clearing_center_x;
+
+    public float clearing_center_z;
+
+    public float scale_min;
+
+    public float scale_max;
+
+    public float max_height;
+
+    public float min_x;
+
+    public float min_z;
+
+    public float max_x;
+
+    public float max_z;
+
+    [NativeTypeName("uint8_t")]
+    public byte has_max_height;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved0_e__FixedBuffer reserved0;
+
+    [NativeTypeName("const khaoz_terrain_biome_rule *")]
+    public khaoz_terrain_biome_rule* biomes;
+
+    [NativeTypeName("uint32_t")]
+    public uint biome_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved1;
+
+    [NativeTypeName("const khaoz_terrain_prop_kind *")]
+    public khaoz_terrain_prop_kind* kinds;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved2;
+
+    [NativeTypeName("const khaoz_terrain_area *")]
+    public khaoz_terrain_area* areas;
+
+    [NativeTypeName("uint32_t")]
+    public uint area_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved3;
+
+    [NativeTypeName("const khaoz_terrain_point *")]
+    public khaoz_terrain_point* points;
+
+    [NativeTypeName("uint32_t")]
+    public uint point_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved4;
+
+    [NativeTypeName("const uint32_t *")]
+    public uint* exclusions;
+
+    [NativeTypeName("uint32_t")]
+    public uint exclusion_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved5;
+
+    [NativeTypeName("const khaoz_terrain_scatter_override *")]
+    public khaoz_terrain_scatter_override* overrides;
+
+    [NativeTypeName("uint32_t")]
+    public uint override_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved6;
+
+    [InlineArray(3)]
+    public partial struct _reserved0_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal unsafe partial struct khaoz_terrain_companion_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    [NativeTypeName("int32_t")]
+    public int seed;
+
+    [NativeTypeName("int32_t")]
+    public int count_min;
+
+    [NativeTypeName("int32_t")]
+    public int count_max;
+
+    public float radius_min;
+
+    public float radius_max;
+
+    public float scale_min;
+
+    public float scale_max;
+
+    public float max_height;
+
+    [NativeTypeName("uint8_t")]
+    public byte has_max_height;
+
+    [NativeTypeName("uint8_t[7]")]
+    public _reserved0_e__FixedBuffer reserved0;
+
+    [NativeTypeName("const khaoz_terrain_placement *")]
+    public khaoz_terrain_placement* hosts;
+
+    [NativeTypeName("uint32_t")]
+    public uint host_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved1;
+
+    [NativeTypeName("const uint32_t *")]
+    public uint* host_ids;
+
+    [NativeTypeName("uint32_t")]
+    public uint host_id_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved2;
+
+    [NativeTypeName("const khaoz_terrain_prop_kind *")]
+    public khaoz_terrain_prop_kind* kinds;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved3;
+
+    [InlineArray(7)]
+    public partial struct _reserved0_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal partial struct khaoz_terrain_candidate
+{
+    [NativeTypeName("int32_t")]
+    public int x;
+
+    [NativeTypeName("int32_t")]
+    public int z;
+
+    [NativeTypeName("int32_t")]
+    public int seed;
+
+    public float world_x;
+
+    public float world_z;
+
+    public float jitter_x;
+
+    public float jitter_z;
+}
+
+internal unsafe partial struct khaoz_terrain_cover_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint byte_size;
+
+    [NativeTypeName("uint32_t")]
+    public uint abi_version;
+
+    public float scale_min;
+
+    public float scale_max;
+
+    public float root_offset;
+
+    public float total_weight;
+
+    [NativeTypeName("const float *")]
+    public float* model_weights;
+
+    [NativeTypeName("uint32_t")]
+    public uint model_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal partial struct khaoz_terrain_cover_surface
+{
+    [NativeTypeName("uint8_t")]
+    public byte present;
+
+    [NativeTypeName("uint8_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    public float height;
+
+    public float density;
+
+    public khaoz_terrain_vec3 normal;
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal enum khaoz_terrain_cover_decision_kind
+{
+    KHAOZ_TERRAIN_COVER_OUTSIDE_AREA = 0,
+    KHAOZ_TERRAIN_COVER_OUTSIDE_SURFACE = 1,
+    KHAOZ_TERRAIN_COVER_ZERO_DENSITY = 2,
+    KHAOZ_TERRAIN_COVER_DENSITY_REJECTED = 3,
+    KHAOZ_TERRAIN_COVER_ACCEPTED = 4,
+}
+
+internal partial struct khaoz_terrain_cover_decision
+{
+    [NativeTypeName("uint8_t")]
+    public byte kind;
+
+    [NativeTypeName("uint8_t")]
+    public byte evaluated_channels;
+
+    [NativeTypeName("uint8_t[2]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [NativeTypeName("uint32_t")]
+    public uint model_index;
+
+    public khaoz_terrain_vec3 normal;
+
+    public khaoz_terrain_vec3 position;
+
+    public float scale;
+
+    public float yaw;
+
+    public float rank;
+
+    [InlineArray(2)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
 internal static unsafe partial class KhaozNative
 {
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_terrain_scatter([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_terrain_scatter_desc *")] khaoz_terrain_scatter_desc* desc, khaoz_terrain_placement* dst, [NativeTypeName("uint32_t")] uint cap, khaoz_worldstore_change_counts* counts);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_terrain_scatter_companions([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_terrain_companion_desc *")] khaoz_terrain_companion_desc* desc, khaoz_terrain_placement* dst, [NativeTypeName("uint32_t")] uint cap, khaoz_worldstore_change_counts* counts);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_terrain_cover_candidate([NativeTypeName("int32_t")] int x, [NativeTypeName("int32_t")] int z, [NativeTypeName("int32_t")] int seed, float spacing, khaoz_terrain_candidate* candidate);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_terrain_cover_channel([NativeTypeName("int32_t")] int x, [NativeTypeName("int32_t")] int z, [NativeTypeName("int32_t")] int seed, [NativeTypeName("int32_t")] int channel, float* value);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_terrain_cover_decide([NativeTypeName("const khaoz_terrain_cover_desc *")] khaoz_terrain_cover_desc* desc, [NativeTypeName("const khaoz_terrain_candidate *")] khaoz_terrain_candidate* candidate, [NativeTypeName("const khaoz_terrain_cover_surface *")] khaoz_terrain_cover_surface* surface, khaoz_terrain_cover_decision* decision);
+
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_terrain_set_config([NativeTypeName("khaoz_worldstore_token")] ulong token, [NativeTypeName("const khaoz_terrain_config_desc *")] khaoz_terrain_config_desc* desc);

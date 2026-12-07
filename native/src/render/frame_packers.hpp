@@ -13,13 +13,13 @@ struct mesh_cutoff_lookup {
     const void* context{};
     float (*resolve)(const void*, khaoz_render_resource_token) noexcept {};
 
-    float operator()(khaoz_render_resource_token mesh) const noexcept {
-        return resolve == nullptr ? 0.0F : resolve(context, mesh);
+    float operator()(uint64_t mesh_key) const noexcept {
+        return resolve == nullptr ? 0.0F : resolve(context, mesh_key);
     }
 };
 
 struct rigid_run {
-    khaoz_render_resource_token mesh{};
+    uint64_t mesh_key{};
     uint32_t start{};
     uint32_t count{};
     uint32_t cut_count{};

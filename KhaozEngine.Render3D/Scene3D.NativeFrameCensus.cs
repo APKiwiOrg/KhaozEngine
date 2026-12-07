@@ -120,7 +120,7 @@ public sealed partial class Scene3D
     void AddEffectFeatures(ref NativeFrameFeatures features)
     {
         features.AddWhen(_decals.Count > 0, GroundDecals);
-        features.AddWhen(_waterPlanes.Count > 0 || _boundedWaterDraws.Count > 0, Water);
+        features.AddWhen(_waterPlanes.Count > 0 || _boundedWater.Count > 0, Water);
         features.AddWhen(_particleSprites.Count > 0, Particles);
         features.AddWhen(_distortionSprites.Count > 0, Distortion);
         features.AddWhen(_billboardAdditive.Count > 0 || _billboardAlphaItems.Count > 0, DisplayBillboards);
@@ -129,7 +129,7 @@ public sealed partial class Scene3D
         features.AddWhen(_trailItems.Count > 0, Trails);
         features.AddWhen(_overlayMeshDraws.Count > 0, OverlayMeshes);
         features.AddWhen(_silhouetteDraws.Count > 0, Silhouettes);
-        features.AddWhen(_meshOutlinePartCount > 0 || _targetOutlines.HasQueuedDraws, TargetOutlines);
+        features.AddWhen(_meshOutlinePartCount > 0, TargetOutlines);
         features.AddWhen(_fillVerts.Count > 0, DisplayFills);
         features.AddWhen(_depthLineVerts.Count > 0, DepthLines);
         features.AddWhen(ScreenTransition is { IsActive: true }, NativeRendererFeature.Transition);

@@ -78,6 +78,12 @@ uint64_t fold_bytes(uint64_t seed, std::span<const std::byte> bytes) {
     });
 }
 
+uint64_t fold_semantic_block(uint64_t seed, const khaoz_render_packet_block& block,
+                             std::span<const std::byte> payload) {
+    const std::array prefix{block.kind, block.size};
+    return fold_bytes(fold_bytes(seed, std::as_bytes(std::span{prefix})), payload);
+}
+
 } // namespace
 
 TEST_SUITE("RenderPacket") {
@@ -284,12 +290,12 @@ TEST_SUITE("RenderPacket") {
                .actual = 0});
     }
 
-    TEST_CASE("PrepareHashesOnlyPayloadsInTableOrder") {
+    TEST_CASE("PrepareHashesSemanticBlocksInTableOrder") {
         renderer_fixture renderer;
         packet_fixture packet;
         packet.view.frame_index = 17;
         packet.view.internal_width = 800;
-        packet.rigid.mesh_token = 0x123456789abcdefULL;
+        packet.rigid.mesh_key = 0x123456789abcdefULL;
         packet.rigid.anchor_x = -16777217;
         packet.gap = UINT64_MAX;
 
@@ -299,24 +305,51 @@ TEST_SUITE("RenderPacket") {
         const auto rigid = std::as_bytes(std::span{&packet.rigid, 1});
         const auto view = std::as_bytes(std::span{&packet.view, 1});
         constexpr uint64_t fnv_basis = UINT64_C(14695981039346656037);
-        CHECK(results.packet_digest == fold_bytes(fold_bytes(fnv_basis, rigid), view));
+        CHECK(results.packet_digest ==
+              fold_semantic_block(fold_semantic_block(fnv_basis, packet.blocks[0], rigid), packet.blocks[1], view));
         CHECK(results.block_count == 2);
         CHECK(results.rigid_instance_count == 1);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_NONE);
+
+        const auto original_digest = results.packet_digest;
+        auto metadata = packet;
+        metadata.gap = 0;
+        metadata.blocks[0].revision++;
+        ok(khaoz_render_prepare(renderer.id, &metadata, sizeof(metadata), &results, nullptr));
+        CHECK(results.packet_digest == original_digest);
 
         packet.blocks[0].offset = sizeof(packet);
         packet.blocks[0].count = 0;
         packet.blocks[0].size = 0;
         ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, &refusal));
-        CHECK(results.packet_digest == fold_bytes(fnv_basis, view));
+        CHECK(results.packet_digest ==
+              fold_semantic_block(fold_semantic_block(fnv_basis, packet.blocks[0], {}), packet.blocks[1], view));
         CHECK(results.rigid_instance_count == 0);
 
         packet.blocks[0] = packet.blocks[1];
         packet.header.block_count = 1;
         ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, &refusal));
-        CHECK(results.packet_digest == fold_bytes(fnv_basis, view));
+        CHECK(results.packet_digest == fold_semantic_block(fnv_basis, packet.blocks[0], view));
         CHECK(results.block_count == 1);
         CHECK(results.rigid_instance_count == 0);
+    }
+
+    TEST_CASE("PrepareDistinguishesEqualBytesInQualityAndFeatureBlocks") {
+        renderer_fixture renderer;
+        packet_fixture packet;
+        auto& block = packet.blocks[0];
+        block.kind = KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS;
+        block.stride = sizeof(khaoz_render_quality_settings);
+        block.size = block.stride;
+        packet.rigid.mesh_key = 2;
+
+        khaoz_render_prepare_results quality{};
+        khaoz_render_prepare_results features{};
+        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &quality, nullptr));
+        block.kind = KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES;
+        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &features, nullptr));
+
+        CHECK(quality.packet_digest != features.packet_digest);
     }
 
     TEST_CASE("RecordReportsUnportedFeature") {

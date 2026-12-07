@@ -1,11 +1,14 @@
 using System;
 using System.Linq;
+using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
+using KhaozEngine.Tests.Render3D;
 using Xunit;
 using Xunit.Abstractions;
 using Xunit.Sdk;
+using static KhaozEngine.Native.Interop.khaoz_render_image_kind;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -25,12 +28,66 @@ public sealed class NativeRendererPackedImageTests(ITestOutputHelper output)
     [InlineData(nameof(GoldenSnapshotTests.DefaultPost_RendersUprightWithoutOutline), false)]
     public void PreparedImagesMatchManagedUploads(string name, bool alternate)
     {
-        var fixture = new GoldenSnapshotTests(output) { VerifyFirstRecord = CompareImages };
+        var shape = name switch
+        {
+            nameof(GoldenSnapshotTests.Golden3D_TexturedMesh) => new ImageShape(1, Starfield: true),
+            nameof(GoldenSnapshotTests.Golden3D_PerspectiveOutline) => new ImageShape(3, Starfield: false),
+            nameof(GoldenSnapshotTests.Golden3D_FixedAsymmetricScene) or
+            nameof(GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene) =>
+                new ImageShape(3, Starfield: true, LineVertices: 64),
+            nameof(GoldenSnapshotTests.Golden3D_OutlineToggle_DoesNotFlip) => new ImageShape(2, Starfield: false),
+            nameof(GoldenSnapshotTests.DefaultPost_RendersUprightWithoutOutline) => new ImageShape(2, Starfield: true),
+            _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
+        };
+        var fixture = new GoldenSnapshotTests(output)
+        {
+            VerifyFirstRecord = (width, height, setup, draw, shadows) =>
+            {
+                CompareImages(width, height, setup, draw, shadows, shape);
+                throw new NativeGoldenCapture.Verified();
+            },
+        };
         Assert.Throws<NativeGoldenCapture.Verified>(() => NativeGoldenCapture.Run(fixture, name, alternate));
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RigidRowsMatchWhenSubmissionChangesBeforePrepare(bool releasedMesh)
+    {
+        var cut = InteriorCutShadowTests.Field();
+        MeshHandle mesh = default;
+        CompareImages(64, 48, scene =>
+        {
+            scene.Post.Starfield = false;
+            mesh = scene.LoadMesh(MeshPrimitives.Box());
+        }, (scene, _) =>
+        {
+            if (!releasedMesh) scene.InteriorCut = cut;
+            scene.Draw(mesh, Matrix4x4.Identity);
+            if (releasedMesh)
+            {
+                MeshHandle stale = mesh;
+                scene.UnloadMesh(stale);
+                mesh = scene.LoadMesh(MeshPrimitives.Box());
+                Assert.Equal(stale.Index, mesh.Index);
+                Assert.NotEqual(stale.Generation, mesh.Generation);
+            }
+
+            scene.Draw(new RigidInstanceDraw(mesh, Matrix4x4.CreateTranslation(1, 0, 0))
+            {
+                CutInsideInteriors = !releasedMesh,
+            });
+            if (!releasedMesh)
+            {
+                Assert.True(scene.QueuedInstancesForTests[1].CutInsideInteriors);
+                scene.InteriorCut = null;
+            }
+        }, shadows: null, new ImageShape(2, Starfield: false));
+    }
+
     static void CompareImages(int width, int height, Action<Scene3D> setup, Action<Scene3D, int> draw,
-        ShadowSettings? shadows)
+        ShadowSettings? shadows, ImageShape shape)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = gpu.GpuDevice;
@@ -53,7 +110,9 @@ public sealed class NativeRendererPackedImageTests(ITestOutputHelper output)
             {
                 byte[] expected = managed[frame].Images[(int)kind];
                 int bytes = scene.CopyNativePackedImage(kind, []);
-                Assert.True(expected.Length == bytes, $"Frame {frame}, {kind}: managed {expected.Length}, native {bytes} bytes.");
+                int required = shape.Bytes(kind);
+                Assert.True(expected.Length == required && bytes == required,
+                    $"Frame {frame}, {kind}: expected {required}, managed {expected.Length}, native {bytes} bytes.");
                 if (bytes == 0) continue;
 
                 var actual = new byte[bytes];
@@ -63,8 +122,6 @@ public sealed class NativeRendererPackedImageTests(ITestOutputHelper output)
                     throw new XunitException($"Frame {frame}, {kind}, byte {firstDifference}: expected {expected[firstDifference]:X2}, got {actual[firstDifference]:X2}.");
             }
         }
-
-        throw new NativeGoldenCapture.Verified();
     }
 
     static ManagedFrame[] CaptureManaged(IGpuDevice device, IGpuFramebuffer target, int width, int height,
@@ -102,6 +159,22 @@ public sealed class NativeRendererPackedImageTests(ITestOutputHelper output)
         {
             device.WaitForIdle();
         }
+    }
+
+    readonly record struct ImageShape(int RigidInstances, bool Starfield, int LineVertices = 0)
+    {
+        internal int Bytes(khaoz_render_image_kind kind) => kind switch
+        {
+            KHAOZ_RENDER_IMAGE_MODEL_FRAME => 1536,
+            KHAOZ_RENDER_IMAGE_RIGID_INSTANCES => RigidInstances * 128,
+            KHAOZ_RENDER_IMAGE_TONE => 16,
+            KHAOZ_RENDER_IMAGE_EDGE => 64,
+            KHAOZ_RENDER_IMAGE_FINAL => 16,
+            KHAOZ_RENDER_IMAGE_STARFIELD => Starfield ? 32 : 0,
+            KHAOZ_RENDER_IMAGE_DISPLAY_VIEW_PROJECTION => LineVertices > 0 ? 64 : 0,
+            KHAOZ_RENDER_IMAGE_DISPLAY_LINES => LineVertices * 28,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+        };
     }
 
     sealed record ManagedFrame(ulong Digest, byte[][] Images);

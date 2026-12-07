@@ -2,6 +2,7 @@ render.Abi.Descriptors
 render.Cpu.Packers
 render.Device.Lifetime
 render.Device.FramePacket
+render.Device.FrameStorage
 render.Device.Loss
 render.Device.Gfx
 render.Device.Programs

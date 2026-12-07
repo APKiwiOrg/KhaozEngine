@@ -59,7 +59,7 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_frame_view.camera_cut),
                  nameof(khaoz_render_frame_view.effect_time_seconds)]);
             CheckNativeLayout<khaoz_render_rigid_instance>(native, ref member,
-                [nameof(khaoz_render_rigid_instance.mesh_token),
+                [nameof(khaoz_render_rigid_instance.mesh_key),
                  nameof(khaoz_render_rigid_instance.motion_key),
                  nameof(khaoz_render_rigid_instance.anchor_x),
                  nameof(khaoz_render_rigid_instance.anchor_y),

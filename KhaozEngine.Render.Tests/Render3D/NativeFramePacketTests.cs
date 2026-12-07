@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
@@ -87,7 +88,7 @@ public sealed class NativeFramePacketTests
                     KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW | KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS);
                 Assert.Equal(commonFlags, instances[0].flags);
                 Assert.Equal(commonFlags | (uint)KHAOZ_RENDER_RIGID_ANCHORED, instances[1].flags);
-                Assert.Equal(draws[1].MeshToken, instances[1].mesh_token);
+                Assert.Equal(draws[1].MeshKey, instances[1].mesh_key);
                 Assert.Equal(draws[1].Anchor!.Value.X, instances[1].anchor_x);
                 Assert.Equal(rigid.World.M41, instances[1].transform[12]);
                 Assert.Equal(rigid.Motion.Value, instances[1].motion_key);
@@ -109,6 +110,32 @@ public sealed class NativeFramePacketTests
         {
             KhaozNative.khaoz_gpu_device_destroy(device, null);
         }
+    }
+
+    [Fact]
+    public unsafe void WriterDigestIncludesEachBlockKindAndSize()
+    {
+        var writer = new NativeFramePacketWriter();
+        var view = MakeView();
+        var output = new NativeFrameViewInputs(0, 0, 640, 360, 1280, 720, Vector3.Zero, false, 0);
+        var packet = writer.Write(in view, in output, [], out ulong actual);
+        var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
+        var blocks = MemoryMarshal.Cast<byte, khaoz_render_packet_block>(packet.Slice(
+            (int)header.header_size, (int)header.block_count * sizeof(khaoz_render_packet_block)));
+        Span<byte> prefix = stackalloc byte[8];
+        ulong expected = 14695981039346656037UL;
+
+        foreach (var block in blocks)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(prefix, block.kind);
+            BinaryPrimitives.WriteUInt32LittleEndian(prefix[4..], block.size);
+            foreach (byte value in prefix)
+                expected = unchecked((expected ^ value) * 1099511628211UL);
+            foreach (byte value in packet.Slice((int)block.offset, (int)block.size))
+                expected = unchecked((expected ^ value) * 1099511628211UL);
+        }
+
+        Assert.Equal(expected, actual);
     }
 
     [Fact]

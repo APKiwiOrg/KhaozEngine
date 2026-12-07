@@ -124,6 +124,7 @@ enum khaoz_render_rigid_flags {
     KHAOZ_RENDER_RIGID_INVERT_SHADOW_DISSOLVE = 1u << 3u,
     KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW = 1u << 4u,
     KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS = 1u << 5u,
+    /* Retains the key's first-seen run position and omits this row from the upload. */
     KHAOZ_RENDER_RIGID_EARLY_CULLED = 1u << 6u
 };
 
@@ -179,8 +180,10 @@ typedef struct khaoz_render_frame_view {
 
 /* Transform is absolute unless ANCHORED is set, when it is local to the three signed world coordinates. */
 /* Transform has System.Numerics row order. Tint, emissive and dissolve_edge_color have RGBA order. */
+/* The caller's renderer-independent mesh key has slot index in bits 31..0 and generation in bits 63..32. */
+/* A stale key keeps its upload row unless early-culled. It skips drawing without refusing the frame. */
 typedef struct khaoz_render_rigid_instance {
-    uint64_t mesh_token;
+    uint64_t mesh_key;
     uint64_t motion_key;
     int64_t anchor_x;
     int64_t anchor_y;
@@ -388,17 +391,20 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* The packet and each block start must satisfy PACKET_ALIGNMENT. Version 1 requires one frame view and */
 /* permits the post, quality and feature records plus the rigid and display line streams. Metadata is checked */
 /* before reading payloads. The caller keeps the bytes unchanged and readable for this call only. */
-/* The digest is FNV-1a over each block payload's size bytes in table order, including record padding. */
+/* The digest is FNV-1a in table order, hashing each block's kind and size as 32-bit little-endian values, */
+/* then its size bytes of payload, including record padding. */
 /* Start at 14695981039346656037, XOR each unsigned byte, then multiply by 1099511628211 modulo 2^64. */
-/* Header, table, gaps and trailing bytes are excluded. Results are zeroed on refusal. */
+/* Header, offsets, revisions, other table fields, gaps and trailing bytes are excluded. */
+/* Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, const void* packet,
                                                        uint32_t packet_size, khaoz_render_prepare_results* results,
                                                        khaoz_render_refusal* refusal);
 
 /* Diagnostics copy of a shader-layout image from the last successful prepare. A null destination with zero */
 /* capacity queries the byte count. An absent image has size zero. Image layouts follow the shaders. */
-/* Image-kind and capacity refusals carry the kind in descriptor_value. Capacity refusals set expected to */
-/* the required bytes and actual to the supplied capacity (zero for null), and still return the image size. */
+/* PACKED_IMAGE_KIND, PACKED_IMAGE_CAPACITY and FRAME_NOT_PREPARED set renderer and device. */
+/* They carry the requested kind in descriptor_value. PACKED_IMAGE_CAPACITY sets expected to the required */
+/* bytes and actual to the supplied capacity (zero for null), and still returns the image size. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token renderer, void* destination,
                                                                  uint32_t capacity, uint32_t* size, uint32_t kind,
                                                                  khaoz_render_refusal* refusal);

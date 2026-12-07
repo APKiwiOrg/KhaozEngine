@@ -4,7 +4,6 @@
 #include "gfx/error.hpp"
 #include "khaoz/khaoz_render.h"
 #include "program_table.hpp"
-#include <cstring>
 
 #include <atomic>
 #include <cstring>
@@ -92,7 +91,6 @@ class renderer_registry {
         auto& entry = slots_[index];
         entry.device = desc.device;
         entry.owner_thread = thread_token();
-        entry.frame = {};
         entry.state = std::move(state);
         renderer = tag | (uint64_t{++entry.generation} << index_bits) | index;
         return KHAOZ_OK;
@@ -108,6 +106,7 @@ class renderer_registry {
             }
 
             std::lock_guard lock(mutex_);
+            entry.frame = {};
             entry.state.reset();
             entry.device = 0;
             if (entry.generation != std::numeric_limits<uint32_t>::max()) {

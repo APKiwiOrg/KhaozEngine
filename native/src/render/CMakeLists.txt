@@ -31,6 +31,14 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_programs.cpp")
 
+    add_executable(khaoz_render_frame_storage_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_frame_storage.cpp")
+    set_target_properties(khaoz_render_frame_storage_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_include_directories(khaoz_render_frame_storage_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_render_frame_storage_tests PRIVATE
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+
     khaoz_add_doctest(render.Cpu.Packers 6 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
 
@@ -41,11 +49,13 @@ if(BUILD_TESTING)
         endif()
 
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
-        khaoz_add_doctest(render.Device.FramePacket 8 ${portable} --test-suite=RenderPacket)
+        khaoz_add_doctest(render.Device.FramePacket 9 ${portable} --test-suite=RenderPacket)
+        khaoz_add_doctest(render.Device.FrameStorage 1 ${portable} TARGET khaoz_render_frame_storage_tests
+            --test-case=DestroyReleasesPreparedFrameAllocations)
         khaoz_add_doctest(render.Device.Gfx 5 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)
         khaoz_add_doctest(render.Device.Resources 2 ${portable} --test-suite=RenderResources)
-        set_tests_properties(render.Device.Lifetime render.Device.FramePacket render.Device.Gfx
+        set_tests_properties(render.Device.Lifetime render.Device.FramePacket render.Device.FrameStorage render.Device.Gfx
             render.Device.Programs render.Device.Resources PROPERTIES LABELS gpu-driver)
         if(UNIX)
             khaoz_add_doctest(render.Device.Loss 1 ${portable} --test-suite=RenderDeviceLoss)

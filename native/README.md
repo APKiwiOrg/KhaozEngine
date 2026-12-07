@@ -753,15 +753,18 @@ live device report loss as unavailable with the renderer and device identifiers.
 
 Prepare borrows a version 1 frame packet and checks every block's bounds, size, stride and count
 before reading any payload. The required frame view separates internal target and display sizes.
-The rigid stream carries an absolute transform or an integer anchor and local transform, plus the
-early cull decision. Display lines carry pairs of 28-byte render-relative vertices and use the
+The rigid stream carries a caller mesh key, an absolute transform or an integer anchor and local
+transform, and the early cull decision. The key carries the scene slot and generation. A stale key
+keeps its instance row and skips its draws. An early-culled row is omitted from the upload, while
+its mesh retains its first-seen run position. Display lines carry pairs of 28-byte render-relative vertices and use the
 view's unjittered matrix. The post and quality blocks carry lighting, background, tone, edge and
 blit settings. Their producer revisions advance when the corresponding payload bytes change.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
 
 Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
-record count and an FNV-1a digest of the payloads in table order. The digest excludes the header,
-table and alignment gaps. Prepare packs the first-frame upload layouts, even when the packet
+record count and an FNV-1a digest of the blocks in table order. For each block, the digest hashes
+the 32-bit little-endian kind and byte size followed by the payload. Offsets, gaps and revisions
+are excluded. Prepare packs the first-frame upload layouts, even when the packet
 requires a feature outside that renderer's support. Record refuses with the lowest required
 unsupported feature id, or with `FrameRecording` while native recording is pending.
 

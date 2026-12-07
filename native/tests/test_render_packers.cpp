@@ -185,14 +185,14 @@ TEST_SUITE("RenderPackers") {
 
     TEST_CASE("RigidImagesKeepFirstSeenRunsAndRebaseAnchorsBeforeRounding") {
         std::array<khaoz_render_rigid_instance, 4> rigid{};
-        rigid[0].mesh_token = 42;
+        rigid[0].mesh_key = 42;
         rigid[0].flags = KHAOZ_RENDER_RIGID_EARLY_CULLED;
-        rigid[1].mesh_token = 9;
+        rigid[1].mesh_key = 9;
         rigid[1].transform[12] = 16'777'218.0F;
         rigid[1].emissive[0] = 0.5F;
         rigid[1].dissolve_edge_color[0] = 1.0F;
         rigid[1].dissolve_edge_width = 0.75F;
-        rigid[2].mesh_token = 42;
+        rigid[2].mesh_key = 42;
         rigid[2].anchor_x = 16'777'217;
         rigid[2].anchor_y = 4;
         rigid[2].anchor_z = -1;
@@ -207,7 +207,7 @@ TEST_SUITE("RenderPackers") {
         rigid[2].dissolve_complement = 1.0F;
         rigid[2].dissolve_edge_color[2] = 0.5F;
         rigid[2].dissolve_edge_width = 0.25F;
-        rigid[3].mesh_token = 42;
+        rigid[3].mesh_key = 42;
         rigid[3].transform[12] = 16'777'220.0F;
         rigid[3].dissolve = 0.25F;
         std::swap(rigid[2], rigid[3]);
@@ -219,16 +219,14 @@ TEST_SUITE("RenderPackers") {
         frame.results.rigid_instance_count = rigid.size();
         prepared_frame prepared{};
         frame.pack(prepared, KHAOZ_GPU_BACKEND_METAL,
-                   {.resolve = [](const void*, khaoz_render_resource_token mesh) noexcept {
-                       return mesh == 42 ? 0.375F : 0.0F;
-                   }});
+                   {.resolve = [](const void*, uint64_t mesh_key) noexcept { return mesh_key == 42 ? 0.375F : 0.0F; }});
 
         const auto& packed = prepared.images.rigid;
         REQUIRE(packed.runs.size() == 2);
-        CHECK(packed.runs[0].mesh == 42);
+        CHECK(packed.runs[0].mesh_key == 42);
         CHECK(packed.runs[0].start == 0);
         CHECK(packed.runs[0].count == 2);
-        CHECK(packed.runs[1].mesh == 9);
+        CHECK(packed.runs[1].mesh_key == 9);
         CHECK(packed.runs[1].start == 2);
         CHECK(packed.runs[1].count == 1);
         REQUIRE(packed.images.size() == 3);

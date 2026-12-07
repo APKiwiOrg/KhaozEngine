@@ -96,6 +96,22 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void BoundedWaterContributesBeforeRecording()
+    {
+        using var rig = new MotionTestScene();
+        Scene3D scene = rig.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        byte[] domain = WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]);
+        MeshHandle mesh = scene.LoadWaterMesh(MeshPrimitives.Plane(2, 2), domain);
+        scene.Begin();
+        scene.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
+
+        scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+
+        AssertRequired(scene, Feature.Water);
+    }
+
+    [Fact]
     public void QueuedCoverageContributesBeforeManagedPreparation()
     {
         using var fixture = new CoveragePublicationFixture();

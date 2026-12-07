@@ -395,7 +395,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         packed_image_alternate = alternate.replace(
             "NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord",
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
-        for suite, expected_count in (("metal-native-renderer", 46), ("vulkan-native-renderer", 47)):
+        for suite, expected_count in (("metal-native-renderer", 48), ("vulkan-native-renderer", 49)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertEqual(len(cases), expected_count)

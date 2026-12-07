@@ -76,13 +76,13 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
     bool reduce_absolute = std::ranges::any_of(view.render_origin, [](float axis) { return axis != 0.0F; });
     for (std::size_t i = 0; i < count; ++i) {
         auto source = read_instance(records, i);
-        auto bucket = mesh_bucket(source.mesh_token, mask);
-        while (buckets_[bucket] != empty_bucket && runs[buckets_[bucket]].mesh != source.mesh_token)
+        auto bucket = mesh_bucket(source.mesh_key, mask);
+        while (buckets_[bucket] != empty_bucket && runs[buckets_[bucket]].mesh_key != source.mesh_key)
             bucket = (bucket + 1) & mask;
         auto& slot = buckets_[bucket];
         if (slot == empty_bucket) {
             slot = static_cast<uint32_t>(runs.size());
-            runs.push_back({.mesh = source.mesh_token});
+            runs.push_back({.mesh_key = source.mesh_key});
         }
         if ((source.flags & KHAOZ_RENDER_RIGID_EARLY_CULLED) == 0) {
             ++runs[slot].count;
@@ -109,7 +109,7 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
             continue;
         const std::size_t partition = (source.flags & KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS) != 0 ? 0 : 1;
         images[cursors_[slots_[i]][partition]++] =
-            pack_instance(source, view, cutoff(source.mesh_token), reduce_absolute);
+            pack_instance(source, view, cutoff(source.mesh_key), reduce_absolute);
     }
 }
 

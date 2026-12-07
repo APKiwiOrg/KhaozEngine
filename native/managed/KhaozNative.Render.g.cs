@@ -278,7 +278,7 @@ internal partial struct khaoz_render_frame_view
 internal partial struct khaoz_render_rigid_instance
 {
     [NativeTypeName("uint64_t")]
-    public ulong mesh_token;
+    public ulong mesh_key;
 
     [NativeTypeName("uint64_t")]
     public ulong motion_key;

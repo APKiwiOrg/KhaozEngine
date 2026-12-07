@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -13,7 +14,7 @@ namespace KhaozEngine.Render3D.Internal;
 internal readonly record struct NativeFrameViewInputs(int ViewportX, int ViewportY, int ViewportWidth, int ViewportHeight,
     int DisplayWidth, int DisplayHeight, Vector3 CameraPosition, bool CameraCut, float EffectTimeSeconds);
 
-internal readonly record struct NativeRigidDraw(ulong MeshToken, RigidInstanceDraw Draw, RenderAnchor? Anchor = null,
+internal readonly record struct NativeRigidDraw(ulong MeshKey, RigidInstanceDraw Draw, RenderAnchor? Anchor = null,
     bool EarlyCulled = false);
 
 internal sealed unsafe class NativeFramePacketWriter
@@ -38,7 +39,7 @@ internal sealed unsafe class NativeFramePacketWriter
     internal ReadOnlySpan<byte> Packet => MemoryMarshal.AsBytes(_arena.AsSpan())[.._packetBytes];
 
     internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
-        IReadOnlyList<SceneInstances.Instance> instances, MeshSlotMap meshes, ReadOnlySpan<bool> retained,
+        IReadOnlyList<SceneInstances.Instance> instances, ReadOnlySpan<bool> retained,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         out ulong digest)
     {
@@ -47,7 +48,6 @@ internal sealed unsafe class NativeFramePacketWriter
         {
             var instance = instances[i];
             MeshHandle mesh = instance.Mesh;
-            if (!meshes.IsValid(mesh.Index, mesh.Generation)) continue;
 
             var draw = new RigidInstanceDraw(mesh, instance.Anchored?.Local ?? instance.World)
             {
@@ -64,9 +64,8 @@ internal sealed unsafe class NativeFramePacketWriter
                 Motion = instance.Motion,
                 CutInsideInteriors = instance.CutInsideInteriors,
             };
-            // Before native mesh registration the packet identifies the live scene slot and its generation.
-            ulong meshToken = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
-            _rigid.Add(new(meshToken, draw, instance.Anchored?.Anchor, !retained.IsEmpty && !retained[i]));
+            ulong meshKey = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
+            _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, !retained.IsEmpty && !retained[i]));
         }
 
         return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), out digest, settings, features, lines);
@@ -117,7 +116,7 @@ internal sealed unsafe class NativeFramePacketWriter
             instances[i] = PackRigid(in draws[i]);
         MemoryMarshal.AsBytes(lines).CopyTo(packet[lineOffset..]);
 
-        digest = DigestPayloads(packet[ViewOffset..]);
+        digest = DigestBlocks(packet, blocks);
         return packet;
     }
 
@@ -173,7 +172,7 @@ internal sealed unsafe class NativeFramePacketWriter
 
         var packed = new khaoz_render_rigid_instance
         {
-            mesh_token = input.MeshToken,
+            mesh_key = input.MeshKey,
             motion_key = draw.Motion.Value,
             anchor_x = anchor.X,
             anchor_y = anchor.Y,
@@ -195,13 +194,27 @@ internal sealed unsafe class NativeFramePacketWriter
     private static void WriteFloats<T>(Span<float> target, in T value) where T : unmanaged
         => MemoryMarshal.Write(MemoryMarshal.AsBytes(target), in value);
 
-    private static ulong DigestPayloads(ReadOnlySpan<byte> payloads)
+    private static ulong DigestBlocks(ReadOnlySpan<byte> packet, ReadOnlySpan<khaoz_render_packet_block> blocks)
     {
         ulong digest = 14695981039346656037UL;
-        foreach (byte value in payloads)
+        Span<byte> prefix = stackalloc byte[8];
+        foreach (ref readonly var block in blocks)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(prefix, block.kind);
+            BinaryPrimitives.WriteUInt32LittleEndian(prefix[4..], block.size);
+            digest = HashBytes(digest, prefix);
+            digest = HashBytes(digest, packet.Slice((int)block.offset, (int)block.size));
+        }
+        return digest;
+    }
+
+    private static ulong HashBytes(ulong digest, ReadOnlySpan<byte> bytes)
+    {
+        foreach (byte value in bytes)
             digest = unchecked((digest ^ value) * 1099511628211UL);
         return digest;
     }
+
     private struct BlockRevision<T> where T : unmanaged
     {
         private T _previous;

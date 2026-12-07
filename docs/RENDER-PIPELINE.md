@@ -21,7 +21,7 @@ registers the Render3D shader bundle during construction and creates each shader
 `PrepareFrame(width, height)` latches the view and writes packet v1 in a reusable pinned arena.
 The packet carries the viewport, camera and transforms, frame timing inputs, post and quality settings,
 rigid draws, display lines and required features. Native prepare validates the packet, packs the
-first-frame upload images and returns a digest of the block payloads. [Native render ABI](../native/README.md#render-domain)
+first-frame upload images and returns a digest of each block's kind, byte size and payload. [Native render ABI](../native/README.md#render-domain)
 
 Prepare before opening the host command list. Record on the same thread with the prepared viewport
 and the host's command list and framebuffer. The host owns submission. Native record refuses with

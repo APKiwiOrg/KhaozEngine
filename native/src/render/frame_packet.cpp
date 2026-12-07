@@ -49,7 +49,7 @@ PIN_FIELD(frame_view, camera_cut, 336);
 PIN_FIELD(frame_view, effect_time_seconds, 340);
 
 PIN_SIZE(rigid_instance, 176);
-PIN_FIELD(rigid_instance, mesh_token, 0);
+PIN_FIELD(rigid_instance, mesh_key, 0);
 PIN_FIELD(rigid_instance, motion_key, 8);
 PIN_FIELD(rigid_instance, anchor_x, 16);
 PIN_FIELD(rigid_instance, anchor_y, 24);
@@ -201,11 +201,16 @@ bool validate_block(const block_range& candidate, const packet_bounds& bounds,
     return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND, .expected = 0, .actual = block.kind});
 }
 
-uint64_t hash_block(uint64_t hash, const uint8_t* bytes, const khaoz_render_packet_block& block) noexcept {
-    const auto* payload = bytes + block.offset;
-    for (uint32_t i = 0; i < block.size; ++i)
-        hash = (hash ^ payload[i]) * UINT64_C(1099511628211);
+uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
+    for (auto value : bytes)
+        hash = (hash ^ std::to_integer<uint8_t>(value)) * UINT64_C(1099511628211);
     return hash;
+}
+
+uint64_t hash_block(uint64_t hash, const uint8_t* bytes, const khaoz_render_packet_block& block) noexcept {
+    const std::array prefix{block.kind, block.size};
+    hash = hash_bytes(hash, std::as_bytes(std::span{prefix}));
+    return hash_bytes(hash, std::as_bytes(std::span{bytes + block.offset, block.size}));
 }
 
 std::span<const std::byte> payload(const uint8_t* bytes, const block_range& range) noexcept {

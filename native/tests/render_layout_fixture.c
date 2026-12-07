@@ -56,7 +56,7 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_render_abi_layout(uint32_t member) {
         OFFSET(frame_view, camera_cut),
         OFFSET(frame_view, effect_time_seconds),
         SIZE(rigid_instance),
-        OFFSET(rigid_instance, mesh_token),
+        OFFSET(rigid_instance, mesh_key),
         OFFSET(rigid_instance, motion_key),
         OFFSET(rigid_instance, anchor_x),
         OFFSET(rigid_instance, anchor_y),

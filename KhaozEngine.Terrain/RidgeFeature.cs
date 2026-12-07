@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native;
 
 namespace KhaozEngine.Terrain
 {
@@ -29,7 +30,7 @@ namespace KhaozEngine.Terrain
             float along = Vector2.Dot(rel, _dir);
             Vector2 perpVec = rel - _dir * along;
             float perp = perpVec.Length();
-            float wall = _height * MathF.Exp(-(perp * perp) / (2f * _width * _width));
+            float wall = _height * PortableMath.Exp(-(perp * perp) / (2f * _width * _width));
             // pass gate: 0 at the pass centre, 1 by passWidth away. No pass (passWidth == 0) is always 1.
             float gate = _passWidth > 0f
                 ? TerrainNoise.SmoothStep(_passWidth * 0.5f, _passWidth, MathF.Abs(along - _passAlong))

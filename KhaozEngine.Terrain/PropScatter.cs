@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 
 namespace KhaozEngine.Terrain
 {
@@ -281,8 +282,8 @@ namespace KhaozEngine.Terrain
                     float angle = CompanionHash01(hx, hz, config.Seed, SaltCompanionAngle, j) * MathF.Tau;
                     float radius = config.RadiusMin
                                    + CompanionHash01(hx, hz, config.Seed, SaltCompanionRadius, j) * (config.RadiusMax - config.RadiusMin);
-                    float x = host.X + radius * MathF.Cos(angle);
-                    float z = host.Z + radius * MathF.Sin(angle);
+                    float x = host.X + radius * PortableMath.Cos(angle);
+                    float z = host.Z + radius * PortableMath.Sin(angle);
 
                     float y = field.SampleHeight(x, z);
                     if (config.MaxHeight is float cap && y > cap) continue;

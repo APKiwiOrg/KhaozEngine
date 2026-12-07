@@ -8865,9 +8865,9 @@ scene.DrawParticles(system, in look);   // this phase warps the scene instead of
 The overworld ground is an **analytic field**, not a baked heightmap. `TerrainField.SampleHeight(x, z)` is the
 single source of truth for ground height; it depends only on `(x, z, seed)` (never on which neighbour chunks
 are loaded), so the authoritative server and the visual client evaluate the same math and streamed chunks line
-up. Plain `float` (NOT `DeterministicFp`): the tiny cross-platform float drift is invisible and the replication
-layer corrects it. The leaf (`KhaozEngine.Terrain`) is render-free and lives in the `Foundation` umbrella, so a
-headless server references it without pulling in `Render3D`.
+up. The field uses `float` arithmetic and correctly rounded native functions for transcendental operations.
+The leaf (`KhaozEngine.Terrain`) is render-free and lives in the `Foundation` umbrella, so a headless server
+references it without pulling in `Render3D`.
 
 Build a field (server and client both do this), `using KhaozEngine.Terrain;`:
 

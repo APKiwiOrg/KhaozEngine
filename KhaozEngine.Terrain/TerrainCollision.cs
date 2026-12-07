@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native;
 
 namespace KhaozEngine.Terrain
 {
@@ -26,7 +27,7 @@ namespace KhaozEngine.Terrain
         public bool IsWalkable(float x, float z, float maxSlopeRadians)
         {
             float ny = Math.Clamp(_field.SampleNormal(x, z).Y, 0f, 1f);
-            float slope = MathF.Acos(ny);
+            float slope = PortableMath.Acos(ny);
             return slope <= maxSlopeRadians;
         }
     }

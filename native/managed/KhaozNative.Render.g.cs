@@ -36,6 +36,9 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN = 29,
     KHAOZ_RENDER_REASON_PROGRAM_CREATION = 30,
     KHAOZ_RENDER_REASON_RESOURCE_RETIREMENT = 31,
+    KHAOZ_RENDER_REASON_DESCRIPTOR_BACKEND = 32,
+    KHAOZ_RENDER_REASON_PROGRAM_BACKEND_MISMATCH = 33,
+    KHAOZ_RENDER_REASON_PROGRAM_HOST_ALLOCATION = 34,
 }
 
 internal enum khaoz_render_feature
@@ -78,6 +81,9 @@ internal partial struct khaoz_render_renderer_desc
 
     [NativeTypeName("khaoz_gpu_handle")]
     public ulong device;
+
+    [NativeTypeName("uint32_t")]
+    public uint backend;
 }
 
 internal partial struct khaoz_render_packet_header

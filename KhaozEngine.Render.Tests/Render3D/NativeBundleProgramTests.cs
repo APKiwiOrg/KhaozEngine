@@ -28,6 +28,7 @@ public sealed class NativeBundleProgramTests
             size = (uint)sizeof(khaoz_render_renderer_desc),
             version = KHAOZ_RENDER_DESCRIPTOR_VERSION,
             device = handle,
+            backend = (uint)NativeBundlePrograms.DeclaredBackend(backend),
         };
         ulong renderer;
         Assert.Equal((int)KHAOZ_OK, khaoz_render_renderer_create(&desc, &renderer, null));

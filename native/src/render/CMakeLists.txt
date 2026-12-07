@@ -22,7 +22,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_programs.cpp")
 
-    khaoz_add_doctest(render.Abi.Descriptors 2 --test-suite=RenderAbi)
+    khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
 
     function(khaoz_add_render_driver_tests)
         set(portable)
@@ -33,17 +33,18 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 6 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.Gfx 5 ${portable} --test-suite=RenderGfx)
-        khaoz_add_doctest(render.Device.Programs 4 ${portable} --test-suite=RenderPrograms)
+        khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)
         khaoz_add_doctest(render.Device.Resources 2 ${portable} --test-suite=RenderResources)
         set_tests_properties(render.Device.Lifetime render.Device.FramePacket render.Device.Gfx
             render.Device.Programs render.Device.Resources PROPERTIES LABELS gpu-driver)
         if(UNIX)
             khaoz_add_doctest(render.Device.Loss 1 ${portable} --test-suite=RenderDeviceLoss)
-            set_tests_properties(render.Device.Loss PROPERTIES LABELS gpu-driver
+            khaoz_add_doctest(render.Device.Destroy 1 ${portable} --test-suite=RenderDeviceDestroy)
+            set_tests_properties(render.Device.Loss render.Device.Destroy PROPERTIES LABELS gpu-driver
                 ENVIRONMENT "KHAOZ_NATIVE_VULKAN_LOADER=$<TARGET_FILE:khaoz_gpu_wait_fixture>")
             if(portable)
                 file(APPEND "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake"
-                    "set_tests_properties(render.Device.Loss PROPERTIES ENVIRONMENT \"KHAOZ_NATIVE_VULKAN_LOADER=./libkhaoz_gpu_wait_fixture.so\")\n")
+                    "set_tests_properties(render.Device.Loss render.Device.Destroy PROPERTIES ENVIRONMENT \"KHAOZ_NATIVE_VULKAN_LOADER=./libkhaoz_gpu_wait_fixture.so\")\n")
             endif()
         endif()
         if(APPLE)

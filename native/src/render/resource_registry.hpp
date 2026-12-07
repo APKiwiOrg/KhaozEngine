@@ -4,6 +4,7 @@
 #include "khaoz/khaoz_render.h"
 
 #include <list>
+#include <memory_resource>
 #include <vector>
 
 namespace khaoz::render {
@@ -12,7 +13,9 @@ using resource_token = khaoz_render_resource_token;
 
 class resource_registry {
   public:
-    explicit resource_registry(gfx::device device) noexcept : device_(device) {}
+    explicit resource_registry(gfx::device device,
+                               std::pmr::memory_resource* memory = std::pmr::new_delete_resource()) noexcept
+        : device_(device), slots_(memory) {}
 
     template <gfx::object_kind Kind> resource_token add(gfx::owned_handle<Kind>&& owner) {
         return insert(Kind, std::move(owner));
@@ -48,7 +51,7 @@ class resource_registry {
     void release(resource_token token);
 
     gfx::device device_;
-    std::vector<slot> slots_;
+    std::pmr::vector<slot> slots_;
     std::list<retirement> retired_;
     uint32_t free_{UINT32_MAX};
 };

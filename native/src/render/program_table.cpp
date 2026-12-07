@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 #include <set>
 
 namespace khaoz::render {
@@ -63,35 +64,49 @@ uint32_t binding_space(uint32_t kind) {
     }
 }
 
-bool valid_bindings(const khaoz_render_program_record& row, uint32_t stages) {
+bool valid_bindings(const khaoz_render_program_record& row, uint32_t stages, gfx::payload_kind format) {
     if (row.binding_count == 0)
         return true;
     if (row.bindings == nullptr)
         return false;
 
     std::set<std::pair<uint32_t, uint32_t>> logical_slots;
+    std::set<std::pair<uint32_t, uint32_t>> metal_slots;
     return std::ranges::all_of(std::span{row.bindings, row.binding_count}, [&](const auto& binding) {
         return binding.size == sizeof(binding) && binding.version == KHAOZ_GPU_DESCRIPTOR_VERSION &&
                binding.kind <= KHAOZ_GPU_RESOURCE_SAMPLER && binding.stages != 0 && (binding.stages & ~stages) == 0 &&
                binding.metal_namespace == binding_space(binding.kind) &&
-               logical_slots.emplace(binding.set, binding.binding).second;
+               logical_slots.emplace(binding.set, binding.binding).second &&
+               (format != gfx::payload_kind::msl ||
+                metal_slots.emplace(binding.metal_namespace, binding.metal_index).second);
     });
 }
 
-bool valid_record(const khaoz_render_program_record& row, uint32_t format) {
+bool valid_workgroup(const khaoz_render_program_record& row) {
+    uint32_t product = 1;
+    for (const auto dimension : std::array{row.workgroup_x, row.workgroup_y, row.workgroup_z}) {
+        if (dimension == 0 || product > UINT32_MAX / dimension)
+            return false;
+        product *= dimension;
+    }
+    return true;
+}
+
+bool valid_record(const khaoz_render_program_record& row, gfx::payload_kind format) {
+    const auto wire_format = static_cast<uint32_t>(format);
     if (!valid_key(row.key))
         return false;
     if (row.compute != nullptr) {
-        return row.vertex == nullptr && row.fragment == nullptr && row.workgroup_x != 0 && row.workgroup_y != 0 &&
-               row.workgroup_z != 0 && valid_payload(row.compute, KHAOZ_GPU_SHADER_COMPUTE, format) &&
-               valid_bindings(row, KHAOZ_GPU_SHADER_COMPUTE);
+        return row.vertex == nullptr && row.fragment == nullptr && valid_workgroup(row) &&
+               valid_payload(row.compute, KHAOZ_GPU_SHADER_COMPUTE, wire_format) &&
+               valid_bindings(row, KHAOZ_GPU_SHADER_COMPUTE, format);
     }
 
     return row.workgroup_x == 0 && row.workgroup_y == 0 && row.workgroup_z == 0 &&
-           valid_payload(row.vertex, KHAOZ_GPU_SHADER_VERTEX, format) &&
-           valid_payload(row.fragment, KHAOZ_GPU_SHADER_FRAGMENT, format) &&
-           (format != KHAOZ_GPU_SHADER_PAYLOAD_MSL || row.fragment->precise_math == 0) &&
-           valid_bindings(row, graphics_stages);
+           valid_payload(row.vertex, KHAOZ_GPU_SHADER_VERTEX, wire_format) &&
+           valid_payload(row.fragment, KHAOZ_GPU_SHADER_FRAGMENT, wire_format) &&
+           (format != gfx::payload_kind::msl || row.fragment->precise_math == 0) &&
+           valid_bindings(row, graphics_stages, format);
 }
 
 khaoz_status refuse(khaoz_render_program_refusal& refusal, khaoz_render_reason reason, const char* diagnostic,
@@ -146,6 +161,12 @@ khaoz_status program_table::register_programs(const khaoz_render_program_table* 
         (table->programs == nullptr && table->program_count != 0)) {
         return refuse(refusal, KHAOZ_RENDER_REASON_PROGRAM_MALFORMED, "Invalid renderer program table");
     }
+    if (const auto expected = static_cast<uint32_t>(format_); table->payload_kind != expected) {
+        refusal.render.expected = expected;
+        refusal.render.actual = table->payload_kind;
+        return refuse(refusal, KHAOZ_RENDER_REASON_PROGRAM_BACKEND_MISMATCH,
+                      "The program table's shader format does not match the renderer backend");
+    }
     if (result_count != (eager ? table->program_count : 0u) || (results == nullptr) != (result_count == 0)) {
         return refuse(refusal, KHAOZ_RENDER_REASON_OUTPUT_REQUIRED, "Eager registration needs one result per program");
     }
@@ -157,7 +178,7 @@ khaoz_status program_table::register_programs(const khaoz_render_program_table* 
         const auto& row = rows[index];
         refusal.program_index = index;
         refusal.program_key = row.key;
-        if (!valid_record(row, table->payload_kind))
+        if (!valid_record(row, format_))
             return refuse(refusal, KHAOZ_RENDER_REASON_PROGRAM_MALFORMED, "Invalid renderer program record");
         const auto key = view_key(row.key);
         if (programs_.contains(key) || pending.contains(key))
@@ -198,7 +219,8 @@ khaoz_status program_table::resolve(const khaoz_render_program_key* key, resourc
     return create(entry->second, token, refusal);
 }
 
-khaoz_status program_table::create(program& entry, resource_token& token, khaoz_render_program_refusal& refusal) {
+khaoz_status program_table::create(program& entry, resource_token& token,
+                                   khaoz_render_program_refusal& refusal) noexcept {
     try {
         if (entry.token == 0) {
             const auto first = entry.first.code();
@@ -213,6 +235,12 @@ khaoz_status program_table::create(program& entry, resource_token& token, khaoz_
         refusal.gpu_refusal = failure.refusal;
         return refuse(refusal, KHAOZ_RENDER_REASON_PROGRAM_CREATION, "The GPU refused renderer program creation",
                       KHAOZ_ERROR_FAULTED);
+    } catch (const std::bad_alloc&) {
+        return refuse(refusal, KHAOZ_RENDER_REASON_PROGRAM_HOST_ALLOCATION,
+                      "Host memory was unavailable for renderer program creation", KHAOZ_ERROR_OUT_OF_MEMORY);
+    } catch (...) {
+        return refuse(refusal, KHAOZ_RENDER_REASON_PROGRAM_CREATION, "Renderer program creation failed internally",
+                      KHAOZ_ERROR_INTERNAL);
     }
     token = entry.token;
     return KHAOZ_OK;

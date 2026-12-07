@@ -464,7 +464,7 @@ public sealed class NativeLoaderTests
             uint member = 0;
             CheckNativeLayout<khaoz_render_renderer_desc>(native, ref member,
                 [nameof(khaoz_render_renderer_desc.size), nameof(khaoz_render_renderer_desc.version),
-                 nameof(khaoz_render_renderer_desc.device)]);
+                 nameof(khaoz_render_renderer_desc.device), nameof(khaoz_render_renderer_desc.backend)]);
             CheckNativeLayout<khaoz_render_refusal>(native, ref member,
                 [nameof(khaoz_render_refusal.reason), nameof(khaoz_render_refusal.descriptor_value),
                  nameof(khaoz_render_refusal.device), nameof(khaoz_render_refusal.renderer),

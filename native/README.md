@@ -656,10 +656,12 @@ destructor makes a best-effort release.
 Validation sinks must return before calling the render ABI. Nested GPU refusals retain their
 operation, status and structured fields independently of the thread-local diagnostic.
 
-Render3D registers typed program records for the device's shader format. The renderer copies each
-record, keyed by program id and variant, and creates its shader objects on first lookup. Eager
-registration attempts every record and reports the token or typed GPU creation refusal for each
-row. A malformed or duplicate record leaves the entire table unregistered.
+The renderer creation descriptor declares the backend used to create the GPU device. Render3D
+registers typed program records that match that backend's shader format. A format mismatch,
+malformed record or duplicate key leaves the entire table unregistered. The renderer copies
+the records by program id and variant and creates the shader objects on first lookup. Eager
+registration attempts every record and reports a token, GPU creation refusal or host allocation
+refusal for each row. A host allocation refusal leaves that program available for a later retry.
 Shader entry points name the compiled payload's entry. Render3D passes `main` for Slang SPIR-V and
 adds the binary32 float-controls declaration to precise stages. It keeps the compiled MSL entry
 names and passes the stage precision options to Metal.

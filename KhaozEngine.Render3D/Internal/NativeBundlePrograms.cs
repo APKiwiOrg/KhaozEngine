@@ -6,6 +6,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_backend;
 using static KhaozEngine.Native.Interop.khaoz_gpu_shader_payload_kind;
 using static KhaozEngine.Native.Interop.khaoz_gpu_shader_stage;
 using static KhaozEngine.Native.Interop.khaoz_render_program_options;
@@ -31,14 +32,17 @@ internal static unsafe class NativeBundlePrograms
 {
     static readonly byte[] SpirvEntry = "main"u8.ToArray();
 
+    internal static khaoz_gpu_backend DeclaredBackend(GpuBackendKind backend) => backend switch
+    {
+        GpuBackendKind.VulkanNative => KHAOZ_GPU_BACKEND_VULKAN,
+        GpuBackendKind.MetalNative => KHAOZ_GPU_BACKEND_METAL,
+        _ => throw new ArgumentOutOfRangeException(nameof(backend), backend, "The backend has no native renderer shader format."),
+    };
+
     internal static NativeBundleProgramResult[] Register(ulong renderer, GpuBackendKind backend, bool eager = false)
     {
-        var payload = backend switch
-        {
-            GpuBackendKind.VulkanNative => KHAOZ_GPU_SHADER_PAYLOAD_SPIRV,
-            GpuBackendKind.MetalNative => KHAOZ_GPU_SHADER_PAYLOAD_MSL,
-            _ => throw new ArgumentOutOfRangeException(nameof(backend), backend, "The backend has no native renderer shader format."),
-        };
+        var payload = DeclaredBackend(backend) == KHAOZ_GPU_BACKEND_VULKAN
+            ? KHAOZ_GPU_SHADER_PAYLOAD_SPIRV : KHAOZ_GPU_SHADER_PAYLOAD_MSL;
         var bundle = (GpuShaderBundle)Render3DShaderBundle.Source;
         var records = new khaoz_render_program_record[bundle.Programs.Count + bundle.ComputePrograms.Count];
         var stages = new khaoz_gpu_shader_payload[2 * bundle.Programs.Count + bundle.ComputePrograms.Count];

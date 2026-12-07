@@ -11,6 +11,7 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_render_abi_layout(uint32_t member) {
         OFFSET(renderer_desc, size),
         OFFSET(renderer_desc, version),
         OFFSET(renderer_desc, device),
+        OFFSET(renderer_desc, backend),
         SIZE(refusal),
         OFFSET(refusal, reason),
         OFFSET(refusal, descriptor_value),

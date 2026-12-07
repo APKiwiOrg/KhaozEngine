@@ -31,9 +31,13 @@ uint64_t thread_token() noexcept {
 struct renderer_state {
     khaoz::render::gfx::device gpu;
     khaoz::render::resource_registry resources{gpu};
-    khaoz::render::program_table programs{gpu, resources};
+    khaoz::render::program_table programs;
 
-    explicit renderer_state(khaoz_gpu_handle device) : gpu(khaoz::render::gfx::device_handle{device}) {}
+    explicit renderer_state(const khaoz_render_renderer_desc& desc)
+        : gpu(khaoz::render::gfx::device_handle{desc.device}),
+          programs(gpu, resources,
+                   desc.backend == KHAOZ_GPU_BACKEND_METAL ? khaoz::render::gfx::payload_kind::msl
+                                                           : khaoz::render::gfx::payload_kind::spirv) {}
 };
 
 khaoz_status retirement_failure(khaoz_renderer_token renderer, khaoz::render::gfx::device_handle device,
@@ -69,8 +73,9 @@ class renderer_registry {
         }
     }
 
-    khaoz_status create(khaoz_gpu_handle device, khaoz_renderer_token& renderer, khaoz_render_refusal* refusal) {
-        auto state = std::make_unique<renderer_state>(device);
+    khaoz_status create(const khaoz_render_renderer_desc& desc, khaoz_renderer_token& renderer,
+                        khaoz_render_refusal* refusal) {
+        auto state = std::make_unique<renderer_state>(desc);
         std::lock_guard lock(mutex_);
         auto index = free_;
         if (index == capacity) {
@@ -83,7 +88,7 @@ class renderer_registry {
             free_ = slots_[index].next_free;
         }
         auto& entry = slots_[index];
-        entry.device = device;
+        entry.device = desc.device;
         entry.owner_thread = thread_token();
         entry.frame = {};
         entry.state = std::move(state);
@@ -230,9 +235,16 @@ khaoz_status KHAOZ_CALL khaoz_render_renderer_create(const khaoz_render_renderer
             details.descriptor_value = desc->version;
             return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Unsupported renderer descriptor version");
         }
+        if (desc->backend != KHAOZ_GPU_BACKEND_VULKAN && desc->backend != KHAOZ_GPU_BACKEND_METAL) {
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_DESCRIPTOR_BACKEND;
+            details.descriptor_value = desc->backend;
+            details.device = desc->device;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Unsupported renderer backend");
+        }
         if (const auto status = validate_device(desc->device, refusal); status != KHAOZ_OK)
             return status;
-        return registry().create(desc->device, *renderer, refusal);
+        return registry().create(*desc, *renderer, refusal);
     });
 }
 

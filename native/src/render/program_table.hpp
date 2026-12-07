@@ -13,7 +13,8 @@ namespace khaoz::render {
 
 class program_table {
   public:
-    program_table(gfx::device device, resource_registry& resources) noexcept : device_(device), resources_(resources) {}
+    program_table(gfx::device device, resource_registry& resources, gfx::payload_kind format) noexcept
+        : device_(device), resources_(resources), format_(format) {}
 
     khaoz_status register_programs(const khaoz_render_program_table* table, khaoz_render_program_result* results,
                                    uint32_t result_count, khaoz_render_program_refusal& refusal);
@@ -50,10 +51,11 @@ class program_table {
         bool operator()(const key_view& left, const key_view& right) const noexcept { return left < right; }
     };
 
-    khaoz_status create(program& entry, resource_token& token, khaoz_render_program_refusal& refusal);
+    khaoz_status create(program& entry, resource_token& token, khaoz_render_program_refusal& refusal) noexcept;
 
     gfx::device device_;
     resource_registry& resources_;
+    gfx::payload_kind format_;
     std::map<owned_key, program, key_less> programs_;
 };
 

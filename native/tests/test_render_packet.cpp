@@ -21,7 +21,8 @@ struct renderer_fixture {
     khaoz_renderer_token id{};
 
     renderer_fixture() {
-        const khaoz_render_renderer_desc desc{sizeof(desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device.id};
+        const khaoz_render_renderer_desc desc{sizeof(desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device.id,
+                                              KHAOZ_GPU_BACKEND_VULKAN};
         ok(khaoz_render_renderer_create(&desc, &id, nullptr));
     }
 

@@ -1,5 +1,5 @@
-#include "gpu_test_device.hpp"
 #include "khaoz/khaoz_render.h"
+#include "render_program_fixture.hpp"
 
 #include <thread>
 
@@ -9,7 +9,7 @@ using khaoz::gpu::test::ok;
 namespace {
 
 khaoz_render_renderer_desc request(khaoz_gpu_handle device = 0) {
-    return {sizeof(khaoz_render_renderer_desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device};
+    return {sizeof(khaoz_render_renderer_desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device, KHAOZ_GPU_BACKEND_VULKAN};
 }
 
 khaoz_renderer_token create_renderer(khaoz_gpu_handle device) {
@@ -42,6 +42,16 @@ TEST_SUITE("RenderAbi") {
         CHECK(khaoz_render_renderer_create(&desc, &renderer, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_DESCRIPTOR_VERSION);
         CHECK(refusal.descriptor_value == desc.version);
+        CHECK(renderer == 0);
+    }
+    TEST_CASE("CreateRefusesUnknownBackend") {
+        auto desc = request();
+        desc.backend = UINT32_MAX;
+        khaoz_renderer_token renderer = 1;
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_renderer_create(&desc, &renderer, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_DESCRIPTOR_BACKEND);
+        CHECK(refusal.descriptor_value == desc.backend);
         CHECK(renderer == 0);
     }
 }
@@ -154,9 +164,10 @@ TEST_SUITE("RenderDevice") {
         device.verify_and_close();
     }
 
-    TEST_CASE("RendererCanBeDestroyedAfterDeviceTeardown") {
+    TEST_CASE("RendererWithAProgramCanBeDestroyedAfterDeviceTeardown") {
         headless device;
         const auto renderer = create_renderer(device.id);
+        static_cast<void>(khaoz::render::test::resolve_program(renderer));
         khaoz_render_refusal refusal{};
         refusal.reason = KHAOZ_RENDER_REASON_DEVICE_STALE;
         refusal.descriptor_value = 1;

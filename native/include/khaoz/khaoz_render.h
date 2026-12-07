@@ -48,7 +48,10 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_PROGRAM_DUPLICATE = 28,
     KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN = 29,
     KHAOZ_RENDER_REASON_PROGRAM_CREATION = 30,
-    KHAOZ_RENDER_REASON_RESOURCE_RETIREMENT = 31
+    KHAOZ_RENDER_REASON_RESOURCE_RETIREMENT = 31,
+    KHAOZ_RENDER_REASON_DESCRIPTOR_BACKEND = 32,
+    KHAOZ_RENDER_REASON_PROGRAM_BACKEND_MISMATCH = 33,
+    KHAOZ_RENDER_REASON_PROGRAM_HOST_ALLOCATION = 34
 };
 
 enum khaoz_render_feature {
@@ -82,6 +85,7 @@ typedef struct khaoz_render_renderer_desc {
     uint32_t size;
     uint32_t version;
     khaoz_gpu_handle device;
+    uint32_t backend; /* The khaoz_gpu_backend used by the provider that created the device. */
 } khaoz_render_renderer_desc;
 
 /* Little-endian and IEEE 754 binary32. The block table starts immediately after the header. */
@@ -192,7 +196,7 @@ typedef struct khaoz_render_program_table {
     uint32_t options;
 } khaoz_render_program_table;
 
-/* Descriptor refusals report the supplied size or version in descriptor_value. */
+/* Descriptor refusals report the supplied size, version or backend in descriptor_value. */
 /* Device refusals set device and the renderer if available. Renderer token refusals set renderer. */
 /* Wrong-thread refusals set both. RESOURCE_RETIREMENT sets both and the GPU reason in descriptor_value. */
 /* FEATURE_UNPORTED sets feature, device and renderer. Packet refusals set renderer, block_kind (0 if */
@@ -223,7 +227,9 @@ typedef struct khaoz_render_refusal {
     uint32_t reserved;
 } khaoz_render_refusal;
 
-/* Render refusal identifies the owner. The GPU refusal is set only for PROGRAM_CREATION. */
+/* Render refusal identifies the owner. A GPU creation failure sets gpu_status and gpu_refusal. */
+/* PROGRAM_BACKEND_MISMATCH sets expected and actual shader payload kinds and NO_PROGRAM_INDEX. */
+/* PROGRAM_HOST_ALLOCATION identifies the program without setting GPU fields. */
 typedef struct khaoz_render_program_refusal {
     khaoz_render_refusal render;
     khaoz_render_program_key program_key;
@@ -248,8 +254,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_renderer_destroy(khaoz_renderer_t
                                                                 khaoz_render_refusal* refusal);
 
 /* Register atomically with respect to malformed or duplicate records. All input spans are copied. */
-/* EAGER requires an output slot per record and attempts every program. A GPU creation failure is reported */
-/* in its row, with the table still registered. Refusal keys borrow the corresponding input key spans. */
+/* EAGER requires an output slot per record and attempts every program. Creation failures, including host */
+/* allocation, are reported in their rows. Refusal keys borrow the corresponding input key spans. */
 /* Without EAGER, results must be NULL and result_count zero. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_programs_register(khaoz_renderer_token renderer,
                                                                  const khaoz_render_program_table* table,

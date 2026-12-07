@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from native_binary_identity import check_binary_identity
 
@@ -583,9 +583,9 @@ def dumpbin_path():
         return program
     if os.name == "nt":
         installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+        pattern = str(PureWindowsPath("VC/Tools/MSVC/**/bin/Hostx64/x64/dumpbin.exe"))
         paths = tool_output(installer, "-latest", "-products", "*", "-requires",
-                            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-find",
-                            r"VC\Tools\MSVC\**in\Hostx64d\dumpbin.exe").splitlines()
+                            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-find", pattern).splitlines()
         if paths:
             return paths[0]
     return "dumpbin"

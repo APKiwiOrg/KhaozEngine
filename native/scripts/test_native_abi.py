@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -323,6 +324,30 @@ class NativeAbiGuardTests(unittest.TestCase):
 
 
 class WindowsExportTests(unittest.TestCase):
+    def test_reads_exports_with_visual_studio_dumpbin_off_path(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            tools = Path(scratch) / "Microsoft Visual Studio"
+            installer = tools / "Installer/vswhere.exe"
+            instance = tools / "2022/BuildTools"
+            dumpbin = instance / "VC/Tools/MSVC/14.42.1/bin/Hostx64/x64/dumpbin.exe"
+            for tool in (installer, dumpbin):
+                tool.parent.mkdir(parents=True)
+                tool.touch()
+
+            def run_tool(program, *arguments):
+                if Path(program) == installer:
+                    pattern = arguments[arguments.index("-find") + 1].replace("\\", "/")
+                    return "\n".join(str(match) for match in instance.glob(pattern))
+                if Path(program) == dumpbin:
+                    return "    ordinal hint RVA      name\n\n          1    0 00001000 khaoz_native_abi_version\n"
+                raise FileNotFoundError(program)
+
+            binary_exports = runpy.run_path(str(GUARD))["binary_exports"]
+            windows = SimpleNamespace(name="nt", environ={"ProgramFiles(x86)": scratch})
+            search_path = SimpleNamespace(which=lambda _: None)
+            with patch.dict(binary_exports.__globals__, {"os": windows, "shutil": search_path, "tool_output": run_tool}):
+                self.assertEqual(binary_exports("win-x64", "fixture.dll"), {"khaoz_native_abi_version"})
+
     def parse_row(self, row):
         binary_exports = runpy.run_path(str(GUARD))["binary_exports"]
         output = f"    ordinal hint RVA      name\n\n{row}\n\n  Summary\n"

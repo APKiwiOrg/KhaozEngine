@@ -83,9 +83,10 @@ public sealed partial class Scene3D
         if (mesh.Generation > 0 && _slots.IsValid(mesh.Index, mesh.Generation))
         {
             var value = _meshes[mesh.Index]!.Value;
+            _nativeRenderer?.Assets.UnpublishMesh(mesh);
             _publishedResourceMeshes.Remove(mesh);
-            _nativeRenderer?.Assets.RetireMesh(mesh, _retired);
             _slots.Free(mesh.Index, mesh.Generation);
+            _nativeRenderer?.Assets.RetireMesh(mesh, _retired);
             _coverageUploads.Remove((mesh.Index, mesh.Generation));
             ForgetWaterAndInteriorRelevance(mesh); _silhouetteRelevance.Forget(mesh);
             if (value.TileGroundMaterial >= 0)

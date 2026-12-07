@@ -50,6 +50,8 @@ namespace KhaozEngine.Render3D
             if (_publishedResourceMeshes.Contains(h))
                 throw new System.InvalidOperationException("A published resource mesh is borrowed. Use ReleaseResource.");
             if (h.Generation == 0) return;          // default handle: no-op
+            if (_nativeRenderer is { } native && _slots.IsValid(h.Index, h.Generation))
+                native.Assets.UnpublishMesh(h);
             _slots.Free(h.Index, h.Generation);     // throws on stale/invalid
             _nativeRenderer?.Assets.RetireMesh(h, _retired);
             _coverageUploads.Remove((h.Index, h.Generation));

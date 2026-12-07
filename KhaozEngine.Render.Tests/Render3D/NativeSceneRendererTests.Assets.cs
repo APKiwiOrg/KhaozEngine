@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan;
@@ -38,9 +40,11 @@ public sealed partial class NativeSceneRendererTests
         using var commands = device.Factory.CreateCommandList();
         using var managed = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
         using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
+        var renderer = Assert.IsType<NativeRendererHandle>(scene.NativeRendererForTests);
         var box = MeshPrimitives.Box();
         byte[] pixels = [255, 255, 255, 255];
 
+        Assert.Null(managed.NativeRendererForTests);
         Assert.Equal(NativeResourceGap.ManagedRenderer, managed.NativeResource(managed.LoadMesh(box)).Gap);
         Assert.Equal(0ul, managed.NativeTextureToken(managed.LoadTexture(pixels, 1, 1)));
 
@@ -87,11 +91,7 @@ public sealed partial class NativeSceneRendererTests
         scene.Post.Quality.MaterialAnisotropy = 1;
         scene.Begin();
         Assert.Equal(meshToken, scene.NativeResource(textured).Token);
-        scene.PrepareFrame(Width, Height);
-        ulong renderer;
-        using (GpuRecording.Open(device, commands, nameof(AssertAssetMirroring)))
-            renderer = Assert.Throws<NativeRendererException>(() => scene.RenderInternal(commands, Width, Height, target))
-                .RendererToken;
+        AssertRefusedUnloadKeepsKeys(scene, renderer, textured, meshToken, box);
 
         using (var submission = new GpuFrameSubmission(device))
         {
@@ -105,6 +105,7 @@ public sealed partial class NativeSceneRendererTests
             Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(textured).Gap);
             Assert.True(scene.UnloadSharedMesh("asset-test"));
             Assert.Equal(NativeResourceGap.StaleMesh, scene.NativeResource(textured).Gap);
+            Assert.NotEqual(0ul, CreatePacketKeyProbe(renderer, textured, box));
             var replacement = scene.LoadMesh(box);
             Assert.Equal(textured.Index, replacement.Index);
             Assert.NotEqual(textured.Generation, replacement.Generation);
@@ -114,19 +115,61 @@ public sealed partial class NativeSceneRendererTests
 
             submission.Begin();
             scene.BeginFrame(submission);
-            AssertTextureLive(renderer, textureToken);
+            AssertTextureLive(renderer.Token, textureToken);
             using (GpuRecording.Open(device, commands, nameof(AssertAssetMirroring)))
                 commands.SetFramebuffer(target);
             submission.Submit(commands);
         }
 
-        khaoz_render_refusal refusal;
-        int status = KhaozNative.khaoz_assets_release(renderer, meshToken, &refusal);
-        Assert.Equal((int)khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE, status);
-        Assert.Equal(meshToken, refusal.actual);
-        status = KhaozNative.khaoz_assets_release(renderer, textureToken, &refusal);
-        Assert.Equal((int)khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE, status);
-        Assert.Equal(textureToken, refusal.actual);
+        AssertStaleRelease(renderer, meshToken, NativeRendererAssetKind.Mesh);
+        AssertStaleRelease(renderer, textureToken, NativeRendererAssetKind.Texture);
+    }
+
+    static void AssertRefusedUnloadKeepsKeys(Scene3D scene, NativeRendererHandle renderer, MeshHandle mesh,
+        ulong meshToken, GltfMesh box)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() => failure = Record.Exception(() => scene.UnloadSharedMesh("asset-test")));
+        thread.Start();
+        thread.Join();
+
+        var refusal = Assert.IsType<NativeRendererException>(failure);
+        Assert.Equal(NativeRendererRefusal.WrongThread, refusal.Reason);
+        Assert.Equal(renderer.Token, refusal.RendererToken);
+        Assert.Equal(meshToken, scene.NativeResource(mesh).Token);
+        Assert.Equal(mesh, scene.GetOrLoadMesh("asset-test", () => throw new InvalidOperationException()));
+
+        var duplicate = Assert.Throws<NativeRendererException>(() => CreatePacketKeyProbe(renderer, mesh, box));
+        Assert.Equal(NativeRendererRefusal.AssetDuplicateCallerKey, duplicate.Reason);
+        Assert.Equal(PacketKey(mesh), duplicate.Actual);
+    }
+
+    static ulong PacketKey(MeshHandle mesh) => ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
+
+    static ulong CreatePacketKeyProbe(NativeRendererHandle renderer, MeshHandle mesh, GltfMesh box)
+    {
+        ulong material = renderer.CreateMaterial(0, 0);
+        try
+        {
+            var normals = OutlineNormalBuilder.Build(box.Vertices, box.Indices32);
+            return renderer.CreateMesh(PacketKey(mesh), material, box.Vertices, normals, box.IndexFormat,
+                MemoryMarshal.AsBytes(box.Indices.AsSpan()));
+        }
+        catch
+        {
+            renderer.ReleaseAsset(material);
+            throw;
+        }
+    }
+
+    static void AssertStaleRelease(NativeRendererHandle renderer, ulong asset, NativeRendererAssetKind kind)
+    {
+        var refusal = Assert.Throws<NativeRendererException>(() => renderer.ReleaseAsset(asset));
+        Assert.Equal(NativeRendererRefusal.AssetTokenStale, refusal.Reason);
+        Assert.Equal(renderer.Token, refusal.RendererToken);
+        Assert.Equal(kind, refusal.AssetKind);
+        Assert.Equal(0ul, refusal.Expected);
+        Assert.Equal(asset, refusal.Actual);
     }
 
     static unsafe void AssertTextureLive(ulong renderer, ulong texture)

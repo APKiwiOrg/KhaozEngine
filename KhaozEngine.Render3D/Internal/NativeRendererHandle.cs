@@ -19,7 +19,7 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
     }
 
     public override bool IsInvalid => handle == IntPtr.Zero;
-    ulong Token => unchecked((ulong)handle);
+    internal ulong Token => unchecked((ulong)handle);
     internal GpuBackendKind Backend => _device.Backend;
 
     internal static NativeRendererHandle Create(IGpuDevice device)

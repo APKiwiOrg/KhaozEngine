@@ -88,12 +88,17 @@ namespace KhaozEngine.Render3D
 
         /// <summary>Unload the mesh cached under <paramref name="key"/> (via <see cref="UnloadMesh"/>) and forget
         /// the key, so a later <see cref="GetOrLoadMesh"/> uploads again. <c>false</c> when nothing was cached
-        /// under that key, which is a harmless no-op.</summary>
+        /// under that key. A refused unload of a live mesh keeps the key for retry.</summary>
         public bool UnloadSharedMesh(string key)
         {
             ArgumentNullException.ThrowIfNull(key);
-            if (!_sharedMeshes.Remove(key, out MeshHandle h)) return false;
-            UnloadMesh(h);
+            if (!_sharedMeshes.TryGetValue(key, out MeshHandle h)) return false;
+            try { UnloadMesh(h); }
+            finally
+            {
+                if (_disposalComplete || !_slots.IsValid(h.Index, h.Generation))
+                    _sharedMeshes.Remove(key);
+            }
             return true;
         }
 

@@ -4,6 +4,8 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
+    internal NativeRendererHandle? NativeRendererForTests => _nativeRenderer?.Handle;
+
     internal NativeMeshResource NativeResource(MeshHandle mesh) =>
         _nativeRenderer?.Assets.MeshResource(mesh) ?? new(0, NativeResourceGap.ManagedRenderer);
 

@@ -37,6 +37,8 @@ carry the scene slot and generation as the mesh identity for either renderer. Th
 token has its own lifetime. At each frame boundary,
 the native material sets follow the effective `Post.Quality.MaterialAnisotropy` setting.
 Unloads retire the native resources through the scene's host-aware retirement queue.
+A mirrored mesh unload removes its packet key on the renderer's owner thread. A refusal leaves
+the mesh handle and any shared cache key available for retry.
 A texture unloaded ahead of its dependent meshes stays resident until those meshes retire.
 
 Textures with other mip policies, meshes with full surface or glTF material maps, props, skinned

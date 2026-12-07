@@ -9,6 +9,7 @@ internal sealed class NativeSceneRenderer : IDisposable
     readonly NativeFramePacketWriter _writer = new();
     readonly NativeRendererHandle _renderer;
     internal NativeSceneAssets Assets { get; }
+    internal NativeRendererHandle Handle => _renderer;
 
     internal NativeSceneRenderer(IGpuDevice device)
     {

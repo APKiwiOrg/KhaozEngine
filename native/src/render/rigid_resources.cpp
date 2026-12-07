@@ -20,29 +20,36 @@ constexpr gfx::sampler_desc wrapping(gfx::sampler_filter filter) { return {filte
 rigid_resources::rigid_resources(gfx::device gpu, resource_registry& resources) : gpu_(gpu), resources_(resources) {}
 
 void rigid_resources::initialize() {
+    const auto bind = [&](uint32_t binding, gfx::resource_kind kind, gfx::resource_binding resource) {
+        bindings_[binding] = resource;
+        binding_kinds_[binding] = kind;
+    };
     const auto buffer = [&](uint32_t binding, uint32_t size, gfx::buffer_usage usage) {
         auto owned = gpu_.create_buffer(size, usage);
         const auto handle = owned.borrow();
         defaults_[binding] = resources_.add(std::move(owned));
-        bindings_[binding] = {handle.id(), 0, size};
+        const auto kind = usage == gfx::buffer_usage::uniform ? gfx::resource_kind::uniform_buffer
+                                                              : gfx::resource_kind::structured_read;
+        bind(binding, kind, {handle.id(), 0, size});
         return handle;
     };
     const auto image = [&](uint32_t binding, const gfx::texture_desc& desc, std::span<const std::byte> texels = {}) {
         auto owned = gpu_.create_texture(desc);
         const auto handle = owned.borrow();
         defaults_[binding] = resources_.add(std::move(owned));
-        bindings_[binding] = {handle.id()};
+        bind(binding, gfx::resource_kind::sampled_texture, {handle.id()});
         if (!texels.empty())
             gpu_.upload_texture(handle, {desc.width, desc.height}, texels);
     };
     const auto sampler = [&](uint32_t binding, const gfx::sampler_desc& desc) {
         auto owned = gpu_.create_sampler(desc);
-        bindings_[binding] = {owned.borrow().id()};
+        bind(binding, gfx::resource_kind::sampler, {owned.borrow().id()});
         defaults_[binding] = resources_.add(std::move(owned));
     };
 
     auto default_linear = gpu_.create_sampler(wrapping(linear));
-    bindings_[6] = bindings_[18] = bindings_[19] = bindings_[21] = {default_linear.borrow().id()};
+    for (const auto binding : {6u, 18u, 19u, 21u})
+        bind(binding, gfx::resource_kind::sampler, {default_linear.borrow().id()});
     linear_ = resources_.add(std::move(default_linear));
     point_ = resources_.add(gpu_.create_sampler(wrapping(point)));
 
@@ -111,6 +118,9 @@ void rigid_resources::ensure_layout(const program_table& programs) {
         if (binding.binding >= binding_count)
             throw asset_failure{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT,
                                 "The model.rigid set zero has a binding outside the P1 range"};
+        if (binding.kind != binding_kinds_[binding.binding])
+            throw asset_failure{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT,
+                                "The model.rigid set zero has a binding incompatible with its P1 resource"};
         elements[binding.binding] = {binding.kind, binding.stages};
         ++count;
     }

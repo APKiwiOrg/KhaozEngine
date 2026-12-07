@@ -31,17 +31,23 @@ uint32_t kind_for(resource_token token) {
     return static_cast<uint32_t>(tag - asset_tag);
 }
 
+template <class Entries> auto require_live_entry(resource_token token, Entries& entries, uint32_t expected_kind = 0) {
+    const auto entry = entries.find(token);
+    if (entry == entries.end())
+        throw asset_failure{KHAOZ_ERROR_STALE_HANDLE,
+                            KHAOZ_ASSETS_REASON_STALE,
+                            "The renderer asset token is stale",
+                            {expected_kind, token}};
+    return entry;
+}
+
 template <class Entries> auto require_entry(Entries& entries, resource_token token, khaoz_assets_kind kind) {
     if (token != 0 && kind_for(token) != static_cast<uint32_t>(kind))
         throw asset_failure{KHAOZ_ERROR_WRONG_KIND,
                             KHAOZ_ASSETS_REASON_KIND,
                             "The renderer asset token has the wrong kind",
                             {kind, token}};
-    auto entry = entries.find(token);
-    if (entry == entries.end())
-        throw asset_failure{
-            KHAOZ_ERROR_STALE_HANDLE, KHAOZ_ASSETS_REASON_STALE, "The renderer asset token is stale", {kind, token}};
-    return entry;
+    return require_live_entry(token, entries, kind);
 }
 
 void require_unused(resource_token token, size_t references) {
@@ -252,14 +258,14 @@ resource_token asset_store::set_anisotropy(int32_t requested) {
 }
 
 void asset_store::release_texture(resource_token token) {
-    const auto found = require_entry(textures_, token, KHAOZ_ASSETS_TEXTURE);
+    const auto found = require_live_entry(token, textures_);
     require_unused(token, found->second.references);
     found->second.image.reset();
     textures_.erase(found);
 }
 
 void asset_store::release_material(resource_token token) {
-    const auto found = require_entry(materials_, token, KHAOZ_ASSETS_MATERIAL);
+    const auto found = require_live_entry(token, materials_);
     auto& entry = found->second;
     require_unused(token, entry.references);
     entry.set.reset();
@@ -269,7 +275,7 @@ void asset_store::release_material(resource_token token) {
 }
 
 void asset_store::release_mesh(resource_token token) {
-    const auto found = require_entry(meshes_, token, KHAOZ_ASSETS_MESH);
+    const auto found = require_live_entry(token, meshes_);
     auto& entry = found->second;
     entry.indices.reset();
     entry.outline_normals.reset();
@@ -291,7 +297,7 @@ void asset_store::unpublish_mesh(resource_token token) {
 }
 
 void asset_store::release_sampling(resource_token token) {
-    const auto found = require_entry(retired_sampling_, token, KHAOZ_ASSETS_SAMPLING_RETIREMENT);
+    const auto found = require_live_entry(token, retired_sampling_);
     auto& entry = found->second;
     for (auto& retired : entry.sets)
         retired.reset();

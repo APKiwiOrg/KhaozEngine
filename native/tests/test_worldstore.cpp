@@ -1,0 +1,273 @@
+#include "khaoz/khaoz_worldstore.h"
+#include "khaoz/worlddata/read.hpp"
+#include "worlddata/store/document.hpp"
+#include "worlddata/store/document_registry.hpp"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <concepts>
+#include <cstring>
+#include <latch>
+#include <thread>
+
+namespace {
+
+using namespace khaoz::worlddata;
+
+static_assert(std::movable<version_lease> && !std::copy_constructible<version_lease>);
+
+struct sample_block final : block {
+    int value = 0;
+};
+
+constexpr block_key center{1, 2, -3, 4, 5};
+constexpr block_key neighbour{1, 2, -2, 4, 5};
+constexpr block_key unrelated{1, 3, -8, 4, 5};
+constexpr product_key product{1, 1, -3, 4, 5};
+
+const sample_block& sample_at(const version& snapshot, block_key key) {
+    const auto* value = dynamic_cast<const sample_block*>(snapshot.find(key));
+    REQUIRE(value != nullptr);
+    return *value;
+}
+
+bool is_complete(const version& snapshot) {
+    const auto rows = snapshot.entries();
+    if (rows.size() != 2 || rows[0].key != center || rows[1].key != neighbour)
+        return false;
+    for (const auto& row : rows) {
+        if (row.generation != snapshot.generation() || row.value == nullptr ||
+            row.value->generation() != snapshot.generation() ||
+            static_cast<const sample_block&>(*row.value).value != static_cast<int>(snapshot.generation()))
+            return false;
+    }
+    return true;
+}
+
+TEST_SUITE("worldstore") {
+
+    TEST_CASE("PublishAssignsMonotonicGenerations") {
+        document doc;
+        const auto initial = doc.lease_current();
+        doc.draft<sample_block>(center, change_cause::edit).value = 8;
+        const auto first = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 9;
+        const auto second = doc.publish();
+
+        CHECK(initial->generation() < first->generation());
+        CHECK(first->generation() < second->generation());
+        CHECK(sample_at(*first, center).generation() == first->generation());
+        CHECK(sample_at(*second, center).generation() == second->generation());
+        CHECK(doc.lease_current()->generation() == second->generation());
+    }
+
+    TEST_CASE("UnchangedBlocksAreSharedBetweenVersions") {
+        document doc;
+        doc.draft<sample_block>(center, change_cause::edit).value = 7;
+        const auto first = doc.publish();
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 3;
+        const auto second = doc.publish();
+
+        const auto& original = sample_at(*first, center);
+        REQUIRE(second->find(center) == &original);
+        CHECK(second->find(center)->generation() == first->generation());
+    }
+
+    TEST_CASE("DraftCopiesOnFirstWriteOnly") {
+        document doc;
+        doc.draft<sample_block>(center, change_cause::edit).value = 4;
+        const auto original = doc.publish();
+
+        auto& draft = doc.draft<sample_block>(center, change_cause::edit);
+        CHECK(draft.value == 4);
+        CHECK(&draft != original->find(center));
+        draft.value = 12;
+        auto& same_draft = doc.draft<sample_block>(center, change_cause::edit);
+        CHECK(&same_draft == &draft);
+        CHECK(same_draft.value == 12);
+        const auto updated = doc.publish();
+        CHECK(sample_at(*original, center).value == 4);
+        CHECK(sample_at(*updated, center).value == 12);
+    }
+
+    TEST_CASE("DiffListsAddedChangedRemovedWithCause") {
+        document doc;
+        doc.draft<sample_block>(unrelated, change_cause::edit);
+        doc.draft<sample_block>(neighbour, change_cause::edit);
+        const auto from = doc.publish();
+
+        doc.remove(unrelated, change_cause::residency);
+        doc.draft<sample_block>(neighbour, change_cause::residency).value = 3;
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 5;
+        doc.draft<sample_block>(neighbour, change_cause::residency).value = 7;
+        doc.draft<sample_block>(center, change_cause::residency);
+        const auto changed = doc.publish();
+        const auto to = doc.publish();
+        const auto rows = diff(*from, *to);
+
+        REQUIRE(rows.size() == 3);
+        CHECK(rows[0].key == center);
+        CHECK(rows[0].kind == change_kind::added);
+        CHECK(rows[0].cause == change_cause::residency);
+        CHECK(rows[0].generation == changed->generation());
+        CHECK(rows[1].key == neighbour);
+        CHECK(rows[1].kind == change_kind::changed);
+        CHECK(rows[1].cause == change_cause::edit);
+        CHECK(rows[1].generation == changed->generation());
+        CHECK(rows[2].key == unrelated);
+        CHECK(rows[2].kind == change_kind::removed);
+        CHECK(rows[2].cause == change_cause::residency);
+        CHECK(rows[2].generation == changed->generation());
+    }
+
+    TEST_CASE("LeaseOutlivesDocumentDestroy") {
+        version_lease surviving;
+        {
+            document doc;
+            doc.draft<sample_block>(center, change_cause::edit).value = 19;
+            surviving = doc.publish();
+        }
+
+        CHECK(sample_at(*surviving, center).value == 19);
+    }
+
+    TEST_CASE("ReaderLeasesDuringPublishSeeCompleteVersions") {
+        document doc;
+        auto publish = [&doc](int value) {
+            doc.draft<sample_block>(neighbour, change_cause::edit).value = value;
+            doc.draft<sample_block>(center, change_cause::edit).value = value;
+            doc.publish();
+        };
+        const auto initial = doc.lease_current()->generation();
+        const auto first_value = static_cast<int>(initial) + 1;
+        publish(first_value);
+
+        std::latch reader_started(1);
+        std::latch writer_started(1);
+        bool complete = false;
+        std::jthread reader([&] {
+            const auto initial_read = doc.lease_current();
+            reader_started.count_down();
+            writer_started.wait();
+            complete = is_complete(*initial_read);
+            for (int sample = 0; sample < 2000; ++sample)
+                complete = is_complete(*doc.lease_current()) && complete;
+        });
+
+        reader_started.wait();
+        publish(first_value + 1);
+        writer_started.count_down();
+        for (int offset = 2; offset <= 2000; ++offset)
+            publish(first_value + offset);
+        reader.join();
+
+        CHECK(complete);
+        CHECK(doc.lease_current()->generation() == initial + 2001);
+    }
+
+    TEST_CASE("ProductGenerationTracksNeighbourInputs") {
+        document doc;
+        constexpr std::array inputs{center, neighbour};
+        doc.draft<sample_block>(center, change_cause::edit);
+        const auto base = doc.publish();
+
+        doc.draft<sample_block>(neighbour, change_cause::residency);
+        const auto with_neighbour = doc.publish();
+        doc.draft<sample_block>(unrelated, change_cause::edit);
+        const auto with_unrelated = doc.publish();
+
+        CHECK(product_generation(inputs, *base) == base->generation());
+        CHECK(product_generation(inputs, *with_neighbour) == with_neighbour->generation());
+        CHECK(product_generation(inputs, *with_unrelated) == with_neighbour->generation());
+    }
+
+    TEST_CASE("ProductGenerationMovesWhenAnInputIsRemoved") {
+        document doc;
+        constexpr std::array inputs{center, neighbour};
+        doc.draft<sample_block>(neighbour, change_cause::edit);
+        const auto first = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit);
+        const auto second = doc.publish();
+        REQUIRE(sample_at(*second, neighbour).generation() == first->generation());
+
+        doc.remove(neighbour, change_cause::residency);
+        const auto removed = doc.publish();
+        CHECK(removed->find(neighbour) == nullptr);
+        REQUIRE(removed->entries().size() == 1);
+        CHECK(removed->entries().front().key == center);
+        CHECK(product_generation(inputs, *removed) == removed->generation());
+    }
+
+    TEST_CASE("ProductIsReusedWhenInputsUnchanged") {
+        document doc;
+        product_cache cache;
+        constexpr std::array inputs{center, neighbour};
+        const auto build = [](const version& snapshot) {
+            return std::make_shared<const int>(sample_at(snapshot, center).value +
+                                               sample_at(snapshot, neighbour).value);
+        };
+        doc.draft<sample_block>(center, change_cause::edit).value = 3;
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 4;
+        const auto base = doc.publish();
+        const auto first = cache.get_or_build<int>(product, inputs, *base, build);
+        REQUIRE(first != nullptr);
+        CHECK(*first == 7);
+
+        doc.draft<sample_block>(unrelated, change_cause::edit).value = 100;
+        const auto with_unrelated = doc.publish();
+        CHECK(cache.get_or_build<int>(product, inputs, *with_unrelated, build) == first);
+
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 8;
+        const auto changed = doc.publish();
+        const auto rebuilt = cache.get_or_build<int>(product, inputs, *changed, build);
+        REQUIRE(rebuilt != nullptr);
+        CHECK(*rebuilt == 11);
+    }
+
+    TEST_CASE("AbiChangesShortReadReportsRequiredCount") {
+        const khaoz_worldstore_document_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION};
+        khaoz_worldstore_token token{};
+        REQUIRE(khaoz_worldstore_create_document(&desc, &token) == KHAOZ_OK);
+        std::shared_ptr<document> doc;
+        REQUIRE(acquire_document(token, doc) == KHAOZ_OK);
+
+        khaoz_worldstore_lease_info from{};
+        REQUIRE(khaoz_worldstore_lease_current(token, &from) == KHAOZ_OK);
+        doc->draft<sample_block>(neighbour, change_cause::residency);
+        doc->draft<sample_block>(center, change_cause::edit);
+        const auto publication = doc->publish();
+        khaoz_worldstore_lease_info to{};
+        REQUIRE(khaoz_worldstore_lease_current(token, &to) == KHAOZ_OK);
+        CHECK(to.generation == publication->generation());
+        REQUIRE(khaoz_worldstore_destroy_document(token) == KHAOZ_OK);
+        doc.reset();
+
+        khaoz_worldstore_change row{};
+        std::memset(&row, 0xA5, sizeof(row));
+        std::array<unsigned char, sizeof(row)> sentinel{};
+        std::memcpy(sentinel.data(), &row, sizeof(row));
+        khaoz_worldstore_change_counts counts{};
+        CHECK(khaoz_worldstore_read_changes(from.lease, to.lease, &row, 1, &counts) ==
+              KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(counts.required == 2);
+        CHECK(counts.written == 0);
+        CHECK(std::memcmp(&row, sentinel.data(), sizeof(row)) == 0);
+
+        std::array<khaoz_worldstore_change, 2> rows{};
+        REQUIRE(khaoz_worldstore_read_changes(from.lease, to.lease, rows.data(), 2, &counts) == KHAOZ_OK);
+        CHECK(counts.required == 2);
+        CHECK(counts.written == 2);
+        CHECK(rows[0].key.x == center.x);
+        CHECK(rows[0].kind == KHAOZ_WORLDSTORE_ADDED);
+        CHECK(rows[0].cause == KHAOZ_WORLDSTORE_EDIT);
+        CHECK(rows[0].generation == to.generation);
+        CHECK(rows[1].key.x == neighbour.x);
+        CHECK(rows[1].cause == KHAOZ_WORLDSTORE_RESIDENCY);
+
+        CHECK(khaoz_worldstore_release_lease(to.lease) == KHAOZ_OK);
+        CHECK(khaoz_worldstore_release_lease(from.lease) == KHAOZ_OK);
+    }
+}
+
+} // namespace

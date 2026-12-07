@@ -159,7 +159,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (21), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (22), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -813,6 +813,34 @@ named scalar fields for body state, queries, contacts and retained solver values
 padding. A comparison reports the first different field and tick. The command stream is portable
 between RIDs. Checkpoint bytes are local to the native build that wrote them. The
 [trace tooling tests](../tools/PhysicsTrace.Tests/) run in tooling validation without a native library.
+
+## World data domain
+
+Select `worlddata` to build the `worldstore` ABI and the internal C++ block store.
+A document has one writer. Its first draft of a key copies the published block, and
+subsequent drafts before publication use the same copy. A draft reference is valid
+until the key is removed or the next successful publication. When edits and residency
+changes touch the same key before a publication, the edit cause wins.
+
+Publication assigns a new generation and shares unchanged blocks with older versions.
+Readers acquire immutable versions using leases, including across document destruction.
+Acquiring a lease and swapping the current version share a mutex. Building a version
+and releasing retired blocks take place outside that mutex. The internal
+`khaoz/worlddata/read.hpp` interface exposes the leased snapshot, changes and product
+stamps to native consumers.
+
+Change sets report net changes in block key order. Each row carries the kind in the
+requested direction and the generation and cause of the latest change to that key.
+An absent block keeps its last removal generation in the version. Product generations
+take the maximum last-change generation of the declared input keys, counting zero for
+a key that has never appeared. This invalidates products when an input disappears,
+including when it was older than the other inputs.
+
+Create a document with a sized descriptor carrying the library ABI version.
+`khaoz_worldstore_lease_current` returns a lease token and its generation.
+`khaoz_worldstore_read_changes` takes two live leases from the same document.
+On a short read, the required count is reported in rows and the destination is left
+untouched. Release each lease with `khaoz_worldstore_release_lease`.
 
 ## Managed loader
 

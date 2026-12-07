@@ -42,6 +42,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Game and tool registration continues to select Objective-C Metal.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
+- Added the opt-in native 3D renderer foundation for the C++ Vulkan and Metal candidate devices.
+  Select it with `RendererKind` through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
+  or set `KE_RENDERER=native`. Render3D now references `KhaozEngine.Native` for the render ABI.
+  Native preparation validates and digests the frame packet. Recording currently raises
+  `NativeRendererException` with `NativeRendererRefusal.FeatureUnported`.
 - Managed Vulkan disables swapchain clipping when capture is granted, so captures include defined pixels
   in obscured regions.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow

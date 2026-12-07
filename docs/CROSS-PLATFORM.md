@@ -539,6 +539,28 @@ for the same pull request. A rerun uses its own group, and each main push has a 
 The Sunday 18:00 UTC schedule still runs all backends in full, including both Vulkan validation
 tiers. The matrix reports its own result independently of Product CI.
 
+### Native 3D renderer checks
+
+The workflow's `renderer` input defaults to `managed`, which runs the existing matrix selection.
+`native` runs the focused renderer tests on the selected C++ Vulkan (lavapipe) and C++ Metal legs.
+`both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
+`renderTestFilter` still apply to the managed suite selection. The native renderer jobs use the
+C++ providers and their own filter for the comparison self-tests, refusal roster and native renderer
+contracts.
+
+Paired parity uses one candidate device and two instances of the same scene in one process. The
+managed run writes a frame packet for comparison and the native run returns its digest from prepare.
+Each frame must match digests before native recording and full-resolution RGBA8 comparison. The
+initial bar is 2/255 per channel with at most 0.1% of pixels above 1/255, pending measurement on
+the first ported scenes. Failures of the pixel bar
+write managed, native and difference PNGs to `KE_GOLDEN_EVIDENCE_DIR` or the default golden evidence
+folder. Native golden checks read the same committed grids as the managed renderer on that backend.
+
+At the foundation stage the native renderer refuses all 3D snapshot golden scenes with
+`NativeRendererRefusal.FeatureUnported` before returning pixels. `NativeRendererRosterTests` runs
+that roster on both C++ candidates. Golden bakes use `renderer=managed`. A 3D bake with the native
+renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
+
 ### Metal provider comparison
 
 Set `legs=metal-native` and `metalImplementation=control`, `candidate` or `both` for a hosted comparison

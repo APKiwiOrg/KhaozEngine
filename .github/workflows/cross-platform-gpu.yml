@@ -276,6 +276,11 @@ on:
         type: choice
         default: all
         options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe]
+      renderer:
+        description: 'Run the managed suite, the headless C++ candidate renderer tests, or both.'
+        type: choice
+        default: managed
+        options: [managed, native, both]
       vulkanImplementation:
         description: 'Vulkan implementation for the vulkan-native leg. Candidate and both compare against checked-in goldens.'
         type: choice
@@ -437,6 +442,7 @@ jobs:
         env:
           # Only a dispatch can choose. Every other trigger gets the whole matrix, as before.
           WANT: ${{ github.event_name == 'workflow_dispatch' && inputs.legs || 'all' }}
+          RENDERER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderer || 'managed' }}
           METAL_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.metalImplementation || 'control' }}
           VULKAN_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.vulkanImplementation || 'control' }}
           # What decides whether a full suite is sharded (#1438). See scripts/gpu-test-shards.py `expand`.
@@ -529,14 +535,14 @@ jobs:
           # one entry per leg that runs the once-per-leg steps). Every other leg stays one entry with an empty
           # `shard` and `primary: 1`, which is exactly the shape it had before.
           python3 scripts/gpu-test-shards.py expand <<<"$picked" >> "$GITHUB_OUTPUT"
-          echo "physics-rids=$(jq -c '[.[].backend | { "metal-native": "osx-arm64", "direct3d11-native": "win-x64", "vulkan-native": "linux-x64" }[.]]' <<<"$picked")" >> "$GITHUB_OUTPUT"
+          echo "physics-rids=$(jq -c --arg renderer "$RENDERER" 'if $renderer == "native" then [] else [.[].backend | { "metal-native": "osx-arm64", "direct3d11-native": "win-x64", "vulkan-native": "linux-x64" }[.]] end' <<<"$picked")" >> "$GITHUB_OUTPUT"
 
   vulkan-stage:
     name: 'Build: Linux x64 native stage'
     needs: legs
     if: >-
       needs.legs.outputs.selected == 'true' && github.event_name != 'pull_request' &&
-      contains(fromJSON(needs.legs.outputs.physics_rids), 'linux-x64')
+      (contains(fromJSON(needs.legs.outputs.physics_rids), 'linux-x64') || needs.legs.outputs.vulkan_candidate == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 13
     permissions:
@@ -569,6 +575,7 @@ jobs:
           path: ${{ steps.stage.outputs.library }}
           if-no-files-found: error
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: contains(fromJSON(needs.legs.outputs.physics_rids), 'linux-x64')
         with:
           name: vulkan-physics-stage-linux-x64
           path: ${{ steps.stage.outputs.stage }}
@@ -704,7 +711,7 @@ jobs:
       # full suite (#1438) is one combination per shard of the same leg, identical but for those two.
       matrix: ${{ fromJSON(needs.legs.outputs.matrix) }}
     env:
-      PHYSICS_STAGE_REQUIRED: ${{ github.event_name != 'pull_request' && (matrix.shard != 'projects-1' || matrix.backend == 'vulkan-native') }}
+      PHYSICS_STAGE_REQUIRED: ${{ !matrix.nativeRenderer && github.event_name != 'pull_request' && (matrix.shard != 'projects-1' || matrix.backend == 'vulkan-native') }}
       # Appended to every per-run artifact name, so the shards of one leg cannot collide. Empty on an
       # unsharded run, which keeps every artifact name that run had before #1438.
       SHARD_SUFFIX: ${{ matrix.shard != '' && format('-{0}', matrix.shard) || '' }}
@@ -969,9 +976,12 @@ jobs:
         env:
           LEG: ${{ matrix.backend }}
           SHARD: ${{ matrix.shard }}
+          NATIVE_RENDERER: ${{ matrix.nativeRenderer }}
         run: |
           target=KhaozEngine.slnx
-          if [ -n "$SHARD" ]; then
+          if [ "$NATIVE_RENDERER" = true ]; then
+            target=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          elif [ -n "$SHARD" ]; then
             mkdir -p TestResults
             target=TestResults/gpu-build.slnx
             python3 scripts/gpu-test-shards.py build-solution "$LEG" "$SHARD" KhaozEngine.slnx "$target"
@@ -1240,6 +1250,7 @@ jobs:
         # job reads it.
         id: suite
         env:
+          KE_NATIVE_RENDER_TESTS: ${{ matrix.nativeRenderer && '1' || '' }}
           KE_METAL_TEST_PROVIDER: ${{ matrix.metalEvidence && matrix.provider || '' }}
           KE_METAL_SUITE_EVIDENCE: ${{ matrix.metalEvidence && format('{0}/TestResults/metal-observations', github.workspace) || '' }}
           KE_VULKAN_TEST_PROVIDER: ${{ matrix.vulkanEvidence && matrix.provider || '' }}
@@ -1469,6 +1480,18 @@ jobs:
           set -o pipefail
           mkdir -p TestResults
           : > TestResults/suite-output.log
+          if [ "$KE_NATIVE_RENDER_TESTS" = 1 ]; then
+            unset KE_METAL_SUITE_EVIDENCE KE_VULKAN_SUITE_EVIDENCE
+            export KE_NATIVE_TESTS=1
+            filter='FullyQualifiedName~PairedPixelComparisonTests|FullyQualifiedName~NativeRendererParityTests|FullyQualifiedName~NativeRendererRosterTests|FullyQualifiedName~NativeSceneRendererTests|FullyQualifiedName~NativeFramePacketTests|FullyQualifiedName~NativeBundleProgramTests|FullyQualifiedName~SceneRendererSelectionTests'
+            if [ "$KE_GRAPHICS_BACKEND" = metal-native ]; then
+              filter="($filter)&FullyQualifiedName!~NativeSceneRendererTests.Vulkan&FullyQualifiedName!~NativeSceneRendererTests.WarmVulkan&FullyQualifiedName!~NativeFramePacketTests.WriterRoundTripsThroughNativePrepare"
+            fi
+            dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build \
+              --filter "$filter" --logger trx --logger 'console;verbosity=detailed' \
+              --results-directory TestResults 2>&1 | tee TestResults/suite-output.log
+            exit $?
+          fi
           if [ -n "$KE_VULKAN_SUITE_EVIDENCE" ]; then mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"; fi
           read -r -a build_args <<< "$KE_TEST_BUILD_ARGS"
           # ONE NON-RENDER ASSEMBLY AT A TIME ON WINDOWS (#1471). Four test hosts at once on the 4 vCPU runner
@@ -1573,7 +1596,7 @@ jobs:
 
       - name: Validate the Metal suite receipt
         id: metal_receipt
-        if: always() && matrix.metalEvidence && steps.suite.conclusion != 'skipped'
+        if: always() && matrix.metalEvidence && !matrix.nativeRenderer && steps.suite.conclusion != 'skipped'
         shell: bash
         env:
           PROVIDER: ${{ matrix.provider }}
@@ -1592,7 +1615,7 @@ jobs:
             --discovery TestResults/metal-discovery.jsonl "${qualified[@]}"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: always() && matrix.metalEvidence
+        if: always() && matrix.metalEvidence && !matrix.nativeRenderer
         with:
           name: metal-suite${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: |
@@ -1604,7 +1627,7 @@ jobs:
 
       - name: Validate the Vulkan suite receipt
         id: suite_receipt
-        if: always() && matrix.vulkanEvidence && steps.suite.conclusion != 'skipped'
+        if: always() && matrix.vulkanEvidence && !matrix.nativeRenderer && steps.suite.conclusion != 'skipped'
         shell: bash
         env:
           PROVIDER: ${{ matrix.provider }}
@@ -1617,7 +1640,7 @@ jobs:
             --discovery TestResults/vulkan-discovery.jsonl "${library[@]}"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: always() && matrix.vulkanEvidence
+        if: always() && matrix.vulkanEvidence && !matrix.nativeRenderer
         with:
           name: vulkan-suite-strict${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: |
@@ -1895,6 +1918,15 @@ jobs:
         with:
           name: crash-sequence-${{ matrix.backend }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: TestResults/**/Sequence_*.xml
+          if-no-files-found: ignore
+
+      - name: Upload native renderer test results
+        if: always() && matrix.nativeRenderer
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-renderer-tests-${{ matrix.backend }}
+          path: TestResults/*.trx
+          retention-days: 7
           if-no-files-found: ignore
 
       # On a verify FAILURE: upload the got/want/diff evidence PNGs the golden compare wrote, so the visual

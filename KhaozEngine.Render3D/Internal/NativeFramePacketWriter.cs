@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
 using static KhaozEngine.Native.Interop.khaoz_render_block_kind;
 using static KhaozEngine.Native.Interop.khaoz_render_rigid_flags;
 
@@ -21,6 +23,41 @@ internal sealed unsafe class NativeFramePacketWriter
 
     // The packet ABI requires an eight-byte-aligned base even when the caller sends an empty rigid stream.
     private ulong[] _arena = [];
+
+    private readonly List<NativeRigidDraw> _rigid = new();
+
+    internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
+        IReadOnlyList<SceneInstances.Instance> instances, MeshSlotMap meshes, out ulong digest)
+    {
+        _rigid.Clear();
+        for (int i = 0; i < instances.Count; i++)
+        {
+            var instance = instances[i];
+            MeshHandle mesh = instance.Mesh;
+            if (!meshes.IsValid(mesh.Index, mesh.Generation)) continue;
+
+            var draw = new RigidInstanceDraw(mesh, instance.Anchored?.Local ?? instance.World)
+            {
+                Tint = instance.Tint,
+                Material = instance.Material,
+                Dissolve = instance.DissolveThreshold,
+                DissolveEdgeWidth = instance.DissolveEdgeWidth,
+                DissolveEdgeColor = (Color)instance.DissolveEdge,
+                DissolveComplement = instance.DissolveComplement,
+                CastsShadows = instance.CastsShadows,
+                InvertShadowDissolve = instance.InvertShadowDissolve,
+                ShadowOnly = instance.ShadowOnly,
+                ShadowMobility = instance.ShadowMobility,
+                Motion = instance.Motion,
+                CutInsideInteriors = instance.InteriorCutRequested,
+            };
+            // Before native mesh registration the packet identifies the live scene slot and its generation.
+            ulong meshToken = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
+            _rigid.Add(new(meshToken, draw, instance.Anchored?.Anchor));
+        }
+
+        return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), out digest);
+    }
 
     /// <summary>Writes one frame into pinned storage borrowed until the next write.</summary>
     internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,

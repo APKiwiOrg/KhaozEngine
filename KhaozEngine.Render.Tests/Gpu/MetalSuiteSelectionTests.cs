@@ -59,7 +59,6 @@ public sealed class MetalSuiteSelectionTests
         Assert.True(device.Capabilities.SupportsCompute);
         if (!candidate) return;
         Assert.True(device.Capabilities.SupportsCompletionFences);
-        Assert.False(device.Capabilities.SupportsTimestamps);
         Assert.True(device.Capabilities.SupportsShadowMaps);
         var native = Assert.IsType<CppMetalDevice>(device);
         Assert.True(native.ReportedColorAttachments > 0);

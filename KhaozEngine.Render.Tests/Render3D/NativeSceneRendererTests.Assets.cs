@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
+using System.Numerics;
 using System.Threading;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
@@ -40,11 +40,13 @@ public sealed partial class NativeSceneRendererTests
         using var commands = device.Factory.CreateCommandList();
         using var managed = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
         using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
-        var renderer = Assert.IsType<NativeRendererHandle>(scene.NativeRendererForTests);
+        var renderer = scene.NativeRendererTokenForTests;
+        Assert.IsNotAssignableFrom<IDisposable>(renderer);
+        Assert.NotEqual(0ul, renderer);
         var box = MeshPrimitives.Box();
         byte[] pixels = [255, 255, 255, 255];
 
-        Assert.Null(managed.NativeRendererForTests);
+        Assert.Equal(0ul, managed.NativeRendererTokenForTests);
         Assert.Equal(NativeResourceGap.ManagedRenderer, managed.NativeResource(managed.LoadMesh(box)).Gap);
         Assert.Equal(0ul, managed.NativeTextureToken(managed.LoadTexture(pixels, 1, 1)));
 
@@ -91,7 +93,7 @@ public sealed partial class NativeSceneRendererTests
         scene.Post.Quality.MaterialAnisotropy = 1;
         scene.Begin();
         Assert.Equal(meshToken, scene.NativeResource(textured).Token);
-        AssertRefusedUnloadKeepsKeys(scene, renderer, textured, meshToken, box);
+        AssertRefusedUnloadKeepsKeys(scene, renderer, device.Backend, textured, meshToken, box);
 
         using (var submission = new GpuFrameSubmission(device))
         {
@@ -105,7 +107,7 @@ public sealed partial class NativeSceneRendererTests
             Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(textured).Gap);
             Assert.True(scene.UnloadSharedMesh("asset-test"));
             Assert.Equal(NativeResourceGap.StaleMesh, scene.NativeResource(textured).Gap);
-            Assert.NotEqual(0ul, CreatePacketKeyProbe(renderer, textured, box));
+            Assert.NotEqual(0ul, CreatePacketKeyProbe(renderer, device.Backend, textured, box));
             var replacement = scene.LoadMesh(box);
             Assert.Equal(textured.Index, replacement.Index);
             Assert.NotEqual(textured.Generation, replacement.Generation);
@@ -115,18 +117,18 @@ public sealed partial class NativeSceneRendererTests
 
             submission.Begin();
             scene.BeginFrame(submission);
-            AssertTextureLive(renderer.Token, textureToken);
+            AssertTextureLive(renderer, textureToken);
             using (GpuRecording.Open(device, commands, nameof(AssertAssetMirroring)))
                 commands.SetFramebuffer(target);
             submission.Submit(commands);
         }
 
-        AssertStaleRelease(renderer, meshToken, NativeRendererAssetKind.Mesh);
-        AssertStaleRelease(renderer, textureToken, NativeRendererAssetKind.Texture);
+        AssertStaleRelease(renderer, device.Backend, meshToken, NativeRendererAssetKind.Mesh);
+        AssertStaleRelease(renderer, device.Backend, textureToken, NativeRendererAssetKind.Texture);
     }
 
-    static void AssertRefusedUnloadKeepsKeys(Scene3D scene, NativeRendererHandle renderer, MeshHandle mesh,
-        ulong meshToken, GltfMesh box)
+    static void AssertRefusedUnloadKeepsKeys(Scene3D scene, ulong renderer, GpuBackendKind backend,
+        MeshHandle mesh, ulong meshToken, GltfMesh box)
     {
         Exception? failure = null;
         var thread = new Thread(() => failure = Record.Exception(() => scene.UnloadSharedMesh("asset-test")));
@@ -135,44 +137,76 @@ public sealed partial class NativeSceneRendererTests
 
         var refusal = Assert.IsType<NativeRendererException>(failure);
         Assert.Equal(NativeRendererRefusal.WrongThread, refusal.Reason);
-        Assert.Equal(renderer.Token, refusal.RendererToken);
+        Assert.Equal(renderer, refusal.RendererToken);
         Assert.Equal(meshToken, scene.NativeResource(mesh).Token);
         Assert.Equal(mesh, scene.GetOrLoadMesh("asset-test", () => throw new InvalidOperationException()));
 
-        var duplicate = Assert.Throws<NativeRendererException>(() => CreatePacketKeyProbe(renderer, mesh, box));
+        var duplicate = Assert.Throws<NativeRendererException>(() => CreatePacketKeyProbe(renderer, backend, mesh, box));
         Assert.Equal(NativeRendererRefusal.AssetDuplicateCallerKey, duplicate.Reason);
         Assert.Equal(PacketKey(mesh), duplicate.Actual);
     }
 
     static ulong PacketKey(MeshHandle mesh) => ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
 
-    static ulong CreatePacketKeyProbe(NativeRendererHandle renderer, MeshHandle mesh, GltfMesh box)
+    static unsafe ulong CreatePacketKeyProbe(ulong renderer, GpuBackendKind backend, MeshHandle mesh, GltfMesh box)
     {
-        ulong material = renderer.CreateMaterial(0, 0);
-        try
+        var normals = OutlineNormalBuilder.Build(box.Vertices, box.Indices32);
+        var indices16 = box.Indices;
+        ulong material = CreateMaterialProbe(renderer, 0);
+        fixed (ModelVertex* vertices = box.Vertices)
+        fixed (Vector3* outline = normals)
+        fixed (ushort* indices = indices16)
         {
-            var normals = OutlineNormalBuilder.Build(box.Vertices, box.Indices32);
-            return renderer.CreateMesh(PacketKey(mesh), material, box.Vertices, normals, box.IndexFormat,
-                MemoryMarshal.AsBytes(box.Indices.AsSpan()));
-        }
-        catch
-        {
-            renderer.ReleaseAsset(material);
-            throw;
+            var desc = new khaoz_assets_mesh_desc
+            {
+                size = (uint)sizeof(khaoz_assets_mesh_desc),
+                version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                material = material,
+                caller_key = PacketKey(mesh),
+                vertices = vertices,
+                vertex_count = (uint)box.Vertices.Length,
+                vertex_stride = (uint)sizeof(ModelVertex),
+                vertex_bytes = (uint)(box.Vertices.Length * sizeof(ModelVertex)),
+                outline_normals = outline,
+                outline_stride = (uint)sizeof(Vector3),
+                outline_bytes = (uint)(normals.Length * sizeof(Vector3)),
+                indices = indices,
+                index_count = (uint)indices16.Length,
+                index_bytes = (uint)(indices16.Length * sizeof(ushort)),
+                index_format = (uint)GpuIndexFormat.UInt16,
+            };
+            ulong probe;
+            khaoz_render_refusal refusal;
+            int status = KhaozNative.khaoz_assets_mesh_create(renderer, &desc, &probe, &refusal);
+            if (status != 0)
+            {
+                Assert.Equal(0, KhaozNative.khaoz_assets_release(renderer, material, null));
+                new NativeRenderFailure(status, refusal, backend).ThrowIfFailed();
+            }
+            return probe;
         }
     }
 
-    static void AssertStaleRelease(NativeRendererHandle renderer, ulong asset, NativeRendererAssetKind kind)
+    static unsafe void AssertStaleRelease(ulong renderer, GpuBackendKind backend, ulong asset, NativeRendererAssetKind kind)
     {
-        var refusal = Assert.Throws<NativeRendererException>(() => renderer.ReleaseAsset(asset));
+        khaoz_render_refusal details;
+        int status = KhaozNative.khaoz_assets_release(renderer, asset, &details);
+        Assert.Equal((int)khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE, status);
+        var refusal = new NativeRenderFailure(status, details, backend).ToException();
         Assert.Equal(NativeRendererRefusal.AssetTokenStale, refusal.Reason);
-        Assert.Equal(renderer.Token, refusal.RendererToken);
+        Assert.Equal(renderer, refusal.RendererToken);
         Assert.Equal(kind, refusal.AssetKind);
         Assert.Equal(0ul, refusal.Expected);
         Assert.Equal(asset, refusal.Actual);
     }
 
     static unsafe void AssertTextureLive(ulong renderer, ulong texture)
+    {
+        ulong probe = CreateMaterialProbe(renderer, texture);
+        Assert.Equal(0, KhaozNative.khaoz_assets_release(renderer, probe, null));
+    }
+
+    static unsafe ulong CreateMaterialProbe(ulong renderer, ulong texture)
     {
         var desc = new khaoz_assets_material_desc
         {
@@ -182,6 +216,6 @@ public sealed partial class NativeSceneRendererTests
         };
         ulong probe;
         Assert.Equal(0, KhaozNative.khaoz_assets_material_create(renderer, &desc, &probe, null));
-        Assert.Equal(0, KhaozNative.khaoz_assets_release(renderer, probe, null));
+        return probe;
     }
 }

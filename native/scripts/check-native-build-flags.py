@@ -4,10 +4,11 @@
 import argparse
 import re
 from collections import Counter
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import NamedTuple
 
-from compile_commands import compiler_options, read_compile_commands
+from compile_commands import compile_source, compile_target, compiler_options, read_compile_commands
+from native_fp_exceptions import documented_fp_options
 
 
 class DomainTargets(NamedTuple):
@@ -120,14 +121,11 @@ def verify_vptr_scope(source, options, target, includes_jolt):
         raise ValueError(f"{source}: the Jolt vptr exception requires a sanitizer build")
 
 
-def verify_shared_fp_scope(rid, source, target, options, definitions):
-    path = PurePosixPath(source.replace("\\", "/"))
-    allowed = ()
-    if target == "khaoz_native_objects.dir" and path.parts[-3:] == ("src", "image", "jpeg_thumbnail.cpp"):
-        allowed = ("/fp:strict", "-fp:strict") if rid == "win-x64" else ("-ffp-contract=off",)
+def verify_shared_fp_scope(rid, entry, target, options, definitions):
+    allowed = documented_fp_options(target, compile_source(entry), msvc=rid == "win-x64")
     if any(define.startswith("JPH_") for define in definitions) or any(
-            option.startswith(SHARED_FP_OPTIONS) and option not in allowed for option in options):
-        raise ValueError(f"{source}: domain FP options leaked into a shared translation unit")
+            option.lower().startswith(SHARED_FP_OPTIONS) and option not in allowed for option in options):
+        raise ValueError(f"{entry['file']}: domain FP options leaked into a shared translation unit")
 
 
 def audit_release_fp(rid, entries, domains=None):
@@ -137,17 +135,15 @@ def audit_release_fp(rid, entries, domains=None):
         source = entry["file"]
         options = compiler_options(entry, rid)
         definitions = preprocessor_defines(options)
-        output = entry.get("output", "").replace("\\", "/")
-        target = re.search(r"(?:^|/)CMakeFiles/([^/]+[.]dir)/", output)
-        if target is None:
+        name = compile_target(entry)
+        if name is None:
             raise ValueError(f"{source}: missing CMake target in compile output")
-        name = target[1]
         includes_jolt = DETERMINISM in definitions
         verify_vptr_scope(source, options, name, includes_jolt)
         domain = TARGET_DOMAIN.get(name)
         if domain is None:
             if name in SHARED_TARGETS:
-                verify_shared_fp_scope(rid, source, name, options, definitions)
+                verify_shared_fp_scope(rid, entry, name, options, definitions)
             continue
 
         if domain == "physics":

@@ -7,10 +7,10 @@ import re
 from bisect import bisect_right
 from pathlib import Path
 
-from compile_commands import compile_arguments, is_msvc_driver
+from compile_commands import compile_arguments, compile_source, compile_target, is_msvc_driver
+from native_fp_exceptions import NATIVE, documented_fp_options
 
 
-NATIVE = Path(__file__).resolve().parent.parent
 SCOPE_HEADER = NATIVE / "src/common/fp_scope.hpp"
 FP_TESTS = {NATIVE / "tests" / test for test in ("test_physics_world.cpp", "test_fp_scope.cpp")}
 FP_TEST_ENVIRONMENT = NATIVE / "tests/fp_test_environment.hpp"
@@ -104,8 +104,8 @@ def effective_fp_access(entry, header_enables_access, problems):
                     source = (directory / entry["file"]).resolve()
                     problems.append(f"{source}: forced include {include} does not resolve to {ENVIRONMENT_HEADER.name}")
     if forced_environment and header_enables_access:
-        return str(ENVIRONMENT_HEADER)
-    return enabled_by
+        enabled_by = str(ENVIRONMENT_HEADER)
+    return enabled_by, msvc
 
 
 class SplicedSource:
@@ -239,13 +239,13 @@ def main():
     problems = []
     header_enables_access, boundaries = audit_sources(problems, areas)
     for entry in entries:
-        source = (Path(entry["directory"]) / entry["file"]).resolve()
-        enabled_by = effective_fp_access(entry, header_enables_access, problems)
+        source = compile_source(entry)
+        enabled_by, msvc = effective_fp_access(entry, header_enables_access, problems)
         if source in boundaries:
             seen.add(source)
             if not enabled_by:
                 problems.append(f"{source}: FP environment access is disabled")
-        elif enabled_by:
+        elif enabled_by and enabled_by not in documented_fp_options(compile_target(entry), source, msvc=msvc):
             problems.append(f"{source}: unexpected FP environment access via {enabled_by}")
 
     domains = None if args.domains is None else set(args.domains.split(";"))

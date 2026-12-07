@@ -151,24 +151,35 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
             AUDIT["audit_release_fp"]("linux-x64", entries)
 
     def test_jpeg_thumbnail_allows_only_its_source_local_fp_option(self):
+        native = Path(__file__).resolve().parents[1]
+        jpeg = "src/image/jpeg_thumbnail.cpp"
         candidates = (
-            ("win-x64", windows_entries(), r"C:\native\src\image\jpeg_thumbnail.cpp", "/fp:strict", "/fp:precise"),
-            ("linux-x64", linux_entries("-ffp-contract=off"), "/native/src/image/jpeg_thumbnail.cpp",
-             "-ffp-contract=off", "-frounding-math"),
+            ("win-x64", windows_entries(), "cl.exe", "/fp:strict", "/fp:precise"),
+            ("linux-x64", linux_entries("-ffp-contract=off"), "c++", "-ffp-contract=off", "-frounding-math"),
         )
-        for rid, entries, source, jpeg_option, extra_fp in candidates:
+        for rid, entries, compiler, jpeg_option, extra_fp in candidates:
             with self.subTest(rid=rid):
+                source = str(native / jpeg)
                 thumbnail = {
                     "file": source,
                     "output": "CMakeFiles/khaoz_native_objects.dir/src/image/jpeg_thumbnail.cpp.o",
-                    "arguments": ["c++", jpeg_option, "-c", source],
+                    "arguments": [compiler, jpeg_option, "-c", source],
                 }
-                entries.append(thumbnail)
-                AUDIT["audit_release_fp"](rid, entries)
-                for extra in (extra_fp, f"-D{DETERMINISM}"):
-                    thumbnail["arguments"] = ["c++", jpeg_option, extra, "-c", source]
-                    with self.assertRaises(ValueError):
-                        AUDIT["audit_release_fp"](rid, entries)
+                audit = AUDIT["audit_release_fp"]
+                audit(rid, [*entries, thumbnail])
+                invalid = [
+                    dict(thumbnail, arguments=[compiler, jpeg_option, extra, "-c", source])
+                    for extra in (extra_fp, f"-D{DETERMINISM}")
+                ]
+                other = str(native / "src/other" / jpeg)
+                invalid.append(dict(thumbnail, file=other, arguments=[compiler, jpeg_option, "-c", other]))
+                invalid.append(dict(thumbnail, output=f"CMakeFiles/khaoz_native_tests.dir/{jpeg}.o"))
+                if rid == "win-x64":
+                    invalid.extend(dict(thumbnail, arguments=[compiler, option, "-c", source])
+                                   for option in ("-fp:strict", "/FP:STRICT"))
+                for changed in invalid:
+                    with self.subTest(entry=changed), self.assertRaises(ValueError):
+                        audit(rid, [*entries, changed])
 
     def test_refuses_physics_options_on_the_shared_target(self):
         for option in ("/fp:precise", f"/D{DETERMINISM}"):

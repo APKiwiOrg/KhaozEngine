@@ -53,12 +53,16 @@ and lint jobs use the same domains and install their prerequisites from
 
 Physics and world data compile with precise floating-point options and contraction disabled.
 [`check-native-build-flags.py`](scripts/check-native-build-flags.py) checks those options on first-party
-targets, Jolt and CORE-MATH, including the Windows clang-cl sub-build.
+targets, Jolt and CORE-MATH, including the Windows clang-cl sub-build. It also keeps Jolt FP options
+out of shared translation units.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) confines direct FP environment writes
 in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test probes, and requires
 FP environment access when compiling a translation unit that uses the guard. Windows boundaries
 force-include the [shared pragma header](src/common/fp_environment.hpp). Product CI audits each
 shipping RID's compile database against its source snapshot and also audits the Linux sanitizer build.
+Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
+decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
+`-ffp-contract=off` on other compilers.
 Inline assembly in physics and world data sources and tests belongs in the shared guard. Pass the same
 semicolon-separated domains as CMake via `--domains` and use `--no-tests` for a build without testing.
 
@@ -714,8 +718,6 @@ cross-platform determinism enabled. Profiling and debug rendering are disabled i
 build. Physics entry points and workers use round-to-nearest and preserve subnormals.
 The shared FP guard holds exceptions and restores the caller's environment before returning.
 The ABI exposes only engine records and opaque tokens.
-The build flag audit keeps Jolt settings out of shared sources and allows the JPEG thumbnail
-decoder's source-local rounding option.
 The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.
 
 World creation accepts a scratch arena from 1 byte through 256 MiB. A size outside that range

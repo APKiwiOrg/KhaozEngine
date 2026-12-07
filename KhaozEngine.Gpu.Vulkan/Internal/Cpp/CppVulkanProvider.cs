@@ -10,7 +10,7 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? resolveWin32Module = null,
-    CppVulkanWindowedDevice.NativeCreate? createWindow = null)
+    CppVulkanWindowedDevice.NativeCreate? createWindow = null, bool qualifyWindows = false)
     : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider, IGpuWindowHostPreparation
 {
     enum CreationPurpose { Selection, Diagnostics, SupportProbe, WindowFixture }
@@ -33,13 +33,16 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
     }
 
     public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request)
-        => OpenFromEnvironment(PrepareWindow(new GpuWindowHostRequest(request)));
+        => OpenPreparedWindow(PrepareWindow(new GpuWindowHostRequest(request)));
 
     GpuWindowHostRequest IGpuWindowHostPreparation.PrepareWindow(in GpuWindowHostRequest request)
         => PrepareWindow(in request);
 
     GpuProviderDevice IGpuWindowHostPreparation.CreateForPreparedWindow(in GpuWindowHostRequest request)
-        => OpenFromEnvironment(request);
+        => OpenPreparedWindow(request);
+
+    GpuProviderDevice OpenPreparedWindow(in GpuWindowHostRequest request)
+        => OpenFromEnvironment(request, qualifyWindows ? CreationPurpose.WindowFixture : CreationPurpose.Selection);
 
     GpuWindowHostRequest PrepareWindow(in GpuWindowHostRequest request)
     {

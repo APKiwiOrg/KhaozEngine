@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Root)
+param([Parameter(Mandatory)][string]$Root, [switch]$CompareManaged)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -68,23 +68,39 @@ try {
                 $receipt.Loader = $receipt.Loader -and
                     (Test-DriverManifest (Get-Content -LiteralPath $rawLog -Raw) $manifest) -and
                     (Test-DriverManifest (Get-Content -LiteralPath $candidateLog -Raw) $manifest)
+                if ($CompareManaged) {
+                    python -B "$PSScriptRoot/run-managed.py" Win32 "win32-$profile" $Root |
+                        Tee-Object -FilePath (Join-Path $Root "profile-win32-$profile-comparison.txt")
+                    $receipt.Comparison = $LASTEXITCODE
+                    foreach ($provider in @('managed', 'cpp')) {
+                        $appLog = Join-Path $Root "profile-win32-$profile-$provider-app.txt"
+                        $receipt.Loader = $receipt.Loader -and
+                            (Test-DriverManifest (Get-Content -LiteralPath $appLog -Raw) $manifest)
+                    }
+                }
             }
         }
-        "loader-proven=$($receipt.Loader) raw-exit=$($receipt.Raw) candidate-exit=$($receipt.Candidate)" |
+        "loader-proven=$($receipt.Loader) raw-exit=$($receipt.Raw) candidate-exit=$($receipt.Candidate) comparison-exit=$($receipt.Comparison)" |
             Tee-Object -FilePath $path -Append
         if ($receipt.Candidate -eq 3) {
             'profile=candidate-frame-failed' | Tee-Object -FilePath $path -Append
         } elseif (-not $receipt.Loader) {
             'profile=unproven-loader' | Tee-Object -FilePath $path -Append
         } elseif ($receipt.Raw -eq 0 -and $receipt.Candidate -eq 0) {
-            'profile=qualified' | Tee-Object -FilePath $path -Append
+            $qualification = if ($CompareManaged -and $receipt.Comparison -ne 0) {
+                'profile=appwindow-comparison-failed'
+            } else {
+                'profile=qualified'
+            }
+            $qualification | Tee-Object -FilePath $path -Append
         } elseif ($receipt.Raw -in @(0, 1) -and $receipt.Candidate -in @(0, 1)) {
             'profile=unqualified' | Tee-Object -FilePath $path -Append
         }
         if ($receipt.Raw -notin @(0, 1) -or $receipt.Candidate -notin @(0, 1, 3)) {
             throw "A $profile window probe failed to run"
         }
-        if (-not ($receipt.Loader -and $receipt.Raw -eq 0 -and $receipt.Candidate -eq 0)) { $failed += $profile }
+        if (-not ($receipt.Loader -and $receipt.Raw -eq 0 -and $receipt.Candidate -eq 0) -or
+            ($CompareManaged -and $receipt.Comparison -ne 0)) { $failed += $profile }
     }
 } finally {
     if ($layers) { $layers.Dispose() }

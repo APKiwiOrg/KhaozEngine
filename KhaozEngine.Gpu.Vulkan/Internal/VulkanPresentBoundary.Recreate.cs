@@ -46,11 +46,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             string? failure;
             lock (_submitLock)
             {
-                // UNCONDITIONAL, and that is the whole retirement rule (V-W6). A binary semaphore an acquire or a
-                // submit signalled that nothing waited on is left PENDING, there is no way to ask one whether it
-                // is, and destroying a pending semaphore is undefined behaviour drivers mostly tolerate until they
-                // do not. A drained queue is the only state in which the answer is knowable.
-                _drain();
+                DrainForRetirement();
 
                 VulkanSwapchainGeneration? made = VulkanSwapchainGeneration.TryCreate(
                     _swapchains, _surface, spec, _generation?.Handle ?? 0, out failure);
@@ -58,9 +54,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 if (made is not null)
                 {
                     Adopt(made, imageIndex: 0);
-                    RetireGeneration();
-                    _generation = made;
-                    ForgetHeldImage();
+                    RetireGeneration(replacement: made);
+                    ++SwapchainGeneration;
 
                     if (_mode == VulkanAcquireMode.Semaphore) _ring.Rebuild(made.ImageCount);
 
@@ -184,14 +179,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             lock (_submitLock)
             {
-                // UNCONDITIONAL AND BEFORE THE RETIREMENT, for the reason the creating path's is.
-                _drain();
+                DrainForRetirement();
 
                 // PUBLISHED BEFORE THE OLD VIEWS DIE, which is the ordering rule that makes a use-after-free
                 // unreachable rather than merely unlikely. A minimised window reaches exactly this.
                 AdoptOrphan(attachment, extent);
                 RetireGeneration();
-                ForgetHeldImage();
             }
 
             // THE ACQUIRE RING IS LEFT EXACTLY AS IT IS, which is what the creatable path does NOT do and is

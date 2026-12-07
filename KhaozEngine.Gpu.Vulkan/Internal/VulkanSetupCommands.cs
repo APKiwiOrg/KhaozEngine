@@ -357,18 +357,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             }
         }
 
-        /// <summary>
-        /// Release the pools and the arena. Called by the device's teardown, in the window between
-        /// <c>vkDeviceWaitIdle</c> and the liveness flip.
-        /// <para>
-        /// AN OPEN BATCH IS DISCARDED RATHER THAN FLUSHED. Teardown has already waited for the GPU, so submitting
-        /// work at this point would mean waiting for it again, and the resources that batch was preparing are
-        /// being destroyed in the same breath.
-        /// </para>
-        /// </summary>
-        /// <param name="retired">The device's deferred-disposal list, which the pools are handed to behind their
-        /// highest submitted value.</param>
-        internal void Retire(VulkanRetireList retired)
+        /// <summary>Discards any open batch and retires the setup pools and staging buffers.</summary>
+        internal void Retire(VulkanRetireList retired, VulkanCloseSequence? close = null)
         {
             ArgumentNullException.ThrowIfNull(retired);
 
@@ -378,8 +368,16 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 _disposed = true;
                 _open = false;
 
-                _ring.RetireInto(retired);
-                _arena.Dispose();
+                if (close is null)
+                {
+                    _ring.RetireInto(retired);
+                    _arena.Dispose();
+                }
+                else
+                {
+                    close.Release("retire_setup_command_pools", () => _ring.RetireInto(retired, close));
+                    close.Release("retire_setup_staging_buffers", () => _arena.ReleaseBlocks(close));
+                }
             }
         }
 

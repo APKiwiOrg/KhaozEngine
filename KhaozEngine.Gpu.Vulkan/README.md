@@ -98,6 +98,33 @@ reasoning is what makes the code readable. Nothing selects it any more.
 > Two of the five rollout gates are still open and still carry an instrument: gate 3's `sync` validation job and
 > gate 5's human windowed pass, which no CI leg can stand in for. The flip did not close them.
 
+## Windowed candidate
+
+The C++ candidate's application comparison uses the existing Silk.NET GLFW host on X11, Wayland and Win32.
+The [hosted profile table](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) records the driver
+pairs that require matched `AppWindow` receipts. The managed provider is the default. While application
+qualification is pending, the comparison executable can opt in explicitly and ordinary candidate windowed
+creation reports a typed refusal.
+
+The host creates, pumps and destroys the OS window on the owner thread. Vulkan borrows the HWND and its
+actual HINSTANCE, the Xlib display and XID, or the Wayland display and surface. The owner keeps the pair
+live through partial initialization, swapchain recreation, matching presentation completion and final
+GPU close. The lease supplies instance extensions and creates the surface with the instance's
+`vkGetInstanceProcAddr` and allocator. GPU owns the returned surface, using the paired destroy operation
+where the host supplies one. A callback or UI operation runs on the owner thread outside device, queue and
+registry gates. Drawable availability is distinct from pixel dimensions. A hidden Wayland window stays
+unavailable until shown so construction can return before the first configure.
+
+The Silk comparison witnesses positive framebuffer publication on show, presentable generations across resize,
+restore and VSync changes, Win32 iconification and restore, and final GPU close with the borrowed host still live.
+The M4 lease publishes a new sequence on restore, expose and pixel size changes, including same-size restore.
+The native platform-handle tag is reserved for M4. M4 owns SDL lease acquisition through the platform
+registry, refusal to destroy a leased window, and gating `SDL_Quit` on the last lease. If GPU close is
+inconclusive, Silk `AppWindow.Dispose` keeps its GLFW window and GPU context alive and propagates the
+Vulkan close result. M4 owns the provider-neutral owner-thread retry path.
+T8 owns Cocoa main-thread content-view and Metal layer handling and keeps SDL's view and backing layer
+intact. T9 owns packaged native proof and the Windows player run.
+
 ## The spec
 
 Everything this package will become is specified in
@@ -255,10 +282,9 @@ nothing in this engine uses them.
 **A device loss reports why, at the site that noticed.** Every `VkResult` is checked in EVERY configuration,
 which is the one thing this backend could not inherit: the incumbent's `CheckResult` was
 `[Conditional("DEBUG")]`, so a latch built on its shape would never have fired in a Release build. On
-`VK_ERROR_DEVICE_LOST` the call's name and the result are latched immediately, the liveness token flips so every
-later destroy is a no-op, and the reason reaches you two ways: an ERROR line in the session log and the
-`deviceLossReason` field of the telemetry session header. There is no recovery path, which is what the liveness
-token makes safe. Teardown calls `vkDeviceWaitIdle` FIRST, before anything is destroyed.
+`VK_ERROR_DEVICE_LOST`, the liveness token stops operational work and the result and call site appear in the
+session log and the telemetry header's `deviceLossReason`. The managed windowed device keeps native ownership
+through terminal teardown and releases its children after the close drain.
 
 ## Optional compiler and memory diagnostics
 
@@ -796,12 +822,9 @@ writes are available to the host when its fence signals.
 **And both `Map` overloads refuse a LOST device** ([#551](https://github.com/APKiwiOrg/KhaozEngine/issues/551)),
 with `VulkanDeviceMapRefusal.LossLatched` and the published `LossReason`, `LossSite` and `ResultCode`.
 A dead token with no published loss uses `DeadWithoutLossRecord` and null loss fields.
-They used to guard the disposed flag alone, which says the consumer let
-the device go and answers false for a device the driver took: the host-visible chunk a staging resource is
-mapped into went with the device, so the pointer would dangle and the read path's invalidate would be a native
-call against released memory. Every destroy is already a no-op by then, which is what leaves a map as the last
-live route into that memory. The refusal is the first thing either overload does, ahead of the setup flush and
-the drain.
+Both overloads refuse access after operational loss, before flushing setup, draining work or
+invalidating mapped memory. A lost windowed device retains native ownership until terminal close
+releases its allocations and other owned objects.
 
 **`TryReadBuffer` reads a completed copy without that drain.** It polls the completion fence, invalidates the read
 window on a non-coherent memory type and copies from the persistently mapped pointer, calling neither `Map` nor
@@ -1529,15 +1552,10 @@ incumbent's sRGB fallback compared a variable it had already set to `VK_FORMAT_U
 format, so its intended throw was dead code. The refusal here is real. Reproducing a bug a different device WOULD
 reach is not parity.
 
-**The acquire keeps the incumbent's TIMING and replaces its SYNCHRONISATION.** Acquiring at present time for the
-next frame is a genuinely good property, because it makes the image index known before recording starts. What
-the incumbent did on top of that was block the CPU on a fence with an infinite timeout, submit with no
-image-availability wait semaphore, and present with no wait semaphore either. That last part is a specification
-violation a validation layer flags, and a design that gates on validation cannot deliberately reproduce a
-configuration validation rejects. So the acquire signals a binary semaphore the frame's FIRST submit waits on at
-`COLOR_ATTACHMENT_OUTPUT`, that submit signals the acquired image's render-finished semaphore, and the present
-waits on it. The pair is taken exactly once per frame, because a binary semaphore may be waited once per signal
-and a second wait is a hang rather than an error.
+**The next image is acquired at the present boundary**, before recording starts. The image's first layout
+transition uses the same pipeline stage as the acquire semaphore wait in the submission. A draw or clear
+starts at `COLOR_ATTACHMENT_OUTPUT`. A capture that copies the image first starts at `TRANSFER`. The
+submission signals that image's render-finished semaphore, which the present waits on.
 
 **The acquire semaphores are a ring indexed by a monotonic acquire counter, NEVER by image index.** The
 semaphore is handed to `vkAcquireNextImageKHR` before the index is known, so indexing by image index reuses one
@@ -1548,13 +1566,9 @@ the presentation engine while recording is paced by the frame loop. Render-finis
 rather than per frame, because a present of image 2 must not wait on a semaphore the submit for image 0
 signalled.
 
-**The `OUT_OF_DATE` boundary is four questions and all four are answered in one method.** The recreate runs at
-that same boundary, so the semaphore handed to the failed acquire is retired by the recreate's unconditional
-drain rather than reused while pending or destroyed while pending. ONE fresh acquire follows it before the
-boundary returns, so an ordinary boundary and a recreating one leave the device in the same state. The retry is
-ONE, so a surface mid-resize cannot spin the boundary. And an imageless frame binds a device-owned ORPHAN TARGET
-at the current extent clamped to a minimum of 1 by 1, then records, submits and completes exactly like any other
-frame with only its present skipped. A skipped present is not a skipped frame, so `FramesBegun` counts it.
+**An out-of-date acquire triggers one recreate and one fresh acquire at that boundary.** A failed acquire
+leaves its semaphore unsignalled. If the retry leaves no image, the framebuffer exposes a device-owned orphan
+target at the current extent clamped to at least one pixel. Frames still submit and count toward `FramesBegun`.
 
 **A minimised window is survivable by arithmetic rather than by a special case.** Its surface reports every
 extent as zero, the clamp against those bounds produces zero, and the resulting spec reads as not creatable, so
@@ -1568,11 +1582,27 @@ native call, nothing that can block, so a window callback on any thread is safe.
 swapchain's present mode in place, so vsync is a full recreate here rather than the argument of a present call
 it is on Direct3D 11. The incumbent ignored `vkQueuePresentKHR`'s result entirely.
 
-**Recreation drains the timeline first, unconditionally**, which is what makes retiring a possibly pending
-binary semaphore safe: there is no way to ask one whether it is pending, and destroying a pending semaphore is
-undefined behaviour drivers mostly tolerate until they do not. The new views are published onto the existing
-framebuffer wrapper BEFORE the old ones are destroyed, every time, which is the ordering that makes a
-use-after-free unreachable rather than merely unlikely.
+Recreation and close drain graphics work and pending presents before releasing a generation's swapchain,
+image views and semaphores. With swapchain maintenance, each present attaches its image's completion fence.
+Out-of-date and surface-lost results still enqueue the wait. An out-of-memory result leaves the fence unarmed.
+A wait-only queue submission consumes the acquire signal for an unused image or the render-finished signal
+for a submitted frame abandoned before present. Recreation publishes the replacement views on the same
+framebuffer before destroying the old views.
+
+The managed provider keeps older windowed drivers usable with a best-effort present queue idle fallback and
+logs one warning when opening a device on that path. Vulkan does not guarantee that queue idle releases
+presentation engine references without the maintenance extension. The fallback cannot qualify a paired
+window-system run. [Vulkan swapchain semaphore reuse](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)
+
+Device loss ends presentation and still permits destruction of owned native objects. After the drain,
+windowed close attempts independent child releases in dependency order. It destroys the device only
+after all mandatory children have been released, then destroys the surface and returns the instance
+lease. Pipeline cache persistence is best effort. Unresolved child or device ownership retains the
+device, surface, instance lease and Silk host with `VulkanResultRefusal.PresentationCloseInconclusive`.
+This includes a release that failed earlier when recreating the swapchain or switching to the orphan target.
+If an earlier drain failed before release began, final close can drain and release that generation.
+A failed surface release after device destruction retains the surface, instance lease and host.
+Retry of an inconclusive close is deferred. [Vulkan device destruction](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyDevice.html)
 
 **A creation that fails at a creatable extent takes the old generation with it, and keeping it would be the
 bug.** `vkCreateSwapchainKHR` retires the swapchain handed to it as `oldSwapchain` as an effect of the CALL
@@ -1593,7 +1623,7 @@ windowed device that cannot describe its own surface has nothing to hand back.
 
 **One process holds a headless device and a windowed one only in that ORDER: windowed first.** A live
 `VkInstance`'s extension list is fixed at creation and Vulkan offers no way to add one afterwards, and a
-windowed list is the headless one plus `VK_KHR_surface` and one platform surface extension. So a headless
+windowed list adds `VK_KHR_surface`, a platform surface extension and available surface maintenance dependencies. So a headless
 device asked for while a windowed one is live is served by that instance, which is what makes a client that
 opens a window and then takes a `Render3DSnapshot.Capture` work on Linux. The other order is a real shortfall
 and throws `VulkanInstanceUnsupportedException` with `ConfigurationIncompatible`, carrying the live
@@ -2139,7 +2169,7 @@ or if the version check succeeds and the loader lacks `vkCreateInstance`,
 | `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses a candidate operation when the device cannot proceed. | `Call` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses a candidate submit that uses an armed completion fence. | `Call`, `FenceHandle` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |
-| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Keeps the device and host lease live for owner-thread retry when a window close stays incomplete, because presentation completion was not established or the post-drain detach failed. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind`. A failed detach reports `Call` `detach_device` with null `ResultCode` and `ResultToken`. |
+| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Retains the borrowed window while GPU ownership is unresolved. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind`. A failed candidate detach reports `detach_device` with no native result. A failed managed surface release after device destruction reports `vkDestroySurfaceKHR` with no device handle. |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses a swapchain after candidate surface and queue admission. | `WindowKind` |
 | `VulkanBackendCreationUnsupportedException`, `WindowInstanceExtensionMissing` | Refuses native instance creation when a required window-system extension is missing. | `WindowKind`, `RequiredExtension` |

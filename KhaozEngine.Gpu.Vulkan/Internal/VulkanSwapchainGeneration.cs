@@ -23,10 +23,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// <c>vkAcquireNextImageKHR</c> BEFORE the image index is known, so it cannot belong to an image, and putting
     /// it here is exactly the reuse bug V-F5 names.</para>
     ///
-    /// <para><b>THE IMAGES ARE NOT OURS AND ARE NEVER DESTROYED.</b> They belong to the presentation engine, have
-    /// no allocation of ours behind them and do not go through the memory allocator or the retire list. The views
-    /// and the semaphores ARE ours and are destroyed here, which is legal because the caller drains the queue
-    /// before disposing a generation.</para>
+    /// <para>The generation owns its views and synchronization objects and drains its presents before retirement.</para>
     /// </summary>
     internal sealed class VulkanSwapchainGeneration : IDisposable
     {
@@ -35,6 +32,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly ulong[] _views;
         readonly ulong[] _renderFinished;
         readonly VulkanAttachment[] _attachments;
+        readonly VulkanSwapchainPresentation _presentation;
 
         bool _disposed;
 
@@ -48,6 +46,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _images = images;
             _views = views;
             _renderFinished = renderFinished;
+            _presentation = new VulkanSwapchainPresentation(api, images.Length);
 
             _attachments = new VulkanAttachment[images.Length];
             for (int i = 0; i < images.Length; i++)
@@ -89,6 +88,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary>The render-finished semaphore for image <paramref name="index"/>: signalled by the submit
         /// that renders into it, waited by the present of it.</summary>
         internal ulong RenderFinishedAt(int index) => _renderFinished[index];
+
+        internal VulkanPresentOutcome Present(uint index, ulong waitSemaphore)
+            => _presentation.Present(Handle, index, waitSemaphore);
+
+        internal void DrainPresents() => _presentation.Drain();
 
         /// <summary>
         /// CREATE A GENERATION, or answer null when <c>vkCreateSwapchainKHR</c> refused.
@@ -160,25 +164,22 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return new VulkanSwapchainGeneration(api, handle, spec, seamFormat, imageArray, views, renderFinished);
         }
 
-        /// <summary>
-        /// Destroy the views, the semaphores and the swapchain, in that order. The images are the presentation
-        /// engine's and are left alone.
-        /// <para>
-        /// THE CALLER HAS ALREADY DRAINED. A render-finished semaphore a submit signalled that no present waited
-        /// on is left PENDING, and destroying a pending semaphore is undefined behaviour. There is no way to ask a
-        /// binary semaphore whether it is pending, so the only safe retirement point is one where the queue is
-        /// provably idle. That is why the recreate's drain is UNCONDITIONAL rather than resize-only, and it is the
-        /// hazard that bites: drivers mostly tolerate the violation until they do not.
-        /// </para>
-        /// </summary>
-        public void Dispose()
+        /// <summary>Releases generation resources after the boundary drains graphics, acquisitions and presents.</summary>
+        public void Dispose() => Dispose(null);
+
+        internal void Dispose(VulkanCloseSequence? close)
         {
             if (_disposed) return;
             _disposed = true;
 
-            for (int i = 0; i < _views.Length; i++) _api.DestroyImageView(_views[i]);
-            for (int i = 0; i < _renderFinished.Length; i++) _api.DestroySemaphore(_renderFinished[i]);
-            _api.DestroySwapchain(Handle);
+            bool viewsReleased = true;
+            foreach (ulong view in _views)
+                viewsReleased &= VulkanCloseSequence.Release(close, "vkDestroyImageView", _api.DestroyImageView, view);
+            foreach (ulong semaphore in _renderFinished)
+                VulkanCloseSequence.Release(close, "vkDestroySemaphore", _api.DestroySemaphore, semaphore);
+            _presentation.DestroyFences(close);
+            if (viewsReleased)
+                VulkanCloseSequence.Release(close, "vkDestroySwapchainKHR", _api.DestroySwapchain, Handle);
         }
     }
 }

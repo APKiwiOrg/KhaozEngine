@@ -203,14 +203,13 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public void FreeSet(ulong pool, ulong set)
         {
-            if (_liveness.IsDead) return;
+            if (_liveness.IsDead || _loss.IsLost) return;
 
             var handle = new DescriptorSet(set);
 
-            // The result IS checked, unlike the destroys above, because vkFreeDescriptorSets returns one and a
-            // failure here means the pool's accounting and the driver's have diverged.
-            Check(_vk.FreeDescriptorSets(_device, new DescriptorPool(pool), 1, in handle),
-                "vkFreeDescriptorSets", "free a descriptor set");
+            const string call = "vkFreeDescriptorSets";
+            Result result = _vk.FreeDescriptorSets(_device, new DescriptorPool(pool), 1, in handle);
+            if (!_loss.Check(result, call)) VulkanResultCodes.Require(result, call);
         }
 
         /// <inheritdoc/>

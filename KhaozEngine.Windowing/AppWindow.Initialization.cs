@@ -90,6 +90,7 @@ public sealed partial class AppWindow
     GpuDeviceContext CreateWindowDevice(GpuWindowHandle handle, int width, int height, GpuBackendKind? preference)
     {
         GpuBackends.RegisterResolvedIfUnregistered(preference);
+        WindowHandleKind = handle.Kind;
         var device = new GpuWindowedDeviceRequest(handle, (uint)Math.Max(1, width), (uint)Math.Max(1, height),
             SyncToVerticalBlank: _presentMode == PresentMode.Vsync);
         return GpuDeviceContext.CreateForWindow(new GpuWindowHostRequest(device, DrawableAvailable: false), preference);

@@ -78,22 +78,23 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary>How many bytes were written back at teardown, or 0 when nothing was.</summary>
         internal int PersistedBytes { get; private set; }
 
-        /// <summary>
-        /// Read the cache back off the driver and write it to disk, best effort. Called ONCE, from the device's
-        /// teardown window, before <see cref="Destroy"/> and while the device is still alive.
-        /// </summary>
-        /// <returns>Whether a blob landed on disk.</returns>
+        /// <summary>Tries to write the driver's cache to disk before destroying it.</summary>
         internal bool Persist()
         {
             if (_handle == 0 || _file is null) return false;
 
-            byte[] blob = _api.ReadCacheData(_handle);
-            if (blob.Length == 0) return false;
+            try
+            {
+                byte[] blob = _api.ReadCacheData(_handle);
+                if (blob.Length == 0 || !_file.TryWrite(blob)) return false;
 
-            if (!_file.TryWrite(blob)) return false;
-
-            PersistedBytes = blob.Length;
-            return true;
+                PersistedBytes = blob.Length;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         /// <summary>Destroy the handle. Called ONCE, after <see cref="Persist"/>, and idempotent.</summary>

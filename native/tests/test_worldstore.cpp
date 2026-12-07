@@ -25,15 +25,8 @@ struct product_cache_test_access {
     template <class Builder, class Wait>
     static auto read(product_cache& cache, product_key key, std::span<const block_key> inputs, const version& snapshot,
                      Builder&& build, Wait&& wait) {
-        const product_cache::product_request request{snapshot, inputs, std::nullopt,
-                                                     product_generation(inputs, snapshot)};
-        return cache.get_or_build<int>(
-            key, request, [&] { return std::vector(inputs.begin(), inputs.end()); },
-            [&](const version& source, uint64_t) { return build(source); },
-            [&](const auto& work) {
-                wait();
-                return work.await();
-            });
+        return cache.read_explicit<int, &scan_generation>(key, inputs, snapshot, std::forward<Builder>(build),
+                                                          std::forward<Wait>(wait));
     }
 
     static bool has_int_history(product_cache& cache, product_key key) {
@@ -44,12 +37,9 @@ struct product_cache_test_access {
     template <class Inputs, class Builder, class Wait>
     static auto read_lazy(product_cache& cache, product_key key, uint32_t topology, const version& snapshot,
                           Inputs&& load_inputs, Builder&& build, Wait&& wait) {
-        const product_cache::product_request request{snapshot, {}, topology, 0};
+        const product_cache::product_request request{snapshot, {}, topology};
         return cache.get_or_build<int, &scan_generation>(key, request, std::forward<Inputs>(load_inputs),
-                                                         std::forward<Builder>(build), [&](const auto& work) {
-                                                             wait();
-                                                             return work.await();
-                                                         });
+                                                         std::forward<Builder>(build), std::forward<Wait>(wait));
     }
 
     static inline thread_local scan_gate* pause_scan = nullptr;
@@ -593,6 +583,14 @@ TEST_SUITE("worldstore") {
         constexpr uint32_t new_topology = 2;
         doc.draft<sample_block>(center, change_cause::edit).value = 7;
         const auto older = doc.publish();
+        doc.draft<sample_block>(unrelated, change_cause::edit).value = 31;
+        const auto equivalent = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 11;
+        const auto changed = doc.publish();
+        const version* contender = older.get();
+        SUBCASE("Same snapshot") {}
+        SUBCASE("Different snapshot with equivalent inputs") { contender = equivalent.get(); }
+        SUBCASE("Different snapshot with changed inputs") { contender = changed.get(); }
         doc.draft<sample_block>(neighbour, change_cause::edit).value = 13;
         const auto newer = doc.publish();
         const std::weak_ptr<const int> newest = cache.get_or_build<int>(
@@ -631,7 +629,7 @@ TEST_SUITE("worldstore") {
             readers.launch([&] {
                 discovering.wait();
                 overlapping = product_cache_test_access::read_lazy(
-                    cache, test_product, old_topology, *older,
+                    cache, test_product, old_topology, *contender,
                     [&] {
                         hold_contender();
                         return std::vector{center};
@@ -641,10 +639,16 @@ TEST_SUITE("worldstore") {
             readers.start();
         }
 
-        CHECK(builds.load() == 1);
         REQUIRE(overlapping.get() != nullptr);
-        CHECK(*overlapping == 7);
-        CHECK(original.lock() == overlapping);
+        if (contender == changed.get()) {
+            CHECK(builds.load() == 2);
+            CHECK(*overlapping == 11);
+            CHECK(original.expired());
+        } else {
+            CHECK(builds.load() == 1);
+            CHECK(*overlapping == 7);
+            CHECK(original.lock() == overlapping);
+        }
         overlapping.reset();
         CHECK(original.expired());
         CHECK_FALSE(newest.expired());
@@ -715,6 +719,76 @@ TEST_SUITE("worldstore") {
 
         SUBCASE("Identical snapshot validates before a flight is reserved") { read_overlap(*older, false); }
         SUBCASE("Equivalent snapshot validates during a stamped flight") { read_overlap(*equivalent, true); }
+    }
+
+    TEST_CASE("ExplicitHistoricalValidationSharesThePublishedProduct") {
+        document doc;
+        product_cache cache;
+        constexpr std::array inputs{center};
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        const auto older = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 2;
+        const auto newer = doc.publish();
+        const auto build = [](const version& source) {
+            return std::make_shared<const int>(sample_at(source, center).value);
+        };
+        const std::weak_ptr<const int> latest = cache.get_or_build<int>(test_product, inputs, *newer, build);
+        product_cache_test_access::scan_gate scanning;
+        std::atomic<int> builds{0};
+        const auto historical = [&](const version& source) {
+            ++builds;
+            return build(source);
+        };
+        std::shared_ptr<const int> result;
+        std::weak_ptr<const int> original;
+        {
+            std::jthread reader([&] {
+                product_cache_test_access::pause_scan = &scanning;
+                result = product_cache_test_access::read(cache, test_product, inputs, *older, historical, [] {});
+            });
+            scanning.entered.wait();
+            original = cache.get_or_build<int>(test_product, inputs, *older, historical);
+            scanning.release.count_down();
+        }
+        CHECK(builds.load() == 1);
+        REQUIRE(result);
+        CHECK(result == original.lock());
+        result.reset();
+        CHECK(original.expired());
+        CHECK_FALSE(latest.expired());
+    }
+
+    TEST_CASE("HistoricalValidatorReleasesDisplacedProductsWithNewerStamps") {
+        document doc;
+        product_cache cache;
+        const auto initial = doc.lease_current();
+        const auto load = [] { return std::vector{center}; };
+        const auto build = [](const version&, uint64_t generation) {
+            return std::make_shared<const int>(static_cast<int>(generation));
+        };
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        const auto first = doc.publish();
+        const std::weak_ptr<const int> newest = cache.get_or_build<int>(test_product, 1, *first, load, build);
+        product_cache_test_access::scan_gate scanning;
+        std::shared_ptr<const int> historical;
+        {
+            std::jthread reader([&] {
+                product_cache_test_access::pause_scan = &scanning;
+                historical = product_cache_test_access::read_lazy(cache, test_product, 1, *initial, load, build, [] {});
+            });
+            scanning.entered.wait();
+            auto displaced = newest;
+            for (int value : {2, 3, 4}) {
+                doc.draft<sample_block>(center, change_cause::edit).value = value;
+                const auto snapshot = doc.publish();
+                const std::weak_ptr<const int> next = cache.get_or_build<int>(test_product, 1, *snapshot, load, build);
+                CHECK(displaced.expired());
+                displaced = next;
+            }
+            scanning.release.count_down();
+        }
+        REQUIRE(historical);
+        CHECK(*historical == 0);
     }
 
     TEST_CASE("FailedFirstProductBuildLeavesNoHistoryAndCanRetry") {
@@ -790,6 +864,59 @@ TEST_SUITE("worldstore") {
         CHECK(builder_failed);
         CHECK(joined_reader_failed);
         CHECK_FALSE(product_cache_test_access::has_int_history(cache, test_product));
+    }
+
+    TEST_CASE("FailedDiscoveryReachesJoinedReadersAndCanRetryOnTheSameHistory") {
+        document doc;
+        product_cache cache;
+        const auto first = doc.lease_current();
+        const auto later = doc.publish();
+        constexpr std::array inputs{center};
+        const auto explicit_value = cache.get_or_build<int>(
+            test_product, inputs, *later, [](const version&) { return std::make_shared<const int>(3); });
+        const auto build = [](const version&, uint64_t) { return std::make_shared<const int>(7); };
+        std::latch discovering(1);
+        std::latch joined(1);
+        bool owner_failed = false;
+        bool waiter_failed = false;
+        {
+            product_readers<2> readers;
+            readers.launch([&] {
+                try {
+                    cache.get_or_build<int>(
+                        test_product, 0, *first,
+                        [&]() -> std::vector<block_key> {
+                            discovering.count_down();
+                            joined.wait();
+                            throw std::bad_alloc{};
+                        },
+                        build);
+                } catch (const std::bad_alloc&) {
+                    owner_failed = true;
+                }
+            });
+            readers.launch([&] {
+                discovering.wait();
+                try {
+                    product_cache_test_access::read_lazy(
+                        cache, test_product, 0, *later,
+                        [&] {
+                            joined.count_down();
+                            return std::vector{center};
+                        },
+                        build, [&] { joined.count_down(); });
+                } catch (const std::bad_alloc&) {
+                    waiter_failed = true;
+                }
+            });
+            readers.start();
+        }
+        CHECK(owner_failed);
+        CHECK(waiter_failed);
+        const auto retry = cache.get_or_build<int>(test_product, 0, *later, [] { return std::vector{center}; }, build);
+        REQUIRE(retry);
+        CHECK(*retry == 7);
+        CHECK(retry != explicit_value);
     }
 
     TEST_CASE("RetiringAnInFlightProductDetachesItsRetention") {

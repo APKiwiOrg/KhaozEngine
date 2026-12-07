@@ -3,13 +3,16 @@
 #include "version.hpp"
 
 #include <atomic>
+#include <condition_variable>
 #include <exception>
 #include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <type_traits>
 #include <typeindex>
+#include <vector>
 
 namespace khaoz::worlddata {
 
@@ -24,21 +27,16 @@ class product_dependency_cycle final : public std::exception {
 
 class product_cache {
   public:
-    // Builders borrow the snapshot and return a product independent of version leases.
     template <class P, class Builder>
     std::shared_ptr<const P> get_or_build(product_key key, std::span<const block_key> inputs, const version& snapshot,
                                           Builder&& builder) {
-        const product_request request{snapshot, inputs, std::nullopt, product_generation(inputs, snapshot)};
-        return get_or_build<P>(
-            key, request, [&] { return std::vector(inputs.begin(), inputs.end()); },
-            [&](const version& source, uint64_t) { return std::invoke(std::forward<Builder>(builder), source); });
+        return read_explicit<P>(key, inputs, snapshot, std::forward<Builder>(builder));
     }
 
-    // Within a key, type and lineage, a topology identifies one stable input list.
     template <class P, class Inputs, class Builder>
     std::shared_ptr<const P> get_or_build(product_key key, uint32_t topology, const version& snapshot,
                                           Inputs&& load_inputs, Builder&& builder) {
-        return get_or_build<P>(key, product_request{snapshot, {}, topology, 0}, std::forward<Inputs>(load_inputs),
+        return get_or_build<P>(key, product_request{snapshot, {}, topology}, std::forward<Inputs>(load_inputs),
                                std::forward<Builder>(builder));
     }
 
@@ -47,191 +45,174 @@ class product_cache {
 
   private:
     friend struct product_cache_test_access;
-
     using typed_key = std::pair<product_key, std::type_index>;
-    using input_list = std::shared_ptr<const std::vector<block_key>>;
-
-    struct product_stamp {
-        input_list inputs;
-        std::optional<uint32_t> topology;
-        uint64_t generation;
-    };
-
-    struct cached_product {
-        std::shared_ptr<const product_stamp> stamp;
-        std::shared_ptr<const void> value;
-    };
-
     struct product_request {
         const version& snapshot;
         std::span<const block_key> inputs;
         std::optional<uint32_t> topology;
-        uint64_t fixed_generation;
     };
 
-    struct product_access;
-    struct validation_scope;
-
-    struct flight {
-        explicit flight(const product_request& request);
-        bool is_for(const product_request& request) const;
-        std::shared_ptr<const cached_product> await() const;
-
-        std::shared_ptr<const product_stamp> stamp;
-        std::weak_ptr<const version::lineage> owner;
-        std::optional<uint32_t> topology;
-        uint64_t source_generation;
-        validation_scope* handoff = nullptr;
-        std::shared_ptr<flight> next;
-        std::thread::id builder = std::this_thread::get_id();
+    struct completion {
+        void await() const;
+        void signal();
+        std::thread::id owner = std::this_thread::get_id();
         std::atomic<bool> ready{false};
-        std::shared_ptr<const cached_product> result;
         std::exception_ptr failure;
     };
 
-    struct flight_chain {
-        flight_chain() = default;
-        ~flight_chain();
-        flight_chain(const flight_chain&) = delete;
-        flight_chain& operator=(const flight_chain&) = delete;
-
-        void push(std::shared_ptr<flight> work);
-        void remove(const std::shared_ptr<flight>& work);
-        static std::shared_ptr<flight> take(std::shared_ptr<flight>& link);
-
-        std::shared_ptr<flight> first;
+    struct input_family : completion {
+        explicit input_family(const product_request& request);
+        bool matches(const product_request& request) const;
+        std::weak_ptr<const version::lineage> lineage;
+        std::optional<uint32_t> topology;
+        std::vector<block_key> keys;
     };
 
-    struct recorded_product {
-        std::weak_ptr<const version::lineage> owner;
-        std::weak_ptr<const product_stamp> stamp;
+    struct stamp {
+        std::shared_ptr<const input_family> family;
+        uint64_t generation;
+        bool operator==(const stamp&) const = default;
+    };
+
+    struct cached_product {
+        stamp identity;
+        uint64_t built_from;
+        std::shared_ptr<const void> value;
+        bool matches_generation(const version& snapshot) const;
+    };
+    using product_ptr = std::shared_ptr<const cached_product>;
+
+    struct flight : completion {
+        explicit flight(stamp id) : identity(std::move(id)) {}
+        stamp identity;
+        product_ptr result;
+    };
+
+    struct record {
+        explicit record(const product_ptr& result);
+        bool possible(const product_request& request) const;
+        std::weak_ptr<const input_family> family;
+        std::weak_ptr<const version::lineage> lineage;
+        std::optional<uint32_t> topology;
+        size_t key_count;
+        uint64_t generation;
         std::weak_ptr<const cached_product> product;
+        product_ptr inspecting;
+        size_t inspectors = 0;
     };
-
+    struct catalog {
+        explicit catalog(const std::shared_ptr<const catalog>& previous, const product_ptr& result);
+        template <class Visit> void candidates(const product_request& request, Visit visit) const {
+            const record* chosen = nullptr;
+            for (const auto& row : rows) {
+                if (row->possible(request) && (!chosen || chosen->family.owner_before(row->family))) {
+                    chosen = row.get();
+                    visit(*row);
+                }
+            }
+        }
+        std::vector<std::shared_ptr<record>> rows;
+    };
+    struct participant;
     struct product_history {
-        input_list find_inputs(const product_request& request) const;
-        product_access resolve(const validation_scope& validation, product_stamp stamp,
-                               std::shared_ptr<const cached_product>& retired);
-        std::shared_ptr<const cached_product> promote(const product_request& request,
-                                                      const std::shared_ptr<const cached_product>& product);
-        void record(const product_request& request, const std::shared_ptr<const cached_product>& product);
-
-        std::vector<recorded_product> recorded;
-        flight_chain flights;
-        validation_scope* validating = nullptr;
-        std::shared_ptr<const cached_product> latest;
-        std::weak_ptr<const version::lineage> latest_owner;
+        std::map<uint64_t, std::weak_ptr<input_family>> families;
+        uint64_t next_family = 0;
+        std::shared_ptr<const catalog> recorded;
+        std::vector<std::shared_ptr<flight>> builds;
+        participant* readers = nullptr;
+        product_ptr latest;
         uint64_t latest_generation = 0;
-        std::size_t readers = 0;
+        product_ptr promote(const version& snapshot, const product_ptr& product);
     };
 
-    struct validation_scope {
-        validation_scope(product_cache& owner, product_history& row, const product_request& query,
-                         const std::shared_ptr<flight>& discovering);
-        ~validation_scope();
-        validation_scope(const validation_scope&) = delete;
-        validation_scope& operator=(const validation_scope&) = delete;
+    struct participant {
+        participant(product_cache& owner, typed_key id, const product_request& query);
+        ~participant();
+        participant(const participant&) = delete;
+        participant& operator=(const participant&) = delete;
 
-        static validation_scope* using_inputs(validation_scope* first, const input_list& keys);
-        void unlink(flight_chain& retired);
-
-        product_cache& cache;
-        product_history& history;
-        const product_request& request;
-        const std::shared_ptr<flight>& discovery;
-        input_list inputs;
-        std::shared_ptr<flight> joined;
-        validation_scope* older = nullptr;
-        validation_scope* newer = nullptr;
-    };
-
-    struct read_scope {
-        read_scope(product_cache& owner, typed_key id);
-        ~read_scope();
-        read_scope(const read_scope&) = delete;
-        read_scope& operator=(const read_scope&) = delete;
+        std::pair<std::shared_ptr<input_family>, bool> inputs();
+        void abandon(const std::shared_ptr<input_family>& family);
+        std::pair<std::shared_ptr<flight>, bool> resolve(stamp identity);
+        void publish(const std::shared_ptr<flight>& work);
+        product_ptr take_hit();
+        void retain(const product_ptr& result);
 
         product_cache& cache;
         typed_key key;
+        const product_request& request;
         std::shared_ptr<product_history> history;
+        participant* older = nullptr;
+        product_ptr handoff;
+        bool selecting = true;
+        size_t probes = 0;
     };
 
-    struct product_access {
-        std::shared_ptr<const cached_product> hit;
-        std::shared_ptr<flight> work;
-        bool builds = false;
+    struct before_wait {
+        void operator()() const noexcept {}
     };
 
-    template <class P, auto Scan = product_generation, class Inputs, class Builder,
-              class Wait = decltype(&flight::await)>
+    template <class P, auto Scan = product_generation, class Builder, class Wait = before_wait>
+    std::shared_ptr<const P> read_explicit(product_key key, std::span<const block_key> keys, const version& snapshot,
+                                           Builder&& builder, Wait wait = {}) {
+        return get_or_build<P, Scan>(
+            key, product_request{snapshot, keys, std::nullopt}, nullptr,
+            [&](const version& source, uint64_t) { return std::invoke(std::forward<Builder>(builder), source); }, wait);
+    }
+
+    template <class P, auto Scan = product_generation, class Inputs, class Builder, class Wait = before_wait>
     std::shared_ptr<const P> get_or_build(product_key key, const product_request& request, Inputs&& load_inputs,
-                                          Builder&& builder, Wait&& wait = &flight::await) {
-        const read_scope read(*this, {key, std::type_index(typeid(P))});
-        const auto collect = [&] {
-            return std::make_shared<const std::vector<block_key>>(std::invoke(std::forward<Inputs>(load_inputs)));
-        };
-        auto access = find_or_reserve<Scan>(*read.history, request);
-        if (!access.hit && !access.work)
-            access = find_or_reserve<Scan>(*read.history, request, collect());
-
-        auto product = std::move(access.hit);
-        if (access.builds) {
-            const auto work = access.work;
-            std::shared_ptr<const P> value;
-            try {
-                if (!work->stamp)
-                    access = find_or_reserve<Scan>(*read.history, request, collect(), work);
-                if (access.builds) {
-                    value = std::invoke(std::forward<Builder>(builder), request.snapshot, work->stamp->generation);
-                    if (value)
-                        work->result = std::make_shared<const cached_product>(work->stamp, std::move(value));
-                } else {
-                    work->result = access.hit ? std::move(access.hit) : access.work->await();
+                                          Builder&& builder, Wait wait = {}) {
+        participant read(*this, {key, std::type_index(typeid(P))}, request);
+        auto product = read.take_hit();
+        if (!product) {
+            auto [family, discovers] = read.inputs();
+            if constexpr (!std::is_same_v<std::decay_t<Inputs>, std::nullptr_t>) {
+                if (discovers) {
+                    try {
+                        family->keys = std::invoke(std::forward<Inputs>(load_inputs));
+                    } catch (...) {
+                        family->failure = std::current_exception();
+                        read.abandon(family);
+                    }
+                    family->signal();
+                } else if (!family->ready.load(std::memory_order_acquire)) {
+                    wait();
                 }
-            } catch (...) {
-                work->failure = std::current_exception();
+                family->await();
             }
-            complete(*read.history, request, work, access.builds);
-            product = work->await();
-        } else if (access.work) {
-            product = std::invoke(std::forward<Wait>(wait), *access.work);
-            if (product)
-                retain(*read.history, request, product);
+            auto [work, builds] = read.resolve({family, Scan(family->keys, request.snapshot)});
+            if (work) {
+                if (builds) {
+                    try {
+                        auto value =
+                            std::invoke(std::forward<Builder>(builder), request.snapshot, work->identity.generation);
+                        if (value)
+                            work->result = std::make_shared<const cached_product>(
+                                work->identity, request.snapshot.generation(), std::move(value));
+                    } catch (...) {
+                        work->failure = std::current_exception();
+                    }
+                    read.publish(work);
+                } else {
+                    wait();
+                }
+                work->await();
+                product = work->result;
+            } else {
+                product = read.take_hit();
+            }
         }
-
         if (!product)
             return {};
+        read.retain(product);
         const auto* value = static_cast<const P*>(product->value.get());
-        // The alias keeps the cache's weak history usable while a caller holds the product.
         return std::shared_ptr<const P>(std::move(product), value);
     }
 
-    template <auto Scan>
-    product_access find_or_reserve(product_history& history, const product_request& request, input_list inputs = {},
-                                   const std::shared_ptr<flight>& discovery = {}) {
-        validation_scope validation(*this, history, request, discovery);
-        if (!request.topology)
-            return resolve(validation, {std::move(inputs), request.topology, request.fixed_generation});
-
-        auto access = begin_lazy(validation, std::move(inputs));
-        if (!validation.inputs)
-            return access;
-        const auto generation = Scan(*validation.inputs, request.snapshot);
-        return resolve(validation, {validation.inputs, request.topology, generation});
-    }
-
-    product_access begin_lazy(validation_scope& validation, input_list loaded_inputs);
-    product_access resolve(validation_scope& validation, product_stamp stamp);
-    void end_validation(validation_scope& validation);
-    void complete(product_history& history, const product_request& request, const std::shared_ptr<flight>& work,
-                  bool built);
-    void retain(product_history& history, const product_request& request,
-                const std::shared_ptr<const cached_product>& product);
-    std::shared_ptr<product_history> acquire_history(const typed_key& key);
-    void release_history(const typed_key& key, const std::shared_ptr<product_history>& history);
     void detach(const typed_key& key);
-
     std::mutex mutex_;
+    std::condition_variable probes_done_;
     std::map<typed_key, std::shared_ptr<product_history>> products_;
     std::weak_ptr<const version::lineage> lineage_;
 };

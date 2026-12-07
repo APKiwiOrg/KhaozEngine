@@ -882,10 +882,16 @@ and their change stamp. For each product key and type, the cache retains the res
 latest requested snapshot within the document, even when that snapshot reuses an older product.
 A matching historical product stays reusable while a caller holds it and can be rebuilt on the
 next request after release.
-Builders use the borrowed snapshot during the call and return products independent
-of version leases. Concurrent readers of a product key and type wait for its current
-build. Other keys can build independently. Retiring a key drops its cache retention.
-A build already using the retired entry can finish for its readers.
+Builders borrow the snapshot and return products independent of version leases.
+Retiring a key detaches its history. Existing readers can finish on it.
+
+| Participant state | Transition | Synchronization |
+|---|---|---|
+| Enter | Link the caller to the typed key's history and inspect completed candidates visible at entry. A matching product goes straight to return. | Register and acquire weak handles under the cache mutex. Check ordered keys and generations outside it. |
+| Identify inputs | Explicit requests use ordered keys. Lazy requests share one discovery by lineage and topology. These are separate identity domains because a pending loader has no ordered keys to compare with explicit requests. | Reserve the identity under the cache mutex. Copy keys, run the loader or wait outside it. |
+| Resolve the stamp | Scan the shared keys against this caller's snapshot. Take a completed hit, join a matching build, or reserve a new one. | Scan outside the cache mutex. Select by input identity and generation under it. |
+| Build or wait | One builder produces the stamped result. Joined callers receive the same value, empty result or exception. Failed discovery and build reservations leave by identity so another call can retry. | Build outside the mutex. Remove the reservation under it. Waits use an atomic completion flag and a separate wait graph that refuses cycles. |
+| Hand off and return | Each reader still selecting can receive one completed product matching its own domain, keys and stamp. The newest requested snapshot controls strong retention after readers leave. | Check a registered peer's immutable request outside the cache mutex. Assign its handoff and unlink departing readers under it. Release displaced values outside it. |
 
 Create a document with a sized descriptor carrying the library ABI version.
 `khaoz_worldstore_lease_current` returns a lease token and its generation.
@@ -920,8 +926,8 @@ the managed chunk builder.
 A chunk read takes a configured snapshot. The product generation includes config,
 sculpt metadata, and every tile used by the grid and its four normal taps, including
 absent tiles. Warm reads reuse the dependency list and allocate nothing. Readers of the
-same chunk in the same snapshot share outstanding dependency discovery. Once the input
-stamps are known, concurrent misses with matching stamps share one build across snapshots.
+same chunk and sculpt cell size share outstanding dependency discovery across snapshots.
+Each reader checks the keys against its own snapshot, and matching stamps share one build.
 Readers already checking the input stamps or waiting for the build can still receive
 its result after the originating reader releases it.
 Dependency scans and builds leave other keys available for hits and builds. The cache

@@ -16,7 +16,13 @@ internal sealed unsafe class MetalWindowFrameFixture : IDisposable
     internal const uint Width = 32, Height = 24, ReadbackPitch = 256;
 
     readonly nint _library = NativeLibraryGate.Require();
-    readonly CAMetalLayer _layer = CAMetalLayer.New();
+    readonly CAMetalLayer _layer;
+
+    internal MetalWindowFrameFixture()
+    {
+        var create = (delegate* unmanaged[Cdecl]<nint>)Export("khaoz_test_metal_new_layer");
+        _layer = new(create());
+    }
 
     internal CppMetalDevice Open(bool? split = null, bool vsync = true)
     {
@@ -39,14 +45,38 @@ internal sealed unsafe class MetalWindowFrameFixture : IDisposable
 
     internal CAMetalLayer Layer => _layer;
 
-    internal ulong RecordedDrawable(CppMetalDevice device, IGpuCommandList commands)
+    internal (ulong Drawable, nuint Queue) RecordedDrawable(CppMetalDevice device, IGpuCommandList commands)
     {
-        var read = (delegate* unmanaged[Cdecl]<ulong, ulong, ulong*, khaoz_gpu_refusal*, int>)
+        var read = (delegate* unmanaged[Cdecl]<ulong, ulong, DrawableBinding*, khaoz_gpu_refusal*, int>)
             Export("khaoz_test_metal_recorded_drawable");
-        ulong value;
+        DrawableBinding value;
         khaoz_gpu_refusal failure;
         Check(read(device.Identity, CommandToken(commands), &value, &failure), in failure, nameof(RecordedDrawable));
-        return value;
+        return (value.Drawable, value.Queue);
+    }
+
+    internal (ulong Drawable, nuint Queue) ScheduledPresent()
+    {
+        var read = (delegate* unmanaged[Cdecl]<nint, DrawableBinding*, void>)
+            Export("khaoz_test_metal_scheduled_present");
+        DrawableBinding value;
+        read(_layer.Handle, &value);
+        return (value.Drawable, value.Queue);
+    }
+
+    internal CommandHold HoldPresent()
+    {
+        var hold = (delegate* unmanaged[Cdecl]<nint, nint>)Export("khaoz_test_metal_hold_present");
+        nint gate = hold(_layer.Handle);
+        Assert.NotEqual(nint.Zero, gate);
+        return Hold(gate);
+    }
+
+    internal void WaitForWriter(CppMetalDevice device)
+    {
+        var wait = (delegate* unmanaged[Cdecl]<ulong, khaoz_gpu_refusal*, int>)Export("khaoz_test_metal_wait_writer");
+        khaoz_gpu_refusal failure;
+        Check(wait(device.Identity, &failure), in failure, nameof(WaitForWriter));
     }
 
     internal ulong FenceValue(CppMetalDevice device, IGpuFence fence)
@@ -83,12 +113,14 @@ internal sealed unsafe class MetalWindowFrameFixture : IDisposable
     {
         var hold = (delegate* unmanaged[Cdecl]<ulong, ulong, nint*, khaoz_gpu_refusal*, int>)
             Export("khaoz_test_metal_hold_commands");
-        var release = (delegate* unmanaged[Cdecl]<nint, void>)Export("khaoz_test_metal_release_commands");
         nint token;
         khaoz_gpu_refusal failure;
         Check(hold(device.Identity, CommandToken(commands), &token, &failure), in failure, nameof(HoldCommands));
-        return new CommandHold(token, release);
+        return Hold(token);
     }
+
+    CommandHold Hold(nint token)
+        => new(token, (delegate* unmanaged[Cdecl]<nint, void>)Export("khaoz_test_metal_release_commands"));
 
     nint Export(string name) => NativeLibrary.GetExport(_library, name);
 
@@ -99,6 +131,13 @@ internal sealed unsafe class MetalWindowFrameFixture : IDisposable
         => ((CppMetalCommands)list).RequireHandle(nameof(CommandToken));
 
     public void Dispose() => _layer.Release();
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct DrawableBinding
+    {
+        internal ulong Drawable;
+        internal nuint Queue;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct PresentationReceipt

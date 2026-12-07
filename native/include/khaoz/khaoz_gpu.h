@@ -1233,7 +1233,9 @@ enum khaoz_gpu_window_device_feature {
 
 typedef struct khaoz_gpu_presentation_snapshot_v2 {
     khaoz_gpu_presentation_snapshot legacy;
+    /* Vulkan queue-present calls or Metal present-buffer commits. */
     uint64_t present_attempts;
+    /* Vulkan VkResult. Metal scheduling has no synchronous result and leaves this zero. */
     int32_t present_result;
     uint32_t graphics_queue_family;
     uint32_t present_queue_family;

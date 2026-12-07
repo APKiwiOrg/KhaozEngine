@@ -2,14 +2,18 @@
 
 #include "gpu/metal/api.hpp"
 
+#include <bit>
+
 using namespace khaoz::gpu;
 using namespace khaoz::metal;
 
 khaoz_status KHAOZ_CALL khaoz_test_metal_recorded_drawable(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                           uint64_t* drawable, khaoz_gpu_refusal* refusal) {
+                                                           metal_test_drawable_binding* binding,
+                                                           khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto&) {
         const auto list = list_for(owner, commands);
-        output(drawable) = list->work ? list->work->frame_drawable_id : 0;
+        const auto& work = list->require_recording(commands);
+        output(binding) = {work.frame_drawable_id, std::bit_cast<uintptr_t>(work.commands->commandQueue())};
     });
 }
 
@@ -36,6 +40,17 @@ khaoz_status KHAOZ_CALL khaoz_test_metal_read_present(khaoz_gpu_handle owner, me
             record.reported_drawable = receipt->reported_drawable_id.load(std::memory_order_relaxed);
             record.presented_time = receipt->presented_time.load(std::memory_order_relaxed);
         }
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_test_metal_wait_writer(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& device) {
+        const auto receipt = device.latest_present();
+        if (!receipt)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_DEVICE_STATE, "The fixture has no present writer",
+                   owner);
+        static_cast<void>(receipt->writer.completion->wait(DISPATCH_TIME_FOREVER));
+        device.route().require_live();
     });
 }
 

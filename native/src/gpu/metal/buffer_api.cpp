@@ -193,15 +193,20 @@ std::shared_ptr<submission> device::conflicting_work(const buffer_use& use) cons
 std::shared_ptr<submission> device::protected_prefix(const buffer_use& use) const noexcept {
     if (!cocoa_owner_)
         return {};
+    const auto overlaps_use = [&use](const auto& prefix) { return uses_range(*prefix, use); };
     for (const auto& item : pending_ | std::views::reverse) {
         if (item->value <= completed_)
             break;
-        if (item->prefix && uses_range(*item->prefix, use))
+        if (std::ranges::any_of(item->prefixes, overlaps_use))
             return item;
     }
     for (const auto& weak : segment_reservations_) {
-        if (const auto pin = weak.lock(); pin && pin->prefix && uses_range(*pin->prefix, use))
-            return pin->prefix;
+        if (const auto pin = weak.lock()) {
+            const auto prefixes = pin->prefixes | std::views::reverse;
+            const auto match = std::ranges::find_if(prefixes, overlaps_use);
+            if (match != prefixes.end())
+                return *match;
+        }
     }
     return {};
 }

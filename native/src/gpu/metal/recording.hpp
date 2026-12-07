@@ -4,6 +4,7 @@
 #include "render_recording.hpp"
 #include "timestamps.hpp"
 
+#include <list>
 #include <vector>
 
 namespace khaoz::metal {
@@ -37,9 +38,10 @@ struct texture_upload {
 };
 
 struct submission;
+using submissions = std::list<std::shared_ptr<submission>>;
 
 struct segment_reservation {
-    std::shared_ptr<submission> prefix;
+    submissions prefixes;
 };
 
 struct recording {

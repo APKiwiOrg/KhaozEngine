@@ -19,7 +19,7 @@ struct submission {
     uint64_t value;
     std::shared_ptr<completion_signal> completion = std::make_shared<completion_signal>();
     std::vector<buffer_use> uses;
-    std::shared_ptr<submission> prefix;
+    submissions prefixes;
     std::vector<texture_upload> uploads;
     std::shared_ptr<timestamp_recording> timestamp_keepalive;
     std::atomic_bool published{};
@@ -127,7 +127,6 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
         std::unique_ptr<recording> work;
     };
 
-    using submissions = std::list<std::shared_ptr<submission>>;
     void flush_setup_under_turn();
     setup_commit reserve_setup(submissions& retired);
     void commit_setup(setup_commit setup);

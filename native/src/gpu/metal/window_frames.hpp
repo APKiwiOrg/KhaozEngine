@@ -5,6 +5,8 @@
 
 #include <Metal/Metal.hpp>
 
+#include <thread>
+
 namespace khaoz::metal {
 
 class device;
@@ -45,6 +47,8 @@ class window_frames {
     void require_current(const recording&) const;
     void accept_writer(render_receipt writer) noexcept;
     void check_boundary(khaoz_gpu_handle owner) const;
+    void check_close(khaoz_gpu_handle owner) const;
+    void decorate_present_buffer(NS::SharedPtr<MTL::CommandBuffer>& commands) const;
     NS::SharedPtr<MTL::Drawable> withdraw();
     void describe_present(present_receipt&) const;
     void publish_present(std::shared_ptr<present_receipt>);
@@ -60,7 +64,7 @@ class window_frames {
     NS::SharedPtr<MTL::Drawable> drawable_;
     uint64_t drawable_id_{};
     bool host_available_{};
-    bool acquiring_{};
+    std::thread::id acquiring_thread_{};
     render_receipt writer_;
     std::shared_ptr<present_receipt> latest_present_;
 };

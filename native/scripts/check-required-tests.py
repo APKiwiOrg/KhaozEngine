@@ -396,6 +396,7 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaFrameConfiguresAndReturnsTheOwnedView",
     "gpu.Metal.MetalNilDrawableRefusesTheWriteAndLeavesTheRecordingRetryable",
     "gpu.Metal.MetalPresentationBindingDefersAcquisitionUntilAWrite",
+    "gpu.Metal.MetalSplitRetryProtectsEachSubmittedPrefix",
 }
 
 

@@ -16,18 +16,27 @@ struct metal_test_present_receipt {
     uint32_t presented_callback;
 };
 
+struct metal_test_drawable_binding {
+    uint64_t drawable;
+    uintptr_t queue;
+};
+
 extern "C" {
+KHAOZ_API void* KHAOZ_CALL khaoz_test_metal_new_layer();
+KHAOZ_API void* KHAOZ_CALL khaoz_test_metal_hold_present(void* layer);
+KHAOZ_API void KHAOZ_CALL khaoz_test_metal_scheduled_present(void* layer, metal_test_drawable_binding*);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_open_metal_readback_layer(const khaoz_gpu_device_windowed_desc*,
                                                                        khaoz_gpu_handle*, khaoz_gpu_refusal*,
                                                                        uint32_t split);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_open_metal_window(const khaoz_gpu_device_windowed_desc*, khaoz_gpu_handle*,
                                                                khaoz_gpu_refusal*);
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_recorded_drawable(khaoz_gpu_handle, khaoz_gpu_handle, uint64_t*,
-                                                                     khaoz_gpu_refusal*);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_recorded_drawable(khaoz_gpu_handle, khaoz_gpu_handle,
+                                                                     metal_test_drawable_binding*, khaoz_gpu_refusal*);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_fence_value(khaoz_gpu_handle owner, khaoz_gpu_handle fence,
                                                                uint64_t*, khaoz_gpu_refusal*);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_read_present(khaoz_gpu_handle, metal_test_present_receipt*,
                                                                 khaoz_gpu_refusal*);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_wait_writer(khaoz_gpu_handle, khaoz_gpu_refusal*);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_copy_drawable(khaoz_gpu_handle, khaoz_gpu_handle, khaoz_gpu_handle,
                                                                  khaoz_gpu_refusal*);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_hold_commands(khaoz_gpu_handle, khaoz_gpu_handle, void**,

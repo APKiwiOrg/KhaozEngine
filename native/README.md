@@ -311,15 +311,20 @@ The device owns one stable presentation framebuffer token. Its sized snapshot gi
 pixel extent before acquisition. A binding or empty present leaves the layer untouched. The first
 drawable write acquires with the layer timeout enabled and reports `WINDOW_FRAME_UNAVAILABLE` with
 the framebuffer token if the layer returns nil. A write can retry on the same recording.
+A destroy reentered by the device's drawable acquisition reports `WINDOW_QUEUE_BUSY` with
+the device token and leaves the lease active.
 
 If an offscreen prefix has encoded work, the candidate commits it before acquiring the drawable.
-The tail keeps the same uniform segment and protects the prefix's CPU-visible ranges through final
-GPU completion. An abandoned tail releases its reservation after any prefix work completes. An open timestamp
+The tail keeps the same uniform segment and protects the CPU-visible ranges of every submitted
+prefix, including prefixes from nil-acquire retries, through final GPU completion. An abandoned
+tail releases its reservation after any prefix work completes. An open timestamp
 recording keeps its original command buffer so its receipt covers the full query batch. The
 present boundary submits a separate buffer on the writer's queue and schedules exactly the
-drawable written by the last accepted list. A render receipt, present-buffer completion and the
-drawable's presented callback are distinct observations. A callback reports its actual drawable ID
-and time. A recorded frame sequence stops being submit-eligible at the boundary, including when
+drawable written by the last accepted list. The sized Metal presentation observation counts each
+present buffer committed for scheduling in `present_attempts`. Its synchronous `present_result`
+stays zero, and the Vulkan queue families and mode stay unavailable. A render receipt,
+present-buffer completion and the drawable's presented callback are distinct observations. A callback
+reports its actual drawable ID and time. A recorded frame sequence stops being submit-eligible at the boundary, including when
 the boundary discards an acquired image with no accepted writer. The fixed-size fixture closes on
 the AppKit main thread after the queue work. Matching terminal retirement and recoverable close
 are required before ordinary windowed creation can return a device.

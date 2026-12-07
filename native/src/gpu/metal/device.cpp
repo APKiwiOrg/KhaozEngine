@@ -129,8 +129,11 @@ std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list, bool re
 }
 
 void device::close(khaoz_gpu_handle owner) {
-    if (cocoa_owner_)
+    if (cocoa_owner_) {
         require_cocoa_main_thread();
+        const std::lock_guard lock(state_);
+        window_->check_close(owner);
+    }
     if (!activity_.close())
         return;
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());

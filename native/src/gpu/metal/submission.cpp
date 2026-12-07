@@ -62,6 +62,9 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
         return;
     }
     auto item = next_submission();
+    submissions prefix;
+    if (list.work->split_prefix)
+        prefix.push_back(item);
     {
         std::lock_guard lock(state_);
         for (std::size_t i = 0; i < fences.size(); ++i) {
@@ -79,10 +82,13 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
         pending_.push_back(item);
         work = std::move(list.work);
         item->uses = std::move(work->uses);
-        if (work->split_prefix)
-            work->reservation->prefix = item;
-        else if (work->reservation)
-            item->prefix = work->reservation->prefix;
+        if (work->reservation) {
+            auto& prefixes = work->reservation->prefixes;
+            if (work->split_prefix)
+                prefixes.splice(prefixes.end(), prefix);
+            else
+                item->prefixes.splice(item->prefixes.end(), prefixes);
+        }
         if (work->tracks_segment)
             segment_owner_[work->segment] = item->value;
     }
@@ -93,7 +99,7 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
             const std::lock_guard lock(state_);
             pending_.pop_back();
             if (work->split_prefix)
-                work->reservation->prefix.reset();
+                work->reservation->prefixes.pop_back();
             if (work->tracks_segment)
                 segment_owner_[work->segment] = 0;
         }

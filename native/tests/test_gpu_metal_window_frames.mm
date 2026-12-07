@@ -9,15 +9,22 @@
 
 @interface UnavailableMetalLayer : CAMetalLayer
 @property(nonatomic) BOOL unavailable;
+@property(nonatomic) uint32_t acquireCalls;
 @property(nonatomic) uint64_t gpuOwner;
 @property(nonatomic) uint64_t observedFramebuffer;
 @property(nonatomic) uint32_t queueIdle;
+@property(nonatomic) khaoz_status destroyStatus;
+@property(nonatomic) uint32_t destroyReason;
+@property(nonatomic) uint64_t destroySubject;
 @end
 
 @implementation UnavailableMetalLayer
 - (id<CAMetalDrawable>)nextDrawable {
+    self.acquireCalls += 1;
     if (!self.unavailable)
         return [super nextDrawable];
+    if (self.gpuOwner == 0)
+        return nil;
     khaoz_gpu_presentation_snapshot snapshot{};
     snapshot.size = sizeof(snapshot);
     snapshot.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
@@ -26,6 +33,10 @@
     uint32_t idle{};
     if (khaoz_gpu_device_wait(self.gpuOwner, 0, &idle, nullptr) == KHAOZ_OK)
         self.queueIdle = idle;
+    khaoz_gpu_refusal refusal{};
+    self.destroyStatus = khaoz_gpu_device_destroy(self.gpuOwner, &refusal);
+    self.destroyReason = refusal.reason;
+    self.destroySubject = refusal.subject;
     return nil;
 }
 @end
@@ -135,20 +146,80 @@ TEST_SUITE("GpuMetalWindowFrames") {
             CHECK(refusal.subject == initial.framebuffer);
             CHECK(layer.observedFramebuffer == initial.framebuffer);
             CHECK(layer.queueIdle == 1);
+            CHECK(layer.destroyStatus == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(layer.destroyReason == KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY);
+            CHECK(layer.destroySubject == window.owner);
+            CHECK(layer.acquireCalls == 1);
             CHECK(read_frame(window.owner).acquisitions == 0);
 
             layer.unavailable = NO;
             REQUIRE(khaoz_gpu_commands_clear_color(window.owner, list, &clear, nullptr) == KHAOZ_OK);
             CHECK(read_frame(window.owner).acquisitions == 1);
+            CHECK(layer.acquireCalls == 2);
             REQUIRE(khaoz_gpu_commands_end(window.owner, list, nullptr) == KHAOZ_OK);
             REQUIRE(khaoz_gpu_submit(window.owner, list, nullptr, 0, nullptr) == KHAOZ_OK);
             REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_device_destroy(window.owner, nullptr) == KHAOZ_OK);
+            window.owner = 0;
+        }
+    }
+
+    TEST_CASE("MetalSplitRetryProtectsEachSubmittedPrefix") {
+        @autoreleasepool {
+            auto* layer = [UnavailableMetalLayer layer];
+            layer.unavailable = YES;
+            const auto request = window_request(layer);
+            window_device window;
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto owner = window.owner;
+            const auto frame = read_frame(owner);
+            const khaoz_gpu_buffer_desc staging{sizeof(staging), KHAOZ_GPU_DESCRIPTOR_VERSION, 12,
+                                                KHAOZ_GPU_BUFFER_STAGING};
+            khaoz_gpu_handle source{}, target{}, list{};
+            REQUIRE(khaoz_gpu_buffer_create(owner, &staging, &source, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_buffer_create(owner, &staging, &target, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_create(owner, &list, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_begin(owner, list, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_set_framebuffer(owner, list, frame.framebuffer, nullptr, nullptr) == KHAOZ_OK);
+
+            constexpr uint32_t value = 42;
+            const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
+            REQUIRE(khaoz_gpu_commands_copy_buffer(owner, list, source, 0, target, 0, sizeof(value), nullptr) ==
+                    KHAOZ_OK);
+            khaoz_gpu_refusal refusal{};
+            REQUIRE(khaoz_gpu_commands_clear_color(owner, list, &clear, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE);
+            CHECK(refusal.subject == frame.framebuffer);
+            REQUIRE(khaoz_gpu_buffer_update(owner, source, 4, &value, sizeof(value), nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_copy_buffer(owner, list, source, 4, target, 4, sizeof(value), nullptr) ==
+                    KHAOZ_OK);
+            layer.unavailable = NO;
+            REQUIRE(khaoz_gpu_commands_clear_color(owner, list, &clear, nullptr) == KHAOZ_OK);
+            uint32_t done{};
+            REQUIRE(khaoz_gpu_device_wait(owner, UINT64_MAX, &done, nullptr) == KHAOZ_OK);
+            REQUIRE(done == 1);
+
+            for (const uint32_t offset : {0u, 4u}) {
+                CHECK(khaoz_gpu_buffer_update(owner, source, offset, &value, sizeof(value), &refusal) ==
+                      KHAOZ_ERROR_FAULTED);
+                CHECK(refusal.reason == KHAOZ_GPU_REASON_DEVICE_STATE);
+                CHECK(refusal.subject == source);
+                CHECK(refusal.binding == offset);
+            }
+            CHECK(khaoz_gpu_buffer_update(owner, source, 8, &value, sizeof(value), nullptr) == KHAOZ_OK);
+
+            REQUIRE(khaoz_gpu_commands_end(owner, list, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_device_wait(owner, UINT64_MAX, &done, nullptr) == KHAOZ_OK);
+            REQUIRE(done == 1);
+            CHECK(khaoz_gpu_buffer_update(owner, source, 0, &value, sizeof(value), nullptr) == KHAOZ_OK);
+            CHECK(khaoz_gpu_buffer_update(owner, source, 4, &value, sizeof(value), nullptr) == KHAOZ_OK);
         }
     }
 
     TEST_CASE("MetalPresentationBindingDefersAcquisitionUntilAWrite") {
         @autoreleasepool {
-            auto* layer = [CAMetalLayer layer];
+            auto* layer = [UnavailableMetalLayer layer];
             const auto request = window_request(layer);
             window_device window;
             REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
@@ -165,9 +236,18 @@ TEST_SUITE("GpuMetalWindowFrames") {
             REQUIRE(khaoz_gpu_commands_set_framebuffer(window.owner, list, initial.framebuffer, nullptr, nullptr) ==
                     KHAOZ_OK);
             CHECK(read_frame(window.owner).acquisitions == 0);
-            const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
+            CHECK(layer.acquireCalls == 0);
+            khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
+            clear.index = 1;
+            khaoz_gpu_refusal refusal{};
+            REQUIRE(khaoz_gpu_commands_clear_color(window.owner, list, &clear, &refusal) ==
+                    KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX);
+            CHECK(layer.acquireCalls == 0);
+            clear.index = 0;
             REQUIRE(khaoz_gpu_commands_clear_color(window.owner, list, &clear, nullptr) == KHAOZ_OK);
             CHECK(read_frame(window.owner).acquisitions == 1);
+            CHECK(layer.acquireCalls == 1);
             REQUIRE(khaoz_gpu_commands_end(window.owner, list, nullptr) == KHAOZ_OK);
             REQUIRE(khaoz_gpu_submit(window.owner, list, nullptr, 0, nullptr) == KHAOZ_OK);
             REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
@@ -176,6 +256,17 @@ TEST_SUITE("GpuMetalWindowFrames") {
             CHECK(after.acquisitions == 1);
             CHECK(after.image_submissions == 1);
             CHECK(after.presents == 1);
+
+            khaoz_gpu_presentation_snapshot_v2 observation{};
+            observation.legacy.size = sizeof(observation);
+            observation.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+            REQUIRE(khaoz_gpu_device_read_presentation(window.owner, &observation.legacy, nullptr) == KHAOZ_OK);
+            CHECK(observation.legacy.presents == 1);
+            CHECK(observation.present_attempts == 1);
+            CHECK(observation.present_result == 0);
+            CHECK(observation.graphics_queue_family == UINT32_MAX);
+            CHECK(observation.present_queue_family == UINT32_MAX);
+            CHECK(observation.present_mode == UINT32_MAX);
         }
     }
 }

@@ -149,19 +149,25 @@ public sealed class MetalCandidateWindowFrameGpuTests
         last.SetFramebuffer(framebuffer);
         last.ClearColorTarget(0, Color.White);
         host.CopyDrawable(device, last, readDrawable);
-        ulong recorded = host.RecordedDrawable(device, last);
+        var recorded = host.RecordedDrawable(device, last);
+        Assert.NotEqual((nuint)0, recorded.Queue);
         ulong frame = device.ReadPresentation().sequence;
         last.End();
         stale.Begin();
         stale.SetFramebuffer(framebuffer);
         stale.ClearColorTarget(0, Color.Black);
         stale.End();
+        using var presentHold = host.HoldPresent();
         device.Submit(last, completion);
+        Assert.Equal(default, host.ScheduledPresent());
         device.Present();
 
+        var scheduled = host.ScheduledPresent();
+        Assert.Equal(recorded.Drawable, scheduled.Drawable);
+        Assert.Equal(recorded.Queue, scheduled.Queue);
         var pending = host.Receipt(device);
         Assert.Equal(frame, pending.Frame);
-        Assert.Equal(recorded, pending.Drawable);
+        Assert.Equal(recorded.Drawable, pending.Drawable);
         Assert.Equal(host.FenceValue(device, completion), pending.Writer);
         Assert.Equal(0u, pending.RenderCompleted);
         Assert.Equal(0u, pending.PresentBufferCompleted);
@@ -174,13 +180,20 @@ public sealed class MetalCandidateWindowFrameGpuTests
         Assert.Equal(device.ReadPresentation().sequence, refusal.CurrentSequence);
 
         hold.Dispose();
+        host.WaitForWriter(device);
+        Assert.True(completion.Signaled);
+        var writerComplete = host.Receipt(device);
+        Assert.Equal(1u, writerComplete.RenderCompleted);
+        Assert.Equal(0u, writerComplete.PresentBufferCompleted);
+
+        presentHold.Dispose();
         device.WaitForIdle();
         var completed = host.Receipt(device);
         Assert.True(completion.Signaled);
         Assert.Equal(1u, completed.RenderCompleted);
         Assert.Equal(1u, completed.PresentBufferCompleted);
         if (completed.PresentedCallback != 0)
-            Assert.Equal(recorded, completed.ReportedDrawable);
+            Assert.Equal(recorded.Drawable, completed.ReportedDrawable);
         Assert.Equal(2ul, device.ReadPresentation().image_submissions);
         Assert.All(ReadDrawable(device, framebuffer, readDrawable), b => Assert.Equal(byte.MaxValue, b));
     }

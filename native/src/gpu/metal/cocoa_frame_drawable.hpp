@@ -12,6 +12,7 @@ struct cocoa_frame_policy {
     bool split{true};
     bool framebuffer_only{true};
     bool fixture_owns_extent{};
+    NS::SharedPtr<MTL::CommandBuffer> (*decorate_present_buffer)(void*, MTL::CommandBuffer&){};
 };
 
 struct drawable_image {

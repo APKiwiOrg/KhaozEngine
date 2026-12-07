@@ -416,6 +416,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_read_presentation(khaoz_gpu_handle owne
                 khaoz_gpu_presentation_snapshot_v2 absent{};
                 absent.legacy = frame;
                 absent.legacy.size = sizeof(absent);
+                absent.present_attempts = frame.presents;
                 absent.graphics_queue_family = absent.present_queue_family = absent.present_mode = UINT32_MAX;
                 std::memcpy(static_cast<void*>(snapshot), &absent, sizeof(absent));
             } else {

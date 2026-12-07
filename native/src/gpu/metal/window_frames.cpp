@@ -92,9 +92,9 @@ void window_frames::acquire(device& device, recording& work) {
             work.frame_drawable_id = drawable_id_;
             return;
         }
-        if (!host_available_ || acquiring_)
+        if (!host_available_ || acquiring_thread_ != std::thread::id{})
             unavailable(framebuffer_token());
-        acquiring_ = true;
+        acquiring_thread_ = std::this_thread::get_id();
     }
     try {
         auto acquired = next_cocoa_drawable(attachment_.layer());
@@ -114,7 +114,7 @@ void window_frames::acquire(device& device, recording& work) {
         work.frame_sequence = sequence();
         work.window_target = target_;
         work.frame_drawable_id = drawable_id_;
-        acquiring_ = false;
+        acquiring_thread_ = {};
     } catch (...) {
         release_acquire(device);
         throw;
@@ -123,7 +123,7 @@ void window_frames::acquire(device& device, recording& work) {
 
 void window_frames::release_acquire(device& device) noexcept {
     const std::lock_guard lock(device.state());
-    acquiring_ = false;
+    acquiring_thread_ = {};
 }
 
 void window_frames::accept_writer(render_receipt writer) noexcept {
@@ -132,9 +132,19 @@ void window_frames::accept_writer(render_receipt writer) noexcept {
 }
 
 void window_frames::check_boundary(khaoz_gpu_handle owner) const {
-    if (acquiring_)
+    if (acquiring_thread_ != std::thread::id{})
         gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY,
                     "The Metal frame is acquiring a drawable", owner);
+}
+
+void window_frames::check_close(khaoz_gpu_handle owner) const {
+    if (acquiring_thread_ == std::this_thread::get_id())
+        check_boundary(owner);
+}
+
+void window_frames::decorate_present_buffer(NS::SharedPtr<MTL::CommandBuffer>& commands) const {
+    if (policy_.decorate_present_buffer != nullptr)
+        commands = policy_.decorate_present_buffer(attachment_.layer(), *commands.get());
 }
 
 NS::SharedPtr<MTL::Drawable> window_frames::withdraw() {

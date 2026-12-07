@@ -117,6 +117,7 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
     }
 
     auto present = open_recording(owner);
+    window_->decorate_present_buffer(present->commands);
     const auto receipt = std::make_shared<present_receipt>();
     const auto route = completion_;
     const auto slot = present->slot;

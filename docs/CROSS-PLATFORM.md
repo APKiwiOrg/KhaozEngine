@@ -625,6 +625,37 @@ change colour, F11 to toggle borderless fullscreen and Escape to close. Move the
 monitors or change the display's refresh or scaling while it runs. Record the active driver, adapter and
 validation state with the receipt. [Vulkan host lease and support boundary](../KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
 
+### Dedicated hosted headless qualification
+
+Dispatch Product CI on the integration ref first. Use its successful native build and package
+before dispatching these `cross-platform-gpu.yml` routes on the same ref.
+
+| `legs` | Runner | Evidence |
+| --- | --- | --- |
+| `vulkan-headless-linux-arm64` | `ubuntu-26.04-arm` | Both Vulkan providers on pinned lavapipe against the committed Vulkan grids |
+| `vulkan-headless-windows` | `windows-latest` x64 | Both Vulkan providers on pinned Windows lavapipe against a managed reference |
+| `metal-packed-macos-15` | `macos-15` ARM64 | Headless C++ Metal from the exact Product CI Native package |
+
+The routes each have their own run group. They select full qualification independently of the
+ordinary provider, bake, tier and test filter inputs. Vulkan uses the existing strict shards
+and sync subset. Each shard builds once and launches the providers in separate processes.
+The run requires both provider probes, the fixture-free candidate contracts, the exact
+discovery and TRX case census, the approved skip policy and clean validation receipts. Each
+`vulkan-headless-<rid>-<scope>` artifact carries the provider and paired receipts, audit,
+provisioning log and TRX. The receipts agree on the adapter, driver and loader and layer
+digests. The candidate uses the qualified stage in `vulkan-headless-native-<rid>`.
+
+The Windows reference job renders with the managed provider into a scratch directory. The
+`vulkan-headless-windows-reference` artifact freezes and hashes every Vulkan grid and identifies
+its source tree and driver. Both providers verify the artifact before comparing and record its
+digest in their paired receipt. The tracked cross-backend grids do not participate in this bake.
+
+`metal-packed-macos-15` requires a Product CI package produced from the same integration tree.
+Its receipt identifies the producer run and attempt, uploaded package and stage, Native and
+Metal nupkg digests, and the app-local dylib loaded by the candidate. The clean consumer links
+to the exact Native package, opens a validation device, compiles Metal shaders, draws a
+triangle, reads all 16 pixels as exact green RGBA8 and disposes with no device loss.
+
 ### Vulkan provider comparison
 
 For Vulkan comparison, set `vulkanImplementation` to `control`, `candidate` or `both`.

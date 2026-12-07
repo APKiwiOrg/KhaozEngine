@@ -1,0 +1,79 @@
+name: Metal packed minimum runtime qualification
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: 'Test: packed Metal on macOS 15'
+    runs-on: macos-15
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Scope
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/metal-packed"
+          mkdir -p "$out/evidence" "$out/feed"
+          sw_vers | tee "$out/evidence/platform.txt"
+          uname -m | tee -a "$out/evidence/platform.txt"
+          [[ "$(sw_vers -productVersion)" == 15.* && "$(uname -m)" == arm64 ]]
+      - name: Authenticate and use the exact Product CI package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/metal-packed"
+          version=$(dotnet msbuild KhaozEngine.Gpu.Metal/KhaozEngine.Gpu.Metal.csproj -getProperty:KhaozEngineVersion)
+          stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only --single-rid \
+            --gpu-suite-rid osx-arm64 --gpu-suite-qualification "$out/evidence/qualification.json" \
+            --gpu-suite-package "$out/feed/KhaozEngine.Native.$version.nupkg")
+          python3 -B - "$out/evidence/qualification.json" "$stage/lib/osx-arm64/libkhaoz_native.dylib" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from gpu_suite_stage import check_qualification
+          from native_source import pack_source_identity
+
+          check_qualification(json.loads(Path(sys.argv[1]).read_text()), pack_source_identity(),
+                              Path(sys.argv[2]), "osx-arm64")
+          PY
+          bash scripts/run-metal-packed-qualification.sh "$out" "$version" | tee "$out/evidence/smoke.log"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: '!cancelled()'
+        with:
+          name: metal-packed-macos-15
+          path: ${{ runner.temp }}/metal-packed/evidence
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  verdict:
+    name: CI passed
+    needs: smoke
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the minimum-runtime Metal draw receipt
+        shell: bash
+        env:
+          SMOKE: ${{ needs.smoke.result }}
+        run: |
+          printf '## Packed Metal minimum runtime\n\n| Stage | Result |\n| --- | --- |\n| macOS 15 | %s |\n' \
+            "$SMOKE" >> "$GITHUB_STEP_SUMMARY"
+          test "$SMOKE" = success

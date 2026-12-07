@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ import xml.etree.ElementTree as ET
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 EVIDENCE = runpy.run_path(str(SCRIPTS / "vulkan-suite-evidence.py"))
+HEADLESS = runpy.run_path(str(SCRIPTS / "vulkan-headless-evidence.py"))
 TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 
 
@@ -536,6 +538,42 @@ class MatrixTests(unittest.TestCase):
     def test_candidate_golden_bake_is_refused(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.expand("workflow_dispatch", "candidate", bake="true")
+
+
+class HostedReferenceTests(unittest.TestCase):
+    def test_windows_reference_rejects_a_changed_grid_or_driver(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "grids"
+            target.mkdir()
+            checkout = SCRIPTS.parent
+            committed = sorted((checkout / "KhaozEngine.Render.Tests/Gpu/goldens").glob("*.vulkan-native.txt"))
+            self.assertTrue(committed)
+            for path in committed:
+                shutil.copyfile(path, target / path.name)
+            tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=checkout, text=True).strip()
+            profile = {"driver": "pinned-driver"}
+            suite = root / "suite.json"
+            suite.write_text(json.dumps({
+                "provider": "control", "tree": tree, "profile": profile, "validation_mode": "strict",
+                "problems": [], "outcomes": {"Passed": 1}, "devices": [{
+                    "device": {"Adapter": "llvmpipe"}, "instances": [{"layer_spec": 4, "layer_version": 1}],
+                    "driver": {"driver_id": 13, "driver_version": 1, "api_version": 2}}]}))
+            runtime = root / "profile.json"
+            runtime.write_text(json.dumps(profile))
+            HEADLESS["freeze"](root, suite)
+            receipt = HEADLESS["verify_reference"](root, runtime)
+            self.assertEqual({path.name for path in committed}, set(receipt["grids"]))
+
+            runtime.write_text(json.dumps({"driver": "substituted-driver"}))
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime)
+            runtime.write_text(json.dumps(profile))
+
+            changed = target / committed[0].name
+            changed.write_bytes(changed.read_bytes() + b"\n")
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime)
 
 
 if __name__ == "__main__":

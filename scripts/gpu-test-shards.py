@@ -633,8 +633,13 @@ def cmd_comparison_filter(args):
     print(f"({selection})&VulkanFixture!=Required")
 
 
+def cmd_headless_scopes(_args):
+    print(f"shards={json.dumps([*shards('vulkan-native'), 'sync'], separators=(',', ':'))}")
+
+
 COMMANDS = {
     "comparison-filter": cmd_comparison_filter,
+    "headless-scopes": cmd_headless_scopes,
     "expand": cmd_expand,
     "filter": cmd_filter,
     "solution": cmd_solution,

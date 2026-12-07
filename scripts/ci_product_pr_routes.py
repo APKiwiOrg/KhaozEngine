@@ -13,6 +13,7 @@ FULL_PR_NON_TEST_SKIPS = (
     'GPU / Build: Linux x64 native stage', 'GPU / Build: macOS ARM64 native stage',
     'GPU / Build: Windows x64 native stage', 'GPU / Verify native stage for the Metal candidate',
     'GPU / Vulkan sync workflow', 'GPU / vulkan-window-system-probe',
+    'GPU / vulkan-headless-linux-arm64', 'GPU / vulkan-headless-windows', 'GPU / metal-packed-macos-15',
     'GPU / ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite',
 )
 

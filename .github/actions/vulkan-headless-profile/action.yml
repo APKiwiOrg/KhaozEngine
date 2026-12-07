@@ -1,0 +1,52 @@
+name: Prepare a hosted headless Vulkan profile
+description: Install pinned lavapipe and its validation layer, then build the Vulkan audit library.
+runs:
+  using: composite
+  steps:
+    - name: Provision Linux arm64
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        mkdir -p TestResults
+        bash native/probes/window-system/setup-linux.sh arm64 | tee TestResults/provisioning.log
+    - name: Build the Linux Vulkan audit library
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        export KE_VULKAN_SUITE_SYSTEM_LOADER="$KE_WSI_VULKAN_LOADER"
+        export KE_VULKAN_SUITE_LOADER="$RUNNER_TEMP/vulkan-suite-loader.so"
+        c++ -std=c++20 -fPIC -shared -fvisibility=hidden -Wall -Wextra -Werror \
+          -I native/third_party/vulkan-headers/include scripts/vulkan-suite-loader.cpp \
+          -Wl,--no-as-needed "$KE_VULKAN_SUITE_SYSTEM_LOADER" -ldl -o "$KE_VULKAN_SUITE_LOADER"
+        printf '%s\n' "KE_VULKAN_SUITE_SYSTEM_LOADER=$KE_VULKAN_SUITE_SYSTEM_LOADER" \
+          "KE_VULKAN_SUITE_LOADER=$KE_VULKAN_SUITE_LOADER" \
+          "KHAOZ_NATIVE_VULKAN_LOADER=$KE_VULKAN_SUITE_LOADER" >> "$GITHUB_ENV"
+    - name: Provision Windows x64
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Force TestResults | Out-Null
+        native/probes/window-system/setup-windows.ps1 "$env:RUNNER_TEMP/vulkan-profile" |
+          Tee-Object -FilePath TestResults/provisioning.log
+    - name: Build the Windows Vulkan audit library
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+          -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if (-not $vs) { throw 'No Visual Studio x64 toolchain was found' }
+        & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+        $audit = "$env:RUNNER_TEMP/vulkan-suite-loader.dll"
+        cl.exe /nologo /std:c++20 /EHsc /W4 /WX /LD /I native/third_party/vulkan-headers/include `
+          "/Fo$env:RUNNER_TEMP/vulkan-suite-loader.obj" scripts/vulkan-suite-loader.cpp /link "/OUT:$audit"
+        "KE_VULKAN_SUITE_SYSTEM_LOADER=$env:KHAOZ_NATIVE_VULKAN_LOADER", "KE_VULKAN_SUITE_LOADER=$audit",
+          "KHAOZ_NATIVE_VULKAN_LOADER=$audit", "VK_DRIVER_FILES=$env:KE_WSI_LAVAPIPE_ICD",
+          "VK_ICD_FILENAMES=$env:KE_WSI_LAVAPIPE_ICD", "VK_LAYER_PATH=$(Split-Path $env:KE_WSI_VALIDATION_MANIFEST)",
+          'VULKAN_SUITE_PYTHON=python' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+    - name: Record the loaded profile inputs
+      shell: bash
+      run: |
+        "${VULKAN_SUITE_PYTHON:-python3}" -B scripts/vulkan-headless-evidence.py profile TestResults/profile.json

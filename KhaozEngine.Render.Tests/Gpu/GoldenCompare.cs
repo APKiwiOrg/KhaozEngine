@@ -79,14 +79,14 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>
         /// Capture-and-check entry point. Downsamples <paramref name="rgba"/>; when <c>KE_UPDATE_GOLDENS=1</c>
         /// writes the reference for <paramref name="name"/> and skips the assert, otherwise compares against the
-        /// committed reference and fails listing the worst-offending cells. On failure / missing golden / bake it
+        /// selected reference and fails listing the worst-offending cells. On failure / missing golden / bake it
         /// also writes viewable PNG evidence (see the internal overload) so the outcome can be eyeballed without
         /// re-running: the got frame, the reconstructed want image, and a per-cell diff heat map.
         /// </summary>
         public static void AssertOrUpdate(string name, byte[] rgba, int w, int h)
         {
             KhaozEngine.Gpu.GpuBackendKind kind = KhaozEngine.Gpu.GpuBackendSelector.Select();
-            AssertOrUpdate(name, rgba, w, h, GoldenDir(), EvidenceDir(), GoldenBackendToken(kind),
+            AssertOrUpdate(name, rgba, w, h, GoldenDir(kind), EvidenceDir(), GoldenBackendToken(kind),
                 Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1",
                 BakeRefusal(kind, Environment.GetEnvironmentVariable(FamilyOverrideEnvVar) == "1"));
         }
@@ -322,21 +322,23 @@ namespace KhaozEngine.Tests.Gpu
         /// software rasterizer (lavapipe, WARP) won't match Metal pixel-for-pixel, and since <c>17.41.0</c> each
         /// IMPLEMENTATION of an API gets one too, seeded as a byte-identical copy of the incumbent's. Using
         /// <see cref="CallerFilePathAttribute"/> makes the path independent of <c>dotnet test</c>'s working
-        /// directory and the build output layout, so generated references and checks always hit the committed
-        /// source tree.
+        /// directory and the build output layout. Hosted Windows Vulkan qualification uses its frozen reference.
         /// </summary>
         public static string GoldenPath(string name, [CallerFilePath] string thisFile = "")
         {
             // Through GoldenBackendToken, the same as the compare/bake site above. These are the TWO places the
             // kind becomes a filename, and a copy that derived it differently would have a bake path and a compare
             // path disagreeing about which family a backend belongs to.
-            string backend = GoldenBackendToken(KhaozEngine.Gpu.GpuBackendSelector.Select());
-            return Path.Combine(GoldenDir(thisFile), name + "." + backend + ".txt");
+            var kind = KhaozEngine.Gpu.GpuBackendSelector.Select();
+            return Path.Combine(GoldenDir(kind, thisFile), name + "." + GoldenBackendToken(kind) + ".txt");
         }
 
-        /// <summary>The committed goldens directory next to this source file (<c>Gpu/goldens/</c>).</summary>
-        static string GoldenDir([CallerFilePath] string thisFile = "")
-            => Path.Combine(Path.GetDirectoryName(thisFile)!, "goldens");
+        static string GoldenDir(KhaozEngine.Gpu.GpuBackendKind kind, [CallerFilePath] string thisFile = "")
+        {
+            string? reference = kind == KhaozEngine.Gpu.GpuBackendKind.VulkanNative
+                ? Environment.GetEnvironmentVariable("KE_VULKAN_GOLDEN_REFERENCE") : null;
+            return string.IsNullOrEmpty(reference) ? Path.Combine(Path.GetDirectoryName(thisFile)!, "goldens") : reference;
+        }
 
         /// <summary>
         /// Where failure-evidence PNGs are written: the <c>KE_GOLDEN_EVIDENCE_DIR</c> env var if set, else

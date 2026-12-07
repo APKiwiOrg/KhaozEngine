@@ -351,6 +351,15 @@ Both reads exclude the current run and refuse an unfinished match, naming it in 
 Removing an unrelated label starts only `CI passed`, which performs the same lookup. Like other
 pull request checks, a carried verdict is not re-tested when the base branch moves.
 
+## Dispatch-only GPU qualification
+
+Product CI calls the ordinary GPU matrix for pull requests. The hosted headless Vulkan and
+packed Metal qualification routes run only through their own `cross-platform-gpu.yml` dispatch
+selections. The full PR verdict allows each of their skipped caller jobs by display name through
+`FULL_PR_NON_TEST_SKIPS`. The Product CI tooling fixture checks that this list covers every
+dispatch-only caller job. Route inputs and receipts are documented in the
+[cross-platform guide](../CROSS-PLATFORM.md#dedicated-hosted-headless-qualification).
+
 ## As implemented
 
 `KhaozEngine.TestSupport` ended dependency-free: zero `ProjectReference`s, not even the `Primitives`

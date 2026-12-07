@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gpu_suite_stage import stage_hosts as stage_gpu_hosts
+from gpu_suite_stage import check_qualification, stage_hosts as stage_gpu_hosts
+from native_source import pack_source_identity
 from vulkan_suite_findings import validation_findings
 from vulkan_suite_lifecycle import SUITE, check_lifecycle
 from vulkan_suite_attribution import classify
@@ -78,7 +79,8 @@ def observations(directory, provider, digest, validation, hosts, problems):
 def receipt(provider, directory, results, discovery, digest, validation, scope, roster):
     problems = []
     inventory = discoveries(discovery)
-    rows = list(result_rows(sorted(results.glob("*.trx"))))
+    assemblies = {row[0].casefold(): row[0] for row in inventory} if sys.platform == "win32" else None
+    rows = list(result_rows(sorted(results.glob("*.trx")), assemblies=assemblies))
     totals = Counter(row["outcome"] for row in rows)
     if not inventory or not (totals["Passed"] or totals["Failed"]):
         problems.append("EMPTY_SELECTION")
@@ -165,6 +167,7 @@ def main():
     stage = commands.add_parser("stage")
     stage.add_argument("library", type=Path)
     stage.add_argument("--checkout", type=Path, default=Path.cwd())
+    stage.add_argument("--qualification", type=Path)
     check = commands.add_parser("check")
     check.add_argument("provider", choices=PROVIDERS)
     check.add_argument("observations", type=Path)
@@ -174,9 +177,15 @@ def main():
     check.add_argument("--discovery", type=Path, required=True)
     check.add_argument("--validation", choices=["strict", "sync"], required=True)
     check.add_argument("--scope", required=True)
+    check.add_argument("--profile", type=Path)
     args = parser.parse_args()
     if args.command == "stage":
-        stage_hosts(args.library, args.checkout)
+        if args.qualification:
+            qualified = json.loads(args.qualification.read_text(encoding="utf-8"))
+            check_qualification(qualified, pack_source_identity(), args.library, qualified["rid"])
+            stage_gpu_hosts(args.library, args.checkout, qualified["rid"])
+        else:
+            stage_hosts(args.library, args.checkout)
         return 0
     if (args.provider == "candidate") != bool(args.library):
         parser.error("A verified library is required for the candidate")
@@ -187,8 +196,11 @@ def main():
     result["validation_mode"] = args.validation
     result["tree"] = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
     result["native_inputs"] = subprocess.check_output(["git", "rev-parse", "HEAD:native"], text=True).strip()
-    result["packages"] = subprocess.check_output(["dpkg-query", "-W", "-f=${Package}=${Version}\n", *PACKAGES],
-                                                  text=True).splitlines()
+    if args.profile:
+        result["profile"] = json.loads(args.profile.read_text(encoding="utf-8"))
+    else:
+        result["packages"] = subprocess.check_output(["dpkg-query", "-W", "-f=${Package}=${Version}\n", *PACKAGES],
+                                                      text=True).splitlines()
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(f"Vulkan {args.provider} {args.validation}: {result['outcomes']}, "
           f"{result['validation_errors']} errors, {len(result['refusals'])} classified refusals")

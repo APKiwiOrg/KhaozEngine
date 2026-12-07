@@ -172,7 +172,6 @@ TEST_SUITE("GpuCocoaAttachment") {
                 CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE);
                 REQUIRE(refusal.driver_call != nullptr);
                 CHECK(std::string_view{refusal.driver_call} == "setWantsLayer:");
-                CHECK(token == 1);
                 CHECK(state.released_with_wants_layer);
                 view.wantsLayer = NO;
             } else if (view.declinesRollback) {

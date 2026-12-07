@@ -25,10 +25,14 @@ internal readonly record struct PhysicsSelection
     internal int MaximumWork { get; }
     internal int? StaticTarget { get; init; }
 
-    internal bool Allows(in AdmittedColliderLeaf leaf) => leaf.Dynamic
-        ? Filter.Mobility != QueryMobility.Statics && StaticTarget is null
-        : Filter.Mobility != QueryMobility.Dynamics && (StaticTarget is null || StaticTarget == leaf.LogicalBodyId) &&
-            _excludedStaticBodyIds.Span.BinarySearch(leaf.LogicalBodyId) < 0;
+    internal bool AllowsDynamics => Filter.Mobility != QueryMobility.Statics && StaticTarget is null;
+    internal int StaticExclusionCount => _excludedStaticBodyIds.Length;
+
+    internal bool Allows(in AdmittedColliderLeaf leaf) => leaf.Dynamic ? AllowsDynamics : AllowsStatic(leaf.LogicalBodyId);
+
+    internal bool AllowsStatic(int id) =>
+        Filter.Mobility != QueryMobility.Dynamics && (StaticTarget is null || StaticTarget == id) &&
+            _excludedStaticBodyIds.Span.BinarySearch(id) < 0;
 
     private static int[] SortedCopy(ReadOnlySpan<int> exclusions)
     {

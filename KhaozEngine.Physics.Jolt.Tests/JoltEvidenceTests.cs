@@ -335,6 +335,58 @@ public sealed class JoltEvidenceTests
     }
 
     [NativeFact]
+    [Trait("Issue", "2128")]
+    public void WarmSweepEligibilityWorkIsIndependentOfUnrelatedInstalledStatics()
+    {
+        const int unrelatedCount = 128;
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { BodyCapacity = unrelatedCount + 2 });
+        var sphere = new SphereShape(0.5f);
+        world.AddStatic(Box, Pose.Identity);
+        world.AddStatic(sphere, Pose.At(new Vector3(16, 0, 0)));
+        var start = Pose.At(RayOrigin);
+        var displacement = new Vector3(0, -2, 0);
+        var dimensions = new CapsuleQueryDimensions(Probe.Radius, Probe.Length);
+
+        var sparse = ReadWarm(out var sparseWork);
+        Assert.Equal(CapsuleSweepStatus.Hit, sparse.Status);
+        for (int i = 0; i < unrelatedCount; ++i)
+            world.AddStatic(i % 2 == 0 ? Box : sphere, Pose.At(new Vector3(32 + i * 2, 0, 0)));
+
+        var dense = ReadWarm(out var denseWork);
+        Assert.Equal(sparse, dense);
+        Assert.Equal(sparseWork.AdmissionVisits, denseWork.AdmissionVisits);
+
+        CapsuleSweepResult ReadWarm(out CapsuleSweepWork work)
+        {
+            world.SweepCapsuleCertified(Probe, start, displacement);
+            return world.SweepWithBudgetForTests(null, dimensions, start, displacement, QueryFilter.StaticsOnly,
+                CapsuleGeneralSweepPolicy.MaximumDescendants, out work);
+        }
+    }
+
+    [NativeFact]
+    [Trait("Issue", "2128")]
+    public void RepublishedSweepsUseTheNewInventoryWhenBothSnapshotBuffersAreReused()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(Box, Pose.Identity);
+        var start = Pose.At(RayOrigin);
+        var displacement = new Vector3(0, -2, 0);
+        CapsuleSweepResult Sweep() => world.SweepCapsuleCertified(Probe, start, displacement);
+        var expected = Sweep();
+        Assert.Equal(CapsuleSweepStatus.Hit, expected.Status);
+
+        var far = Pose.At(new Vector3(CapsuleGeneralSweepPolicy.MaximumStoredCoordinate + 1, 0, 0));
+        StaticHandle outside = world.AddStatic(Box, far);
+        Assert.Equal(CapsuleSweepStatus.Unresolved, Sweep().Status);
+
+        world.RemoveStatic(outside);
+        Assert.Equal(expected, Sweep());
+        world.AddStatic(Box, Pose.At(new Vector3(16, 0, 0)));
+        Assert.Equal(expected, Sweep());
+    }
+
+    [NativeFact]
     public void InstalledIndexMatchesExhaustiveClosedBoxSelection()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

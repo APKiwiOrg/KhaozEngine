@@ -21,7 +21,7 @@ public sealed partial class JoltPhysicsWorld
                 if (!TryPlace(inventory[i], rows[order[i]], out leaves[i], ref fullPlacements, rebasing: true))
                     return false;
             profile.PlacedEvidence = profile.Timestamp();
-            _staging.Index.Prepare(_liveSnapshot.Index);
+            _staging.Prepare(_liveSnapshot);
             work = new(fullPlacements, 0);
             snapshot = _staging;
             return true;

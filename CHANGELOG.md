@@ -200,6 +200,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The Jolt world maintains its broadphase while bodies install, so queries on a dense installation before the first
   simulation step no longer walk Jolt's unmaintained insertion tree. Navigation capture over a freshly installed
   world depends on this. [#2126](https://github.com/APKiwiOrg/KhaozEngine/issues/2126)
+- Jolt certified capsule sweeps read an eligibility summary built once per published evidence snapshot instead of
+  walking the whole static inventory twice per query, so their admission cost no longer grows with unrelated installed
+  statics. Proof results and refusals are unchanged. [#2128](https://github.com/APKiwiOrg/KhaozEngine/issues/2128)
 - `khaoz_physics_read` adds `KHAOZ_RECORD_LEAF_EVIDENCE`, `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE`,
   `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` and `KHAOZ_RECORD_LIVE_ORIGIN`. The leaf selectors return
   `khaoz_leaf_evidence` rows. Rebase preview takes a `khaoz_rebase_evidence` request with the target origin

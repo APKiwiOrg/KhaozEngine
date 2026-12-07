@@ -1214,6 +1214,8 @@ existing CPU completion and emission seams. This adds no runtime dependency. The
 references both native and legacy render adapters and is excluded from the solution and public CI.
 MapDoc.Render3D also grants Render.Tests test-only friend access to observe the guarded adapter boundary.
 MapDoc grants that test assembly access to its canonical JSON text options for linked native fixtures.
+`KhaozEngine.WorldData.Tests` references MapDoc and TileWorld and uses their internal production
+writer options as the managed oracle for the native worlddata JSON fixtures.
 Terrain.Render3D already carries the neutral Physics seam, so this adapter is a deliberate combined
 MapDoc/Physics consumer. Foundation, Server and the GPU-free native builders remain independent.
 

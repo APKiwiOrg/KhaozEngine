@@ -834,9 +834,12 @@ exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP control
 Math calls preserve those controls and may raise IEEE status flags.
 
 The internal JSON reader uses yyjson to accept comments and trailing commas. Nodes and their
-text views borrow the owning document. Number nodes preserve their original tokens.
-The numeric parser uses fast_float to round a complete JSON number directly to its requested
+text views borrow the document during the read callback. Number nodes preserve their original
+tokens. Within that callback, fast_float rounds complete JSON numbers directly to the requested
 IEEE width on every RID. A rejected token leaves the destination unchanged.
+
+Each document read and write callback runs with round-to-nearest and subnormals enabled.
+The boundary restores the caller's floating-point controls and status flags after the callback.
 
 The canonical writer matches MapDoc and TileWorld token text. The compact and two-space
 indented modes share .NET shortest round-trip numbers and default JavaScript string escaping.

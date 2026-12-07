@@ -7,19 +7,56 @@
 #include <cstdint>
 #include <limits>
 
+#if defined(__x86_64__) || defined(_M_X64)
+#include <xmmintrin.h>
+#endif
+
 namespace khaoz::test {
 
 class RestoreFpEnvironment {
   public:
     RestoreFpEnvironment() { REQUIRE(std::fegetenv(&original_) == 0); }
-    ~RestoreFpEnvironment() { std::fesetenv(&original_); }
+    ~RestoreFpEnvironment() {
+        std::fesetenv(&original_);
+#if defined(__x86_64__) || defined(_M_X64)
+        _mm_setcsr(mxcsr_);
+#endif
+    }
 
     RestoreFpEnvironment(const RestoreFpEnvironment&) = delete;
     RestoreFpEnvironment& operator=(const RestoreFpEnvironment&) = delete;
 
   private:
     std::fenv_t original_{};
+#if defined(__x86_64__) || defined(_M_X64)
+    std::uint32_t mxcsr_ = _mm_getcsr();
+#endif
 };
+
+#if defined(__x86_64__) || defined(_M_X64) || (defined(__aarch64__) && (defined(__APPLE__) || defined(__GLIBC__)))
+inline constexpr bool can_set_flush_mode = true;
+#else
+inline constexpr bool can_set_flush_mode = false;
+#endif
+
+inline void set_upward_with_flush() {
+    REQUIRE(std::fesetenv(FE_DFL_ENV) == 0);
+    REQUIRE(std::fesetround(FE_UPWARD) == 0);
+#if defined(__x86_64__) || defined(_M_X64)
+    _mm_setcsr(_mm_getcsr() | std::uint32_t{0x8040U});
+#elif defined(__aarch64__) && (defined(__APPLE__) || defined(__GLIBC__))
+    std::fenv_t environment{};
+    REQUIRE(std::fegetenv(&environment) == 0);
+    environment.__fpcr |= (1U << 24U);
+    REQUIRE(std::fesetenv(&environment) == 0);
+#endif
+}
+
+inline int seed_fp_exceptions() {
+    REQUIRE(std::feclearexcept(FE_ALL_EXCEPT) == 0);
+    REQUIRE(std::feraiseexcept(FE_INVALID) == 0);
+    return std::fetestexcept(FE_ALL_EXCEPT);
+}
 
 struct FpObservation {
     int rounding;

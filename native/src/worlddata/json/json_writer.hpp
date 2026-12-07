@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,7 +18,7 @@ struct writer_options {
 
 class writer {
   public:
-    explicit writer(writer_options options = {}) noexcept;
+    [[nodiscard]] static std::string write(writer_options options, const std::function<void(writer&)>& body);
 
     void begin_object();
     void end_object();
@@ -35,9 +36,9 @@ class writer {
     void value(float number);
     void value(double number);
 
-    [[nodiscard]] std::string_view text() const noexcept;
-
   private:
+    explicit writer(writer_options options) noexcept;
+
     enum class scope_kind : std::uint8_t { object, array };
     struct scope {
         scope_kind kind;

@@ -12,6 +12,8 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
+    <ProjectReference Include="../KhaozEngine.MapDoc/KhaozEngine.MapDoc.csproj" />
+    <ProjectReference Include="../KhaozEngine.TileWorld/KhaozEngine.TileWorld.csproj" />
   </ItemGroup>
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
 </Project>

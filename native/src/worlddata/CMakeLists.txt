@@ -15,11 +15,15 @@ target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_nati
 target_include_directories(khaoz_native_objects INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 if(MSVC)
     set(worlddata_fp_options /fp:precise)
+    set(worlddata_fp_environment_options "/FI${PROJECT_SOURCE_DIR}/src/physics/world/fp_environment.hpp")
     target_compile_options(khaoz_native_worlddata_objects PRIVATE /EHsc)
 else()
     set(worlddata_fp_options -ffp-contract=off)
+    set(worlddata_fp_environment_options -frounding-math)
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
+set_property(SOURCE json/json_reader.cpp json/json_writer.cpp "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
+    APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")
 add_library(khaoz_yyjson STATIC "${worlddata_vendor}/yyjson/src/yyjson.c")
@@ -51,7 +55,7 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/json/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/json/${fixture}" COPYONLY)
     endforeach()
-    khaoz_add_doctest(worlddata.Json 6 --test-suite=worlddata_json)
+    khaoz_add_doctest(worlddata.Json 7 --test-suite=worlddata_json)
     set_tests_properties(worlddata.Json PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
     add_executable(khaoz_native_worldstore_layout_fixture "${PROJECT_SOURCE_DIR}/tests/worldstore_layout_fixture.c")

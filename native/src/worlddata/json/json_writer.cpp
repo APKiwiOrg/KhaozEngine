@@ -1,5 +1,7 @@
 #include "json_writer.hpp"
 
+#include "common/fp_scope.hpp"
+
 #include "dotnet_number_text.hpp"
 #include "js_escape.hpp"
 
@@ -7,6 +9,7 @@
 #include <charconv>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace khaoz::worlddata::json {
 namespace {
@@ -138,6 +141,14 @@ template <typename Float> void writer::floating(Float number) {
 void writer::value(float number) { floating(number); }
 void writer::value(double number) { floating(number); }
 
-std::string_view writer::text() const noexcept { return text_; }
+std::string writer::write(writer_options options, const std::function<void(writer&)>& body) {
+    const fp::FpScope document_fp;
+    writer output(options);
+    body(output);
+    if (output.text_.empty() || !output.scopes_.empty()) {
+        throw std::logic_error("The JSON document is incomplete");
+    }
+    return std::move(output.text_);
+}
 
 } // namespace khaoz::worlddata::json

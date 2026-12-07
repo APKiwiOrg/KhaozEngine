@@ -1,9 +1,12 @@
+#include "common/fp_scope.hpp"
+#include "fp_test_environment.hpp"
 #include "worlddata/json/dotnet_number_text.hpp"
 #include "worlddata/json/js_escape.hpp"
 #include "worlddata/json/json_reader.hpp"
 #include "worlddata/json/json_writer.hpp"
 
 #include <bit>
+#include <cfenv>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -116,6 +119,7 @@ TEST_SUITE("worlddata_json") {
     }
 
     TEST_CASE("NumberParseMatchesFixtures") {
+        const khaoz::fp::FpScope scope;
         check_number_parse<float, std::uint32_t>("numbers-float.txt");
         check_number_parse<double, std::uint64_t>("numbers-double.txt");
     }
@@ -145,14 +149,14 @@ TEST_SUITE("worlddata_json") {
             auto input = open_fixture(indented ? "canonical-indented.json" : "canonical-compact.json");
             const std::string expected(std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{});
             REQUIRE_FALSE(expected.empty());
-            writer output({.indented = indented, .newline = line_ending::lf});
-            write_sample(output);
+            const auto actual = writer::write({.indented = indented, .newline = line_ending::lf}, write_sample);
             CAPTURE(indented);
-            REQUIRE(output.text() == expected);
+            REQUIRE(actual == expected);
         }
     }
 
     TEST_CASE("FloatParseNeverDoubleRounds") {
+        const khaoz::fp::FpScope scope;
         struct midpoint_row {
             std::string_view text;
             std::uint32_t direct;
@@ -175,24 +179,74 @@ TEST_SUITE("worlddata_json") {
     }
 
     TEST_CASE("ReaderPreservesJsoncTokens") {
-        const reader json(R"({
-            // Numbers preserve their original spelling.
+        constexpr std::string_view source = R"({
             "items": [-0, 12.3000e+04, 1E+4000, /* note */ true, null, "a\u0000b",],
-        })");
-        REQUIRE(json.valid());
-        const auto root = json.root();
-        CHECK((root.kind() == value_kind::object));
-        const auto items = root.find("items");
-        REQUIRE(items.size() == 6);
-        CHECK((items.at(0).kind() == value_kind::number));
-        CHECK(items.at(0).number_text() == "-0");
-        CHECK(items.at(1).number_text() == "12.3000e+04");
-        CHECK(items.at(2).number_text() == "1E+4000");
-        CHECK(items.at(3).boolean().value_or(false));
-        CHECK((items.at(4).kind() == value_kind::null));
-        CHECK(items.at(5).string() == std::string_view("a\0b", 3));
-        CHECK((items.at(6).kind() == value_kind::missing));
-        CHECK((root.find("missing").kind() == value_kind::missing));
-        CHECK_FALSE(reader("[1, 02]").valid());
+        })";
+        REQUIRE(reader::read(source, [](node root) {
+            CHECK((root.kind() == value_kind::object));
+            const auto items = root.find("items");
+            REQUIRE(items.size() == 6);
+            CHECK((items.at(0).kind() == value_kind::number));
+            CHECK(items.at(0).number_text() == "-0");
+            CHECK(items.at(1).number_text() == "12.3000e+04");
+            CHECK(items.at(2).number_text() == "1E+4000");
+            CHECK(items.at(3).boolean().value_or(false));
+            CHECK((items.at(4).kind() == value_kind::null));
+            CHECK(items.at(5).string() == std::string_view("a\0b", 3));
+            CHECK((items.at(6).kind() == value_kind::missing));
+            CHECK((root.find("missing").kind() == value_kind::missing));
+        }));
+        CHECK_FALSE(reader::read("[1, 02]", [](node) { FAIL("Invalid JSON reached the visitor"); }));
+    }
+
+    TEST_CASE("JsonDocumentsRestoreTheCallerFloatingPointEnvironment") {
+        const khaoz::test::RestoreFpEnvironment restore;
+        khaoz::test::set_upward_with_flush();
+        const auto caller = khaoz::test::observe_fp();
+        REQUIRE(caller.rounding == FE_UPWARD);
+        if constexpr (khaoz::test::can_set_flush_mode) {
+            REQUIRE(caller.subnormal_input == 0U);
+            REQUIRE(caller.subnormal_output == 0U);
+        }
+        const int caller_exceptions = khaoz::test::seed_fp_exceptions();
+        REQUIRE(caller_exceptions == FE_INVALID);
+
+        const auto check_caller = [&] {
+            CHECK(std::fetestexcept(FE_ALL_EXCEPT) == caller_exceptions);
+            const auto after = khaoz::test::observe_fp();
+            CHECK(after.rounding == caller.rounding);
+            CHECK(after.midpoint == caller.midpoint);
+            CHECK(after.subnormal_input == caller.subnormal_input);
+            CHECK(after.subnormal_output == caller.subnormal_output);
+        };
+
+        float ordinary{};
+        float tiny{};
+        double wide{};
+        constexpr std::string_view source = "[0.1,1E-45,5E-324]";
+        REQUIRE(reader::read(source, [&](node root) {
+            CHECK(std::fetestexcept(FE_ALL_EXCEPT) == 0);
+            khaoz::test::check_solver_fp(khaoz::test::observe_fp());
+            CHECK(parse_number(root.at(0).number_text(), ordinary));
+            CHECK(parse_number(root.at(1).number_text(), tiny));
+            CHECK(parse_number(root.at(2).number_text(), wide));
+        }));
+        CHECK(std::bit_cast<std::uint32_t>(ordinary) == 0x3DCCCCCDU);
+        CHECK(std::bit_cast<std::uint32_t>(tiny) == 1U);
+        CHECK(std::bit_cast<std::uint64_t>(wide) == 1U);
+        check_caller();
+
+        REQUIRE(khaoz::test::seed_fp_exceptions() == caller_exceptions);
+        const auto written = writer::write({}, [&](writer& output) {
+            CHECK(std::fetestexcept(FE_ALL_EXCEPT) == 0);
+            khaoz::test::check_solver_fp(khaoz::test::observe_fp());
+            output.begin_array();
+            output.value(ordinary);
+            output.value(tiny);
+            output.value(wide);
+            output.end_array();
+        });
+        CHECK(written == source);
+        check_caller();
     }
 }

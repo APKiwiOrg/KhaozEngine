@@ -4,9 +4,13 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using KhaozEngine.MapDoc;
+using KhaozEngine.TileWorld;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData;
@@ -20,14 +24,13 @@ public sealed class JsonFixtureParityTests
     public void FixturesMatchSystemTextJson()
     {
         foreach ((string file, string expected) in GenerateFixtures())
-            Assert.Equal(Encoding.UTF8.GetBytes(expected), File.ReadAllBytes(Path.Combine(FixtureDirectory, file)));
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), ReadFixture(file));
 
-        foreach (bool indented in new[] { false, true })
-        {
-            byte[] fixture = File.ReadAllBytes(Path.Combine(FixtureDirectory, SampleFile(indented)));
-            byte[] actual = Encoding.UTF8.GetBytes(Render(TileWorldOptions(indented), WriteSample));
-            Assert.Equal(fixture, actual);
-        }
+        byte[] compact = ReadFixture(SampleFile(false));
+        byte[] indented = ReadFixture(SampleFile(true));
+        Assert.Equal(compact, RenderTileWorld(TileWorldJson.Region));
+        Assert.Equal(indented, RenderTileWorld(TileWorldJson.Manifest));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(compact)), MapCanonical.HashHex(WriteSample));
 
         foreach (string value in StringCases())
         {
@@ -175,10 +178,27 @@ public sealed class JsonFixtureParityTests
     }
 
     private static JsonWriterOptions MapDocOptions(bool indented) => indented
-        ? new() { Indented = true, NewLine = "\n" }
-        : new() { SkipValidation = true };
+        ? MapJsonTextOptions.IndentedWriter
+        : MapCanonical.HashWriterOptions;
 
-    private static JsonWriterOptions TileWorldOptions(bool indented) => new() { Indented = indented, NewLine = "\n" };
+    private static byte[] ReadFixture(string name) => File.ReadAllBytes(Path.Combine(FixtureDirectory, name));
+
+    private static byte[] RenderTileWorld(JsonSerializerOptions productionOptions)
+    {
+        var options = new JsonSerializerOptions(productionOptions) { Converters = { new SampleConverter() } };
+        return JsonSerializer.SerializeToUtf8Bytes(new SampleDocument(), options);
+    }
+
+    private sealed class SampleDocument;
+
+    private sealed class SampleConverter : JsonConverter<SampleDocument>
+    {
+        public override SampleDocument Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, SampleDocument value, JsonSerializerOptions options)
+            => WriteSample(writer);
+    }
 
     private static string SampleFile(bool indented) => indented ? "canonical-indented.json" : "canonical-compact.json";
 

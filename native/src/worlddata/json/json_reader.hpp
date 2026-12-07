@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -32,11 +33,11 @@ class node {
 
 class reader {
   public:
-    explicit reader(std::string_view text) noexcept;
-    [[nodiscard]] bool valid() const noexcept;
-    [[nodiscard]] node root() const noexcept;
+    [[nodiscard]] static bool read(std::string_view text, const std::function<void(node)>& visit);
 
   private:
+    explicit reader(std::string_view text) noexcept;
+
     struct doc_deleter {
         void operator()(yyjson_doc* document) const noexcept;
     };
@@ -44,6 +45,7 @@ class reader {
     std::unique_ptr<yyjson_doc, doc_deleter> document_;
 };
 
+// Call inside a document read, which establishes the canonical FP environment.
 [[nodiscard]] bool parse_number(std::string_view text, float& value) noexcept;
 [[nodiscard]] bool parse_number(std::string_view text, double& value) noexcept;
 

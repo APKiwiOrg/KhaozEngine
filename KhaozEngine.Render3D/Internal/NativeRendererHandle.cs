@@ -28,12 +28,14 @@ internal sealed unsafe class NativeRendererHandle : SafeHandle
             throw new NativeRendererException(NativeRendererRefusal.ProviderNotNative,
                 "Native scene rendering requires a C++ candidate GPU provider.") { Backend = device.Backend };
 
+        var backend = NativeBundlePrograms.DeclaredBackend(device.Backend);
         var owner = new NativeRendererHandle(device, gpu.NativeToken);
         var desc = new khaoz_render_renderer_desc
         {
             size = (uint)sizeof(khaoz_render_renderer_desc),
             version = KhaozNative.KHAOZ_RENDER_DESCRIPTOR_VERSION,
             device = owner._deviceToken,
+            backend = (uint)backend,
         };
         try
         {

@@ -36,7 +36,8 @@ internal static unsafe class NativeBundlePrograms
     {
         GpuBackendKind.VulkanNative => KHAOZ_GPU_BACKEND_VULKAN,
         GpuBackendKind.MetalNative => KHAOZ_GPU_BACKEND_METAL,
-        _ => throw new ArgumentOutOfRangeException(nameof(backend), backend, "The backend has no native renderer shader format."),
+        _ => throw new NativeRendererException(NativeRendererRefusal.ProviderNotNative,
+            "The backend has no native renderer shader format.") { Backend = backend },
     };
 
     internal static NativeBundleProgramResult[] Register(ulong renderer, GpuBackendKind backend, bool eager = false)

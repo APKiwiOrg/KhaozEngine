@@ -32,6 +32,27 @@ public sealed class NativeSceneRendererTests
         AssertFrame(device);
     }
 
+    [MetalCandidateFact]
+    public void MetalFrameRendererAcceptsTheMetalBundle()
+    {
+        using var device = new CppMetalProvider().CreateHeadless().Device;
+        using var texture = MakeTarget(device);
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var commands = device.Factory.CreateCommandList();
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
+        scene.Begin();
+        scene.PrepareFrame(Width, Height);
+
+        ulong renderer;
+        using (GpuRecording.Open(device, commands, nameof(MetalFrameRendererAcceptsTheMetalBundle)))
+        {
+            var refusal = Assert.Throws<NativeRendererException>(() => scene.RenderInternal(commands, Width, Height, target));
+            renderer = refusal.RendererToken;
+        }
+
+        NativeBundlePrograms.Register(renderer, GpuBackendKind.MetalNative);
+    }
+
     [NativeFact]
     public void WarmVulkanBackHalfAllocatesNoManagedBytes()
     {

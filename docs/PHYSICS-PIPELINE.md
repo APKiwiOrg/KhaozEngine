@@ -61,6 +61,11 @@ support plane proves clearance throughout the cast. The legacy mover also checks
 a clear pose before moving along a kinematic box top, so start contact can preserve support without
 blocking horizontal travel.
 
+Jolt maintains its broadphase incrementally during body installation. Individually installed bodies
+otherwise accumulate at the root until the first simulation step. Bounded navigation capture can
+query the world before it steps, so the native world periodically lets Jolt reorganize its spatial
+index without advancing simulation time or changing the published geometry.
+
 ### Jolt box faces
 
 For an upright capsule at the interior of a Jolt box face, the raw query answers from the ideal face

@@ -21,6 +21,9 @@ and NativeAOT support. See the [native physics contract](../native/README.md#phy
 query behavior, installation limits and same-build checkpoint tooling. Restore checks the envelope origin against
 the live native frame before publishing any query evidence.
 
+The native world maintains Jolt's broadphase as bodies are installed, so navigation capture can
+query a dense installation before the first simulation step.
+
 Ordinary upright capsule queries use ideal aligned planes for interior box faces when the stored
 body and leaf quaternions each describe a cube rotation. An authored quarter turn qualifies only if
 its stored nonzero components have equal magnitudes. Jolt stores compound child rotations as XYZ

@@ -17,9 +17,10 @@ SHA-256-pinned release archives on every shipping RID. CI caches the archives by
 that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
 the recorded tool versions, compiler and build image with the recipe. The macOS and Windows
 compiler and image rules allow the hosted runner's AppleClang and MSVC versions to roll.
-Windows builds that select `worlddata` use the recipe's clang-cl for the vendored CORE-MATH C files
-and link the matching static compiler builtins. The rest of the library builds with MSVC.
-For a local Windows build, point `KHAOZ_NATIVE_CORE_MATH_CLANG_CL` at clang-cl from that LLVM release.
+Qualified Windows builds with `worlddata` extract LLVM from the recipe's verified archive into the build
+directory. The stage records the LLVM version and archive SHA-256. Pass `--archive-cache` to reuse the
+download. Clang-cl builds the vendored CORE-MATH C files and links the matching static builtins into the
+MSVC library. For a local CMake build, set `KHAOZ_NATIVE_CORE_MATH_CLANG_CL` to that release's clang-cl.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |

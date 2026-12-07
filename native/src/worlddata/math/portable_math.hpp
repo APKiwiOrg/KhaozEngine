@@ -16,4 +16,4 @@ double acos(double value) noexcept;
 double pow(double value, double exponent) noexcept;
 double log2(double value) noexcept;
 
-}
+} // namespace khaoz::worlddata::math

@@ -1,6 +1,6 @@
 """Audit the production compiler options for every native translation unit."""
 
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from compile_commands import compile_arguments, compiler_options
 
@@ -94,9 +94,23 @@ def worldmath_machine_options(entry, clang):
     require(not options & {"/fp:fast", "-fp:fast", "/fp:contract", "-fp:contract"},
             f"{source}: unexpected MSVC floating-point option")
     required = {"/clang:-march=x86-64", "/clang:-fno-fast-math", "/clang:-ffp-contract=off"}
-    found = {option.casefold().replace("-clang:", "/clang:", 1)
-             for option in machine_options("win-x64", entry)}
-    require(found == required, f"{source}: expected x86-64, no fast-math and no implicit contraction")
+    output = PureWindowsPath(entry["output"])
+    expected_dependencies = {"-MD": None, "-MT": output, "-MF": output.with_name(output.name + ".d")}
+    for option in machine_options("win-x64", entry):
+        if not option.casefold().startswith(("/clang:", "-clang:")):
+            raise ValueError(f"{source}: unexpected machine option {option}")
+        forwarded = option[len("/clang:"):]
+        option_key, operand = forwarded[:3], forwarded[3:]
+        if option_key in expected_dependencies:
+            expected = expected_dependencies.pop(option_key)
+            actual = PureWindowsPath(operand) if operand else None
+            require(actual == expected, f"{source}: {option_key} must match the compile edge")
+        elif "/clang:" + forwarded in required:
+            required.remove("/clang:" + forwarded)
+        else:
+            raise ValueError(f"{source}: unexpected Clang forwarding option {option}")
+    require(not expected_dependencies and not required,
+            f"{source}: missing pinned ISA, FP or dependency options")
     return {"/arch:sse2"}
 
 

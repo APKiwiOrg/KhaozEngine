@@ -12,7 +12,7 @@ import unittest
 
 from native_source import NATIVE, pack_source_identity
 from native_notices import MissingVendorNotice, render_notices
-from native_stage import LIBRARIES
+from native_stage import LIBRARIES, StageRefusal, validate, write_inventory
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
 from qualified_build import verify_build
 from test_native_pack import fixture, shipping_domains
@@ -271,6 +271,29 @@ target_link_libraries(khaoz_native_objects INTERFACE khaoz_core_math)
                 MERGE(parts, refused, domains, source)
             self.assertFalse(refused.exists())
 
+    def test_windows_worlddata_rejects_missing_or_mismatched_llvm_provenance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            stage = Path(temp) / "stage"
+            entries = fixture(stage, domains=["worlddata"])
+            entry = entries["win-x64"]
+            for rid in entries.keys() - {"win-x64"}:
+                shutil.rmtree(stage / "lib" / rid)
+                shutil.rmtree(stage / "symbols" / rid)
+            recipe = json.loads((NATIVE / "ci/build-recipe.json").read_text(encoding="utf-8"))
+            llvm = recipe["shipping"]["win-x64"]["build_tools"]["clang-cl"]
+            write_inventory(stage, {"win-x64": entry})
+            validate(stage, ["worlddata"], {"win-x64"}, entry["source"])
+            for evidence in (None, {"version": "0.0.0", "archive_sha256": llvm["sha256"]},
+                             {"version": llvm["version"], "archive_sha256": "0" * 64}):
+                if evidence is None:
+                    entry["toolchain"].pop("worldmath_llvm", None)
+                else:
+                    entry["toolchain"]["worldmath_llvm"] = evidence
+                write_inventory(stage, {"win-x64": entry})
+                with self.subTest(evidence=evidence), self.assertRaises(StageRefusal) as mismatch:
+                    validate(stage, ["worlddata"], {"win-x64"}, entry["source"])
+                self.assertEqual(mismatch.exception.reason, "KHAOZ_STAGE_BUILD_RECIPE")
+
     def test_metal_header_input_requires_the_osx_arm64_notice(self):
         with tempfile.TemporaryDirectory() as temp:
             native = Path(temp)
@@ -331,11 +354,10 @@ target_link_libraries(khaoz_native_objects INTERFACE khaoz_core_math)
             receipt = verify_build(build, rid, ["fixture"], source)
 
             stage = root / "fixture"
-            entries = fixture(stage)
+            entries = fixture(stage, domains=["fixture"])
             parts = root / "parts"
             for entry in entries.values():
                 entry["source"] = source
-                entry["domains"] = ["fixture"]
             entries[rid]["notice_inputs"] = receipt["notice_inputs"]
             split_fixture_parts(stage, entries, parts)
 

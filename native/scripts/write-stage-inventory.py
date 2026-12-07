@@ -32,6 +32,8 @@ def main():
         snapshot = args.build / "source/native"
         receipt = verify_build(args.build, args.rid, domains, source)
         audited = {key: receipt[key] for key in ("target_flags", "compile_database_sha256", "build_library_sha256")}
+        if "worldmath_llvm" in receipt:
+            audited["worldmath_llvm"] = receipt["worldmath_llvm"]
         library = describe_asset(args.stage, library_path(args.rid))
         symbols = [describe_asset(args.stage, path.relative_to(args.stage).as_posix())
                    for path in sorted((args.stage / "symbols" / args.rid).rglob("*")) if path.is_file()]

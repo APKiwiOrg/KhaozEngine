@@ -3,14 +3,16 @@ if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
 endif()
 
 find_program(KHAOZ_NATIVE_CORE_MATH_CLANG_CL NAMES clang-cl REQUIRED)
-execute_process(
-    COMMAND "${KHAOZ_NATIVE_CORE_MATH_CLANG_CL}" /clang:-print-resource-dir
-    OUTPUT_VARIABLE core_math_clang_resources
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    COMMAND_ERROR_IS_FATAL ANY)
-find_file(core_math_builtins clang_rt.builtins-x86_64.lib
-    PATHS "${core_math_clang_resources}/lib/windows"
-    NO_DEFAULT_PATH NO_CACHE REQUIRED)
+if(NOT KHAOZ_NATIVE_CORE_MATH_BUILTINS)
+    execute_process(
+        COMMAND "${KHAOZ_NATIVE_CORE_MATH_CLANG_CL}" /clang:-print-resource-dir
+        OUTPUT_VARIABLE core_math_clang_resources
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY)
+    find_file(KHAOZ_NATIVE_CORE_MATH_BUILTINS clang_rt.builtins-x86_64.lib
+        PATHS "${core_math_clang_resources}/lib/windows"
+        NO_DEFAULT_PATH NO_CACHE REQUIRED)
+endif()
 
 set(core_math_build "${PROJECT_BINARY_DIR}/worldmath-core-math")
 set(core_math_archive "${core_math_build}/khaoz_core_math.lib")
@@ -37,4 +39,4 @@ add_custom_target(khaoz_core_math_build DEPENDS "${core_math_archive}")
 add_library(khaoz_core_math STATIC IMPORTED)
 set_target_properties(khaoz_core_math PROPERTIES IMPORTED_LOCATION "${core_math_archive}")
 add_dependencies(khaoz_core_math khaoz_core_math_build)
-target_link_libraries(khaoz_core_math INTERFACE "${core_math_builtins}")
+target_link_libraries(khaoz_core_math INTERFACE "${KHAOZ_NATIVE_CORE_MATH_BUILTINS}")

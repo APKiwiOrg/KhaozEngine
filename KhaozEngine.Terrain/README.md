@@ -3,9 +3,7 @@
 Render-free analytic terrain. `TerrainField` is the single source of truth for ground height, and it is
 stateless: the height at `(x, z)` depends only on `(x, z, seed)`, never on which neighbour chunks are
 loaded, so the authoritative server and the visual client sample the same field and streamed chunks line
-up regardless of load order. Terrain uses `float` arithmetic and the
-[native worldmath functions](../native/README.md#world-data-domain) for correctly rounded
-transcendental results on every shipping RID.
+up regardless of load order. Plain `float` math throughout.
 
 ## Types
 

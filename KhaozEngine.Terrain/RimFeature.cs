@@ -1,6 +1,5 @@
 using System;
 using System.Numerics;
-using KhaozEngine.Native;
 
 namespace KhaozEngine.Terrain
 {
@@ -83,7 +82,7 @@ namespace KhaozEngine.Terrain
             for (int i = 0; i < _passes.Length; i++)
             {
                 RimPass p = _passes[i];
-                Vector2 dir = new(PortableMath.Cos(p.AngleRadians), PortableMath.Sin(p.AngleRadians));
+                Vector2 dir = new(MathF.Cos(p.AngleRadians), MathF.Sin(p.AngleRadians));
                 Vector2 rel = new(dx, dz);
                 float along = Vector2.Dot(rel, dir);
                 if (along <= 0f) continue;                          // pass opens outward along its heading only

@@ -70,10 +70,6 @@ project references. Physics.Bepu owns the managed BepuPhysics binding. Physics.J
 `KhaozEngine.Physics` and `KhaozEngine.Native`. The native package dependency supplies the RID
 asset with Jolt linked inside the physics domain. Only engine-owned records and tokens cross that ABI.
 
-Terrain references `KhaozEngine.Native` for the internal `PortableMath` wrapper.
-It keeps CORE-MATH behind the [worldmath ABI](../native/README.md#world-data-domain) and passes
-only floating-point scalars across it. The native package supplies the RID asset.
-
 ## Every seam in the engine
 
 | Area | Seam (dependency-free) | Backend(s) | Third-party library |

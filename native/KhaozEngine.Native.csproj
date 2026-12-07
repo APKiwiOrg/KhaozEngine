@@ -21,7 +21,6 @@
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.WorldData.Tests" />
-    <InternalsVisibleTo Include="KhaozEngine.Terrain" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
     <InternalsVisibleTo Include="PhysicsTrace" />
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Native" />

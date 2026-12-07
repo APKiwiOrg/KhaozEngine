@@ -921,8 +921,8 @@ sculpt metadata, and every tile used by the grid and its four normal taps, inclu
 absent tiles. Warm reads borrow the dependency list for the sculpt cell size and allocate
 nothing. Calls for the same chunk and snapshot generation share one in-flight read. They
 receive the same grid or failure status, and a later call can retry a failure. A same-thread
-read of the in-flight key returns `ReentrantRead` with the request. Calls for different keys
-or snapshot generations can build independently.
+read for an active chunk and snapshot returns `ReentrantRead` with the request before taking a
+cache lock. Calls for different keys or snapshot generations can build independently.
 
 The product cache keeps the newest snapshot's grid strong and keeps older grids while readers
 hold them. An older snapshot may rebuild after its last reader releases the grid. Unchanged

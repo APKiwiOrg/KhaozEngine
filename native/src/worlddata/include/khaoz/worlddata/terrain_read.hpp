@@ -59,8 +59,7 @@ class chunk_sample_cache {
 
     friend struct chunk_sample_cache_test_access;
 
-    void (*wait_observer_)(void*) noexcept = nullptr;
-    void* wait_observer_context_ = nullptr;
+    void (*wait_observer_)() noexcept = nullptr;
 
     struct flight;
 

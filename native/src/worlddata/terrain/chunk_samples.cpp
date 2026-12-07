@@ -10,7 +10,7 @@
 #include <condition_variable>
 #include <limits>
 #include <set>
-#include <thread>
+#include <utility>
 
 namespace khaoz::worlddata::terrain {
 namespace {
@@ -57,6 +57,37 @@ std::vector<block_key> chunk_inputs(const chunk_positions& positions, float cell
     return {inputs.begin(), inputs.end()};
 }
 
+class chunk_read_scope {
+  public:
+    struct identity {
+        const chunk_sample_cache* cache;
+        product_key key;
+        const version* snapshot;
+
+        bool operator==(const identity&) const = default;
+    };
+
+    explicit chunk_read_scope(identity request) noexcept
+        : request_(request), previous_(std::exchange(current_, this)) {}
+    ~chunk_read_scope() { current_ = previous_; }
+
+    chunk_read_scope(const chunk_read_scope&) = delete;
+    chunk_read_scope& operator=(const chunk_read_scope&) = delete;
+
+    static bool contains(const identity& request) noexcept {
+        for (auto* active = current_; active; active = active->previous_)
+            if (active->request_ == request)
+                return true;
+        return false;
+    }
+
+  private:
+    inline static thread_local const chunk_read_scope* current_ = nullptr;
+
+    identity request_;
+    const chunk_read_scope* previous_;
+};
+
 struct chunk_outcome {
     khaoz_status status = KHAOZ_ERROR_INTERNAL;
     std::shared_ptr<const chunk_sample_grid> grid;
@@ -92,7 +123,6 @@ class chunk_waiter {
 struct chunk_sample_cache::flight {
     product_key key;
     uint64_t generation;
-    std::thread::id builder;
     flight* next = nullptr;
     chunk_waiter* waiters = nullptr;
     std::atomic<bool> retired{false};
@@ -139,13 +169,18 @@ khaoz_status read_chunk_samples(chunk_sample_cache& cache, const version_lease& 
 
         if (!snapshot.get())
             return KHAOZ_ERROR_STALE_HANDLE;
+        const chunk_read_scope::identity requested{&cache, chunk_key(request), snapshot.get()};
+        if (chunk_read_scope::contains(requested))
+            return reject(chunk_sample_refusal_reason::ReentrantRead);
+        const chunk_read_scope registration(requested);
+
         if (!snapshot->find(config_key))
             return reject(chunk_sample_refusal_reason::MissingConfig);
         if (!cache.products_.bind_lineage(*snapshot))
             return KHAOZ_ERROR_WRONG_OWNER;
 
         // Stack registrations let readers join before dependency scans without allocating on warm reads.
-        chunk_sample_cache::flight active{chunk_key(request), snapshot->generation(), std::this_thread::get_id()};
+        chunk_sample_cache::flight active{requested.key, snapshot->generation()};
         chunk_waiter waiting;
         bool joined = false;
         {
@@ -153,8 +188,6 @@ khaoz_status read_chunk_samples(chunk_sample_cache& cache, const version_lease& 
             for (auto* pending = cache.flights_; pending; pending = pending->next) {
                 if (pending->key != active.key || pending->generation != active.generation)
                     continue;
-                if (pending->builder == active.builder)
-                    return reject(chunk_sample_refusal_reason::ReentrantRead);
                 waiting.next = pending->waiters;
                 pending->waiters = &waiting;
                 joined = true;
@@ -168,7 +201,7 @@ khaoz_status read_chunk_samples(chunk_sample_cache& cache, const version_lease& 
 
         if (joined) {
             if (cache.wait_observer_)
-                cache.wait_observer_(cache.wait_observer_context_);
+                cache.wait_observer_();
             auto completed = waiting.receive();
             result = std::move(completed.grid);
             return completed.status;

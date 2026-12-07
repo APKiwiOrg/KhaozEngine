@@ -1,6 +1,7 @@
 #include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
 #include "khaoz/worlddata/read.hpp"
+#include "terrain_chunk_test_sync.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worldstore_test_document.hpp"
@@ -9,7 +10,6 @@
 #include <atomic>
 #include <bit>
 #include <cstdlib>
-#include <latch>
 #include <limits>
 #include <new>
 #include <thread>
@@ -19,21 +19,19 @@ namespace {
 
 thread_local std::size_t scalar_allocations = 0;
 
-struct allocation_probe {
-    std::size_t bytes;
-    void (*observe)(void*);
-    void* context;
-};
-
-thread_local allocation_probe* active_allocation_probe = nullptr;
-
 } // namespace
 
 void* operator new(std::size_t bytes) {
     ++scalar_allocations;
-    if (active_allocation_probe && active_allocation_probe->bytes == bytes) {
-        const auto probe = std::exchange(active_allocation_probe, nullptr);
-        probe->observe(probe->context);
+    auto*& active = khaoz::test::active_allocation_probe;
+    if (active && (active->bytes == 0 || active->bytes == bytes)) {
+        if (active->skip > 0) {
+            --active->skip;
+        } else {
+            const auto probe = std::exchange(active, active->next);
+            if (probe->observe)
+                probe->observe(probe->context);
+        }
     }
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Count C++ allocations in this test executable.
     if (void* memory = std::malloc(bytes == 0 ? 1 : bytes))
@@ -51,12 +49,17 @@ void operator delete(void* memory, std::size_t) noexcept { ::operator delete(mem
 namespace khaoz::worlddata::terrain {
 
 struct chunk_sample_cache_test_access {
-    static void observe_wait(chunk_sample_cache& cache, std::latch& entered) noexcept {
-        cache.wait_observer_ = [](void* context) noexcept { static_cast<std::latch*>(context)->count_down(); };
-        cache.wait_observer_context_ = &entered;
+    explicit chunk_sample_cache_test_access(chunk_sample_cache& cache) noexcept : cache_(cache) {
+        cache_.wait_observer_ = []() noexcept {
+            if (auto* milestone = test::observed_chunk_read)
+                milestone->signal(test::chunk_read_event::joined);
+        };
     }
 
-    static void clear_wait_observer(chunk_sample_cache& cache) noexcept { cache.wait_observer_ = nullptr; }
+    ~chunk_sample_cache_test_access() { cache_.wait_observer_ = nullptr; }
+
+  private:
+    chunk_sample_cache& cache_;
 };
 
 } // namespace khaoz::worlddata::terrain
@@ -145,104 +148,95 @@ std::shared_ptr<const chunk_sample_grid> read_grid(chunk_sample_cache& cache, co
     return grid;
 }
 
-class build_gate {
-  public:
-    void open() {
-        if (!std::exchange(opened_, true))
-            release_.count_down();
-    }
-
-    void hold() {
-        entered.count_down();
-        release_.wait();
-    }
-
-    std::latch entered{1};
-
-  private:
-    std::latch release_{1};
-    bool opened_ = false;
-};
-
-struct open_build_gate_on_exit {
-    build_gate& gate;
-    ~open_build_gate_on_exit() { gate.open(); }
-};
-
-struct chunk_read {
-    khaoz_status status = KHAOZ_ERROR_INTERNAL;
-    std::shared_ptr<const chunk_sample_grid> grid;
-    chunk_sample_refusal refusal{};
-
-    void run(chunk_sample_cache& cache, const version_lease& snapshot, chunk_grid_request request) noexcept {
-        status = read_chunk_samples(cache, snapshot, request, grid, refusal);
-    }
-};
+using khaoz::test::active_allocation_probe;
+using khaoz::test::allocation_probe;
+using khaoz::test::chunk_build_gate;
+using khaoz::test::chunk_read;
+using khaoz::test::chunk_read_event;
+using khaoz::test::observed_chunk_reader;
+using khaoz::test::release_chunk_build_on_exit;
 
 constexpr chunk_grid_request gated_request{0, 0, 32, 15};
 constexpr auto gated_columns = std::size_t{gated_request.resolution} + 1;
 constexpr auto gated_sample_count = gated_columns * gated_columns;
 constexpr std::size_t grid_height_bytes = gated_sample_count * sizeof(float);
 
-struct build_observations {
+struct parked_chunk_build {
+    observed_chunk_reader reader{};
+    chunk_build_gate gate{};
     std::atomic<int> builds{0};
-    std::latch contender_entered{1};
-    std::atomic<bool> contender_finished{false};
-    build_gate gate{};
-    bool fail;
+    bool fail = false;
+
+    void run(chunk_sample_cache& cache, const version_lease& snapshot) noexcept {
+        allocation_probe probe{grid_height_bytes,
+                               [](void* context) {
+                                   auto& parked = *static_cast<parked_chunk_build*>(context);
+                                   ++parked.builds;
+                                   parked.reader.milestone.signal(chunk_read_event::height_reserve);
+                                   parked.gate.wait();
+                                   if (parked.fail)
+                                       throw std::bad_alloc{};
+                               },
+                               this};
+        reader.run(cache, snapshot, gated_request, &probe);
+    }
 };
 
 struct overlapping_chunk_reads {
     chunk_read origin;
     chunk_read contender;
+    chunk_read later;
 };
 
-overlapping_chunk_reads read_overlapping_chunks(chunk_sample_cache& cache, const version_lease& snapshot, bool fail) {
-    overlapping_chunk_reads reads;
-    build_observations observations{.fail = fail};
+struct overlap_snapshots {
+    const version_lease& origin;
+    const version_lease* later = nullptr;
+};
+
+overlapping_chunk_reads read_overlapping_chunks(chunk_sample_cache& cache, overlap_snapshots snapshots, bool fail) {
+    parked_chunk_build parked{.fail = fail};
+    observed_chunk_reader contender;
+    observed_chunk_reader independent;
+    observed_chunk_reader later;
+    const chunk_sample_cache_test_access observe_wait(cache);
     std::jthread builder;
     std::jthread waiter;
-    const open_build_gate_on_exit release{observations.gate};
-    chunk_sample_cache_test_access::observe_wait(cache, observations.contender_entered);
+    std::jthread different_key;
+    std::jthread different_snapshot;
+    const release_chunk_build_on_exit release{parked.gate};
 
-    builder = std::jthread([&] {
-        allocation_probe probe{grid_height_bytes,
-                               [](void* context) {
-                                   auto& observed = *static_cast<build_observations*>(context);
-                                   ++observed.builds;
-                                   observed.gate.hold();
-                                   if (observed.fail)
-                                       throw std::bad_alloc{};
-                               },
-                               &observations};
-        active_allocation_probe = &probe;
-        reads.origin.run(cache, snapshot, gated_request);
-        active_allocation_probe = nullptr;
-    });
-    observations.gate.entered.wait();
+    builder = std::jthread([&] { parked.run(cache, snapshots.origin); });
+    REQUIRE(parked.reader.milestone.wait() == chunk_read_event::height_reserve);
+
     waiter = std::jthread([&] {
         allocation_probe probe{grid_height_bytes,
                                [](void* context) {
-                                   auto& observed = *static_cast<build_observations*>(context);
-                                   ++observed.builds;
-                                   observed.contender_entered.count_down();
+                                   ++*static_cast<std::atomic<int>*>(context);
+                                   khaoz::test::observed_chunk_read->signal(chunk_read_event::height_reserve);
                                },
-                               &observations};
-        active_allocation_probe = &probe;
-        reads.contender.run(cache, snapshot, gated_request);
-        active_allocation_probe = nullptr;
-        observations.contender_finished.store(true);
+                               &parked.builds};
+        contender.run(cache, snapshots.origin, gated_request, &probe);
     });
-    observations.contender_entered.wait();
-    const auto independent = read_grid(cache, snapshot, {1, 0, 32, 3});
-    CHECK(independent->heights().front() == 11);
-    CHECK_FALSE(observations.contender_finished.load());
-    observations.gate.open();
+    CHECK(contender.milestone.wait() == chunk_read_event::joined);
+
+    different_key = std::jthread([&] { independent.run(cache, snapshots.origin, {1, 0, 32, 3}); });
+    CHECK(independent.milestone.wait() == chunk_read_event::returned);
+    if (snapshots.later) {
+        different_snapshot = std::jthread([&] { later.run(cache, *snapshots.later, gated_request); });
+        CHECK(later.milestone.wait() == chunk_read_event::returned);
+    }
+
+    parked.gate.open();
     builder.join();
     waiter.join();
-    chunk_sample_cache_test_access::clear_wait_observer(cache);
-    CHECK(observations.builds.load() == 1);
-    return reads;
+    different_key.join();
+    if (different_snapshot.joinable())
+        different_snapshot.join();
+    REQUIRE(independent.result.status == KHAOZ_OK);
+    REQUIRE(independent.result.grid);
+    CHECK(independent.result.grid->heights().front() == 11);
+    CHECK(parked.builds.load() == 1);
+    return {std::move(parked.reader.result), std::move(contender.result), std::move(later.result)};
 }
 
 auto bits(float value) { return std::bit_cast<uint32_t>(value); }
@@ -639,7 +633,13 @@ TEST_SUITE("terrain_chunk_samples") {
         doc.sculpt(1, sculpt);
         const auto snapshot = doc.owner->lease_current();
         chunk_sample_cache cache(32);
-        const auto [origin, contender] = read_overlapping_chunks(cache, snapshot, false);
+        doc.set_flat_height(7);
+        const auto later_snapshot = doc.owner->lease_current();
+        const auto [origin, contender, later] = read_overlapping_chunks(cache, {snapshot, &later_snapshot}, false);
+        REQUIRE(later.status == KHAOZ_OK);
+        REQUIRE(later.grid);
+        CHECK(later.grid->heights().front() == 9);
+        CHECK(later.grid->generation() == later_snapshot->generation());
 
         REQUIRE(origin.status == KHAOZ_OK);
         CHECK(contender.status == KHAOZ_OK);
@@ -663,7 +663,9 @@ TEST_SUITE("terrain_chunk_samples") {
         doc.sculpt(1, std::span{&tile, 1});
         const auto snapshot = doc.owner->lease_current();
         chunk_sample_cache cache(32);
-        const auto [origin, contender] = read_overlapping_chunks(cache, snapshot, true);
+        const auto reads = read_overlapping_chunks(cache, {snapshot}, true);
+        const auto& origin = reads.origin;
+        const auto& contender = reads.contender;
 
         CHECK(origin.status == KHAOZ_ERROR_OUT_OF_MEMORY);
         CHECK(contender.status == KHAOZ_ERROR_OUT_OF_MEMORY);
@@ -677,29 +679,30 @@ TEST_SUITE("terrain_chunk_samples") {
         doc.set_flat_height(3);
         const auto snapshot = doc.owner->lease_current();
         chunk_sample_cache cache(32);
-        chunk_read retired;
-        build_gate gate;
+        parked_chunk_build parked;
+        observed_chunk_reader replacement;
+        const chunk_sample_cache_test_access observe_wait(cache);
         std::jthread builder;
-        const open_build_gate_on_exit release{gate};
-        builder = std::jthread([&] {
-            allocation_probe probe{grid_height_bytes, [](void* context) { static_cast<build_gate*>(context)->hold(); },
-                                   &gate};
-            active_allocation_probe = &probe;
-            retired.run(cache, snapshot, gated_request);
-            active_allocation_probe = nullptr;
-        });
+        std::jthread reader;
+        const release_chunk_build_on_exit release{parked.gate};
+        builder = std::jthread([&] { parked.run(cache, snapshot); });
 
-        gate.entered.wait();
+        REQUIRE(parked.reader.milestone.wait() == chunk_read_event::height_reserve);
         cache.retire(gated_request.origin_cell_x, gated_request.origin_cell_z, gated_request.resolution);
-        const auto replacement = read_grid(cache, snapshot, gated_request);
-        gate.open();
+        reader = std::jthread([&] { replacement.run(cache, snapshot, gated_request); });
+        CHECK(replacement.milestone.wait() == chunk_read_event::returned);
+        parked.gate.open();
         builder.join();
+        reader.join();
 
+        const auto& retired = parked.reader.result;
         REQUIRE(retired.status == KHAOZ_OK);
         REQUIRE(retired.grid);
-        CHECK(retired.grid != replacement);
-        CHECK(retired.grid->heights().front() == replacement->heights().front());
-        CHECK(read_grid(cache, snapshot, gated_request) == replacement);
+        REQUIRE(replacement.result.status == KHAOZ_OK);
+        REQUIRE(replacement.result.grid);
+        CHECK(retired.grid != replacement.result.grid);
+        CHECK(retired.grid->heights().front() == replacement.result.grid->heights().front());
+        CHECK(read_grid(cache, snapshot, gated_request) == replacement.result.grid);
     }
 
     TEST_CASE("ChunkReadRefusesSameThreadReentry") {
@@ -712,13 +715,18 @@ TEST_SUITE("terrain_chunk_samples") {
             const version_lease& snapshot;
             chunk_read result;
         } nested{cache, snapshot, {}};
-        allocation_probe probe{grid_height_bytes,
-                               [](void* context) {
-                                   auto& request = *static_cast<nested_read*>(context);
-                                   request.result.run(request.cache, request.snapshot, gated_request);
-                               },
-                               &nested};
-        active_allocation_probe = &probe;
+        const auto reenter = [](void* context) {
+            auto& request = *static_cast<nested_read*>(context);
+            request.result.run(request.cache, request.snapshot, gated_request);
+        };
+        allocation_probe height_reserve{grid_height_bytes, reenter, &nested};
+        // After reserving weights, the stamp and product wrapper precede the locked history allocation.
+        allocation_probe history{0, reenter, &nested, 2};
+        allocation_probe weights_reserve{gated_sample_count * sizeof(biome_weights), nullptr, nullptr, 0, &history};
+        allocation_probe* selected = &height_reserve;
+        SUBCASE("Height reserve") { selected = &height_reserve; }
+        SUBCASE("History publication") { selected = &weights_reserve; }
+        active_allocation_probe = selected;
         chunk_read outer;
         outer.run(cache, snapshot, gated_request);
         active_allocation_probe = nullptr;

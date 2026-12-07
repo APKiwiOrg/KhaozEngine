@@ -85,6 +85,8 @@ jobs:
 
       - uses: ./.github/actions/physics-test-stage
         with:
+          world-data: 'true'
+          allow-host-build: 'true'
           enable-physics: 'false'
 
       - name: Build

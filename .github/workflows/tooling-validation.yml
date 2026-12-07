@@ -517,6 +517,9 @@ jobs:
             echo "Navigation native staging does not apply to this revision. Running its legacy navigation facts."
           fi
           echo "required=$stage" >> "$GITHUB_OUTPUT"
+          if [[ -f build/WorldDataTestStage.targets ]]; then
+            echo "world-data=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Check out navigation staging tooling
         if: steps.nav-physics.outputs.required == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -533,6 +536,8 @@ jobs:
         if: steps.nav-physics.outputs.required == 'true'
         with:
           checkout: ${{ github.workspace }}
+          world-data: ${{ steps.nav-physics.outputs.world-data == 'true' }}
+          allow-host-build: ${{ steps.nav-physics.outputs.world-data == 'true' }}
       - name: Build
         shell: bash
         env:

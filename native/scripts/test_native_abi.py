@@ -307,6 +307,8 @@ class NativeAbiGuardTests(unittest.TestCase):
         domain = ("--domains", "test_domain")
         (self.exports / "world.txt").write_text("khaoz_test_world\n")
         self.assert_rejected(self.run_guard("--binary", rid, lib, *domain), "khaoz_test_world")
+        required = (*domain, "--require-domains")
+        self.assert_rejected(self.run_guard("--binary", rid, lib, *required), "khaoz_test_world")
 
         functions += "void khaoz_test_world(void) {}\n"
         source.write_text(functions)
@@ -317,6 +319,7 @@ class NativeAbiGuardTests(unittest.TestCase):
         source.write_text(functions + "void extra_export(void) {}\n")
         subprocess.run(build, check=True, capture_output=True)
         self.assert_rejected(self.run_guard("--binary", rid, lib, *domain), "extra_export")
+        self.assert_passed(self.run_guard("--binary", rid, lib, *required))
 
 
 class WindowsExportTests(unittest.TestCase):

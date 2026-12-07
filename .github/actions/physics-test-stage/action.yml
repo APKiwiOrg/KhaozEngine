@@ -10,6 +10,12 @@ inputs:
   stage:
     description: Optional verified stage root already present in this job.
     default: ''
+  world-data:
+    description: Require the worlddata domain in the host library.
+    default: 'false'
+  allow-host-build:
+    description: Qualify the runner's own host library if no hosted stage can be verified.
+    default: 'false'
   enable-physics:
     description: Enable native physics tests as well as staging the host library.
     default: 'true'
@@ -40,6 +46,8 @@ runs:
         STAGE_SOURCE: ${{ inputs.source }}
         STAGE_RID: ${{ inputs.rid }}
         STAGE_ROOT: ${{ inputs.stage }}
+        WORLD_DATA: ${{ inputs.world-data }}
+        ALLOW_HOST_BUILD: ${{ inputs.allow-host-build }}
         ENABLE_PHYSICS: ${{ inputs.enable-physics }}
         STAGE_CHECKOUT: ${{ inputs.checkout }}
         STAGE_DOWNLOAD: ${{ runner.temp }}/physics-test-stage
@@ -62,6 +70,10 @@ runs:
           hosted) export KHAOZ_NATIVE_STAGE="$STAGE_ROOT" ;;
           *) echo "::error::Invalid physics stage source '$STAGE_SOURCE'"; exit 2 ;;
         esac
+        if [[ "$WORLD_DATA" == true ]]; then args+=(--world-data); fi
+        if [[ "$ALLOW_HOST_BUILD" == true && "$STAGE_SOURCE" == hosted && -z "$STAGE_ROOT" ]]; then
+          args+=(--allow-ci-build)
+        fi
         library=$("$python" -B "$resolver" "${args[@]}")
         echo "library=$library" >> "$GITHUB_OUTPUT"
         {

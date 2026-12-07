@@ -37,13 +37,13 @@ def shipping_library(stage, rid, domains, source, native, *, same_run=False):
     return (stage / library_path(rid)).parent
 
 
-def local_library(stage, rid, source, domains):
+def local_library(stage, rid, source, domains, native=NATIVE):
     receipt = json.loads((stage / "physics-build.json").read_text(encoding="utf-8"))
     library = stage / library_path(rid)
     if (receipt["source"]["native_inputs"] != source["native_inputs"] or receipt["rid"] != rid
-            or receipt["domains"] != domains or receipt["abi"] != abi_version()
+            or receipt["domains"] != domains or receipt["abi"] != abi_version(native)
             or library.is_symlink() or receipt["build_library_sha256"] != sha256(library)):
-        raise ValueError(f"Local physics stage at {stage} does not match its qualified build receipt")
+        raise ValueError(f"Local host stage at {stage} does not match its qualified build receipt")
     check_binary_identity(rid, library)
     return library.parent
 
@@ -58,23 +58,45 @@ def require_tools(rid):
     if compiler_path is None:
         missing.append(compiler)
     if missing:
-        raise HostStageRefusal(24, f"local physics build needs {', '.join(missing)}")
+        raise HostStageRefusal(24, f"local native build needs {', '.join(missing)}")
 
 
-def build_local_library(destination, rid, source, domains):
-    require_tools(rid)
+def host_build_command(rid, recipe, native, work, build, domains, archive_cache):
+    target = recipe["shipping"][rid]
+    preset = target["preset"]
+    builder = str(native / "scripts/build-qualified.py")
+    domain_list = ";".join(domains)
+    command = [sys.executable, "-B", builder, rid, preset, str(build), f"--domains={domain_list}"]
+    if archive_cache is None:
+        require_tools(rid)
+        return command
+
+    from native_build_tools import install
+
+    tools = install(recipe, rid, work / "tools", archive_cache=archive_cache)
+    cmake, ninja = str(tools["cmake"]), str(tools["ninja"])
+    if os.name == "nt":
+        setup = NATIVE.parent / "scripts/build-native-host-windows.ps1"
+        return ["pwsh", "-NoProfile", "-File", str(setup),
+                sys.executable, builder, rid, preset, str(build), domain_list, cmake, ninja,
+                str(archive_cache), target["msvc_component"], target["msvc_arch"]]
+    return [*command, "--cmake", cmake, "--ninja", ninja, "--archive-cache", str(archive_cache)]
+
+
+def build_local_library(destination, rid, source, domains, *, native=NATIVE, archive_cache=None):
     domain_argument = "--domains=" + ";".join(domains)
     destination.parent.mkdir(parents=True, exist_ok=True)
     try:
         with tempfile.TemporaryDirectory(prefix=".build-", dir=destination.parent) as directory:
             work = Path(directory)
             build = work / "build"
-            preset = read_recipe()["shipping"][rid]["preset"]
-            configure = json.loads((NATIVE / "CMakePresets.json").read_text(encoding="utf-8"))["configurePresets"]
+            recipe = read_recipe(native)
+            preset = recipe["shipping"][rid]["preset"]
+            configure = json.loads((native / "CMakePresets.json").read_text(encoding="utf-8"))["configurePresets"]
             if not any(entry["name"] == preset and not entry.get("hidden", False) for entry in configure):
                 raise ValueError(f"No configure preset {preset} for {rid}")
-            subprocess.run([sys.executable, "-B", str(NATIVE / "scripts/build-qualified.py"),
-                            rid, preset, str(build), domain_argument], stdout=sys.stderr, check=True)
+            command = host_build_command(rid, recipe, native, work, build, domains, archive_cache)
+            subprocess.run(command, stdout=sys.stderr, check=True)
             receipt = json.loads((build / "qualified-build.json").read_text(encoding="utf-8"))
             if receipt["source"] != source:
                 raise ValueError("Native inputs changed during host build qualification")
@@ -83,25 +105,29 @@ def build_local_library(destination, rid, source, domains):
             library.parent.mkdir(parents=True)
             shutil.copyfile(build / LIBRARIES[rid], library)
             subprocess.run([sys.executable, "-B", str(NATIVE / "scripts/check-native-abi.py"),
-                            "--binary", rid, str(library), domain_argument], stdout=sys.stderr, check=True)
-            receipt["abi"] = abi_version()
+                            "--root", str(native.parent), "--binary", rid, str(library), domain_argument],
+                           stdout=sys.stderr, check=True)
+            receipt["abi"] = abi_version(native)
             (stage / "physics-build.json").write_text(json.dumps(receipt) + "\n", encoding="utf-8")
-            local_library(stage, rid, source, domains)
+            local_library(stage, rid, source, domains, native)
             try:
                 stage.rename(destination)
             except OSError:
                 if not destination.is_dir():
                     raise
-            return local_library(destination, rid, source, domains)
+            return local_library(destination, rid, source, domains, native)
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
-        raise HostStageRefusal(25, f"local physics build refused: {error}") from error
+        raise HostStageRefusal(25, f"local native build refused: {error}") from error
 
 
-def resolve_host(args, explicit, hosted_stage, stage_unavailable):
+def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavailable):
     rid = args.rid or host_rid()
     if rid not in LIBRARIES:
         raise HostStageRefusal(23, f"unsupported host RID {rid}")
     native = args.checkout.resolve(strict=True) / "native" if args.checkout else NATIVE
+    ci_build = args.allow_ci_build and os.environ.get("GITHUB_ACTIONS") == "true"
+    if ci_build and rid != host_rid():
+        raise ValueError(f"The CI host build needs RID {host_rid()}, not {rid}")
     if args.allow_local_build and native != NATIVE:
         raise ValueError("The local physics build requires the resolver's own checkout")
     source = pack_source_identity(native)
@@ -129,13 +155,14 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable):
     local = cache / "native-host" / native_inputs / rid
     if args.world_data:
         local = local.with_name(f"{rid}-worlddata")
-    if allow_local and local.exists():
-        return local_library(local, rid, source, local_domains)
+    if (allow_local or ci_build) and local.exists():
+        return local_library(local, rid, source, local_domains, native)
     try:
         stage = hosted_stage(part, domains, source, rid=rid, native=native)
-    except stage_unavailable as error:
-        if not allow_local:
+    except (stage_unavailable, github_unavailable) as error:
+        if not (ci_build or (allow_local and isinstance(error, stage_unavailable))):
             raise
-        print(f"native-stage: {error} Trying a local qualified build.", file=sys.stderr)
-        return build_local_library(local, rid, source, local_domains)
+        print(f"native-stage: {error} Qualifying the {rid} host library.", file=sys.stderr)
+        archives = cache / "native-build-tool-archives" if ci_build else None
+        return build_local_library(local, rid, source, local_domains, native=native, archive_cache=archives)
     return (stage / library_path(rid)).parent

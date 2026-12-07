@@ -6,13 +6,25 @@ set -eu
 cd "$(dirname "$0")/.."
 target=${1:-KhaozEngine.slnx}
 if [ "$#" -gt 0 ]; then shift; fi
-if [ -z "${KhaozNativeLibPath:-}" ] && [ -d native ]; then
+explicit_path=false
+for argument do
+  case "$argument" in
+    [-/][pP]:*|[-/][pP][rR][oO][pP][eE][rR][tT][yY]:*|--[pP][rR][oO][pP][eE][rR][tT][yY]:*)
+      properties=$(printf '%s' "${argument#*:}" | tr '[:upper:],' '[:lower:];')
+      case ";$properties" in *';khaoznativelibpath='*) explicit_path=true ;; esac
+      ;;
+  esac
+done
+if [ "$explicit_path" = false ] && [ -z "${KhaozNativeLibPath:-}" ] && [ -d native ]; then
   python=python3
   if [ "${OS:-}" = Windows_NT ]; then python=python; fi
   if world_data=$("$python" -B scripts/world_data_projects.py "$target"); then
     resolve_stage() {
       if [ "${GITHUB_ACTIONS:-}" != true ]; then set -- "$@" --allow-local-build; fi
-      if [ -n "$world_data" ]; then set -- "$@" --world-data; fi
+      if [ -n "$world_data" ]; then
+        set -- "$@" --world-data
+        if [ "${GITHUB_ACTIONS:-}" = true ]; then set -- "$@" --allow-ci-build; fi
+      fi
       "$python" -B scripts/resolve-native-stage.py --host "$@"
     }
     if [ -n "$world_data" ] || [ "${GITHUB_ACTIONS:-}" != true ]; then

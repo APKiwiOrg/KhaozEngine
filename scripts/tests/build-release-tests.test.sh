@@ -224,13 +224,13 @@ printf 'native shard still refuses Debug outputs\n'
 unset KhaozNativeLibPath
 cat > scripts/resolve-native-stage.py <<'PYTHON'
 import os, sys
-assert sys.argv[1:] == ['--host', '--world-data'], sys.argv
+assert sys.argv[1:] == ['--host', '--world-data', '--allow-ci-build'], sys.argv
 if os.environ['FIXTURE_STAGE_AVAILABLE'] == 'true':
     print(os.environ['FIXTURE_STAGE'])
 else:
     sys.exit(22)
 PYTHON
-project=KhaozEngine.MapEditor.Tests/KhaozEngine.MapEditor.Tests.csproj
+project=KhaozEngine.Server.Tests/KhaozEngine.Server.Tests.csproj
 printf '<Solution><Project Path="%s" /></Solution>\n' "$root/$project" > "$task_tmp/world-data.slnx"
 export FIXTURE_STAGE_AVAILABLE=false FIXTURE_STAGE="$task_tmp/worlddata-stage"
 status=0
@@ -239,6 +239,13 @@ run_build "$task_tmp/world-data.slnx" > "$task_tmp/output" 2>&1 || status=$?
 grep -qF 'khaoz_native' "$task_tmp/output"
 grep -qF "$project" "$task_tmp/output"
 [ ! -s "$PREREQUISITE_COMMANDS" ]
+: > "$PREREQUISITE_COMMANDS"
+sh scripts/build-release-tests.sh "$project" --no-restore "-p:KhaozNativeLibPath=$FIXTURE_STAGE"
+grep -qxF "dotnet build $project -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE$release_references" "$PREREQUISITE_COMMANDS"
+: > "$PREREQUISITE_COMMANDS"
+property_option="-property:Configuration=Release,KhaozNativeLibPath=$FIXTURE_STAGE"
+sh scripts/build-release-tests.sh "$project" --no-restore "$property_option"
+grep -qxF "dotnet build $project -c Release --no-restore $property_option$release_references" "$PREREQUISITE_COMMANDS"
 foundation=KhaozEngine.Foundation.Tests/KhaozEngine.Foundation.Tests.csproj
 run_build "$foundation"
 selected_only "$foundation"

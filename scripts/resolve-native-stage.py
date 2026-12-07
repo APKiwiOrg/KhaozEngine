@@ -610,11 +610,12 @@ def main():
     parser.add_argument("--checkout", type=Path, help="Verify the stage against this checkout's committed native inputs")
     parser.add_argument("--same-run-stage", type=Path, help="Validate an artifact from this build commit")
     parser.add_argument("--world-data", action="store_true", help="Require the worlddata domain for host tests")
+    parser.add_argument("--allow-ci-build", action="store_true", help="Qualify the current runner's library on a hosted miss")
     parser.add_argument("--allow-local-build", action="store_true", help="Use a qualified local build on a hosted miss")
     parser.add_argument("--gpu-suite-rid", choices=LIBRARIES)
     parser.add_argument("--gpu-suite-qualification", type=Path)
     args = parser.parse_args()
-    if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.world_data) and not args.host:
+    if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.allow_ci_build or args.world_data) and not args.host:
         parser.error("Host options require --host")
     if bool(args.gpu_suite_rid) != bool(args.gpu_suite_qualification) or args.gpu_suite_rid and not args.hosted_only:
         parser.error("GPU suite qualification requires its RID, output path and --hosted-only")
@@ -628,7 +629,7 @@ def main():
             from native_host_stage import HostStageRefusal, resolve_host
 
             try:
-                print(resolve_host(args, explicit, hosted_stage, StageUnavailable).as_posix())
+                print(resolve_host(args, explicit, hosted_stage, StageUnavailable, GitHubTransientFailure).as_posix())
             except HostStageRefusal as error:
                 print(f"native-stage: {error}", file=sys.stderr)
                 return error.code

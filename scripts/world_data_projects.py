@@ -4,6 +4,7 @@
 import argparse
 from collections import deque
 from functools import cache
+import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -23,11 +24,23 @@ def is_test(project):
     )
 
 
-def test_projects(roots, root=ROOT):
-    domains = {
+def world_data_projects(root):
+    return {
         (root / item.attrib["Include"]).resolve()
         for item in document(ROOT / "build/WorldDataTestStage.targets").iter("KhaozWorldDataProject")
     }
+
+
+def restored_test_requires_stage(assets):
+    graph = json.loads(assets.read_text(encoding="utf-8"))
+    directory = Path(graph["project"]["restore"]["projectPath"]).parent
+    dependencies = {(directory / entry["path"]).resolve()
+                    for entry in graph["libraries"].values() if entry["type"] == "project"}
+    return bool(dependencies & world_data_projects(ROOT))
+
+
+def test_projects(roots, root=ROOT):
+    domains = world_data_projects(root)
 
     @cache
     def references(project):
@@ -73,10 +86,16 @@ def build_roots(target):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", type=Path, nargs="+")
+    parser.add_argument("target", type=Path, nargs="*")
+    parser.add_argument("--restored-assets", type=Path, help="Read the project closure of a restored test project")
     args = parser.parse_args()
+    if bool(args.target) == bool(args.restored_assets):
+        parser.error("Pass build targets or a restored assets file")
     try:
-        for test in test_projects(root for target in args.target for root in build_roots(target.resolve())):
-            print(test.relative_to(ROOT) if test.is_relative_to(ROOT) else test)
-    except (OSError, ValueError, ET.ParseError) as error:
+        if args.restored_assets:
+            print(str(restored_test_requires_stage(args.restored_assets)).lower())
+        else:
+            for test in test_projects(root for target in args.target for root in build_roots(target.resolve())):
+                print(test.relative_to(ROOT) if test.is_relative_to(ROOT) else test)
+    except (OSError, ValueError, KeyError, ET.ParseError) as error:
         parser.error(str(error))

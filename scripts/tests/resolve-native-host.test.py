@@ -182,6 +182,13 @@ else:
     def install_fake_build(self):
         scripts = self.repo / "native/scripts"
         shutil.copy2(ROOT / "native/CMakePresets.json", self.repo / "native")
+        (scripts / "native_build_tools.py").write_text("""
+from pathlib import Path
+import sys
+
+def install(recipe, rid, destination, *, archive_cache):
+    return {"cmake": Path(sys.executable), "ninja": Path(sys.executable)}
+""")
         checker = scripts / "check-native-abi.py"
         checker.write_text("import sys\nif '--binary' in sys.argv:\n    sys.exit(0)\n" + checker.read_text())
         (scripts / "build-qualified.py").write_text("""import json, shutil, sys
@@ -535,6 +542,17 @@ sys.exit(main())
         self.assertNotEqual(physics, world_data)
         self.assertEqual(self.resolve("--allow-local-build", "--world-data", FIXTURE_BUILD_REFUSED="1"), world_data)
         self.assertEqual(self.resolve("--allow-local-build", FIXTURE_BUILD_REFUSED="1"), physics)
+
+    def test_ci_world_data_can_qualify_its_host_on_a_retained_stage_miss(self):
+        native_host = runpy.run_path(str(ROOT / "scripts/native_host_stage.py"))
+        rid = native_host["host_rid"]()
+        preset = native_host["read_recipe"]()["shipping"][rid]["preset"]
+        settings = dict(rid=rid, GITHUB_ACTIONS="true", FIXTURE_PRESET=preset,
+                        FIXTURE_DOMAINS="physics;worlddata")
+        self.resolve("--world-data", "--allow-local-build", code=22, **settings)
+        library = self.resolve("--world-data", "--allow-ci-build", **settings)
+        self.assertEqual(library, self.temp / "cache/khaozengine/native-host" / self.source /
+                         f"{rid}-worlddata" / "lib" / rid)
 
     def test_same_run_stage_requires_the_current_build_commit(self):
         path = self.part

@@ -913,8 +913,11 @@ Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNa
 in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's
 `lib/<rid>` directory. The import copies the library beside the test assemblies and under
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
-Builds without the property need no native files. The Audio, BugReports.Client, Native, Physics.Jolt
-and Render test projects copy test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
+Test projects whose restored references reach Terrain, TileWorld or MapDoc require the
+`worlddata` domain of the host library. The build checks the actual exports before compiling,
+and a no-build run checks the copies in the test output. Other test projects can build without
+a stage. The Audio, BugReports.Client, Native, Physics.Jolt and Render test projects copy
+test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
 `KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
 The Render platform replays run on the child process's main thread. They load the test fixture
@@ -932,18 +935,21 @@ gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixtur
 registration runs no managed tests. Each listed project must produce a passing, nonempty result
 with no skips. The loader suite additionally requires its named cases.
 
-Product CI stages verified host parts before building selected physics tests. Release CI, the
-main and scheduled or dispatched GPU and terrain lanes, and the rebase and navigation research
-lanes resolve retained Product CI artifacts. The GPU, terrain and navigation PR lanes still use
-the Bepu defaults. A narrow CI filter uses the `NativePhysicsStageCanary` trait to require one
-successful Jolt test before applying its regular filter.
+Product CI stages same-run or retained parts before building selected physics or world-data tests.
+Release CI uses verified Product CI artifacts. GPU, foliage, terrain and tooling jobs can qualify
+a library for their own runner when a matching retained stage is unavailable. Fork PRs use the same
+host build. The stage requirement is independent of the physics setting. GPU, terrain and
+navigation PRs retain their Bepu defaults. A narrow physics CI filter uses
+`NativePhysicsStageCanary` to require one successful Jolt test before its regular filter.
 
-For a local Release test build, `scripts/build-release-tests.sh` resolves an explicit
-`KHAOZ_NATIVE_STAGE`, a verified cache entry, or a matching hosted RID part. It can build a
-qualified local physics library when CMake, Ninja and a compiler are available. Those local
-receipts live under the host cache, separate from the shipping stage. If resolution fails, the
-wrapper prints the reason and builds the managed tests for Bepu. Set `KE_NATIVE_PHYSICS=1` in
-the test command after a successful stage resolution.
+For a local Release test build, `scripts/build-release-tests.sh` uses a supplied
+`KhaozNativeLibPath` first. Otherwise it resolves an explicit `KHAOZ_NATIVE_STAGE`, a verified
+cache entry, or a matching hosted RID part. With CMake, Ninja and a C++ compiler available, it
+can qualify a host library on a hosted miss. The physics-only and physics-plus-worlddata
+qualifiers have separate cache receipts. When a world-data suite is selected, the wrapper stops
+if it cannot provide the required stage. Other suites can fall back to Bepu. Set
+`KE_NATIVE_PHYSICS=1` in the test command to exercise native physics after a successful stage
+resolution.
 
 ## Verified staging and packaging
 

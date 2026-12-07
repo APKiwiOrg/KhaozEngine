@@ -69,6 +69,8 @@ jobs:
           dotnet-version: '10.0.x'
       - uses: ./.github/actions/physics-test-stage
         with:
+          world-data: 'true'
+          allow-host-build: 'true'
           enable-physics: ${{ github.event_name != 'pull_request' }}
       - name: Build
         shell: bash

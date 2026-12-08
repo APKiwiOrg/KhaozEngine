@@ -12,12 +12,15 @@ Use CMake 3.28 or newer, Ninja and Python 3.12 or newer. Configure and build on 
 matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified builds read
 native inputs from the current commit. In the example, `native_build` is an absolute path
 to a new directory. The shipping build matrix and toolchains come from
-[`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact CMake and Ninja
-versions from SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID
-and recipe hash, verifies restored archives before extraction and downloads replacements for any
+[`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact build tools from
+SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID and recipe hash, verifies restored archives before extraction and downloads replacements for any
 that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
 the recorded tool versions, compiler and build image with the recipe. The macOS and Windows
 compiler and image rules allow the hosted runner's AppleClang and MSVC versions to roll.
+Qualified Windows builds with `worlddata` extract LLVM from the recipe's verified archive into the build
+directory. The stage records the LLVM version and archive SHA-256. Pass `--archive-cache` to reuse the
+download. Clang-cl builds the vendored CORE-MATH C files and links the matching static builtins into the
+MSVC library. For a local CMake build, set `KHAOZ_NATIVE_CORE_MATH_CLANG_CL` to that release's clang-cl.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |
@@ -47,6 +50,21 @@ build packages in `native/ci/linux-packages/<domain>.txt`, one package per line.
 build installs the union for core and the selected domains before CMake runs. Ubuntu sanitizer
 and lint jobs use the same domains and install their prerequisites from
 `native/ci/linux-lint-packages/<domain>.txt`.
+
+Physics and world data compile with precise floating-point options and contraction disabled.
+[`check-native-build-flags.py`](scripts/check-native-build-flags.py) checks those options on first-party
+targets, Jolt and CORE-MATH, including the Windows clang-cl sub-build. It also keeps Jolt FP options
+out of shared translation units.
+[`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) confines direct FP environment writes
+in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test probes, and requires
+FP environment access when compiling a translation unit that uses the guard. Windows boundaries
+force-include the [shared pragma header](src/common/fp_environment.hpp). Product CI audits each
+shipping RID's compile database against its source snapshot and also audits the Linux sanitizer build.
+Both checks use the [same exception list](scripts/native_fp_exceptions.py) for the JPEG thumbnail
+decoder in the shared native object target. The decoder uses `/fp:strict` with MSVC and
+`-ffp-contract=off` on other compilers.
+Inline assembly in physics and world data sources and tests belongs in the shared guard. Pass the same
+semicolon-separated domains as CMake via `--domains` and use `--no-tests` for a build without testing.
 
 ### Platform domain
 
@@ -159,7 +177,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (23), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (24), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -812,10 +830,8 @@ The optional `physics` domain supplies the `world`, `shapes`, `dynamics` and `ch
 It links Jolt 5.7.0 as a static CPU library with float simulation, SSE2 on x64, NEON on arm64 and
 cross-platform determinism enabled. Profiling and debug rendering are disabled in the shipping
 build. Physics entry points and workers use round-to-nearest and preserve subnormals.
-Calls restore the caller's FP controls before returning. The ABI exposes only engine records
-and opaque tokens.
-The build flag audit keeps Jolt settings out of shared sources and allows the JPEG thumbnail
-decoder's source-local rounding option.
+The shared FP guard holds exceptions and restores the caller's environment before returning.
+The ABI exposes only engine records and opaque tokens.
 The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.
 The `physics.ShapeStorage` CTest checks that removal releases owned mesh and compound storage.
 It verifies that reinstall restores a single live owner.
@@ -1019,6 +1035,67 @@ named scalar fields for body state, queries, contacts and retained solver values
 padding. A comparison reports the first different field and tick. The command stream is portable
 between RIDs. Checkpoint bytes are local to the native build that wrote them. The
 [trace tooling tests](../tools/PhysicsTrace.Tests/) run in tooling validation without a native library.
+
+## World data domain
+
+Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath` ABI.
+World math uses the vendored CORE-MATH routines to round single- and double-precision
+exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
+Math calls preserve those controls and may raise IEEE status flags. The managed
+[WorldTrace test](../KhaozEngine.WorldData.Tests/MathTraceTests.cs) compares the
+[committed math trace digest](../KhaozEngine.WorldData.Tests/Goldens/math.trace.sha256) on all four
+shipping RIDs.
+
+The internal JSON reader uses yyjson to accept comments and trailing commas. Nodes and their
+text views borrow the document during the read callback. Number nodes preserve their original
+tokens. Within that callback, fast_float rounds complete JSON numbers directly to the requested
+IEEE width on every RID, including signed zero, subnormals and signed infinity. Malformed tokens
+and valid numeric prefixes followed by extra input have distinct statuses and leave the
+destination unchanged. Object traversal visits every member in source order. Lookup chooses
+last-wins or duplicate refusal and uses either exact names or .NET ordinal case-insensitive
+matching for ASCII keys.
+
+Each document read and write callback runs with round-to-nearest and subnormals enabled.
+The numeric helpers require the active FP scope. The reader passes it to the callback
+with the root node, and the writer passes it to number formatting. The boundary restores
+the caller's floating-point controls and status flags after the callback.
+
+The canonical writer matches MapDoc and TileWorld token text. The compact and two-space
+indented modes share .NET shortest round-trip numbers and default JavaScript string escaping.
+Indented output defaults to LF on every host. The caller supplies key spelling and order
+and chooses which properties to emit.
+
+A document has one writer. Its first draft of a key copies the published block, and
+subsequent drafts before publication use the same copy. A draft after a pending removal
+starts with a default block. A draft reference is valid until the key is removed or the
+next successful publication. When edits and residency changes touch the same key
+before a publication, the edit cause wins.
+
+Publication assigns a new generation and shares unchanged blocks with older versions.
+Readers acquire immutable versions using leases, including across document destruction.
+Acquiring a lease and swapping the current version share a mutex. Building a version
+and releasing retired blocks take place outside that mutex. The internal
+`khaoz/worlddata/read.hpp` interface exposes the leased snapshot, changes and product
+stamps to native consumers.
+
+Change sets report net changes in block key order. Each row carries the kind in the
+requested direction and the generation and cause of the latest change to that key.
+An absent block keeps its last removal generation in the version. Product generations
+take the maximum last-change generation of the declared input keys, counting zero for
+a key that has never appeared. This invalidates products when an input disappears,
+including when it was older than the other inputs. Reuse requires matching dependency keys
+and their change stamp. For each product key and type, the cache retains the result used by the
+latest requested snapshot within the document, even when that snapshot reuses an older product.
+A matching historical product stays reusable while a caller holds it and can be rebuilt on the
+next request after release.
+Builders use the borrowed snapshot during the call and return products independent
+of version leases.
+
+Create a document with a sized descriptor carrying the library ABI version.
+`khaoz_worldstore_lease_current` returns a lease token and its generation.
+`khaoz_worldstore_read_changes` takes two live leases from the same document.
+On a short read, the required count is reported in rows and the destination is left
+untouched. Release each lease with `khaoz_worldstore_release_lease`.
 
 ## Managed loader
 

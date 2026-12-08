@@ -1,0 +1,11 @@
+target_sources(khaoz_native_worlddata_objects PRIVATE portable_math.cpp)
+
+include(core-math-sources.cmake)
+if(MSVC)
+    include(core-math-windows.cmake)
+else()
+    add_library(khaoz_core_math STATIC ${core_math_sources})
+    set_target_properties(khaoz_core_math PROPERTIES C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+    target_compile_options(khaoz_core_math PRIVATE ${worlddata_fp_options})
+endif()
+target_link_libraries(khaoz_native_objects INTERFACE khaoz_core_math)

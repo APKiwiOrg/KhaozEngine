@@ -1,22 +1,40 @@
 #!/usr/bin/env python3
-"""Verify the Release compiler options for native physics."""
+"""Verify the Release floating-point options for native domains."""
 
 import argparse
 import re
 from collections import Counter
-from pathlib import Path, PurePosixPath
+from pathlib import Path
+from typing import NamedTuple
 
-from compile_commands import compiler_options, read_compile_commands
+from compile_commands import compile_source, compile_target, compiler_options, read_compile_commands
+from native_fp_exceptions import documented_fp_options
 
-PHYSICS_TARGETS = {"Jolt.dir", "khaoz_native_physics_objects.dir"}
-PHYSICS_TEST_TARGETS = {
-    "khaoz_native_physics_checkpoint_tests.dir",
-    "khaoz_native_physics_dynamics_tests.dir",
-    "khaoz_native_physics_world_tests.dir",
-    "khaoz_native_physics_shape_tests.dir",
-    "khaoz_native_physics_allocation.dir",
-    "khaoz_native_physics_allocation_first_touch.dir",
+
+class DomainTargets(NamedTuple):
+    required: frozenset[str]
+    tests: frozenset[str]
+
+
+CORE_MATH = "khaoz_core_math.dir"
+DOMAINS = {
+    "physics": DomainTargets(
+        frozenset({"Jolt.dir", "khaoz_native_physics_objects.dir"}),
+        frozenset({
+            "khaoz_native_physics_checkpoint_tests.dir",
+            "khaoz_native_physics_dynamics_tests.dir",
+            "khaoz_native_physics_world_tests.dir",
+            "khaoz_native_physics_shape_tests.dir",
+            "khaoz_native_physics_allocation.dir",
+            "khaoz_native_physics_allocation_first_touch.dir",
+        }),
+    ),
+    "worlddata": DomainTargets(
+        frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH, "khaoz_yyjson.dir"}),
+        frozenset({"khaoz_native_worlddata_tests.dir"}),
+    ),
 }
+TARGET_DOMAIN = {target: domain for domain, (required, tests) in DOMAINS.items() for target in required | tests}
 SHARED_TARGETS = {"khaoz_native_objects.dir", "khaoz_native_tests.dir"}
 SHARED_FP_OPTIONS = ("-ffp-contract=", "-ffp-model=", "-frounding-math", "-mfpmath=", "/fp:", "-fp:")
 UNSAFE_FP_OPTIONS = {
@@ -61,10 +79,15 @@ def precise_fp_without_contraction(options):
     return model in {"precise", "strict"} and contraction == "off"
 
 
-def verify_release_options(rid, source, options, definitions):
+def verify_release_options(rid, source, options, definitions, target):
     if rid == "win-x64":
         msvc = {option[1:].lower() for option in options if option.startswith(("/", "-"))}
-        if {"fp:contract", "fp:fast"} & msvc or not {"fp:precise", "fp:strict"} & msvc:
+        clang_options = [option[7:] if option[:7].lower() == "/clang:" else option for option in options]
+        if target == CORE_MATH:
+            precise = precise_fp_without_contraction(clang_options)
+        else:
+            precise = bool({"fp:precise", "fp:strict"} & msvc) and not UNSAFE_FP_OPTIONS.intersection(clang_options)
+        if {"fp:contract", "fp:fast"} & msvc or not precise:
             raise ValueError(f"{source}: expected precise or strict MSVC FP with contraction off")
         if "mt" not in msvc or {"md", "mdd", "mtd"} & msvc:
             raise ValueError(f"{source}: expected the static Release MSVC runtime")
@@ -73,13 +96,10 @@ def verify_release_options(rid, source, options, definitions):
             raise ValueError(f"{source}: expected precise FP with contraction off")
         if rid == "osx-arm64" and definitions.get(HARDENING) != EXTENSIVE:
             raise ValueError(f"{source}: expected extensive libc++ hardening")
-    for name in definitions:
-        if UNSUPPORTED_DEFINES.match(name):
-            raise ValueError(f"{source}: unexpected compile definition {name}")
 
 
 def verify_vptr_scope(source, options, target, includes_jolt):
-    consumer = includes_jolt and target != "Jolt.dir" and target in PHYSICS_TARGETS | PHYSICS_TEST_TARGETS
+    consumer = includes_jolt and target != "Jolt.dir" and TARGET_DOMAIN.get(target) == "physics"
     sanitizer_enabled = False
     vptr_enabled = False
     vptr_excluded = False
@@ -101,40 +121,44 @@ def verify_vptr_scope(source, options, target, includes_jolt):
         raise ValueError(f"{source}: the Jolt vptr exception requires a sanitizer build")
 
 
-def verify_shared_fp_scope(rid, source, target, options, definitions):
-    path = PurePosixPath(source.replace("\\", "/"))
-    allowed = ()
-    if target == "khaoz_native_objects.dir" and path.parts[-3:] == ("src", "image", "jpeg_thumbnail.cpp"):
-        allowed = ("/fp:strict", "-fp:strict") if rid == "win-x64" else ("-ffp-contract=off",)
+def verify_shared_fp_scope(rid, entry, target, options, definitions):
+    allowed = documented_fp_options(target, compile_source(entry), msvc=rid == "win-x64")
     if any(define.startswith("JPH_") for define in definitions) or any(
-            option.startswith(SHARED_FP_OPTIONS) and option not in allowed for option in options):
-        raise ValueError(f"{source}: physics options leaked into a shared translation unit")
+            option.lower().startswith(SHARED_FP_OPTIONS) and option not in allowed for option in options):
+        raise ValueError(f"{entry['file']}: domain FP options leaked into a shared translation unit")
 
 
-def audit_release_fp(rid, entries):
+def audit_release_fp(rid, entries, domains=None):
     counts = Counter()
+    found = set()
     for entry in entries:
         source = entry["file"]
         options = compiler_options(entry, rid)
         definitions = preprocessor_defines(options)
-        output = entry.get("output", "").replace("\\", "/")
-        target = re.search(r"(?:^|/)CMakeFiles/([^/]+[.]dir)/", output)
-        if target is None:
+        name = compile_target(entry)
+        if name is None:
             raise ValueError(f"{source}: missing CMake target in compile output")
-        name = target[1]
         includes_jolt = DETERMINISM in definitions
         verify_vptr_scope(source, options, name, includes_jolt)
-        if name not in PHYSICS_TARGETS | PHYSICS_TEST_TARGETS:
+        domain = TARGET_DOMAIN.get(name)
+        if domain is None:
             if name in SHARED_TARGETS:
-                verify_shared_fp_scope(rid, source, name, options, definitions)
+                verify_shared_fp_scope(rid, entry, name, options, definitions)
             continue
 
-        if DETERMINISM not in definitions:
-            raise ValueError(f"{source}: missing {DETERMINISM} in {name}")
-        verify_release_options(rid, source, options, definitions)
+        if domain == "physics":
+            if not includes_jolt:
+                raise ValueError(f"{source}: missing {DETERMINISM} in {name}")
+            for define in definitions:
+                if UNSUPPORTED_DEFINES.match(define):
+                    raise ValueError(f"{source}: unexpected compile definition {define}")
+        verify_release_options(rid, source, options, definitions, name)
         counts[name] += 1
+        found.add(domain)
 
-    if missing := PHYSICS_TARGETS - counts.keys():
+    selected = (found or {"physics"}) if domains is None else set(domains)
+    required = {target for domain in selected & DOMAINS.keys() for target in DOMAINS[domain].required}
+    if missing := required - counts.keys():
         raise ValueError(f"compilation database is missing targets: {', '.join(sorted(missing))}")
     return counts
 
@@ -143,14 +167,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rid", choices=("linux-x64", "linux-arm64", "osx-arm64", "win-x64"))
     parser.add_argument("compile_commands", type=Path)
+    parser.add_argument("--domains", help="semicolon-separated list of configured native domains")
     args = parser.parse_args()
     try:
         entries = read_compile_commands(args.compile_commands.read_bytes())
-        counts = audit_release_fp(args.rid, entries)
+        domains = None if args.domains is None else args.domains.split(";")
+        counts = audit_release_fp(args.rid, entries, domains)
     except (KeyError, TypeError, ValueError, OSError) as exc:
         parser.exit(1, f"{args.compile_commands}: {exc}\n")
-    print("Verified native physics options for " + ", ".join(
-        f"{target} ({count})" for target, count in sorted(counts.items())))
+    targets = ", ".join(f"{target} ({count})" for target, count in sorted(counts.items()))
+    print(f"Verified native FP options for {targets}." if targets else "No native FP targets selected.")
 
 
 if __name__ == "__main__":

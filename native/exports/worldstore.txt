@@ -1,0 +1,5 @@
+khaoz_worldstore_create_document
+khaoz_worldstore_destroy_document
+khaoz_worldstore_lease_current
+khaoz_worldstore_release_lease
+khaoz_worldstore_read_changes

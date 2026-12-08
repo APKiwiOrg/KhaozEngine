@@ -8,6 +8,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-07
 
+- `KhaozEngine.Native` adds the `worlddata` domain with the `worldstore` and `worldmath` ABI areas.
+  The native ABI rises to 24. The renamed `check-native-fp-scope.py` and
+  `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
+  and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
 - **Breaking.** GPU factories accept compiled shader programs. Removed `CreateShadersFromSpirv`,
   `CreateComputeShaderFromSpirv`, `ShaderValidation.ValidatePair`, `ShaderValidation.ValidateCompute`,
   `KhaozEngineD3D11.ValidateShaderPair`, `KhaozEngineD3D11.ValidateComputeShader` and the runtime GLSL
@@ -39,6 +43,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The Metal package includes an internal headless C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
   bundles with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
+  An internal command-list hook restores managed scissor handling after native GPU recording on that list.
   Game and tool registration continues to select Objective-C Metal.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
@@ -48,6 +53,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The hosted Vulkan window probe compares the managed and C++ providers through the same `AppWindow`
   path. The native presentation observation reports the selected queues and the most recent present call
   separately from any acquire or recreation that follows it.
+- Silk and SDL retain windows when GPU close is inconclusive and retry on the owner thread after `Run()`
+  returns. Closing an exclusive fullscreen Silk window minimizes it when GPU close remains pending.
+  `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture
@@ -76,7 +84,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 23 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 24 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform and physics areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)

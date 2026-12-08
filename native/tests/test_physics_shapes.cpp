@@ -1,9 +1,9 @@
 #include <doctest/doctest.h>
 
+#include "common/fp_scope.hpp"
 #include "khaoz/khaoz_native.h"
 #include "physics/shapes/box_face_query.hpp"
 #include "physics/shapes/mesh_cast_clearance.hpp"
-#include "physics/world/fp_scope.hpp"
 #include "physics/world/world.hpp"
 
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
@@ -112,7 +112,7 @@ uint32_t box_face_candidates(const ShapeWorld& world, const khaoz_query& request
     std::shared_ptr<khaoz::physics::World> owner;
     REQUIRE(khaoz::physics::World::acquire(world.token, owner) == KHAOZ_OK);
     const std::shared_lock lock(owner->mutex);
-    const khaoz::physics::FpScope fp;
+    const khaoz::fp::FpScope fp;
     const auto probe = khaoz::physics::BoxFaceProbe::make(request, 0.5f * request.length);
     CountBodies bodies;
     if (probe)
@@ -881,7 +881,7 @@ TEST_SUITE("physics_shapes") {
     }
 
     TEST_CASE("SeparatingMeshClearanceKeepsTouchAtTheRoundedCapsuleHeight") {
-        const khaoz::physics::FpScope fp;
+        const khaoz::fp::FpScope fp;
         const float radius = std::numeric_limits<float>::min();
         const float length = std::bit_cast<float>(0x00800003u);
         const float half_height = 0.5f * length;

@@ -5,7 +5,7 @@
 #include "physics/shapes/mesh_cast_clearance.hpp"
 #include "physics/shapes/ray_entry_normal.hpp"
 
-#include "physics/world/fp_scope.hpp"
+#include "common/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/Body.inl>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
@@ -476,7 +476,7 @@ khaoz_status World::query(const khaoz_selection& selection, std::span<const khao
     if (!dst)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
-    const FpScope fp;
+    const fp::FpScope fp;
     if (!std::all_of(requests.begin(), requests.end(), valid_query))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const auto lookup = [this](uint64_t logical_id) { return find_body(logical_id); };

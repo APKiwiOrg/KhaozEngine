@@ -1,0 +1,72 @@
+add_library(khaoz_native_worlddata_objects OBJECT
+    "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
+    json/dotnet_number_text.cpp
+    json/js_escape.cpp
+    json/json_reader.cpp
+    json/json_writer.cpp
+    store/change_set.cpp
+    store/document.cpp
+    store/product_cache.cpp
+    store/version.cpp)
+set_target_properties(khaoz_native_worlddata_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(khaoz_native_worlddata_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_native_warnings Threads::Threads)
+target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_native_worlddata_objects>)
+target_include_directories(khaoz_native_objects INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+if(MSVC)
+    set(worlddata_fp_options /fp:precise)
+    set(worlddata_fp_environment_options "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
+    target_compile_options(khaoz_native_worlddata_objects PRIVATE /EHsc)
+else()
+    set(worlddata_fp_options -ffp-contract=off)
+    set(worlddata_fp_environment_options -frounding-math)
+endif()
+target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
+set_property(SOURCE json/json_reader.cpp json/json_writer.cpp "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
+    APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
+
+set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")
+add_library(khaoz_yyjson STATIC "${worlddata_vendor}/yyjson/src/yyjson.c")
+set_target_properties(khaoz_yyjson PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_definitions(khaoz_yyjson PUBLIC YYJSON_DISABLE_WRITER=1 YYJSON_DISABLE_UTILS=1)
+target_compile_options(khaoz_yyjson PRIVATE ${worlddata_fp_options})
+target_include_directories(khaoz_yyjson SYSTEM PUBLIC "${worlddata_vendor}/yyjson/src")
+target_include_directories(khaoz_native_worlddata_objects SYSTEM PRIVATE "${worlddata_vendor}/fast_float/include")
+target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_yyjson)
+target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_yyjson>)
+
+if(BUILD_TESTING)
+    add_library(khaoz_native_worlddata_tests OBJECT
+        "${PROJECT_SOURCE_DIR}/tests/test_worldstore.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_worldmath.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp")
+    target_include_directories(khaoz_native_worlddata_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(khaoz_native_worlddata_tests PRIVATE
+        khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+    target_compile_options(khaoz_native_worlddata_tests PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_worlddata_tests PRIVATE /EHsc)
+    endif()
+    target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
+    khaoz_add_doctest(worlddata.Store 13 --test-suite=worldstore)
+    khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
+    foreach(fixture numbers-float.txt numbers-double.txt number-read.txt member-read.txt strings.txt
+                    canonical-compact.json canonical-indented.json)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/json/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/json/${fixture}" COPYONLY)
+    endforeach()
+    khaoz_add_doctest(worlddata.Json 13 --test-suite=worlddata_json)
+    set_tests_properties(worlddata.Json PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+
+    add_executable(khaoz_native_worldstore_layout_fixture "${PROJECT_SOURCE_DIR}/tests/worldstore_layout_fixture.c")
+    target_link_libraries(khaoz_native_worldstore_layout_fixture PRIVATE khaoz_native khaoz_native_warnings)
+    if(CMAKE_CXX_FLAGS MATCHES "(^| )-fsanitize=([^ ]*,)?undefined(,| |$)")
+        set_property(TARGET khaoz_native_worldstore_layout_fixture PROPERTY LINKER_LANGUAGE CXX)
+    endif()
+    set_target_properties(khaoz_native_worldstore_layout_fixture PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
+    add_test(NAME worlddata.Layout COMMAND khaoz_native_worldstore_layout_fixture)
+endif()
+
+add_subdirectory(math)

@@ -1,6 +1,6 @@
 #include "world.hpp"
 
-#include "fp_scope.hpp"
+#include "common/fp_scope.hpp"
 
 #include <cmath>
 #include <unordered_map>
@@ -67,7 +67,7 @@ khaoz_status World::construct(const khaoz_world_desc& desc, std::shared_ptr<Worl
                               uint32_t unavailable_identity) {
     if (desc.abi_version != KHAOZ_NATIVE_ABI_VERSION)
         return KHAOZ_ERROR_UNSUPPORTED;
-    const FpScope fp;
+    const fp::FpScope fp;
     if (!finite(desc.gravity) || desc.body_capacity == 0 || desc.body_capacity > Token::slot_count ||
         desc.pair_capacity == 0 || desc.pair_capacity > Token::slot_count || desc.contact_capacity == 0 ||
         desc.contact_capacity > Token::slot_count || desc.scratch_capacity == 0 ||
@@ -115,7 +115,7 @@ khaoz_status World::acquire(khaoz_token token, std::shared_ptr<World>& world) {
 }
 
 khaoz_status World::destroy(khaoz_token token) {
-    const FpScope fp;
+    const fp::FpScope fp;
     std::shared_ptr<World> world;
     const auto status = acquire(token, world);
     if (status != KHAOZ_OK)

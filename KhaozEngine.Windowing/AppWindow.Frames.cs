@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using Silk.NET.Windowing;   // WindowExtensions.Run(this IView), the blocking loop entry point below
 
 namespace KhaozEngine.Windowing
@@ -12,6 +13,8 @@ namespace KhaozEngine.Windowing
     /// </summary>
     public sealed partial class AppWindow
     {
+        bool _insideFrame;
+
         /// <summary>
         /// Opt in to renderer-owned swapchain initialization. Default false preserves the host's initial output
         /// bind and <see cref="ClearColor"/> clear. When true, the host omits both, allowing offscreen work before
@@ -63,19 +66,25 @@ namespace KhaozEngine.Windowing
             ApplyLaunchPlacement();
             var clock = Stopwatch.StartNew();
             Action<Frame> record = FrameRecorder(onFrame);
+            ExceptionDispatchInfo? frameFailure = null;
             void Render(double dt)
             {
-                ApplyPointerCapture();
-                var drawable = SilkWindow.FramebufferSize;
-                var size = SilkWindow.Size;
-                var scale = WindowContentScale();
-                RunFrame(dt, BuildInput(), drawable.X, drawable.Y, size.X, size.Y, scale, scale,
-                    clock, onPrepare, record);
+                if (DisposalStarted || frameFailure is not null) return;
+                try
+                {
+                    ApplyPointerCapture();
+                    var drawable = SilkWindow.FramebufferSize;
+                    var size = SilkWindow.Size;
+                    var scale = WindowContentScale();
+                    RunFrame(dt, BuildInput(), drawable.X, drawable.Y, size.X, size.Y, scale, scale,
+                        clock, onPrepare, record);
+                }
+                catch (Exception failure) { frameFailure = ExceptionDispatchInfo.Capture(failure); }
             }
 
             var render = CreateSilkFrameHandler(Render);
             SilkWindow.Render += render;
-            try { RunSilkLoop(); }
+            try { RunSilkLoop(() => frameFailure); }
             finally { SilkWindow.Render -= render; }
         }
 
@@ -91,14 +100,19 @@ namespace KhaozEngine.Windowing
             FramePlan plan = throttle.Plan(new WindowActivity(_accumulator.IsFocused, _minimized || noDrawable),
                 _effectiveBaseCapHz);
 
-            _frame.Dt = (float)Math.Min(dt, 0.1);
-            _frame.Input = ApplyInputFilter(_inputFilter, input);
-            _frame.SetMetrics(width, height, windowWidth, windowHeight, contentScaleX, contentScaleY);
-            _frame.Commands = _cl;
-            _frame.RenderSuppressed = !plan.RenderAndPresent;
+            _insideFrame = true;
+            try
+            {
+                _frame.Dt = (float)Math.Min(dt, 0.1);
+                _frame.Input = ApplyInputFilter(_inputFilter, input);
+                _frame.SetMetrics(width, height, windowWidth, windowHeight, contentScaleX, contentScaleY);
+                _frame.Commands = _cl;
+                _frame.RenderSuppressed = !plan.RenderAndPresent;
 
-            FramePhases.Run(_frame, plan.RenderAndPresent, _device, _cl, ClearColor, onPrepare, record, _captureTaps,
-                dt * 1000.0, RendererInitializesSwapchain);
+                FramePhases.Run(_frame, plan.RenderAndPresent, _device, _cl, ClearColor, onPrepare, record, _captureTaps,
+                    dt * 1000.0, RendererInitializesSwapchain);
+            }
+            finally { _insideFrame = false; }
 
             if (plan.CapHz != _paceHz) { _paceHz = plan.CapHz; _paceLimiter = new FrameLimiter(plan.CapHz); }
             if (_paceLimiter.Enabled)

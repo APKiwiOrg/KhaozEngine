@@ -344,6 +344,28 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, names, skipped=names[1]), suite)
 
+    def test_worlddata_requires_math_trace_in_the_managed_run(self):
+        run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
+        project = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
+        abi = [
+            "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip",
+            "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
+        ]
+        trace = "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden"
+
+        def write_report(args, **kwargs):
+            directory = Path(args[args.index("--results-directory") + 1])
+            directory.mkdir()
+            ET.ElementTree(results("managed", names)).write(directory / "native.trx")
+
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
+            root = Path(temp)
+            names = abi
+            with self.assertRaisesRegex(ValueError, "MathTraceMatchesGolden"):
+                run_managed([project], root, root)
+            names = abi + [trace]
+            run_managed([project], root, root)
+
     def test_showcase_registration_requires_physics_and_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
         project = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"

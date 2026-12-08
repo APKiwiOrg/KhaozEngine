@@ -142,6 +142,7 @@ public sealed class VulkanWindowCloseTests
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
+            if (method?.Name == "add_FramebufferResize") return null;
             if (method?.Name == nameof(IDisposable.Dispose))
             {
                 Alive = false;

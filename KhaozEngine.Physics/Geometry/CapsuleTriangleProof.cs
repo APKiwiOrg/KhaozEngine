@@ -8,10 +8,15 @@ internal static class CapsuleTriangleProof
 {
     internal static CapsuleSweepResult Sweep(in InstalledSweepLeaf triangle, InstalledSweepLeaf? continuation, float degenerateEpsilon, Vector3 centre,
         float radius, float halfCylinderLength, Vector3 displacement, QueryFilter filter,
-        float maximumErrorMetres, ref CapsuleSweepWork work, CapsuleSweepProofScratch scratch)
+        float maximumErrorMetres, ref CapsuleSweepWork work, CapsuleSweepProofScratch scratch,
+        bool excludeStationaryBackFace = false)
     {
         if (!work.Primitive() || !triangle.Geometry.IsTriangle || !Nondegenerate(triangle.Geometry, degenerateEpsilon) ||
             (triangle.SourceError is not null && (continuation is not { } paired || !Nondegenerate(paired.Geometry, degenerateEpsilon))) || filter.Layers != 0) return default;
+        if (excludeStationaryBackFace && displacement == Vector3.Zero && filter.CullBackFaces &&
+            AxisSides(triangle, centre, halfCylinderLength, out GeometrySign low, out GeometrySign high) &&
+            low == GeometrySign.Negative && high == GeometrySign.Negative)
+            return Clear(displacement);
         bool culled = false;
         // Later raw sweeps use two-sided GJK triangle support unless the directional filter excludes the triangle.
         bool directionProved = displacement == Vector3.Zero || !filter.CullBackFaces || Direction(triangle, displacement, out culled);
@@ -54,7 +59,12 @@ internal static class CapsuleTriangleProof
         return error <= maximumError ? new(CapsuleSweepStatus.Hit, lower, upper, error) : default;
     }
 
-    static bool FrontAxis(in InstalledSweepLeaf leaf, Vector3 centre, float half)
+    static bool FrontAxis(in InstalledSweepLeaf leaf, Vector3 centre, float half) =>
+        AxisSides(leaf, centre, half, out GeometrySign low, out GeometrySign high) &&
+        low is GeometrySign.Positive or GeometrySign.Zero && high is GeometrySign.Positive or GeometrySign.Zero;
+
+    static bool AxisSides(in InstalledSweepLeaf leaf, Vector3 centre, float half,
+        out GeometrySign low, out GeometrySign high)
     {
         RepresentedSweepTopology geometry = leaf.Geometry;
         Vector3 a = geometry.Vertex(0), b = geometry.Vertex(1), c = geometry.Vertex(2);
@@ -62,12 +72,7 @@ internal static class CapsuleTriangleProof
         FeaturePoint normal = FeaturePoint.Cross(leaf.Map.Edge(a, c), leaf.Map.Edge(a, b));
         FeaturePoint point = FeaturePoint.Exact(centre), extent = FeaturePoint.Exact(new Vector3(0, half, 0));
         FeaturePoint lower = FeaturePoint.Subtract(point, extent), upper = FeaturePoint.Add(point, extent);
-        // With the complete axis on the front, closest edge/vertex normals also face front.
-        // This is a strict subset of CapsuleTriangleTester.allowContacts and
-        // allowFaceContacts, with no use or expansion of its backface rejection threshold.
-        return InstalledMeshSides.Agree(leaf.Map, a, b, c, origin, normal, lower, upper,
-            out GeometrySign low, out GeometrySign high) &&
-            low is GeometrySign.Positive or GeometrySign.Zero && high is GeometrySign.Positive or GeometrySign.Zero;
+        return InstalledMeshSides.Agree(leaf.Map, a, b, c, origin, normal, lower, upper, out low, out high);
     }
 
     static bool Direction(in InstalledSweepLeaf leaf, Vector3 delta, out bool culled)

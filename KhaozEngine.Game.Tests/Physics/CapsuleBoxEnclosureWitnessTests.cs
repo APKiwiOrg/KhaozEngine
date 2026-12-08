@@ -4,6 +4,7 @@ using BepuPhysics;
 using BepuPhysics.Collidables;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using Xunit;
 using BepuSim = BepuPhysics.Simulation;
 
@@ -73,8 +74,16 @@ public class CapsuleBoxEnclosureWitnessTests
         PhysicsShape? shape = null, float radius = 0.25f)
     {
         Pose sourcePose = pose ?? Pose.Identity;
+        PhysicsShape authored = shape ?? BoxShape;
+        if (authored is BoxShape box && sourcePose.Orientation == Quaternion.Identity)
+        {
+            Assert.Equal(expected, CapsuleBoxPointWitnessProof.ClassifyEnclosure(
+                sourcePose.Position, box.HalfExtents, centre, radius, 0.5f));
+            return;
+        }
+
         using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(shape ?? BoxShape, sourcePose);
+        world.AddStatic(authored, sourcePose);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         lease.AssertCurrent();

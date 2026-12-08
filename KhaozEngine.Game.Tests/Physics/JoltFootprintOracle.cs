@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -13,13 +14,26 @@ internal sealed record CapturedPolyhedronFace(OracleFace Face, V[] Real, float I
 
 internal static class JoltFootprintOracle
 {
-    internal static List<CapturedPolyhedronFace> Capture(JoltPhysicsWorld world, StaticHandle owner)
+    internal static void AssertAtomicMeshCookingRefusal(JoltPhysicsWorld world, Func<StaticHandle> install)
     {
-        using var lease = world.AcquireQueryReadLease();
-        return CaptureUnderRead(world, owner);
+        var geometry = (IPhysicsStaticGeometrySource)world;
+        long generation = geometry.StaticGeometryGeneration;
+        Assert.Empty(world.CopyLiveLeafBounds());
+        var refusal = Assert.Throws<PhysicsWorldException>(() => install());
+        Assert.Equal(PhysicsWorldFailureReason.MeshCookingTriangleLoss, refusal.Reason);
+        Assert.Equal(generation, geometry.StaticGeometryGeneration);
+        Assert.Empty(world.CopyLiveLeafBounds());
     }
 
-    internal static List<CapturedPolyhedronFace> CaptureUnderRead(JoltPhysicsWorld world, StaticHandle owner)
+    internal static List<CapturedPolyhedronFace> CapturePolyhedra(JoltPhysicsWorld world, StaticHandle owner,
+        IReadOnlySet<int>? excludedLeaves)
+    {
+        using var lease = world.AcquireQueryReadLease();
+        return CaptureUnderRead(world, owner, excludedLeaves);
+    }
+
+    internal static List<CapturedPolyhedronFace> CaptureUnderRead(JoltPhysicsWorld world, StaticHandle owner,
+        IReadOnlySet<int>? excludedLeaves = null)
     {
         ulong shape = world.InstalledStatics[owner.Value].shape;
         var leaves = world.CopyShapeLeaves(shape);
@@ -28,6 +42,7 @@ internal static class JoltFootprintOracle
         var result = new List<CapturedPolyhedronFace>();
         foreach (var placed in world.CopyLiveLeafBounds().Where(row => row.logical_id == (ulong)owner.Value))
         {
+            if (excludedLeaves?.Contains(checked((int)placed.leaf_id)) == true) continue;
             var leaf = leaves[placed.leaf_id];
             var pose = new Pose(Vector(placed.pose.position), new(placed.pose.orientation.x,
                 placed.pose.orientation.y, placed.pose.orientation.z, placed.pose.orientation.w));

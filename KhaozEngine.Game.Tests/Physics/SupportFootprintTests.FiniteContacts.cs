@@ -27,10 +27,10 @@ public partial class SupportFootprintTests
                 new(-1, -0.2f, 1), new(1, -0.2f, 1)], [0, 1, 2, 1, 3, 2]), Pose.Identity);
         }
         var request = Request(upper: 0.125);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
 
         CheckQueryOracle(scene, request, result, members, joins);
         Assert.Equal(lowerFloor ? SupportProposalStatus.Contact : SupportProposalStatus.Miss, result.AxisVerdict.Status);

@@ -9,4 +9,12 @@ public interface IPhysicsStaticEvidenceRaycast
 {
     PhysicsEvidenceStatus RaycastStaticEvidence(IPhysicsQueryLease lease, Vector3 origin, Vector3 direction,
         float maxDistance, out RayHit? hit, out int leaf);
+
+    /// <summary>Returns the selected mesh triangle's feature within its leaf, or -1 for leaf-only evidence or a miss.</summary>
+    PhysicsEvidenceStatus RaycastStaticEvidence(IPhysicsQueryLease lease, Vector3 origin, Vector3 direction,
+        float maxDistance, out RayHit? hit, out int leaf, out int feature)
+    {
+        feature = -1;
+        return RaycastStaticEvidence(lease, origin, direction, maxDistance, out hit, out leaf);
+    }
 }

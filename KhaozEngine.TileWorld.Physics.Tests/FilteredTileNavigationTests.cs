@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -7,7 +8,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
@@ -158,8 +158,8 @@ public class FilteredTileNavigationTests
     [Fact]
     public void AllTrueCaptureMatchesDefaultAndHistoricalBytes()
     {
-        byte[] defaultNavigationBytes = HistoricalNavigationFile(includeAll: false);
-        byte[] allTrueNavigationBytes = HistoricalNavigationFile(includeAll: true);
+        byte[] defaultNavigationBytes = TileInstallationCompatibilityTests.NavigationFile(includeAll: false, candidate: false);
+        byte[] allTrueNavigationBytes = TileInstallationCompatibilityTests.NavigationFile(includeAll: true, candidate: false);
         using Stream fixture = typeof(TileInstallationCompatibilityTests).Assembly.GetManifestResourceStream(
             "KhaozEngine.Tests.Fixtures.TileInstallationBaseline.navbake")
             ?? throw new InvalidOperationException("The frozen navigation fixture is missing.");
@@ -210,16 +210,6 @@ public class FilteredTileNavigationTests
         }
     }
 
-    static byte[] HistoricalNavigationFile(bool includeAll)
-    {
-        using var scene = new Scene(TileWorldNavigationBakeTests.DeckDoorWorld(), TileWorldNavigationBakeTests.Origin,
-            include: includeAll ? _ => true : null);
-        using var capture = scene.Capture(TileWorldNavigationBakeTests.Options,
-            feet => scene.Colliders.Medium.MediumAt(feet.X, feet.Z, feet.Y).InWater ? Wet : Dry);
-        return Write(GroundNavigationBake.Create(capture, new NavBakeSources().Add("colliders", scene.Colliders.Hash),
-            TileWorldNavigationBakeTests.Profiles));
-    }
-
     sealed class WaterBed
     {
         readonly TileWorldDocument _document = TileWorldPhysicsTestData.FlatWorld();
@@ -254,7 +244,7 @@ public class FilteredTileNavigationTests
     {
         readonly List<StaticHandle> _manualHandles = [];
         internal WaterBed Fixture { get; }
-        internal BepuPhysicsWorld World { get; } = new(Vector3.Zero);
+        internal IPhysicsWorld World { get; } = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         internal TileColliderRegistration? Installed { get; }
         internal OrdinaryMovementRegistration Registration { get; }
         internal GroundMoveContext Context { get; }
@@ -283,7 +273,7 @@ public class FilteredTileNavigationTests
                     builder.Add(handle, 0, int.MaxValue, new(WorldId, owner), row.AbsoluteMinimum, row.AbsoluteMaximum);
                     if (collider.Kind == TileColliderKind.Ground) builder.Exclude(handle);
                 }
-                using var lease = World.AcquireQueryReadLease();
+                using var lease = ((IPhysicsQueryLeaseSource)World).AcquireQueryReadLease();
                 Registration = builder.Build(lease);
             }
             else

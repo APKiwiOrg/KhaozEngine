@@ -232,7 +232,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         /// <summary>Destroy every block, open and pooled. The arena dies with its list, and its blocks are the
         /// list's for the same reason its command pools are.</summary>
-        public void Dispose()
+        public void Dispose() => ReleaseBlocks(null);
+
+        internal void ReleaseBlocks(VulkanCloseSequence? close)
         {
             if (_disposed) return;
             _disposed = true;
@@ -240,11 +242,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             for (int slot = 0; slot < _open.Length; slot++)
             {
                 List<OpenBlock> open = _open[slot];
-                for (int i = 0; i < open.Count; i++) Destroy(open[i].Block);
+                for (int i = 0; i < open.Count; i++) ReleaseAtClose(open[i].Block, close);
                 open.Clear();
             }
 
-            for (int i = 0; i < _free.Count; i++) Destroy(_free[i]);
+            for (int i = 0; i < _free.Count; i++) ReleaseAtClose(_free[i], close);
             _free.Clear();
             _retained = 0;
         }
@@ -321,6 +323,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 _retained -= biggest.SizeBytes;
                 Destroy(biggest);
             }
+        }
+
+        void ReleaseAtClose(in VulkanStagingBlock block, VulkanCloseSequence? close)
+        {
+            try { Destroy(block); }
+            catch (Exception error) when (close is not null) { close.Record("retire_setup_staging_buffers", error); }
         }
 
         void Destroy(in VulkanStagingBlock block)

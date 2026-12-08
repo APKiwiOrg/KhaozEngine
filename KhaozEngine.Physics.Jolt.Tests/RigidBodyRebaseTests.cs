@@ -153,6 +153,7 @@ public sealed class RigidBodyRebaseTests
     [NativeTheory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Issue", "2117")]
     public void RebasedCompletedCompoundBoundsEncloseRepresentedGeometry(bool replaceBody)
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -171,7 +172,8 @@ public sealed class RigidBodyRebaseTests
             new(box, Pose.At(new Vector3(0.003f, 0, 0))),
             new(box, Pose.At(new Vector3(0.003f, 0.03f, 0))),
         ]);
-        DynamicBodyHandle offsetBody = world.AddDynamic(offsetCompound, Pose.At(new Vector3(-100_000, 8, 0)),
+        // Shifting the body origin directly rounds down while shifting the centre of mass rounds up.
+        DynamicBodyHandle offsetBody = world.AddDynamic(offsetCompound, Pose.At(new Vector3(0.002f, 8, 0)),
             DynamicBodyDescription.WithMass(1));
         world.Step(Dt);
         ulong tick = world.CompletedTick;

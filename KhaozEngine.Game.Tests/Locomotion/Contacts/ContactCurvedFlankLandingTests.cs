@@ -28,7 +28,7 @@ public sealed class ContactCurvedFlankLandingTests(ITestOutputHelper output)
         const float dt = ContactFollowupTraversalTests.Dt;
         var (scene, _, direction) = ContactFollowupScenes.Log(capsule, 0.3f, aboutX);
         using (scene)
-        using (IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease())
+        using (IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
         {
             SupportRequestMemo? memo = SupportRequestMemo.OpenDry(lease);
             Assert.NotNull(memo);
@@ -37,7 +37,7 @@ public sealed class ContactCurvedFlankLandingTests(ITestOutputHelper output)
             SupportQueryDiagnostics.SetFindObserver(find => output.WriteLine($"Find {find}"));
             try
             {
-                ContactQueryContext queries = new DryContactQueryContext((_, _) => -1000, null, scene.World,
+                ContactQueryContext queries = new DryContactQueryContext((_, _) => -1000, null, scene.Physics,
                     lease, tuning, null, memo);
                 // Tick 29's last clear feet. The smaller move selects the steep flank, the larger one the floor.
                 Vector2 axis = 0.46814263f * direction;
@@ -105,12 +105,12 @@ public sealed class ContactCurvedFlankLandingTests(ITestOutputHelper output)
                 Vector3 feet = state.Position - tuning.CapsuleHalfHeight * Vector3.UnitY;
                 Vector2 move = ContactFollowupTraversalTests.Command(feet, target);
                 float distance = move.Length();
-                using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+                using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
                 SupportRequestMemo? memo = SupportRequestMemo.OpenDry(lease);
                 Assert.NotNull(memo);
                 try
                 {
-                    var queries = new DryContactQueryContext((_, _) => -1000, null, scene.World, lease, tuning, null, memo);
+                    var queries = new DryContactQueryContext((_, _) => -1000, null, scene.Physics, lease, tuning, null, memo);
                     state = ContactController.StepWithQueries(state, distance > 0 ? move / distance : Vector2.Zero,
                         distance / (tuning.WalkSpeed * dt), false, false, dt, tuning, queries, out last,
                         settings: settings);

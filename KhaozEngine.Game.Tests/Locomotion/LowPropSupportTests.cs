@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -118,7 +118,7 @@ public class LowPropSupportTests
     public void LowTopSteeperThanTheSlopeLimitIsNeverSupport(float slopeDegrees, bool seated)
     {
         MoveTuning tuning = Tuning with { MaxSlopeRadians = slopeDegrees * MathF.PI / 180f };
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         float tilt = MathF.Acos(0.92f);
         var normal = new Vector3(-MathF.Sin(tilt), MathF.Cos(tilt), 0f);
         const float HalfThickness = 0.05f;
@@ -138,7 +138,7 @@ public class LowPropSupportTests
     // the body stays grounded. Returns the final state, the deepest penetration (negative) and the highest feet.
     static (MoveState Body, float Deepest, float Highest) WalkToTheCrown(float radius, float height, bool run)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         var centre = new Vector3(0f, height - radius, 0f);
         world.AddStatic(new SphereShape(radius), Pose.At(centre));
         world.Step(Dt);
@@ -177,7 +177,7 @@ public class LowPropSupportTests
 
     static IPhysicsWorld DeckWorld(float lip)
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(2f, lip / 2f, 2f)), Pose.At(new Vector3(DeckEdge + 2f, lip / 2f, 0f)));
         world.Step(Dt);
         return world;

@@ -16,7 +16,8 @@ internal static class TerrainEvidenceUnion
         var edges = new Dictionary<MovementSurfaceFeatureKey, HashSet<MovementSurfaceFeatureKey>>();
         foreach (var e in sets)
         {
-            if (e.Options != options || e.Width != columns.Width || e.Height != columns.Height)
+            if (e.Options != options || e.Width != columns.Width || e.Height != columns.Height ||
+                e.Drifted != sets[0].Drifted || !ReferenceEquals(e.Witness, sets[0].Witness))
                 throw new InvalidOperationException("Terrain evidence belongs to a different capture.");
             for (int i = 0; i < e.FaceCount; i++)
             {
@@ -59,6 +60,7 @@ internal static class TerrainEvidenceUnion
         starts[^1] = references.Count;
         var bindings = raw.Values.OrderBy(r => r.Z).ThenBy(r => r.X).ThenBy(r => r.Ordinal).ToArray();
         var adjacency = faces.Select(f => edges[f.Key].Select(k => ids[k]).Order().ToArray()).ToArray();
-        return new(options, columns.Width, columns.Height, faces, starts, references.ToArray(), coverage, bindings, adjacency);
+        return new(options, columns.Width, columns.Height, faces, starts, references.ToArray(), coverage, bindings, adjacency,
+            null, sets.Length > 0 && sets[0].Drifted, sets.Length > 0 ? sets[0].Witness : null);
     }
 }

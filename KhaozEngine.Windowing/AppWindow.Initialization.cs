@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Platform;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -32,7 +33,6 @@ public sealed partial class AppWindow
         {
             if (UseNativeProvider)
             {
-                _nativeOwner = Environment.CurrentManagedThreadId;
                 _nativeWindow = CreateNativeWindow(title, width, height);
                 RegisterNativeWindow(fit);
                 var metrics = ReadNativeMetrics();
@@ -61,7 +61,7 @@ public sealed partial class AppWindow
             if (UsesNativeWindow) RegisterNativeClipboard();
             else
             {
-                SilkWindow.FramebufferResize += s => _device.ResizeSwapchain((uint)s.X, (uint)s.Y);
+                WireSilkFramebufferResize();
                 _input = SilkWindow.CreateInput();
                 WireInput();
                 RegisterSilkClipboard();
@@ -89,8 +89,10 @@ public sealed partial class AppWindow
     GpuDeviceContext CreateWindowDevice(GpuWindowHandle handle, int width, int height, GpuBackendKind? preference)
     {
         GpuBackends.RegisterResolvedIfUnregistered(preference);
-        return GpuDeviceContext.CreateForWindow(handle, (uint)Math.Max(1, width), (uint)Math.Max(1, height),
-            syncToVerticalBlank: _presentMode == PresentMode.Vsync, preferredBackend: preference);
+        WindowHandleKind = handle.Kind;
+        var device = new GpuWindowedDeviceRequest(handle, (uint)Math.Max(1, width), (uint)Math.Max(1, height),
+            SyncToVerticalBlank: _presentMode == PresentMode.Vsync);
+        return GpuDeviceContext.CreateForWindow(new GpuWindowHostRequest(device, DrawableAvailable: false), preference);
     }
 
     void RegisterSilkClipboard()

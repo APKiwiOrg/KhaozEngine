@@ -3,7 +3,7 @@ using System.Numerics;
 using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using KhaozEngine.Tests.Physics;
 using Xunit;
@@ -15,7 +15,7 @@ public sealed class ContactLifetimeTests
     [Fact]
     public void PreparedWitnessIsImmutableAndReusedAcrossFreshPins()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         string[] resources = ["a", "b"];
         var environment = new EnvironmentAcquisitionFixture(view) { Resources = resources };
@@ -37,7 +37,7 @@ public sealed class ContactLifetimeTests
     [InlineData(true)]
     public void DisposedTokensStayExpiredAfterReacquisition(bool throwingDisposal)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view) { ContactSupportEnabled = true };
         var old = Assert.IsType<MovementQueryLease>(environment.Acquire().Lease);
@@ -59,8 +59,8 @@ public sealed class ContactLifetimeTests
         Assert.Throws<ObjectDisposedException>(old.AssertCurrent);
         Assert.Throws<ObjectDisposedException>(physics.AssertCurrent);
         Assert.Throws<ObjectDisposedException>(pin.AssertCurrent);
-        Assert.Throws<InvalidOperationException>(() =>
-            ((IPhysicsSupportFootprint)view).AssertFootprintCurrent(footprint, environment.LastPhysicsLease!));
+        PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+            () => ((IPhysicsSupportFootprint)view).AssertFootprintCurrent(footprint, environment.LastPhysicsLease!));
         Exception? error = null, readError = null, pinError = null, physicsError = null;
         int owner = Environment.CurrentManagedThreadId, caller = 0;
         var thread = new Thread(() =>

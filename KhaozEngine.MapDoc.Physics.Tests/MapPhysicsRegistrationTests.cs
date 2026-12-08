@@ -1,4 +1,6 @@
+using KhaozEngine.Tests.Physics;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.MapDoc;
@@ -6,7 +8,6 @@ using KhaozEngine.MapDoc.Physics;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Physics;
@@ -19,7 +20,7 @@ public class MapPhysicsRegistrationTests
     public void Registration_RebasedOriginAndFaultsLeakNothing()
     {
         var world = NativeWorldFixtures.BuildStackedCave();
-        using (var physics = new BepuPhysicsWorld())
+        using (var physics = PhysicsBackendWorlds.CreateDefault())
         {
             physics.Rebase(new Vector3(64, 0, -64));
             using var r = MapPhysicsRegistration.Register(world, physics);
@@ -45,7 +46,7 @@ public class MapPhysicsRegistrationTests
     [Fact]
     public void StackedCave_SidednessHoldsInTheBackend()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var r = MapPhysicsRegistration.Register(NativeWorldFixtures.BuildStackedCave(), physics);
         Assert.True(physics.Raycast(NativeWorldFixtures.InLowerRoom, Vector3.UnitY, 10f, out var ceiling));
         Assert.Equal(3f, ceiling.Point.Y, 4);
@@ -59,7 +60,8 @@ public class MapPhysicsRegistrationTests
     public void FeatureQueryFaces_MapToCanonicalOwners()
     {
         var world = NativeWorldFixtures.BuildStackedCave();
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
+        var evidence = (IPhysicsStaticEvidence)physics;
         using var r = MapPhysicsRegistration.Register(world, physics);
         var chunk = r.Handles.First(h => r.TryOwner(h, out var o) && o.Kind == MapStaticKind.TerrainChunk && o.OwnerId == NativeWorldFixtures.LowerFloorChunkId);
         var expected = world.Terrain.Chunks.Single(c => c.ChunkId == NativeWorldFixtures.LowerFloorChunkId);
@@ -68,19 +70,57 @@ public class MapPhysicsRegistrationTests
         Span<CapsuleIncidentFace> faces = stackalloc CapsuleIncidentFace[256];
         foreach (var at in new[] { NativeWorldFixtures.InsideOneLowerFloorTriangle, NativeWorldFixtures.OnLowerFloorTriangleEdge })
         {
+            Vector3 local = at - installed.Position;
+            int[] expectedFaces = Enumerable.Range(0, mesh.Indices.Length / 3)
+                .Where(id => TriangleContainsXz(mesh, id, local)).ToArray();
+            Assert.Equal(at == NativeWorldFixtures.OnLowerFloorTriangleEdge ? 2 : 1, expectedFaces.Length);
             using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
+            if (evidence.MayDriftFromAuthored && expectedFaces.Length == 2)
+            {
+                Vector3 represented = RepresentedEdgeAt(evidence, lease, chunk, at, expectedFaces);
+                CapsuleIncidentFace previous = faces[0];
+                var edge = ((IPhysicsCapsuleFeatures)physics).QueryCapsuleFeature(lease, chunk, new CapsuleShape(0.2f, 0.4f),
+                    Pose.At(represented + new Vector3(0, 0.405f, 0)), 0.01f, faces);
+                Assert.Equal(CapsuleFeatureStatus.Unresolved, edge.Status);
+                Assert.Equal(0, edge.Written);
+                Assert.Equal(previous, faces[0]);
+                continue;
+            }
             var result = ((IPhysicsCapsuleFeatures)physics).QueryCapsuleFeature(lease, chunk, new CapsuleShape(0.2f, 0.4f), Pose.At(at + new Vector3(0, 0.405f, 0)), 0.01f, faces);
             Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-            Assert.Equal(at == NativeWorldFixtures.OnLowerFloorTriangleEdge ? 2 : 1, result.Written);
+            Assert.Equal(expectedFaces, faces[..result.Written].ToArray().Select(face => face.FaceId).Order().ToArray());
             for (int i = 0; i < result.Written; i++)
             {
                 Assert.True(r.TryFaceOwner(chunk, faces[i].FaceId, out var face));
                 Assert.Equal(expected.TriangleOwners[faces[i].FaceId], face);
                 Assert.Equal(MapFaceRole.SupportFloor, expected.TriangleRoles[faces[i].FaceId]);
-                Assert.True(TriangleContainsXz(mesh, faces[i].FaceId, at - installed.Position),
-                    $"triangle {faces[i].FaceId} does not contain the probe at {at}");
             }
-            if (result.Written == 2) Assert.NotEqual(faces[0].FaceId, faces[1].FaceId);
+        }
+    }
+
+    static Vector3 RepresentedEdgeAt(IPhysicsStaticEvidence evidence, IPhysicsQueryLease lease,
+        StaticHandle chunk, Vector3 authored, int[] expectedFaces)
+    {
+        var faces = new Dictionary<int, PhysicsEvidencePoint[]>();
+        var extent = new Vector3(0.01f);
+        Assert.Equal(PhysicsEvidenceStatus.Complete,
+            evidence.CaptureStaticEvidence(lease, authored - extent, authored + extent, 256, Visit));
+        PhysicsEvidencePoint[] shared = faces[expectedFaces[0]].Intersect(faces[expectedFaces[1]]).ToArray();
+        Assert.Equal(2, shared.Length);
+        var a = shared[0];
+        var b = shared[1];
+        Assert.InRange(authored.X, Math.Min(a.X, b.X), Math.Max(a.X, b.X));
+        double z = a.Z + (authored.X - a.X) * (b.Z - a.Z) / (b.X - a.X);
+        var represented = new Vector3(authored.X, (float)a.Y, (float)z);
+        Assert.Equal(a.Y, b.Y);
+        Assert.Equal(a.Y, (double)represented.Y);
+        Assert.Equal((b.X - a.X) * (represented.Z - a.Z), (b.Z - a.Z) * (represented.X - a.X));
+        return represented;
+
+        bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+        {
+            if (face.Static == chunk && expectedFaces.Contains(face.Feature)) faces.Add(face.Feature, points.ToArray());
+            return true;
         }
     }
 
@@ -103,7 +143,7 @@ public class MapPhysicsRegistrationTests
     [Fact]
     public void Dispose_AfterThePhysicsWorldWasDisposed_Completes()
     {
-        var physics = new BepuPhysicsWorld();
+        var physics = PhysicsBackendWorlds.CreateDefault();
         var r = MapPhysicsRegistration.Register(NativeWorldFixtures.BuildStackedCave(), physics);
         Assert.NotEmpty(r.Handles);
         physics.Dispose();
@@ -141,7 +181,7 @@ public class MapPhysicsRegistrationTests
     public void TryFaceOwner_RefusesPlacementsOutOfRangeFacesAndForeignHandles()
     {
         var world = NativeWorldFixtures.BuildBridge();
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var r = MapPhysicsRegistration.Register(world, physics);
         int placement = world.Statics.ToList().FindIndex(s => s.Kind == MapStaticKind.Placement);
         int terrain = world.Statics.ToList().FindIndex(s => s.Kind == MapStaticKind.TerrainChunk);
@@ -158,7 +198,7 @@ public class MapPhysicsRegistrationTests
     [Fact]
     public void RebaseWithAHeightOffset_StillHitsTheFloorAtWorldZero()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         physics.Rebase(new Vector3(64, 32, -64));
         using var r = MapPhysicsRegistration.Register(NativeWorldFixtures.BuildStackedCave(), physics);
         Assert.True(physics.Raycast(NativeWorldFixtures.InLowerRoom - physics.Origin, -Vector3.UnitY, 10f, out var hit));
@@ -172,15 +212,13 @@ public class MapPhysicsRegistrationTests
             c = mesh.Vertices[mesh.Indices[3 * t + 2]];
         static float Side(Vector3 u, Vector3 v, Vector3 q) => (v.X - u.X) * (q.Z - u.Z) - (v.Z - u.Z) * (q.X - u.X);
         float ab = Side(a, b, p), bc = Side(b, c, p), ca = Side(c, a, p);
-        const float tolerance = 1e-5f;
-        return (ab >= -tolerance && bc >= -tolerance && ca >= -tolerance) ||
-            (ab <= tolerance && bc <= tolerance && ca <= tolerance);
+        return (ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0);
     }
 
     [Fact]
     public void BridgeDeck_OverhangsSupportAndParapetsBlock()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var r = MapPhysicsRegistration.Register(NativeWorldFixtures.BuildBridge(), physics);
         foreach (float x in new[] { -8.75f, 8.75f })
         {
@@ -194,12 +232,12 @@ public class MapPhysicsRegistrationTests
     [Fact]
     public void LegacyMoveContext_IsLegacyOnly()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var native = MapPhysicsRegistration.Register(NativeWorldFixtures.BuildStackedCave(), physics);
         var error = Assert.Throws<MapDocumentException>(() => native.CreateLegacyMoveContext());
         Assert.Equal(MapDocumentRefusal.PhysicsLegacyMoveContextUnsupported, error.Reason);
         Assert.Equal(2, error.ResolverVersion);
-        using var legacyPhysics = new BepuPhysicsWorld();
+        using var legacyPhysics = PhysicsBackendWorlds.CreateDefault();
         using var legacy = MapPhysicsRegistration.Register(NativeWorldFixtures.BuildLegacySlope(), legacyPhysics);
         Assert.Same(legacyPhysics, legacy.CreateLegacyMoveContext().Physics);
     }
@@ -209,7 +247,7 @@ public class MapPhysicsRegistrationTests
     [InlineData(true)]
     public void ResolverOneContextRefusesContactOnFirstUseNamingNativeG1b(bool water)
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var registration = MapPhysicsRegistration.Register(NativeWorldFixtures.BuildLegacySlope(), physics);
         using var context = registration.CreateLegacyMoveContext(water);
         var tuning = KhaozEngine.Locomotion.MoveTuning.Default with

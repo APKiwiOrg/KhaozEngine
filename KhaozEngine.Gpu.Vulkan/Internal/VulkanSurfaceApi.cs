@@ -213,8 +213,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return pairs;
         }
 
+        internal int[]? ObservedPresentModes { get; private set; }
+
         IReadOnlyList<PresentModeKHR> ReadPresentModes(SurfaceKHR surface)
         {
+            ObservedPresentModes = null;
             uint count = 0;
             Result counted = _surface.GetPhysicalDeviceSurfacePresentModes(
                 _physicalDevice, surface, ref count, null);
@@ -229,6 +232,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 Result filled = _surface.GetPhysicalDeviceSurfacePresentModes(
                     _physicalDevice, surface, ref count, buffer);
                 if (VulkanResultCodes.IsFailure(filled)) return new[] { PresentModeKHR.FifoKhr };
+                if (filled == Result.Success && VulkanValidationPump.TestPumps is not null)
+                    ObservedPresentModes = Array.ConvertAll(modes[..(int)count], static mode => (int)mode);
             }
 
             return modes;

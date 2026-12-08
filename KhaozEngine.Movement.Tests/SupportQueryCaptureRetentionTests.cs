@@ -14,7 +14,7 @@ public class SupportQueryCaptureRetentionTests
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(enabled));
         try
         {
-            using var fixture = new ContactNavigationReuseFixture();
+            using var fixture = new ContactNavigationReuseFixture(candidate: false);
             using var proof = fixture.Proof();
             var source = proof.BeginSource(ContactNavigationReuseFixture.Source());
             Assert.True(proof.TryEdge(fixture.From, fixture.To));
@@ -48,7 +48,7 @@ public class SupportQueryCaptureRetentionTests
     [Fact]
     public void RetentionPeaksDistinguishCompleteAndPartialLifetimes()
     {
-        using var fixture = new ContactNavigationReuseFixture();
+        using var fixture = new ContactNavigationReuseFixture(candidate: false);
         using var proof = fixture.Proof();
         using var capture = SupportQueryCapture.Begin("complete");
         var source = proof.BeginSource(ContactNavigationReuseFixture.Source());

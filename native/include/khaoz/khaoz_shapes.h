@@ -35,7 +35,13 @@ enum khaoz_geometry_kind {
     KHAOZ_GEOMETRY_MANIFEST = 5
 };
 
-enum khaoz_leaf_record_kind { KHAOZ_RECORD_LEAF_BOUNDS = 3, KHAOZ_RECORD_LIVE_LEAF_BOUNDS = 4 };
+enum khaoz_leaf_record_kind {
+    KHAOZ_RECORD_LEAF_BOUNDS = 3,
+    KHAOZ_RECORD_LIVE_LEAF_BOUNDS = 4,
+    KHAOZ_RECORD_LEAF_EVIDENCE = 5,
+    KHAOZ_RECORD_LIVE_LEAF_EVIDENCE = 6,
+    KHAOZ_RECORD_REBASE_LEAF_EVIDENCE = 7
+};
 enum khaoz_query_kind { KHAOZ_QUERY_RAY = 1, KHAOZ_QUERY_CAPSULE_SWEEP = 2, KHAOZ_QUERY_CAPSULE_PENETRATION = 3 };
 enum khaoz_query_flags { KHAOZ_QUERY_CULL_BACK_FACES = 1 };
 enum khaoz_hit_field {
@@ -136,6 +142,19 @@ typedef struct khaoz_leaf_bounds {
     khaoz_vec3 maximum;
     uint32_t layer_mask;
 } khaoz_leaf_bounds;
+
+/* Static authored drift is in the row's frame. Infinity means no finite bound can be published. */
+typedef struct khaoz_leaf_evidence {
+    khaoz_leaf_bounds bounds;
+    float authored_drift;
+    uint32_t reserved;
+} khaoz_leaf_evidence;
+
+/* For REBASE_LEAF_EVIDENCE, dst points here, tick is the live generation, and cap counts rows. */
+typedef struct khaoz_rebase_evidence {
+    khaoz_vec3 origin;
+    khaoz_leaf_evidence* rows;
+} khaoz_rebase_evidence;
 
 /* Zero masks match all. expected_generation is exact, including zero for a newly created world. */
 typedef struct khaoz_selection {

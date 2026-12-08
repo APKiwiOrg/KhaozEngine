@@ -147,6 +147,13 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable, github_unavail
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "khaozengine"
     native_inputs = source["native_inputs"]
     part = cache / "verified-native-stage-parts" / native_inputs / rid
+    if args.physics_qualification:
+        try:
+            stage = hosted_stage(part, domains, source, rid=rid, native=native,
+                                 physics_qualification=args.physics_qualification)
+        except stage_unavailable as error:
+            raise HostStageRefusal(22, str(error)) from error
+        return (stage / library_path(rid)).parent
     for stage in (part, cache / "native-stage" / native_inputs):
         if stage.exists() or stage.is_symlink():
             return shipping_library(stage, rid, domains, source, native)

@@ -101,13 +101,16 @@ PFN_vkGetInstanceProcAddr loader::open(const char* override_path) {
 #endif
 }
 
-loader::~loader() {
+loader::~loader() { reset(); }
+
+void loader::reset() noexcept {
     if (module_ != nullptr) {
 #ifdef _WIN32
         FreeLibrary(static_cast<HMODULE>(module_));
 #else
         dlclose(module_);
 #endif
+        module_ = nullptr;
     }
 }
 

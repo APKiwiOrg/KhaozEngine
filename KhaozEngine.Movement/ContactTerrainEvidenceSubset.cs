@@ -21,6 +21,13 @@ internal static class ContactTerrainEvidenceSubset
             foreach (var row in evidence.Column(x, z)) keep.Add(row.Face);
         foreach (var raw in evidence.RawBindings)
             if (cells.Contains((raw.X, raw.Z))) keep.Add(raw.Face);
+        if (evidence.Drifted)
+        {
+            var canonical = evidence.RawBindings.ToArray().Where(raw => cells.Contains((raw.X, raw.Z)) && raw.CanonicalKey.HasValue)
+                .Select(raw => raw.CanonicalKey!.Value).ToHashSet();
+            for (int i = 0; canonical.Count > 0 && i < evidence.FaceCount; i++)
+                if (canonical.Contains(evidence.Face(i).Key)) keep.Add(i);
+        }
         var solids = keep.Where(i => evidence.Face(i).Kind == PhysicsEvidenceKind.SolidPolygon)
             .Select(i => (evidence.Face(i).Key.Source, evidence.Face(i).Key.Address)).ToHashSet();
         for (int i = 0; i < evidence.FaceCount; i++)
@@ -55,6 +62,6 @@ internal static class ContactTerrainEvidenceSubset
             if (cells.Contains((raw.X, raw.Z))) rawBindings.Add(raw with { Face = map[raw.Face] });
         var joins = original.Select(old => evidence.Joins(old).ToArray().Where(keep.Contains).Select(i => map[i]).ToArray()).ToArray();
         return new(evidence.Options, evidence.Width, evidence.Height, faces, starts, columns.ToArray(), coverage,
-            rawBindings.ToArray(), joins);
+            rawBindings.ToArray(), joins, null, evidence.Drifted, evidence.Witness);
     }
 }

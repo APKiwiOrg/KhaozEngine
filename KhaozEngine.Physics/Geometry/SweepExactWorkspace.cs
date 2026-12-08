@@ -8,8 +8,9 @@ namespace KhaozEngine.Physics.Geometry;
 internal sealed class SweepExactWorkspace
 {
     internal const int MaximumNumbers = 2048;
-    readonly Number[] _numbers = new Number[MaximumNumbers];
+    readonly Number[] _numbers;
     int _count;
+    internal SweepExactWorkspace(int capacity = MaximumNumbers) => _numbers = new Number[capacity];
     internal bool IsResolved { get; private set; } = true;
     internal int Checkpoint => _count;
 
@@ -91,7 +92,7 @@ internal sealed class SweepExactWorkspace
 
     int New(Number value)
     {
-        if (!IsResolved || !value.Bounds.IsResolved || _count == MaximumNumbers)
+        if (!IsResolved || !value.Bounds.IsResolved || _count == _numbers.Length)
         { Refuse(); return 0; }
         int id = _count++;
         _numbers[id] = value;

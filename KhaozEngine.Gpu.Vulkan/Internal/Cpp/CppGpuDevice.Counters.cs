@@ -4,7 +4,7 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe partial class CppGpuDevice
+internal unsafe partial class CppGpuDevice
 {
     public GpuDeviceCounters Counters
     {

@@ -23,7 +23,7 @@ public sealed partial class GroundNavigationBake
         var header = new NavBakeWriter();
         header.WriteBytes(Magic);
         header.WriteUInt16(_formatVersion);
-        header.WriteUInt16(0);
+        header.WriteUInt16(_terrainEvidence is { Drifted: true } ? TerrainEvidenceEncoding.VersionedFlag : (ushort)0);
         header.WriteUInt32((uint)_identity.Length);
         header.WriteUInt64((ulong)payload.Length);
         header.WriteBytes(SHA256.HashData(payload));

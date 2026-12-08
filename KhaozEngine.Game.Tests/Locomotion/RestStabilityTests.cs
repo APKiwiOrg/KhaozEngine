@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.IO;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -44,7 +44,7 @@ public class RestStabilityTests
     [InlineData(38f)]   // still under the 45 deg slope gate: a walkable surface a capsule may stand on
     public void IdleOnWalkablePropSlope_DoesNotDrift(float slopeDeg)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         Pose pose = TiltedBox(slopeDeg, out BoxShape box);
         world.AddStatic(box, pose);
         world.Step(Dt);
@@ -93,7 +93,7 @@ public class RestStabilityTests
     [InlineData(true)]
     public void ReleaseOnStairTread_DoesNotSlideBackOrDown(bool run)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddSolidStaircase(world);
         world.Step(Dt);
 
@@ -159,7 +159,7 @@ public class RestStabilityTests
         // a genuine approach from the flat floor - not a capsule spawned already embedded in the step.
         foreach (float startZ in new[] { 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.15f, 1.3f })
         {
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             AddSolidStaircase(world);
             world.Step(Dt);
 
@@ -197,7 +197,7 @@ public class RestStabilityTests
     [Fact]
     public void GroundedWalkIntoWall_StillBlockedHorizontally()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         // A tall thin wall spanning X, its near face at Z = 0 (front at Z=0, body at Z<0).
         world.AddStatic(new BoxShape(new Vector3(10f, 5f, 1f)), Pose.At(new Vector3(0f, 5f, -1f)));
         world.Step(Dt);
@@ -244,7 +244,7 @@ public class RestStabilityTests
         var t = MoveTuning.Default with { MaxSlopeRadians = MathF.PI * 40f / 180f };
         static float Ground(float x, float z) => 0f;
 
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(InnProxy(), Pose.At(Vector3.Zero));
         world.Step(Dt);
 

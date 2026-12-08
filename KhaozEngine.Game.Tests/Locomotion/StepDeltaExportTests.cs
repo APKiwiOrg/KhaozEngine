@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -22,7 +22,7 @@ public class StepDeltaExportTests
     // A solid-box doorstep/curb of height `h` (top flat), front face at Z=0, extending -Z. Analytic terrain y=0 for Z>0.
     static IPhysicsWorld Doorstep(float h)
     {
-        IPhysicsWorld world = new BepuPhysicsWorld();
+        IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(20f, h * 0.5f, 6f)), Pose.At(new Vector3(0f, h * 0.5f, -6f)));
         world.Step(Dt);
         return world;
@@ -81,7 +81,7 @@ public class StepDeltaExportTests
         // single StepDeltaY; the invariant is that DURING the run the two are mutually exclusive.)
         MoveTuning t = Tuning();
         float halfH = t.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world, 0.30f, 0.40f, 33);
         world.Step(Dt);
         float Ground(float x, float z) => 0f;

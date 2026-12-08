@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -354,7 +354,7 @@ public class PhysicsNavProfileTests
     [Fact]
     public void UnknownPaddedOffGridAndWrongHeightEndpointsAreRefused()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(0.4f, 0.1f, 1f)), Pose.At(new Vector3(-1f, -0.1f, 0f)));
         using var bake = Capture(world, Options with { MaxX = 0.7f });
         GroundNavigation nav = bake.BuildProfile(Tuning, default);
@@ -380,7 +380,7 @@ public class PhysicsNavProfileTests
         Assert.Throws<ArgumentOutOfRangeException>(() => bake.BuildProfile(Tuning, default));
     }
 
-    private static PhysicsNavBake Capture(BepuPhysicsWorld world, PhysicsNavBakeOptions? options = null,
+    private static PhysicsNavBake Capture(IPhysicsWorld world, PhysicsNavBakeOptions? options = null,
         NavAreaClassifier? classify = null)
         => PhysicsNavBake.Capture(new GroundMoveContext((_, _) => 0f, physics: world),
             options ?? Options, classify ?? (_ => 0u));

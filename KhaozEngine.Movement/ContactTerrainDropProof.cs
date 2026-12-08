@@ -10,7 +10,8 @@ namespace KhaozEngine.Movement;
 /// <summary>Fresh-bake terrain proof using the ordinary Contact solver, input and unchanged slice budget.</summary>
 internal sealed class ContactTerrainDropProof(PhysicsNavBakeOptions options, EffectiveMovementBinding source,
     MovementFrameDescriptor frame, Func<Vector3, MovementQueryLease> acquire, NavAreaFootprint ground,
-    float allowance, bool reuse, PhysicsNavDescentEvidence evidence, ContactTerrainProfileEvidence sources, float slopeCos) : IDisposable
+    float allowance, bool reuse, PhysicsNavDescentEvidence evidence, ContactTerrainProfileEvidence sources, float slopeCos,
+    OrdinaryMovementRegistration? registration = null) : IDisposable
 {
     readonly EffectiveMovementBinding _binding = ContactNavigationBakeScope.Require(source).CreateFallProofBinding();
     readonly ContactNavigationBuildHooks? _hooks = ContactNavigationBuildHooks.Current;
@@ -46,6 +47,7 @@ internal sealed class ContactTerrainDropProof(PhysicsNavBakeOptions options, Eff
     bool TryMode(ContactTerrainDropCertificate certificate, bool run)
     {
         var policy = new ContactTerrainDropPolicy(certificate, frame, _binding.Tuning, allowance);
+        if (!policy.Represent(registration)) return Refuse(policy.Refusal);
         var witness = new ContactDescentEvidence(policy.Observe);
         using var session = new ContactDropSourceSession(_binding, reuse);
         try

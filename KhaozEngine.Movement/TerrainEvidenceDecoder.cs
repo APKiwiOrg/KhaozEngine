@@ -11,12 +11,16 @@ namespace KhaozEngine.Movement;
 /// <summary>Canonical bounded evidence decoding. No graph candidate is allocated here.</summary>
 internal static class TerrainEvidenceDecoder
 {
-    internal static PhysicsNavDescentEvidence Decode(ReadOnlySpan<byte> payload, PhysicsNavBakeOptions options, PhysicsNavColumns columns)
+    internal static PhysicsNavDescentEvidence Decode(ReadOnlySpan<byte> payload, PhysicsNavBakeOptions options, PhysicsNavColumns columns,
+        bool versioned = false, DescentCaptureIndexBudget? budget = null)
     {
         var r = new TerrainEvidenceReader(payload);
-        var budget = new DescentCaptureIndexBudget();
+        budget ??= new();
         budget.Reserve(payload.Length, 1);
-        int namesCount = r.Count(3L * options.MaxLayerCells, 2);
+        bool drifted = versioned;
+        if (versioned && r.Byte() is var encoding && encoding != TerrainEvidenceEncoding.Drifted)
+            throw new TerrainEvidenceEncodingException(encoding);
+        int namesCount = r.Count(drifted ? 5L * options.MaxLayerCells + columns.SurfaceCount : 3L * options.MaxLayerCells, 2);
         budget.Reserve(namesCount, 48);
         var names = new string[namesCount]; var usedNames = new bool[namesCount];
         for (int i = 0; i < names.Length; i++)
@@ -73,7 +77,26 @@ internal static class TerrainEvidenceDecoder
                 if (norm <= 0 || radius <= 0 || half < 0 || kind == PhysicsEvidenceKind.Sphere && half != 0) throw Corrupt();
                 pose = new(position, rotation);
             }
-            var face = new DescentFace(key, owner, analytic, kind, vertices, pose, radius, half, owner);
+            var installedOwner = owner; float drift = 0; DescentInstalledFace? installed = null;
+            if (drifted)
+            {
+                int installedWorld = r.Index(names.Length), installedLocal = r.Index(names.Length);
+                usedNames[installedWorld] = usedNames[installedLocal] = true;
+                installedOwner = new(names[installedWorld], names[installedLocal]);
+                int leaf = unchecked((int)r.Unsigned()), feature = unchecked((int)r.Unsigned());
+                drift = r.Single();
+                var authored = new PhysicsEvidencePoint[analytic ? 3 : 0]; budget.Reserve(authored.Length, 48);
+                for (int j = 0; j < authored.Length; j++)
+                {
+                    int p = r.Index(points.Length);
+                    if (!usedPoints[p] && p != nextPoint++) throw Corrupt();
+                    usedPoints[p] = true; authored[j] = points[p];
+                }
+                if (drift < 0 || !installedOwner.IsValid || !DescentAnalyticIdentity.WithinAudit(vertices, authored, drift)) throw Corrupt();
+                installed = new(leaf, feature, authored);
+            }
+            var face = new DescentFace(key, installedOwner, analytic, kind, vertices, pose, radius, half, owner)
+            { AuthoredDriftMetres = drift, Installed = installed };
             var normal = face.Normal;
             if (!float.IsFinite(normal.X) || !float.IsFinite(normal.Y) || !float.IsFinite(normal.Z) || analytic && normal == Vector3.Zero) throw Corrupt();
             faces[i] = face;
@@ -87,7 +110,7 @@ internal static class TerrainEvidenceDecoder
             }
         }
         for (int i = 0; i < count; i++) foreach (int j in joins[i]) if (!faces[j].Analytic) throw Corrupt();
-        if (usedNames.Any(used => !used) || usedPoints.Any(used => !used)) throw Corrupt();
+        if (!drifted && (usedNames.Any(used => !used) || usedPoints.Any(used => !used))) throw Corrupt();
         int cells = checked(columns.Width * columns.Height);
         budget.Reserve(cells, 5); budget.Reserve(1, 4);
         var starts = new int[cells + 1]; var coverage = new DescentCoverage[cells]; Array.Fill(coverage, DescentCoverage.Excluded);
@@ -103,8 +126,11 @@ internal static class TerrainEvidenceDecoder
             byte tag = r.Byte();
             if (tag is not ((byte)DescentCoverage.Complete) and not ((byte)DescentCoverage.KnownEmpty) and not ((byte)DescentCoverage.OutOfBounds)) throw Corrupt();
             coverage[cell] = (DescentCoverage)tag;
-            int n = r.Count(options.MaxLayerCells - references.Count, 2); budget.Reserve(n, 16);
+            int n = r.Count(drifted ? Math.Min(options.MaxLayerCells, DescentReferenceBudget.Maximum(options) - references.Count)
+                : options.MaxLayerCells - references.Count, 2);
+            if (!drifted) budget.Reserve(n, 16);
             if (coverage[cell] == DescentCoverage.Complete ? n == 0 : n != 0) throw Corrupt();
+            if (drifted) budget.ReserveReferences(n);
             var unique = new HashSet<int>();
             for (int j = 0; j < n; j++)
             {
@@ -121,12 +147,21 @@ internal static class TerrainEvidenceDecoder
                     coverage[cell] != DescentCoverage.OutOfBounds && encoded == 0) throw Corrupt();
                 if (encoded == 0) continue;
                 budget.Reserve(1, 40);
-                raw.Add(new(x, z, ordinal, BitConverter.SingleToInt32Bits(originals[ordinal].Height), (int)encoded - 1));
+                MovementSurfaceFeatureKey? canonical = null;
+                if (drifted && r.Boolean())
+                {
+                    int source = r.Index(names.Length); usedNames[source] = true;
+                    long address = r.Address(); uint part = r.Unsigned();
+                    if (part > int.MaxValue) throw Corrupt();
+                    canonical = new(names[source], address, (int)part);
+                    if (!canonical.Value.IsValid || !faces[(int)encoded - 1].Analytic || canonical == faces[(int)encoded - 1].Key) throw Corrupt();
+                }
+                raw.Add(new(x, z, ordinal, BitConverter.SingleToInt32Bits(originals[ordinal].Height), (int)encoded - 1) { CanonicalKey = canonical });
             }
         }
         while (pending <= cells) starts[pending++] = references.Count;
-        if (r.Remaining != 0) throw Corrupt();
-        return new PhysicsNavDescentEvidence(options, columns.Width, columns.Height, faces, starts, references.ToArray(), coverage, raw.ToArray(), joins, budget).RequireDependencies();
+        if (r.Remaining != 0 || drifted && (usedNames.Any(used => !used) || usedPoints.Any(used => !used))) throw Corrupt();
+        return new PhysicsNavDescentEvidence(options, columns.Width, columns.Height, faces, starts, references.ToArray(), coverage, raw.ToArray(), joins, budget, drifted).RequireDependencies();
     }
     internal static int Compare(MovementSurfaceFeatureKey a, MovementSurfaceFeatureKey b)
     {

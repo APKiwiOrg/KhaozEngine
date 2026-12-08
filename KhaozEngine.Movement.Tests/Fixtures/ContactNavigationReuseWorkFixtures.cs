@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Movement;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
 
@@ -11,12 +12,12 @@ internal static class ContactNavigationReuseWorkFixtures
 {
     // The stair fixture's head-on wall contact, isolated from navigation and reuse. Raw Bepu sweep rounding
     // can leave a tiny residual on the second sweep. GroundCore.Try seats only a nonzero achieved move.
-    internal static (ShellSweep Approach, ShellSweep Repeat) StairWallSweeps()
+    internal static (ShellSweep Approach, ShellSweep Repeat) StairWallSweeps(bool candidate)
     {
         var tuning = Tuning with { CapsuleRadius = 0.04f, CapsuleHalfHeight = 0.15625f, StepHeight = 0.21f };
-        using var scene = new OrdinaryContactScene(tuning, install: (world, builder) =>
+        using var scene = new OrdinaryContactScene(tuning, candidate: candidate, install: (world, builder) =>
             Box(world, builder, "wall", new(-0.02f, 0.1875f, 0.5f), new(0.02f, 1, 1.5f)));
-        ContactQueryContext queries = new DryContactQueryContext(scene.Height, scene.Normal, scene.Physics, null, tuning);
+        ContactQueryContext queries = new DryContactQueryContext(scene.Height, scene.Normal, scene.World, null, tuning);
         Vector3 feet = new(-0.06666669f, 0.1875f, 1);
         Vector2 move = new(0.016666668f, 0);
         var approach = ShellMotion.SweepWithQueries(queries, feet, tuning.StepHeight, move, tuning, MathF.Cos(tuning.MaxSlopeRadians));
@@ -29,17 +30,17 @@ internal static class ContactNavigationReuseWorkFixtures
         return (approach, repeat);
     }
 
-    internal static ContactNavigationBaselineTests.BaselineBake WideLip(NavBakeExecution? execution = null)
+    internal static ContactNavigationBaselineTests.BaselineBake WideLip(NavBakeExecution? execution, bool candidate)
     {
-        using var world = LowLipTraversalTests.LipWorld();
+        using var world = LowLipTraversalTests.LipWorld(PhysicsBackendWorlds.Create(candidate));
         using var context = Context(world);
         var options = Options with { MinZ = -6, MaxZ = 6, MaxCells = 576, MaxLayerCells = 2304 };
         return Bake(context, options, new("player", Tuning with { CapsuleRadius = 0.3f }, default), execution);
     }
 
-    internal static ContactNavigationBaselineTests.BaselineBake SingleFlat(NavBakeExecution? execution = null)
+    internal static ContactNavigationBaselineTests.BaselineBake SingleFlat(NavBakeExecution? execution, bool candidate)
     {
-        using var world = GroundTraversalProbeTests.FlatWorld();
+        using var world = GroundTraversalProbeTests.FlatWorld(PhysicsBackendWorlds.Create(candidate));
         using var context = Context(world);
         return Bake(context, ContactBakeFile.FlatOptions,
             new("player", Tuning with { CapsuleRadius = 0.2f, CapsuleHalfHeight = 0.75f }, default), execution);

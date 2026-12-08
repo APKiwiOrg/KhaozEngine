@@ -214,6 +214,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <see cref="IVulkanBoundFramebufferSource.IsSwapchain"/> for why the question is asked of the list.
         /// </summary>
         internal bool BoundSwapchainFramebuffer => _boundSwapchain;
+        internal Silk.NET.Vulkan.PipelineStageFlags SwapchainAcquireStage
+            => _layouts?.SwapchainAcquireStage ?? Silk.NET.Vulkan.PipelineStageFlags.ColorAttachmentOutputBit;
 
         /// <summary>True between <see cref="Begin"/> and <see cref="End"/>.</summary>
         internal bool IsRecording => _recording;

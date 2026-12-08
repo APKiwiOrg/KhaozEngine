@@ -1,0 +1,153 @@
+name: Vulkan window-system probe
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    name: Probe Vulkan / ${{ matrix.profile }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-26.04, profile: linux-x64, linux_arch: amd64 }
+          - { runner: ubuntu-26.04-arm, profile: linux-arm64, linux_arch: arm64 }
+          - { runner: windows-2025, profile: win-x64 }
+    env:
+      VK_LAYER_VALIDATE_SYNC: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Provision Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash native/probes/window-system/setup-linux.sh "$LINUX_ARCH" | tee "$RUNNER_TEMP/profile-inputs.txt"
+        env:
+          LINUX_ARCH: ${{ matrix.linux_arch }}
+      - name: Provision Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git rev-parse HEAD | Out-File "$env:RUNNER_TEMP/profile-inputs.txt"
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber |
+            Out-File "$env:RUNNER_TEMP/profile-inputs.txt" -Append
+          native/probes/window-system/setup-windows.ps1 "$env:RUNNER_TEMP/wsi-dependencies" |
+            Tee-Object -FilePath "$env:RUNNER_TEMP/profile-inputs.txt" -Append
+      - name: Resolve the verified Product CI stage
+        id: stage
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WSI_RID: ${{ matrix.profile }}
+        run: |
+          python_cmd=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
+          qualification="$RUNNER_TEMP/profile-stage.json"
+          if stage=$("$python_cmd" -B scripts/resolve-native-stage.py --hosted-only --single-rid \
+              --gpu-suite-rid "$WSI_RID" --gpu-suite-qualification "$qualification" 2>"$RUNNER_TEMP/profile-stage.txt"); then
+            echo "directory=$stage/lib/$WSI_RID" >> "$GITHUB_OUTPUT"
+          else
+            rm -f "$qualification"
+            echo "::warning::Verified Product CI stage unavailable. This run can only produce diagnostics."
+          fi
+          cat "$RUNNER_TEMP/profile-stage.txt"
+      - name: Build
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          WSI_STAGE: ${{ steps.stage.outputs.directory }}
+        run: |
+          cmake -S native/probes/window-system -B "$RUNNER_TEMP/wsi" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/wsi"
+          cmake -S native -B "$RUNNER_TEMP/wsi-candidate" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF -DKHAOZ_NATIVE_DOMAINS=gpu -DKHAOZ_NATIVE_BUILD_WINDOW_PROBE=ON
+          targets=(window-system-candidate)
+          if [[ -z "$WSI_STAGE" ]]; then targets+=(khaoz_native); fi
+          cmake --build "$RUNNER_TEMP/wsi-candidate" --target "${targets[@]}"
+          loader=$(ldd "$RUNNER_TEMP/wsi/window-system-probe" | awk '$1 == "libvulkan.so.1" && $2 == "=>" {print $3}')
+          test -n "$loader"
+          test "$(readlink -f "$loader")" = "$KE_WSI_VULKAN_LOADER"
+          sha256sum "$RUNNER_TEMP/wsi/window-system-probe" "$RUNNER_TEMP/wsi-candidate/window-system-candidate" \
+            "$loader" | tee -a "$RUNNER_TEMP/profile-inputs.txt"
+      - name: Build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WSI_STAGE: ${{ steps.stage.outputs.directory }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'No Visual Studio x64 toolchain was found' }
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          cmake -S native/probes/window-system -B "$env:RUNNER_TEMP/wsi" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DSDL3_DIR=$env:SDL3_DIR"
+          cmake --build "$env:RUNNER_TEMP/wsi"
+          cmake -S native -B "$env:RUNNER_TEMP/wsi-candidate" -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DBUILD_TESTING=OFF -DKHAOZ_NATIVE_DOMAINS=gpu -DKHAOZ_NATIVE_BUILD_WINDOW_PROBE=ON "-DSDL3_DIR=$env:SDL3_DIR"
+          $targets = @('window-system-candidate')
+          if (-not $env:WSI_STAGE) { $targets += 'khaoz_native' }
+          cmake --build "$env:RUNNER_TEMP/wsi-candidate" --target @targets
+          Get-FileHash "$env:RUNNER_TEMP/wsi/window-system-probe.exe", "$env:RUNNER_TEMP/wsi-candidate/window-system-candidate.exe" |
+            Format-List | Out-File "$env:RUNNER_TEMP/profile-inputs.txt" -Append
+      - name: Build AppWindow smoke
+        id: managed-build
+        shell: bash
+        env:
+          WSI_STAGE: ${{ steps.stage.outputs.directory }}
+        run: |
+          mkdir -p local-feed
+          dotnet build native/probes/window-system/managed/VulkanWindowSmoke.csproj -c Release \
+            -p:KhaozNativeLibPath="${WSI_STAGE:-$RUNNER_TEMP/wsi-candidate}" -o "$RUNNER_TEMP/wsi-managed"
+          python_cmd=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
+          "$python_cmd" -B -m unittest discover -s native/probes/window-system -p test_compare_receipts.py
+      - name: 'Test: Vulkan Xlib'
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          export KHAOZ_NATIVE_VULKAN_LOADER="$KE_WSI_VULKAN_LOADER"
+          python3 -B native/probes/window-system/run-linux.py x11 "$RUNNER_TEMP/wsi/window-system-probe" \
+            "$RUNNER_TEMP/wsi-candidate/window-system-candidate" \
+            --profile "$WSI_PROFILE-x11" --root "$RUNNER_TEMP" 2>&1 | tee "$RUNNER_TEMP/profile-xlib.txt"
+        env:
+          WSI_PROFILE: ${{ matrix.profile }}
+      - name: 'Test: Vulkan Wayland'
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.managed-build.outcome == 'success' }}
+        shell: bash
+        run: |
+          export KHAOZ_NATIVE_VULKAN_LOADER="$KE_WSI_VULKAN_LOADER"
+          python3 -B native/probes/window-system/run-linux.py wayland "$RUNNER_TEMP/wsi/window-system-probe" \
+            "$RUNNER_TEMP/wsi-candidate/window-system-candidate" \
+            --profile "$WSI_PROFILE-wayland" --root "$RUNNER_TEMP" 2>&1 | tee "$RUNNER_TEMP/profile-wayland.txt"
+        env:
+          WSI_PROFILE: ${{ matrix.profile }}
+      - name: 'Test: Vulkan Win32'
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          native/probes/window-system/run-windows.ps1 "$env:RUNNER_TEMP" -CompareManaged
+          exit $LASTEXITCODE
+      - name: Package diagnostics
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vulkan-wsi-${{ matrix.profile }}
+          path: |
+            ${{ runner.temp }}/profile-*.txt
+            ${{ runner.temp }}/profile-*.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -437,6 +437,115 @@ sys.exit(main())
         self.publish(substituted=True)
         self.resolve(FIXTURE_HOSTED="true", FIXTURE_NAMED="true", code=22)
 
+    def test_retained_receipt_names_the_verified_rid_upload(self):
+        job = self.publish()[f"Build: native-{RID}"]
+        artifact = job + 100
+        receipt = self.temp / "qualification.json"
+        path = self.resolve("--physics-qualification", str(receipt), FIXTURE_HOSTED="true")
+        qualification = json.loads(receipt.read_text())
+        self.assertEqual(qualification["sha256"], sha256(path / LIBRARIES[RID]))
+        archive = sha256(self.hosted / f"actions_artifacts_{artifact}_zip")
+        self.assertEqual(qualification["producer"], dict(
+            repository="APKiwiOrg/KhaozEngine", workflow="product-ci.yml", run=42, attempt=1,
+            job=job, artifact=artifact, archive_sha256=archive,
+            rid_artifacts={f"khaoz-native-stage-{RID}": dict(id=artifact, sha256=archive)},
+        ))
+
+    def test_partial_retry_uses_only_the_same_runs_latest_rid_producer(self):
+        job_id = self.publish()[f"Build: native-{RID}"]
+        original = json.loads((self.hosted / "actions_runs_42_attempts_1").read_text())
+        retry = {**original, "run_attempt": 2, "event": "pull_request", "status": "in_progress"}
+        (self.hosted / "actions_runs_42_attempts_2").write_text(json.dumps(retry))
+        event = self.temp / "event.json"
+        event.write_text(json.dumps({"pull_request": {"head": {"sha": self.commit}}}))
+        job = dict(id=job_id + 1, run_id=42, run_attempt=2, head_sha=self.commit,
+                   name=f"Build: native-{RID}", status="completed", conclusion="failure")
+        listing = self.hosted / "actions_runs_42_attempts_2_jobs?per_page=100"
+        for case, jobs, status in (
+            ("inherited", [], 0),
+            ("replacement failed", [job], 21),
+            ("foreign run", [{**job, "run_id": 43, "conclusion": "success"}], 21),
+        ):
+            with self.subTest(case=case):
+                listing.write_text(json.dumps(dict(total_count=len(jobs), jobs=jobs)))
+                stage = self.temp / case
+                receipt = stage.with_suffix(".json")
+                self.resolve("--current-physics-stage", str(stage), "--physics-qualification", str(receipt),
+                             GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="2", GITHUB_EVENT_PATH=str(event), code=status)
+                if status == 0:
+                    self.assertEqual(json.loads(receipt.read_text())["producer"]["attempt"], 1)
+                else:
+                    self.assertFalse(receipt.exists())
+
+    def test_expired_stage_on_retry_qualifies_another_producer_or_refuses(self):
+        job = self.publish(run_id=42)[f"Build: native-{RID}"]
+        fallback = self.publish(run_id=41)[f"Build: native-{RID}"]
+        fallback_archive = sha256(self.hosted / f"actions_artifacts_{fallback + 100}_zip")
+        expected_producer = dict(
+            repository="APKiwiOrg/KhaozEngine", workflow="product-ci.yml", run=41, attempt=1,
+            job=fallback, artifact=fallback + 100, archive_sha256=fallback_archive,
+            rid_artifacts={f"khaoz-native-stage-{RID}": dict(id=fallback + 100, sha256=fallback_archive)},
+        )
+        qualified = self.temp / "hosted-qualification.json"
+        self.resolve("--physics-qualification", str(qualified), FIXTURE_HOSTED="true", FIXTURE_RUNS="[41]")
+        qualification_id = 999
+        qualification = self.hosted / f"actions_artifacts_{qualification_id}_zip"
+        with ZipFile(qualification, "w") as archive:
+            archive.write(qualified, f"{RID}.json")
+
+        original = json.loads((self.hosted / "actions_runs_42_attempts_1").read_text())
+        retry = {**original, "run_attempt": 2, "event": "pull_request", "status": "in_progress"}
+        (self.hosted / "actions_runs_42_attempts_2").write_text(json.dumps(retry))
+        (self.hosted / "actions_runs_42_attempts_2_jobs?per_page=100").write_text('{"total_count":0,"jobs":[]}')
+        event = self.temp / "event.json"
+        event.write_text(json.dumps({"pull_request": {"head": {"sha": self.commit}}}))
+        retained = self.hosted / "actions_runs_42_attempts_1_jobs?per_page=100"
+        current_jobs = retained.read_text()
+        log = self.hosted / f"actions_jobs_{job}_logs"
+        current_log = log.read_text()
+        recorded_artifact = job + 100
+        environment = dict(GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="2", GITHUB_EVENT_PATH=str(event),
+                           FIXTURE_RUNS="[41]")
+        for source in ("current", "retained"):
+            if source == "retained":
+                scope_job = next(row for row in json.loads(current_jobs)["jobs"] if row["id"] == job)
+                scope_job["name"] = "Scope"
+                scope_job["steps"].append({**scope_job["steps"][-1], "number": 5})
+                retained.write_text(json.dumps(dict(total_count=1, jobs=[scope_job])))
+                name = "physics-retained-stage-qualification"
+                rows = [f"##[group]{UPLOAD}", f"  name: {name}", "##[endgroup]",
+                        f"SHA256 digest of uploaded artifact is {sha256(qualification)}",
+                        f"Artifact {name} has been successfully uploaded! Final size is "
+                        f"{qualification.stat().st_size} bytes. Artifact ID is {qualification_id}"]
+                log.write_text(current_log.replace(f"khaoz-native-stage-{RID}", f"physics-retained-stage-{RID}")
+                               + "".join(f"2026-01-01T00:00:00Z {row}\n" for row in rows))
+                stage = self.temp / "retained-available"
+                copied = stage.with_suffix(".json")
+                self.assertEqual(self.resolve("--retained-physics-stage", str(stage), "--physics-qualification",
+                                              str(copied), **environment), stage / "lib" / RID)
+                self.assertEqual(json.loads(copied.read_text()), json.loads(qualified.read_text()))
+            expired = [(recorded_artifact, True), (recorded_artifact, False)]
+            if source == "retained":
+                expired.append((qualification_id, True))
+            for artifact, producer_available in expired:
+                with self.subTest(source=source, artifact=artifact, producer_available=producer_available):
+                    stage = self.temp / f"{source}-{artifact}-{producer_available}"
+                    receipt = stage.with_suffix(".json")
+                    result = self.resolve(f"--{source}-physics-stage", str(stage), "--physics-qualification", str(receipt),
+                                          FIXTURE_HOSTED=str(producer_available).lower(), **environment,
+                                          FIXTURE_FAILED_ENDPOINT=f"actions/artifacts/{artifact}/zip",
+                                          FIXTURE_FAILURES="Gone (HTTP 410)" if artifact == recorded_artifact
+                                          else "Not Found (HTTP 404)", code=0 if producer_available else 22)
+                    if producer_available:
+                        proof = json.loads(receipt.read_text())
+                        self.assertEqual(proof["sha256"], sha256(result / LIBRARIES[RID]))
+                        self.assertEqual(proof["producer"], expected_producer)
+                        self.assertEqual(proof["recovered_from"], source)
+                    else:
+                        self.assertIn("No successful Product CI run has an available stage", result)
+                        self.assertIn("Dispatch Product CI (product-ci.yml)", result)
+                        self.assertFalse(receipt.exists())
+
     def test_hosted_lookup_stops_after_persistent_transient_error(self):
         rid = "osx-arm64"
         job = self.publish()[f"Build: native-{rid}"]
@@ -518,7 +627,45 @@ sys.exit(main())
         self.assertEqual(result.returncode, code, result.stderr)
         return output
 
+    def test_window_system_workflow_resolves_the_verified_rid_part(self):
+        self.publish(event="workflow_dispatch")
+        output, runner = self.window_probe_stage()
+        self.assertTrue(output.exists(), (runner / "profile-stage.txt").read_text())
+        library = Path(output.read_text().strip().split("=", 1)[1]) / LIBRARIES[RID]
+        qualification = json.loads((runner / "profile-stage.json").read_text())
+        rid_artifact = f"khaoz-native-stage-{RID}"
+        asset = qualification["producer"]["rid_artifacts"][rid_artifact]
+        archive = self.hosted / f"actions_artifacts_{asset['id']}_zip"
+        self.assertEqual(qualification["producer"]["rid_artifacts"], {rid_artifact: asset})
+        self.assertEqual(asset["sha256"], sha256(archive))
+        self.assertEqual(list(read_inventory(library.parents[2])), [RID])
+        self.assertEqual(qualification["sha256"], sha256(library))
+        self.assertEqual(qualification["consumer_source"]["commit"], self.commit)
+        self.assertEqual(qualification["consumer_source"]["native_inputs"], self.source)
+
+    def test_window_system_workflow_leaves_a_substituted_archive_unqualified(self):
+        self.publish(substituted=True, event="workflow_dispatch")
+        output, runner = self.window_probe_stage()
+        self.assertFalse(output.exists())
+        self.assertFalse((runner / "profile-stage.json").exists())
+
+    def window_probe_stage(self):
+        workflow = (ROOT / ".github/workflows/vulkan-window-system-probe.yml").read_text()
+        step = workflow.split("      - name: Resolve the verified Product CI stage\n", 1)[1].split("\n      - ", 1)[0]
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        runner = self.temp / "wsi-runner"
+        runner.mkdir()
+        output = self.temp / "wsi-output"
+        result = subprocess.run(["bash", "-e", "-c", command], cwd=self.repo,
+                                env={**self.env, "FIXTURE_HOSTED": "true", "FIXTURE_EVENTS": '{"42":"workflow_dispatch"}',
+                                     "RUNNER_OS": "Linux", "WSI_RID": RID, "RUNNER_TEMP": str(runner),
+                                     "GITHUB_OUTPUT": str(output)},
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return output, runner
+
     def test_legacy_full_lookup_can_still_use_named_artifacts(self):
+        self.publish()
         result = subprocess.run([sys.executable, "-B", "scripts/resolve-native-stage.py"], cwd=self.repo,
                                 env={**self.env, "FIXTURE_HOSTED": "true", "FIXTURE_NAMED": "true"},
                                 capture_output=True, text=True)

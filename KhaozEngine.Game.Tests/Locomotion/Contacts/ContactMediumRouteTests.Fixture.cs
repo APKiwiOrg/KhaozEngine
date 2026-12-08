@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -17,7 +17,7 @@ public partial class ContactMediumRouteTests
     // controller's admission rules, independently of a consumer's water producer.
     sealed class RouteScene : IDisposable
     {
-        public readonly BepuPhysicsWorld World = new(Vector3.Zero);
+        public readonly IPhysicsWorld World = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         readonly IPhysicsWorldQueryView view;
         public readonly EnvironmentAcquisitionFixture Environment;
         public readonly MovementQueryLease Lease;
@@ -29,7 +29,7 @@ public partial class ContactMediumRouteTests
         readonly HashSet<(Vector3, Vector3)> tangentTraces = [];
         public string LateFault = "";
 
-        public RouteScene(float height = 0, Action<BepuPhysicsWorld>? configure = null, Vector3? normal = null)
+        public RouteScene(float height = 0, Action<IPhysicsWorld>? configure = null, Vector3? normal = null)
         {
             configure?.Invoke(World);
             view = World.CreateQueryViewExcludingStatics([]);

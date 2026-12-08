@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -7,10 +8,11 @@ using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, string? adapterKey)
+internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, string? adapterKey, bool windowed = false)
 {
     static readonly ILogger LogSink = Log.For<CppAdapterSelection>();
     VulkanPhysicalDeviceInfo[] _candidates = [];
+    VulkanBackendCreationRefusal?[] _candidateWindowRefusals = [];
     Exception? _error;
 
     internal void Attach(ref khaoz_gpu_device_desc description, GCHandle context)
@@ -24,6 +26,24 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
         if (_error is not null) ExceptionDispatchInfo.Throw(_error);
         if (adapterKey is not null) VulkanBackendCreationChecks.RequirePinnedAdapterForTests(-1, adapterKey);
         VulkanBackendCreationChecks.RequireEligibleDeviceForTests(false, _candidates);
+    }
+
+    internal void RefuseWindowAdapter(VulkanBackendCreationRefusal reason, GpuWindowKind kind, string message)
+    {
+        if (_error is not null) ExceptionDispatchInfo.Throw(_error);
+        if (reason == VulkanBackendCreationRefusal.WindowAdapterSelectionDeclined && adapterKey is not null)
+            VulkanBackendCreationChecks.RequirePinnedAdapterForTests(-1, adapterKey);
+        throw new VulkanBackendCreationStateException(reason, message)
+        {
+            WindowKind = kind,
+            AdapterKey = adapterKey,
+            RequiredExtension = reason == VulkanBackendCreationRefusal.WindowSwapchainExtensionMissing
+                ? "VK_KHR_swapchain" : null,
+            CandidateCount = _candidates.Length,
+            CandidateWindowRefusals = _candidateWindowRefusals,
+            CandidateNames = _candidates.Select(candidate => candidate.Name).ToArray(),
+            CandidateRejections = _candidates.Select(candidate => candidate.RejectionReason).ToArray(),
+        };
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -45,9 +65,12 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
     int Choose(ReadOnlySpan<khaoz_gpu_adapter> devices)
     {
         _candidates = new VulkanPhysicalDeviceInfo[devices.Length];
+        if (windowed) _candidateWindowRefusals = new VulkanBackendCreationRefusal?[devices.Length];
         for (int i = 0; i < devices.Length; i++)
         {
             ref readonly var device = ref devices[i];
+            if (windowed)
+                _candidateWindowRefusals[i] = CppVulkanWindowedDevice.WindowAdapterReason((khaoz_gpu_reason)device.window_reason);
             string? rejection = Marshal.PtrToStringUTF8((nint)device.rejection);
             _candidates[i] = new(Marshal.PtrToStringUTF8((nint)device.name) ?? string.Empty,
                 (VulkanPhysicalDeviceClass)device.adapter_class, device.software_adapter != 0,

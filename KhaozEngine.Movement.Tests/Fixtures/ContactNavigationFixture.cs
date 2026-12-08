@@ -5,7 +5,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
@@ -22,7 +21,7 @@ internal static class ContactNavigationFixture
     internal static PhysicsNavBakeOptions Options => new(-1.7f, -1, 1.3f, 1,
         0.25f, 3, 7, Tuning.MaxSlopeRadians, 128, 512, MaxEdgeProbeSteps: 160);
 
-    internal static GroundMoveContext Context(BepuPhysicsWorld world,
+    internal static GroundMoveContext Context(IPhysicsWorld world,
         Func<float, float, float>? height = null, IMovementWaterField? water = null,
         Func<float, float, float, MovementMedium>? medium = null,
         OrdinaryMovementExtent? extent = null)
@@ -48,13 +47,13 @@ internal static class ContactNavigationFixture
         foreach (StaticHandle handle in handles)
             builder.Add(handle, 0, int.MaxValue, new("world", $"static-{index++}"), bounds.Minimum, bounds.Maximum);
         OrdinaryMovementRegistration registration;
-        using (var lease = world.AcquireQueryReadLease()) registration = builder.Build(lease);
+        using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease()) registration = builder.Build(lease);
         return new(height ?? ((_, _) => 0), null, world, null, medium, null,
             water, registration, MovementBoundary.Rectangle(-20, -20, 20, 20));
     }
 
     internal static GroundMoveContext Context(OrdinaryContactScene scene, IMovementWaterField? water = null) =>
-        new(scene.Height, scene.Normal, scene.Physics, null, null, null, water, scene.Registration,
+        new(scene.Height, scene.Normal, scene.World, null, null, null, water, scene.Registration,
             MovementBoundary.Rectangle(-20, -20, 20, 20));
 
     internal static void Box(IPhysicsWorld world, OrdinaryMovementRegistration.Builder builder,

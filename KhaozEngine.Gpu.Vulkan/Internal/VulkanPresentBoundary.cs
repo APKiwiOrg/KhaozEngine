@@ -1,78 +1,13 @@
 using System;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Internal;
+using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
-    /// <summary>
-    /// THE PRESENT BOUNDARY, AND THE ONLY PLACE ANY OF THIS HAPPENS: it presents the frame just submitted if an
-    /// image is held, applies any pending recreate, and acquires for the NEXT frame. It never throws, never
-    /// reports failure upward, and the frame loop above it is unchanged.
-    ///
-    /// <para><b>THE ACQUIRE TIMING IS THE INCUMBENT'S AND THE SYNCHRONISATION IS NOT (V-W3, 2.6).</b> Acquiring
-    /// at present time for the next frame is a genuinely good property, because it makes the image index known
-    /// BEFORE recording starts, so nothing about record-time framebuffer resolution has to change. What the
-    /// incumbent does on top of that is block the CPU on a fence with an infinite timeout, submit with no
-    /// image-availability wait semaphore, and present with no wait semaphore either. That last part is a
-    /// specification violation a validation layer flags, and a design cannot gate on validation while
-    /// deliberately reproducing a configuration validation rejects. So the timing is kept and the
-    /// synchronisation is replaced: the acquire signals a BINARY semaphore the frame's submit waits on at
-    /// <c>COLOR_ATTACHMENT_OUTPUT</c>, the submit signals a render-finished semaphore, and the present waits on
-    /// it. <c>KE_VULKAN_ACQUIRE=stall</c> restores the incumbent's shape exactly, for the A/B, and is not usable
-    /// with the validation knob.</para>
-    ///
-    /// <para><b>THE <c>OUT_OF_DATE</c> BOUNDARY IS FOUR QUESTIONS RATHER THAN ONE (V-W4), and all four are
-    /// answered here.</b> The recreate runs at THAT SAME boundary rather than being queued to a later one, so
-    /// the semaphore handed to the failed acquire is retired by the recreate's unconditional drain instead of
-    /// being reused while pending (the reuse bug) or destroyed while pending (undefined behaviour). ONE fresh
-    /// acquire follows the recreate before the boundary returns, so an ordinary boundary and a recreating
-    /// boundary leave the device in the SAME state and the imageless case exists in exactly one place instead of
-    /// two. The retry is ONE: a second failure returns with the pending flag still set, so a surface mid-resize
-    /// cannot spin the boundary. And an imageless frame binds the ORPHAN TARGET, records, submits and completes
-    /// exactly like any other frame, with only its present skipped.</para>
-    ///
-    /// <para><b>THE PRESENT TRANSITION IS NOT HERE, AND THAT IS THIS TYPE'S ONE RULING RATHER THAN AN OMISSION
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/557).</b> A swapchain image has to be in
-    /// <c>PRESENT_SRC_KHR</c> when <c>vkQueuePresentKHR</c> receives it, and a layout transition is a RECORDED
-    /// command, so something has to submit one. The shape this boundary would have needed is a command pool of its
-    /// own, a second <c>vkQueueSubmit</c> per frame, and a rearrangement of which submit signals the
-    /// render-finished semaphore, all on the one path with zero automated coverage anywhere (MV9). So
-    /// <c>PRESENT_SRC_KHR</c> is the swapchain image's canonical RESTING layout instead: the frame's own list
-    /// restores it there at <c>End</c> (V-F7), inside the submit this present's wait semaphore is signalled by.
-    /// See <see cref="VulkanLayoutTracker"/> for the rule that makes a transition out of it a discard and for the
-    /// one shape that limitation excludes.</para>
-    ///
-    /// <para><b>THAT "INSIDE THE SUBMIT" CLAUSE IS TRUE BECAUSE THE PAIR IS ROUTED TO MAKE IT TRUE, and it was
-    /// not always.</b> It went to whichever submit arrived first after the acquire, so a frame with a producer
-    /// pass of its own (the ocean's priming submit) put it on a submission that never touched the image.
-    /// <see cref="TakeFrameSemaphores"/> asks the caller whether its recording bound the framebuffer instead, so
-    /// the pair and the restore ride one submission by construction rather than by arrival order.</para>
-    ///
-    /// <para><b>A SKIPPED PRESENT IS NOT A SKIPPED FRAME.</b> <see cref="FramesBegun"/> counts every boundary,
-    /// including the imageless ones: the device opened the frame, the recording and the submit really happened,
-    /// and this is the denominator every per-frame figure is divided by. Leaving them out would understate
-    /// per-frame costs on exactly the frames that were unusual.</para>
-    ///
-    /// <para><b>WHAT HOLDS THE SUBMIT LOCK AND WHAT DOES NOT (V-W8).</b> The present and the recreate hold it,
-    /// because both go through the one queue. The surface query, the policy decision, the orphan creation and the
-    /// acquire CALL hold NOTHING: none of them touches the queue, and the orphan in particular must not, because
-    /// creating a texture takes the SETUP lock and the setup lock is taken before the submit lock and never after
-    /// it. Every one of those is on the frame's own thread regardless.</para>
-    ///
-    /// <para><b>THE FRAME'S SEMAPHORE PAIR IS THE ONE PIECE OF STATE THAT IS NOT.</b> A submit can arrive on any
-    /// thread (the seam nowhere says otherwise, and V-W8 says recording is lock-free and per-list), so
-    /// <see cref="TakeFrameSemaphores"/> takes the submit lock and every write of the pair is made under it: the
-    /// acquire's publication of it, the present's clearing of it, and every retirement's. A take that was not
-    /// serialised let two first-submits of one frame both carry the same wait semaphore, which is a hang rather
-    /// than an error.</para>
-    ///
-    /// <para><b>NOT ONE LINE OF THIS RUNS IN CI, ON ANY LEG, EVER (MV9).</b> A headless Vulkan device enables no
-    /// surface extension at all, which is what lets the golden suite run on a machine with no display server, and
-    /// it is also why a green golden leg is not evidence about anything in this file. That is the whole reason
-    /// the state machine sits above a two-interface seam: the ordering, the retry count, the retirement rule and
-    /// the counter are decidable with no loader, and a human at a window is the only instrument for the rest.</para>
-    /// </summary>
+    /// <summary>Owns image acquisition, swapchain recreation and presentation for a windowed device.</summary>
     internal sealed partial class VulkanPresentBoundary : IDisposable
     {
         static readonly ILogger log = Log.For<VulkanPresentBoundary>();
@@ -92,6 +27,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly ulong _surface;
 
         VulkanSwapchainGeneration? _generation;
+        (string Call, Exception Error)? _generationRetirementFailure;
         VulkanExtent _requested;
         GpuPixelFormat _seamFormat = GpuPixelFormat.B8G8R8A8UNorm;
         VulkanFrameSemaphores _frame;
@@ -113,6 +49,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // the point at which a real image is provably bound.
         bool _orphanLive;
         bool _disposed;
+        bool _surfaceReleased;
         bool _saidNothingRendered;
         bool _saidUndecidable;
 
@@ -125,9 +62,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <param name="mode">Which of MV2's two acquire models this run uses.</param>
         /// <param name="framesInFlight">The device's pipeline depth, one half of the acquire ring's capacity.</param>
         /// <param name="submitLock">The device's ONE submit lock.</param>
-        /// <param name="drain">Drains the timeline to the last submitted value. Called with the submit lock held,
-        /// unconditionally, before every retirement, which is what makes destroying a possibly pending binary
-        /// semaphore safe.</param>
+        /// <param name="drain">Waits for the graphics timeline before the boundary drains presentation.</param>
         /// <param name="orphan">What an imageless frame binds.</param>
         /// <param name="waits">The device's acquire-wait accumulator, which is what MV2's gate reads.</param>
         /// <param name="logger">The sink, or null for this type's own category logger.</param>
@@ -188,6 +123,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal bool HasImage => _heldImage != NoImage;
 
         /// <summary>The current generation's image count, or 0 while imageless. For the tests.</summary>
+        internal ulong SwapchainGeneration { get; private set; }
+        internal ulong QueuePresentCount { get; private set; }
+        internal int? LastQueuePresent => (_swapchains as VulkanSwapchainApi)?.LastQueuePresent;
+        internal int? ActivePresentMode => (int?)_generation?.Spec.PresentMode;
         internal int ImageCount => _generation?.ImageCount ?? 0;
 
         /// <summary>The acquire ring, for the tests that assert V-F5's counter indexing.</summary>
@@ -255,51 +194,38 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _pending.QueueResize(width, height);
         }
 
-        /// <summary>
-        /// THE PAIR THE FIRST SUBMIT THAT RENDERED THE SWAPCHAIN IMAGE CARRIES, taken exactly once. Every later
-        /// submit in the same frame gets the default, because a binary semaphore may be waited once per signal and
-        /// a second wait on the same one is a hang rather than an error.
-        ///
-        /// <para><b>WHICH SUBMIT IS NOT "THE FIRST ONE TO ARRIVE", AND THAT CORRECTION IS THE POINT
-        /// (https://github.com/APKiwiOrg/KhaozEngine/issues/557).</b> The pair used to go to whichever submit
-        /// reached here first after the acquire, which is the swapchain-rendering list only when that list happens
-        /// to submit first. The ocean's priming pass submits and drains a list of its own before the scene
-        /// renders, so that list took the pair, the scene list that drew the backbuffer and restored it to
-        /// <c>PRESENT_SRC_KHR</c> submitted with no semaphores, and the present waited on a semaphore signalled by
-        /// a submission that never touched the image.</para>
-        ///
-        /// <para><b>UNDER THE DEVICE'S SUBMIT LOCK, AND THAT IS STRUCTURAL RATHER THAN CAUTIOUS.</b> "Exactly
-        /// once" was enforced by a plain read-modify-write over non-volatile fields, evaluated as an argument
-        /// BEFORE <see cref="VulkanSubmitQueue"/> took the lock, so two threads reaching
-        /// <c>IGpuDevice.Submit</c> for the first submit of one frame could both see the flag false and both take
-        /// the pair. Two submits waiting on one binary semaphore is a hang rather than an error, which is
-        /// precisely what the once contract exists to prevent. The seam does not say <c>Submit</c> is
-        /// single-threaded anywhere, and V-W8 says the opposite of what would be needed to assume it: recording is
-        /// lock-free and per-list on any number of threads. So the take is serialised against every other take and
-        /// against the boundary's own publication of the pair, which happens under the same lock.</para>
-        ///
-        /// <para>Taking the lock here and again inside the submit queue is not a nesting hazard: it is the same
-        /// monitor on the same thread, sequentially, and the setup lock is already released by then, so the one
-        /// ordering rule V-W8 pins (setup before submit, never the reverse) is untouched.</para>
-        /// </summary>
-        /// <param name="boundSwapchainFramebuffer">Whether the submitting list's recording bound the device's
-        /// swapchain framebuffer. False means this submission ordered nothing about the held image, so it carries
-        /// no semaphores and does not count as having rendered the frame.</param>
-        internal VulkanFrameSemaphores TakeFrameSemaphores(bool boundSwapchainFramebuffer)
+        /// <summary>Routes the semaphore pair to the first submit that uses the acquired image.</summary>
+        internal VulkanFrameSemaphores TakeFrameSemaphores(bool boundSwapchainFramebuffer,
+            PipelineStageFlags waitStage = PipelineStageFlags.ColorAttachmentOutputBit)
         {
-            // OUTSIDE THE LOCK, because it reads nothing this type owns: it is the submitting list's answer about
-            // its own recording, and a submission that never bound the framebuffer touches no frame state at all.
             if (!boundSwapchainFramebuffer) return default;
 
             lock (_submitLock)
             {
-                // SET WHETHER OR NOT A PAIR COMES BACK, which is what makes it mean "a submit rendered this image"
-                // rather than "a pair was consumed". Under KE_VULKAN_ACQUIRE=stall there is no pair to consume at
-                // all and the present still has to know the difference between a rendered frame and an idle one.
                 bool first = !_swapchainSubmitted;
                 _swapchainSubmitted = true;
 
-                return first && !_frame.IsEmpty ? _frame : default;
+                return first && !_frame.IsEmpty ? _frame with { WaitStage = waitStage } : default;
+            }
+        }
+
+        internal void Submit(VulkanSubmitQueue queue, VulkanCommandList list, VulkanGpuFence? fence,
+            ReadOnlySpan<IGpuFence> completions)
+        {
+            lock (_submitLock)
+            {
+                bool wasSubmitted = _swapchainSubmitted;
+                PipelineStageFlags waitStage = list.SwapchainAcquireStage;
+                var frame = TakeFrameSemaphores(list.BoundSwapchainFramebuffer && waitStage != 0, waitStage);
+                bool queued = false;
+                try
+                {
+                    queued = queue.Submit(list, fence, frame, completions) != 0;
+                }
+                finally
+                {
+                    if (!queued) _swapchainSubmitted = wasSubmitted;
+                }
             }
         }
 
@@ -345,36 +271,52 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             PublishAttachment();
         }
 
-        /// <summary>
-        /// Destroy the generation, the acquire ring, the orphan target and the surface. The framebuffer wrapper
-        /// survives holding a view that no longer exists, which is safe for the same reason every other wrapper's
-        /// post-death state is: the device is going away with it and nothing will bind it again.
-        /// </summary>
+        /// <summary>Drains and releases the presentation objects and their surface.</summary>
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
+            CloseDeviceObjects();
+            if (_generationRetirementFailure is { } failure) ExceptionDispatchInfo.Throw(failure.Error);
+            ReleaseSurface();
+        }
 
+        internal void CloseDeviceObjects(Action? waitForDevice = null, VulkanCloseSequence? close = null)
+        {
             lock (_submitLock)
             {
-                _drain();
-                _generation?.Dispose();
-                _generation = null;
-                _ring.Dispose();
+                if (_disposed) return;
 
-                // THE SEAM ITSELF CAN OWN A DRIVER OBJECT, and exactly one implementation does: the stall mode's
-                // VkFence, which is the only VkFence in this backend and lives entirely below this line so
-                // nothing above it has to know the completion model has an exception in it. A fence still alive
-                // at vkDestroyDevice is a leaked child object a validation layer reports, so the seam is asked
-                // whether it has anything to release. The fakes do not, and answer by not implementing it.
-                (_swapchains as IDisposable)?.Dispose();
+                DrainForRetirement(closing: close is not null);
+                waitForDevice?.Invoke();
+                if (close is null)
+                {
+                    RetireGeneration();
+                    _ring.Dispose();
+                    (_swapchains as IDisposable)?.Dispose();
+                }
+                else
+                {
+                    if (_generationRetirementFailure is { } failure) close.Record(failure.Call, failure.Error);
+                    close.Release("release_swapchain_generation", () => RetireGeneration(close: close));
+                    close.Release("release_acquire_semaphores", () => _ring.Dispose(close));
+                    close.Release("release_swapchain_fences", () => _swapchains.ReleaseCloseFences(close));
+                }
+                _disposed = true;
             }
 
-            // OUTSIDE THE LOCK, because releasing the orphan disposes an engine texture and a resource destroy is
-            // a deferred entry on the retire list rather than a queue operation.
-            _orphan.Release();
+            if (close is null) _orphan.Release();
+            else close.Release("release_orphan_attachment", _orphan.Release);
             _orphanLive = false;
-            _surfaces.DestroySurface(_surface);
+        }
+
+        internal void ReleaseSurface()
+        {
+            lock (_submitLock)
+            {
+                if (_surfaceReleased) return;
+
+                _surfaces.DestroySurface(_surface);
+                _surfaceReleased = true;
+            }
         }
 
         // ---- The three phases ----
@@ -396,11 +338,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             VulkanPresentOutcome outcome;
             lock (_submitLock)
             {
-                outcome = _swapchains.Present(_generation.Handle, (uint)_heldImage, wait);
+                outcome = _generation.Present((uint)_heldImage, wait);
 
                 // INSIDE THE LOCK WITH THE PRESENT ITSELF, so the pair a submit on another thread could take is
                 // cleared in the same critical section that consumed it.
                 ForgetHeldImage();
+                ++QueuePresentCount;
             }
 
             // CHECKED (V-W7). The incumbent ignored this result entirely, so it could never learn that the surface
@@ -480,12 +423,30 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return false;
         }
 
-        // The old generation's views, semaphores and swapchain, destroyed inside the lock and after the drain.
-        void RetireGeneration()
+        void DrainForRetirement(bool closing = false)
         {
-            VulkanSwapchainGeneration? dying = _generation;
-            _generation = null;
-            dying?.Dispose();
+            _drain();
+            _generation?.DrainPresents();
+
+            ulong abandonedSignal = _swapchainSubmitted ? _frame.Signal : _frame.Wait;
+            if (abandonedSignal != 0) _swapchains.ConsumeAbandonedSemaphore(abandonedSignal, releaseFence: !closing);
+
+            ForgetHeldImage();
+        }
+
+        void RetireGeneration(VulkanSwapchainGeneration? replacement = null, VulkanCloseSequence? close = null)
+        {
+            VulkanSwapchainGeneration? retiring = _generation;
+            _generation = replacement;
+            if (retiring is null) return;
+
+            var releases = close ?? new VulkanCloseSequence();
+            retiring.Dispose(releases);
+            if (close is null && releases.Failure is { } failure)
+            {
+                _generationRetirementFailure ??= failure;
+                ExceptionDispatchInfo.Throw(failure.Error);
+            }
         }
 
         // THE HELD IMAGE AND THE FRAME'S SEMAPHORE PAIR, ABANDONED, and EVERY path that retires a generation goes

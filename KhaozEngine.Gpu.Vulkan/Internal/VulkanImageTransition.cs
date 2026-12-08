@@ -170,7 +170,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal static ImageMemoryBarrier2 Reacquired(ulong image, in ImageSubresourceRange range,
             ImageLayout newLayout)
             => Barrier(image, range, ImageLayout.Undefined, newLayout,
-                StageFor(ImageLayout.Undefined), AccessFor(ImageLayout.Undefined),
+                StageFor(newLayout), AccessFlags2.None,
                 StageFor(newLayout), AccessFor(newLayout));
 
         // The one constructor, so the six fields that must always be set together cannot be set apart. No queue

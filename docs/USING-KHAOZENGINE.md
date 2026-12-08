@@ -10402,8 +10402,8 @@ already include the policy. Raw unreplicated NPC motion keeps its original preci
 
 Every consumer must rebake Contact navigation, including profiles with Drops disabled. The engine adds the
 reserved `engine/player-publication` source digest to the identity. Supply only consumer source digests.
-An earlier policy returns `SourcesChanged` even with the same engine version. Wire representation and frozen
-KENB layouts are unchanged. Legacy-only bakes retain their normal identity behavior.
+An earlier policy returns `SourcesChanged` even with the same engine version. That policy preserves wire
+representation and the frozen KENB layouts. Legacy-only bakes retain their normal identity behavior.
 
 Standalone construction uses `BuildProfile(tuning, areas, new GroundProfileOptions { MaxDropMetres = allowance })`.
 Explicit terrain capture retains complete physical geometry and original raw associations, with a pure
@@ -10526,8 +10526,13 @@ false. The profile must select non-aquatic OrdinaryContact. Capture permission n
 and a terrain profile with zero allowance is invalid. Adopt the released engine and rebake, rather than relabeling
 an older file. Creature profiles remain disabled unless explicitly granted their own positive allowance and flag.
 
-Evidence capture selects KENB 4. Terrain opt-in first tries the unchanged sharp proof on every sharp-topology
-candidate, then tries terrain only after refusal when terrain applies. New terrain topology uses terrain only.
+Evidence capture selects KENB format 4. When any captured analytic triangle has audited drift, header flag 1
+selects evidence encoding 5. This keeps installed addresses, audited drift and authored geometry alongside the
+represented evidence. Exact analytic terrain keeps the original encoding and bytes. See the
+[bake format](../KhaozEngine.Movement/README.md#baked-profile-sets).
+
+Terrain opt-in tries the sharp proof first on every sharp-topology candidate. If it refuses, the candidate can
+use the terrain proof when applicable. New terrain topology uses the terrain proof alone.
 The height prerequisite tests ground inside the exact doubled-radius capsule projection, including its circular
 caps. Height limits stay fixed. Coverage, source identity, overlap, exact ground area and obstruction checks
 keep their whole-cell scope. Physical proof and the terrain policy still decide every Drop.
@@ -10538,6 +10543,11 @@ pooled evidence and frozen profile bytes. Endpoints are checked for canonical en
 Disabled profiles must match their frozen recipe and order without terrain regeneration or trigonometry.
 Enabled profiles validate link shapes and Drop permission without regenerating their candidates. Loading never
 replays refusals. Refusals are decided at bake time and authenticated.
+
+For drifted analytic terrain, the source must implement `IMovementAnalyticCaptureSource`. Tile ground supplies
+it through `OrdinaryMovementRegistration.AnalyticSupport`. A retained certificate checks current installed
+geometry and ownership when the backend can drift or the file carries drifted evidence. If the rebase or
+reinstallation changes the frozen representation, rebake on the current world before following the link.
 
 Only accepted terrain proof dependencies and certificate inputs survive, with original raw associations and
 required whole solid groups. Sharp dependencies, refused attempts, recipe closure and the global steep inventory
@@ -11543,10 +11553,16 @@ using IPhysicsWorld physics = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 ```
 
 Construct one world per installation and pass it to movement and streaming as `IPhysicsWorld`.
+Use the same backend on the authority and the predicting client so both query the same representation.
 An explicit Jolt choice either constructs Jolt or throws `PhysicsBackendUnavailableException`.
 Branch on `Reason` to distinguish `UnsupportedRid`, `LoadFailed` (missing or unloadable library),
-`MissingExport` (including a library built without physics) and `AbiMismatch`. The exception
+`MissingExport` (including a library built without physics), `AbiMismatch` and `MissingEvidenceRecords`
+(a matching ABI library without the required physics evidence records). The exception
 carries `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the loader can read the latter.
+
+Jolt applies a 1 mm primitive placement audit at installation. It retains authored indices for surviving mesh
+triangles and reports `PhysicsWorldFailureReason.MeshCookingTriangleLoss` when a required triangle cannot survive
+cooking. See [Jolt installation and queries](../KhaozEngine.Physics.Jolt/README.md).
 
 For NativeAOT, the published physics probe and package smoke qualify Jolt. Publishing BepuPhysics
 2.4.0 under NativeAOT hits trim diagnostic IL2072 because the solver passes a type without the
@@ -11918,9 +11934,8 @@ var sink = new Scene3DChunkSink(
 `KhaozEngine.Render3D` because `AssetManifest` does, and Render3D pulls `Gpu` + `Windowing` (Silk.NET/GLFW). An
 authoritative server must not carry those. The render-free KECL `.coll` reader and manifest-free loaders are in
 the dependency-free `KhaozEngine.Physics` package as `PropCollisionFormat`, so a server referencing only
-`KhaozEngine.Physics` (+ the opt-in `KhaozEngine.Physics.Bepu` backend - both reachable from the `Server`
-umbrella) builds the exact same `BepuPhysicsWorld` the client predicts against. The shapes are byte-identical, so
-`ComputePenetration` / `SweepCapsule` match and client prediction reconciles.
+`KhaozEngine.Physics` (included in `Server` through `Foundation`) adds its chosen backend explicitly. The server
+and the predicting client use the same backend and baked shapes so `ComputePenetration` and `SweepCapsule` agree.
 
 ```csharp
 using KhaozEngine.Physics;
@@ -11946,9 +11961,10 @@ only loading goes headless.
 
 The engine's [PhysicsTrace tool](../tools/PhysicsTrace/) can save a checkpoint between steps and restore it
 into a fresh Jolt world at `run --restore-tick <tick>`. The checkpoint carries the installed topology,
-origin, completed tick and solver state. It must be restored by the exact same native build and schema
-because it includes solver-specific state. For a replay on another RID or build, retain the portable
-ordered input recipe and compare canonical trace fields with `compare`. The checkpoint entry points
+origin, completed tick and solver state. Native schema 10 also carries the installation frame and bounded rebase
+state. Restore requires the exact same native build and schema because it includes solver-specific state.
+For a replay on another RID or build, retain the portable ordered input recipe and compare canonical trace
+fields with `compare`. The checkpoint entry points
 are internal to the adapter and its tooling. [Native checkpoint and trace details](../native/README.md#checkpoint-area)
 
 Restore only trusted snapshots emitted by the same engine build. Build and schema checks establish
@@ -21862,7 +21878,8 @@ one global memory barrier**, emitted before the first dispatch or draw that bind
 dispatch in the same recording wrote, with an open rendering scope ended first when that command is a draw. A
 read-only binding of a buffer no dispatch wrote costs nothing. **Since 17.40.0 the Linux default is `GpuBackendKind.VulkanNative`.** Public registration uses the managed
 Vulkan provider. The umbrellas carry the package and `AppWindow` registers it, so a Linux head boots on it
-with no call of its own. The separate opt-in C++ candidate has a Product CI textured-scene gate.
+with no call of its own. The separate opt-in C++ candidate has a Product CI textured-scene gate and
+returns typed refusals for windowed requests. The managed provider supplies windowed Vulkan.
 See the [native package README](../native/README.md#gpu-domain). `KE_GRAPHICS_BACKEND=vulkan` names the retired incumbent and resolves here
 with a WARN.
 
@@ -21871,7 +21888,9 @@ with a WARN.
 second job running the golden and compute subset under `sync`. What that leg CANNOT see is the whole of the
 presentation path: a headless Vulkan device enables no surface extension at all, which is what lets the golden
 suite run on a machine with no display server, so every resize, present-mode change and fullscreen toggle is
-validated by a human at a window or not at all. A green Vulkan leg is not evidence about presentation.
+validated separately. The dispatch-only window-system probe records surface admission, present and matching
+completion on the hosted software drivers. It also compares capture, resize, VSync and close receipts from the
+two providers through AppWindow. See [window-system qualification](CROSS-PLATFORM.md#vulkan-window-system-qualification).
 
 Call it unconditionally anyway, and on every OS. Unlike `KhaozEngine.Gpu.D3D11` there is no platform guard to
 read first and none to add: Vulkan is not a Windows API, the same managed code runs everywhere, the loader is
@@ -31617,9 +31636,11 @@ The candidate reports `CandidateDeviceFaulted` with `Call` for engine state fail
 `CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
 carries `Call`. A candidate submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
 `VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
-`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A window request
-on the candidate carries `CandidateHeadlessOnly` and `WindowKind`. Unsupported candidate features
-carry `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
+`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A candidate
+window request that passes native admission still receives `CandidateHeadlessOnly` with `WindowKind`
+while swapchains remain unavailable. Admission failures carry the structured
+[windowed creation reasons](../KhaozEngine.Gpu.Vulkan/README.md). Unsupported candidate features carry
+`VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
 On a headless Vulkan candidate, `Present()` opens the next uniform segment and releases retired
 resources. It waits if that segment is still busy and leaves queued setup alone.
 `Counters` exposes the headless device's nine readings. After disposal, `Present()` throws

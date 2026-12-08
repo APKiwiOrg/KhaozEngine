@@ -7,7 +7,7 @@ using KhaozEngine.Physics;
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
 /// <summary>Continuous triangle ground, with a one-metre steep band between genuine upper and lower patches.</summary>
-internal sealed class ContactTerrainFixture : IDisposable, IMovementAnalyticSupportSource
+internal sealed class ContactTerrainFixture : IDisposable, IMovementAnalyticSupportSource, IMovementAnalyticCaptureSource
 {
     readonly Func<float, float, float> _height;
     readonly Func<float, float, Vector3> _normal;
@@ -76,6 +76,14 @@ internal sealed class ContactTerrainFixture : IDisposable, IMovementAnalyticSupp
         foreach (var p in new[] { a.A, a.B, a.C })
             if (p == b.A || p == b.B || p == b.C) shared++;
         return shared >= 2;
+    }
+
+    public MovementAvailability VisitCaptureCandidates(MovementSupportKey installedOwner, int feature,
+        MovementAnalyticSupportCandidateVisitor visitor)
+    {
+        if (installedOwner != new MovementSupportKey("world", "terrain") || (uint)feature >= _indices.Length / 3)
+            return MovementAvailability.Unresolved;
+        return visitor(new("terrain", feature, 0)) ? MovementAvailability.Known : MovementAvailability.CapacityExceeded;
     }
 
     public void Dispose() { Capture.Dispose(); Context.Dispose(); Scene.Dispose(); }

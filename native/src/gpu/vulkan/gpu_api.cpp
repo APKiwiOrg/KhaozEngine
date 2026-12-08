@@ -1,8 +1,9 @@
 #include "dispatch.hpp"
-#include "gpu/device_open.hpp"
 #include "gpu/legacy_vulkan.hpp"
+#include "gpu/presentation/windowed_api.hpp"
 
 #include <limits>
+#include <new>
 
 using namespace khaoz::gpu;
 using khaoz::vulkan::deliver_validation_on_exit;
@@ -15,19 +16,46 @@ void khaoz::vulkan::device::require_call(khaoz_gpu_handle owner) {
     require_live();
 }
 
-khaoz_gpu_handle khaoz::vulkan::open_gpu_device(const khaoz_gpu_device_desc& request, device_open_options options) {
+namespace {
+
+khaoz_gpu_handle open_vulkan_device(const khaoz_gpu_device_desc& request, device_open_options options,
+                                    std::unique_ptr<window_lease> lease, PFN_vkGetInstanceProcAddr injected_loader) {
     if (request.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE)) {
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Unknown GPU validation mode");
     }
+    const bool windowed = lease != nullptr;
     auto device = std::make_shared<khaoz::vulkan::device>(options.frames_in_flight);
     device->freeze_pipeline_diagnostics(options.diagnostic_features);
-    device->open(request);
+    device->open(request, std::move(lease), injected_loader, windowed && !options.window_admission_only);
     device->deliver_validation();
-    std::lock_guard lock(device->mutex);
-    device_counter_values* counters{};
-    const auto token = registry().add_device(device, &counters);
-    device->bind_token(token, counters);
+    if (options.window_admission_only)
+        return 0;
+    device->configure_window_frames(options.window_vsync);
+    const auto token = [&] {
+        std::lock_guard lock(device->mutex);
+        device_counter_values* counters{};
+        const auto registered = registry().add_device(device, &counters);
+        device->bind_token(registered, counters);
+        return registered;
+    }();
+    if (!windowed)
+        return token;
+    device->start_window_frames();
+    device->deliver_validation();
     return token;
+}
+
+} // namespace
+
+khaoz_gpu_handle khaoz::vulkan::open_gpu_device(const khaoz_gpu_device_desc& request, device_open_options options) {
+    return open_vulkan_device(request, options, {}, nullptr);
+}
+
+khaoz_gpu_handle khaoz::vulkan::open_windowed_gpu_device(const khaoz_gpu_device_desc& request,
+                                                         device_open_options options,
+                                                         std::unique_ptr<window_lease> lease,
+                                                         PFN_vkGetInstanceProcAddr injected_loader) {
+    return open_vulkan_device(request, options, std::move(lease), injected_loader);
 }
 
 khaoz_status khaoz::vulkan::legacy::device_describe(khaoz_gpu_handle id, khaoz_gpu_device_info* info,
@@ -70,7 +98,7 @@ khaoz_status khaoz::vulkan::legacy::device_wait(khaoz_gpu_handle id, uint64_t ti
             if (device == nullptr)
                 return;
             std::unique_lock queue(device->submission_gate, std::try_to_lock);
-            if (!queue)
+            if (!queue || !device->queue_available())
                 return;
             std::unique_lock lock(device->mutex, std::try_to_lock);
             if (lock)
@@ -80,6 +108,7 @@ khaoz_status khaoz::vulkan::legacy::device_wait(khaoz_gpu_handle id, uint64_t ti
         const auto device = device_for(id);
         const deliver_validation_on_exit delivery{*device, true};
         std::unique_lock queue(device->submission_gate);
+        device->require_queue_available();
         std::unique_lock lock(device->mutex);
         *completed = device->drain({queue, lock}, timeout_ns);
     });
@@ -88,12 +117,17 @@ khaoz_status khaoz::vulkan::legacy::device_wait(khaoz_gpu_handle id, uint64_t ti
 khaoz_status khaoz::vulkan::legacy::device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
     return with_owner(id, refusal, [&] {
         const auto device = device_for(id);
+        device->require_window_call_idle();
         const deliver_validation_on_exit delivery{*device};
         std::unique_lock lock(device->mutex);
         device->close(lock);
         auto children = [&] {
             try {
                 return registry().detach_device(id);
+            } catch (const std::bad_alloc&) {
+                device->cancel_close();
+                device->refuse_window_close_allocation_failure();
+                throw;
             } catch (...) {
                 device->cancel_close();
                 throw;
@@ -113,6 +147,9 @@ khaoz_status khaoz::vulkan::legacy::resource_destroy(khaoz_gpu_handle owner, kha
         const auto device = device_for(owner);
         std::unique_lock lock(device->mutex);
         device->require_open();
+        if (device->owns_presentation_framebuffer(id))
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_FRAMEBUFFER_OWNED,
+                   "The framebuffer belongs to the window presentation", id);
         device->release_completed(lock, device->completed(), id);
     });
 }

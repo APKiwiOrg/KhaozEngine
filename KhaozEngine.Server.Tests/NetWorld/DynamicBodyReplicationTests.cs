@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Ecs;
@@ -6,7 +7,6 @@ using KhaozEngine.Netcode;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Primitives;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Replication;
 using KhaozEngine.Sharding;
 using Xunit;
@@ -30,9 +30,9 @@ public class DynamicBodyReplicationTests
     private const float Dt = 1f / 30f;   // server tick == client tick
 
     // A physics world with a static ground plane whose top is at y=0, plus a dynamic box dropped from a height.
-    private static (BepuPhysicsWorld physics, DynamicBodyHandle body) NewPhysicsWithFallingBox(float dropY)
+    private static (IPhysicsWorld physics, DynamicBodyHandle body) NewPhysicsWithFallingBox(float dropY)
     {
-        var physics = new BepuPhysicsWorld();
+        var physics = PhysicsBackendWorlds.CreateDefault();
         physics.AddStatic(new BoxShape(new Vector3(50f, 0.5f, 50f)), Pose.At(new Vector3(0f, -0.5f, 0f)));
         DynamicBodyHandle body = physics.AddDynamic(
             new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)), Pose.At(new Vector3(0f, dropY, 0f)),
@@ -176,7 +176,7 @@ public class DynamicBodyReplicationTests
         };
         var server = new WorldServer(st, cfg, Flat, MoveTuning.Default);
 
-        var physics = new BepuPhysicsWorld();
+        var physics = PhysicsBackendWorlds.CreateDefault();
         physics.AddStatic(new BoxShape(new Vector3(50f, 0.5f, 50f)), Pose.At(new Vector3(100f, -0.5f, 0f)));
         DynamicBodyHandle body = physics.AddDynamic(
             new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)), Pose.At(new Vector3(100f, 5f, 0f)),
@@ -322,7 +322,7 @@ public class DynamicBodyReplicationTests
         // on the first re-anchor. Converting it to absolute would ALSO re-quantize it at world magnitude, undoing
         // exactly what the frame bought. So it is stamped, not converted.
         var frame = new WorldFrame(781, -781);
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         physics.Rebase(frame.Anchor);
 
         var world = new World();

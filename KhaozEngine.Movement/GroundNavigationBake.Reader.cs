@@ -40,9 +40,11 @@ public sealed partial class GroundNavigationBake
         ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(header[6..]);
         uint identityLength = BinaryPrimitives.ReadUInt32LittleEndian(header[8..]);
         ulong payloadLength = BinaryPrimitives.ReadUInt64LittleEndian(header[12..]);
-        if (version is not (NavBakeIdentity.FormatVersion or NavBakeIdentity.ContactFormatVersion or NavBakeIdentity.DropFormatVersion or NavBakeIdentity.TerrainFormatVersion) || flags != 0)
+        bool versionedEvidence = version == NavBakeIdentity.TerrainFormatVersion && flags == TerrainEvidenceEncoding.VersionedFlag;
+        if (version is not (NavBakeIdentity.FormatVersion or NavBakeIdentity.ContactFormatVersion or NavBakeIdentity.DropFormatVersion or NavBakeIdentity.TerrainFormatVersion) ||
+            flags != 0 && !versionedEvidence)
             return Refuse(NavBakeLoadStatus.UnsupportedFormat, $"Format version {version} with flags {flags} is not " +
-                "supported. This engine reads versions 1, 2, 3 and 4 with flags 0.");
+                "supported. This engine reads versions 1, 2, 3 and 4 with flags 0, and version 4 with flags 1.");
         if (identityLength > MaxIdentityLength)
             return Refuse(NavBakeLoadStatus.Corrupt, $"Identity block length {identityLength} exceeds 1 MiB.");
         if (source.CanSeek && identityLength > source.Length - source.Position)
@@ -90,11 +92,15 @@ public sealed partial class GroundNavigationBake
         {
             Vector3 origin; PhysicsNavColumns? columns; GroundNavigation[]? profiles; PhysicsNavDescentEvidence? terrain = null;
             string? problem = version == NavBakeIdentity.TerrainFormatVersion
-                ? DecodeTerrain(payload, plan, identity, out origin, out columns, out profiles, out terrain)
+                ? DecodeTerrain(payload, plan, identity, versionedEvidence, out origin, out columns, out profiles, out terrain)
                 : Decode(payload, plan, version, out origin, out columns, out profiles);
             if (problem is not null) return Refuse(NavBakeLoadStatus.Corrupt, problem);
             var names = Array.ConvertAll(plan.Profiles, static p => p.Name);
             return new NavBakeLoadResult(NavBakeLoadStatus.Loaded, "", new GroundNavigationBake(identity, origin, columns!, names, profiles!, version, terrain));
+        }
+        catch (TerrainEvidenceEncodingException e)
+        {
+            return Refuse(NavBakeLoadStatus.UnsupportedFormat, e.Message);
         }
         catch (ArgumentException e)
         {

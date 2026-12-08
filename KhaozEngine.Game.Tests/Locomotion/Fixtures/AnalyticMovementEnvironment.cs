@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using Xunit;
 
@@ -21,7 +21,7 @@ internal sealed partial class AnalyticMovementEnvironment : IDisposable
     readonly Water[] _water;
     readonly Link[] _links;
     IPhysicsWorldQueryView? _view;
-    public BepuPhysicsWorld Physics { get; } = new(Vector3.Zero);
+    public IPhysicsWorld Physics { get; } = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
     public IPhysicsWorldQueryView View => _view ?? throw new InvalidOperationException("Acquire the fixture before reading its view.");
     public bool MissingContainment;
     public bool CertifyAxisSeparation = false;

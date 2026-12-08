@@ -214,7 +214,7 @@ internal sealed class SupportEquivalenceFields
         Assert.False(string.IsNullOrEmpty(path));
         string[] expected = File.ReadAllLines(Fixture("support-equivalence.txt"));
         var rows = new List<Row>();
-        var anchors = new SupportEquivalenceQueryAnchors();
+        var anchors = new SupportEquivalenceQueryAnchors(candidate: false);
         anchors.Generate((q, world, lease) => rows.Add(Read(q, world, lease)));
         anchors.Complete();
         Assert.Equal(expected, rows.Select(r => r.Line));

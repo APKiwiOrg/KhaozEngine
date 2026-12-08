@@ -344,14 +344,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, names, skipped=names[1]), suite)
 
-    def test_worlddata_requires_math_trace_in_the_managed_run(self):
+    def test_worlddata_requires_both_math_cases_in_the_managed_run(self):
         run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
         project = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
         abi = [
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip",
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         ]
-        trace = "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden"
+        math_cases = [
+            "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
+            "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+        ]
 
         def write_report(args, **kwargs):
             directory = Path(args[args.index("--results-directory") + 1])
@@ -360,10 +363,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
         with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
             root = Path(temp)
-            names = abi
-            with self.assertRaisesRegex(ValueError, "MathTraceMatchesGolden"):
-                run_managed([project], root, root)
-            names = abi + [trace]
+            for missing in math_cases:
+                names = abi + [case for case in math_cases if case != missing]
+                with self.subTest(missing=missing), self.assertRaises(ValueError):
+                    run_managed([project], root, root)
+            names = abi + math_cases
             run_managed([project], root, root)
 
     def test_showcase_registration_requires_physics_and_a_named_passing_case(self):

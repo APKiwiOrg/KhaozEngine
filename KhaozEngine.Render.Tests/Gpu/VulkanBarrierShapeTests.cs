@@ -228,15 +228,6 @@ namespace KhaozEngine.Tests.Gpu
                 () => VulkanImageTransition.Reacquired(ImageHandle, Range(), ImageLayout.Undefined)).ParamName);
         }
 
-        /// <summary>
-        /// AND THE ONE SITE IN A RECORDING THAT MAY DISCARD IS THE SWAPCHAIN REACQUIRE, as its own named entry
-        /// point. The other legitimate site in the whole backend is a texture's first-ever transition, which is
-        /// <c>VulkanSetupBarrier.FirstUse</c> on the device's setup buffer and is tested with that path.
-        /// <para>
-        /// ITS SOURCE IS THE TOP OF THE PIPE WITH NO ACCESS, because nothing has happened to the image this frame:
-        /// a source mask over accesses that cannot have occurred orders nothing and reads as though it did.
-        /// </para>
-        /// </summary>
         [Fact]
         public void AReacquiredSwapchainImage_IsTheOneRecordingSiteThatMayDiscard()
         {
@@ -245,7 +236,7 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Equal(ImageLayout.Undefined, barrier.OldLayout);
             Assert.Equal(ImageLayout.ColorAttachmentOptimal, barrier.NewLayout);
-            Assert.Equal(PipelineStageFlags2.TopOfPipeBit, barrier.SrcStageMask);
+            Assert.Equal(PipelineStageFlags2.ColorAttachmentOutputBit, barrier.SrcStageMask);
             Assert.Equal(AccessFlags2.None, barrier.SrcAccessMask);
             Assert.Equal(PipelineStageFlags2.ColorAttachmentOutputBit, barrier.DstStageMask);
         }

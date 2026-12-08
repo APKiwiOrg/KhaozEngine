@@ -47,6 +47,19 @@ khaoz_gpu_presentation_snapshot device::read_presentation(khaoz_gpu_handle owner
     return window_->snapshot();
 }
 
+void device::configure_presentation(khaoz_gpu_handle owner, const khaoz_gpu_presentation_config& config) {
+    if (!cocoa_owner_) {
+        backend_device::configure_presentation(owner, config);
+        return;
+    }
+    const device_activity::lease active(activity_);
+    require_call(owner);
+    if (!active)
+        gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
+    const std::lock_guard lock(state_);
+    window_->configure(config);
+}
+
 std::shared_ptr<const framebuffer> device::presentation_target(const recording& work, khaoz_gpu_handle token,
                                                                std::shared_ptr<const framebuffer> requested) const {
     if (window_ && window_->is_framebuffer(token))
@@ -121,22 +134,35 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
         refuse_busy();
 
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-    withdrawn_frame frame;
+    const bool owner_thread = on_cocoa_main_thread();
+    std::optional<device_activity::host_call> update;
+    bool schedule{};
     {
+        withdrawn_frame unused;
         const submission_turn turn(*this);
         const std::lock_guard lock(state_);
         if (activity_.hosting())
             refuse_busy();
-        if (!window_->has_writer()) {
-            if (window_->has_drawable())
-                enter_host();
-            frame = window_->withdraw();
-            return;
-        }
         // Present admission reserves the queue through commit without holding the submission gate.
         enter_host();
+        if (owner_thread && window_->configuration_pending())
+            update.emplace(activity_, device_activity::host_operation::update_layer);
+        schedule = window_->has_writer();
+        if (!schedule)
+            unused = window_->withdraw();
     }
 
+    if (schedule)
+        schedule_window_present(owner);
+
+    if (owner_thread && !update)
+        update.emplace(activity_, device_activity::host_operation::update_layer);
+    if (update && *update)
+        window_->apply_configuration(*this);
+}
+
+void device::schedule_window_present(khaoz_gpu_handle owner) {
+    withdrawn_frame frame;
     auto present = open_recording(owner);
     window_->decorate_present_buffer(present->commands);
     const auto receipt = std::make_shared<present_receipt>();

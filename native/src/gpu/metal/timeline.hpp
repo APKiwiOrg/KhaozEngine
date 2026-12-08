@@ -36,6 +36,7 @@ class device_activity {
     enum class host_operation : uint64_t {
         acquire_drawable = uint64_t{1} << 62u,
         present = uint64_t{1} << 61u,
+        update_layer = uint64_t{1} << 60u,
     };
 
     enum class close_result : uint8_t { admitted, already_closing, host_busy };
@@ -91,8 +92,9 @@ class device_activity {
 
     // A Cocoa host call can synchronously enter close on the AppKit thread.
     static constexpr uint64_t closed_bit = uint64_t{1} << 63u;
-    static constexpr uint64_t host_bits =
-        static_cast<uint64_t>(host_operation::acquire_drawable) | static_cast<uint64_t>(host_operation::present);
+    static constexpr uint64_t host_bits = static_cast<uint64_t>(host_operation::acquire_drawable) |
+                                          static_cast<uint64_t>(host_operation::present) |
+                                          static_cast<uint64_t>(host_operation::update_layer);
     std::atomic_uint64_t count_{};
     completion_signal idle_;
 };

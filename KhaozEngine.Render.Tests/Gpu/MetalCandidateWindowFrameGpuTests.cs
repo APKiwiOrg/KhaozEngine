@@ -11,6 +11,9 @@ using KhaozEngine.Gpu.Metal.Internal.ObjC;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Native;
+using KhaozEngine.Windowing;
+using Silk.NET.Windowing;
+using Silk.NET.Windowing.Glfw;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -33,6 +36,12 @@ public sealed class MetalCandidateWindowFrameGpuTests
     [MetalWindowFixtureFact]
     public Task WorkerDisposeCannotWithdrawTheOwnersWindow() => Run("dispose");
 
+    [MetalWindowFixtureFact]
+    public Task ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled() => Run("resize");
+
+    [MetalWindowFixtureFact]
+    public Task AppWindowResizeUsesTheCocoaBackingPixels() => Run("appwindow-resize");
+
     static Task Run(string scenario) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
         new Dictionary<string, string?> { ["KE_METAL_FRAMES_IN_FLIGHT"] = "2" },
         MetalWindowFixtureFactAttribute.Fixture, "metal-window-frame", scenario);
@@ -50,6 +59,8 @@ public sealed class MetalCandidateWindowFrameGpuTests
             case "configuration": VerifyConfiguration(host); break;
             case "last-writer": VerifyLastWriter(host); break;
             case "dispose": VerifyOwnerDispose(host); break;
+            case "resize": VerifyResize(host); break;
+            case "appwindow-resize": VerifyAppWindowResize(host); break;
             case "split":
                 byte[][] unsplit = Render(host, split: false);
                 byte[][] split = Render(host, split: true);
@@ -196,6 +207,100 @@ public sealed class MetalCandidateWindowFrameGpuTests
             Assert.Equal(recorded.Drawable, completed.ReportedDrawable);
         Assert.Equal(2ul, device.ReadPresentation().image_submissions);
         Assert.All(ReadDrawable(device, framebuffer, readDrawable), b => Assert.Equal(byte.MaxValue, b));
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyResize(MetalWindowFrameFixture host)
+    {
+        using var device = host.Open(split: true);
+        var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
+        using var writer = device.Factory.CreateCommandList();
+        writer.Begin();
+        writer.SetFramebuffer(framebuffer);
+        writer.ClearColorTarget(0, Color.Black);
+        var previous = host.RecordedDrawable(device, writer);
+        var initial = device.ReadPresentation();
+        writer.End();
+        device.Submit(writer);
+        using var hold = host.HoldPresent();
+
+        device.ResizeSwapchain(60, 40);
+        device.ResizeSwapchain(48, 32);
+        device.SyncToVerticalBlank = false;
+        Assert.False(device.SyncToVerticalBlank);
+        Assert.True(host.Layer.DisplaySyncEnabled());
+        Assert.Equal((double)initial.width, host.Layer.DrawableSize().Width);
+        device.Present();
+
+        Assert.Equal(previous, host.ScheduledPresent());
+        Assert.Equal(0u, host.Receipt(device).PresentBufferCompleted);
+        Assert.Equal(initial.sequence, host.Receipt(device).Frame);
+        Assert.Same(framebuffer, device.SwapchainFramebuffer);
+        Assert.Equal(48u, framebuffer.Width);
+        Assert.Equal(32u, framebuffer.Height);
+        Assert.Equal(48d, host.Layer.DrawableSize().Width);
+        Assert.Equal(32d, host.Layer.DrawableSize().Height);
+        Assert.False(host.Layer.DisplaySyncEnabled());
+
+        using var resizedWriter = device.Factory.CreateCommandList();
+        using var readback = device.Factory.CreateBuffer(
+            new(MetalWindowFrameFixture.ReadbackPitch * framebuffer.Height, GpuBufferUsage.Staging));
+        resizedWriter.Begin();
+        resizedWriter.SetFramebuffer(framebuffer);
+        resizedWriter.ClearColorTarget(0, new Color(1, 0, 0));
+        var resized = host.RecordedDrawable(device, resizedWriter);
+        Assert.NotEqual(previous.Drawable, resized.Drawable);
+        Assert.Equal(previous.Queue, resized.Queue);
+        host.CopyDrawable(device, resizedWriter, readback);
+        resizedWriter.End();
+        device.Submit(resizedWriter);
+        Assert.Equal(0u, host.Receipt(device).PresentBufferCompleted);
+
+        hold.Dispose();
+        device.WaitForIdle();
+        Assert.Equal(previous.Drawable, host.Receipt(device).Drawable);
+        Assert.Equal(1u, host.Receipt(device).PresentBufferCompleted);
+        Assert.All(ReadDrawable(device, framebuffer, readback).Chunk(4),
+            pixel => Assert.Equal(new byte[] { 0, 0, 255, 255 }, pixel));
+        device.SyncToVerticalBlank = true;
+        Assert.True(device.SyncToVerticalBlank);
+        Assert.False(host.Layer.DisplaySyncEnabled());
+        device.Present();
+        Assert.True(host.Layer.DisplaySyncEnabled());
+        Assert.Equal(resized, host.ScheduledPresent());
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyAppWindowResize(MetalWindowFrameFixture host)
+    {
+        GlfwWindowing.RegisterPlatform();
+        using var silk = Window.Create(WindowOptions.Default with
+        {
+            API = GraphicsAPI.None,
+            IsVisible = false,
+            Size = new(64, 48),
+        });
+        silk.Initialize();
+        nint cocoa = silk.Native?.Cocoa ?? throw new InvalidOperationException("No Cocoa window.");
+        using var device = host.OpenAttached(cocoa);
+        using var app = new AppWindow(silk, device);
+        var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
+        var layer = new CAMetalLayer(new NSWindow(cocoa).ContentView().Layer());
+        Assert.Equal((uint)silk.FramebufferSize.X, framebuffer.Width);
+        Assert.Equal((uint)silk.FramebufferSize.Y, framebuffer.Height);
+
+        app.Resize(96, 72);
+        silk.DoEvents();
+        device.Present();
+
+        var pixels = silk.FramebufferSize;
+        Assert.Equal(96, app.WindowWidth);
+        Assert.Equal(72, app.WindowHeight);
+        Assert.Equal((uint)pixels.X, framebuffer.Width);
+        Assert.Equal((uint)pixels.Y, framebuffer.Height);
+        Assert.Equal((double)pixels.X, layer.DrawableSize().Width);
+        Assert.Equal((double)pixels.Y, layer.DrawableSize().Height);
+        Assert.Equal(0ul, device.ReadPresentation().acquisitions);
     }
 
     [SupportedOSPlatform("macos")]

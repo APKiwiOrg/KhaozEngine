@@ -96,8 +96,11 @@ The C++ candidate checks Cocoa attachment admission on the AppKit main thread
 through the prepared window path. A missing host, wrong calling thread or unavailable layer
 reports its own `MetalBackendCreationRefusal`. After a successful attachment check,
 `CreateForWindow` reports `CandidateHeadlessOnly` while the candidate's close path is provisional.
-The internal first-frame fixture exercises the candidate's stable borrowed framebuffer, lazy drawable
-acquire, split recording and present through the ordinary managed command and device operations.
+The internal window fixture exercises the candidate's stable borrowed framebuffer, lazy drawable
+acquisition, split recording and present through the ordinary managed command and device operations.
+Cocoa publishes backing pixels and availability on main. The owner applies queued resize and VSync
+requests at the present boundary. While a drawable is unavailable, the frame can still render into
+a private target and submit. Only the present is skipped.
 The fixture's typed presentation refusals carry the affected token when available. A stale
 frame includes the recorded and current sequences. Windowed disposal checks the AppKit owner
 thread before withdrawing the device handle.

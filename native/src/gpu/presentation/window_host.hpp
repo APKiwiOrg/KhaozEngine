@@ -14,6 +14,7 @@ struct drawable_pixels {
     uint32_t height;
     bool available;
     uint64_t sequence;
+    double backing_scale{1};
 };
 
 struct window_host;

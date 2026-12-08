@@ -43,6 +43,16 @@ internal sealed unsafe class MetalWindowFrameFixture : IDisposable
             readable(desc, token, error, split.Value ? 1u : 0u)).Device;
     }
 
+    internal CppMetalDevice OpenAttached(nint cocoaWindow)
+    {
+        var request = new GpuWindowHostRequest(
+            new(new GpuWindowHandle(GpuWindowKind.Cocoa, cocoaWindow, 0), 1, 1, true), DrawableAvailable: false);
+        var create = (delegate* unmanaged[Cdecl]<khaoz_gpu_device_windowed_desc*, ulong*, khaoz_gpu_refusal*, int>)
+            Export("khaoz_test_open_metal_window");
+        return (CppMetalDevice)CppMetalWindowedDevice.OpenFixture(in request, (desc, token, error) =>
+            create(desc, token, error)).Device;
+    }
+
     internal CAMetalLayer Layer => _layer;
 
     internal (ulong Drawable, nuint Queue) RecordedDrawable(CppMetalDevice device, IGpuCommandList commands)

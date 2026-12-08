@@ -2,6 +2,7 @@ using System;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_presentation_field;
 using static KhaozEngine.Native.Interop.khaoz_gpu_presentation_flag;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
@@ -16,12 +17,45 @@ internal sealed unsafe partial class CppMetalDevice
 
     public bool SyncToVerticalBlank
     {
-        get => _presentation is null ? _syncToVerticalBlank
-            : (ReadPresentation().flags & (uint)KHAOZ_GPU_PRESENTATION_VSYNC) != 0;
-        set => _syncToVerticalBlank = value;
+        get => _syncToVerticalBlank;
+        set
+        {
+            if (_presentation is null)
+            {
+                _syncToVerticalBlank = value;
+                return;
+            }
+
+            lock (_lifetime)
+            {
+                if (_syncToVerticalBlank == value) return;
+                ConfigurePresentation(KHAOZ_GPU_PRESENTATION_FIELD_VSYNC, nameof(SyncToVerticalBlank), vsync: value);
+                _syncToVerticalBlank = value;
+            }
+        }
     }
 
-    public void ResizeSwapchain(uint w, uint h) { }
+    public void ResizeSwapchain(uint w, uint h)
+    {
+        if (_presentation is not null)
+            ConfigurePresentation(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, nameof(ResizeSwapchain), w, h);
+    }
+
+    void ConfigurePresentation(khaoz_gpu_presentation_field field, string operation,
+        uint width = 0, uint height = 0, bool vsync = false)
+    {
+        var request = new khaoz_gpu_presentation_config
+        {
+            size = (uint)sizeof(khaoz_gpu_presentation_config),
+            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+            fields = (uint)field,
+            width = width,
+            height = height,
+            vsync = vsync ? 1u : 0u,
+        };
+        khaoz_gpu_refusal refusal;
+        Check(khaoz_gpu_device_configure_presentation(RequireHandle(), &request, &refusal), in refusal, operation);
+    }
 
     public void Present()
     {
@@ -36,6 +70,7 @@ internal sealed unsafe partial class CppMetalDevice
         var snapshot = ReadPresentation();
         if (snapshot.framebuffer == 0)
             throw new InvalidOperationException("The Metal window fixture did not publish a framebuffer.");
+        _syncToVerticalBlank = (snapshot.flags & (uint)KHAOZ_GPU_PRESENTATION_VSYNC) != 0;
         _presentationOwnerThread = Environment.CurrentManagedThreadId;
         _presentation = new(this, in snapshot);
     }

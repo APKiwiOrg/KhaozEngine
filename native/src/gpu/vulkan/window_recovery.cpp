@@ -280,7 +280,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_configure_presentation(khaoz_gpu_handle
             config.capture > ((config.fields & capture) != 0 ? 1u : 0u))
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid presentation fields");
         if (backend->backend() != backend_kind::vulkan) {
-            backend->require_call(owner);
+            backend->configure_presentation(owner, config);
             return;
         }
         const auto device = khaoz::vulkan::vulkan_device(backend);

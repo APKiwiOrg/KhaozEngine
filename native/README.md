@@ -303,29 +303,39 @@ An admission-only call returns a zero device token after returning the lease. A 
 Metal window request reports `KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE` after successful
 attachment admission.
 
-The internal Metal frame fixture opens a fixed-size Cocoa device under the same lease. Opening
+The internal Metal frame fixture opens a Cocoa device under the same lease. Opening
 configures the layer on main with the selected Metal device, linear BGRA8, a two- or three-drawable
 pool matching the frames in flight, and the requested display sync. Framebuffer-only is the default.
 A provider-owned layer keeps its own geometry.
-The device owns one stable presentation framebuffer token. Its sized snapshot gives the initial
-pixel extent before acquisition. A binding or empty present leaves the layer untouched. The first
-drawable write acquires with the layer timeout enabled and reports `WINDOW_FRAME_UNAVAILABLE` with
-the framebuffer token if the layer returns nil. A write can retry on the same recording.
-Drawable acquisition and synchronous present host calls share an admission gate with close.
-While either host call is in flight on any thread, owner-thread destroy reports `WINDOW_QUEUE_BUSY`
+
+The device owns one stable presentation framebuffer token. AppKit publishes the content view's backing
+pixels, scale and drawable availability on main. Resize, backing and visibility changes publish new
+metrics. Restore and expose renew the host sequence at the same size. A hidden, minimized or occluded
+view can still have a positive pixel extent. The initial extent comes from the content view. Later
+pixel requests coalesce with live VSync requests. The owner applies them after scheduling the current
+frame's present, and a newer host snapshot supersedes an older pixel request.
+
+The first drawable write acquires with the layer timeout enabled. Known unavailable views skip
+acquisition. A nil drawable or a texture that raced a host change or has the wrong pixel extent binds
+a private render target for that frame. Recording and submission proceed and the boundary skips present.
+A later frame can acquire again. Framebuffer metadata and snapshot reads leave acquisition lazy.
+Drawable acquisition, layer updates and synchronous present calls share an admission gate with close.
+While a host call is in flight on any thread, owner-thread destroy reports `WINDOW_QUEUE_BUSY`
 with the device token and leaves the lease active for a retry. Once admitted, close prevents new
 host calls. A write or boundary that reaches host admission after close reports `STALE` with the
 device token before touching the host.
 
 If an offscreen prefix has encoded work, the candidate commits it before acquiring the drawable.
 The tail keeps the same uniform segment and protects the CPU-visible ranges of every submitted
-prefix, including prefixes from nil-acquire retries, through final GPU completion. An abandoned
+prefix through final GPU completion. An abandoned
 tail releases its reservation after any prefix work completes. An open timestamp
 recording keeps its original command buffer so its receipt covers the full query batch. The
 present boundary submits a separate buffer on the writer's queue and schedules exactly the
 drawable written by the last accepted list. The boundary reserves the queue before withdrawing a
 written drawable and commits its present buffer ahead of later submissions. Host calls run outside
-the locks, and recording and acquisition for the next frame can proceed after withdrawal. Operations
+the locks. Recording can proceed after withdrawal and acquisition is exclusive with layer updates.
+A resize advances the framebuffer generation while the older present buffer and its writer retain
+their ordered GPU work. The new generation needs no queue drain or displayed-present timestamp. Operations
 that need the queue, including submits, split-prefix commits and unbounded waits, report
 `WINDOW_QUEUE_BUSY` with the device token during the reservation and can retry after it ends.
 Bounded waits report incomplete while the queue is reserved. The sized Metal presentation observation

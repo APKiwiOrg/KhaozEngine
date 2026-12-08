@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cocoa_frame_drawable.hpp"
+#include "cocoa_window_metrics.hpp"
 #include "timeline.hpp"
 
 #include <Metal/Metal.hpp>
@@ -35,12 +36,14 @@ class window_frames {
   public:
     window_frames(std::unique_ptr<gpu::window_lease>, MTL::Device&, gpu::device_open_options, cocoa_frame_policy);
     void publish(khaoz_gpu_handle owner);
+    void configure(const khaoz_gpu_presentation_config&);
+    bool configuration_pending() const;
+    void apply_configuration(device&);
     void restore_host() { attachment_.restore_host(); }
 
     khaoz_gpu_handle framebuffer_token() const noexcept { return snapshot_.framebuffer; }
     bool is_framebuffer(khaoz_gpu_handle id) const noexcept { return id == framebuffer_token(); }
     bool split_enabled() const noexcept { return policy_.split; }
-    bool has_drawable() const noexcept { return static_cast<bool>(drawable_); }
     bool has_writer() const noexcept { return writer_.value != 0; }
     uint64_t sequence() const noexcept { return snapshot_.sequence; }
     khaoz_gpu_presentation_snapshot snapshot() const noexcept { return snapshot_; }
@@ -56,14 +59,29 @@ class window_frames {
     void publish_present(std::shared_ptr<present_receipt>);
 
   private:
+    struct extent_request {
+        uint32_t width;
+        uint32_t height;
+        uint64_t host_sequence;
+    };
+
+    bool owns_layer_extent() const noexcept { return !attachment_.has_provider_layer() || policy_.fixture_owns_extent; }
+    void bind_current(recording&) const noexcept;
+    gpu::drawable_pixels requested_pixels(gpu::drawable_pixels host) const noexcept;
+
     cocoa_attachment attachment_;
+    cocoa_window_metrics metrics_;
     const cocoa_frame_policy policy_;
     khaoz_gpu_presentation_snapshot snapshot_{};
     std::shared_ptr<framebuffer> metadata_;
     std::shared_ptr<const framebuffer> target_;
+    std::shared_ptr<const framebuffer> orphan_;
     NS::SharedPtr<MTL::Drawable> drawable_;
     uint64_t drawable_id_{};
-    bool host_available_{};
+    gpu::drawable_pixels applied_host_{};
+    std::optional<extent_request> extent_;
+    bool available_{};
+    bool requested_vsync_{};
     render_receipt writer_;
     std::shared_ptr<present_receipt> latest_present_;
 };

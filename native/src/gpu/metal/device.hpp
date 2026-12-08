@@ -36,6 +36,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     void require_call(khaoz_gpu_handle owner) override;
     void frame_boundary(khaoz_gpu_handle owner) override;
     khaoz_gpu_presentation_snapshot read_presentation(khaoz_gpu_handle owner) override;
+    void configure_presentation(khaoz_gpu_handle owner, const khaoz_gpu_presentation_config&) override;
     void prepare_window(std::unique_ptr<gpu::window_lease> lease, gpu::device_open_options, cocoa_frame_policy);
     khaoz_gpu_handle publish_window(const khaoz_gpu_device_desc& request);
     std::shared_ptr<const framebuffer> presentation_target(const recording&, khaoz_gpu_handle,
@@ -135,6 +136,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     void commit(command_list& list, std::span<const khaoz_gpu_handle> fence_ids,
                 std::span<const std::shared_ptr<fence>> fences);
     void submit_prefix(recording&);
+    void schedule_window_present(khaoz_gpu_handle owner);
     void retire_completed(submissions& retired) noexcept;
     void apply_patches(uint32_t segment, std::list<uniform_patch>& applied);
 

@@ -570,12 +570,14 @@ The launch tier controls the instrument. `push` requires the API debug wrapper, 
 that wrapper with shader validation armed. `capture` requires the capture wrapper. The receipt
 classifies the Objective-C class held by each observed device to check the tier.
 
-### Metal candidate first-frame fixture
+### Metal candidate Cocoa frame fixture
 
-The Apple native test build includes the fixed-size Cocoa frame fixture. Its CTest rows exercise the
-attached view under the Cocoa lease, late drawable acquisition on a real layer and the typed
-nil-drawable path. They check owner-thread close during worker acquisition and synchronous
-present callbacks, then retry close after the host call returns. A writer paused at admission
+The Apple native test build includes the Cocoa frame fixture. Its CTest rows exercise the
+attached view under the Cocoa lease, late drawable acquisition on a real layer, and render
+readback from the fallback texture when the layer returns nil. They cover same-size restore and
+expose, a backing-scale change during acquire, and an acquired texture with the wrong pixel
+dimensions. They check owner-thread close during worker acquisition and synchronous present
+callbacks, then retry close after the host call returns. A writer paused at admission
 verifies that a winning close prevents entry to the layer. A shared event holds a later writer
 while the earlier present completes on the same queue. Run
 `MetalCandidateWindowFrameGpuTests` with `KE_GPU_TESTS=1`, `MTL_DEBUG_LAYER=1` and
@@ -584,7 +586,9 @@ A fresh process enters the managed candidate on the
 AppKit main thread. For the fixture-owned layer, a command buffer proxy forwards the Metal present
 call and records the drawable and queue used for scheduling. Independent GPU gates distinguish the last writer's
 render completion from present-buffer completion. The rows also compare exact split and unsplit
-bytes. The window-system probe separately qualifies visible presentation.
+bytes, apply coalesced resize and VSync while an old present is in flight, and resize a real
+AppWindow whose Cocoa extent is checked against the Silk framebuffer pixels. These rows require
+GPU work and layer readback. The window-system probe separately qualifies visible presentation.
 
 ### Metal Cocoa window-system probe
 

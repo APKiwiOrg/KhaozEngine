@@ -394,7 +394,11 @@ COCOA_TESTS = {
     "gpu.Abi.CocoaAdmissionRequiresReversibleLayerAttachment",
     "gpu.Abi.CocoaWindowedExportAdmitsLiveWindowsAndReportsTypedRefusals",
     "gpu.Metal.MetalCocoaFrameConfiguresAndReturnsTheOwnedView",
-    "gpu.Metal.MetalNilDrawableRefusesTheWriteAndLeavesTheRecordingRetryable",
+    "gpu.Metal.MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame",
+    "gpu.Metal.MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires",
+    "gpu.Metal.MetalCocoaBackingChangeDuringAcquireSupersedesAnOlderPixelRequest",
+    "gpu.Metal.MetalCocoaSameSizeExposeInvalidatesAnAcquireInProgress",
+    "gpu.Metal.MetalRejectsAnActualDrawableTextureOfTheWrongSize",
     "gpu.Metal.MetalPresentationBindingDefersAcquisitionUntilAWrite",
     "gpu.Metal.MetalSplitRetryProtectsEachSubmittedPrefix",
     "gpu.Metal.MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer",
@@ -402,6 +406,7 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaCloseRetiresTheLeaseWithNoHostCall",
     "gpu.Metal.MetalCocoaPresentCompletesBeforeTheNextFrameWriter",
     "gpu.Metal.MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer",
+    "gpu.Metal.MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied",
 }
 
 

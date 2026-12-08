@@ -30,8 +30,10 @@ bool is_kind(__unsafe_unretained id object, Class expected) {
 
 } // namespace
 
+bool on_cocoa_main_thread() noexcept { return pthread_main_np() != 0; }
+
 void require_cocoa_main_thread() {
-    if (pthread_main_np() == 0)
+    if (!on_cocoa_main_thread())
         gpu::refuse_window(KHAOZ_ERROR_WRONG_OWNER, KHAOZ_GPU_REASON_WINDOW_THREAD,
                            "Cocoa presentation requires the AppKit main thread", cocoa);
 }
@@ -44,11 +46,23 @@ void configure_cocoa_drawable_layer(void* handle, MTL::Device& adapter, std::opt
         layer.device = (__bridge id<MTLDevice>)&adapter;
         layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         layer.framebufferOnly = framebuffer_only;
-        if (extent)
-            layer.drawableSize = CGSizeMake(extent->width, extent->height);
-        layer.displaySyncEnabled = vsync;
+        update_cocoa_drawable_layer(handle, extent, vsync);
         layer.maximumDrawableCount = count;
         layer.allowsNextDrawableTimeout = YES;
+    }
+}
+
+void update_cocoa_drawable_layer(void* handle, std::optional<gpu::drawable_pixels> extent, std::optional<bool> vsync) {
+    require_cocoa_main_thread();
+    @autoreleasepool {
+        auto* layer = (__bridge CAMetalLayer*)handle;
+        if (extent) {
+            if (layer.contentsScale != extent->backing_scale)
+                layer.contentsScale = extent->backing_scale;
+            layer.drawableSize = CGSizeMake(extent->width, extent->height);
+        }
+        if (vsync)
+            layer.displaySyncEnabled = *vsync;
     }
 }
 

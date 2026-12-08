@@ -16,7 +16,7 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
     readonly object _lifetime = new();
     ulong _handle;
     bool _fencePollTerminal;
-    bool _syncToVerticalBlank;
+    volatile bool _syncToVerticalBlank;
     GpuDeviceDiagnostics _diagnostics;
 
     internal CppMetalDevice(ulong handle, GpuEffectiveDiagnosticConfiguration? configuration = null)

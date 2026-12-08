@@ -1,12 +1,15 @@
 #include "metal_window_fixture.hpp"
 
 #import <AppKit/AppKit.h>
+#import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <objc/runtime.h>
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <bit>
+#include <cstring>
 #include <future>
 #include <latch>
 #include <memory>
@@ -17,6 +20,7 @@
 @property(nonatomic, copy) void (^beforeAcquire)();
 @property(nonatomic) BOOL queriedReceiptClass;
 @property(nonatomic) uint32_t acquireCalls;
+@property(nonatomic) CGSize textureSize;
 @property(nonatomic) uint64_t gpuOwner;
 @property(nonatomic) uint64_t observedFramebuffer;
 @property(nonatomic) uint32_t queueIdle;
@@ -30,8 +34,13 @@
     self.acquireCalls += 1;
     if (auto callback = self.beforeAcquire)
         callback();
-    if (!self.unavailable)
-        return [super nextDrawable];
+    if (!self.unavailable) {
+        auto drawable = [super nextDrawable];
+        if (drawable != nil)
+            self.textureSize =
+                CGSizeMake(static_cast<CGFloat>(drawable.texture.width), static_cast<CGFloat>(drawable.texture.height));
+        return drawable;
+    }
     if (self.gpuOwner == 0)
         return nil;
     khaoz_gpu_presentation_snapshot snapshot{};
@@ -56,6 +65,23 @@
 }
 @end
 
+@interface MetricsWindow : NSWindow
+@property(nonatomic) CGFloat testScale;
+@property(nonatomic) BOOL drawableVisible;
+@end
+
+@implementation MetricsWindow
+- (CGFloat)backingScaleFactor {
+    return self.testScale > 0 ? self.testScale : 1;
+}
+- (BOOL)isVisible {
+    return self.drawableVisible;
+}
+- (NSWindowOcclusionState)occlusionState {
+    return self.drawableVisible ? NSWindowOcclusionStateVisible : 0;
+}
+@end
+
 namespace {
 
 khaoz_gpu_device_windowed_desc window_request(CAMetalLayer* layer) {
@@ -76,6 +102,28 @@ khaoz_gpu_device_windowed_desc window_request(CAMetalLayer* layer) {
     request.startup.backend = KHAOZ_GPU_BACKEND_METAL;
     request.startup.frames_in_flight = 2;
     return request;
+}
+
+khaoz_gpu_device_windowed_desc attached_request(NSWindow* host, bool available) {
+    auto request = window_request(nil);
+    request.window.window = std::bit_cast<uintptr_t>((__bridge void*)host);
+    if (!available)
+        request.flags &= ~static_cast<uint32_t>(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE);
+    return request;
+}
+
+MetricsWindow* observed_window(bool visible) {
+    static_cast<void>([NSApplication sharedApplication]);
+    auto* host = [[MetricsWindow alloc] initWithContentRect:NSMakeRect(0, 0, 32, 24)
+                                                  styleMask:NSWindowStyleMaskBorderless
+                                                    backing:NSBackingStoreBuffered
+                                                      defer:YES];
+    REQUIRE((host != nil));
+    host.releasedWhenClosed = NO;
+    host.drawableVisible = visible;
+    host.contentView.layer = [UnavailableMetalLayer layer];
+    host.contentView.wantsLayer = YES;
+    return host;
 }
 
 struct window_device {
@@ -114,6 +162,25 @@ void require_owner_close(window_device& window) {
     CHECK(refusal.reason == KHAOZ_GPU_REASON_STALE);
 }
 
+void request_extent(khaoz_gpu_handle owner, std::array<uint32_t, 2> extent) {
+    const auto [width, height] = extent;
+    const khaoz_gpu_presentation_config config{
+        sizeof(config), KHAOZ_GPU_DESCRIPTOR_VERSION, KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, width, height, 0, 0};
+    REQUIRE(khaoz_gpu_device_configure_presentation(owner, &config, nullptr) == KHAOZ_OK);
+}
+
+void clear_and_submit(khaoz_gpu_handle owner, khaoz_gpu_handle framebuffer) {
+    const auto list = begin_frame(owner, framebuffer);
+    const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
+    REQUIRE(khaoz_gpu_commands_clear_color(owner, list, &clear, nullptr) == KHAOZ_OK);
+    REQUIRE(khaoz_gpu_commands_end(owner, list, nullptr) == KHAOZ_OK);
+    REQUIRE(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr) == KHAOZ_OK);
+}
+
+void notify(NSWindow* window, NSNotificationName name) {
+    [[NSNotificationCenter defaultCenter] postNotificationName:name object:window];
+}
+
 struct writer_attempt {
     khaoz_gpu_handle list{};
     khaoz_status status{};
@@ -145,9 +212,12 @@ TEST_SUITE("GpuMetalWindowFrames") {
                 CHECK(layer.allowsNextDrawableTimeout);
                 CHECK(layer.displaySyncEnabled);
                 CHECK(layer.maximumDrawableCount == 2);
-                CHECK(layer.drawableSize.width == 32);
-                CHECK(layer.drawableSize.height == 24);
+                const auto backing = [view convertSizeToBacking:view.bounds.size];
+                CHECK(layer.drawableSize.width == backing.width);
+                CHECK(layer.drawableSize.height == backing.height);
                 const auto frame = read_frame(window.owner);
+                CHECK(frame.width == static_cast<uint32_t>(backing.width));
+                CHECK(frame.height == static_cast<uint32_t>(backing.height));
                 REQUIRE(frame.framebuffer != 0);
                 CHECK(frame.acquisitions == 0);
 
@@ -165,7 +235,7 @@ TEST_SUITE("GpuMetalWindowFrames") {
         }
     }
 
-    TEST_CASE("MetalNilDrawableRefusesTheWriteAndLeavesTheRecordingRetryable") {
+    TEST_CASE("MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame") {
         @autoreleasepool {
             auto* layer = [UnavailableMetalLayer layer];
             layer.unavailable = YES;
@@ -181,10 +251,7 @@ TEST_SUITE("GpuMetalWindowFrames") {
             REQUIRE(khaoz_gpu_commands_set_framebuffer(window.owner, list, initial.framebuffer, nullptr, nullptr) ==
                     KHAOZ_OK);
             const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
-            khaoz_gpu_refusal refusal{};
-            CHECK(khaoz_gpu_commands_clear_color(window.owner, list, &clear, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE);
-            CHECK(refusal.subject == initial.framebuffer);
+            REQUIRE(khaoz_gpu_commands_clear_color(window.owner, list, &clear, nullptr) == KHAOZ_OK);
             CHECK(layer.observedFramebuffer == initial.framebuffer);
             CHECK(layer.queueIdle == 1);
             CHECK(layer.destroyStatus == KHAOZ_ERROR_INVALID_ARGUMENT);
@@ -193,15 +260,162 @@ TEST_SUITE("GpuMetalWindowFrames") {
             CHECK(layer.acquireCalls == 1);
             CHECK(read_frame(window.owner).acquisitions == 0);
 
-            layer.unavailable = NO;
-            REQUIRE(khaoz_gpu_commands_clear_color(window.owner, list, &clear, nullptr) == KHAOZ_OK);
-            CHECK(read_frame(window.owner).acquisitions == 1);
-            CHECK(layer.acquireCalls == 2);
+            constexpr uint32_t row_pitch = 256;
+            const khaoz_gpu_buffer_desc staging{sizeof(staging), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                row_pitch * initial.height, KHAOZ_GPU_BUFFER_STAGING};
+            khaoz_gpu_handle readback{};
+            REQUIRE(khaoz_gpu_buffer_create(window.owner, &staging, &readback, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_test_metal_copy_drawable(window.owner, list, readback, nullptr) == KHAOZ_OK);
             REQUIRE(khaoz_gpu_commands_end(window.owner, list, nullptr) == KHAOZ_OK);
             REQUIRE(khaoz_gpu_submit(window.owner, list, nullptr, 0, nullptr) == KHAOZ_OK);
             REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+            CHECK(read_frame(window.owner).presents == 0);
+
+            uint32_t idle{};
+            REQUIRE(khaoz_gpu_device_wait(window.owner, UINT64_MAX, &idle, nullptr) == KHAOZ_OK);
+            REQUIRE(idle == 1);
+            void* mapped{};
+            REQUIRE(khaoz_gpu_buffer_map(window.owner, readback, KHAOZ_GPU_MAP_READ, &mapped, nullptr) == KHAOZ_OK);
+            const auto* bytes = static_cast<const uint8_t*>(mapped);
+            constexpr std::array<uint8_t, 4> magenta{255, 0, 255, 255};
+            const auto corner = row_pitch * (initial.height - 1) + 4 * (initial.width - 1);
+            CHECK(std::memcmp(bytes + corner, magenta.data(), magenta.size()) == 0);
+            REQUIRE(khaoz_gpu_buffer_unmap(window.owner, readback, nullptr) == KHAOZ_OK);
+
+            layer.unavailable = NO;
+            clear_and_submit(window.owner, initial.framebuffer);
+            CHECK(read_frame(window.owner).acquisitions == 1);
+            CHECK(layer.acquireCalls == 2);
+            REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+            CHECK(read_frame(window.owner).presents == 1);
             REQUIRE(khaoz_gpu_device_destroy(window.owner, nullptr) == KHAOZ_OK);
             window.owner = 0;
+        }
+    }
+
+    TEST_CASE("MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires") {
+        @autoreleasepool {
+            auto* host = observed_window(false);
+            auto* layer = (UnavailableMetalLayer*)host.contentView.layer;
+            const auto request = attached_request(host, false);
+            {
+                window_device window;
+                REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
+                const auto hidden = read_frame(window.owner);
+                REQUIRE(hidden.width == 32);
+                REQUIRE(hidden.height == 24);
+                clear_and_submit(window.owner, hidden.framebuffer);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                CHECK(layer.acquireCalls == 0);
+                CHECK(read_frame(window.owner).presents == 0);
+
+                host.drawableVisible = YES;
+                notify(host, NSWindowDidDeminiaturizeNotification);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                const auto restored = read_frame(window.owner);
+                CHECK(restored.width == hidden.width);
+                CHECK(restored.height == hidden.height);
+                CHECK(restored.framebuffer == hidden.framebuffer);
+                clear_and_submit(window.owner, restored.framebuffer);
+                CHECK(read_frame(window.owner).acquisitions == 1);
+                CHECK(layer.textureSize.width == 32);
+                CHECK(layer.textureSize.height == 24);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+            }
+            [host close];
+        }
+    }
+
+    TEST_CASE("MetalCocoaBackingChangeDuringAcquireSupersedesAnOlderPixelRequest") {
+        @autoreleasepool {
+            auto* host = observed_window(true);
+            auto* layer = (UnavailableMetalLayer*)host.contentView.layer;
+            const auto request = attached_request(host, true);
+            {
+                window_device window;
+                REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
+                const auto old = read_frame(window.owner);
+                request_extent(window.owner, {40, 28});
+                __weak MetricsWindow* weak_host = host;
+                __weak UnavailableMetalLayer* weak_layer = layer;
+                layer.beforeAcquire = ^{
+                  weak_layer.beforeAcquire = nil;
+                  weak_host.testScale = 2;
+                  notify(weak_host, NSWindowDidChangeBackingPropertiesNotification);
+                };
+                clear_and_submit(window.owner, old.framebuffer);
+                CHECK(read_frame(window.owner).acquisitions == 0);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                const auto resized = read_frame(window.owner);
+                CHECK(resized.framebuffer == old.framebuffer);
+                CHECK(resized.generation > old.generation);
+                CHECK(resized.width == 64);
+                CHECK(resized.height == 48);
+                CHECK(layer.drawableSize.width == 64);
+                CHECK(layer.drawableSize.height == 48);
+                CHECK(resized.presents == 0);
+                clear_and_submit(window.owner, resized.framebuffer);
+                CHECK(read_frame(window.owner).acquisitions == 1);
+                CHECK(layer.textureSize.width == 64);
+                CHECK(layer.textureSize.height == 48);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+            }
+            [host close];
+        }
+    }
+
+    TEST_CASE("MetalCocoaSameSizeExposeInvalidatesAnAcquireInProgress") {
+        @autoreleasepool {
+            auto* host = observed_window(true);
+            auto* layer = (UnavailableMetalLayer*)host.contentView.layer;
+            const auto request = attached_request(host, true);
+            {
+                window_device window;
+                REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
+                const auto old = read_frame(window.owner);
+                __weak MetricsWindow* weak_host = host;
+                __weak UnavailableMetalLayer* weak_layer = layer;
+                layer.beforeAcquire = ^{
+                  weak_layer.beforeAcquire = nil;
+                  notify(weak_host, NSWindowDidExposeNotification);
+                };
+                clear_and_submit(window.owner, old.framebuffer);
+                CHECK(read_frame(window.owner).acquisitions == 0);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                const auto exposed = read_frame(window.owner);
+                CHECK(exposed.presents == 0);
+                CHECK(exposed.width == old.width);
+                CHECK(exposed.height == old.height);
+                clear_and_submit(window.owner, exposed.framebuffer);
+                CHECK(read_frame(window.owner).acquisitions == 1);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                CHECK(read_frame(window.owner).presents == 1);
+            }
+            [host close];
+        }
+    }
+
+    TEST_CASE("MetalRejectsAnActualDrawableTextureOfTheWrongSize") {
+        @autoreleasepool {
+            auto* layer = [UnavailableMetalLayer layer];
+            const auto request = window_request(layer);
+            window_device window;
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto initial = read_frame(window.owner);
+
+            layer.drawableSize = CGSizeMake(40, 28);
+            clear_and_submit(window.owner, initial.framebuffer);
+            CHECK(layer.textureSize.width == 40);
+            CHECK(read_frame(window.owner).acquisitions == 0);
+            REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+            CHECK(read_frame(window.owner).presents == 0);
+
+            layer.drawableSize = CGSizeMake(32, 24);
+            clear_and_submit(window.owner, initial.framebuffer);
+            CHECK(layer.textureSize.width == 32);
+            CHECK(read_frame(window.owner).acquisitions == 1);
+            REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+            CHECK(read_frame(window.owner).presents == 1);
         }
     }
 
@@ -237,9 +451,8 @@ TEST_SUITE("GpuMetalWindowFrames") {
             REQUIRE(status == KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY);
             CHECK(refusal.subject == owner);
-            CHECK(write_status == KHAOZ_ERROR_UNSUPPORTED);
-            CHECK(write_refusal.reason == KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE);
-            CHECK(write_refusal.subject == framebuffer);
+            CHECK(write_status == KHAOZ_OK);
+            CHECK(read_frame(owner).acquisitions == 0);
             CHECK(read_frame(owner).framebuffer == framebuffer);
             require_owner_close(window);
         }
@@ -321,6 +534,41 @@ TEST_SUITE("GpuMetalWindowFrames") {
         }
     }
 
+    TEST_CASE("MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied") {
+        @autoreleasepool {
+            auto* layer = (__bridge_transfer CAMetalLayer*)khaoz_test_metal_new_layer();
+            const auto request = window_request(layer);
+            window_device window;
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto owner = window.owner;
+            const auto old = read_frame(owner);
+            clear_and_submit(owner, old.framebuffer);
+            request_extent(owner, {48, 32});
+
+            __block writer_attempt next{};
+            khaoz_test_metal_before_present((__bridge void*)layer, ^{
+              next.list = begin_frame(owner, old.framebuffer);
+              const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
+              next.status = khaoz_gpu_commands_clear_color(owner, next.list, &clear, &next.refusal);
+            });
+
+            REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
+            CHECK(next.status == KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(next.refusal.reason == KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE);
+            CHECK(next.refusal.subject == old.framebuffer);
+            CHECK(read_frame(owner).acquisitions == 1);
+            CHECK(read_frame(owner).width == 48);
+            CHECK(layer.drawableSize.width == 48);
+
+            const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
+            REQUIRE(khaoz_gpu_commands_clear_color(owner, next.list, &clear, nullptr) == KHAOZ_OK);
+            CHECK(read_frame(owner).acquisitions == 2);
+            REQUIRE(khaoz_gpu_commands_end(owner, next.list, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_submit(owner, next.list, nullptr, 0, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
+        }
+    }
+
     TEST_CASE("MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer") {
         @autoreleasepool {
             auto* layer = [UnavailableMetalLayer layer];
@@ -354,7 +602,6 @@ TEST_SUITE("GpuMetalWindowFrames") {
     TEST_CASE("MetalSplitRetryProtectsEachSubmittedPrefix") {
         @autoreleasepool {
             auto* layer = [UnavailableMetalLayer layer];
-            layer.unavailable = YES;
             const auto request = window_request(layer);
             window_device window;
             REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
@@ -373,14 +620,30 @@ TEST_SUITE("GpuMetalWindowFrames") {
             const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
             REQUIRE(khaoz_gpu_commands_copy_buffer(owner, list, source, 0, target, 0, sizeof(value), nullptr) ==
                     KHAOZ_OK);
+            const auto competing = begin_frame(owner, frame.framebuffer);
+            std::latch entered(1), resume(1);
+            auto* entered_gate = &entered;
+            auto* resume_gate = &resume;
+            layer.beforeAcquire = ^{
+              entered_gate->count_down();
+              resume_gate->wait();
+            };
+            khaoz_status competing_status{};
+            std::jthread worker(
+                [&] { competing_status = khaoz_gpu_commands_clear_color(owner, competing, &clear, nullptr); });
+            entered.wait();
             khaoz_gpu_refusal refusal{};
-            REQUIRE(khaoz_gpu_commands_clear_color(owner, list, &clear, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+            const auto refused = khaoz_gpu_commands_clear_color(owner, list, &clear, &refusal);
+            resume.count_down();
+            worker.join();
+
+            REQUIRE(competing_status == KHAOZ_OK);
+            REQUIRE(refused == KHAOZ_ERROR_UNSUPPORTED);
             CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE);
             CHECK(refusal.subject == frame.framebuffer);
             REQUIRE(khaoz_gpu_buffer_update(owner, source, 4, &value, sizeof(value), nullptr) == KHAOZ_OK);
             REQUIRE(khaoz_gpu_commands_copy_buffer(owner, list, source, 4, target, 4, sizeof(value), nullptr) ==
                     KHAOZ_OK);
-            layer.unavailable = NO;
             REQUIRE(khaoz_gpu_commands_clear_color(owner, list, &clear, nullptr) == KHAOZ_OK);
             uint32_t done{};
             REQUIRE(khaoz_gpu_device_wait(owner, UINT64_MAX, &done, nullptr) == KHAOZ_OK);

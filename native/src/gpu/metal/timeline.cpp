@@ -61,7 +61,9 @@ void device_activity::leave() noexcept {
 
 bool device_activity::enter_host(host_operation operation) noexcept {
     const auto bit = static_cast<uint64_t>(operation);
-    const auto blocked = closed_bit | (operation == host_operation::present ? host_bits : bit);
+    constexpr auto layer_calls =
+        static_cast<uint64_t>(host_operation::acquire_drawable) | static_cast<uint64_t>(host_operation::update_layer);
+    const auto blocked = closed_bit | (operation == host_operation::present ? host_bits : layer_calls);
     auto count = count_.load();
     while ((count & blocked) == 0) {
         if (count_.compare_exchange_weak(count, count | bit))

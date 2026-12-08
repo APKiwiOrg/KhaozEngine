@@ -19,7 +19,8 @@ class cocoa_attachment {
     void* layer() const noexcept { return layer_; }
     bool has_provider_layer() const noexcept { return view_ == nullptr; }
     void restore_host();
-    gpu::drawable_pixels pixels() const { return lease_->drawable(); }
+    void* content_view() const noexcept { return view_; }
+    const gpu::window_lease& lease() const noexcept { return *lease_; }
 
   private:
     cocoa_attachment() = default;

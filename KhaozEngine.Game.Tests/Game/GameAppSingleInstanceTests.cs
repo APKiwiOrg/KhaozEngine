@@ -88,7 +88,7 @@ namespace KhaozEngine.Tests.Game
             Assert.True(disposal.IsDisposed);
             Dispose();
 
-            void Dispose() => disposal.Dispose(() => { }, CloseWindow, () => windowClosed, instanceLock,
+            void Dispose() => disposal.Dispose(() => { }, () => null, CloseWindow, () => windowClosed, instanceLock,
                 RunHook, ReleaseFacade, ReleaseSurface);
 
             void RunHook()
@@ -141,12 +141,40 @@ namespace KhaozEngine.Tests.Game
             Assert.True(windowClosed);
             Assert.False(instanceLock.Held);
 
-            void Dispose() => disposal.Dispose(Validate, () => windowClosed = true, () => windowClosed,
+            void Dispose() => disposal.Dispose(Validate, () => null, () => windowClosed = true, () => windowClosed,
                 instanceLock, () => resourcesReleased = true);
 
             void Validate()
             {
                 if (!canDispose) throw refusal;
+            }
+        }
+
+        [Fact]
+        [Trait("Issue", "2151")]
+        public void OwnerCanDisposeWhileAForeignCallIsBeingValidated()
+        {
+            var disposal = new GameAppDisposal();
+            using var instanceLock = new HeldLock();
+            var refusal = new InvalidOperationException();
+            bool owner = false;
+            bool windowClosed = false;
+            bool resourcesReleased = false;
+
+            Assert.Same(refusal, Record.Exception(Dispose));
+            Assert.True(windowClosed);
+            Assert.True(resourcesReleased);
+            Assert.False(instanceLock.Held);
+
+            void Dispose() => disposal.Dispose(Validate, () => null, () => windowClosed = true, () => windowClosed,
+                instanceLock, () => resourcesReleased = true);
+
+            void Validate()
+            {
+                if (owner) return;
+                owner = true;
+                Dispose();
+                throw refusal;
             }
         }
 

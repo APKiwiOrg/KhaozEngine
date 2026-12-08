@@ -7,7 +7,7 @@ namespace KhaozEngine.Windowing;
 
 public sealed partial class AppWindow
 {
-    enum DisposalPhase { ManagedResources, Gpu, Window, Complete }
+    enum DisposalPhase { Drain, ManagedResources, Gpu, Window, Complete }
 
     readonly int _windowOwner = Environment.CurrentManagedThreadId;
     DisposalPhase _disposalPhase;
@@ -15,7 +15,7 @@ public sealed partial class AppWindow
     ExceptionDispatchInfo? _disposalFailure;
 
     internal bool IsDisposed => _disposalPhase == DisposalPhase.Complete;
-    bool DisposalStarted => _disposing || _disposalPhase != DisposalPhase.ManagedResources;
+    bool DisposalStarted => _disposing || _disposalPhase != DisposalPhase.Drain;
 
     internal void ValidateDisposal()
     {
@@ -26,11 +26,33 @@ public sealed partial class AppWindow
             throw new InvalidOperationException("Call Close() from the frame callback and dispose the window after Run() returns.");
     }
 
+    internal ExceptionDispatchInfo? PrepareForDisposal()
+    {
+        if (_disposing) throw new InvalidOperationException("The window is already being disposed.");
+        if (IsDisposed) return null;
+        // A host callback must pass the native re-entry check before the drain or any teardown.
+        if (UsesNativeWindow) ReadNativeMetrics();
+        if (_disposalPhase != DisposalPhase.Drain) return _disposalFailure;
+
+        _disposing = true;
+        try { _gpu?.DrainForClose(); }
+        catch (Exception failure) when (failure is IGpuCloseOutcome { CloseInconclusive: true })
+        {
+            HideWindowDuringClose();
+            throw;
+        }
+        catch (Exception failure) { _disposalFailure ??= ExceptionDispatchInfo.Capture(failure); }
+        finally { _disposing = false; }
+        _disposalPhase = DisposalPhase.ManagedResources;
+        return _disposalFailure;
+    }
+
     public void Dispose()
     {
         if (IsDisposed) return;
         ValidateDisposal();
         if (_disposing) return;
+        PrepareForDisposal();
         if (UsesNativeWindow) BeginNativeDisposal();
 
         _disposing = true;

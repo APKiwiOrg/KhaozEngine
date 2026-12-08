@@ -90,8 +90,6 @@ public sealed partial class AppWindow
 
     void BeginNativeDisposal()
     {
-        // A host callback must pass the native re-entry check before managed teardown starts.
-        ReadNativeMetrics();
         _nativeClosed = true;
         s_nativeWindows?.Remove(this);
     }

@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu;
 using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Render3D
@@ -23,9 +24,13 @@ namespace KhaozEngine.Render3D
         /// <c>Scene.Post.Quality.Shadows</c> afterwards (which throws for those knobs). All other shadow tuning stays
         /// runtime-mutable on <c>Scene.Post</c>.</summary>
         public Render3DSurface(AppWindow window, ShadowSettings? shadows = null)
+            : this(window, shadows, null) { }
+
+        /// <summary>Build the surface with an explicit renderer choice that takes precedence over KE_RENDERER.</summary>
+        public Render3DSurface(AppWindow window, ShadowSettings? shadows, RendererKind? renderer)
         {
             _window = window;
-            Scene = new Scene3D(window.GpuDevice, window.GpuDevice.SwapchainFramebuffer!.Outputs, shadows);
+            Scene = new Scene3D(window.GpuDevice, window.GpuDevice.SwapchainFramebuffer!.Outputs, shadows, renderer: renderer);
         }
 
         /// <summary>Record the queued scene into the window framebuffer. The frame command list is already

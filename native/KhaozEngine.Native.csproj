@@ -27,6 +27,8 @@
     <InternalsVisibleTo Include="NativeSmoke" />
     <InternalsVisibleTo Include="VulkanWindowSmoke" />
     <InternalsVisibleTo Include="KhaozEngine.Render2D" />
+    <InternalsVisibleTo Include="KhaozEngine.Render3D" />
+    <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Windowing" />
     <None Include="README.md" Pack="true" PackagePath="" />
     <None Include="buildTransitive/KhaozEngine.Native.targets" Pack="true" PackagePath="buildTransitive/" />

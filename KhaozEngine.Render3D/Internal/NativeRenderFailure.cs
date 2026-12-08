@@ -1,0 +1,68 @@
+using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.khaoz_render_reason;
+
+namespace KhaozEngine.Render3D.Internal;
+
+internal readonly record struct NativeRenderFailure(int Status, khaoz_render_refusal Details, GpuBackendKind Backend)
+{
+    internal khaoz_render_record_results RecordResults { get; init; }
+
+    internal void ThrowIfFailed()
+    {
+        if (Status != 0) throw ToException();
+    }
+
+    internal NativeRendererException ToException(uint? programIndex = null, string? programId = null,
+        string? programVariant = null)
+    {
+        NativeRendererRefusal reason = (khaoz_render_reason)Details.reason switch
+        {
+            KHAOZ_RENDER_REASON_FEATURE_UNPORTED => NativeRendererRefusal.FeatureUnported,
+            >= KHAOZ_RENDER_REASON_PACKET_BUFFER and <= KHAOZ_RENDER_REASON_BLOCK_MISSING
+                => NativeRendererRefusal.PacketMalformed,
+            KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE => NativeRendererRefusal.DescriptorSize,
+            KHAOZ_RENDER_REASON_DESCRIPTOR_VERSION => NativeRendererRefusal.DescriptorVersion,
+            KHAOZ_RENDER_REASON_DESCRIPTOR_BACKEND => NativeRendererRefusal.DescriptorBackend,
+            KHAOZ_RENDER_REASON_RESOURCE_RETIREMENT => NativeRendererRefusal.ResourceRetirement,
+            KHAOZ_RENDER_REASON_PROGRAM_MALFORMED => NativeRendererRefusal.ProgramMalformed,
+            KHAOZ_RENDER_REASON_PROGRAM_DUPLICATE => NativeRendererRefusal.ProgramDuplicate,
+            KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN => NativeRendererRefusal.ProgramUnknown,
+            KHAOZ_RENDER_REASON_PROGRAM_CREATION => NativeRendererRefusal.ProgramCreation,
+            KHAOZ_RENDER_REASON_PROGRAM_BACKEND_MISMATCH => NativeRendererRefusal.ProgramBackendMismatch,
+            KHAOZ_RENDER_REASON_PROGRAM_HOST_ALLOCATION => NativeRendererRefusal.ProgramHostAllocation,
+            KHAOZ_RENDER_REASON_DEVICE_STALE => NativeRendererRefusal.DeviceTokenStale,
+            KHAOZ_RENDER_REASON_DEVICE_KIND => NativeRendererRefusal.DeviceTokenKind,
+            KHAOZ_RENDER_REASON_RENDERER_STALE => NativeRendererRefusal.RendererTokenStale,
+            KHAOZ_RENDER_REASON_RENDERER_KIND => NativeRendererRefusal.RendererTokenKind,
+            KHAOZ_RENDER_REASON_WRONG_THREAD => NativeRendererRefusal.WrongThread,
+            KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE => NativeRendererRefusal.DeviceUnavailable,
+            KHAOZ_RENDER_REASON_OUTPUT_REQUIRED => NativeRendererRefusal.OutputRequired,
+            KHAOZ_RENDER_REASON_NONE when Status == (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY
+                => NativeRendererRefusal.OutOfMemory,
+            _ => NativeRendererRefusal.NativeFailure,
+        };
+        bool packet = reason == NativeRendererRefusal.PacketMalformed;
+        bool carriesExpectedAndActual = packet || reason == NativeRendererRefusal.ProgramBackendMismatch;
+        return new NativeRendererException(reason, $"The native renderer refused the operation ({reason}).")
+        {
+            Backend = Backend,
+            Feature = Details.feature == 0 ? null : (NativeRendererFeature)Details.feature,
+            RendererToken = Details.renderer,
+            DeviceToken = Details.device,
+            DescriptorValue = reason is NativeRendererRefusal.DescriptorSize or NativeRendererRefusal.DescriptorVersion
+                or NativeRendererRefusal.DescriptorBackend
+                ? Details.descriptor_value : null,
+            NativeStatus = Status,
+            NativeReasonCode = Details.reason,
+            PacketBlockIndex = packet && Details.block_index != KhaozNative.KHAOZ_RENDER_PACKET_NO_BLOCK
+                ? Details.block_index : null,
+            PacketBlockKind = packet && Details.block_kind != 0 ? Details.block_kind : null,
+            Expected = carriesExpectedAndActual ? Details.expected : null,
+            Actual = carriesExpectedAndActual ? Details.actual : null,
+            ProgramIndex = programIndex,
+            ProgramId = programId,
+            ProgramVariant = programVariant,
+        };
+    }
+}

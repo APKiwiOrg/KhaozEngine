@@ -548,6 +548,32 @@ The Sunday 18:00 UTC schedule still runs all backends in full, including both Vu
 tiers. The standalone workflow calls the Vulkan sync validation workflow when that tier is
 selected. PRs instantiate only the control matrix, which contributes to the Product CI verdict.
 
+### Native 3D renderer checks
+
+The workflow's `renderer` input defaults to `managed`, which runs the existing matrix selection.
+`native` runs the focused renderer tests on the selected C++ Vulkan (lavapipe) and C++ Metal legs.
+`both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
+`renderTestFilter` still apply to the managed suite selection. The native renderer jobs use the
+C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
+contracts. Each candidate job requires one passing result per paired case, refusal roster variant,
+shader bundle check and backend-specific frame contract. The managed suite includes the CPU
+comparison tests and excludes the candidate renderer GPU rows.
+
+Paired parity uses one candidate device and two instances of the same scene in one process. The
+managed run writes a frame packet for comparison and the native run returns its digest from prepare.
+Each frame must match digests before native recording and full-resolution RGBA8 comparison.
+The harness also compares two managed captures on the same device to verify both readbacks and the pixel bar. The
+initial bar is 2/255 per channel with at most 0.1% of pixels above 1/255, pending measurement on
+the first ported scenes. Failures of the pixel bar
+write managed, native and difference PNGs to `KE_GOLDEN_EVIDENCE_DIR` or the default golden evidence
+folder. Native golden checks read the same committed grids as the managed renderer on that backend.
+
+At the foundation stage the native renderer refuses the first recording attempt for each 3D snapshot
+variant with `NativeRendererRefusal.FeatureUnported` and reports zero recorded passes and draws.
+`NativeRendererRosterTests` verifies that contract on both C++ candidates. Golden bakes use
+`renderer=managed`. A 3D bake with the native
+renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
+
 ### Metal provider comparison
 
 Set `legs=metal-native` and `metalImplementation=control`, `candidate` or `both` for a hosted comparison

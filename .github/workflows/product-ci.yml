@@ -121,7 +121,7 @@ jobs:
             echo "pr-tooling-suites=$(jq -c '.pr_tooling_suites' <<< "$plan")"
             echo "pr-full=$(jq -r '.pr_full' <<< "$plan")"
             echo "pr-full-skips=$(jq -c '.pr_full_skips' <<< "$plan")"
-            jq -r '(.native_test_rids + .pr_physics_rids) | unique[] | "retained-\(.)=true"' <<< "$plan"
+            jq -r '(.native_test_rids + .pr_physics_rids + (if .candidate then ["linux-x64", "osx-arm64"] else [] end)) | unique[] | "retained-\(.)=true"' <<< "$plan"
             echo "retained-proof=$(jq -r '.pr_physics_rids | length > 0' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
           if [[ "$SCOPE_EVENT" == pull_request ]]; then
@@ -609,6 +609,18 @@ jobs:
         env:
           KE_NATIVE_PHYSICS: ${{ contains(format(';{0};', env.DOMAINS), ';physics;') && '1' || '0' }}
         run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
+      - name: 'Test: native Metal renderer programs'
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          KE_NATIVE_TESTS: '1'
+          KE_METAL_TEST_PROVIDER: candidate
+        run: |
+          tests=KhaozEngine.Render.Tests/bin/Release/net10.0/KhaozEngine.Render.Tests.dll
+          case_filter='FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms'
+          dotnet vstest "$tests" "/TestCaseFilter:$case_filter" \
+            "/ResultsDirectory:$RUNNER_TEMP" '/Logger:trx;LogFileName=render-programs-metal.trx'
+          python3 -B native/scripts/check-required-tests.py "$RUNNER_TEMP/render-programs-metal.trx" --suite managed-gpu-render-programs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: khaoz-native-stage-${{ matrix.rid }}
@@ -930,6 +942,8 @@ jobs:
         run: sh native/scripts/ci-install-lavapipe.sh
       - name: 'Test: native GPU CTest'
         if: needs.scope.outputs.native == 'true'
+        env:
+          DOMAINS: ${{ needs.scope.outputs.native-domains }}
         run: |
           native="$RUNNER_TEMP/gpu-native"
           mkdir -p "$native"
@@ -937,7 +951,7 @@ jobs:
           mv "$native/gpu-ctest/CTestTestfile.cmake" "$native"
           export LD_LIBRARY_PATH="$KHAOZ_GPU_STAGE/lib/linux-x64"
           ctest --test-dir "$native" --timeout 300 --no-tests=error --output-on-failure --output-junit "$native/ctest.xml"
-          python3 -B native/scripts/check-required-tests.py "$native/ctest.xml" --suite ctest-gpu
+          python3 -B native/scripts/check-required-tests.py "$native/ctest.xml" --suite ctest-gpu "--domains=$DOMAINS"
       - name: 'Test: managed GPU candidate'
         if: needs.scope.outputs.native == 'true'
         run: |
@@ -982,6 +996,27 @@ jobs:
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-preflight.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-preflight.trx" --suite managed-gpu-render
 
+      - name: 'Test: managed native render packet'
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          packet='FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare'
+          env -u KHAOZ_NATIVE_VULKAN_LOADER dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            "/TestCaseFilter:($packet|FullyQualifiedName~NativeSceneRendererTests.Vulkan|FullyQualifiedName~NativeSceneRendererTests.WarmVulkan)&GpuCandidate=Required" \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-packet.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-packet.trx" --suite managed-gpu-render-packet
+
+      - name: 'Test: native Vulkan renderer programs'
+        env:
+          KE_VULKAN_TEST_PROVIDER: candidate
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          case_filter='FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms'
+          dotnet vstest "$render/KhaozEngine.Render.Tests.dll" "/TestCaseFilter:$case_filter" \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-programs-vulkan.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-programs-vulkan.trx" --suite managed-gpu-render-programs
+
       - name: 'Test: textured Vulkan golden on the control and candidate'
         env:
           KE_GRAPHICS_BACKEND: vulkan-native
@@ -1021,7 +1056,7 @@ jobs:
         if: needs.scope.outputs.native == 'true'
         run: |
           sh native/scripts/test-sanitized-gpu-driver.sh "$PWD/native/out/build/$SANITIZER_PRESET" \
-            "$RUNNER_TEMP/gpu-results/sanitized-gpu-driver.xml"
+            "$RUNNER_TEMP/gpu-results/sanitized-gpu-driver.xml" "$SANITIZER_DOMAINS"
       - name: 'Test: textured Vulkan golden with ASan and UBSan'
         if: needs.scope.outputs.native == 'true'
         env:
@@ -1049,15 +1084,85 @@ jobs:
             '/Logger:trx;LogFileName=textured-sanitized.trx' '/Logger:console;verbosity=detailed'
           python3 -B native/scripts/check-required-tests.py "$results/textured-sanitized.trx" \
             --suite vulkan-textured-candidate
+      - name: 'Test: paired Vulkan renderer with ASan and UBSan'
+        if: needs.scope.outputs.native == 'true'
+        env:
+          KE_GRAPHICS_BACKEND: vulkan-native
+          KE_VULKAN_VALIDATION: strict
+          KE_NATIVE_RENDER_TESTS: '1'
+          KE_VULKAN_TEST_PROVIDER: candidate
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          cmp "$PWD/native/out/build/$SANITIZER_PRESET/libkhaoz_native.so" \
+            "$render/runtimes/linux-x64/native/libkhaoz_native.so"
+          asan="$("$CC" -print-file-name=libclang_rt.asan-x86_64.so)"
+          test -f "$asan"
+          LD_PRELOAD="$asan" ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
+            KE_GOLDEN_EVIDENCE_DIR="$results/paired-evidence" dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName~NativeRendererParityTests' \
+            "/ResultsDirectory:$results" \
+            '/Logger:trx;LogFileName=paired-sanitized.trx' '/Logger:console;verbosity=detailed'
+          python3 -B native/scripts/check-required-tests.py "$results/paired-sanitized.trx" \
+            --suite vulkan-paired-renderer
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
           name: vulkan-textured-results
           path: |
             ${{ runner.temp }}/gpu-results/textured-*.trx
+            ${{ runner.temp }}/gpu-results/paired-sanitized.trx
+            ${{ runner.temp }}/gpu-results/paired-evidence/
             ${{ runner.temp }}/gpu-results/sanitized-gpu-driver.xml
           if-no-files-found: ignore
           retention-days: 7
+
+  native-gpu-osx-arm64:
+    name: 'Test: native-gpu-osx-arm64'
+    needs: [scope, linux, native-build]
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.linux.result == 'success' &&
+          needs.scope.outputs.reuse == 'false' && needs.scope.outputs.candidate == 'true' &&
+          (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
+    runs-on: macos-26
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 15
+    env:
+      KE_NATIVE_TESTS: '1'
+      KE_GPU_TESTS: '1'
+      KE_GRAPHICS_BACKEND: metal-native
+      KE_METAL_TEST_PROVIDER: candidate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-gpu-managed
+          path: ${{ runner.temp }}/gpu-artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.scope.outputs.native == 'true' && 'khaoz-native-stage-osx-arm64' || 'physics-retained-stage-osx-arm64' }}
+          path: ${{ runner.temp }}/native-stage
+      - name: 'Test: managed native render packet on Metal'
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          mkdir -p "$render" "$results"
+          tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-render.tar" -C "$render"
+          project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          dotnet msbuild "$project" -target:StageNativeAssets -property:TargetDir="$render/" \
+            -property:RuntimeIdentifier=osx-arm64 -property:KhaozNativeLibPath="$RUNNER_TEMP/native-stage/lib/osx-arm64" \
+            -property:StageImageCodecAbiFixture=false
+          dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:(FullyQualifiedName~NativeSceneRendererTests.Metal|FullyQualifiedName~NativeSceneRendererTests.WarmMetal)&GpuCandidate=Required' \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-packet.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-packet.trx" --suite managed-metal-render-packet
 
   native-lint:
     name: 'Test: native-lint'
@@ -1172,7 +1277,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, gpu-pr, terrain-pr, tooling-pr]
+    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1210,13 +1315,13 @@ jobs:
           needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}
           allow-skipped: >-
             ${{ (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
-                'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 gpu-pr terrain-pr tooling-pr' ||
+                'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 native-gpu-osx-arm64 gpu-pr terrain-pr tooling-pr' ||
                 needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-lint native-pack native-smoke native-smoke-unsupported' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64 native-gpu-osx-arm64' || '',
                 (github.event_name == 'pull_request' && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
                 (github.event_name == 'pull_request' && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
                 (github.event_name == 'pull_request' && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}

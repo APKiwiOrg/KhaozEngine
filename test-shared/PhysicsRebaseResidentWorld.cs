@@ -49,8 +49,7 @@ internal static class PhysicsRebaseResidentWorld
         world.Rebase(Vector3.Zero);
     }
 
-    // A flat res x res triangle grid over [0, size]^2 at y = 0, wound so Bepu's front face points up (the same
-    // reversal TerrainChunkCollision applies). Stands in for a terrain chunk's collision surface.
+    // Match TerrainChunkCollision's upward collision winding.
     static TriangleMeshShape FlatTriangleMesh(float size, int res)
     {
         int cols = res + 1;

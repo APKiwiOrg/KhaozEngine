@@ -12,6 +12,7 @@
     <ProjectReference Include="../../KhaozEngine.Movement/KhaozEngine.Movement.csproj" />
     <ProjectReference Include="../../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
     <ProjectReference Include="../../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
+    <ProjectReference Include="../../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
     <ProjectReference Include="../../KhaozEngine.Locomotion/KhaozEngine.Locomotion.csproj" />
   </ItemGroup>
   <Import Project="../../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />

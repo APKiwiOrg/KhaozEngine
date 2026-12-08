@@ -40,15 +40,7 @@ internal static class Program
     }
 
     private static bool PhysicsQueriesSucceed()
-    {
-#if KHAOZ_NATIVE_SMOKE_AOT
-        return Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") != "1" || PhysicsSmoke.JoltQueriesSucceed();
-#else
-        using var bepu = new Physics.Bepu.BepuPhysicsWorld();
-        return PhysicsSmoke.StepAndQuery(bepu)
-            && (Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") != "1" || PhysicsSmoke.JoltQueriesSucceed());
-#endif
-    }
+        => Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") != "1" || PhysicsSmoke.JoltQueriesSucceed();
 
     private static unsafe bool CoreQueriesSucceed() =>
         KhaozNative.khaoz_native_abi_version() == ExpectedAbi

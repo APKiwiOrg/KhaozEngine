@@ -968,7 +968,7 @@ A warmed rebase allocates no managed memory.
 `KhaozEngine.Physics.Jolt` is the opt-in managed adapter package. Its explicit factory checks the
 runtime ABI and the world, shapes, dynamics and checkpoint exports, then probes all four evidence selectors on
 the empty world. A failed selector probe reports `MissingEvidenceRecords` even with a matching ABI. A refusal
-carries its reason, RID and ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
+carries its reason, RID and ABI values. A Jolt read lease belongs to its acquiring
 thread, admits concurrent readers and keeps the owner alive until it releases. A selected query view retains
 the exact source world, copies the requested logical static exclusions and rejects mutations. Removing
 an excluded static leaves a later replacement visible to the view.
@@ -1206,9 +1206,9 @@ For a local Release test build, `scripts/build-release-tests.sh` uses a supplied
 cache entry, or a matching hosted RID part. With CMake, Ninja and a C++ compiler available, it
 can qualify a host library on a hosted miss. The physics-only and physics-plus-worlddata
 qualifiers have separate cache receipts. When a world-data suite is selected, the wrapper stops
-if it cannot provide the required stage. Other suites can fall back to Bepu. Set
-`KE_NATIVE_PHYSICS=1` in the test command to exercise native physics after a successful stage
-resolution.
+if it cannot provide the required stage. Set `KE_NATIVE_PHYSICS=1` after staging to run shared
+physics fixtures, which compose Jolt by default. Tests that explicitly select Bepu can run
+without the physics stage.
 
 ## Verified staging and packaging
 
@@ -1252,8 +1252,9 @@ published directory that contains its native assets. This includes the publish r
 RID-specific publish and the `runtimes/<rid>/native` directories for a portable publish.
 Keep symbols in the stage artifact. Pack verification uses an isolated feed outside the checkout.
 Product CI packs the physics seam and both backends alongside the native package for package-consumer
-smokes. JIT runs the Bepu world first and adds Jolt with `KE_NATIVE_PHYSICS=1`. NativeAOT smokes
-and the published physics probe use Jolt. The default Bepu probe configuration is compile-only in CI.
+smokes. Both JIT and NativeAOT smokes check Jolt when `KE_NATIVE_PHYSICS=1`. The physics
+AOT probe defaults to Jolt for both source builds and packaged publishes. Pass
+`-p:KhaozPhysicsBepuAot=true` to opt into the Bepu probe.
 The ordered physics recipe restores at tick 32 on each packaged RID. The gate compares the per-tick
 digest receipts.
 The off-by-default `physics-determinism-trials` manual input runs six replays per RID on the same

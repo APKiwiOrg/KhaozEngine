@@ -12,15 +12,21 @@ namespace KhaozEngine.Tests.Showcase;
 
 public sealed class ShowcaseBackendSelectionTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void BepuIsTheDefaultAndCanBeSelectedExplicitly(bool explicitlySelected)
+    [Fact]
+    public void ExplicitBepuSelectionConstructsABepuWorld()
     {
-        using IPhysicsWorld world = ShowcasePhysicsBackend.Parse(explicitlySelected ? ["--physics", "bepu"] : [])
-            .CreateWorld();
+        using IPhysicsWorld world = ShowcasePhysicsBackend.Parse(["--physics", "bepu"]).CreateWorld();
 
         Assert.IsType<BepuPhysicsWorld>(world);
+    }
+
+    [PhysicsNativeAssetFact(staged: true)]
+    [Trait("Category", "Native")]
+    public void DefaultSelectionConstructsAJoltWorld()
+    {
+        using IPhysicsWorld world = ShowcasePhysicsBackend.Parse([]).CreateWorld();
+
+        Assert.IsType<JoltPhysicsWorld>(world);
     }
 
     [PhysicsNativeAssetFact(staged: true)]
@@ -33,10 +39,15 @@ public sealed class ShowcaseBackendSelectionTests
     }
 
     [PhysicsNativeAssetFact(staged: false)]
-    public void ExplicitJoltSelectionRefusesAMissingLibrary()
-    {
-        var backend = ShowcasePhysicsBackend.Parse(["--physics", "jolt"]);
+    public void DefaultSelectionRefusesAMissingLibrary()
+        => AssertSelectionRefusesAMissingLibrary(ShowcasePhysicsBackend.Parse([]));
 
+    [PhysicsNativeAssetFact(staged: false)]
+    public void ExplicitJoltSelectionRefusesAMissingLibrary()
+        => AssertSelectionRefusesAMissingLibrary(ShowcasePhysicsBackend.Parse(["--physics", "jolt"]));
+
+    private static void AssertSelectionRefusesAMissingLibrary(ShowcasePhysicsBackend backend)
+    {
         var refusal = Assert.Throws<PhysicsBackendUnavailableException>(() =>
         {
             using IPhysicsWorld world = backend.CreateWorld();

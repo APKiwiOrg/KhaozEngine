@@ -7,7 +7,7 @@ namespace KhaozEngine.Showcase;
 
 internal sealed class ShowcasePhysicsBackend
 {
-    internal static ShowcasePhysicsBackend Default { get; } = new(useJolt: false);
+    internal static ShowcasePhysicsBackend Default { get; } = new(useJolt: true);
 
     private readonly bool _useJolt;
 
@@ -24,8 +24,8 @@ internal sealed class ShowcasePhysicsBackend
 
         return args[option + 1] switch
         {
-            "bepu" => Default,
-            "jolt" => new ShowcasePhysicsBackend(useJolt: true),
+            "bepu" => new ShowcasePhysicsBackend(useJolt: false),
+            "jolt" => Default,
             _ => throw new ArgumentException("The --physics value must be bepu or jolt.", nameof(args)),
         };
     }

@@ -443,7 +443,9 @@ on the engine version line, and CI never invokes its timing loop.
 
 `--water-prism` runs the fixed Contact water workloads described by the
 [water prism census](../test-shared/WaterPrismCensus/README.md). It reports indicative microsecond timings and
-has no timing assertions. Use a normal Release build, without `WaterPrismCensus=true`, and run it with
+has no timing assertions. Both this mode and `--query-cost` use Jolt. The census guide shows how to
+[stage the host library and build](../test-shared/WaterPrismCensus/README.md#indicative-timing).
+Use a normal Release build, without `WaterPrismCensus=true`, and run it with
 `DOTNET_TieredCompilation=0`. The mode refuses to run otherwise: with tiering on, a case whose kernel first
 runs during measurement is timed in unoptimized code and can read several times slower than steady state.
 
@@ -456,7 +458,4 @@ sample counts and commands. Every stopwatch is opt-in. `--timers` enables whole-
 `DOTNET_TieredCompilation=0`. `--trace-timers` additionally times water traces. `--counters` independently records
 existing work counters. `--quick` is a small untimed smoke check by default. No timing value gates CI and this mode
 contains no optimization prototype or production probe API.
-The counter run also reports internal proposal admission hits, misses and bypasses. A miss performs
-the original predicate, while a bypass is outside cache eligibility. Counts include both controller
-histories and do not imply that a support result or an authenticated lease was reused. Each counter
-history resets the admission slot first so it includes its first cold miss. Timed histories retain warm state.
+The proposal-admission counters describe Bepu's cache and stay at zero on Jolt.

@@ -257,9 +257,11 @@ as the evidence of an optimisation. A new golden is not permission to accept cha
 
 ## Indicative timing
 
+The Release build wrapper stages the host library for the Jolt benchmark worlds.
+
 ```bash
-build-slot --label water-prism-build -- dotnet build KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj -c Release
-build-slot --heavy --label water-prism-timing -- env DOTNET_TieredCompilation=0 dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --water-prism
+build-slot --heavy --label water-prism-build -- sh scripts/build-release-tests.sh KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj
+KE_NATIVE_PHYSICS=1 build-slot --heavy --label water-prism-timing -- env DOTNET_TieredCompilation=0 dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --water-prism
 ```
 
 One invocation uses 8 warm-up and 96 measured authority operations per fixture, each from the same fixed basis.
@@ -306,7 +308,7 @@ does not run this mode or compare elapsed times. Per-trace clocks add overhead a
 comparisons. This diagnostic adds no production timer, probe type or cache.
 
 ```bash
-build-slot --label query-cost-build -- dotnet build KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj -c Release
-build-slot --label query-cost-smoke -- dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --query-cost --quick
-build-slot --heavy --label query-cost-timing -- env DOTNET_TieredCompilation=0 dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --query-cost --timers
+build-slot --heavy --label query-cost-build -- sh scripts/build-release-tests.sh KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj
+KE_NATIVE_PHYSICS=1 build-slot --label query-cost-smoke -- dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --query-cost --quick
+KE_NATIVE_PHYSICS=1 build-slot --heavy --label query-cost-timing -- env DOTNET_TieredCompilation=0 dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --query-cost --timers
 ```

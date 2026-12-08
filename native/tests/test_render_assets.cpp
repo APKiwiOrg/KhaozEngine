@@ -360,7 +360,7 @@ void check_materials(const assets_fixture& scene, bool metal) {
     ok(khaoz_assets_release(renderer, material, nullptr));
     expect_stale_release(scene, KHAOZ_ASSETS_MATERIAL, material);
 
-    for (const auto [token, reason, status] :
+    for (const auto& [token, reason, status] :
          {std::tuple{texture, KHAOZ_ASSETS_REASON_KIND, KHAOZ_ERROR_WRONG_KIND},
           std::tuple{material, KHAOZ_ASSETS_REASON_STALE, KHAOZ_ERROR_STALE_HANDLE}}) {
         const auto mesh = mesh_request(token);

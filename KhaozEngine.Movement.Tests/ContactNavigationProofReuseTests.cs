@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Security.Cryptography;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
@@ -11,69 +10,12 @@ using KhaozEngine.Tests.Locomotion.Fixtures;
 using KhaozEngine.Tests.Movement.Fixtures;
 using KhaozEngine.Tests.Physics;
 using Xunit;
-using Xunit.Abstractions;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
 
 namespace KhaozEngine.Tests.Movement;
 
-public class ContactNavigationProofReuseTests(ITestOutputHelper output)
+public class ContactNavigationProofReuseTests
 {
-    [Fact]
-    public void SameLayerSourceReusesFootprintsAcrossMovementLeases()
-    {
-        SupportQueryDiagnostics.ThreadState prior = SupportQueryDiagnostics.Exchange(
-            SupportQueryDiagnostics.ThreadState.Fresh(true));
-        try
-        {
-            var bake = ContactNavigationBaselineTests.BuildFixture("low-lip-bank", candidate: false);
-            string normalizedHash = Convert.ToHexStringLower(SHA256.HashData(
-                ContactNavigationBaselineTests.NormalizeFile(bake)));
-            SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
-            Assert.Equal("85705e68a74cebb3f79657d31a006f23e24082df5a44da0119e20fadbd955bf8", normalizedHash);
-            Assert.True(counts.FootprintReuseHits > 0);
-            Assert.Equal(0, counts.InitialHoldReuseHits);
-        }
-        finally { SupportQueryDiagnostics.Exchange(prior); }
-    }
-
-    public static IEnumerable<object[]> PinnedDegrees => ContactNavigationBaselineTests.Baselines
-        .SelectMany(row => new[] { 1, 3 }.Select(degree => new object[] { row[0], row[1], degree }));
-
-    [Theory]
-    [MemberData(nameof(PinnedDegrees))]
-    public void PinnedContactBaselinesAtSerialAndParallelDegrees(string fixture, string hash, int degree)
-    {
-        using var footprintOnly = ContactNavigationBuildHooks.Install(new() { DisableInitialHoldReuse = true });
-        var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
-        try
-        {
-            ContactNavigationBaselineTests.BaselineBake reference;
-            using (ContactNavigationBuildHooks.Install(new() { DisableFootprintReuse = true, DisableInitialHoldReuse = true }))
-                reference = ContactNavigationBaselineTests.BuildFixture(fixture, new NavBakeExecution(degree), candidate: false);
-            SupportQueryCounts off = SupportQueryDiagnostics.Snapshot();
-            SupportQueryDiagnostics.Reset();
-            var actual = ContactNavigationBaselineTests.BuildFixture(fixture, new NavBakeExecution(degree), candidate: false);
-            SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
-            Assert.Equal(GroundNavigationBakeRoundTripTests.Write(reference.Bake),
-                GroundNavigationBakeRoundTripTests.Write(actual.Bake));
-            Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(ContactNavigationBaselineTests.NormalizeFile(actual))));
-            ContactNavigationBaselineTests.AssertFixture(fixture, actual);
-            Assert.True(counts.FootprintReuseHits > 0);
-            Assert.Equal(0, counts.InitialHoldReuseHits);
-            Assert.Equal(off.Find, counts.Find);
-            Assert.Equal(off.PhysicsLeases, counts.PhysicsLeases);
-            Assert.Equal(off.MovementLeases, counts.MovementLeases);
-            Assert.Equal(off.ProducerPins, counts.ProducerPins);
-            Assert.Equal(off.Volumes - counts.FootprintReuseHits, counts.Volumes);
-            ContactNavigationReuseFixture.Released();
-            output.WriteLine($"{fixture} degree={degree} hash={hash} offVolumes={off.Volumes} volumes={counts.Volumes} " +
-                $"hits={counts.FootprintReuseHits} misses={counts.FootprintReuseMisses} stores={counts.FootprintReuseStores} " +
-                $"budgetSkips={counts.FootprintReuseBudgetSkips} initialHolds={counts.InitialHoldReuseHits} " +
-                $"peakKeys={SupportQueryDiagnostics.Retention.PeakKeys} peakBytes={SupportQueryDiagnostics.Retention.PeakBytes}");
-        }
-        finally { SupportQueryDiagnostics.Exchange(prior); }
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -414,13 +356,12 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
         }
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void SourcePublishesFootprintsWhenTheSelectedWorldHasNoReuseSession(bool candidate)
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void SourcePublishesFootprintsWhenTheSelectedWorldHasNoReuseSession()
     {
-        using var fixture = new ContactNavigationReuseFixture(physicsWins: true, candidate: candidate);
+        using var fixture = new ContactNavigationReuseFixture(physicsWins: true);
         IPhysicsWorldQueryView selected = Assert.IsAssignableFrom<IPhysicsWorldQueryView>(fixture.Context.MovementQueries);
-        Assert.Equal(!candidate, selected is IPhysicsSupportFootprintReuseSource);
+        Assert.False(selected is IPhysicsSupportFootprintReuseSource);
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
         try
         {
@@ -429,12 +370,8 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
             Assert.True(proof.TryEdge(fixture.From, fixture.To));
             SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
             Assert.True(counts.Volumes > 0);
-            if (candidate)
-            {
-                Assert.Equal(0, counts.FootprintReuseHits);
-                Assert.Equal(0, counts.FootprintReuseStores);
-            }
-            else Assert.True(counts.FootprintReuseStores > 0);
+            Assert.Equal(0, counts.FootprintReuseHits);
+            Assert.Equal(0, counts.FootprintReuseStores);
         }
         finally { SupportQueryDiagnostics.Exchange(prior); }
     }

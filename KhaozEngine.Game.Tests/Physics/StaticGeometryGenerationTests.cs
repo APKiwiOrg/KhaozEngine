@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.Physics;
 
 public class StaticGeometryGenerationTests
 {
-    [Theory, InlineData(false), InlineData(true), Trait("Category", "PhysicsParity")]
+    [Theory, InlineData(false), InlineData(true), Trait("Category", "NativePhysics")]
     public void MissingStaticRemovalPreservesStaticGeneration(bool previouslyRemoved)
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -31,7 +31,7 @@ public class StaticGeometryGenerationTests
         var current = proof.QuerySupportFootprint(next, request, [], []);
         Assert.Equal(CapsuleFeatureStatus.Complete, current.Status);
         proof.AssertFootprintCurrent(current, next);
-        PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongLease,
             () => proof.AssertFootprintCurrent(old, next));
         Assert.Equal(!previouslyRemoved, world.Raycast(new(0, 2, 0), -Vector3.UnitY, 4, out _));
     }

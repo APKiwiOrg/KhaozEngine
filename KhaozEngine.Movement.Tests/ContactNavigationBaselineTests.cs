@@ -30,7 +30,7 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
 
     public static IEnumerable<object[]> BakeCases => Baselines.Select(row => row.ToArray());
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(BakeCases))]
     public void SerialBakeMatchesParallelAndReloadedBytes(string fixture, string sha256)
     {

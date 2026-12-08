@@ -15,7 +15,7 @@ public sealed class CertifiedSweepAllocationTests
         from bool view in new[] { false, true }
         select new object[] { kind, view };
 
-    [Theory, MemberData(nameof(GeneralLeaves)), Trait("Category", "PhysicsParity"), Trait("Issue", "2086")]
+    [Theory, MemberData(nameof(GeneralLeaves)), Trait("Category", "NativePhysics"), Trait("Issue", "2086")]
     public void WarmCertifiedGeneralSweepDoesNotAllocate(string kind, bool view)
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

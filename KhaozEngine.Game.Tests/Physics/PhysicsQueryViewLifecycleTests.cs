@@ -14,7 +14,7 @@ public class PhysicsQueryViewLifecycleTests
     static readonly CapsuleShape Capsule = new(0.3f, 0.9f);
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void InputSnapshotSurvivesArrayMutation()
     {
         using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -36,7 +36,7 @@ public class PhysicsQueryViewLifecycleTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RemovedExcludedHandleDoesNotExcludeReplacement()
     {
         using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -54,7 +54,7 @@ public class PhysicsQueryViewLifecycleTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void EmptySelectionReturnsViewWithOwnerQueryParity()
     {
         using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -77,7 +77,7 @@ public class PhysicsQueryViewLifecycleTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void MissingOrStaleStaticIsRejected()
     {
         using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -106,7 +106,7 @@ public class PhysicsQueryViewLifecycleTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ViewMutationsCannotTouchOwner()
     {
         using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -135,7 +135,7 @@ public class PhysicsQueryViewLifecycleTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ViewDisposalLeavesOwnerUsable()
     {
         using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -166,7 +166,7 @@ public class PhysicsQueryViewLifecycleTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void DisposedViewRejectsOperationalCalls()
     {
         using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -191,7 +191,7 @@ public class PhysicsQueryViewLifecycleTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ViewReadsOwnerOriginAfterRebase()
     {
         using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

@@ -34,7 +34,7 @@ public class HeadlessCollisionDeterminismTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ClientBakedShape_AndHeadlessLoadedShape_QueryIdentically(string kind)
     {
         GltfMesh mesh = kind == "rock" ? TestMeshes.UnitIcosphere() : TestMeshes.BoxRoomWithDoorway();

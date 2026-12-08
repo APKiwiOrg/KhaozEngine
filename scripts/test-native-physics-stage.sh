@@ -1,6 +1,5 @@
 #!/bin/sh
 set -eu
-test "${KE_NATIVE_PHYSICS:-}" = 1
 results=${RUNNER_TEMP:?}/native-physics-canary
 project=KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj
 if [ -n "${KE_PHYSICS_STAGE_QUALIFICATION:-}" ]; then

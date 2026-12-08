@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Movement;
 public class RebasedProofRegistrationTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void TranslatedProofKeepsItsRegisteredOwner()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

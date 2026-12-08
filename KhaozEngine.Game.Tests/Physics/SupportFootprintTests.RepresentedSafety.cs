@@ -88,7 +88,7 @@ public partial class SupportFootprintTests
                 Assert.True(SupportContinuity.IsContinuous(original, query.Axis, original, query.Axis, query.CosMaxSlope));
                 SupportSample viewed = Read(view, lease, query, scope, null, false);
                 var viewedSource = memo.Arena.Resolve(viewed.Continuity);
-                PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+                PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
                     () => Capability(world).AssertFootprintCurrent(viewedSource.Result, lease));
                 Read(world, lease, query, scope with { Maximum = new(11) }, null, false);
                 Read(world, lease, query, scope, new(-10, Vector3.UnitY), false);

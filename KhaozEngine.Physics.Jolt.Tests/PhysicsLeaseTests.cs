@@ -13,7 +13,7 @@ public sealed class PhysicsLeaseTests
 {
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(30);
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void BorrowedFootprintValidationRejectsAnotherReceiver()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -33,7 +33,7 @@ public sealed class PhysicsLeaseTests
         Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver, refused.Reason);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     [Trait("Issue", "2051")]
     public void BorrowedFootprintCannotSurviveReacquisitionAtTheSameGeneration()
     {
@@ -67,7 +67,7 @@ public sealed class PhysicsLeaseTests
         Assert.Equal(retained.Result.GetHashCode(), current.Result.GetHashCode());
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public async Task DisposalWaitsForReaderThenReleasesOnce()
     {
         JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

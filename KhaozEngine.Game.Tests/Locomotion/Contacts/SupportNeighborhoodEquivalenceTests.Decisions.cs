@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public partial class SupportNeighborhoodEquivalenceTests
 {
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void FrozenSupportDecisionsPreserveTheKnownBepuRefusals()
     {
         var baseline = BepuCutoverBaseline.SupportRows.Value;
@@ -45,7 +45,7 @@ public partial class SupportNeighborhoodEquivalenceTests
         AssertFrozenIds("support-bepu-refusal-ids.txt", mismatches, 26);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void FrozenSupportNumericEnclosuresCoverEachRepresentedGeometry()
     {
         var failures = new List<string>();

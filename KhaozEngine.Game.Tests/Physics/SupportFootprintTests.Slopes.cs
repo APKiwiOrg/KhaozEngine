@@ -10,7 +10,7 @@ public partial class SupportFootprintTests
         [[FootprintPartition.Boxes], [FootprintPartition.Hulls], [FootprintPartition.Compound], [FootprintPartition.Mesh]];
 
     [Theory, MemberData(nameof(SlopedPartitions))]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void InstalledSlopedFacesResolveAcrossPartitions(FootprintPartition partition)
     {
         foreach (float slope in new[] { 50f, 60f, 70f })

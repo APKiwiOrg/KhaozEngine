@@ -42,7 +42,7 @@ public partial class SupportFootprintTests
     public static IEnumerable<object[]> RotatedPolyhedra() => [[FootprintPartition.Boxes], [FootprintPartition.Hulls]];
 
     [Theory, MemberData(nameof(RotatedPolyhedra))]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RotatedPolyhedronFootprintMatchesExactOracle(FootprintPartition partition)
     {
         using var diagnostics = new SourceDiagnosticScope();
@@ -62,7 +62,7 @@ public partial class SupportFootprintTests
 
     public static IEnumerable<object[]> RotatedMeshPositions() => [[0f], [0.05f]];
 
-    [Theory, MemberData(nameof(RotatedMeshPositions)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(RotatedMeshPositions)), Trait("Category", "NativePhysics")]
     public void RotatedObliqueEdgeCrossesDiscRim(float x)
     {
         using var diagnostics = new SourceDiagnosticScope();
@@ -79,7 +79,7 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RotatedUphillPointOnObliqueEdgeMatchesExactOracle()
     {
         using var diagnostics = new SourceDiagnosticScope();
@@ -96,7 +96,7 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void GeneralInstalledRotationKeepsSharedDiagonalCorrelation()
     {
         using var diagnostics = new SourceDiagnosticScope();
@@ -114,7 +114,7 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RotatedObliqueTangentRetainsClosedDiscWitness()
     {
         using var diagnostics = new SourceDiagnosticScope();
@@ -134,7 +134,7 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RotatedCircleEndpointsKeepBothClosedRootOrders()
     {
         using var diagnostics = new SourceDiagnosticScope();

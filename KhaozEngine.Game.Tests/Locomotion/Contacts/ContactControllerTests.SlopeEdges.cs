@@ -28,7 +28,7 @@ public partial class ContactControllerTests
     // r * grade - drop. Whether a ground or signal sample lands on that short plateau depends on the sample grid,
     // so the uphill sum is the drop alone or that step less the drop. Off the low end the switch point between
     // samples is unknown, so a drop may read short (#1354) but never with the wrong sign.
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(SlopeEdgeRows))]
     public void SlopeEdgesReportDiscBoundaryStepsAndAuthoredDrop(SceneVariant variant, int hz, bool run, float degrees, bool up)
     {

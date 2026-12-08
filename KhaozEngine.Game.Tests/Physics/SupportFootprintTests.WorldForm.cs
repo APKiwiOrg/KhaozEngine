@@ -27,14 +27,14 @@ public partial class SupportFootprintTests
         using var counters = new WorldFormCounters();
         using var scene = name == "rotated"
             ? new WorldFormScene(MixedWorld(), new(Vector2.Zero, 0, 0.2f, 0.4f, 0.4f, 0.7f))
-            : new WorldFormScene(CostRows().Single(row => row.Name == name), useJolt: true);
+            : new WorldFormScene(CostRows().Single(row => row.Name == name));
         scene.Checked($"{name} represented geometry", out _);
         var request = FootSupport.DescribeFootprint(scene.Query);
         var sources = scene.JoltInstalledPolygons();
         Assert.NotEmpty(sources);
         foreach (SupportPolygon source in sources)
         {
-            var face = new InstalledSupportWorldFace(source, []);
+            var face = new InstalledSupportWorldFace(source);
             InstalledSupportMemberFacts facts = face.MemberFacts;
             GeometryVector normalBounds = GeometryVectorOperations.Normalize(face.Normal.Bounds);
             AssertMemberFactInterval(normalBounds.X, facts.NormalBounds.X);
@@ -100,7 +100,7 @@ public partial class SupportFootprintTests
             new(new(0, -0.1f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f)));
         Assert.Equal(SupportStatus.Walkable, scene.Find().Status);
         var source = JoltBoxPolygons(world, owner).Single(face => SupportFootprintPolygon.Orientation(face) == GeometrySign.Positive);
-        var top = new InstalledSupportWorldFace(source, []);
+        var top = new InstalledSupportWorldFace(source);
         GeometryVector unadjusted = GeometryVectorOperations.Normalize(top.Normal.Bounds);
         Assert.Equal(GeometryInterval.Exact(1), unadjusted.Y);
         Assert.Equal(GeometryInterval.Exact(0), unadjusted.X);
@@ -137,7 +137,7 @@ public partial class SupportFootprintTests
         StaticHandle owner = world.AddStatic(box, new(new(0, -0.1f, 0), yaw));
         Assert.Equal(SupportStatus.Walkable, scene.Find().Status);
         var source = JoltBoxPolygons(world, owner).Single(face => SupportFootprintPolygon.Orientation(face) == GeometrySign.Positive);
-        var top = new InstalledSupportWorldFace(source, []);
+        var top = new InstalledSupportWorldFace(source);
         const float equalityCosine = 1, interiorCosine = 0.7f;
         GeometryVector unadjusted = GeometryVectorOperations.Normalize(top.Normal.Bounds);
         Assert.True(unadjusted.IsResolved);
@@ -236,11 +236,11 @@ public partial class SupportFootprintTests
     {
         SupportCostRow[] rows = CostRows();
         using var counters = new WorldFormCounters();
-        using var other = new WorldFormScene(rows.Single(row => row.Name == "stairs hull"), useJolt: true);
+        using var other = new WorldFormScene(rows.Single(row => row.Name == "stairs hull"));
         long coldBuilds = 0;
         foreach (SupportCostRow row in rows)
         {
-            using var scene = new WorldFormScene(row, useJolt: true);
+            using var scene = new WorldFormScene(row);
             scene.Checked($"{row.Name} cold", out long builds);
             coldBuilds += builds;
             scene.Checked($"{row.Name} warm", out builds);
@@ -278,7 +278,7 @@ public partial class SupportFootprintTests
     public void WarmFindBuildsNoWorldForm()
     {
         using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat box"), useJolt: true);
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat box"));
         SupportSample cold = scene.Checked("cold", out long coldBuilds);
         SupportSample warm = scene.Checked("warm", out long warmBuilds);
         Assert.Equal(SupportStatus.Walkable, cold.Status);
@@ -291,7 +291,7 @@ public partial class SupportFootprintTests
     public void ChangedStaticPoseRebuildsWorldForm()
     {
         using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat box"), useJolt: true);
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat box"));
         SupportSample before = scene.Checked("before", out _);
         scene.Physics.Rebase(new(0, 0.125f, 0));
         SupportSample after = scene.Checked("after", out long builds);
@@ -303,18 +303,18 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RebuiltWorldMatchesReference()
     {
         using var raised = new SupportFootprintScene();
         SupportFootprintSourceFixture.InstallPolyhedron(raised, new BoxShape(new(2, 1, 2)), Pose.At(new(0, -0.75f, 0)));
         foreach (string kind in new[] { "box", "hull", "mesh" })
         {
-            using var first = SupportGateCostScenes.AuthoredFlat(kind, true);
+            using var first = SupportGateCostScenes.AuthoredFlat(kind);
             var cold = Read(first, 0);
             Read(raised, 0.25);
             var warm = Read(first, 0);
-            using var rebuilt = SupportGateCostScenes.AuthoredFlat(kind, true);
+            using var rebuilt = SupportGateCostScenes.AuthoredFlat(kind);
             var replay = Read(rebuilt, 0);
             SupportFootprintEquivalence.AssertSame(cold.Sample, warm.Sample, kind);
             SupportFootprintEquivalence.AssertSame(cold.Sample, replay.Sample, kind);
@@ -351,7 +351,7 @@ public partial class SupportFootprintTests
     [InlineData("stairs box")]
     public void WarmFindWithWorldFormAllocatesNothing(string name)
     {
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name), useJolt: true);
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name));
         using IPhysicsQueryLease lease = scene.AcquireLease();
         SupportSample cold = default;
         Assert.True(CountRepresentedCaptures(() => cold = scene.Find(lease)) > 0);
@@ -425,7 +425,7 @@ public partial class SupportFootprintTests
         internal SupportFootprintScene Installed => _scene!;
         internal FootSupportQuery Query { get; }
 
-        internal WorldFormScene(SupportCostRow row, bool useJolt = false)
+        internal WorldFormScene(SupportCostRow row)
         {
             _row = row;
             if (row.Analytic)
@@ -433,7 +433,7 @@ public partial class SupportFootprintTests
                 _height = (x, _) => row.HeightAt(x);
                 _normal = (x, _) => row.NormalAt(x);
             }
-            _scene = SupportGateCostScenes.Build(row, candidate: useJolt);
+            _scene = SupportGateCostScenes.Build(row);
             Physics = _scene.Physics;
             _view = Physics.CreateQueryViewExcludingStatics([]);
             Query = row.Query;
@@ -461,26 +461,10 @@ public partial class SupportFootprintTests
         /// <summary>Checks a Find against the reference and counts optimized form captures.</summary>
         internal SupportSample Checked(string context, out long builds)
         {
-            if (Physics is JoltPhysicsWorld)
-            {
-                SupportSample joltSample = default;
-                builds = CountRepresentedCaptures(() =>
-                    joltSample = SupportFootprintEquivalence.AssertMatchesReference(Find, context));
-                return joltSample;
-            }
-
-            long optimized = -1;
-            SupportSample sample = SupportFootprintEquivalence.AssertMatchesReference(() =>
-            {
-                SupportQueryDiagnostics.Reset();
-                SupportSample found = Find();
-                long built = SupportQueryDiagnostics.Snapshot().WorldFormBuilds;
-                if (SupportReferenceEvaluation.Active) Assert.True(built == 0, $"{context}: the reference built {built}.");
-                else optimized = built;
-                return found;
-            }, context);
-            builds = optimized;
-            return sample;
+            SupportSample joltSample = default;
+            builds = CountRepresentedCaptures(() =>
+                joltSample = SupportFootprintEquivalence.AssertMatchesReference(Find, context));
+            return joltSample;
         }
 
         /// <summary>The raw complete footprint of this Find's request, checked member by member.</summary>

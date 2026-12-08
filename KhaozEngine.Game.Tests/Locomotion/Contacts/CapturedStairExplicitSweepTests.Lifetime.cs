@@ -18,7 +18,7 @@ public sealed partial class CapturedStairExplicitSweepTests
                 yield return [compound, fault];
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(LifetimeFaults))]
     public void CapturedStairRegistrationAndLeaseFailuresHoldAtomically(bool compound, string fault)
     {
@@ -99,7 +99,7 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Null(result.State.Selection);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     [Trait("Issue", "2086")]

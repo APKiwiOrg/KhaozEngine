@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Movement;
 public sealed class CornerFixtureEvidenceTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void TranslatedCornerTrianglesKeepTheirOrientedVerticesAndFeatureIds()
     {
         var a = new Vector3(-1, 0, -1);

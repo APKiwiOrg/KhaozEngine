@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.Movement;
 public class LowLipFeatureSourceCapacityTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ActualSixtyFiveThousandFiveHundredThirtySeventhSourceTriangleRefusesAtomically()
     {
         // One fixed functional fixture at the first refused source count, not a throughput or stress test.

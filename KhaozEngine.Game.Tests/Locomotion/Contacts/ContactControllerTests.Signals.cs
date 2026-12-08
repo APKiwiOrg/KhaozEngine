@@ -46,7 +46,7 @@ public partial class ContactControllerTests
     }
 
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(DoorstepSignalRows))]
     public void DoorstepReportsItsHeightAsAStep(SceneVariant variant, int hz, bool run, int direction)
     {
@@ -156,7 +156,7 @@ public partial class ContactControllerTests
         }
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(SignalRows))]
     public void AirAndSlidesReportNoSignals(SceneVariant variant, int hz, bool run)
     {
@@ -276,7 +276,7 @@ public partial class ContactControllerTests
         AssertNoSignals(s);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(SignalRows))]
     public void StairAscentExportsAContinuousClimbRate(SceneVariant variant, int hz, bool run)
     {
@@ -319,7 +319,7 @@ public partial class ContactControllerTests
         AssertNear(rise / (ticks * (double)dt), sum / ticks, 0.25, Show(s));
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(SignalRows))]
     public void StairDescentExportsANegativeClimbRate(SceneVariant variant, int hz, bool run)
     {

@@ -191,12 +191,10 @@ public partial class SupportFootprintTests
             [new(ringX, 0.05f - 0.00001f, -halfWidth), new(0.20009f, 0.05f - 0.00001f, -halfWidth),
                 new(ringX, 0.05f + 0.00001f, halfWidth)], [0, 1, 2]);
         float span = 0.001f;
-        if (scene.Physics is JoltPhysicsWorld jolt)
-        {
-            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Slope(span), Pose.Identity));
-            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Context(span), Pose.Identity));
-            span = 0.05f;
-        }
+        var jolt = (JoltPhysicsWorld)scene.Physics;
+        JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Slope(span), Pose.Identity));
+        JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Context(span), Pose.Identity));
+        span = 0.05f;
         StaticHandle slope = scene.Install(Slope(span), Pose.Identity);
         StaticHandle context = scene.Install(Context(span), Pose.Identity);
         FootSupportQuery query = PlateQuery();

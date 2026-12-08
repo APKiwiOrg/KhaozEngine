@@ -19,7 +19,7 @@ public partial class CharacterOnTileWorldTests
     // back from 20.68 to 20.8, and both end at x 20.2 and 21.8, inside a footprint from x 20 to 22 and z 20 to 21.
     const float SeatFront = BenchZ + 0.08f, BackNorthFace = BenchZ + 0.8f, BoxesEastEnd = BenchX + 1.8f;
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ABodyStandsOnABenchSeatAtTheSeatTop()
     {
         using var scene = new Scene(BoxedBenchWorld());
@@ -38,7 +38,7 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(tileZ, -scene.Absolute(body).Z, 0.02f);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ABenchBackStopsABodyInsideTheOldFootprint()
     {
         using var scene = new Scene(BoxedBenchWorld());
@@ -53,7 +53,7 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(BenchX + 1f, stopped.X, 0.05f);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ABodyWalksIntoTheEmptyEndOfTheFootprintUpToTheSeat()
     {
         using var scene = new Scene(BoxedBenchWorld());

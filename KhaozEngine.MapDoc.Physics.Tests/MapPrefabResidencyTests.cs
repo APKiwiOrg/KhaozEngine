@@ -236,7 +236,7 @@ public class MapPrefabResidencyTests
         Assert.Contains(MapNavTiling.Partition(world, Grids, Nav), t => t.Coord.X == 1);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(0, 0)]
     [InlineData(926800, 64)]
     public void ExtremeRotationCancellationRefusesInstallationAtomically(int originX, int originZ)
@@ -266,7 +266,7 @@ public class MapPrefabResidencyTests
         }
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(false, false)]

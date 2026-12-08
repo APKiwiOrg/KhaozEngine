@@ -10,19 +10,19 @@ namespace KhaozEngine.Tests.Physics;
 public class CapsuleMeshEdgeParityTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void APerpendicularContactOnANonDyadicMeshSeamIsComplete() =>
         AssertPerpendicularSeam(3, new(0.625f, 0), Pose.At(new(1, 0.5625f, 1)),
             static normal => Assert.Equal(Vector3.UnitY, normal));
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void APerpendicularSegmentInteriorContactOnAMeshSeamIsComplete() =>
         AssertPerpendicularSeam(4, new(0.625f, 3),
             new Pose(new(1.5f, 0.5625f, 2), new(0.5f, 0.5f, 0.5f, 0.5f)),
             static normal => Assert.True(normal.Y > 0.9999f));
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(1f)]
     [InlineData(-2f)]
     public void ObliqueSeamHasOnlyFaceNormalContacts(float rise)
@@ -34,7 +34,7 @@ public class CapsuleMeshEdgeParityTests
             new(0.5f, 0.5f, 0.5f, 0.5f), Quaternion.Identity);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void ObliqueCapsuleAxisOnAnObliqueSeam(bool tilted)
@@ -92,7 +92,7 @@ public class CapsuleMeshEdgeParityTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void FlatSeamHasOnlyFloorNormalsAndExposedEdgeRetainsItsNormal()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

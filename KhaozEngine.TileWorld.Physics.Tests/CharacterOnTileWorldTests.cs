@@ -34,7 +34,7 @@ public partial class CharacterOnTileWorldTests
     // so a medium wrapper that drops either offset reads the wader as dry or swimming.
     static readonly Vector3 RebasedOrigin = new(3.5f, 2.5f, -2.75f);
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void ABodyWalksUpASlopeAndStaysOnTheGround(bool rebased)
@@ -60,7 +60,7 @@ public partial class CharacterOnTileWorldTests
         Assert.True(end.Y - Character.CapsuleHalfHeight - startFeet > 3f, $"rose only to {end.Y} from feet {startFeet}");
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ACapsulePassesADoorwayAndIsStoppedByTheWallBesideIt()
     {
         using var scene = new Scene(DoorwayWorld());
@@ -79,7 +79,7 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(besideTheDoor, stopped.X, 0.05f);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void AWallBlocksFromBothSides()
     {
         using var scene = new Scene(DoorwayWorld());
@@ -96,7 +96,7 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(x, fromNorth.X, 0.05f);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ABodyCanWalkUnderADeckAndStandOnIt()
     {
         using var scene = new Scene(HighDeckWorld());
@@ -130,7 +130,7 @@ public partial class CharacterOnTileWorldTests
         Assert.True(-scene.Absolute(on).Z > HighDeckZ + 2f, $"did not walk along the deck, at tile z {-scene.Absolute(on).Z}");
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void WadingSlowsTheBody(bool rebased)
@@ -156,7 +156,7 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(riverRow, -wetEnd.Z, 0.05f);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ABlockedTileStopsTheBody()
     {
         using var scene = new Scene(VoidAndBlockedWorld());
@@ -169,7 +169,7 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(4.5f, -stopped.Z, 0.05f);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ABodyWalkingOffAPlateauIsStoppedAtATallBlockedCliff()
     {
         using var scene = new Scene(CliffWorld());

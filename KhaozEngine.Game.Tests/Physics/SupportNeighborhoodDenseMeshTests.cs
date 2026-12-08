@@ -17,7 +17,7 @@ public sealed class SupportNeighborhoodDenseMeshTests
     static readonly CapsuleShape AxisProbe = new(0.01f, 0.01f);
     static readonly CapsuleShape FootProbe = new(0.2f, 0.01f);
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void LargeMeshQueryReadsOnlyNearbyTriangles()
     {
         var random = new Random(4438);
@@ -44,7 +44,7 @@ public sealed class SupportNeighborhoodDenseMeshTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void ExactReachIncludesTheTriangleAtTheClosedBoundary()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
@@ -64,7 +64,7 @@ public sealed class SupportNeighborhoodDenseMeshTests
         Assert.Equal(0, boundary.ElementId);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void DenseReachableTrianglesRefuseWithoutWritingTheNeighborhood()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
@@ -79,7 +79,7 @@ public sealed class SupportNeighborhoodDenseMeshTests
         AssertAtomicRefusal(world, Lowest(0, 0.025, 0), CapsuleFeatureStatus.Unresolved);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void OutOfDomainTriangleInASelectedMeshRefusesAtomically()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });

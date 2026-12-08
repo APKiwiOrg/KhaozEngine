@@ -17,7 +17,7 @@ public partial class SupportFootprintTests
         int skippedJoins = 0;
         foreach (SupportCostRow row in CostRows())
         {
-            using var scene = new WorldFormScene(row, useJolt: true);
+            using var scene = new WorldFormScene(row);
             scene.Checked($"{row.Name} cold", out _);
             scene.Checked($"{row.Name} warm", out _);
             scene.CheckedSubstep($"{row.Name} substep");
@@ -40,7 +40,7 @@ public partial class SupportFootprintTests
         using var counters = new WorldFormCounters();
         foreach (SupportCostRow row in CostRows())
         {
-            using var scene = new WorldFormScene(row, useJolt: true);
+            using var scene = new WorldFormScene(row);
             scene.Find();
             SupportQueryDiagnostics.Reset();
             scene.CheckedFootprint($"{row.Name} raw after a Find");
@@ -50,7 +50,7 @@ public partial class SupportFootprintTests
         // Stairs and the hidden crate publish joins with a refused member, which only the full matrix carries.
         foreach (string name in new[] { "stairs box", "hidden crate" })
         {
-            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name), useJolt: true);
+            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name));
             Footprint full = Raw(scene, armed: false);
             Assert.True(UnreadJoins(full) > 0, $"{name}: the raw matrix has no unread join.");
 
@@ -72,7 +72,7 @@ public partial class SupportFootprintTests
     public void SupportPathProvesFewerJoinsOnTheHiddenCrate()
     {
         using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "hidden crate"), useJolt: true);
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "hidden crate"));
         SupportQueryDiagnostics.Reset();
         SupportSample cold = scene.Find();
         SupportQueryCounts coldCounts = SupportQueryDiagnostics.Snapshot();

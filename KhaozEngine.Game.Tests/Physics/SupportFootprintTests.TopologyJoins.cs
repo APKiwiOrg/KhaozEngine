@@ -14,7 +14,7 @@ public partial class SupportFootprintTests
     public void SameLeafSharedEdgeJoinsByTopology()
     {
         using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "stairs box"), useJolt: true);
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "stairs box"));
         SupportQueryDiagnostics.Reset();
         Footprint cold = Raw(scene, armed: false);
         SupportQueryCounts coldCounts = SupportQueryDiagnostics.Snapshot();
@@ -56,7 +56,7 @@ public partial class SupportFootprintTests
         scene.CheckedSubstep("stairs box substep");
         foreach (SupportCostRow row in CostRows())
         {
-            using var other = new WorldFormScene(row, useJolt: true);
+            using var other = new WorldFormScene(row);
             other.CheckedFootprint($"{row.Name} cold raw members");
             other.CheckedFootprint($"{row.Name} warm raw members");
             other.Checked($"{row.Name} warm", out _);
@@ -164,62 +164,6 @@ public partial class SupportFootprintTests
         Assert.Equal(0, reference.TopologyJoins);
         Assert.Equal(sameLeaf + crossLeaf, reference.JoinsProved);
         SupportFootprintEquivalence.AssertMatchesReference(footprint, lease, request, "two touching compound boxes");
-    }
-
-    [Fact]
-    public void MutualBelowStillCertifiedForTopologyJoins()
-    {
-        // Each row shares the edge from (0, 0, -1) to (0, 0, 1) with the first face, as two faces of one leaf do. A
-        // pair flagged as meeting along that edge still runs the mutual-below certification, so a failed or
-        // unresolved certification keeps the reference verdict rather than becoming a topology join.
-        var a = Polygon([new(0, 0, -1), new(0, 0, 1), new(-1, 0, 0)], out _);
-        Vector3[][] rows =
-        [
-            [new(0, 0, -1), new(1, 0, 0), new(0, 0, 1)], // Coplanar continuation.
-            [new(0, 0, -1), new(1, -1, 0), new(0, 0, 1)], // Convex crease.
-            [new(0, 0, -1), new(1, 1, 0), new(0, 0, 1)], // Concave crease, not mutually below.
-            [new(0, 0, -1), new(1, 0.5f, 0), new(0, 0, 1)], // Shallower concave crease.
-        ];
-        var verdicts = new System.Collections.Generic.List<GeometrySign>();
-        foreach (Vector3[] row in rows)
-        {
-            SupportPolygon b = Polygon(row, out _);
-            verdicts.Add(CheckTopologyJoin(a, b));
-            verdicts.Add(CheckTopologyJoin(b, a));
-        }
-
-        // A vertex enclosure wider than the band above the plane fails the certification.
-        var uncertain = new SupportPolygon();
-        uncertain.Begin(new(91), 0, 3);
-        for (int i = 0; i < 3; i++)
-        {
-            FeaturePoint v = a.Vertices[i];
-            uncertain.Set(i, new(v.X, FeatureNumber.Enclosed(GeometryInterval.Enclose(-0.0002, 0.0002)), v.Z), a.Edges[i]);
-        }
-        uncertain.Finish(a.Normal);
-        verdicts.Add(CheckTopologyJoin(a, uncertain));
-
-        // An unresolved vertex height refuses the certification.
-        var unresolved = new SupportPolygon();
-        SupportPolygon crease = Polygon(rows[1], out _);
-        unresolved.Begin(new(92), 0, 3);
-        for (int i = 0; i < 3; i++)
-            unresolved.Set(i, i == 1 ? new(crease.Vertices[i].X, default, crease.Vertices[i].Z) : crease.Vertices[i],
-                crease.Edges[i]);
-        unresolved.Finish(crease.Normal);
-        verdicts.Add(CheckTopologyJoin(a, unresolved));
-
-        Assert.Contains(GeometrySign.Positive, verdicts);
-        Assert.Contains(GeometrySign.Negative, verdicts);
-        Assert.Contains(GeometrySign.Unresolved, verdicts);
-    }
-
-    static GeometrySign CheckTopologyJoin(SupportPolygon first, SupportPolygon second)
-    {
-        GeometrySign expected = ReleasedJoin(first, second, SupportJoinIncidence.ContactBand, new());
-        Assert.Equal(expected, SupportNeighborhoodJoins.Joined(first, second, SupportJoinIncidence.ContactBand, new(),
-            null, 0, 1, topologyMeeting: true));
-        return expected;
     }
 
     static bool IsTop(SupportFootprintScene scene, in SupportFootprintMember member)

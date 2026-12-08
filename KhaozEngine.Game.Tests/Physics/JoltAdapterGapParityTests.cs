@@ -13,7 +13,7 @@ public sealed class JoltAdapterGapParityTests
     public static IEnumerable<object[]> ThinSlabs() => [[false], [true]];
     public static IEnumerable<object[]> DenseScenes() => [[false], [true]];
 
-    [Theory, MemberData(nameof(ThinSlabs)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(ThinSlabs)), Trait("Category", "NativePhysics")]
     public void ThinSlabCertifiesGrazingAndClosedEndpointContacts(bool endpoint)
     {
         const float radius = 0.3f, capsuleLength = 0.9f, half = 0.0005f;
@@ -46,7 +46,7 @@ public sealed class JoltAdapterGapParityTests
             Math.Abs(contact.Separation - separation) <= result.CertifiedErrorMetres);
     }
 
-    [Theory, MemberData(nameof(DenseScenes)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(DenseScenes)), Trait("Category", "NativePhysics")]
     public void SeparatedInventoryDoesNotConsumeTheApertureBudget(bool rotated)
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero, BodyCapacity = 4100 });

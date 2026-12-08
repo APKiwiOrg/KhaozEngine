@@ -14,7 +14,7 @@ public sealed class InstalledShapeQueryTests
 {
     private static Pose At(float y) => new(new Vector3(0, y, 0), Quaternion.Identity);
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void EqualDistanceHitsOrderByStableIdAndTieBreak()
     {
         using IPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { BodyCapacity = 3 });
@@ -39,7 +39,7 @@ public sealed class InstalledShapeQueryTests
         Assert.Equal(expected, actual);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void DegenerateHullRefusesBeforeInstallation(bool paddedFace)
@@ -66,7 +66,7 @@ public sealed class InstalledShapeQueryTests
         Assert.Empty(world.CopyLiveLeafBounds());
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void ReducedHullWithInteriorPaddingKeepsTheAuthoredSurface(bool distinctInterior)
@@ -88,7 +88,7 @@ public sealed class InstalledShapeQueryTests
         Assert.InRange(hit.Point.Y, vertices[8].Y - 0.001f, vertices[8].Y + 0.001f);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void OrdinaryAndSelectedQueriesHonorFilters()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -142,7 +142,7 @@ public sealed class InstalledShapeQueryTests
         Assert.InRange(shallow.Y, 0.099f, 0.101f);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public unsafe void DecodedMeshDriftHasADistinctRefusalAndKeepsTheSceneGeneration()
     {
         using NativeWorldHandle world = NativeWorldHandle.Create(new khaoz_world_desc
@@ -197,7 +197,7 @@ public sealed class InstalledShapeQueryTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void FlatCompoundKeepsBaseAlignmentAndPublishesRepresentedLeaves()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -250,7 +250,7 @@ public sealed class InstalledShapeQueryTests
         Assert.Equal(PhysicsWorldFailureReason.StaleHandle, stale.Reason);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void RemovingOwnedShapeRetiresItsNativeEvidenceAcrossReinstall(bool mesh)
@@ -313,7 +313,7 @@ public sealed class InstalledShapeQueryTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void InstalledMeshManifestRetainsTriangleCountBeyondFeatureQueryCapacity()
     {
         const int triangles = 65537, columns = 257;
@@ -341,7 +341,7 @@ public sealed class InstalledShapeQueryTests
         read.AssertCurrent();
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void RecycledStaticIsVisibleThroughAnOldExclusion()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { BodyCapacity = 1 });

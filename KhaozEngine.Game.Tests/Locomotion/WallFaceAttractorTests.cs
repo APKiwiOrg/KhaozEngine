@@ -341,7 +341,7 @@ public class WallFaceAttractorTests
             "no band is pinned for this (lean, speed, tick rate) - measure it before sweeping it"),
     };
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(RidesWithWorlds))]
     public void A_noisy_bank_traverse_is_never_parked_by_its_own_micro_geometry(float lean, bool run, float hz, bool usePhysics)
     {
@@ -471,7 +471,7 @@ public class WallFaceAttractorTests
         from usePhysics in new[] { false, true }
         select new object[] { run, hz, usePhysics };
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(SpeedsAndRatesWithWorlds))]
     public void No_heading_across_the_trigger_boundary_parks_the_walker(bool run, float hz, bool usePhysics)
     {
@@ -546,7 +546,7 @@ public class WallFaceAttractorTests
     //
     // The two walk rows come through the whole chain within a few points of where they started and are pinned
     // with the ordinary headroom.
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(SpeedsAndRatesWithWorlds))]
     public void The_shallow_half_of_the_range_is_swept_too(bool run, float hz, bool usePhysics)
     {

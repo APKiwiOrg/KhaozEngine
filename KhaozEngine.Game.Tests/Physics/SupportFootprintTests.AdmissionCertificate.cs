@@ -18,7 +18,7 @@ public partial class SupportFootprintTests
         using var counters = new WorldFormCounters();
         foreach (string name in new[] { "stairs box", "stairs hull", "hidden crate" })
         {
-            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name), useJolt: true);
+            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name));
             SupportQueryDiagnostics.Reset();
             SupportSample cold = scene.Find();
             long coldCertified = SupportQueryDiagnostics.Snapshot().AdmissionCertificates;
@@ -37,7 +37,7 @@ public partial class SupportFootprintTests
         // refuses or drops, or the reverse, changes a member, the member count or the status against the reference.
         foreach (SupportCostRow row in CostRows())
         {
-            using var scene = new WorldFormScene(row, useJolt: true);
+            using var scene = new WorldFormScene(row);
             scene.Checked($"{row.Name} cold", out _);
             scene.Checked($"{row.Name} warm", out _);
             scene.CheckedFootprint($"{row.Name} raw members");
@@ -51,7 +51,7 @@ public partial class SupportFootprintTests
     public void StairsFindCertifiesEveryAdmittedRiser()
     {
         using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "stairs box"), useJolt: true);
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "stairs box"));
         var world = (JoltPhysicsWorld)scene.Physics;
         var placed = world.InstalledStatics.Keys.Order()
             .SelectMany(id => JoltBoxPolygons(world, new StaticHandle(id))).ToArray();
@@ -66,7 +66,7 @@ public partial class SupportFootprintTests
         foreach (SupportPolygon source in placed)
         {
             var owner = source.Static;
-            var face = new InstalledSupportWorldFace(source, []);
+            var face = new InstalledSupportWorldFace(source);
             polygon.BindRepresented(owner, face);
             bool certified = AdmitsAsReference(polygon, request, $"owner {owner.Value} face {face.ElementId}",
                 out _);

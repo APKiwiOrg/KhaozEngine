@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Movement;
 public class RebasedProofPlacementWorkTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void WarmRebaseReusesTheAdmittedBoxAndMeshGeometry()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

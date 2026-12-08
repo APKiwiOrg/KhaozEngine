@@ -22,7 +22,7 @@ public sealed partial class PairedMovementTraceTests(ITestOutputHelper output)
         .Select(tick => tick == 36 ? new MoveCommand(Cross.Move, false, 0, jump: true)
             : tick < 44 ? Cross : MoveCommand.Idle).ToArray();
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData("stairs")]
     [InlineData("platform-jump")]
     public void PairedCapturedCommandsKeepMovementDecisions(string workload)
@@ -70,7 +70,7 @@ public sealed partial class PairedMovementTraceTests(ITestOutputHelper output)
                     yield return (row.Tick, transition);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void StreamedSelectionPublishesInstallEvictAndRebaseTogether()
     {
         using var world = PhysicsBackendWorlds.CreateDefault();

@@ -4,16 +4,10 @@
     <IsPackable>false</IsPackable>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <ManagePackageVersionsCentrally Condition="'$(KhaozPhysicsBepuAot)' != 'true' and '$(KhaozNativeVersion)' != ''">false</ManagePackageVersionsCentrally>
+    <ManagePackageVersionsCentrally Condition="'$(KhaozNativeVersion)' != ''">false</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <Import Project="PatchedILCompiler.targets" />
-  <ItemGroup Condition="'$(KhaozPhysicsBepuAot)' == 'true'">
-    <PackageReference Include="BepuPhysics" />
-    <RdXmlFile Include="rd.xml" />
-    <Compile Remove="JoltProgram.cs" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(KhaozPhysicsBepuAot)' != 'true'">
-    <Compile Remove="Program.cs" />
+  <ItemGroup>
     <Compile Include="../native/smoke/PhysicsSmoke.cs" Link="PhysicsSmoke.cs" />
     <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj"
                       Condition="'$(KhaozNativeVersion)' == ''" />

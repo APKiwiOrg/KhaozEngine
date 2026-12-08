@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Physics;
 public partial class SupportFootprintTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RepresentedVertexDiscKeepsClosedBoundaryAndAdjacentRadii()
     {
         Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f);
@@ -116,7 +116,7 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RepresentedMeshPoseMissUsesItsActualInverse()
     {
         using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

@@ -147,7 +147,7 @@ public sealed class CertifiedCurvedSweepLifetimeTests
     }
 
     [Theory, MemberData(nameof(CertifiedCurvedSweepTests.TangentFamilies), MemberType = typeof(CertifiedCurvedSweepTests))]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CurvedDynamicSleepWakeAndMutationUseTheLeasePose(string family)
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

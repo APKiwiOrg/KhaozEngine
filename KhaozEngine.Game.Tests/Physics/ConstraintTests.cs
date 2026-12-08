@@ -29,7 +29,7 @@ public class ConstraintTests
     // damped settling is Task 2's motor/friction territory.
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void HingePendulum_SwingsUnderGravity_ConfinedToTheHingePlane_PinnedAtThePivot()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -84,7 +84,7 @@ public class ConstraintTests
     // Distance joint: a body hangs at rope length below a world anchor, not falling through.
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void DistanceJoint_HoldsAFallingBodyAtRopeLength()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -112,7 +112,7 @@ public class ConstraintTests
         Assert.True(world.GetDynamicPose(bob).Position.Y < anchor.Y - 2.5f, "body must have fallen to the end of the rope");
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void DistanceJoint_MinEqualsMax_IsARigidRod()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -133,7 +133,7 @@ public class ConstraintTests
     // Weld: two bodies move rigidly - their relative pose stays constant over many steps.
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void WeldJoint_KeepsTheRelativePoseConstant_OverManySteps()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -168,7 +168,7 @@ public class ConstraintTests
     // Slider: a body pushed sideways stays on its axis; travel is clamped by the limits.
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void SliderJoint_StaysOnItsAxis_UnderLateralPush_AndClampsTravel()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -220,7 +220,7 @@ public class ConstraintTests
     // Hinge limits clamp the swing: a driven hinge never exceeds its angular limits.
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void HingeWithLimits_NeverExceedsThemAcrossTheSwing()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -257,7 +257,7 @@ public class ConstraintTests
     // Lifecycle: removing a constrained body cleans its constraints (no crash, no dangling solver ref).
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void RemovingAConstrainedBody_CleansItsConstraints_AndSteppingStaysSafe()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -277,7 +277,7 @@ public class ConstraintTests
         world.RemoveConstraint(weld); // double-remove: still a no-op
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void RemoveConstraint_MidSim_IsSafe_AndDoubleRemoveIsANoOp()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -300,7 +300,7 @@ public class ConstraintTests
             "after the rope is removed the body must fall past the old rope length");
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void AddConstraint_WithStaleBodyHandle_Throws()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -311,7 +311,7 @@ public class ConstraintTests
             Vector3.Zero, Vector3.Zero, 0f, 1f)));
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void AddConstraint_BothEndsWorldAnchors_Throws()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -364,7 +364,7 @@ public class ConstraintTests
     // Dynamic-to-dynamic ball socket: two free bodies pinned at a shared point stay pinned.
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void BallSocket_TwoDynamicBodies_StayPinnedAtTheSharedPoint()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -409,7 +409,7 @@ public class ConstraintTests
         return (world, bob);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void Raycast_ThroughAWorldAnchorPivot_Misses()
     {
         var pivot = new Vector3(0f, 5f, 0f);
@@ -426,7 +426,7 @@ public class ConstraintTests
         }
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void CapsuleSweep_ThroughAWorldAnchorPivot_Misses()
     {
         var pivot = new Vector3(0f, 5f, 0f);
@@ -442,7 +442,7 @@ public class ConstraintTests
         }
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void DynamicsOnlyRaycast_ThroughAWorldAnchorPivot_Misses()
     {
         var pivot = new Vector3(0f, 5f, 0f);
@@ -459,7 +459,7 @@ public class ConstraintTests
         }
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void CharacterMovement_WalksThroughAWorldAnchoredHingePivot_WithoutStalling()
     {
         // A world-anchored hinge pivot at ground level, directly in the character's path. With a shape-bearing
@@ -509,7 +509,7 @@ public class ConstraintTests
     // Hinge angle servo: drives the hinge to a target angle and holds it, no oscillation blowup.
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void HingeServo_ReachesAndHoldsTheTargetAngle_WithoutOscillationBlowup()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -559,7 +559,7 @@ public class ConstraintTests
     // Hinge velocity motor: spins the hinge at a target angular velocity until an angular limit clamps it.
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void HingeMotor_SpinsAtTargetVelocity_UntilLimitsClampIt()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -605,7 +605,7 @@ public class ConstraintTests
     // Slider position servo: lifts a platform to a target offset and holds it against gravity.
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void SliderServo_MovesAPlatformToTarget_AndHoldsAgainstGravity()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -645,7 +645,7 @@ public class ConstraintTests
     // Distance winch: a hanging body reels UP as the servo's target length shrinks over time.
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void Winch_ReelsAHangingBodyUpward_OverTime()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -676,7 +676,7 @@ public class ConstraintTests
         Assert.True(MathF.Abs(endDist - 1f) < 0.3f, $"winch must reel to ~1 m from the anchor, ended at {endDist:F3} m");
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void SetConstraintTarget_OnAStaleOrMotorlessConstraint_Throws()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -704,7 +704,7 @@ public class ConstraintTests
     // A hinge drive on the wrong joint kind is rejected at add time.
     // ---------------------------------------------------------------------
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void AddConstraint_WithAMotorForTheWrongJointKind_Throws()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -768,7 +768,7 @@ public class ConstraintMotorAllocTests
     static BoxShape SmallBox => new(new Vector3(0.25f, 0.25f, 0.25f));
 
     // ---------------------------------------------------------------------
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void SetConstraintTarget_SteadyState_AllocatesNothing()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();

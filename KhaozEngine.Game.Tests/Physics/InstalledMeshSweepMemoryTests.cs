@@ -40,7 +40,7 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public async Task ConcurrentFirstSweepsPublishTheSameCompleteResult()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

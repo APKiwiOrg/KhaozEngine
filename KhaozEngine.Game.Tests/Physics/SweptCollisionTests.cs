@@ -47,7 +47,7 @@ public class SweptCollisionTests
         Assert.True(state.Position.Z < 1.65f, $"tunneled through the thin wall, z={state.Position.Z}");
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ADescendingCapsuleSettlesOnThePropItTouches()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -68,7 +68,7 @@ public class SweptCollisionTests
         Assert.Equal(0f, landed.VerticalVelocity);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void StartContactWithAKinematicTopPreservesForwardTravel()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();

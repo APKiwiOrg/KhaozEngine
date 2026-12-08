@@ -65,7 +65,7 @@ public sealed class AuthoredAddressInventoryTests
         }
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void CompoundSecondLeafKeepsUnprovedFootprintFace()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -85,7 +85,7 @@ public sealed class AuthoredAddressInventoryTests
         Assert.Equal(-1, addresses[0]);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void PartitionedHullMapsTheOuterBoundaryToTheAuthoredInventory()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

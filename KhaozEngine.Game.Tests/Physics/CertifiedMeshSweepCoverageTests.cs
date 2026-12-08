@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.Physics;
 [Collection("AllocSensitive")]
 public sealed class CertifiedMeshSweepCoverageTests
 {
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void SelectedMeshRetainsTheExactFirstTriangleEvent()
     {
@@ -65,7 +65,7 @@ public sealed class CertifiedMeshSweepCoverageTests
     [Theory]
     [InlineData(4096)]
     [InlineData(4097)]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void MeshDescendantBoundaryRequiresTheCompleteInstalledRoster(int triangleCount)
     {
         var mesh = DistinctMesh(triangleCount);
@@ -92,7 +92,7 @@ public sealed class CertifiedMeshSweepCoverageTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void MeshLaterBackFaceRefusalCannotPublishAnEarlierHit()
     {
         var dimensions = new CapsuleQueryDimensions(0.25f, 1);

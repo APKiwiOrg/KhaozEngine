@@ -77,7 +77,7 @@ public class SweepBackFaceCullingTests
         AssertHitAt(hit, floor, FloorT);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void WithoutCullingBackFacesStillBlock()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

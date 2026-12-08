@@ -13,7 +13,7 @@ public class SupportFootprintLargeFloorPrerequisiteTests
         [[20f], [63.999996185302734375f], [64f], [64.00000762939453125f], [96f], [2047.9998779296875f], [2048f]];
 
     [Theory, MemberData(nameof(FloorWidths))]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CompleteFootprintCertifiesTheInteriorOfTheInstalledFloor(float halfWidth)
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -40,7 +40,7 @@ public class SupportFootprintLargeFloorPrerequisiteTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CurvedLeafSizeAdmissionRetainsItsSeparateRangeDomain()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Physics;
 public sealed class SupportFootprintProofReuseTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void WorldDeclaresExactFootprintReuseCapability()
     {
         using var fixture = new SupportFootprintProofReuseFixture(PhysicsBackendWorlds.CreateDefault(Vector3.Zero));

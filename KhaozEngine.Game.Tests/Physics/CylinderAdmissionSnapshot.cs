@@ -35,9 +35,9 @@ internal static class CylinderAdmissionSnapshot
         return row.RootElement.GetProperty("Bits").GetRawText();
     }
 
-    internal static string Read(bool capsule, float x, bool candidate)
+    internal static string Read(bool capsule, float x)
     {
-        var (scene, _, _) = ContactFollowupScenes.Log(capsule, 0.3f, false, candidate);
+        var (scene, _, _) = ContactFollowupScenes.Log(capsule, 0.3f, false);
         using (scene)
         using (var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
         {
@@ -54,7 +54,7 @@ internal static class CylinderAdmissionSnapshot
             Assert.Same(scene.Physics, result.QueryWorld);
             Assert.Same(lease.SourceWorld, result.SourceWorld);
             Assert.Same(lease, result.Lease);
-            if (candidate) CheckRepresentedAdmission(scene, capsule, query, request, result, members, sample);
+            CheckRepresentedAdmission(scene, capsule, query, request, result, members, sample);
             long warmBytes = AllocationMeasurement.Measure(nameof(CylinderAdmissionSnapshot), () =>
                 FootSupport.Find(null, scene.Physics, lease, query));
             Assert.Equal(0, warmBytes);

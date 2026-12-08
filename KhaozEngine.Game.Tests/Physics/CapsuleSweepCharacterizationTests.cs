@@ -11,7 +11,7 @@ public class CapsuleSweepCharacterizationTests
 {
     public static IEnumerable<object[]> CertifiedSweeps() => [["head-on"], ["clear"]];
 
-    [Theory, MemberData(nameof(CertifiedSweeps)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(CertifiedSweeps)), Trait("Category", "NativePhysics")]
     public void AuthoredSlabRetainsCertifiedEntryAndContactEvidence(string mode)
     {
         const float radius = 0.3f, length = 0.9f, half = 0.0005f;

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
@@ -154,43 +153,6 @@ public class SupportNeighborhoodMeshTests
     }
 
     [Fact]
-    public void LargeMeshQueryReadsOnlyNearbyTriangles()
-    {
-        // A 100 by 100 cell grid, 20,000 triangles over 20 m, plus one triangle 100 m out.
-        // Read only near the probe. The mesh certifies, and its members match the oracle over every triangle.
-        var random = new Random(4438);
-        var vertices = new List<Vector3>(Heightfield(random, 100, 0.2f, 0.05f, flat: false));
-        Assert.Equal(60_000, vertices.Count);
-        vertices.AddRange([new(100, 0, 0), new(101, 0, 0), new(100, 0, 1)]);
-        using var scene = Scene.BepuControl();
-        StaticHandle mesh = AddMesh(scene, [.. vertices]);
-        List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh((BepuPhysicsWorld)scene.World, mesh);
-        SupportQueryDiagnostics.Enable(true);
-        try
-        {
-            for (int sample = 0; sample < 6; sample++)
-            {
-                CapsuleShape probe = sample % 2 == 0 ? AxisProbe : FootProbe;
-                OracleFace face = faces[random.Next(20_000)];
-                Pose pose = Against(random, face, probe, out double gap);
-                SupportQueryDiagnostics.Reset();
-                Query query = scene.Query(scene.World, pose, probe: probe);
-                long candidates = SupportQueryDiagnostics.Snapshot().MeshLeaves;
-                Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
-                (OracleVector lower, OracleVector upper) = Segment(pose);
-                SupportNeighborhoodOracle.AssertMatches(query.Elements, faces, lower, upper, probe.Radius, Band);
-                if (gap <= Band - SupportNeighborhoodOracle.Geometry)
-                    Assert.True(SupportNeighborhoodOracle.IndexOf(query.Elements, face) >= 0,
-                        $"Sample {sample}: the face the probe was placed against is a member.");
-                // The largest probe and query margin span at most four 0.2 m cells on each horizontal axis,
-                // with two triangles per cell. Count candidates before the outlier can be discarded by BoxGap.
-                Assert.InRange(candidates, 1, 32);
-            }
-        }
-        finally { SupportQueryDiagnostics.Enable(false); }
-    }
-
-    [Fact]
     public void DegenerateTriangleIsNotAMember()
     {
         using var scene = new Scene();
@@ -200,11 +162,8 @@ public class SupportNeighborhoodMeshTests
         using (var control = new Scene())
             AssertOnlyAuthoredFloor(control, AddMesh(control, triangles[..3]), pose);
         AssertOnlyAuthoredFloor(scene, AddMesh(scene, triangles), pose);
-        if (scene.World is JoltPhysicsWorld)
-        {
-            using var sparse = new Scene();
-            AssertOnlyAuthoredFloor(sparse, AddMesh(sparse, [.. triangles[3..], .. triangles[..3]]), pose, featureId: 1);
-        }
+        using var sparse = new Scene();
+        AssertOnlyAuthoredFloor(sparse, AddMesh(sparse, [.. triangles[3..], .. triangles[..3]]), pose, featureId: 1);
     }
 
     [Theory]
@@ -215,8 +174,9 @@ public class SupportNeighborhoodMeshTests
         using var scene = new Scene();
         var triangles = FarSliverTriangles(width);
         var pose = Lowest(0, FootProbe.Radius, 0);
-        if (width > 0 && scene.World is JoltPhysicsWorld jolt)
+        if (width > 0)
         {
+            var jolt = (JoltPhysicsWorld)scene.World;
             JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => AddMesh(scene, triangles));
             StaticHandle mixed = AddMesh(scene, FarSliverTriangles(1f / 1024));
             var installed = JoltFootprintOracle.CapturePolyhedra(jolt, mixed, null);
@@ -233,7 +193,7 @@ public class SupportNeighborhoodMeshTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void PositiveAreaLossCannotPublishAPartialMesh()
     {
         // Adjacent authored X values at 0.5 collapse to the same 21-bit mesh coordinate across the floor's 2 m span.

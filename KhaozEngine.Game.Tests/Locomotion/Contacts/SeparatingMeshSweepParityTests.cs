@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public class SeparatingMeshSweepParityTests
 {
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void SeparatingCliffCastClearsWhileAnInitialPenetrationStillHits()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

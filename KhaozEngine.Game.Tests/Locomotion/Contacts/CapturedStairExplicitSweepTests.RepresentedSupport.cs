@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public sealed partial class CapturedStairExplicitSweepTests
 {
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void CapturedStairZeroOriginInitialTickUsesRepresentedSupport()
     {
         using var fixture = Fixture(true, true, false);

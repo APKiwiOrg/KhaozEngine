@@ -12,7 +12,7 @@ public sealed class PartitionedHullQueryTests
     const float WitnessTolerance = 0.001f;
 
     [Fact]
-    [Trait("Category", "PhysicsParity"), Trait("Issue", "2050")]
+    [Trait("Category", "NativePhysics"), Trait("Issue", "2050")]
     public void RayHitsTheNarrowOuterSideOfAnOverLimitHull()
     {
         using var world = PhysicsBackendWorlds.CreateDefault();
@@ -29,7 +29,7 @@ public sealed class PartitionedHullQueryTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity"), Trait("Issue", "2050")]
+    [Trait("Category", "NativePhysics"), Trait("Issue", "2050")]
     public void InitialCapsuleContactPushesOutThroughTheNarrowOuterSideOfAnOverLimitHull()
     {
         using var world = PhysicsBackendWorlds.CreateDefault();

@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.Physics;
 [Collection("AllocSensitive")]
 public sealed class PhysicsRebaseWorkTests
 {
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void Rebase_AllocatesNothing_AtAResidentStreamingScale()
     {

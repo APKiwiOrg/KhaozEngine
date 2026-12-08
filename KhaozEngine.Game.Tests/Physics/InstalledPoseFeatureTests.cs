@@ -14,7 +14,7 @@ public class InstalledPoseFeatureTests
     internal static Quaternion ThreeDimensional => new(0.5f, 0.5f, 0.5f, 0.5f + 1f / (1 << 22));
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void InstalledBoxRobustFaceInteriorPublishesUnchangedErrorBounds()
     {
         Quaternion q = Quaternion.Identity;
@@ -31,7 +31,7 @@ public class InstalledPoseFeatureTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void AuthoredHullAfterHalfTurnKeepsItsFiniteDownwardFace()
     {
         var shape = new ConvexHullShape(HullVertices());

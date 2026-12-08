@@ -28,9 +28,9 @@ internal static class Program
                 && probe.Status == NativeProbeStatus.Ready && probe.ActualAbi == ExpectedAbi
                 && CoreQueriesSucceed()
                 && TryConfirmPackagedModule(rid, NativeLibraryGate.Require(), mode == "portable", out checkedAsset)
-                && PhysicsQueriesSucceed(),
+                && PhysicsSmoke.JoltQueriesSucceed(),
             "staged" => probe.Status == NativeProbeStatus.Ready && probe.ActualAbi == ExpectedAbi
-                && CoreQueriesSucceed() && PhysicsQueriesSucceed(),
+                && CoreQueriesSucceed() && PhysicsSmoke.JoltQueriesSucceed(),
             _ => false,
         };
         Console.WriteLine($"Probe {probe.Status}, RID {probe.RuntimeIdentifier}, ABI {probe.ActualAbi}, module {checkedAsset}");
@@ -38,9 +38,6 @@ internal static class Program
             Console.WriteLine($"PASS {rid} {mode}");
         return passed ? 0 : 1;
     }
-
-    private static bool PhysicsQueriesSucceed()
-        => Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") != "1" || PhysicsSmoke.JoltQueriesSucceed();
 
     private static unsafe bool CoreQueriesSucceed() =>
         KhaozNative.khaoz_native_abi_version() == ExpectedAbi

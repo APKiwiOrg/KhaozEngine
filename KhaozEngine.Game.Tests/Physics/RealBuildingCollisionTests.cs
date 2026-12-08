@@ -73,7 +73,7 @@ public class RealBuildingCollisionTests
         return pinned;
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void JumpingAroundAComplexBuilding_NeverPinsTheCapsuleMidAir()
     {
         List<string> pinned = PinnedStarts(out int total);
@@ -83,7 +83,7 @@ public class RealBuildingCollisionTests
             $"never hold the capsule up against gravity): {string.Join("  ", pinned)}");
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void FallingCapsuleAtThePorchCornerDropsOnTheNextTick()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -152,7 +152,7 @@ public class RealBuildingCollisionTests
         return true;
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ScanningInsideAndAroundTheBlacksmithProxy_FindsNoWedges()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -181,7 +181,7 @@ public class RealBuildingCollisionTests
             $"expected an elevated standable surface on the proxy (building top / furniture), max settled y={maxStandY:F2}");
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void StandingOnTheSolidBlacksmithBody_HoldsTheCapsule_NoFallThrough()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();

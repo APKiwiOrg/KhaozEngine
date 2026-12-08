@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.Physics;
 [Collection("AllocSensitive")]
 public sealed class CertifiedRigidSweepCorrespondenceTests
 {
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void RotatedBoxRigidRootSubtractionCannotPublishClear()
     {

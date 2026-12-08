@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 
 public class MeshFeatureBackendPolicyTests
 {
-    [NativeFact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "Native"), Trait("Category", "NativePhysics")]
     public void CompetingDistantWitnessesSelectTheNearestFace()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });

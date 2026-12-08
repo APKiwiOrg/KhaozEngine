@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.Physics;
 [Collection("AllocSensitive")]
 public sealed class SupportNeighborhoodMeshIndexBudgetTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void AggregateMeshIndexBudgetRefusesWithColdAndWarmIndexes()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });

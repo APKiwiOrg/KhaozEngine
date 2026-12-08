@@ -18,7 +18,7 @@ namespace KhaozEngine.Tests.Physics;
 public partial class SupportFootprintTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CurvedTiltedUncertifiedSourceFamilyRefusesAtomicallyAtCellBound()
     {
         using var scene = new SupportFootprintScene();
@@ -98,8 +98,8 @@ public partial class SupportFootprintTests
         Assert.True(refused.RootCapacityRefused || refused.AdmissionCapacityRefused);
     }
 
-    [NativeFact]
-    [Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "Native")]
+    [Trait("Category", "NativePhysics")]
     public void InvertedCompoundUsesTheLocalBottomCapForItsCrest()
     {
         using var scene = new SupportFootprintScene();
@@ -148,7 +148,7 @@ public partial class SupportFootprintTests
         [["capsule"], ["finite-end"], ["cap-boundary"], ["hidden"], ["compound"], ["inverted"]];
 
     [Theory, MemberData(nameof(TiltedStrata))]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Trait("Issue", "2086")]
     public void CurvedTiltedQueryEnclosesEveryIndependentPart(string stratum)
     {

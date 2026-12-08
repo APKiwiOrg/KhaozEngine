@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public partial class ContactLeasedQueryTests
 {
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void SupportAdmissionPublishesProgressAndTheSelectedOwner(bool bank)

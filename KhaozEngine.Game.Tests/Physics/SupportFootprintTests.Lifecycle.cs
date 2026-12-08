@@ -31,7 +31,7 @@ public partial class SupportFootprintTests
         using var selected = world.CreateQueryViewExcludingStatics([replacement]);
         using var next = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Assert.True(next.GeometryGeneration > first.GeometryGeneration);
-        PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongLease,
             () => capability.AssertFootprintCurrent(first, next));
         var second = capability.QuerySupportFootprint(next, Request(), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, second.Status);
@@ -62,21 +62,13 @@ public partial class SupportFootprintTests
         lease.Dispose();
         view.Dispose();
         using var next = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
-        if (world is JoltPhysicsWorld)
-        {
-            PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
-                () => capability.AssertFootprintCurrent(result, next));
-            var currentMetadata = SupportFootprintResult.Completed(view, next, 0, 0, default, default);
-            Assert.Throws<ObjectDisposedException>(() => capability.AssertFootprintCurrent(currentMetadata, next));
-        }
-        else
-            Assert.Throws<ObjectDisposedException>(() => capability.AssertFootprintCurrent(result, next));
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongLease,
+            () => capability.AssertFootprintCurrent(result, next));
+        var currentMetadata = SupportFootprintResult.Completed(view, next, 0, 0, default, default);
+        Assert.Throws<ObjectDisposedException>(() => capability.AssertFootprintCurrent(currentMetadata, next));
         var foreign = new ForeignFootprintLease();
-        if (world is JoltPhysicsWorld)
-            PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
-                () => capability.AssertFootprintCurrent(result, foreign));
-        else
-            Assert.Throws<ArgumentException>(() => capability.AssertFootprintCurrent(result, foreign));
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongLease,
+            () => capability.AssertFootprintCurrent(result, foreign));
     }
 
     [Fact]

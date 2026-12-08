@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class CertifiedCapsuleSweepTests
 {
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void SelectedViewCanExcludeAnUnprovedBoundFamily()
     {
@@ -21,7 +21,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(view), 1.25);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void StaticsFilterCanExcludeUnprovedDynamicGeometry()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -32,7 +32,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(world, filter: QueryFilter.StaticsOnly), 1.25);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void DynamicsFilterCanExcludeUnprovedStaticGeometry()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -43,7 +43,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(world, filter: QueryFilter.DynamicsOnly), 1.25);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void ExclusionSnapshotDoesNotExcludeAReplacementHandle()
     {
@@ -57,7 +57,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(view), 1.25);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void ANewWallIsSeenByAnExistingView()
     {
@@ -68,7 +68,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(view), 1.25);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void RemovingAWallUpdatesTheExistingView()
     {
@@ -80,7 +80,7 @@ public partial class CertifiedCapsuleSweepTests
         Clear(Read(view), 4);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ASteppedKinematicUsesItsCurrentInstalledPose()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -94,7 +94,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(world, pose: Pose.At(queryCentre)), (double)pose.Position.X - 0.75 - queryCentre.X);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void VelocityMutationAndBodyRemovalKeepTheQueryCurrent()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -111,7 +111,7 @@ public partial class CertifiedCapsuleSweepTests
         Clear(Read(world), 4);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void RebaseRechecksTheActualTranslatedBounds()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -123,7 +123,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(view), 1.25);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void RebasingToTheSameOriginPreservesTheCertifiedHit()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -141,7 +141,7 @@ public partial class CertifiedCapsuleSweepTests
         after.AssertCurrent();
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void RefusedLeasedMutationDoesNotInvalidateUnchangedEvidence()
     {
@@ -155,7 +155,7 @@ public partial class CertifiedCapsuleSweepTests
         Clear(sweep.SweepCapsuleCertified(Capsule, Pose.At(new(-2, 0, 0)), new(4, 0, 0)), 4);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ConstraintTargetAndRemovalKeepCompleteRecords()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -178,7 +178,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(world), 1.25);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void DisposedReceiverCannotUseItsCapturedCapability()
     {
@@ -190,7 +190,7 @@ public partial class CertifiedCapsuleSweepTests
         Clear(Read(world), 4);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void FiniteOverBudgetTreeCannotPublishAPrefix()
     {
         using IPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero, BodyCapacity = 4100 });

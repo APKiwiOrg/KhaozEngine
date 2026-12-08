@@ -50,7 +50,7 @@ public class HeadlessCollisionLoaderTests : IDisposable
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void LoadDirectory_LoadsBakedColl_AndBuildsAQueryableWorld()
     {
         // Bake-equivalent: write shapes straight from the seam (no Render3D mesh path needed to PRODUCE a .coll).
@@ -94,7 +94,7 @@ public class HeadlessCollisionLoaderTests : IDisposable
     [InlineData("hull")]
     [InlineData("cylinder")]
     [InlineData("mesh")]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void HeadlessLoadedShape_ProducesByteIdenticalQueries_ToInMemoryShape(string kind)
     {
         PhysicsShape original = kind switch

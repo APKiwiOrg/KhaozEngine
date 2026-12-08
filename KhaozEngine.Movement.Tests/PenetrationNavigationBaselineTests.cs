@@ -14,7 +14,7 @@ namespace KhaozEngine.Tests.Movement;
 /// <summary>A nine-cell legacy bake pins query-view penetration behavior through canonical output bytes.</summary>
 public sealed class PenetrationNavigationBaselineTests(ITestOutputHelper output)
 {
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ExcludedGroundAndEligibleWallKeepCanonicalBakeBytes()
     {
         var baseline = Build();

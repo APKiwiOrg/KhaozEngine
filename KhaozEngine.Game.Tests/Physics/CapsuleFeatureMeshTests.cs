@@ -24,7 +24,7 @@ public class CapsuleFeatureMeshTests
         minimum + MathF.ScaleB((1 << 21) - 1, -fractionBits);
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void SingleFaceReturnsTheIsolatedLowerEndpointAndRetainsSelection()
     {
         // Catches mesh blanket refusal, wrong endpoint, or a selected view falling back to its owner.
@@ -54,7 +54,7 @@ public class CapsuleFeatureMeshTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void FrontOpenBoundaryReturnsTheSlantedSeparationAndGeometricFaceNormal()
     {
         // Catches substitution of the triangle normal or its infinite plane for the finite edge.
@@ -65,7 +65,7 @@ public class CapsuleFeatureMeshTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ExactCoplanarSeamReturnsOnePatchWithBothIncidentTriangles()
     {
         // Catches treating a proved internal seam as an open boundary or dropping incident raw triangles.
@@ -78,7 +78,7 @@ public class CapsuleFeatureMeshTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void DisconnectedCoplanarEqualMinimaAreAmbiguous()
     {
         // Catches joining disjoint triangles merely because the plane and certified distance agree.
@@ -94,7 +94,7 @@ public class CapsuleFeatureMeshTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void FiniteTriangleDomainRejectsTheInfinitePlaneFalsePositive()
     {
         // Every finite point has x >= 0 and y = 0. The axis has x = -1 and y >= 1/4.
@@ -106,7 +106,7 @@ public class CapsuleFeatureMeshTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void BacksideCapsuleCannotUseTheUpwardOneSidedTriangle()
     {
         // The whole axis is strictly behind the only oriented face, although its upper cap is tangent.
@@ -116,7 +116,7 @@ public class CapsuleFeatureMeshTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ReversedWindingAcceptsItsActualDownwardFront()
     {
         // Catches globally assuming every authored horizontal triangle faces upward.
@@ -128,7 +128,7 @@ public class CapsuleFeatureMeshTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void SignedZeroVerticesJoinTheExactCoplanarSeam()
     {
         float negativeZero = BitConverter.Int32BitsToSingle(int.MinValue);
@@ -145,7 +145,7 @@ public class CapsuleFeatureMeshTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void OneRepresentableValueCrackNeverBecomesAnInternalSeam()
     {
         // Exact squared minima differ by 2^-46. A proof may refuse ordering, never epsilon-weld it.
@@ -303,10 +303,8 @@ public class CapsuleFeatureMeshTests
         scene.Features.AssertFeatureCurrent(result, scene.Lease);
         var source = Assert.IsAssignableFrom<IPhysicsCapsuleFeatures>(scene.World);
         void ReadFromWrongReceiver() => source.AssertFeatureCurrent(result, scene.Lease);
-        if (scene.World is JoltPhysicsWorld)
-            Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
-                Assert.Throws<PhysicsEvidenceCurrentnessException>(ReadFromWrongReceiver).Reason);
-        else Assert.Throws<InvalidOperationException>(ReadFromWrongReceiver);
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+            Assert.Throws<PhysicsEvidenceCurrentnessException>(ReadFromWrongReceiver).Reason);
         scene.Lease.AssertCurrent();
         Rational positionError = AssertError(result.PositionErrorMetres, PositionCeiling);
         AssertVectorWithin(result.AxisPoint, axis, positionError, "axis witness");

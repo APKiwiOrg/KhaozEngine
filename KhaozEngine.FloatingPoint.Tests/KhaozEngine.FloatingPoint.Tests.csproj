@@ -38,9 +38,7 @@
     <ProjectReference Include="../KhaozEngine.Attachments/KhaozEngine.Attachments.csproj" />
     <ProjectReference Include="../KhaozEngine.Attachments.Render3D/KhaozEngine.Attachments.Render3D.csproj" />
     <ProjectReference Include="../KhaozEngine.Render3D/KhaozEngine.Render3D.csproj" />
-    <!-- Physics and Physics.Bepu: support proposal admission under changed controls. -->
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
-    <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Linked from their owners, never copied. Both halves of the native fixture, the default-environment guard and

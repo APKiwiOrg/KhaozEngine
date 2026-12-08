@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public sealed class FrozenSupportIndexTests
 {
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void FrozenSupportQueriesKeepLinearAdmissionAndLeafOrder()
     {
         StaticHandle other = default;

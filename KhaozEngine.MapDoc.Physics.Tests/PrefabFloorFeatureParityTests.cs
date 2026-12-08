@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.MapDoc.Physics;
 public class PrefabFloorFeatureParityTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RaySelectedPrefabFloorPublishesAnAuthenticatedIncidentFace()
     {
         var map = PrefabPhysicsFixtures.Build(PrefabFixtures.Create("support-resource"));

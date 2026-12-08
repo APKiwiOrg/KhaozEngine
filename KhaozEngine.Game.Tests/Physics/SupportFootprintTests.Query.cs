@@ -14,7 +14,7 @@ public partial class SupportFootprintTests
     public static IEnumerable<object[]> ColumnPartitions() =>
         [[FootprintPartition.Boxes], [FootprintPartition.Hulls], [FootprintPartition.Compound], [FootprintPartition.Mesh]];
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(ColumnPartitions))]
     public void CompleteColumnFindsCrateAcrossPartitions(FootprintPartition partition)
     {
@@ -43,10 +43,8 @@ public partial class SupportFootprintTests
 
     static bool ContainsAuthoredCrateTop(SupportFootprintScene scene, SupportFootprintMember member)
     {
-        double installationError = scene.Physics is JoltPhysicsWorld
-            ? scene.CapturedFaces.Single(face => face.Face.Static == member.Static &&
-                face.Face.ElementId == member.ElementId).InstallationErrorMetres
-            : 0;
+        double installationError = scene.CapturedFaces.Single(face => face.Face.Static == member.Static &&
+            face.Face.ElementId == member.ElementId).InstallationErrorMetres;
         return member.DiscHeightLower - installationError <= 0.1f &&
             member.DiscHeightUpper + installationError >= 0.1f;
     }
@@ -80,7 +78,7 @@ public partial class SupportFootprintTests
     public static IEnumerable<object[]> CapacityRows() =>
         [[96], [256], [257], [300]];
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(CapacityRows))]
     public void RawCapacityPublishesAtomically(int count)
     {
@@ -117,7 +115,7 @@ public partial class SupportFootprintTests
 
     public static IEnumerable<object[]> CurvedCompoundRows() => [[0f], [10f]];
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(CurvedCompoundRows))]
     public void CurvedCompoundLeafPublishesBesidePolygon(float curveX)
     {
@@ -139,7 +137,7 @@ public partial class SupportFootprintTests
         }
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void FootprintAuthenticatesBeforeCallingForeignLease()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -156,7 +154,7 @@ public partial class SupportFootprintTests
         }
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void FootprintSelectionLifecycleAndShortSpansAreAtomic()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

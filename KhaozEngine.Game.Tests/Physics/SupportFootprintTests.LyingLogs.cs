@@ -34,7 +34,7 @@ public partial class SupportFootprintTests
         }
     }
 
-    [Theory, MemberData(nameof(LyingLogFlankRows)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(LyingLogFlankRows)), Trait("Category", "NativePhysics")]
     public void LyingLogFlankSupportsWithInstalledPoseOracle(bool capsule, float radius, bool aboutX, int sign, bool horizontal)
     {
         for (int rebuild = 0; rebuild < 2; rebuild++)
@@ -78,7 +78,7 @@ public partial class SupportFootprintTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void LyingLogFlankDoesNotPublishAClippedBarrelRoot(bool aboutX, bool inverted)
     {
         using var scene = new SupportFootprintScene();
@@ -155,7 +155,7 @@ public partial class SupportFootprintTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void LyingLogSeparatedProposalStartsRefuseWithoutPublishing(bool aboutX, bool inverted)
     {
         using var scene = new SupportFootprintScene();
@@ -288,7 +288,7 @@ public partial class SupportFootprintTests
     // represented oracle. The former refusals came only from the coefficient box spanning both readings.
     public static IEnumerable<object[]> LyingLogPoseSeamRows() => LyingLogRepresentations(LyingLogSeamRows());
 
-    [Theory, MemberData(nameof(LyingLogPoseSeamRows)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(LyingLogPoseSeamRows)), Trait("Category", "NativePhysics")]
     public void LyingLogRolesAndEndSeamsKeepRawParts(bool capsule, float radius, bool aboutX, float across, float along,
         bool horizontal)
     {
@@ -344,7 +344,7 @@ public partial class SupportFootprintTests
             {
                 var exact = SupportFootprintClosedFormOracle.Measure(source, request);
                 Assert.Equal(exact.Witnesses.Count, actual[i].WitnessCount);
-                if (scene.Physics is JoltPhysicsWorld && exact.Maximum is { } maximum)
+                if (exact.Maximum is { } maximum)
                     ContainsCurvedBounds(actual[i].DiscHeightLower, actual[i].DiscHeightUpper, maximum);
                 for (int j = 0; j < actual[i].WitnessCount; j++)
                 {

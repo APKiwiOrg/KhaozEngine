@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class CertifiedDenseSweepTests
 {
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -17,7 +17,7 @@ public sealed class CertifiedDenseSweepTests
     public void GeneralTraversalDoesNotCountIdentityLeavesInItsPaddedFringe(bool view, bool dimensions) =>
         SameBits(new(CapsuleSweepStatus.Clear, 0.125f, null, 0), ReadDenseScene(view, dimensions, 0.500001f));
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

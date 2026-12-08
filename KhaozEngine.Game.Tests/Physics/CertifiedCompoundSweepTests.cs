@@ -19,7 +19,7 @@ public sealed class CertifiedCompoundSweepTests
     internal static CompoundChild[] Pair() => [new(Box, new(Vector3.Zero, Cyclic)),
         new(CertifiedHullSweepTests.Tetrahedron(), Pose.At(new(2, 0, 0)))];
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CompoundDescendantsMatchSplitInstalledGeometry()
     {
         using var split = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -37,7 +37,7 @@ public sealed class CertifiedCompoundSweepTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void SupportedHullAndBoxCompoundAtRemoteRootCertifiesCompleteHit()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -106,7 +106,7 @@ public sealed class CertifiedCompoundSweepTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CompoundHitZeroCannotHideARefusedDescendant()
     {
         using var jolt = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -139,7 +139,7 @@ public sealed class CertifiedCompoundSweepTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CompoundClosedStationaryAndTangentialEventsMatchSplitLeaves()
     {
         foreach (int representation in new[] { 0, 1, 2 })

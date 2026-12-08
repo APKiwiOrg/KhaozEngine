@@ -441,12 +441,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             names = abi + math_cases
             run_managed([project], root, root)
 
-    def test_showcase_registration_requires_physics_and_a_named_passing_case(self):
+    def test_showcase_registration_requires_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
         project = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
         self.assertIn(project, managed(SCRIPTS.parents[1]))
-        self.assertNotIn(project, managed(SCRIPTS.parents[1], physics=False))
-        case = "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionConstructsAJoltWorld"
+        case = "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.DefaultSelectionConstructsAJoltWorld"
         suite = "showcase-physics"
         self.assertEqual(CHECK_RESULTS(results(suite, [case]), suite), 1)
         with self.assertRaises(ValueError):

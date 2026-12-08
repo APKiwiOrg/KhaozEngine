@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 [Trait("Issue", "2086")]
 public sealed class JoltFootprintSeamTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void FootprintObserverCopiesCompletedEvidenceFromTheRealLoan()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -95,7 +95,7 @@ public sealed class JoltFootprintSeamTests
         SupportFootprintResult Read() => view.QuerySupportFootprint(lease, request, members, joins);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void SuppliedFootprintWorkspaceReportsItsBoundedAttemptWithoutPublishing()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -137,7 +137,7 @@ public sealed class JoltFootprintSeamTests
         Assert.Equal(SupportCurvedWorkFailure.WorkLimit, completed.CurvedWork.Failure);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -196,7 +196,7 @@ public sealed class JoltFootprintSeamTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void NestedCaptureKeepsTheFirstPublishedFormForBothQueries()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -251,7 +251,7 @@ public sealed class JoltFootprintSeamTests
         Assert.NotEqual(first.FormIdentity, different.FormIdentity);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void BorrowingAnIneligibleFootprintLoanReportsItsReason(bool supplied)

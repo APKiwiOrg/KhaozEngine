@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Physics;
 public sealed class PhysicsWorldQueryTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void Raycast_HitsAStaticBox()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -22,7 +22,7 @@ public sealed class PhysicsWorldQueryTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void SweepCapsule_StopsBeforeAWall()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -44,7 +44,7 @@ public sealed class PhysicsWorldQueryTests
     });
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void SweepCapsule_AgainstACompoundOfConvexHulls_HitsWithoutThrowing()
     {
         var compound = new CompoundShape(new[]
@@ -68,7 +68,7 @@ public sealed class PhysicsWorldQueryTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ComputePenetration_PushesOutOfAnOverlap()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -83,7 +83,7 @@ public sealed class PhysicsWorldQueryTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RemoveStatic_StopsHits()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -100,7 +100,7 @@ public sealed class PhysicsWorldQueryTests
     /// Without the fix, pool corruption manifests within a few iterations as crashes or wrong raycast results.
     /// </summary>
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void TriangleMesh_AddRemoveStep_Repeatedly_NoCorruption()
     {
         // A flat quad (two triangles) forming a 2x2 m floor at z=5.
@@ -165,7 +165,7 @@ public sealed class PhysicsWorldQueryTests
     /// centered at the origin so the centroid is (0,0,0) and the static pose sets world position.
     /// </summary>
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ConvexHull_BlocksAndIsHitByQueries()
     {
         // 8 corners of a unit cube centered at origin in local space.
@@ -204,7 +204,7 @@ public sealed class PhysicsWorldQueryTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void Raycast_OnADynamicBody_ReportsNullBody()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -221,7 +221,7 @@ public sealed class PhysicsWorldQueryTests
     // Sweep-path counterpart of Raycast_OnADynamicBody_ReportsNullBody: SweepHit.Body shares the same seam type
     // and the same ResolveSeamHandle plumbing, so the sweep path needs its own regression coverage.
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void SweepCapsule_OnADynamicBody_ReportsNullBody()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -237,7 +237,7 @@ public sealed class PhysicsWorldQueryTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void Raycast_OnANonFirstStatic_ReportsThatStaticsOwnHandle()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
@@ -253,7 +253,7 @@ public sealed class PhysicsWorldQueryTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void Raycast_OnARemainingStatic_StaysResolvableAfterAnotherStaticIsRemoved()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

@@ -155,7 +155,7 @@ public class ConsumerStairBaseMountTests
     public static IEnumerable<object[]> DescentStarts() =>
         [[-0.30f], [-0.25f], [-0.20f], [-0.15f]];
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(DescentStarts))]
     public void WalksDownOffBaseStep_DropsToFlat_NotReseated(float startZ)
     {
@@ -203,7 +203,7 @@ public class ConsumerStairBaseMountTests
     // The base mount is CLEAN at every arrival phase and speed: no collapse-bob, bounded penetration, no backslide,
     // and it climbs to the top. Pre-fix the collapse-bob and penetration asserts are RED across most phases; the fix
     // makes all four green.
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(Phases))]
     public void BaseMount_ClimbsCleanly(bool run, float startZ)
     {

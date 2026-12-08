@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.Physics;
 public sealed class ConcurrentReadScratchTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void AFootprintQueryFromADiagnosticObserverDuringAnOuterFootprintLeavesBothResultsCorrect()
     {
         using var jolt = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -72,7 +72,7 @@ public sealed class ConcurrentReadScratchTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void AnExceptionLeavingAnOuterIntervalWithScratchAttachedStillReturnsIt()
     {
         using var jolt = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

@@ -225,7 +225,7 @@ public class ContactNavigationProofReuseTests
         }
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void SourcePublishesFootprintsWhenTheSelectedWorldHasNoReuseSession()
     {
         using var fixture = new ContactNavigationReuseFixture(physicsWins: true);

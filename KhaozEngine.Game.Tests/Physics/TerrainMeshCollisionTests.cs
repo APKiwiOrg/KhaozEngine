@@ -186,7 +186,7 @@ public class TerrainMeshCollisionTests
     // ---------------------------------------------------------------------
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ChunkTerrainCollision_Add_RegistersSurface_Remove_RemovesIt()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -259,7 +259,7 @@ public class TerrainMeshCollisionTests
     });
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void TerrainRaycast_At100Km_HitsTheFieldHeight_WithOnlyTheQueryQuantumLeft()
     {
         const float far = 100_000f;          // binade [65536, 131072): one float32 ULP is 7.8 mm
@@ -301,7 +301,7 @@ public class TerrainMeshCollisionTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void TerrainChunk_At100Km_IsAsPreciseAsTheSameChunkAtTheOrigin()
     {
         const float far = 100_000f, slope = 0.05f;
@@ -324,7 +324,7 @@ public class TerrainMeshCollisionTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void Grazing_capsule_probe_compares_chunk_local_and_old_absolute_bakes_at_origin_and_100km()
     {
         const float far = 100_000f;

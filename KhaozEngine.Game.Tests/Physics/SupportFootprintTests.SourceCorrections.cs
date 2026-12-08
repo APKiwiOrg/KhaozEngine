@@ -13,7 +13,7 @@ public partial class SupportFootprintTests
     public static IEnumerable<object[]> YawCrateRows() =>
         [[FootprintPartition.Boxes], [FootprintPartition.Hulls], [FootprintPartition.Mesh]];
 
-    [Theory, MemberData(nameof(YawCrateRows)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(YawCrateRows)), Trait("Category", "NativePhysics")]
     public void YawRotatedCrateEdgeKeepsVerticalWallsInCompleteQuery(FootprintPartition partition)
     {
         using var diagnostics = new SourceDiagnosticScope();

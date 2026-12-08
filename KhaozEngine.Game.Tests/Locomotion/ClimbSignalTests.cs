@@ -35,7 +35,7 @@ public class ClimbSignalTests
     const float Dt = 1f / 30f;
 
     // ---- Ascent: ClimbRate is positive through a continuous run, never negative ----
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void ContinuousAscent_StampsPositiveClimbRate_NeverNegative(bool run)
@@ -75,7 +75,7 @@ public class ClimbSignalTests
         // The stamped rate is exactly the paced cap where it fires (the honest grade-limited vertical rate).
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void AscentClimbRate_ConvergesToAchievedRiseRate_BelowTheCap_NeverExceedsIt()
     {
         // The ascent climb rate is an EWMA of the ACTUALLY-APPLIED per-tick rise, so it converges to the sim's TRUE
@@ -120,7 +120,7 @@ public class ClimbSignalTests
     }
 
     // ---- Descent: an ISOLATED step-down stamps the DISCRETE-STEP impulse (StepDeltaY < 0), NOT a continuous ClimbRate ----
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void IsolatedStepDown_StampsNegativeStepDelta_AndZeroClimbRate()
     {
         // Stepping off a lone raised platform is an ISOLATED step-down (flat ground beyond, no continuous grade), so it is
@@ -226,7 +226,7 @@ public class ClimbSignalTests
         return new TriangleMeshShape(v.ToArray(), idx.ToArray());
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void SingleRiserSeat_StampsZeroClimbRate()
     {
         // A lone riser onto a deep tread is a one-off mount, NOT a continuous run (no mountable riser ahead once
@@ -272,7 +272,7 @@ public class ClimbSignalTests
         Assert.Equal(0f, state.ClimbRateEwma, 6);       // and it is still 0 on the landing tick
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void JumpArcOverAStair_KeepsEwmaZero_ThroughTheBallisticRise()
     {
         // A jump is a ballistic RISE (vVel > 0) - the co-pace/EWMA block is gated on vVel <= 0, so it is skipped every
@@ -300,7 +300,7 @@ public class ClimbSignalTests
     }
 
     // ---- Determinism: two identical runs produce identical ClimbRate streams ----
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void ClimbRateStream_IsDeterministic_AcrossIdenticalRuns(bool run)

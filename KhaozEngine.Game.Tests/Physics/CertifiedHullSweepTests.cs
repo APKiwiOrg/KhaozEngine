@@ -17,7 +17,7 @@ public sealed class CertifiedHullSweepTests
     internal static ConvexHullShape Tetrahedron() => new([Vector3.Zero, new(2, 0, 0), new(0, 2, 0), new(0, 0, 2)]);
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void HullTetrahedronEmptyAabbCornerIsClear()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -26,7 +26,7 @@ public sealed class CertifiedHullSweepTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void HullFaceEdgeVertexAndInteriorUseInstalledTopology()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -43,7 +43,7 @@ public sealed class CertifiedHullSweepTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void HullIsolatedVertexTangencyAtOneThirdCannotBeSampledAway()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -58,7 +58,7 @@ public sealed class CertifiedHullSweepTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void FarHullAndMobilityExclusionsNoLongerPoisonClear()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

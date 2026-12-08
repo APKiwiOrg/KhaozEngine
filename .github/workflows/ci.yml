@@ -248,7 +248,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
           stage: ${{ env.KHAOZ_NATIVE_STAGE }}
-          enable-physics: ${{ env.REUSED_GATE != 'true' }}
       - name: Restore (full)
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: dotnet restore

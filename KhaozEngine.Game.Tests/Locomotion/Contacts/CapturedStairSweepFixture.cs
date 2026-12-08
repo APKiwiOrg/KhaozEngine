@@ -55,10 +55,6 @@ internal sealed class CapturedStairSweepFixture : IDisposable
     {
     }
 
-    internal CapturedStairSweepFixture(bool compound, Quaternion yaw, Vector3 origin, bool candidate)
-        : this(compound, yaw, origin, new SupportFootprintScene(candidate))
-    {
-    }
 
     CapturedStairSweepFixture(bool compound, Quaternion yaw, Vector3 origin, SupportFootprintScene scene)
     {

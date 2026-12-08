@@ -51,7 +51,7 @@ public partial class SupportFootprintTests
             if (!noOp) Assert.True(lease.GeometryGeneration > cold.GeometryGeneration);
             Assert.Equal(staticRevision, revisions.StaticGeometryGeneration);
             Assert.Equal(origin, lease.Origin);
-            PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+            PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongLease,
                 () => Capability(world).AssertFootprintCurrent(cold, lease));
             var next = Capability(world).QuerySupportFootprint(lease, Request(), members, joins);
             Assert.Equal(CapsuleFeatureStatus.Complete, next.Status);
@@ -99,7 +99,7 @@ public partial class SupportFootprintTests
         try
         {
             using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
-            PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+            PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongLease,
                 () => Capability(world).AssertFootprintCurrent(cold, lease));
             var next = Capability(world).QuerySupportFootprint(lease, Request(), members, joins);
             Assert.Equal(CapsuleFeatureStatus.Complete, next.Status);

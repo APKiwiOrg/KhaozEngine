@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class CertifiedCapsuleSweepTests
 {
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void StoredCoordinateDomainIncludesTheBoundaryAndRefusesTheNextFloat()
     {
@@ -24,7 +24,7 @@ public partial class CertifiedCapsuleSweepTests
         Refused(Read(world));
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void StoredCoordinateLimitFollowsTheBackendSelectionBoundary()
     {

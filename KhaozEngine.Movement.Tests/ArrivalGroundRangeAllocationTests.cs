@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Movement;
 public sealed class ArrivalGroundRangeAllocationTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void WarmCertifiedPreviewCapturesStaticEvidenceWithoutAllocation()
     {
         using var scene = new FlatArrivalScene(world: PhysicsBackendWorlds.CreateDefault(Vector3.Zero));

@@ -144,7 +144,6 @@ public class SupportQueryWorkerRestorationTests
                     Begin = () => { },
                     End = () => { },
                     Find = _ => { },
-                    CurvedWork = _ => { },
                     Ground = new(new(1, 2, 3), 4, 5, true),
                     Routes = new(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
                 };
@@ -199,7 +198,6 @@ public class SupportQueryWorkerRestorationTests
                 Begin = () => { },
                 End = () => { },
                 Find = _ => { },
-                CurvedWork = _ => { },
                 Routes = new(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
             };
             SupportQueryDiagnostics.Exchange(saved);

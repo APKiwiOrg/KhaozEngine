@@ -18,7 +18,7 @@ OVERLAYS = {
     'sql-server': ('server',),
     'water-kernel': ('tile-world-physics', 'tile-world-physics-floating-point'),
 }
-PHYSICS_BACKENDS = {f'KhaozEngine.Physics.{name}/KhaozEngine.Physics.{name}.csproj' for name in ('Bepu', 'Jolt')}
+PHYSICS_ADAPTER = 'KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj'
 PHYSICS_CANARY = 'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj'
 PHYSICS_ABI_SCOPE_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world', 'worldmath', 'worldstore')
 PHYSICS_RUNTIME_GLOBS = {
@@ -30,7 +30,7 @@ PHYSICS_RUNTIME_GLOBS = {
 
 
 def uses_physics(graph, roots):
-    return any(graph[root] & PHYSICS_BACKENDS for root in roots)
+    return PHYSICS_ADAPTER in closure(graph, roots)
 
 
 def closure(graph, projects):
@@ -250,6 +250,7 @@ def main():
         native_test_rids = sorted(set(physics_rids) | ({'linux-x64'} if world_data_tests else set()))
         if args.include_candidate_gate and physics_rids:
             build = sorted(set(build) | {PHYSICS_CANARY})
+            tests = sorted(set(tests) | {PHYSICS_CANARY})
         if args.solutions:
             args.solutions.mkdir(parents=True, exist_ok=True)
             write_solution(args.solutions / 'product.slnx', build)

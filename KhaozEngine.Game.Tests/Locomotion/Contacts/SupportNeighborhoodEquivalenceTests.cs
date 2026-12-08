@@ -19,7 +19,7 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public partial class SupportNeighborhoodEquivalenceTests(ITestOutputHelper output)
 {
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void NeighborhoodsAndSupportMatchTheRecordedFixture()
     {
         var lines = new List<string>();

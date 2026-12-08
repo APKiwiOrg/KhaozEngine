@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Physics;
 public sealed class PhysicsWorldDeterminismTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void HeadlessStepRepeatsRayAndSweepBitExactly()
     {
         var first = RunOnce();

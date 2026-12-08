@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 [Collection("AllocSensitive")]
 public sealed class JoltFootprintLifetimeTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void QueryInAnotherWorldDoesNotRetainDisposedWorldEvidence()
     {
         WeakReference address = CaptureDisposedWorldAddress();

@@ -44,7 +44,7 @@ public class PhysicsRebaseTests
     // Test 7: the round trip is bit-exact and Origin moves with the contents.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void Rebase_RoundTrip_RestoresEveryPoseBitExactly()
     {
@@ -81,7 +81,7 @@ public class PhysicsRebaseTests
 
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void Rebase_SleepingBodyOnAStatic_StaysAsleepAndDoesNotMove()
     {
@@ -122,7 +122,7 @@ public class PhysicsRebaseTests
     // Test 8: contacts survive a shift into a far destination.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void Rebase_SettledStack_KeepsItsContacts()
     {
@@ -152,7 +152,7 @@ public class PhysicsRebaseTests
     // that attribution stops being an inference.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void Rebase_IntoASmallFrame_HasNoDriftTermUnlikeA100KmOne()
     {
@@ -188,7 +188,7 @@ public class PhysicsRebaseTests
     // sweep covers because it enumerates every allocated set rather than the active one).
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void Rebase_HingeAndSlider_KeepTheirJointsAndTheirWorldAnchors()
     {
@@ -231,7 +231,7 @@ public class PhysicsRebaseTests
     // Test 10: statics move, so the same query at the translated coordinate answers identically.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void Rebase_Statics_AnswerTheSameQueryAtTheTranslatedCoordinate()
     {
@@ -255,7 +255,7 @@ public class PhysicsRebaseTests
     // the ones already there - silently, and only for the chunks that streamed in late.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void StreamingSinks_AddIntoARebasedWorld_AtTheReducedPose()
     {

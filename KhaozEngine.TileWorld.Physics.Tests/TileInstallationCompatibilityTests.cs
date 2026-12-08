@@ -39,7 +39,7 @@ public class TileInstallationCompatibilityTests(ITestOutputHelper output)
         Assert.DoesNotContain('\r', RegistrationJson(includeAll: true));
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void AllTrueAndDefaultMatchRegistrationBaselineAndBakeBytes()
     {
         string baseline = Encoding.UTF8.GetString(ReadFixture("json"));

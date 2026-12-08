@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class SupportFootprintProofReuseSafetyTests
 {
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void JoinWordBoundaryKeepsTheCompleteFootprint()
     {
         using var fixture = new SupportFootprintProofReuseFixture(PhysicsBackendWorlds.CreateDefault(Vector3.Zero), empty: true);

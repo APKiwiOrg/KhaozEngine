@@ -13,8 +13,8 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    [NativeFact]
-    [Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "Native")]
+    [Trait("Category", "NativePhysics")]
     public void JoltFootSupportFindRefusesAWorkLimitedFootprint()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

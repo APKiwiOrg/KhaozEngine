@@ -14,7 +14,7 @@ public class CapsuleFeaturePolyhedronTests
     static readonly Rational NormalCeiling = new(1, 100000);
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void BoxTopFaceReturnsTheIsolatedLowerAxisEndpoint()
     {
         using var scene = new Scene(UnitBox(), Pose.Identity,
@@ -26,7 +26,7 @@ public class CapsuleFeaturePolyhedronTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void BoxTopWestEdgeReturnsBothFiniteIncidentFaces()
     {
         using var scene = new Scene(UnitBox(), Pose.Identity,
@@ -41,7 +41,7 @@ public class CapsuleFeaturePolyhedronTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void BoxTopWestNorthVertexReturnsAllThreeIncidentFaces()
     {
         using var scene = new Scene(UnitBox(), Pose.Identity,
@@ -58,7 +58,7 @@ public class CapsuleFeaturePolyhedronTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void TranslatedBoxUsesInstalledTargetPositionInTheQueryFrame()
     {
         using var scene = new Scene(UnitBox(), Pose.At(new Vector3(54, 1.5f, -98)),
@@ -70,7 +70,7 @@ public class CapsuleFeaturePolyhedronTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ExactQuaternionCycleRotatesTheAsymmetricBoxExtents()
     {
         Quaternion cycle = new(0.5f, 0.5f, 0.5f, 0.5f);
@@ -114,7 +114,7 @@ public class CapsuleFeaturePolyhedronTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CompoundChildTranslationDoesNotIncludeAnUnrelatedFarLeaf()
     {
         var compound = new CompoundShape(
@@ -133,7 +133,7 @@ public class CapsuleFeaturePolyhedronTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void DisconnectedCompoundEdgesWithEqualMinimaAreAmbiguous()
     {
         var compound = new CompoundShape(
@@ -153,7 +153,7 @@ public class CapsuleFeaturePolyhedronTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ZeroLengthCapsuleHasAnIsolatedWestWallFaceWitness()
     {
         using var scene = new Scene(UnitBox(), Pose.Identity,
@@ -165,7 +165,7 @@ public class CapsuleFeaturePolyhedronTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void BoxUndersideUsesTheUpperAxisEndpointAndDownwardFace()
     {
         using var scene = new Scene(UnitBox(), Pose.Identity,
@@ -177,7 +177,7 @@ public class CapsuleFeaturePolyhedronTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void AxisStrictlyInsideTheSolidReturnsUnresolvedWithoutOutput()
     {
         using var scene = new Scene(UnitBox(), Pose.Identity,
@@ -188,7 +188,7 @@ public class CapsuleFeaturePolyhedronTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CurvedSphereTargetReturnsUnsupportedWithoutOutput()
     {
         using var scene = new Scene(new SphereShape(0.5f), Pose.Identity,
@@ -199,7 +199,7 @@ public class CapsuleFeaturePolyhedronTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ZeroFaceCapacityReportsOneRequiredFaceWithoutAnyWrite()
     {
         using var scene = new Scene(UnitBox(), Pose.Identity,

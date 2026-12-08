@@ -8,17 +8,17 @@ using static KhaozEngine.Tests.Physics.StaticMutationLeaseChecks;
 
 namespace KhaozEngine.Tests.Physics;
 
-[Trait("Category", "PhysicsParity")]
+[Trait("Category", "NativePhysics")]
 public sealed class JoltStaticMutationLeaseTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void AcquisitionAlonePreservesBothGenerationsAndCapturesTheCompleteOwner()
     {
         using var world = Create();
         StaticMutationLeaseChecks.AcquisitionAlonePreservesBothGenerationsAndCapturesTheCompleteOwner(world);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void StaticEditsKeepTheirExactRevisionHooksInsideAndOutsideTheLease(bool leased)
@@ -28,7 +28,7 @@ public sealed class JoltStaticMutationLeaseTests
             missingRemovalAdvancesGeneration: false);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void AnActiveReadRefusesAcquisitionBeforeEitherGenerationChanges(bool explicitLease)
@@ -38,49 +38,49 @@ public sealed class JoltStaticMutationLeaseTests
             () => explicitLease ? Read(world) : world.EnterQuery());
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void NestedMutationAndExplicitReadLeasesAreRefusedWithoutShorteningTheWriter()
     {
         using var world = Create();
         StaticMutationLeaseChecks.NestedMutationAndExplicitReadLeasesAreRefusedWithoutShorteningTheWriter(world);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void ReadLeaseHoldsOutAWriterUntilRelease()
     {
         using var world = Create();
         StaticMutationLeaseChecks.ReadLeaseHoldsOutAWriterUntilRelease(world);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void ACompletedStaticEditHoldsReadersOutUntilMetadataPublication()
     {
         using var world = Create();
         StaticMutationLeaseChecks.ACompletedStaticEditHoldsReadersOutUntilMetadataPublication(world);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void WrongThreadCannotInspectOrReleaseTheWriter()
     {
         using var world = Create();
         StaticMutationLeaseChecks.WrongThreadCannotInspectOrReleaseTheWriter(world);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void ExpiredLeaseCannotCertifyOrReleaseAReplacementLease()
     {
         using var world = Create();
         StaticMutationLeaseChecks.ExpiredLeaseCannotCertifyOrReleaseAReplacementLease(world);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void AComposingFailureReleasesTheWriterWithoutRollingBackItsEdits()
     {
         using var world = Create();
         StaticMutationLeaseChecks.AComposingFailureReleasesTheWriterWithoutRollingBackItsEdits(world);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void InvalidatedWriterRefusesUseButDisposalStillReleasesTheGate(bool disposeOwner)
@@ -90,21 +90,21 @@ public sealed class JoltStaticMutationLeaseTests
             releaseRejectsStaleWriter: false);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void FailedAcquisitionOnADisposedOwnerDoesNotLeakTheWriter()
     {
         using var world = Create();
         StaticMutationLeaseChecks.FailedAcquisitionOnADisposedOwnerDoesNotLeakTheWriter(world);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void BorrowedViewsRetainReadCapabilitiesWithoutExposingMutation()
     {
         using var world = Create();
         StaticMutationLeaseChecks.BorrowedViewsRetainReadCapabilitiesWithoutExposingMutation(world);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void StaticEditsInvalidateInstalledSupportAndCertifiedSweepEvidence(bool leased)
@@ -113,7 +113,7 @@ public sealed class JoltStaticMutationLeaseTests
         StaticMutationLeaseChecks.StaticEditsInvalidateInstalledSupportAndCertifiedSweepEvidence(world, leased);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void UnrepresentableStaticLeavesEvidenceCurrentAndReleasesItsWriter(bool leased)
@@ -135,7 +135,7 @@ public sealed class JoltStaticMutationLeaseTests
         Assert.Equal(CapsuleSweepStatus.Hit, Sweep(world).Status);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void RejectedNativeInstallationPreservesEvidenceAndReleasesItsWriter(bool leased)

@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Physics;
 public sealed class SupportFootprintInstallationParityTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void HullAndNestedCurveRetainTheirIndependentInstalledGeometry()
     {
         var hull = new ConvexHullShape([Vector3.Zero, new(2, 0, 0), new(0, 1, 0), new(0, 0, 3), new(0.25f, 0.125f, 0.25f)]);
@@ -30,7 +30,7 @@ public sealed class SupportFootprintInstallationParityTests
         AssertCurveCertificate(scene, owner, part);
     }
 
-    [Theory, InlineData(false), InlineData(true), Trait("Category", "PhysicsParity")]
+    [Theory, InlineData(false), InlineData(true), Trait("Category", "NativePhysics")]
     public void LeafOrderKeepsNestedCurvesOutOfThePolygonCapture(bool mixed)
     {
         var curve = new CapsuleShape(0.25f, 0.5f);

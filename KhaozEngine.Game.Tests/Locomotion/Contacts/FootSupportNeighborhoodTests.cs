@@ -87,7 +87,7 @@ public class FootSupportNeighborhoodTests
         (double Lo, double Hi) singlePlanes = AxisSidePlanes(one, ["roof"], side, x);
         (double Lo, double Hi) splitPlanes = AxisSidePlanes(two, ["left", "right"], side, x);
         double gap = Math.Max(singlePlanes.Hi, splitPlanes.Hi) - Math.Min(singlePlanes.Lo, splitPlanes.Lo);
-        if (degrees == 45 && one.Physics is JoltPhysicsWorld)
+        if (degrees == 45)
         {
             Assert.Equal(InstalledGrade(one.InstalledFaces("roof"), single, query.CosMaxSlope), single.Status);
             Assert.Equal(InstalledGrade(two.InstalledFaces("left").Concat(two.InstalledFaces("right")),
@@ -351,32 +351,25 @@ public class FootSupportNeighborhoodTests
             pose.Position;
         StaticHandle handle = leaning["cylinder"];
         SupportSample sample = Find(leaning, Query(-0.25f, 0, 1));
-        if (leaning.Physics is JoltPhysicsWorld)
-        {
-            var basis = InstalledPoseOracle.NormalizedIdeal(pose.Orientation);
-            var authoredAxis = SupportNeighborhoodOracle.ToOracleVector(basis.Y);
-            var authoredCentre = SupportNeighborhoodOracle.ToOracleVector(InstalledPoseOracle.V.From(pose.Position) +
-                basis.Y * R.From(length / 2.0));
-            axis = new(authoredAxis.X, authoredAxis.Y, authoredAxis.Z);
-            centre = new(authoredCentre.X, authoredCentre.Y, authoredCentre.Z);
-            var faces = new List<PhysicsEvidenceFace>();
-            var evidence = (IPhysicsStaticEvidence)leaning.Physics;
-            Assert.Equal(PhysicsEvidenceStatus.Complete, evidence.CaptureStaticEvidence(leaning.Lease, new(-2), new(2),
-                1, (in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> _) => { faces.Add(face); return true; }));
-            PhysicsEvidenceFace installed = Assert.Single(faces);
-            Assert.Equal(handle, installed.Static);
-            Assert.Equal(PhysicsEvidenceKind.Cylinder, installed.Kind);
-            var installedAxis = new FootSupportScene.Point(InstalledPoseOracle.JoltRepresented(installed.Pose.Orientation).Y.AsSingle());
-            var (represented, installedNormal) = CylinderSide(installedAxis, new(installed.Pose.Position), radius);
-            var (authored, authoredNormal) = CylinderSide(axis, centre, radius);
-            AssertSupport(SupportStatus.Steep, represented, handle, sample);
-            Assert.InRange(Math.Abs(authored - represented), 0,
-                installed.AuthoredDriftMetres / Math.Min(installedNormal, authoredNormal));
-            return;
-        }
-        var (expected, ny) = CylinderSide(axis, centre, radius);
-        Assert.True(ny > 0 && ny < CosMaxSlope, $"The side normal Y {ny} is steep.");
-        AssertSupport(SupportStatus.Steep, expected, handle, sample);
+        var basis = InstalledPoseOracle.NormalizedIdeal(pose.Orientation);
+        var authoredAxis = SupportNeighborhoodOracle.ToOracleVector(basis.Y);
+        var authoredCentre = SupportNeighborhoodOracle.ToOracleVector(InstalledPoseOracle.V.From(pose.Position) +
+            basis.Y * R.From(length / 2.0));
+        axis = new(authoredAxis.X, authoredAxis.Y, authoredAxis.Z);
+        centre = new(authoredCentre.X, authoredCentre.Y, authoredCentre.Z);
+        var faces = new List<PhysicsEvidenceFace>();
+        var evidence = (IPhysicsStaticEvidence)leaning.Physics;
+        Assert.Equal(PhysicsEvidenceStatus.Complete, evidence.CaptureStaticEvidence(leaning.Lease, new(-2), new(2),
+            1, (in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> _) => { faces.Add(face); return true; }));
+        PhysicsEvidenceFace installed = Assert.Single(faces);
+        Assert.Equal(handle, installed.Static);
+        Assert.Equal(PhysicsEvidenceKind.Cylinder, installed.Kind);
+        var installedAxis = new FootSupportScene.Point(InstalledPoseOracle.JoltRepresented(installed.Pose.Orientation).Y.AsSingle());
+        var (represented, installedNormal) = CylinderSide(installedAxis, new(installed.Pose.Position), radius);
+        var (authored, authoredNormal) = CylinderSide(axis, centre, radius);
+        AssertSupport(SupportStatus.Steep, represented, handle, sample);
+        Assert.InRange(Math.Abs(authored - represented), 0,
+            installed.AuthoredDriftMetres / Math.Min(installedNormal, authoredNormal));
     }
 
     static (double Height, double NormalY) CylinderSide(FootSupportScene.Point axis, FootSupportScene.Point centre,
@@ -392,7 +385,7 @@ public class FootSupportNeighborhoodTests
 
     // A log of radius 0.3 lying along X. Its top line is a walkable tangent element at its centre plus the radius.
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void LyingLogSupportsItsTopLine()
     {
         const float radius = 0.3f, length = 2;
@@ -514,12 +507,12 @@ public class FootSupportNeighborhoodTests
     }
 
     static Dictionary<StaticHandle, float>? TerrainDrift(FootSupportScene scene, int pieces) =>
-        scene.Physics is JoltPhysicsWorld ? Enumerable.Range(0, pieces).Select(i => scene[$"piece{i}"])
-            .ToDictionary(handle => handle, scene.InstallationDrift) : null;
+        Enumerable.Range(0, pieces).Select(i => scene[$"piece{i}"])
+            .ToDictionary(handle => handle, scene.InstallationDrift);
 
     static OracleFace[]? TerrainFaces(FootSupportScene scene, int pieces) =>
-        scene.Physics is JoltPhysicsWorld ? Enumerable.Range(0, pieces).SelectMany(i => scene.InstalledFaces($"piece{i}"))
-            .ToArray() : null;
+        Enumerable.Range(0, pieces).SelectMany(i => scene.InstalledFaces($"piece{i}"))
+            .ToArray();
 
     sealed class TerrainWinnerOracle
     {

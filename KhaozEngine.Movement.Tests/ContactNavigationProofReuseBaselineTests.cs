@@ -28,7 +28,7 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
         _ => 8,
     };
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(Matrix))]
     public void SourceAndDirectionOrderDoNotChangeBakeBytes(string fixture, string historicalHash, int degree)
     {

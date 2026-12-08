@@ -133,7 +133,7 @@ public partial class SupportFootprintTests
         var gained = new List<string>();
         foreach (SupportCostRow row in CostRows())
         {
-            using var scene = new WorldFormScene(row, useJolt: true);
+            using var scene = new WorldFormScene(row);
             scene.Checked($"{row.Name} cold", out _);
             scene.Checked($"{row.Name} warm", out _);
             scene.CheckedFootprint($"{row.Name} raw members");

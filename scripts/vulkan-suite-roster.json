@@ -805,25 +805,19 @@
       ]
     },
     {
-      "assembly": "KhaozEngine.Game.Tests",
+      "assembly": "KhaozEngine.Physics.Jolt.Tests",
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
-        "KhaozEngine.Tests.Physics.AuthoredAddressInventoryTests.PartitionedHullMapsTheOuterBoundaryToTheAuthoredInventory",
-        "KhaozEngine.Tests.Physics.ClosedFootprintProposalTests.ADownwardProposalIncludesBothExactEndpoints"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Showcase.Tests",
-      "reason": "Set KE_NATIVE_PHYSICS=1 with a staged physics library.",
-      "methods": [
-        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionConstructsAJoltWorld"
+        "KhaozEngine.Tests.Physics.Jolt.BackendUnavailableTests.PhysicsLibraryLoadingRequiresACompatibleAsset",
+        "KhaozEngine.Tests.Physics.Jolt.PhysicsBatchTests.PhysicsRecordsMatchC11SizeAndFieldOffsets",
+        "KhaozEngine.Tests.Physics.Jolt.RigidMotionTuningTests.InitialVelocitySurvivesTheFirstStepWithoutForces"
       ]
     },
     {
       "assembly": "KhaozEngine.Showcase.Tests",
       "reason": "Requires a supported RID with no staged native library.",
       "methods": [
-        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionRefusesAMissingLibrary"
+        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.DefaultSelectionRefusesAMissingLibrary"
       ]
     },
     {

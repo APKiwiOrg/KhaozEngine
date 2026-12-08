@@ -13,7 +13,7 @@ public sealed class ContactTerrainAperturePrecisionTests
     const float Gap = 1f / 8192;
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void NarrowApertureKeepsTheTouchAndExcludesTheGapBeyondTheAudit()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -51,7 +51,7 @@ public sealed class ContactTerrainAperturePrecisionTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void NarrowApertureRejectsAnImpossibleCornerTouch()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

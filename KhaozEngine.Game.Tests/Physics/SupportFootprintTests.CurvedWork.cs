@@ -19,12 +19,12 @@ public partial class SupportFootprintTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CurvedWorkRefusesBeforePublishingEitherSpan(bool diagnostics) =>
         JoltCurvedWorkRefusesBeforePublishingEitherSpan(diagnostics);
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CertifiedCurvedStrataFitTheCumulativeQueryCeiling()
     {
         string[] strata = ["sphere-apex", "sphere-flank", "sphere-axis-tangent", "sphere-disc-tangent",
@@ -68,7 +68,7 @@ public partial class SupportFootprintTests
             }
             using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             var observations = new System.Collections.Generic.List<SupportCurvedWorkObservation>();
-            var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true) with { CurvedWork = observations.Add });
+            var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
             bool observePasses = row == "below-band";
             var sourcePasses = new System.Collections.Generic.List<int>();
             int passes = 0;
@@ -167,12 +167,12 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CurvedWorkObserverRestoresNestedScopesAndKeepsCallbackQueriesIndependent() =>
         JoltCurvedWorkObserverRestoresNestedScopes();
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CurvedWorkConcurrentObserversAndOwnersStayIndependent() =>
         JoltCurvedWorkConcurrentObserversStayIndependent();
 

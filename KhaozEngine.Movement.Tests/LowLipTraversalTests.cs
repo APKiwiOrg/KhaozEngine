@@ -35,7 +35,7 @@ public class LowLipTraversalTests
 
     public static IEnumerable<object[]> LipHeights() => [[0.04f, 1f], [0.05f, 1f], [0.06f, 1f], [0.1f, 9f]];
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(EdgeCases))]
     public void BakeAcceptsEdgesBesideTheLip(float fromX, float toX)
     {
@@ -49,7 +49,7 @@ public class LowLipTraversalTests
         Assert.True(nav.AllowsSegment(from, to));
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void RouteCrossesOntoTheDeck()
     {
         using IPhysicsWorld world = LipWorld();
@@ -61,7 +61,7 @@ public class LowLipTraversalTests
         Assert.Equal(NavPathStatus.Complete, route.Status);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void BodySetOnTheDeckStaysOnIt()
     {
         using IPhysicsWorld world = LipWorld();
@@ -78,7 +78,7 @@ public class LowLipTraversalTests
         Assert.InRange(body.Position.Y - Tuning.CapsuleHalfHeight, DeckTop - 0.001f, DeckTop + 0.001f);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(WalkPaces))]
     public void LiveBodyMountsTheLipAtWalkPace(float walkSpeed)
     {
@@ -92,7 +92,7 @@ public class LowLipTraversalTests
 
     // Task 3's lip height sweep: lips that sank the body (0.04 and 0.05 m at 1 m/s, 0.1 m at 9 m/s) and the 0.06 m
     // lip that stalled it at the edge at 1 m/s.
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(LipHeights))]
     public void LiveBodyMountsLowLipsUpToATenthOfAMetre(float lip, float walkSpeed)
     {

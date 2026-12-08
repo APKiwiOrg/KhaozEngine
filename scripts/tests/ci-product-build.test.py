@@ -53,7 +53,7 @@ def check_solution_destination_alias(scratch):
         raise
 
     selected = plan(False, ['game'], alias)
-    assert projects(alias / 'product.slnx') == selected['build_roots']
+    assert sorted(projects(alias / 'product.slnx')) == selected['build_roots']
 
 
 def check_test_stage_routing(matcher, rules, scratch):
@@ -64,13 +64,17 @@ def check_test_stage_routing(matcher, rules, scratch):
     ):
         full, segments, _ = matcher.select(rules, [path])
         assert not full
-        assert {'physics', 'server', 'map-doc-physics', 'floating-point',
+        assert {'physics-jolt', 'server', 'map-doc-physics', 'floating-point',
                 'tile-world-physics-floating-point'} <= set(segments), (path, segments)
 
     full, segments, _ = matcher.select(rules, ['KhaozEngine.WorldMap/Source.cs'])
     assert not full and 'physics' not in segments
     plan_work = scratch / 'solutions'
-    linux = plan(False, ['physics'], plan_work)
+    linux = plan(False, ['physics-jolt'], plan_work)
+    adapter = 'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj'
+    assert adapter in linux['test_roots']
+    retained = plan(False, ['render'], plan_work, subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip())
+    assert not retained['native'] and adapter in retained['test_roots'], retained
     water = plan(False, ['water-kernel'], plan_work)
     assert linux['physics_rids'] == ['linux-x64']
     assert water['physics_rids'] == ['linux-x64', 'osx-arm64']
@@ -101,22 +105,24 @@ def check_test_stage_routing(matcher, rules, scratch):
     (stage / 'lib/osx-arm64').mkdir()
     (stage / 'lib/win-x64').mkdir()
     (stage / 'inventory.json').touch()
-    for rid, stage_plan, retained in (
-        ('linux-x64', linux, 'yes'),
-        ('linux-x64', world_data, 'no'),
-        ('linux-x64', world_data, 'yes'),
-        ('win-x64', {**foundation, 'pr_physics_rids': ['win-x64']}, 'yes'),
+    for route, rid, stage_plan, available in (
+        ('retained-physics', 'linux-x64', retained, 'yes'),
+        ('missing-world-data', 'linux-x64', world_data, 'no'),
+        ('retained-world-data', 'linux-x64', world_data, 'yes'),
+        ('retained-pr', 'win-x64', {**foundation, 'pr_physics_rids': ['win-x64']}, 'yes'),
     ):
-        destination = scratch / f'retained-{rid}-{retained}-{len(stage_plan["world_data_tests"])}'
+        destination = scratch / route
         result = subprocess.run(
             ['bash', 'scripts/ci-product-physics-stage.sh', str(destination)],
             input=json.dumps(stage_plan), text=True, capture_output=True, cwd=ROOT,
             env={**os.environ, 'KE_NATIVE_STAGE_RESOLVER': str(fake),
-                 'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': retained},
+                 'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': available},
         )
         assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout)['native'] == (retained == 'no')
-        assert (destination / rid / 'inventory.json').is_file() == (retained == 'yes')
+        routed = json.loads(result.stdout)
+        assert routed['native'] == (available == 'no')
+        assert routed['test_roots'] == stage_plan['test_roots']
+        assert (destination / rid / 'inventory.json').is_file() == (available == 'yes')
         assert (destination / 'qualification' / f'{rid}.json').is_file() == (rid == 'win-x64')
     candidate = {**foundation, 'candidate': True}
     for retained in ('yes', 'no'):
@@ -237,7 +243,6 @@ def check_bench_physics_staging(workflow, graph):
         for call in test_calls:
             project = call[1]
             if project in graph and graph[project] & {
-                'KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj',
                 'KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj',
             }:
                 assert action in body[:call.start()], (name, project)
@@ -756,7 +761,7 @@ def main():
         tests = projects(scratch / 'tests.slnx')
         assert sorted(roots) == sorted(canonical + outside)
         assert len(roots) == len(set(roots))
-        assert len(tests) == 46 and len(outside) == 19
+        assert len(tests) == 47 and len(outside) == 18
         assert sum(item['role'] == 'compile' for item in manifest.values()) - len(outside) == 12
         assert set(tests) == set(full['test_roots'])
         assert not set(tests) & set(outside)

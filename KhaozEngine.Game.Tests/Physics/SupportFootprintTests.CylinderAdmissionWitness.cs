@@ -18,7 +18,7 @@ public partial class SupportFootprintTests
     public static IEnumerable<object[]> CylinderEndAdmissionRows() =>
         [[0xbf333332u], [0xbf333333u], [0xbf333334u]];
 
-    [Theory, MemberData(nameof(CylinderEndAdmissionRows)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(CylinderEndAdmissionRows)), Trait("Category", "NativePhysics")]
     public void CylinderEndTangencyHasAnAttainedFiniteAdmissionWitness(uint bits)
     {
         float x = BitConverter.Int32BitsToSingle(unchecked((int)bits));
@@ -30,7 +30,7 @@ public partial class SupportFootprintTests
         foreach (bool capsule in new[] { false, true })
             AssertCylinderAdmissionPayload(capsule, x);
         Assert.Equal(SupportStatus.Walkable, interior.Sample.Status);
-        Assert.Equal(ContactFollowupEndWorkTests.EndStatus(x, true), row.Sample.Status);
+        Assert.Equal(ContactFollowupEndWorkTests.EndStatus(x), row.Sample.Status);
         Assert.Equal(CapsuleFeatureStatus.Complete, row.Work.FootprintStatus);
         Assert.Equal(SupportCurvedWorkFailure.None, row.Work.Failure);
         Assert.Equal(CapsuleFeatureStatus.Complete, interior.Work.FootprintStatus);
@@ -41,7 +41,7 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CylinderAdmissionWitnessKeepsTheInteriorPublicResult()
     {
         AssertCylinderAdmissionPayload(false, -0.25f);
@@ -50,8 +50,8 @@ public partial class SupportFootprintTests
 
     void AssertCylinderAdmissionPayload(bool capsule, float axis)
     {
-        string bits = CylinderAdmissionSnapshot.Read(capsule, axis, true);
-        Assert.Equal(bits, CylinderAdmissionSnapshot.Read(capsule, axis, true));
+        string bits = CylinderAdmissionSnapshot.Read(capsule, axis);
+        Assert.Equal(bits, CylinderAdmissionSnapshot.Read(capsule, axis));
         _output.WriteLine($"Jolt capsule {capsule}, axis {axis:R}, SHA256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(bits)))}");
     }
 

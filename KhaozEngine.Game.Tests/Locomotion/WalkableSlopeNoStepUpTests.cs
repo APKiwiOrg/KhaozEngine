@@ -39,7 +39,7 @@ public class WalkableSlopeNoStepUpTests
         return new TriangleMeshShape(v.ToArray(), idx.ToArray());
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void WalkableSlope_ClimbsSmoothly_NoStepUpForwardTeleport(bool run)

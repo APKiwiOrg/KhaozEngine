@@ -12,14 +12,10 @@ public partial class CertifiedCapsuleSweepTests
     static readonly BoxShape Box = new(new Vector3(0.5f));
     static readonly CapsuleShape Capsule = new(0.25f, 1f);
 
-    public static IEnumerable<object[]> SweepBackends() => PhysicsBackendWorlds.Backends();
-
-    internal static IPhysicsWorld CreateSweepWorld(bool jolt) => PhysicsBackendWorlds.Create(jolt, Vector3.Zero);
-
     internal static StaticHandle InstallOverFaceCapHull(IPhysicsWorld world, Pose pose) =>
         world.AddStatic(CertifiedGeneralSweepFixture.OverFaceCapHull(), pose);
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void EmptyOwnerCertifiesTheWholeRequest()
     {
@@ -27,7 +23,7 @@ public partial class CertifiedCapsuleSweepTests
         Clear(Read(world), 4);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void EmptySelectedViewUsesItsRealOwnerLease()
     {
@@ -36,7 +32,7 @@ public partial class CertifiedCapsuleSweepTests
         Clear(Read(view), 4);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void StaticBoxEntryHasAContainingMetreBracket()
     {
@@ -45,7 +41,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(world), 1.25);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void ReversedInsertionOrderKeepsTheAggregateResult()
     {
@@ -60,7 +56,7 @@ public partial class CertifiedCapsuleSweepTests
         Assert.Equal(first, Read(b, delta: new(10, 0, 0)));
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void ExcludingTheNearestBoxLeavesTheNextRealHit()
     {
@@ -71,7 +67,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(view, delta: new(10, 0, 0)), 3.25);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void ThinInteriorColliderIsNotLostBetweenClearEndpoints()
     {
@@ -80,7 +76,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(world), 1.71875);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void CeilingHitIncludesTheFullCapsuleHeight()
     {
@@ -89,7 +85,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(world, pose: Pose.At(new(0, -2, 0)), delta: new(0, 4, 0)), 0.75);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void ASeparatedBedCannotMaskTheSideWall()
     {
@@ -99,7 +95,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(world, pose: Pose.At(new(-2, 0.001f, 0))), 1.25);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void InitialOverlapHasNoForwardClearPrefix()
     {
@@ -110,7 +106,7 @@ public partial class CertifiedCapsuleSweepTests
         Assert.Equal(0f, result.ImpactDistance);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void InitialTangencyMovingAwayIsStillAClosedHit()
     {
@@ -121,7 +117,7 @@ public partial class CertifiedCapsuleSweepTests
         Assert.Equal(0f, result.ImpactDistance);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void ZeroDisplacementDistinguishesClearFromContact()
     {
@@ -131,7 +127,7 @@ public partial class CertifiedCapsuleSweepTests
         Contains(Read(world, pose: Pose.Identity, delta: Vector3.Zero), 0);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void UnencodableEndpointRemainsAComposedRefusal()
     {
@@ -140,7 +136,7 @@ public partial class CertifiedCapsuleSweepTests
         Refused(Read(world, pose: Pose.At(new(-1.75f, -2, 0)), delta: new(1, 2, 0)));
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void UnsupportedSelectedBoundsRefuseEvenOutsideTheRawAperture()
     {
@@ -150,7 +146,7 @@ public partial class CertifiedCapsuleSweepTests
         Refused(Read(world));
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void RotatedSelectedBoxesHaveIndependentFarBounds()
     {
@@ -159,7 +155,7 @@ public partial class CertifiedCapsuleSweepTests
         Clear(Read(world), 4);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void UnsupportedQueryOrientationIsNotTreatedAsUpright()
     {
@@ -167,7 +163,7 @@ public partial class CertifiedCapsuleSweepTests
         Refused(Read(world, pose: new Pose(new(-2, 0, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.5f))));
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void InvalidQueriesDoNotInvalidateOtherwiseCurrentEvidence()
     {

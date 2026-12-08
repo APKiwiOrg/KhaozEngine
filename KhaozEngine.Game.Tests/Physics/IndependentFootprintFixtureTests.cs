@@ -12,7 +12,7 @@ public sealed class IndependentFootprintFixtureTests
 {
     public static IEnumerable<object[]> FixtureRows() => [[false], [true]];
 
-    [Theory, MemberData(nameof(FixtureRows)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(FixtureRows)), Trait("Category", "NativePhysics")]
     public void AuthoredFixtureDerivesInstalledNeighborhoodAndSlopeBounds(bool curved)
     {
         PhysicsShape shape = curved ? new SphereShape(0.5f) : new BoxShape(new(0.5f));
@@ -37,7 +37,7 @@ public sealed class IndependentFootprintFixtureTests
 
     public static IEnumerable<object[]> CylinderRows() => [[false], [true]];
 
-    [Theory, MemberData(nameof(CylinderRows)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(CylinderRows)), Trait("Category", "NativePhysics")]
     public void BaseAlignedCylinderFixtureKeepsBothCapPlanes(bool rotated)
     {
         var basePoint = new Vector3(2, -1, 3);
@@ -79,7 +79,7 @@ public sealed class IndependentFootprintFixtureTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void AuthoredFixtureRefusesCompoundBeforeInstallingAnyLeaf()
     {
         var box = new BoxShape(new(0.5f));

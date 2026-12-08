@@ -10,14 +10,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
 
-// Step-DOWN grounded-hold (CharacterMovement step 4a-down). Walking OFF a step whose drop is within StepHeight (0.40) is
-// a step, not a fall: it must stay grounded and seat onto the support one riser below. Before the fix the grounded stick
-// only reached GroundedEpsilon (0.30) below the feet, so a door-step-sized drop between GroundedEpsilon and StepHeight
-// (measured: it starts flicking at ~0.38 m, e.g. a ~0.40 m step) slipped past: `grounded` flipped false and gravity
-// spiked the vertical velocity to ~3.3 m/s over the next few ticks - past the render smoother's 2.0 m/s ballistic
-// threshold - so the drawn height hard-cut and flapped ("very glitchy going down" on those steps). The fix holds the
-// descent grounded up to StepHeight and seats it in one tick (like a within-GroundedEpsilon step-down already does); a
-// genuine ledge walk-off beyond StepHeight still falls (the ledge-release invariant). Real Bepu geometry, GPU-free.
 public class StairDescentGroundedHoldTests
 {
     const float BallisticVerticalSpeed = 2.0f;   // mirrors ReplicatedCharacterAnimators; above this the smoother snaps

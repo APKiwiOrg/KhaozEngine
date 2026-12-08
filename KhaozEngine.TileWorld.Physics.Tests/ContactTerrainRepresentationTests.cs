@@ -29,7 +29,7 @@ public class ContactTerrainRepresentationTests
         select new object[] { reload, changed };
 
     [Theory]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void ASecondInstallOfTheSameTerrainRetainsTheCertificate(bool reload)
@@ -41,7 +41,7 @@ public class ContactTerrainRepresentationTests
     }
 
     [Theory]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [MemberData(nameof(Rebases))]
     public void ARebaseKeepsTheCertificateOnlyWhileAbsoluteRepresentedGeometryIsUnchanged(bool reload, bool changed)
     {
@@ -52,7 +52,7 @@ public class ContactTerrainRepresentationTests
     }
 
     [Theory]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void AnEditElsewhereInTheMeshRefusesARepackedRepresentation(bool reload)
@@ -118,7 +118,7 @@ public class ContactTerrainRepresentationTests
     }
 
     [Theory]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void AFaceReachingFarBeyondTheColumnsDoesNotWidenTheRead(bool reload)
@@ -130,7 +130,7 @@ public class ContactTerrainRepresentationTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void DriftedEvidenceSetsTheVersionedFlagAndRewritesIdentically()
     {
         using var scene = Scene();
@@ -147,7 +147,7 @@ public class ContactTerrainRepresentationTests
 
     // Packed neighbours add sliver references, so only exact evidence charges references to the layer cell limit.
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void DriftedReferencesAreBudgetedApartFromTheLayerCellLimit()
     {
         using var scene = Scene();
@@ -157,7 +157,7 @@ public class ContactTerrainRepresentationTests
             options.MaxLayerCells * DescentReferenceBudget.ReferencesPerLayerCell);
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ExactEvidenceRefusesReferencesBeyondTheLayerCellLimit()
     {
         using var scene = Scene();
@@ -195,7 +195,7 @@ public class ContactTerrainRepresentationTests
 
     // The evidence layout and the digest each refuse a flipped flag. TerrainEvidenceCodecTests isolates the digest binding.
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void AHeaderFlagThatDisagreesWithItsEvidenceNeverLoads()
     {
         using var scene = Scene();

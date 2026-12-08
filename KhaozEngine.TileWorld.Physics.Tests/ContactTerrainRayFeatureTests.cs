@@ -10,7 +10,7 @@ public sealed class ContactTerrainRayFeatureTests
 {
     [Theory]
     [Trait("Issue", "2106")]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void CaptureRequiresTheSelectedTriangleOrAnUnambiguousLeaf(bool upperCanBeBound)

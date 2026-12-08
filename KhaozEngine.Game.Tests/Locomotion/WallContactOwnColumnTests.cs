@@ -218,7 +218,7 @@ public class WallContactOwnColumnTests
     const int MaxAirborne = 70;
     const float MaxCreepPerTick = 3e-5f;
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(RidesWithWorlds))]
     public void A_bank_ride_holds_its_ceiling_without_oscillating(float bend, float lean, bool run, float hz, bool usePhysics)
     {
@@ -293,7 +293,7 @@ public class WallContactOwnColumnTests
     const float LoConcaveEfficiency = 0.90f;
     const float HiConcaveEfficiency = 1.06f;
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(ConcaveRidesWithWorlds))]
     public void A_concave_bank_ride_is_left_exactly_as_it_was(float bend, float lean, bool run, float hz, bool usePhysics)
     {
@@ -358,7 +358,7 @@ public class WallContactOwnColumnTests
     // red on five of the thirty-two rows.
     const float MaxGullyClimb = 3e-3f;
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(GullyRidesWithWorlds))]
     public void An_asymmetric_gully_still_refuses_rather_than_seating(float startZ, float lean, bool run, float hz, bool usePhysics)
     {
@@ -407,7 +407,7 @@ public class WallContactOwnColumnTests
         from usePhysics in new[] { false, true }
         select new object[] { lean, usePhysics };
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(LadderRowsWithWorlds))]
     public void The_ladder_coverage_ceiling_no_longer_parks_the_walker(float lean, bool usePhysics)
     {

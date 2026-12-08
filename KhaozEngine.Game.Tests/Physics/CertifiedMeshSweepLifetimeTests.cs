@@ -10,7 +10,7 @@ namespace KhaozEngine.Tests.Physics;
 public sealed class CertifiedMeshSweepLifetimeTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RotatedScaledMeshWarmSweepOverloadsAllocateNothing()
     {
         var source = CertifiedMeshSweepTests.Quad();
@@ -31,7 +31,7 @@ public sealed class CertifiedMeshSweepLifetimeTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ReplacedMeshRetainsWarmOverloadParityClosedTangencyAndAtomicRefusal()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

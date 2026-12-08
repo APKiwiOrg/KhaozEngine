@@ -279,7 +279,6 @@ jobs:
         with:
           source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
           rid: linux-x64
-          enable-physics: ${{ needs.scope.outputs.physics }}
           world-data: ${{ steps.plan.outputs.world-data }}
       - name: Build
         id: build
@@ -606,8 +605,6 @@ jobs:
           sh "$snapshot/scripts/refresh-third-party.sh" --check
       - name: 'Test: managed native'
         shell: bash
-        env:
-          KE_NATIVE_PHYSICS: ${{ contains(format(';{0};', env.DOMAINS), ';physics;') && '1' || '0' }}
         run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
       - name: 'Test: native Metal renderer programs'
         if: runner.os == 'macOS'
@@ -710,7 +707,6 @@ jobs:
           python3 -B native/scripts/check-native-package.py "$output/feed/KhaozEngine.Native.$version.nupkg" "$stage" "$version" \
             --receipt "$output/receipt.json" | tee -a "$GITHUB_STEP_SUMMARY"
           dotnet pack KhaozEngine.Physics -c Release -o "$KHAOZENGINE_FEED"
-          dotnet pack KhaozEngine.Physics.Bepu -c Release -o "$KHAOZENGINE_FEED"
           dotnet pack KhaozEngine.Physics.Jolt -c Release -o "$KHAOZENGINE_FEED"
           python3 -B scripts/check-shader-package-graph.py --packed-output "$KHAOZENGINE_FEED"
           cp "$stage/inventory.json" "$output/"
@@ -743,7 +739,6 @@ jobs:
     env:
       RID: ${{ matrix.rid }}
       KHAOZ_NATIVE_VERSION: ${{ needs.native-pack.outputs.version }}
-      KE_NATIVE_PHYSICS: ${{ contains(format(';{0};', needs.scope.outputs.native-domains), ';physics;') && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -781,7 +776,7 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -w /src \
             -v "$RUNNER_TEMP/native-package/feed:/feed:ro" -v "$RUNNER_TEMP/native-jit:/out" \
             -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
-            -e KHAOZ_NATIVE_VERSION -e KE_NATIVE_PHYSICS "$SDK_IMAGE" \
+            -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" \
             sh native/smoke/run.sh "$RID" jit /out --headless-linux /lib /usr/lib /usr/local/lib
       - name: 'Test: native package JIT and NativeAOT on hosted runtime'
         shell: bash
@@ -802,7 +797,6 @@ jobs:
           NUGET_PACKAGES="$out/aot-cache" sh native/smoke/run.sh "$RID" aot "$out/aot"
 
       - name: 'Test: packaged physics NativeAOT'
-        if: env.KE_NATIVE_PHYSICS == '1'
         shell: bash
         run: |
           out="$RUNNER_TEMP/physics-aot"
@@ -813,7 +807,7 @@ jobs:
           fi
           export KHAOZ_NATIVE_FEED="$feed" NUGET_PACKAGES="$out/cache"
           dotnet publish KhaozEngine.Physics.AotProbe -c Release -r "$RID" -o "$out/app" \
-            -p:KhaozPhysicsJoltAot=true -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" -p:RestoreConfigFile="$PWD/native/smoke/nuget.config" \
+            -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" -p:RestoreConfigFile="$PWD/native/smoke/nuget.config" \
             --artifacts-path "$out/build"
           mkdir -p "$out/working"
           cd "$out/working"
@@ -821,7 +815,6 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then executable="$executable.exe"; fi
           "$out/app/$executable"
       - name: 'Test: packaged physics trace'
-        if: env.KE_NATIVE_PHYSICS == '1'
         shell: bash
         env:
           TRACE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.physics-determinism-trials && 'repeat' || 'restore' }}
@@ -834,13 +827,12 @@ jobs:
           fi
           KHAOZ_NATIVE_FEED="$feed" bash native/smoke/run-physics-trace.sh "$TRACE_MODE" "$out"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: env.KE_NATIVE_PHYSICS == '1'
         with:
           name: physics-trace-${{ matrix.rid }}
           path: ${{ runner.temp }}/physics-trace/${{ matrix.rid }}.hashes
           if-no-files-found: error
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: env.KE_NATIVE_PHYSICS == '1' && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.physics-determinism-trials
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.physics-determinism-trials }}
         with:
           name: physics-trials-${{ matrix.rid }}
           path: ${{ runner.temp }}/physics-trace/*.json

@@ -21,7 +21,6 @@ public partial class PlayerColdPlacementTests
         scene.Colliders.Medium.ResetTraceMemoForTests();
         var cached = scene.Basis;
         var uncached = scene.Basis;
-        long proposalHits = 0, proposalBypasses = 0;
         int smallHits = 0, resultHits = 0, cleared = 0;
         for (int tick = 0; tick < 12; tick++)
         {
@@ -37,28 +36,20 @@ public partial class PlayerColdPlacementTests
             // Both runs receive exactly the same carried bits, including correction and commitment state.
             AssertExact(cached, uncached);
             ContactQueryCacheScope.SetCached(true);
-            using var optimizedWork = new SupportProposalAdmissionCapture();
             var actual = RunHistoryRead(scene.Simulator, cached, command, history == "reconcile", tick);
-            proposalHits += optimizedWork.Hits;
             smallHits += TileWaterQueryWork.MemoHits;
             resultHits += TileWaterQueryWork.ResultHits;
             ContactQueryCacheScope.SetCached(false);
-            using var referenceWork = new SupportProposalAdmissionCapture();
             var expected = RunHistoryRead(scene.Simulator, uncached, command, history == "reconcile", tick);
-            proposalBypasses += referenceWork.Bypasses;
             cleared += MovementWaterBufferWork.ClearedReferences;
             Assert.Equal(0, TileWaterQueryWork.MemoHits);
             Assert.Equal(0, TileWaterQueryWork.ResultHits);
-            Assert.Equal(0, referenceWork.Hits);
             Assert.Equal(expected.Outcome, actual.Outcome);
             AssertExact(expected.State, actual.State);
             cached = actual.State;
             uncached = expected.State;
         }
-        output.WriteLine($"{history}: proposal-hits={proposalHits}, bypasses={proposalBypasses}, " +
-            $"small-hits={smallHits}, result-hits={resultHits}, uncached-cleared={cleared}");
-        Assert.Equal(0, proposalHits);
-        Assert.Equal(0, proposalBypasses);
+        output.WriteLine($"{history}: small-hits={smallHits}, result-hits={resultHits}, uncached-cleared={cleared}");
         if (history == "flat-water") Assert.True(resultHits > 0, "Flat water must replay the result tier.");
         if (history is "shore" or "motion" or "reconcile" or "rebase")
             Assert.True(smallHits + resultHits > 0, "Shore history must execute water-cache hits.");

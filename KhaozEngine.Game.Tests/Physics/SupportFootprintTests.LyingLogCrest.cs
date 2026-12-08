@@ -25,7 +25,7 @@ public partial class SupportFootprintTests
 
     public static IEnumerable<object[]> LyingLogCrestPoseRows() => LyingLogRepresentations(LyingLogCrestRows());
 
-    [Theory, MemberData(nameof(LyingLogCrestPoseRows)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(LyingLogCrestPoseRows)), Trait("Category", "NativePhysics")]
     public void LyingLogCrestRegionSupportsWithInstalledPoseOracle(bool capsule, float radius, bool aboutX, bool horizontal)
     {
         using var scene = new SupportFootprintScene();

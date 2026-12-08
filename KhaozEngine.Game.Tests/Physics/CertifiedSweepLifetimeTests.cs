@@ -19,7 +19,7 @@ public sealed class CertifiedSweepLifetimeTests
     static readonly CapsuleShape Capsule = new(0.25f, 1);
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RotatedBoxMutationAndFrameEvidenceStayCurrent()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

@@ -16,11 +16,11 @@ public partial class SupportFootprintTests
     public void RejectedPolygonsBeginNoOperands()
     {
         using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat box"), useJolt: true);
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat box"));
         var world = (JoltPhysicsWorld)scene.Physics;
         var owner = new StaticHandle(Assert.Single(world.InstalledStatics.Keys));
         InstalledSupportWorldFace[] faces =
-            [.. JoltBoxPolygons(world, owner).Select(polygon => new InstalledSupportWorldFace(polygon, []))];
+            [.. JoltBoxPolygons(world, owner).Select(polygon => new InstalledSupportWorldFace(polygon))];
         using IPhysicsQueryLease lease = scene.AcquireLease();
         SupportSample cold = scene.Find(lease);
         SupportFootprintRequest request = FootSupport.DescribeFootprint(scene.Query);
@@ -52,7 +52,7 @@ public partial class SupportFootprintTests
         using var counters = new WorldFormCounters();
         foreach (string name in new[] { "stairs box", "hidden crate" })
         {
-            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name), useJolt: true);
+            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name));
             SupportQueryDiagnostics.Reset();
             SupportSample cold = scene.Find();
             long coldRejects = SupportQueryDiagnostics.Snapshot().PrefilterRejects;
@@ -71,7 +71,7 @@ public partial class SupportFootprintTests
         // Positive or Unresolved into Negative changes a mask or the result status against the reference.
         foreach (SupportCostRow row in CostRows())
         {
-            using var scene = new WorldFormScene(row, useJolt: true);
+            using var scene = new WorldFormScene(row);
             scene.Checked($"{row.Name} cold", out _);
             scene.Checked($"{row.Name} warm", out _);
             scene.CheckedFootprint($"{row.Name} raw members");

@@ -43,7 +43,7 @@ public partial class SupportFootprintTests
          [0.25f, 0.125, SupportProposalStatus.InvalidStart]];
 
     [Theory, MemberData(nameof(RoofVerdicts))]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RoofRaisedStartAndEqualityKeepSeparateVerdicts(float height, double upper, SupportProposalStatus status)
     {
         using var scene = new SupportFootprintScene();
@@ -70,7 +70,7 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void UncertainContactBandSignRefusesBothSpans()
     {
         using var scene = new SupportFootprintScene();
@@ -110,7 +110,7 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CorruptedResultMetadataAndForeignSourcesAreRejected()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

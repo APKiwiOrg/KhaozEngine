@@ -228,7 +228,7 @@ printf 'native shard still refuses Debug outputs\n'
 unset KhaozNativeLibPath
 cat > scripts/resolve-native-stage.py <<'PYTHON'
 import os, sys
-assert sys.argv[1:] == ['--host', '--world-data', '--allow-ci-build'], sys.argv
+assert sys.argv[1:] in (['--host', '--world-data', '--allow-ci-build'], ['--host']), sys.argv
 if os.environ['FIXTURE_STAGE_AVAILABLE'] == 'true':
     print(os.environ['FIXTURE_STAGE'])
 else:
@@ -242,6 +242,12 @@ run_build "$task_tmp/world-data.slnx" > "$task_tmp/output" 2>&1 || status=$?
 [ "$status" -eq 22 ]
 grep -qF 'khaoz_native' "$task_tmp/output"
 grep -qF "$project" "$task_tmp/output"
+[ ! -s "$PREREQUISITE_COMMANDS" ]
+physics=KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj
+status=0
+run_build "$physics" > "$task_tmp/physics-output" 2>&1 || status=$?
+[ "$status" -eq 22 ]
+grep -qF "$physics" "$task_tmp/physics-output"
 [ ! -s "$PREREQUISITE_COMMANDS" ]
 : > "$PREREQUISITE_COMMANDS"
 sh scripts/build-release-tests.sh "$project" --no-restore "-p:KhaozNativeLibPath=$FIXTURE_STAGE"

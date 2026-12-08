@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.Movement;
 
 public class PublicSupportQueryBakeTests
 {
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(1)]
     [InlineData(3)]
     public void PublicCaptureCollectsEveryJoinedWorkerUnderItsBodyLabel(int degree)

@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class CertifiedSweepBoundsTests
 {
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void RotatedBoxFarBoundsAndExcludedUnsupportedSelectionAreIndependent()
     {
@@ -23,7 +23,7 @@ public sealed class CertifiedSweepBoundsTests
             CertifiedCapsuleSweepTests.Clear(CertifiedCapsuleSweepTests.Read(view), 4);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void LargeAuthoredHullPreservesSolidQueries()
     {
@@ -59,19 +59,17 @@ public sealed class CertifiedSweepBoundsTests
         }
 
         world.Step(1f / 60f);
-        if (world is JoltPhysicsWorld candidate)
-        {
-            var leaf = Assert.Single(candidate.ReadCompletedLeafBounds().ToArray());
-            var manifest = Assert.Single(candidate.CopyShapeManifest(leaf.shape));
-            Assert.Equal(0u, leaf.leaf_id);
-            Assert.Equal(257u, manifest.feature_count);
-            var faces = candidate.CopyShapeFaces(leaf.shape);
-            Assert.Equal(257, faces.Length);
-            Assert.All(faces, face => Assert.True(face.leaf_id == 0 && face.vertex_count is 4 or 255));
-        }
+        var candidate = (JoltPhysicsWorld)world;
+        var leaf = Assert.Single(candidate.ReadCompletedLeafBounds().ToArray());
+        var manifest = Assert.Single(candidate.CopyShapeManifest(leaf.shape));
+        Assert.Equal(0u, leaf.leaf_id);
+        Assert.Equal(257u, manifest.feature_count);
+        var faces = candidate.CopyShapeFaces(leaf.shape);
+        Assert.Equal(257, faces.Length);
+        Assert.All(faces, face => Assert.True(face.leaf_id == 0 && face.vertex_count is 4 or 255));
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void LargeAuthoredHullReportsInsideRayInBothDirections()
     {
@@ -95,7 +93,7 @@ public sealed class CertifiedSweepBoundsTests
         Assert.False(world.Raycast(origin, Vector3.UnitX, 5, out _));
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void ScaledOverCapHullPreservesSelectionWideRefusal()
     {
@@ -108,7 +106,7 @@ public sealed class CertifiedSweepBoundsTests
         CertifiedCapsuleSweepTests.Clear(CertifiedCapsuleSweepTests.Read(excluded, Pose.Identity), 4);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void LargeAuthoredHullRequiresPositiveDepthForPenetration()
     {
@@ -124,7 +122,7 @@ public sealed class CertifiedSweepBoundsTests
 
     public static TheoryData<float, float> TouchingHullSweeps => new() { { 1, 0 }, { 1, 5 }, { -1, 5 } };
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Theory]
     [MemberData(nameof(TouchingHullSweeps))]
     public void LargeAuthoredHullSweepResolvesInitialCapContact(float directionX, float range)
@@ -141,13 +139,13 @@ public sealed class CertifiedSweepBoundsTests
         Assert.Equal(0f, hit.Distance);
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Theory]
     [MemberData(nameof(TouchingHullSweeps))]
     public void LargeAuthoredHullSweepIncludesRimVertexTangency(float directionX, float range)
         => AssertRimTouch(directionX, range, new(1.375f, 8.75f, 0));
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Theory]
     [MemberData(nameof(TouchingHullSweeps))]
     public void LargeAuthoredHullSweepIncludesEdgeTangency(float directionX, float range)
@@ -155,7 +153,7 @@ public sealed class CertifiedSweepBoundsTests
 
     public static TheoryData<bool, bool> TranslatedRimCases => new() { { false, false }, { true, false }, { true, true } };
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Theory]
     [MemberData(nameof(TranslatedRimCases))]
     public void TranslatedHullPreservesOneStepGapAndOverlap(bool overlaps, bool vertex)

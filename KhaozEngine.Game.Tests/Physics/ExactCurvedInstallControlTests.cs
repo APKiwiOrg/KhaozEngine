@@ -128,7 +128,7 @@ public sealed class ExactInstallControlTests
         for (int row = 0; row < CurvedExpected.Length; row++) yield return [row];
     }
 
-    [Theory, MemberData(nameof(PlanarRows)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(PlanarRows)), Trait("Category", "NativePhysics")]
     public void ExactPlanarInstallsKeepTheFrozenJoltPayload(int row)
     {
         var rotation = Rotations[row / 8];
@@ -141,7 +141,7 @@ public sealed class ExactInstallControlTests
         Assert.True(PlanarExpected[row] == actual, $"Expected SHA256 {PlanarExpected[row]}, actual SHA256 {actual}");
     }
 
-    [Theory, MemberData(nameof(CurvedRows)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(CurvedRows)), Trait("Category", "NativePhysics")]
     public void ExactCurvedInstallsKeepTheFrozenJoltPayload(int row)
     {
         var rotation = Rotations[row / 24];

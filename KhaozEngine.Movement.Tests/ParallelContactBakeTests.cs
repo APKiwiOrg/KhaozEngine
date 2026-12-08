@@ -19,7 +19,7 @@ public class ParallelContactBakeTests
     public static IEnumerable<object[]> Fixtures => ContactNavigationBaselineTests.Baselines
         .Select(row => new object[] { row[0] });
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(Fixtures))]
     public void EveryDegreeMatchesTheSerialBaseline(string fixture)
     {
@@ -28,7 +28,7 @@ public class ParallelContactBakeTests
             AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(degree)));
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void DegreeAboveTheRowCountMatchesTheBaseline()
     {
         const string fixture = "multi-layer-row-bands";

@@ -20,7 +20,7 @@ public partial class SupportFootprintTests
         from sign in new[] { -1, 1 }
         select new object[] { capsule, aboutX, sign };
 
-    [Theory, MemberData(nameof(RepresentedCurvedRows)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(RepresentedCurvedRows)), Trait("Category", "NativePhysics")]
     public void RepresentedCurvedColumnFeedsEverySupportRole(bool capsule, bool aboutX, int sign) =>
         AuditHorizontalCurvedSource(capsule, aboutX, sign);
 

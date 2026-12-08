@@ -23,7 +23,7 @@ public class DynamicBodyTests
     // Drop and rest.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void DroppedBox_FallsUnderGravity_AndRestsOnTheGround()
     {
@@ -51,7 +51,7 @@ public class DynamicBodyTests
     // ---------------------------------------------------------------------
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void DroppedCylinder_BaseAligned_DoesNotSinkHalfItsHeight()
     {
@@ -76,7 +76,7 @@ public class DynamicBodyTests
         Assert.True(topY > 1.7f, $"cylinder top must be ~2 (full height above ground), was {topY:F3}; a half-sunk cylinder tops out at ~1");
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void DroppedConvexHull_BaseAligned_DoesNotSinkByItsCentroid()
     {
@@ -108,7 +108,7 @@ public class DynamicBodyTests
     // Restitution / bounce sanity.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void DroppedSphere_Bounces_AndLosesHeightEachBounce()
     {
@@ -153,7 +153,7 @@ public class DynamicBodyTests
                 $"bounce {i} apex {apexes[i]:F3} must be lower than the previous {apexes[i - 1]:F3}");
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void RestitutiveBody_WithDefaultSleep_EventuallyComesToRestAndSleeps()
     {
@@ -262,7 +262,7 @@ public class DynamicBodyTests
         Assert.False(world.IsAwake(h), "a body at rest must sleep");
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void SetDynamicVelocity_WakesAndMovesTheBody()
     {
@@ -280,7 +280,7 @@ public class DynamicBodyTests
             $"body should have travelled along its set velocity, X was {world.GetDynamicPose(h).Position.X:F3}");
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void SetDynamicVelocity_WakesASleepingBody()
     {
@@ -294,7 +294,7 @@ public class DynamicBodyTests
         Assert.True(world.IsAwake(h));
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void KinematicBody_MassZero_IgnoresGravity_ButMovesByVelocity()
     {
@@ -310,7 +310,7 @@ public class DynamicBodyTests
         Assert.True(p.Position.X > 0.8f, $"kinematic body must move along its velocity, X was {p.Position.X:F3}");
     }
 
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Fact]
     public void KinematicBody_CoastingThroughEmptySpace_DoesNotSleepAndKeepsMoving()
     {

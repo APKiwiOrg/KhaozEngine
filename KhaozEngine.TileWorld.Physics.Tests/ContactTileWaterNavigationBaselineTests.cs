@@ -107,7 +107,7 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
     public static IEnumerable<object[]> BakeCases() => Baselines;
 
     [Theory]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [MemberData(nameof(BakeCases))]
     public void BakeMatchesParallelAndReloadedFiles(string world, WaterTraversalMode mode, string drops, string sha256)
     {

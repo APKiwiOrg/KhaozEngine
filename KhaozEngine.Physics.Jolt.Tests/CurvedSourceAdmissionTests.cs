@@ -12,7 +12,7 @@ public sealed class CurvedSourceAdmissionTests
 {
     const int Sentinel = -2;
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("enclosed", 0f, false)]
     [InlineData("non-binary32", 0f, false)]
     [InlineData("mismatched", 0f, false)]

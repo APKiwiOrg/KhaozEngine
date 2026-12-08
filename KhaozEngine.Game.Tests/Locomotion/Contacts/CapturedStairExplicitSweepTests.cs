@@ -75,7 +75,7 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
     static (int, int, int) Bits(Vector3 point) =>
         (BitConverter.SingleToInt32Bits(point.X), BitConverter.SingleToInt32Bits(point.Y), BitConverter.SingleToInt32Bits(point.Z));
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void CapturedStairPlayerScaleFirstLiftIsCertified(bool compound)
@@ -108,7 +108,7 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
         Assert.False(fixture.World.SweepCapsule(shell, Pose.At(centre), Vector3.UnitY, 0.4f, out _, QueryFilter.StaticsOnly));
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(Installations))]
     public void CapturedStairAcquiredTickAdvancesTowardsPositiveZ(bool compound, bool rotated, bool translated, bool offTangency)
     {
@@ -148,7 +148,7 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
         Assert.False(CertifiedSweepExactOracle.WithinArrivalBall(new(MathF.BitIncrement(0.001f), 0, 0), Vector3.Zero, 0.001f));
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(Traversals))]
     public void CapturedStairAscentAndDescentReachTheThreeDimensionalMillimetreBall(
         bool compound, bool rotated, bool translated, bool offTangency, bool descent)

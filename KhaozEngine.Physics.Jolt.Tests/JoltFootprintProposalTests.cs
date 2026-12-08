@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 
 public sealed class JoltFootprintProposalTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void AProposalStartingInsideASelectedSurfaceIsInvalid()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -26,7 +26,7 @@ public sealed class JoltFootprintProposalTests
         Assert.Equal(SupportProposalStatus.InvalidStart, result.FootVerdict.Status);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(0.01f, 0f, false, true)]
     [InlineData(2f, 8f, false, true)]
     [InlineData(0.005f, 1f, false, false)]
@@ -60,7 +60,7 @@ public sealed class JoltFootprintProposalTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void ARepresentedNearMissDoesNotHideTheNextFootprintContact(bool includeLowerSurface)

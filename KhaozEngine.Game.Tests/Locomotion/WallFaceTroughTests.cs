@@ -248,7 +248,7 @@ public class WallFaceTroughTests
             "no band is pinned for this (trough, speed, tick rate) - measure it before sweeping it"),
     };
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(RidesWithWorlds))]
     public void An_asymmetric_trough_keeps_the_narrow_face_that_is_still_telling_the_truth(string name, bool run,
         float hz, bool usePhysics)
@@ -355,7 +355,7 @@ public class WallFaceTroughTests
             "no window is pinned for this (trough, speed, tick rate) - measure it before sweeping it"),
     };
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(FineLeanRidesWithWorlds))]
     public void The_flank_window_at_one_degree_keeps_the_face_that_keeps_more_of_the_command(string name, bool run,
         float hz, bool usePhysics)
@@ -467,7 +467,7 @@ public class WallFaceTroughTests
             "no mirrored window is pinned for this (trough, speed, tick rate) - measure it before sweeping it"),
     };
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(FineLeanRidesWithWorlds))]
     public void The_mirrored_flank_window_carries_the_deeper_half_of_the_residual(string name, bool run, float hz, bool usePhysics)
     {

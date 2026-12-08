@@ -18,7 +18,7 @@ public sealed class SupportCostRoofOracleTests(ITestOutputHelper output)
     // underside at 1.85. The roof point that stops the climb is the ceiling's edge, off the axis, where the capsule's
     // rounded top lies below its apex.
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void AnOffAxisRoofLimitIsWhereThePacedBodyStops()
     {
         using var scene = new SupportFootprintScene();
@@ -56,7 +56,7 @@ public sealed class SupportCostRoofOracleTests(ITestOutputHelper output)
         }
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData("box")]
     [InlineData("hull")]
     [InlineData("mesh")]

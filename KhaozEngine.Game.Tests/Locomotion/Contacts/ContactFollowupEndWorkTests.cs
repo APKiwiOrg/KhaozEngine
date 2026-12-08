@@ -8,7 +8,6 @@ using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
-using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
@@ -24,7 +23,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
     internal const long JoltInteriorConsumed = 780;
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RepresentedEndTangencyCounterGate()
     {
         Assert.Equal(unchecked((int)0xbf333333), BitConverter.SingleToInt32Bits(-0.7f));
@@ -56,7 +55,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CapsuleCrownCounterGate()
     {
         var left = Observe(true, MathF.BitIncrement(-0.7f));
@@ -76,7 +75,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
          [false, -1, false], [false, 1, false], [true, -1, false], [true, 1, false]];
 
     [Theory, MemberData(nameof(RoundedEnds))]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RepresentedCapsuleRoundedEndTraversalKeepsTheMillimetreBall(bool aboutX, int sign, bool along)
     {
         long maximumWork = TraversalWorkBound();
@@ -172,9 +171,9 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         finally { memo!.Close(); }
     }
 
-    internal static (SupportSample Sample, SupportCurvedWorkObservation Work) Observe(bool capsule, float x, bool candidate = true)
+    internal static (SupportSample Sample, SupportCurvedWorkObservation Work) Observe(bool capsule, float x)
     {
-        var (scene, _, _) = ContactFollowupScenes.Log(capsule, radius: 0.3f, aboutX: false, candidate);
+        var (scene, _, _) = ContactFollowupScenes.Log(capsule, radius: 0.3f, aboutX: false);
         using (scene)
         using (var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
         {
@@ -205,46 +204,14 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
 
     static void ObserveWork(IPhysicsWorld world, Action<SupportCurvedWorkObservation> observe)
     {
-        if (world is JoltPhysicsWorld jolt)
-            jolt.ObserveFootprintForTests = new((_, entering, completion) =>
-            {
-                if (!entering) observe(completion!.Value.CurvedWork);
-            });
-        else SupportQueryDiagnostics.SetCurvedWorkObserver(observe);
-    }
-
-    internal static SupportStatus EndStatus(float x, bool candidate = true) => candidate
-        ? R.From(x) + R.From(0.2f) >= new R(-1, 2) ? SupportStatus.Walkable : SupportStatus.None
-        : CylinderEndStatus(x);
-
-    // Independent exact construction from the represented dyadics, not production predicates.
-    // F(v) is concave on the upward barrel, so only its two endpoints can minimize disc distance.
-    internal static SupportStatus CylinderEndStatus(float x)
-    {
-        R s = new(16777215, 1), n = s.Square() + R.One, h = new(1, 2);
-        R r = R.From(0.3f), rho = R.From(0.2f), a = -R.From(x) - rho;
-        R cy = new(10066331, 33554432), lower = R.From(0.6f) - R.From(0.4f);
-        R upper = R.From(0.6f) + R.From(0.4f), cosine = R.From(ContactFollowupTraversalTests.CosMaxSlope);
-        B length = B.Root(n);
-        B d = -(B)(h * s) / length - (B)R.From(x);
-        Assert.True(a > R.Zero && d.Lower > R.Zero);
-        Assert.True(d.Lower.Square() + r.Square() > rho.Square()); // F(0) is outside.
-        B capTangent = (B)cy + length * (B)h + (B)(s * R.From(x));
-        Assert.True(capTangent.Upper < lower); // The upward cap cannot contribute in band.
-        Assert.True(R.Zero < lower); // The floor cannot contribute either.
-        R crestGap = n * a.Square() - (h * s - r).Square();
-        if (crestGap <= R.Zero)
+        ((JoltPhysicsWorld)world).ObserveFootprintForTests = new((_, entering, completion) =>
         {
-            Assert.True(s.Square() > cosine.Square() * n);
-            B crestHeight = (B)cy + (B)(h + r * s) / length;
-            Assert.True(crestHeight.Lower >= lower && crestHeight.Upper <= upper);
-            return SupportStatus.Walkable;
-        }
-        R solidGap = n * a.Square() - (h * s + r).Square();
-        if (solidGap <= R.Zero)
-            Assert.True(n * a.Square() < (h * s).Square()); // Only the steep cap meets this disc.
-        return SupportStatus.None;
+            if (!entering) observe(completion!.Value.CurvedWork);
+        });
     }
+
+    internal static SupportStatus EndStatus(float x) =>
+        R.From(x) + R.From(0.2f) >= new R(-1, 2) ? SupportStatus.Walkable : SupportStatus.None;
 
     static void AssertComplete((SupportSample Sample, SupportCurvedWorkObservation Work) row,
         SupportStatus status = SupportStatus.Walkable)

@@ -20,7 +20,7 @@ public sealed class ContactTerrainInstallErrorTests(ITestOutputHelper output)
         ContactTerrainScene.Tuning.MaxSlopeRadians, 256, 1024);
 
     [Theory]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
     public void AuthenticatesInstalledTerrainInBothFrames(bool rebased)
@@ -46,7 +46,7 @@ public sealed class ContactTerrainInstallErrorTests(ITestOutputHelper output)
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RefusesAVertexOutsideItsPublishedInstallDrift()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -81,7 +81,7 @@ public sealed class ContactTerrainInstallErrorTests(ITestOutputHelper output)
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void AuthoredBoundaryRetainsEveryTouchingTriangle()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

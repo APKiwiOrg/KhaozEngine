@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.Physics;
 public class QueryLeaseCaptureParityTests
 {
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void WorldAndViewLeasesBelongToTheirActiveCapture()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

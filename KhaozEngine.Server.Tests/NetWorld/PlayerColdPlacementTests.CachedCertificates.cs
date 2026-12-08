@@ -20,7 +20,6 @@ public partial class PlayerColdPlacementTests
         var basis = scene.Basis;
         using var work = new PlacementWork();
         ContactQueryCacheScope.SetCached(true);
-        using var proposals = new SupportProposalAdmissionCapture();
         MovementColdPlacement certificate, crossLeaseCertificate;
         MovementQueryLeaseId firstId;
         MovementQueryLease firstLease;
@@ -67,8 +66,7 @@ public partial class PlayerColdPlacementTests
             KhaozEngine.Tests.Locomotion.Contacts.LocomotionStateBits.AssertEqual(expected, stale,
                 KhaozEngine.Tests.Locomotion.Contacts.LocomotionStateBits.Policy.IncludeContinuityHandle);
         }
-        output.WriteLine($"certificate: proposal-hits={proposals.Hits}, result-hits={TileWaterQueryWork.ResultHits}");
-        Assert.Equal(0, proposals.Hits);
+        output.WriteLine($"certificate: result-hits={TileWaterQueryWork.ResultHits}");
         Assert.True(TileWaterQueryWork.ResultHits > 0);
     }
 }

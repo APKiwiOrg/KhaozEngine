@@ -104,7 +104,7 @@ public sealed class SupportFootprintStairStratumTests
     [Theory]
     [InlineData(256)]
     [InlineData(257)]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void StairStratumKeepsCapacityAndBandVerdicts(int count)
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

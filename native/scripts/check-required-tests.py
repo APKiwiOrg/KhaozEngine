@@ -100,7 +100,7 @@ REQUIRED = {
         "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
     },
     "showcase-physics": {
-        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionConstructsAJoltWorld",
+        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.DefaultSelectionConstructsAJoltWorld",
     },
     "managed-gpu": {
         GPU_CLASS + case for case in (

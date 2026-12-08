@@ -16,7 +16,7 @@ public partial class SupportFootprintTests
         [[FootprintPartition.Boxes], [FootprintPartition.Hulls], [FootprintPartition.Mesh]];
 
     [Theory, MemberData(nameof(YawCratePartitions))]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void YawCrateAtInclusiveBandUpperMatchesOracle(FootprintPartition partition)
     {
         using var diagnostics = new SourceDiagnosticScope();
@@ -37,7 +37,7 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void YawCrateAtInclusiveBandLowerMatchesOracle()
     {
         using var diagnostics = new SourceDiagnosticScope();
@@ -56,7 +56,7 @@ public partial class SupportFootprintTests
     public static IEnumerable<object[]> CrateOrders() => [[false], [true]];
 
     [Theory, MemberData(nameof(CrateOrders))]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void HorizontalBandFallbackRetainsEveryContactMaximum(bool lowerFirst)
     {
         using var diagnostics = new SourceDiagnosticScope();
@@ -77,7 +77,7 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void YawCrateJustAboveBandKeepsCertifiedRefusal()
     {
         using var diagnostics = new SourceDiagnosticScope();
@@ -97,7 +97,7 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RepresentedSourceContactBandMatchesIndependentRationalVerdict()
     {
         using var diagnostics = new SourceDiagnosticScope();

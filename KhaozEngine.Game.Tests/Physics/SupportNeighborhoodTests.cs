@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
@@ -302,11 +301,11 @@ public class SupportNeighborhoodTests
         Assert.Same(lease, viewed.Lease);
 
         // Matching source metadata does not authorize another receiver.
-        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
             () => owner.AssertNeighborhoodCurrent(viewed, lease));
-        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
             () => other.AssertNeighborhoodCurrent(viewed, lease));
-        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.IncompleteResult,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.IncompleteResult,
             () => selected.AssertNeighborhoodCurrent(default, lease));
 
         // A lease from another owner is refused before anything is written.
@@ -322,7 +321,7 @@ public class SupportNeighborhoodTests
         using IPhysicsQueryLease next = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         Assert.Equal(viewed.GeometryGeneration, next.GeometryGeneration);
         Assert.Equal(viewed.Origin, next.Origin);
-        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongLease,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongLease,
             () => selected.AssertNeighborhoodCurrent(viewed, next));
         Assert.ThrowsAny<InvalidOperationException>(() => selected.AssertNeighborhoodCurrent(viewed, lease));
         Assert.ThrowsAny<InvalidOperationException>(() => selected.QuerySupportNeighborhood(lease, Probe, pose,
@@ -583,7 +582,6 @@ public class SupportNeighborhoodTests
         IPhysicsQueryLease? _lease;
         internal IPhysicsWorld World { get; }
         internal Scene(IPhysicsWorld? world = null) => World = world ?? PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
-        internal static Scene BepuControl() => new(new BepuPhysicsWorld(Vector3.Zero));
 
         internal IPhysicsQueryLease Lease => _lease ??= ((IPhysicsQueryLeaseSource)World).AcquireQueryReadLease();
         internal IPhysicsSupportNeighborhood Capability(IPhysicsWorld world) =>

@@ -25,7 +25,7 @@ public sealed class SupportRecordContractTests
     }
 
     [Theory]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Trait("Issue", "2051")]
     [InlineData(false)]
     [InlineData(true)]

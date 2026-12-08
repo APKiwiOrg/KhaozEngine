@@ -19,7 +19,7 @@ public class ContactDropPersistenceTests(ITestOutputHelper output)
 {
     const string HistoricalBepuDropHash = "fb146348c01b5e09631228d72de835f47a4b5aab3406eaf1637f552b48287112";
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void FormatThreeFullFileMatchesParallelAndReloadedBakes()
     {
         using var fixture = new ContactDropFixture();

@@ -40,7 +40,7 @@ public sealed class CertifiedCurvedSweepTests
         new(centre - (family == "cylinder" ? Vector3.Transform(new(0, length * 0.5f, 0), rotation) : Vector3.Zero), rotation);
 
     [Theory]
-    [MemberData(nameof(Rows)), Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(Rows)), Trait("Category", "NativePhysics")]
     public void CurvedLeavesSweepMatchesIndependentOracle(string family, float radius, int turn)
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -65,7 +65,7 @@ public sealed class CertifiedCurvedSweepTests
 
     public static IEnumerable<object[]> TangentFamilies() => [["sphere"], ["capsule"], ["cylinder"]];
 
-    [Theory, MemberData(nameof(TangentFamilies)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(TangentFamilies)), Trait("Category", "NativePhysics")]
     public void CurvedClosedTangenciesAndImmediateSeparatedNeighbors(string family)
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -79,7 +79,7 @@ public sealed class CertifiedCurvedSweepTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void CylinderRimAndCapFeaturesAreComplete()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

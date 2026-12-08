@@ -4,7 +4,6 @@ using System.Numerics;
 using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
 
@@ -18,7 +17,7 @@ public sealed class ConcurrentReadGateTests
 
     public static IEnumerable<object[]> ReadReceivers() => [[false], [true]];
 
-    [Theory, MemberData(nameof(ReadReceivers)), Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(ReadReceivers)), Trait("Category", "NativePhysics")]
     public void TwoThreadsHoldReadLeasesOnOneWorldAtOnceAndBothQuery(bool selected)
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -50,7 +49,7 @@ public sealed class ConcurrentReadGateTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void ANestedSecondLeaseStillThrowsWhileAnotherThreadHoldsItsOwn()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -302,7 +301,7 @@ public sealed class ConcurrentReadGateTests
     }
 
     [Fact]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void WorldAndViewDeclareConcurrentReads()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -333,5 +332,4 @@ public sealed class ConcurrentReadGateTests
         public IPhysicsQueryLease AcquireQueryReadLease() => inner.AcquireQueryReadLease();
     }
 
-    internal static QueryGate Gate(BepuPhysicsWorld world) => world.QueryGateForTests;
 }

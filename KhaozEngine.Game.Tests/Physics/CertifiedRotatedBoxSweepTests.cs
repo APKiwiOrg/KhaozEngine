@@ -62,7 +62,7 @@ public sealed class CertifiedRotatedBoxSweepTests
     [Theory]
     [InlineData(0f)]
     [InlineData(0.6f)]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     public void RepresentedNonorthogonalBoxContainsFaceEdgeAndCornerEntries(float cylinderLength)
     {
         var half = new Vector3(0.1f, 0.1f, 0.2f);

@@ -89,7 +89,7 @@ public sealed class SupportCostSamplerTests
         }
     }
 
-    [Fact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "NativePhysics")]
     public void ThinDeckFindRetainsTheUndersideAndSupportsOnlyTheTop()
     {
         var row = SupportGateCostScenes.ThinDeck;

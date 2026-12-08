@@ -24,8 +24,6 @@ public class CharacterMovementStepTowardsTests
     static readonly Func<float, float, float> Flat = (x, z) => 0f;
     const float Dt = 1f / 60f;
 
-    // A REAL baked collision shape (a solid convex compound authored by ke-propbake), not a synthetic box - so the
-    // test exercises the same Bepu sweep/depenetration path the game hits.
     static CompoundShape BlacksmithProxy()
     {
         string path = Path.Combine(AppContext.BaseDirectory, "Physics", "Fixtures", "blacksmith_proxy.coll");
@@ -72,11 +70,10 @@ public class CharacterMovementStepTowardsTests
             $"agent tunneled through the solid body to the far side (x={s.Position.X:F2}); it should stop on the near side");
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(CertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(CertifiedCapsuleSweepTests))]
-    public void RestingAgentSettlesPositiveOverlapWithPartitionedHull(bool jolt)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void RestingAgentSettlesPositiveOverlapWithPartitionedHull()
     {
-        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         CertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
         var tuning = Tuning with { CapsuleRadius = 0.25f, CapsuleHalfHeight = 0.5f };
         var embedded = new MoveState { Position = new(1.125f, 0, 0), Grounded = true };

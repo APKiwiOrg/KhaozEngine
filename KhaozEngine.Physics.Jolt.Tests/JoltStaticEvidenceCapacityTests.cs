@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 
 public sealed class JoltStaticEvidenceCapacityTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void AuthoredBoundsWidenOnlyTheLeafThatCanTouchTheAperture()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -33,10 +33,10 @@ public sealed class JoltStaticEvidenceCapacityTests
         Assert.Equal(0, count);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void ExcludingARemoteUnboundedLeafPreservesBranchPruning() => CheckPruning(0, true);
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void ExcludedLeafPreservesFiveVisitsAroundTheThirdLeaf(bool unbounded) => CheckPruning(2, unbounded);
@@ -65,7 +65,7 @@ public sealed class JoltStaticEvidenceCapacityTests
             { AuthoredDriftMetres = drift }, box);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public unsafe void AnExcludedUnboundedDriftLeafDoesNotRefuseTheView()
     {
         StaticHandle remote = default;
@@ -99,7 +99,7 @@ public sealed class JoltStaticEvidenceCapacityTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(18, PhysicsEvidenceStatus.Complete)]
     [InlineData(17, PhysicsEvidenceStatus.CapacityExceeded)]
     public void OneCellCaptureIncludesTheFullRegionMeshBoundary(int limit, PhysicsEvidenceStatus expectedStatus)
@@ -140,7 +140,7 @@ public sealed class JoltStaticEvidenceCapacityTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void MapCaptureReturnsEveryFaceAcrossElevenCompleteRegions()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

@@ -34,11 +34,11 @@ public sealed class Room3DCameraRigTests
         AssertFinite(camera.View);
     }
 
-    [PhysicsNativeAssetFact(staged: true)]
+    [Fact]
     [Trait("Category", "Native")]
     public void RoomRig_UsesProvidedPhysicsForGroundPullIn()
     {
-        using IPhysicsWorld physics = ShowcasePhysicsBackend.Default.CreateWorld();
+        using IPhysicsWorld physics = ShowcasePhysics.CreateWorld();
         physics.AddStatic(new BoxShape(new Vector3(20f, 0.5f, 20f)), Pose.At(new Vector3(0f, -0.5f, 0f)));
         physics.Step(1f / 60f);
         FollowCameraController controller = Room3DCameraRig.Create(

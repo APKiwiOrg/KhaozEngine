@@ -596,7 +596,8 @@ AppKit main thread. For the fixture-owned layer, a command buffer proxy forwards
 call and records the drawable and queue used for scheduling. Independent GPU gates distinguish the last writer's
 render completion from present-buffer completion. The rows also compare exact split and unsplit
 bytes, apply coalesced resize and VSync while an old present is in flight, and resize a real
-AppWindow whose Cocoa extent is checked against the Silk framebuffer pixels. These rows require
+AppWindow. Its Cocoa extent keeps the open-time backing pixels until the test forwards the Silk
+framebuffer pixels as a resize request. These rows require
 GPU work and layer readback. The window-system probe separately qualifies visible presentation.
 
 ### Metal Cocoa window-system probe

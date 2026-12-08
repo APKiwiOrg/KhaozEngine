@@ -43,7 +43,7 @@ public sealed class MetalCandidateWindowFrameGpuTests
     public Task VsyncReenableAppliesAtTheOwnerBoundary() => Run("vsync-reenable");
 
     [MetalWindowFixtureFact]
-    public Task AppWindowResizeUsesTheCocoaBackingPixels() => Run("appwindow-resize");
+    public Task AppWindowResizeChangesTheExtentOnlyWhenForwarded() => Run("appwindow-resize");
 
     static Task Run(string scenario) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
         new Dictionary<string, string?> { ["KE_METAL_FRAMES_IN_FLIGHT"] = "2" },
@@ -313,6 +313,14 @@ public sealed class MetalCandidateWindowFrameGpuTests
         var pixels = silk.FramebufferSize;
         Assert.Equal(96, app.WindowWidth);
         Assert.Equal(72, app.WindowHeight);
+        Assert.NotEqual(startup, pixels);
+        Assert.Equal((uint)startup.X, framebuffer.Width);
+        Assert.Equal((uint)startup.Y, framebuffer.Height);
+        Assert.Equal((double)startup.X, layer.DrawableSize().Width);
+
+        // This AppWindow constructor installs no FramebufferResize hook, so the test forwards the size itself.
+        device.ResizeSwapchain((uint)pixels.X, (uint)pixels.Y);
+        device.Present();
         Assert.Equal((uint)pixels.X, framebuffer.Width);
         Assert.Equal((uint)pixels.Y, framebuffer.Height);
         Assert.Equal((double)pixels.X, layer.DrawableSize().Width);

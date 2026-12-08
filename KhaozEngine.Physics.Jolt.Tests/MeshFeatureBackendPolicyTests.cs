@@ -1,15 +1,17 @@
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
+using KhaozEngine.Tests.Native;
 using Xunit;
 
-namespace KhaozEngine.Tests.Physics;
+namespace KhaozEngine.Tests.Physics.Jolt;
 
 public class MeshFeatureBackendPolicyTests
 {
-    [Fact, Trait("Category", "PhysicsParity")]
+    [NativeFact, Trait("Category", "PhysicsParity")]
     public void CompetingDistantWitnessesSelectTheNearestFace()
     {
-        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
         const float upper = 1f / 32, far = -1f / 256;
         Vector3[] points =
         [

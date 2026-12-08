@@ -10,7 +10,7 @@ name: foliage-conformance
 # nothing reports a zero total and fails.
 on:
   push:
-    branches: [main]
+    branches: [main, merge-queue-trial]
   pull_request:
     types: [opened, synchronize, reopened, unlabeled]
   merge_group:

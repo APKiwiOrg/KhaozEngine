@@ -2,9 +2,9 @@ name: Product CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, merge-queue-trial]
   pull_request:
-    branches: [main]
+    branches: [main, merge-queue-trial]
     types: [opened, synchronize, reopened, unlabeled]
   merge_group:
     types: [checks_requested]

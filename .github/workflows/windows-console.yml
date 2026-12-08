@@ -2,7 +2,7 @@ name: Windows console regression
 
 on:
   push:
-    branches: [main]
+    branches: [main, merge-queue-trial]
   pull_request:
     types: [opened, synchronize, reopened, unlabeled]
   merge_group:

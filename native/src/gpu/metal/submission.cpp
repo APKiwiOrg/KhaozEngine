@@ -35,8 +35,10 @@ std::shared_ptr<submission> device::next_submission() const {
 
 uint64_t device::ready_value() const noexcept {
     // Pending queue mutations hold both device state and the readback gate.
-    auto through = completed_.load(std::memory_order_relaxed);
+    auto through = completed_.load(std::memory_order_acquire);
     for (const auto& item : pending_) {
+        if (item->value <= through)
+            continue;
         if (!item->published || !item->completion->ready())
             break;
         through = item->value;
@@ -46,7 +48,7 @@ uint64_t device::ready_value() const noexcept {
 
 uint64_t device::completed_value() noexcept {
     const auto through = ready_value();
-    completed_.store(through, std::memory_order_relaxed);
+    completed_.store(through, std::memory_order_release);
     return through;
 }
 

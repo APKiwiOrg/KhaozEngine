@@ -18,7 +18,7 @@ internal sealed record SupportEquivalenceQueryAnchor(string Row, Pose Pose, floa
 // Owns the historical questions independently of the support geometry oracle. The fixture has only integer
 // float encodings. Capture still compares the original answer fixture and never enables digest replacement.
 internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false,
-    Action<IPhysicsWorld>? prepareFeatureWorld = null, bool frozenHistory = false, Func<IPhysicsWorld>? createWorld = null)
+    Action<IPhysicsWorld>? prepareFeatureWorld = null, bool frozenHistory = false)
 {
     const string FixtureName = "support-equivalence-queries.json";
     readonly Action<IPhysicsWorld>? _prepareFeatureWorld = prepareFeatureWorld;
@@ -57,7 +57,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false,
         JsonSerializer.Deserialize<Bits[]>(File.ReadAllText(FixturePath))!.ToDictionary(row => row.Row));
     internal bool VerifyOnly { get; } = verifyOnly;
     Scene CreateScene() => new(VerifyOnly && frozenHistory ? null :
-        createWorld?.Invoke() ?? PhysicsBackendWorlds.CreateDefault(Vector3.Zero));
+        PhysicsBackendWorlds.CreateDefault(Vector3.Zero));
     static string FixturePath => Path.Combine(AppContext.BaseDirectory, "Locomotion", "Contacts", "Fixtures", FixtureName);
     internal static SupportEquivalenceQueryAnchor Read(string row) => Frozen.Value[row].Decode();
 

@@ -31,22 +31,22 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle owner, 
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary_trace(khaoz_gpu_handle owner, const char* output_path,
-                                                              uint32_t* arm_consumed, khaoz_gpu_refusal* refusal) {
+khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary_with_trace_arm(khaoz_gpu_handle owner,
+                                                                       khaoz_gpu_take_trace_arm take_arm, void* context,
+                                                                       khaoz_gpu_refusal* refusal) {
     return khaoz::gpu::call(refusal, [&] {
         using namespace khaoz::gpu;
         validation_delivery::require_outside(owner);
-        auto& consumed = output(arm_consumed);
         const auto backend = registry().get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
 #if defined(__APPLE__)
         if (backend->legacy_route() == legacy_backend::metal_native) {
             const auto device = std::static_pointer_cast<khaoz::metal::device>(backend);
-            consumed = device->frame_boundary_trace(owner, output_path) ? 1u : 0u;
+            device->frame_boundary_trace(owner, take_arm, context);
             return;
         }
 #else
-        static_cast<void>(consumed);
-        static_cast<void>(output_path);
+        static_cast<void>(take_arm);
+        static_cast<void>(context);
 #endif
         backend->require_call(owner);
         refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Only Cocoa Metal can trace a frame", owner);

@@ -53,6 +53,8 @@
 @property(nonatomic) NSUInteger drawableSequence;
 @property(nonatomic, strong) ControlledMetalDrawable* observedDrawable;
 @property(nonatomic, strong) id<CAMetalDrawable> recycledDrawable;
+@property(nonatomic, strong) CAMetalLayer* readableDrawableLayer;
+@property(nonatomic) uintptr_t acquiredDrawableTexture;
 @property(nonatomic) BOOL traceActiveAtPresent;
 @end
 
@@ -62,11 +64,23 @@
     return self.recycledDrawable != nil;
 }
 
+- (BOOL)supplyReadableDrawable {
+    auto* source = [CAMetalLayer new];
+    source.device = self.device;
+    source.pixelFormat = self.pixelFormat;
+    source.drawableSize = self.drawableSize;
+    source.framebufferOnly = NO;
+    self.readableDrawableLayer = source;
+    self.recycledDrawable = [source nextDrawable];
+    return self.recycledDrawable != nil && !self.recycledDrawable.texture.isFramebufferOnly;
+}
+
 - (id<CAMetalDrawable>)nextDrawable {
     auto drawable = self.recycledDrawable;
     self.recycledDrawable = nil;
     if (drawable == nil)
         drawable = [super nextDrawable];
+    self.acquiredDrawableTexture = std::bit_cast<uintptr_t>((__bridge void*)drawable.texture);
     if (drawable == nil || !self.controlsPresentedHandler)
         return drawable;
     auto* observed = [ControlledMetalDrawable new];
@@ -81,6 +95,16 @@ uint32_t KHAOZ_CALL khaoz_test_metal_hold_drawable_for_reuse(void* layer) {
     @autoreleasepool {
         return [(__bridge MetalReceiptLayer*)layer holdDrawableForReuse] ? 1u : 0u;
     }
+}
+
+uint32_t KHAOZ_CALL khaoz_test_metal_supply_readable_drawable(void* layer) {
+    @autoreleasepool {
+        return [(__bridge MetalReceiptLayer*)layer supplyReadableDrawable] ? 1u : 0u;
+    }
+}
+
+uintptr_t KHAOZ_CALL khaoz_test_metal_acquired_drawable_texture(void* layer) {
+    return ((__bridge MetalReceiptLayer*)layer).acquiredDrawableTexture;
 }
 
 uint32_t KHAOZ_CALL khaoz_test_metal_trace_active_at_present(void* layer) {
@@ -165,6 +189,16 @@ void* KHAOZ_CALL khaoz_test_metal_new_layer() { return (__bridge_retained void*)
 void khaoz_test_metal_before_present(void* host, void (^callback)()) {
     auto* layer = (__bridge MetalReceiptLayer*)host;
     layer.beforePresent = callback;
+}
+
+void KHAOZ_CALL khaoz_test_metal_on_before_present(void* host, void(KHAOZ_CALL* callback)(void*), void* context) {
+    if (callback == nullptr) {
+        khaoz_test_metal_before_present(host, nil);
+        return;
+    }
+    khaoz_test_metal_before_present(host, ^{
+      callback(context);
+    });
 }
 
 void khaoz_test_metal_control_presented_handler(void* host) {

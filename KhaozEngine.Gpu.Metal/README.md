@@ -382,10 +382,14 @@ An arm is consumed at a PRESENT boundary, which a windowed device reaches every 
 (https://github.com/APKiwiOrg/KhaozEngine/issues/581). A HEADLESS device consumes none, which is honest rather
 than unbuilt: it presents no frames, so there is no frame to capture.
 
-The Cocoa candidate fixture uses the same two present boundaries for `GpuFrameCapture.ArmNext`.
-Its native queue stays reserved through each trace transition so a later submit cannot enter the
-captured frame. The second boundary waits for the scheduled present buffer. Run trace checks apart
-from the API validation process.
+The Cocoa candidate fixture takes the arm after scheduling present, including an arm set from a
+host callback during that present. Beginning a command list reserves its recording segment. The
+Metal command buffer is created when work needs it, so a worker can begin the next frame during
+present and still record it inside the trace. An already allocated, unsubmitted buffer leaves the
+arm pending until a later boundary, because Metal captures only buffers created after capture starts.
+The native queue stays reserved through each transition. The second boundary waits for the
+scheduled present buffer before stopping, and leaves any new arm pending. Run trace checks apart
+from the API validation process. [Apple's programmatic capture contract](https://developer.apple.com/documentation/xcode/capturing-a-metal-workload-programmatically).
 
 ## The timeline, and why a fence here is two fields (M-F1 to M-F5)
 

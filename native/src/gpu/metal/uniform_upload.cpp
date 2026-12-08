@@ -57,7 +57,7 @@ MTL::ComputePipelineState& uniform_upload::pipeline_for(MTL::Device& adapter) {
 void uniform_upload::encode(device& owner, recording& work, MTL::Buffer& source, const buffer_use& target) {
     auto& pipeline = pipeline_for(owner.adapter());
     owner.route().require_live();
-    const auto encoder = NS::RetainPtr(work.commands->computeCommandEncoder());
+    const auto encoder = NS::RetainPtr(work.buffer().computeCommandEncoder());
     if (!encoder)
         gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open the Metal byte-copy encoder",
                            0, "computeCommandEncoder");

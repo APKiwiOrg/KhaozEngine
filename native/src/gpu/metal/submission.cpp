@@ -62,6 +62,7 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
             window_->require_current(*list.work);
         }
         flush_setup_under_turn();
+        list.work->buffer();
     }
     commit(list, fence_ids, fences);
 }

@@ -91,12 +91,11 @@ void device::prepare_drawable_write(recording& work) {
 }
 
 void device::submit_prefix(recording& work) {
-    auto prefix_work = open_recording(work.command_id);
     const submission_turn turn(*this);
+    auto prefix_work = open_recording(work.command_id);
     flush_setup_under_turn();
     work.finish();
-    std::swap(work.commands, prefix_work->commands);
-    std::swap(work.slot, prefix_work->slot);
+    work.swap_buffer(*prefix_work);
     prefix_work->uses = std::move(work.uses);
     prefix_work->segment = work.segment;
     prefix_work->reservation = work.reservation;
@@ -106,8 +105,7 @@ void device::submit_prefix(recording& work) {
         commit(prefix, {}, {});
     } catch (...) {
         if (prefix.work) {
-            std::swap(work.commands, prefix.work->commands);
-            std::swap(work.slot, prefix.work->slot);
+            work.swap_buffer(*prefix.work);
             work.uses = std::move(prefix.work->uses);
         }
         throw;
@@ -126,10 +124,10 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
         backend_device::frame_boundary(owner);
         return;
     }
-    static_cast<void>(frame_boundary_trace(owner, nullptr));
+    frame_boundary_trace(owner, nullptr, nullptr);
 }
 
-bool device::frame_boundary_trace(khaoz_gpu_handle owner, const char* path) {
+void device::frame_boundary_trace(khaoz_gpu_handle owner, khaoz_gpu_take_trace_arm take_arm, void* context) {
     const device_activity::lease active(activity_);
     require_call(owner);
     if (!active)
@@ -182,14 +180,13 @@ bool device::frame_boundary_trace(khaoz_gpu_handle owner, const char* path) {
     }
     if (update && *update)
         window_->apply_configuration(*this);
-    return service_frame_trace(path);
+    service_frame_trace(take_arm, context);
 }
 
-bool device::service_frame_trace(const char* path) {
+void device::service_frame_trace(khaoz_gpu_take_trace_arm take_arm, void* context) {
     if (!trace_.active()) {
-        if (path != nullptr)
-            trace_.start(*queue_.get(), path);
-        return path != nullptr;
+        trace_.start_if_ready(*queue_.get(), take_arm, context);
+        return;
     }
     std::shared_ptr<const present_receipt> present;
     std::shared_ptr<completion_signal> writer;
@@ -204,7 +201,6 @@ bool device::service_frame_trace(const char* path) {
     if (present)
         static_cast<void>(present->buffer_completed.wait(DISPATCH_TIME_FOREVER));
     trace_.stop();
-    return false;
 }
 
 void window_frames::observe_retirement(MTL::Drawable& drawable, MTL::CommandBuffer& buffer,

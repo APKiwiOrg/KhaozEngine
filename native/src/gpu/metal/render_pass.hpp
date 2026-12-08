@@ -32,7 +32,7 @@ class render_pass {
     MTL::RenderCommandEncoder& prepare(MTL::CommandBuffer& commands);
     bool has_pending_color_clear_for(const texture& target) const noexcept;
     khaoz_gpu_attachment_clear_state attachment_clear_state() const noexcept;
-    void finish(MTL::CommandBuffer& commands);
+    void finish(recording& work);
     uint64_t epoch() const noexcept { return epoch_; }
     void close() noexcept;
 

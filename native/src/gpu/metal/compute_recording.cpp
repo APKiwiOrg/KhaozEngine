@@ -154,7 +154,7 @@ void compute_recording::dispatch(device& device, recording& work, const dispatch
     device.route().require_live();
     if (!encoder_) {
         work.render.pass.close();
-        encoder_ = NS::RetainPtr(work.commands->computeCommandEncoder(MTL::DispatchTypeSerial));
+        encoder_ = NS::RetainPtr(work.buffer().computeCommandEncoder(MTL::DispatchTypeSerial));
         if (!encoder_)
             refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open a Metal compute encoder", 0,
                           "computeCommandEncoder");

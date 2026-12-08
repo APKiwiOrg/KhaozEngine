@@ -24,7 +24,13 @@ struct metal_test_drawable_binding {
 extern "C" {
 KHAOZ_API void* KHAOZ_CALL khaoz_test_metal_new_layer();
 KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_metal_hold_drawable_for_reuse(void* layer);
+KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_metal_supply_readable_drawable(void* layer);
+KHAOZ_API uintptr_t KHAOZ_CALL khaoz_test_metal_acquired_drawable_texture(void* layer);
 KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_metal_trace_active_at_present(void* layer);
+KHAOZ_API void KHAOZ_CALL khaoz_test_metal_on_before_present(void* layer, void(KHAOZ_CALL* callback)(void*),
+                                                             void* context);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_recording_buffer(khaoz_gpu_handle, khaoz_gpu_handle, uintptr_t*,
+                                                                    khaoz_gpu_refusal*);
 KHAOZ_API void* KHAOZ_CALL khaoz_test_metal_hold_present(void* layer);
 KHAOZ_API void KHAOZ_CALL khaoz_test_metal_scheduled_present(void* layer, metal_test_drawable_binding*);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_open_metal_readback_layer(const khaoz_gpu_device_windowed_desc*,

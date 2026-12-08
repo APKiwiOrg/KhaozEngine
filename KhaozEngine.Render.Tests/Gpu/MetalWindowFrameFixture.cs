@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using KhaozEngine.Gpu;
@@ -67,9 +69,54 @@ internal sealed unsafe class MetalWindowFrameFixture : IDisposable
         Assert.Equal(1u, hold(_layer.Handle));
     }
 
+    internal void SupplyReadableDrawable()
+    {
+        var supply = (delegate* unmanaged[Cdecl]<nint, uint>)Export("khaoz_test_metal_supply_readable_drawable");
+        Assert.Equal(1u, supply(_layer.Handle));
+    }
+
+    internal nuint AcquiredDrawableTexture()
+        => ((delegate* unmanaged[Cdecl]<nint, nuint>)Export("khaoz_test_metal_acquired_drawable_texture"))(_layer.Handle);
+
     internal bool TraceActiveAtPresent()
         => ((delegate* unmanaged[Cdecl]<nint, uint>)Export("khaoz_test_metal_trace_active_at_present"))(
             _layer.Handle) != 0;
+
+    internal void PresentWithCallback(CppMetalDevice device, Action callback)
+    {
+        var register = (delegate* unmanaged[Cdecl]<nint, delegate* unmanaged[Cdecl]<nint, void>, nint, void>)
+            Export("khaoz_test_metal_on_before_present");
+        ExceptionDispatchInfo? failure = null;
+        var context = GCHandle.Alloc((Action)(() =>
+        {
+            try { callback(); }
+            catch (Exception error) { failure = ExceptionDispatchInfo.Capture(error); }
+        }));
+        try
+        {
+            register(_layer.Handle, &InvokeCallback, GCHandle.ToIntPtr(context));
+            device.Present();
+            failure?.Throw();
+        }
+        finally
+        {
+            register(_layer.Handle, null, 0);
+            context.Free();
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static void InvokeCallback(nint context) => ((Action)GCHandle.FromIntPtr(context).Target!)();
+
+    internal nuint RecordingBuffer(CppMetalDevice device, IGpuCommandList commands)
+    {
+        var read = (delegate* unmanaged[Cdecl]<ulong, ulong, nuint*, khaoz_gpu_refusal*, int>)
+            Export("khaoz_test_metal_recording_buffer");
+        nuint buffer;
+        khaoz_gpu_refusal failure;
+        Check(read(device.Identity, CommandToken(commands), &buffer, &failure), in failure, nameof(RecordingBuffer));
+        return buffer;
+    }
 
     internal (ulong Drawable, nuint Queue) RecordedDrawable(CppMetalDevice device, IGpuCommandList commands)
     {

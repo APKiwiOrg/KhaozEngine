@@ -205,11 +205,11 @@ void device::record_timestamps(const gpu::timestamp_record_request& request) {
     }
     case KHAOZ_GPU_TIMESTAMP_WRITE:
         work.close_encoders();
-        pool->write(*work.commands.get());
+        pool->write(work.buffer());
         break;
     case KHAOZ_GPU_TIMESTAMP_END: {
         work.close_encoders();
-        pool->end(*work.commands.get());
+        pool->end(work.buffer());
         const std::lock_guard lock(state_);
         gpu::registry().end_timestamp_batch_if_live(request.pool_token, pool->snapshot().count);
         break;
@@ -225,8 +225,8 @@ void device::finish_timestamp_tail(recording& work) {
     if (!work.timestamps || !work.timestamps->tail)
         return;
     const auto& tail = *work.timestamps->tail;
-    tail.pool->write(*work.commands.get());
-    tail.pool->end(*work.commands.get());
+    tail.pool->write(work.buffer());
+    tail.pool->end(work.buffer());
     const std::lock_guard lock(state_);
     gpu::registry().end_timestamp_batch_if_live(tail.token, tail.pool->snapshot().count);
 }

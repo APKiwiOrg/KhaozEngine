@@ -8,13 +8,21 @@
 using namespace khaoz::gpu;
 using namespace khaoz::metal;
 
+khaoz_status KHAOZ_CALL khaoz_test_metal_recording_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                          uintptr_t* buffer, khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto&) {
+        const auto& work = list_for(owner, commands)->require_recording(commands);
+        output(buffer) = std::bit_cast<uintptr_t>(work.commands.get());
+    });
+}
+
 khaoz_status KHAOZ_CALL khaoz_test_metal_recorded_drawable(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                            metal_test_drawable_binding* binding,
                                                            khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto&) {
         const auto list = list_for(owner, commands);
-        const auto& work = list->require_recording(commands);
-        output(binding) = {work.frame_drawable_id, std::bit_cast<uintptr_t>(work.commands->commandQueue())};
+        auto& work = list->require_recording(commands);
+        output(binding) = {work.frame_drawable_id, std::bit_cast<uintptr_t>(work.buffer().commandQueue())};
     });
 }
 
@@ -116,7 +124,7 @@ khaoz_status KHAOZ_CALL khaoz_test_metal_hold_commands(khaoz_gpu_handle owner, k
         if (!event)
             refuse(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "The Metal fixture could not open a shared event");
         work.finish();
-        work.commands->encodeWait(event.get(), 1);
+        work.buffer().encodeWait(event.get(), 1);
         token = event.get();
         event.detach();
     });

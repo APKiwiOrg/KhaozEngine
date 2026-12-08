@@ -20,42 +20,26 @@ namespace KhaozEngine.Gpu
     public static class GpuFrameCapture
     {
         static string? _armedPath;
-        static ulong _armGeneration;
         static readonly object _gate = new();
 
         /// <summary>Arm a one-shot frame trace at a fresh <paramref name="outputPath"/> for the .gputrace bundle.</summary>
         public static void ArmNext(string outputPath)
         {
             lock (_gate)
-            {
-                _armGeneration++;
                 _armedPath = outputPath;
-            }
         }
 
         /// <summary>True if a capture is currently armed (not yet consumed).</summary>
         public static bool IsArmed { get { lock (_gate) return _armedPath != null; } }
 
-        internal static bool TryConsume(out string path) => TryReserve(out path, out _);
-
-        internal static bool TryReserve(out string path, out ulong generation)
+        internal static bool TryConsume(out string path)
         {
             lock (_gate)
             {
-                generation = _armGeneration;
                 if (_armedPath == null) { path = ""; return false; }
                 path = _armedPath;
                 _armedPath = null;
                 return true;
-            }
-        }
-
-        internal static void ReturnUnconsumedArm(string path, ulong generation)
-        {
-            lock (_gate)
-            {
-                if (_armedPath is null && generation == _armGeneration)
-                    _armedPath = path;
             }
         }
 

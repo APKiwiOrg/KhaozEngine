@@ -124,8 +124,21 @@ std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner) {
 }
 
 std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list, bool retains_resources) {
+    auto work = std::make_unique<recording>(*this, slots_, list);
+    allocate_recording(*work, retains_resources);
+    return work;
+}
+
+std::unique_ptr<recording> device::begin_recording(khaoz_gpu_handle list) {
+    if (cocoa_owner_)
+        return std::make_unique<recording>(*this, slots_, list);
+    return open_recording(list);
+}
+
+void device::allocate_recording(recording& work, bool retains_resources) {
     route().require_live();
-    return std::make_unique<recording>(*queue_.get(), slots_, list, retains_resources);
+    auto ticket = cocoa_owner_ ? trace_.admit_buffer(owner_) : window_trace::buffer_ticket{};
+    work.allocate(*queue_.get(), std::move(ticket), retains_resources);
 }
 
 void device::close(khaoz_gpu_handle owner) {

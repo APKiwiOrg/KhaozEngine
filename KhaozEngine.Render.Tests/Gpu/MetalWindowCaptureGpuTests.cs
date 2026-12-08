@@ -41,6 +41,18 @@ public sealed class MetalWindowCaptureGpuTests
     public Task CandidateTraceStartsAndStopsAfterPresent()
         => MetalCandidateWindowFrameGpuTests.Run("capture-trace");
 
+    [MetalWindowFixtureFact]
+    public Task CandidateTraceConsumesAnArmSetDuringPresent()
+        => MetalCandidateWindowFrameGpuTests.Run("capture-trace-reentrant-arm");
+
+    [MetalWindowFixtureFact]
+    public Task CandidateTraceIncludesTheSplitRecordingBegunDuringPresent()
+        => MetalCandidateWindowFrameGpuTests.Run("capture-trace-worker");
+
+    [MetalWindowFixtureFact]
+    public Task CandidateTraceDefersAnArmWhileAnEncodedBufferIsUnsubmitted()
+        => MetalCandidateWindowFrameGpuTests.Run("capture-trace-encoded");
+
     [SupportedOSPlatform("macos")]
     internal static void RunScenario(MetalWindowFrameFixture host, string scenario)
     {
@@ -61,6 +73,9 @@ public sealed class MetalWindowCaptureGpuTests
             case "capture-close": VerifyClose(host); break;
             case "capture-recycle": VerifyRecycled(host); break;
             case "capture-trace": VerifyTrace(host); break;
+            case "capture-trace-reentrant-arm": VerifyReentrantArm(host); break;
+            case "capture-trace-worker": VerifyOverlappingTrace(host); break;
+            case "capture-trace-encoded": VerifyUnsubmittedTrace(host); break;
             default: throw new ArgumentException("Unknown Metal frame fixture scenario.", nameof(scenario));
         }
     }
@@ -136,48 +151,42 @@ public sealed class MetalWindowCaptureGpuTests
         Assert.False(capture.SwapchainCopySourceRequested);
         Assert.False(capture.SwapchainCopyable);
         BeginClear(commands, frame, new Color(0, 0, 1));
+        nuint previousDrawable = host.AcquiredDrawableTexture();
+        Assert.NotEqual(0u, previousDrawable);
         capture.SwapchainCopySourceRequested = true;
         Assert.True(capture.SwapchainCopySourceRequested);
         Assert.True(layer.FramebufferOnly());
         Assert.Equal(GpuSwapchainCopyRefusal.SwapchainNotCopyable,
             Assert.Throws<GpuSwapchainCopyStateException>(() => capture.CopySwapchainColor(commands, target)).Reason);
+        host.SupplyReadableDrawable();
         commands.End();
         device.Submit(commands);
         device.Present();
         Assert.False(layer.FramebufferOnly());
         Assert.False(capture.SwapchainCopyable);
 
-        for (int drawable = 0; drawable <= layer.MaximumDrawableCount(); drawable++)
+        BeginClear(commands, frame, new Color(1, 0, 0));
+        Assert.NotEqual(previousDrawable, host.AcquiredDrawableTexture());
+        Assert.True(capture.SwapchainCopyable);
+        VerifyRefusals(device, capture, commands, target);
+        capture.CopySwapchainColor(commands, target);
+        var recorded = candidate is null ? default : host.RecordedDrawable(candidate, commands);
+        using var hold = candidate is null ? null : host.HoldCommands(candidate, commands);
+        commands.End();
+        device.Submit(commands, fence);
+        device.ResizeSwapchain(48, 36);
+        device.Present();
+        if (candidate is not null)
         {
-            BeginClear(commands, frame, new Color(1, 0, 0));
-            if (capture.SwapchainCopyable)
-            {
-                VerifyRefusals(device, capture, commands, target);
-                capture.CopySwapchainColor(commands, target);
-                var recorded = candidate is null ? default : host.RecordedDrawable(candidate, commands);
-                using var hold = candidate is null ? null : host.HoldCommands(candidate, commands);
-                commands.End();
-                device.Submit(commands, fence);
-                device.ResizeSwapchain(48, 36);
-                device.Present();
-                if (candidate is not null)
-                {
-                    Assert.Equal(recorded, host.ScheduledPresent());
-                    Assert.False(fence.Signaled);
-                }
-                hold?.Dispose();
-                device.WaitForIdle();
-                Assert.True(fence.Signaled);
-                Assert.Equal(48u, frame.Width);
-                Assert.False(capture.SwapchainCopyable);
-                AssertPixels(device, target);
-                return;
-            }
-            commands.End();
-            device.Submit(commands);
-            device.Present();
+            Assert.Equal(recorded, host.ScheduledPresent());
+            Assert.False(fence.Signaled);
         }
-        Assert.True(capture.SwapchainCopyable, "The layer never supplied a readable drawable from its pool.");
+        hold?.Dispose();
+        device.WaitForIdle();
+        Assert.True(fence.Signaled);
+        Assert.Equal(48u, frame.Width);
+        Assert.False(capture.SwapchainCopyable);
+        AssertPixels(device, target);
     }
 
     static void VerifyRefusals(IGpuDevice device, IGpuSwapchainCapture capture,
@@ -268,11 +277,8 @@ public sealed class MetalWindowCaptureGpuTests
         using var commands = device.Factory.CreateCommandList();
         using var staging = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
         using var destination = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
-        string path = Path.Combine(Path.GetTempPath(), $"ke-candidate-{Guid.NewGuid():N}.gputrace");
-        try
+        RunTraceCase((path, enabled) =>
         {
-            bool enabled = MetalFrameCapture.CaptureIsEnabledForThisProcess();
-            if (Environment.GetEnvironmentVariable("MTL_CAPTURE_ENABLED") == "1") Assert.True(enabled);
             GpuFrameCapture.ArmNext(path);
             BeginClear(commands, device.SwapchainFramebuffer!, new Color(0, 0, 1));
             commands.End();
@@ -301,6 +307,129 @@ public sealed class MetalWindowCaptureGpuTests
                 Assert.True(GpuFrameCapture.TryConsume(out string remaining));
                 Assert.Equal(next, remaining);
             }
+        });
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyReentrantArm(MetalWindowFrameFixture host)
+    {
+        using var device = host.Open();
+        using var commands = device.Factory.CreateCommandList();
+        RunTraceCase((path, enabled) =>
+        {
+            BeginClear(commands, device.SwapchainFramebuffer!, new Color(0, 0, 1));
+            commands.End();
+            device.Submit(commands);
+            host.PresentWithCallback(device, () =>
+            {
+                GpuFrameCapture.ArmNext(path);
+                var busy = Assert.Throws<MetalPresentationException>(device.Present);
+                Assert.Equal(MetalPresentationRefusal.QueueBusy, busy.Reason);
+                Assert.Equal(device.Identity, busy.SubjectHandle);
+                Assert.True(GpuFrameCapture.IsArmed);
+            });
+            Assert.False(host.TraceActiveAtPresent());
+            Assert.False(GpuFrameCapture.IsArmed);
+            Assert.Equal(enabled, TraceActive());
+
+            BeginClear(commands, device.SwapchainFramebuffer!, new Color(1, 0, 0));
+            commands.End();
+            device.Submit(commands);
+            device.Present();
+            Assert.Equal(enabled, host.TraceActiveAtPresent());
+            Assert.False(TraceActive());
+            Assert.Equal(enabled, Directory.Exists(path) || File.Exists(path));
+        });
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyOverlappingTrace(MetalWindowFrameFixture host)
+    {
+        using var device = host.Open();
+        using var first = device.Factory.CreateCommandList();
+        using var next = device.Factory.CreateCommandList();
+        using var source = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
+        using var destination = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
+        RunTraceCase((path, enabled) =>
+        {
+            if (!enabled) return;
+            GpuFrameCapture.ArmNext(path);
+            BeginClear(first, device.SwapchainFramebuffer!, new Color(0, 0, 1));
+            first.End();
+            device.Submit(first);
+            nuint beforeTrace = 0;
+            host.PresentWithCallback(device, () => beforeTrace = Task.Run(() =>
+            {
+                next.Begin();
+                return host.RecordingBuffer(device, next);
+            }).GetAwaiter().GetResult());
+            Assert.True(TraceActive());
+
+            next.CopyBuffer(source, 0, destination, 0, 16);
+            nuint prefix = host.RecordingBuffer(device, next);
+            Assert.NotEqual(0u, prefix);
+            next.SetFramebuffer(device.SwapchainFramebuffer!);
+            next.ClearColorTarget(0, new Color(1, 0, 0));
+            nuint tail = host.RecordingBuffer(device, next);
+            Assert.NotEqual(0u, tail);
+            Assert.NotEqual(prefix, tail);
+            next.End();
+            device.Submit(next);
+            device.Present();
+            Assert.True(host.TraceActiveAtPresent());
+            Assert.False(TraceActive());
+            Assert.True(Directory.Exists(path) || File.Exists(path));
+            Assert.NotEqual(beforeTrace, prefix);
+            Assert.NotEqual(beforeTrace, tail);
+        });
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyUnsubmittedTrace(MetalWindowFrameFixture host)
+    {
+        using var device = host.Open();
+        using var commands = device.Factory.CreateCommandList();
+        using var unsubmitted = device.Factory.CreateCommandList();
+        using var source = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
+        using var destination = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
+        RunTraceCase((path, enabled) =>
+        {
+            if (!enabled) return;
+            BeginClear(commands, device.SwapchainFramebuffer!, new Color(0, 0, 1));
+            commands.End();
+            device.Submit(commands);
+            unsubmitted.Begin();
+            unsubmitted.CopyBuffer(source, 0, destination, 0, 16);
+            GpuFrameCapture.ArmNext(path);
+            device.Present();
+            Assert.True(GpuFrameCapture.IsArmed);
+            Assert.False(TraceActive());
+
+            unsubmitted.SetFramebuffer(device.SwapchainFramebuffer!);
+            unsubmitted.ClearColorTarget(0, new Color(0, 1, 0));
+            unsubmitted.End();
+            device.Submit(unsubmitted);
+            device.Present();
+            Assert.False(GpuFrameCapture.IsArmed);
+            Assert.True(TraceActive());
+            BeginClear(commands, device.SwapchainFramebuffer!, new Color(1, 0, 0));
+            commands.End();
+            device.Submit(commands);
+            device.Present();
+            Assert.False(TraceActive());
+            Assert.True(Directory.Exists(path) || File.Exists(path));
+        });
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void RunTraceCase(Action<string, bool> verify)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"ke-candidate-{Guid.NewGuid():N}.gputrace");
+        try
+        {
+            bool enabled = MetalFrameCapture.CaptureIsEnabledForThisProcess();
+            if (Environment.GetEnvironmentVariable("MTL_CAPTURE_ENABLED") == "1") Assert.True(enabled);
+            verify(path, enabled);
         }
         finally
         {

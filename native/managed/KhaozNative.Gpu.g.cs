@@ -2052,7 +2052,7 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_gpu_device_frame_boundary_trace([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const char *")] sbyte* output_path, [NativeTypeName("uint32_t *")] uint* arm_consumed, khaoz_gpu_refusal* refusal);
+    public static extern int khaoz_gpu_device_frame_boundary_with_trace_arm([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_take_trace_arm")] delegate* unmanaged[Cdecl]<void*, sbyte*> take_arm, void* context, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

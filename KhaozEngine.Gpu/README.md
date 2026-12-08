@@ -958,7 +958,8 @@ is presented.
   `DestinationShapeMismatch` and both shapes. `commands` must have bound `SwapchainFramebuffer` in its current recording, which makes it the frame's
   own list. Only that list is ordered after the image's acquire and holds what the frame drew. A list that never
   bound it is refused with `GpuSwapchainCopyStateException` and `SwapchainNotBound` on every backend.
-  The native Vulkan candidate also gives this refusal when the list bound an earlier acquired image.
+  The native Vulkan candidate and the native Metal Cocoa fixture also require the current acquired frame.
+  A list that bound an earlier frame receives the same refusal.
   An uncopyable swapchain carries `SwapchainNotCopyable` on the same type. Nothing is recorded on any refusal.
 - **Direct3D 11.** The request is stored and changes nothing, because a `RenderTargetOutput` back buffer is
   already a `CopyResource` source. The image is copyable whenever the swapchain's attachments are live.

@@ -1023,11 +1023,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle 
 /* Vulkan raw present and the Metal Cocoa boundary reserve queue admission and give the same refusal. */
 /* Bounded waits succeed with completed set to zero while the queue is reserved. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
-/* Cocoa Metal frame boundary with an optional null-terminated UTF-8 GPU trace path. */
-/* Writes arm_consumed on success. A live trace stops at the next successful boundary, including the legacy call. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary_trace(khaoz_gpu_handle device,
-                                                                        const char* output_path, uint32_t* arm_consumed,
-                                                                        khaoz_gpu_refusal* refusal);
+/* Cocoa Metal asks for a trace path synchronously after present, outside internal locks. */
+/* Return null or a null-terminated UTF-8 path valid until the boundary returns. */
+/* Native command buffer allocation refuses with WINDOW_QUEUE_BUSY during the trace start transition. */
+/* Unsubmitted Metal buffers defer the callback. A live trace stops without calling it, including on the legacy path. */
+typedef const char*(KHAOZ_CALL* khaoz_gpu_take_trace_arm)(void* context);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary_with_trace_arm(khaoz_gpu_handle device,
+                                                                                 khaoz_gpu_take_trace_arm take_arm,
+                                                                                 void* context,
+                                                                                 khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);
 /* Waits only for submitted GPU commands before close, leaving the device open. */

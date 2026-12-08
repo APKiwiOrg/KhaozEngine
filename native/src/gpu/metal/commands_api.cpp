@@ -34,7 +34,7 @@ khaoz_status khaoz::metal::legacy::commands_begin(khaoz_gpu_handle owner, khaoz_
         if (list->work && !list->work->sealed)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RECORDING, "The Metal command list is recording", id);
         list->work.reset();
-        auto next = device.open_recording(id);
+        auto next = device.begin_recording(id);
         next->segment = device.claim_segment(*next);
         if (++list->recording_id == 0)
             ++list->recording_id;
@@ -50,6 +50,8 @@ khaoz_status khaoz::metal::legacy::commands_end(khaoz_gpu_handle owner, khaoz_gp
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALREADY_SEALED,
                    "The Metal command list is already sealed", id);
         auto& work = list->require_recording(id);
+        if (work.encoded || work.timestamps)
+            work.buffer();
         try {
             work.finish();
             device.finish_timestamp_tail(work);

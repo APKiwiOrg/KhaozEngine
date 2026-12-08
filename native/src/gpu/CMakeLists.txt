@@ -189,7 +189,7 @@ if(BUILD_TESTING)
             --case-sensitive=true --test-suite=GpuAttachmentClearContract "--test-case=${case}")
     endforeach()
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
-        FrameBoundaryRejectsAResourceHandle FrameBoundaryTraceRefusalPreservesTheArmOutput)
+        FrameBoundaryRejectsAResourceHandle FrameBoundaryTraceRefusalLeavesTheArmUntouched)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuFrameBoundary "--test-case=${case}")
     endforeach()

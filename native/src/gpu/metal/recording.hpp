@@ -3,6 +3,7 @@
 #include "compute_recording.hpp"
 #include "render_recording.hpp"
 #include "timestamps.hpp"
+#include "window_trace.hpp"
 
 #include <list>
 #include <vector>
@@ -45,8 +46,15 @@ struct segment_reservation {
 };
 
 struct recording {
-    recording(MTL::CommandQueue& queue, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list,
-              bool retains_resources);
+  private:
+    device& owner_;
+    window_trace::buffer_ticket trace_buffer_;
+
+  public:
+    recording(device& owner, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list);
+    void allocate(MTL::CommandQueue&, window_trace::buffer_ticket, bool retains_resources);
+    MTL::CommandBuffer& buffer();
+    void swap_buffer(recording& other) noexcept;
     void copy(MTL::Buffer& source, uint64_t source_offset, MTL::Buffer& target, byte_range window);
 
     NS::SharedPtr<MTL::BlitCommandEncoder> open_blit();

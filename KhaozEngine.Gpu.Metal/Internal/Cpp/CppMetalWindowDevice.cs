@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
@@ -61,21 +62,27 @@ internal sealed unsafe class CppMetalWindowDevice(ulong handle) : CppMetalDevice
     public override void Present()
     {
         ulong device = RequireHandle();
-        bool reserved = GpuFrameCapture.TryReserve(out string path, out ulong generation);
         nint utf8 = 0;
-        uint consumed = 0;
         try
         {
-            if (reserved) utf8 = Marshal.StringToCoTaskMemUTF8(path);
             khaoz_gpu_refusal refusal;
-            int status = khaoz_gpu_device_frame_boundary_trace(device, (sbyte*)utf8, &consumed, &refusal);
+            int status = khaoz_gpu_device_frame_boundary_with_trace_arm(device, &TakeTraceArm, &utf8, &refusal);
             Check(status, in refusal, nameof(Present));
         }
-        finally
+        finally { Marshal.FreeCoTaskMem(utf8); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static sbyte* TakeTraceArm(void* context)
+    {
+        try
         {
-            Marshal.FreeCoTaskMem(utf8);
-            if (reserved && consumed == 0) GpuFrameCapture.ReturnUnconsumedArm(path, generation);
+            if (!GpuFrameCapture.TryConsume(out string path)) return null;
+            nint utf8 = Marshal.StringToCoTaskMemUTF8(path);
+            *(nint*)context = utf8;
+            return (sbyte*)utf8;
         }
+        catch (Exception) { return null; }
     }
 
     static bool HasFlag(khaoz_gpu_presentation_snapshot frame, khaoz_gpu_presentation_flag flag)

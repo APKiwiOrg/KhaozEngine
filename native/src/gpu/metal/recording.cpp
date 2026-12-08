@@ -1,4 +1,4 @@
-#include "recording.hpp"
+#include "device.hpp"
 
 namespace khaoz::metal {
 
@@ -27,14 +27,27 @@ void command_slot::release() noexcept {
     }
 }
 
-recording::recording(MTL::CommandQueue& queue, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list,
-                     bool retains_resources)
-    : command_id(list), slot(std::make_shared<command_slot>(slots, list)),
-      commands(
-          NS::RetainPtr(retains_resources ? queue.commandBuffer() : queue.commandBufferWithUnretainedReferences())) {
+recording::recording(device& owner, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list)
+    : owner_(owner), command_id(list), slot(std::make_shared<command_slot>(slots, list)) {}
+
+void recording::allocate(MTL::CommandQueue& queue, window_trace::buffer_ticket ticket, bool retains_resources) {
+    commands = NS::RetainPtr(retains_resources ? queue.commandBuffer() : queue.commandBufferWithUnretainedReferences());
     if (!commands)
         gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not allocate a Metal command buffer",
                            0, "commandBuffer");
+    trace_buffer_ = std::move(ticket);
+}
+
+MTL::CommandBuffer& recording::buffer() {
+    if (!commands)
+        owner_.allocate_recording(*this);
+    return *commands.get();
+}
+
+void recording::swap_buffer(recording& other) noexcept {
+    std::swap(commands, other.commands);
+    std::swap(slot, other.slot);
+    std::swap(trace_buffer_, other.trace_buffer_);
 }
 
 void recording::close_encoders() noexcept {
@@ -44,12 +57,12 @@ void recording::close_encoders() noexcept {
 
 void recording::finish() {
     compute.close();
-    render.pass.finish(*commands.get());
+    render.pass.finish(*this);
 }
 
 NS::SharedPtr<MTL::BlitCommandEncoder> recording::open_blit() {
     close_encoders();
-    const auto encoder = NS::RetainPtr(commands->blitCommandEncoder());
+    const auto encoder = NS::RetainPtr(buffer().blitCommandEncoder());
     if (!encoder)
         gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open a Metal blit encoder", 0,
                            "blitCommandEncoder");

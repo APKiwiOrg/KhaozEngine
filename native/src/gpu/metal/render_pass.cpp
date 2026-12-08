@@ -63,7 +63,7 @@ void render_pass::bind(recording& work, std::shared_ptr<const framebuffer> next,
         return;
     if (has_pending_clears())
         work.compute.close();
-    finish(*work.commands.get());
+    finish(work);
     target_ = std::move(next);
     stores_ = stores;
     scissor_.reset();
@@ -180,9 +180,9 @@ khaoz_gpu_attachment_clear_state render_pass::attachment_clear_state() const noe
             0u};
 }
 
-void render_pass::finish(MTL::CommandBuffer& commands) {
+void render_pass::finish(recording& work) {
     if (has_pending_clears())
-        prepare(commands);
+        prepare(work.buffer());
     close();
 }
 

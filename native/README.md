@@ -341,11 +341,12 @@ usage. Reading the snapshot leaves drawable acquisition deferred. A swapchain co
 the bound drawable into mip zero and layer zero of a matching texture, after materializing any pending
 clear. The submission orders the copy ahead of present and retains the Metal resources through completion.
 
-`khaoz_gpu_device_frame_boundary_trace` can arm a Metal queue trace with a UTF-8 path at a successful
-Cocoa frame boundary. It starts after that present and ends after the following present buffer
-completes. The trace includes command buffers created and committed between the boundaries, including
-split frame work. A successful boundary reports whether it consumed the arm. Metal must support writing
-the GPU trace destination. Run traces in a process launched with `MTL_CAPTURE_ENABLED=1`, separately
+`khaoz_gpu_device_frame_boundary_with_trace_arm` services a Metal queue trace on the Cocoa fixture route.
+It asks the optional arm callback for a UTF-8 path after scheduling present, with queue admission
+still reserved. An existing unsubmitted Metal buffer defers the callback to a later boundary.
+The trace includes command buffers created and committed between the boundaries, including split
+frame work. The next boundary waits for the scheduled present buffer and stops the trace without
+asking for a new arm. Run traces in a process launched with `MTL_CAPTURE_ENABLED=1`, separately
 from Metal API validation.
 
 Cocoa destroy runs on AppKit main. A host call in progress returns `WINDOW_QUEUE_BUSY` so the

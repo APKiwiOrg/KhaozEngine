@@ -41,7 +41,7 @@ void device::resolve(resolve_recording recording, const khaoz_gpu_texture_resolv
     color->setLoadAction(MTL::LoadActionLoad);
     color->setStoreAction(request.preserve_source != 0 ? MTL::StoreActionStoreAndMultisampleResolve
                                                        : MTL::StoreActionMultisampleResolve);
-    const auto encoder = NS::RetainPtr(work.commands->renderCommandEncoder(desc.get()));
+    const auto encoder = NS::RetainPtr(work.buffer().renderCommandEncoder(desc.get()));
     if (!encoder)
         refuse(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open the Metal resolve encoder");
     encoder->endEncoding();

@@ -1,8 +1,39 @@
 #include "window_trace.hpp"
 
+#include "gpu/abi.hpp"
+
 #import <Metal/Metal.h>
 
 namespace khaoz::metal {
+
+window_trace::buffer_ticket window_trace::admit_buffer(khaoz_gpu_handle owner) {
+    const std::lock_guard lock(admission_);
+    if (starting_)
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY,
+                    "The Metal queue is starting a frame trace", owner);
+    return unsubmitted_;
+}
+
+void window_trace::start_if_ready(MTL::CommandQueue& queue, khaoz_gpu_take_trace_arm take_arm, void* context) {
+    if (take_arm == nullptr)
+        return;
+    std::unique_lock lock(admission_);
+    // MTLCaptureManager omits command buffers created before capture starts.
+    if (unsubmitted_.use_count() != 1)
+        return;
+    starting_ = true;
+    lock.unlock();
+    const struct start_reservation {
+        std::unique_lock<std::mutex>& lock;
+        bool& starting;
+        ~start_reservation() {
+            lock.lock();
+            starting = false;
+        }
+    } reservation{lock, starting_};
+    if (const char* path = take_arm(context))
+        start(queue, path);
+}
 
 void window_trace::start(MTL::CommandQueue& queue, const char* path) noexcept {
     @autoreleasepool {

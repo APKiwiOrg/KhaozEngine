@@ -1166,10 +1166,9 @@ Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNa
 in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's
 `lib/<rid>` directory. The import copies the library beside the test assemblies and under
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
-Test projects whose restored references reach Terrain, TileWorld or MapDoc require the
-`worlddata` domain of the host library. The build checks the actual exports before compiling,
-and a no-build run checks the copies in the test output. Other test projects can build without
-a stage. The Audio, BugReports.Client, Native, Physics.Jolt and Render test projects copy
+Physics test projects require the host library with the `physics` domain. Test projects whose
+restored references reach Terrain, TileWorld or MapDoc also require `worlddata`. The build checks
+the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio, BugReports.Client, Native, Physics.Jolt and Render test projects copy
 test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
 `KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
@@ -1183,9 +1182,7 @@ project path per line. Add `physics` after a path to select it only when the job
 Each native RID job runs its selected projects against the staged shipping library.
 It sets `KE_NATIVE_TESTS=1` and uses the filter
 `(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required&GpuCandidate!=Required`.
-When the job sets `KE_NATIVE_PHYSICS=1`, parity theories include Jolt and the Showcase project's
-staged Jolt selection must pass. The Linux Vulkan candidate
-gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
+The staged Jolt canary must pass. The Linux Vulkan candidate gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
 and macOS Metal candidate steps require a passing real-bundle renderer warm-up. An empty
 registration runs no managed tests. Each listed project must produce a passing, nonempty result
 with no skips. The loader suite additionally requires its named cases.
@@ -1195,8 +1192,7 @@ Release CI uses verified Product CI artifacts for packaging. Standalone GPU, fol
 tooling test jobs can qualify an in-job host library when a retained stage is unavailable.
 Evidence runs that identify a specific GPU producer use its verified artifact.
 On pull requests targeting main, GPU, terrain and navigation use their RID part from the
-Product CI run or an attested retained part resolved by Scope. They set `KE_NATIVE_PHYSICS=1`
-and keep their normal filters. A narrow CI filter uses the `NativePhysicsStageCanary` trait to
+Product CI run or an attested retained part resolved by Scope. They keep their normal filters. A narrow CI filter uses the `NativePhysicsStageCanary` trait to
 require one successful Jolt test before applying its regular filter. The PR receipt binds the
 producer run, attempt, job and upload digest to the RID, ABI, digest and path of the native image
 loaded in that canary's test host.
@@ -1205,10 +1201,9 @@ For a local Release test build, `scripts/build-release-tests.sh` uses a supplied
 `KhaozNativeLibPath` first. Otherwise it resolves an explicit `KHAOZ_NATIVE_STAGE`, a verified
 cache entry, or a matching hosted RID part. With CMake, Ninja and a C++ compiler available, it
 can qualify a host library on a hosted miss. The physics-only and physics-plus-worlddata
-qualifiers have separate cache receipts. When a world-data suite is selected, the wrapper stops
-if it cannot provide the required stage. Set `KE_NATIVE_PHYSICS=1` after staging to run shared
-physics fixtures, which compose Jolt by default. Tests that explicitly select Bepu can run
-without the physics stage.
+qualifiers have separate cache receipts. The wrapper stops if it cannot provide the required
+stage for a physics or world-data suite. Shared physics fixtures always construct a Jolt world.
+Missing or incompatible native physics fails through the typed loader refusal.
 
 ## Verified staging and packaging
 
@@ -1251,10 +1246,8 @@ and one notices file. The package's transitive build target copies the notices f
 published directory that contains its native assets. This includes the publish root for a
 RID-specific publish and the `runtimes/<rid>/native` directories for a portable publish.
 Keep symbols in the stage artifact. Pack verification uses an isolated feed outside the checkout.
-Product CI packs the physics seam and both backends alongside the native package for package-consumer
-smokes. Both JIT and NativeAOT smokes check Jolt when `KE_NATIVE_PHYSICS=1`. The physics
-AOT probe defaults to Jolt for both source builds and packaged publishes. Pass
-`-p:KhaozPhysicsBepuAot=true` to opt into the Bepu probe.
+Product CI packs the physics seam and Jolt adapter alongside the native package for
+package-consumer smokes. The JIT and NativeAOT smokes and the source physics AOT probe all use Jolt.
 The ordered physics recipe restores at tick 32 on each packaged RID. The gate compares the per-tick
 digest receipts.
 The off-by-default `physics-determinism-trials` manual input runs six replays per RID on the same

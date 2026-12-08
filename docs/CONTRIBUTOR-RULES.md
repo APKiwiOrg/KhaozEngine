@@ -276,9 +276,7 @@ In this repository:
   above).
 
 Mark both-backend physics theories with `[Trait("Category", "PhysicsParity")]` and use
-`test-shared/PhysicsBackendWorlds.cs` for Bepu and Jolt rows. Set `KE_NATIVE_PHYSICS=1` after
-the Release build stages native physics. It adds Jolt rows at discovery, and a Jolt test fails with
-a typed loader refusal if loading the library fails. Runs with the flag unset exercise Bepu.
+`test-shared/PhysicsBackendWorlds.cs` for Bepu and Jolt rows.
 [Native managed-test staging](../native/README.md#native-backed-managed-tests)
 
 ## Dependencies and package structure
@@ -310,15 +308,15 @@ Run from the repository root:
 ```sh
 mkdir -p local-feed
 sh scripts/build-release-tests.sh KhaozEngine.slnx
-KE_NATIVE_PHYSICS=1 dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
+dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
 ```
 
-The Release wrapper resolves the host native library before building. Test projects that reach
-Terrain, TileWorld or MapDoc through project references require the `worlddata` domain of
-`khaoz_native`. Use the wrapper or set `KhaozNativeLibPath` to a verified host library directory
-for a direct build. A qualified local fallback builds physics and world data for these tests.
-Other projects can still build on a staging refusal. Use their Bepu test route by omitting
-`KE_NATIVE_PHYSICS`. Library-only staging keeps the managed image comparator for ordinary source tests.
+The Release wrapper stages a verified host `khaoz_native` library before building. Physics tests
+require the `physics` domain. Test projects that reach Terrain, TileWorld or MapDoc through project
+references also require `worlddata`. Use the wrapper or set `KhaozNativeLibPath` to a verified host
+library directory for a direct build. A qualified local fallback builds the required domains.
+The wrapper fails when it cannot stage a required library. Library-only staging keeps the managed
+image comparator for ordinary source tests.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a

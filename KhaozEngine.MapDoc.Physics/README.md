@@ -9,7 +9,7 @@ physical relation queries against it, and names the residency owners and navigat
 It references exactly `KhaozEngine.MapDoc`, `KhaozEngine.Physics`, [KhaozEngine.Movement](../KhaozEngine.Movement)
 and [KhaozEngine.Locomotion](../KhaozEngine.Locomotion), for the contact shell. It carries no renderer, no physics
 backend and no TileWorld, so the caller picks the `IPhysicsWorld` (add
-[KhaozEngine.Physics.Bepu](../KhaozEngine.Physics.Bepu) explicitly for the shipped one).
+[KhaozEngine.Physics.Jolt](../KhaozEngine.Physics.Jolt) explicitly for the shipped one).
 
 The package is opt-in and in no umbrella. Loading, rendering or editing a native map needs no physics.
 Add it explicitly when a game needs colliders under its MapDoc world, together with its chosen backend.

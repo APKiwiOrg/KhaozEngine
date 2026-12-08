@@ -477,7 +477,7 @@ offsets from the anchor are computed exactly in integer/rational arithmetic and 
 once.
 
 Whole-metre values in the envelope and padding are exact floats. R3 registers
-`new Pose(anchor - world.Origin, rot)` with both operands whole metres, and the released Bepu rebase
+`new Pose(anchor - world.Origin, rot)` with both operands whole metres, and the physics rebase
 translates statics by a difference of origins [E6], so the pose stays exact through rebases. R3 must
 assert that a physics origin used on this path has whole-metre components, which WorldFrame's 128 m
 anchors satisfy [E9], and refuse otherwise. R8 submits the patch mesh with the anchor as its matrix

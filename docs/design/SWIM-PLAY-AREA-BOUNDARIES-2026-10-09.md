@@ -16,7 +16,7 @@ The built-in rectangle and disc are convex. Exact dyadic endpoint membership pro
 closed segment, including the short storage-rounding correction. The comparison retains low bits
 that float or double addition can discard. Projection may offer one inward candidate within the
 existing contact scale, but the exact proof must still pass. This arithmetic concerns play-area
-centre constraints only. It does not change or certify Bepu sweeps.
+centre constraints only. Collision sweeps have their own proof.
 
 Scores are 1 to 10 with equal weighting.
 

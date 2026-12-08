@@ -16,32 +16,13 @@ Current admission is governed by the linked certificate. APIs, caps and output c
 
 ## Installed source and lifetime
 
-The existing feature owner authenticates the exact owner-issued lease and its thread/current state
-before acquiring the query monitor. Target lookup, mobility and selected receiver exclusions precede
-capture. The mesh branch then reads that static's current description and the actual installed
-`Shapes.GetShape<Mesh>` entry. It copies every `Triangles` entry and requires `Scale == Vector3.One`.
-No descriptor array, ray, sweep, contact manifold or reflection supplies geometry authority.
+Jolt builds mesh evidence from the admitted native leaf, including packed vertex readback, its
+represented placement, and the authored triangle index of each retained face. Omitted zero-area
+faces or duplicate windings leave gaps in the authored indices. A retained face whose positive
+area or orientation cannot survive cooking refuses the installation. Proof queries authenticate
+the selected leaf under the caller's current read lease before evaluating it.
 
-The Bepu 2.4 source distinguishes the stored triangle buffer from its scale and tree. Its constructor
-copies no separate geometric authority into the tree. The feature query therefore enumerates the
-actual buffer, without relying on a tree traversal to prove complete source coverage.
-
-Capture is uncached and read-only. Removing/readding a shape or rebasing the world is observed by
-the next current lease's description/registry read. There is no cache keyed by a recycled slot and
-no generation-changing lazy write. Existing mutation fencing and selected-view validation remain
-unchanged. The successful result records the original receiver, lease, source owner, origin,
-generation and target through the existing publication boundary. Later equal metadata cannot revive
-the result under another lease instance.
-
-Pinned primary source inspected:
-
-- [Mesh 2.4.0](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Collidables/Mesh.cs)
-- [Triangle 2.4.0](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Collidables/Triangle.cs)
-- [Matrix3x3 2.4.0](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuUtilities/Matrix3x3.cs)
-
-`Triangle.RayTest` computes the front normal as `Cross(C-A, B-A)`. Mesh capture uses that exact
-orientation, including reversed triangles. Geometric front-side predicates use its signed plane,
-without borrowing a collision contact's tolerance, smoothing or rejection threshold.
+See the [Jolt installation contract](../../KhaozEngine.Physics.Jolt/README.md) for packing and drift.
 
 ## Transform and arithmetic responsibility
 
@@ -130,7 +111,7 @@ that reaches those closed parameter boundaries. Distinct equal witnesses remain 
 
 Faces project each axis endpoint onto the real face plane using signed dot divided by positive
 normal squared norm. The point is reconstructed through the same bounded operations. Three finite
-oriented edge predicates, reversed consistently with the Bepu front normal, classify strict triangle
+oriented edge predicates, oriented consistently with the mesh front normal, classify strict triangle
 interior versus exact boundary or outside. The projection equation establishes coplanarity of its
 real expression. A decided boundary is covered by the exact edge/vertex stratum. No projection on
 an infinite plane qualifies without finite membership.
@@ -152,7 +133,7 @@ enumerated. A resolved empty candidate set proves NoFeature within the requested
 
 The local candidate cap is 128. Exceeding it refuses the entire operation. Jolt uses the smallest
 squared-distance upper bound to exclude candidates whose lower bound exceeds it. An undecided
-comparison against its selected minimum returns Unresolved. Bepu compares candidates with the
+comparison against its selected minimum returns Unresolved. The proof compares candidates with the
 running minimum in source order and returns Unresolved at the first undecided comparison.
 Both use exact represented-coordinate squared distance when certified and decisive outward
 intervals otherwise. Only the same exact witness pair on the same exact stratum can alias.

@@ -15,17 +15,8 @@ mkdir -p local-feed
 dotnet run --project KhaozEngine.Showcase -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
 ```
 
-For a source launch without native build outputs, select the managed image codec, OpenAL and Bepu explicitly.
-
-```bash
-mkdir -p local-feed && KE_RUNTIME_IMAGE_CODEC=managed KE_AUDIO_PROVIDER=openal dotnet run --project KhaozEngine.Showcase -c Release -- --physics bepu
-```
-
-It opens a GPU window, so it needs a display. Esc leaves a room.
-
-The 3D world and Dungeon rooms default to Jolt. They require the matching native library with
-physics exports. Use `-- --physics jolt` to select the same backend explicitly or
-`-- --physics bepu` to select Bepu.
+The Showcase opens a GPU window and requires a display. Esc leaves a room. The 3D world and
+Dungeon rooms use Jolt and require the matching native library with physics exports.
 
 ## Rooms
 

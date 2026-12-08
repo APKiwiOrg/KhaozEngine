@@ -2,7 +2,7 @@
 
 This non-packable, outside-solution project owns the navigation capture research helper, diagnostic
 snapshot restoration utility and their three synthetic fixture tests. It directly references Movement,
-Physics, Physics.Bepu, Physics.Jolt and Locomotion. The fixtures use Jolt. No engine or engine test
+Physics, Physics.Jolt and Locomotion. The fixtures use Jolt. No engine or engine test
 project references this suite.
 The seven SupportQueryCapture methods remain in [Movement.Tests](../../KhaozEngine.Movement.Tests/README.md)
 and run in default engine CI, including both enabled and disabled theory cases.
@@ -12,7 +12,7 @@ Run the explicit Release suite from the repository root in its own test process.
 ```sh
 mkdir -p local-feed
 build-slot --heavy --label nav-capture-build -- sh scripts/build-release-tests.sh tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj
-KE_NATIVE_PHYSICS=1 build-slot --heavy --label nav-capture-tests -- dotnet test tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj -c Release --no-build
+build-slot --heavy --label nav-capture-tests -- dotnet test tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj -c Release --no-build
 ```
 
 Every local build and test uses the shared `build-slot` wrapper. No renderer verifier prerequisite or

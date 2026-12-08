@@ -458,4 +458,4 @@ sample counts and commands. Every stopwatch is opt-in. `--timers` enables whole-
 `DOTNET_TieredCompilation=0`. `--trace-timers` additionally times water traces. `--counters` independently records
 existing work counters. `--quick` is a small untimed smoke check by default. No timing value gates CI and this mode
 contains no optimization prototype or production probe API.
-The proposal-admission counters describe Bepu's cache and stay at zero on Jolt.
+The legacy proposal-admission counters stay at zero.

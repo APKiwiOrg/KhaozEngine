@@ -59,7 +59,7 @@ These carry over unchanged from the 2026-08-02 design and #438.
 - The exports `ClimbRate`, `ClimbRateEwma`, `StepDeltaY`, `Swimming`, `Grounded`, `VerticalVelocity`,
   `FacingYaw`, `LandingImpactSpeed` and `SupportGranted` keep their meaning and wire form.
 - Wade and swim behave as today. NPCs keep sharing the core through `StepTowards`.
-- The player is never a Bepu rigid body. The physics world stays a statics query oracle on this path.
+- The kinematic player controller queries the world for static geometry.
 
 Runtime statics use `OrdinaryMovementRegistration.ApplyRuntimeStatics`, which publishes real geometry and its
 canonical owner provenance under one physical writer between movement reads. Authored provenance and semantic
@@ -259,7 +259,7 @@ receives them. Candidates are proposed by bounded queries and bound to a face on
    0.01, the neighborhood backend's minimum query radius, and proposes the surface under the axis. The leg probe
    has the footprint radius and proposes the first surface the disc meets, which also catches a rail or edge
    the axis probe would miss. The probes sweep with `QueryFilter.CullBackFaces`, so they pass a mesh triangle
-   that does not face against the sweep, vertical ones included, as Bepu's one-sided mesh contacts do. A
+   that does not face against the sweep, vertical ones included. A
    proposal is a contact pose, never a face. A probe that starts overlapped is a refused proposal at the band
    top.
 3. **Certification.** Each probe's contact pose is queried with `QuerySupportNeighborhood` under the tick's

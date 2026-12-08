@@ -3,7 +3,7 @@
 Discord backend for the [KhaozEngine.Social](../KhaozEngine.Social) seam. `DiscordSocialProvider`
 implements `ISocialProvider` over Discord Rich Presence with a pure-managed IPC client - no native
 libraries, no third-party NuGet. Opt-in: NOT in any umbrella; add it explicitly on a game's client head
-like `KhaozEngine.Physics.Bepu` or `KhaozEngine.WorldStore.Sqlite`. Depends only on `KhaozEngine.Social`.
+like `KhaozEngine.Physics.Jolt` or `KhaozEngine.WorldStore.Sqlite`. Depends only on `KhaozEngine.Social`.
 
 ## How it works
 

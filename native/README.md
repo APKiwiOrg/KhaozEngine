@@ -341,13 +341,19 @@ usage. Reading the snapshot leaves drawable acquisition deferred. A swapchain co
 the bound drawable into mip zero and layer zero of a matching texture, after materializing any pending
 clear. The submission orders the copy ahead of present and retains the Metal resources through completion.
 
-`khaoz_gpu_device_frame_boundary_with_trace_arm` services a Metal queue trace on the Cocoa fixture route.
-It asks the optional arm callback for a UTF-8 path after scheduling present, with queue admission
-still reserved. An existing unsubmitted Metal buffer defers the callback to a later boundary.
-The trace includes command buffers created and committed between the boundaries, including split
-frame work. The next boundary waits for the scheduled present buffer and stops the trace without
-asking for a new arm. Run traces in a process launched with `MTL_CAPTURE_ENABLED=1`, separately
-from Metal API validation.
+`khaoz_gpu_device_frame_boundary_with_trace` services a Metal queue trace on the Cocoa fixture route.
+It accepts a `khaoz_gpu_trace_arm_desc` with its size, version, two callbacks and their context.
+An invalid size or version returns `DESCRIPTOR` with the device token before changing presentation
+or calling either callback. A missing callback returns `INVALID_ARGUMENT` with the device token.
+
+After scheduling present, the boundary queries the pending arm without reserving command buffer
+allocation. Offscreen recording can continue while that query runs. If an arm exists, the boundary
+reserves allocation only when no unsubmitted Metal buffer exists, then claims the arm and starts the
+trace. An existing buffer leaves the arm pending. The trace includes command buffers created and
+committed between the boundaries, including split frame work. The next boundary waits for the
+scheduled present buffer and stops the trace without asking for another arm. Both callbacks run outside
+internal locks while the queue reservation protects present from reentry and close. Run traces in a
+process launched with `MTL_CAPTURE_ENABLED=1`, separately from Metal API validation.
 
 Cocoa destroy runs on AppKit main. A host call in progress returns `WINDOW_QUEUE_BUSY` so the
 owner can retry. After close admits, new GPU work stays blocked across retries. Close waits for

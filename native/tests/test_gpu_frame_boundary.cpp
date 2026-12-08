@@ -21,6 +21,16 @@ class frame_backend final : public backend_device {
     khaoz_gpu_handle advanced{};
 };
 
+uint32_t KHAOZ_CALL observe_arm(void* context) {
+    *static_cast<bool*>(context) = false;
+    return 1;
+}
+
+const char* KHAOZ_CALL take_arm(void* context) {
+    *static_cast<bool*>(context) = false;
+    return "trace.gputrace";
+}
+
 struct frame_fixture {
     ~frame_fixture() {
         call(nullptr, [&] { registry().detach_device(owner); });
@@ -65,11 +75,8 @@ TEST_SUITE("GpuFrameBoundary") {
     TEST_CASE("FrameBoundaryTraceRefusalLeavesTheArmUntouched") {
         frame_fixture fixture;
         bool armed = true;
-        const auto take_arm = [](void* context) {
-            *static_cast<bool*>(context) = false;
-            return "trace.gputrace";
-        };
-        CHECK(khaoz_gpu_device_frame_boundary_with_trace_arm(fixture.owner, take_arm, &armed, &fixture.refusal) ==
+        const khaoz_gpu_trace_arm_desc arm{sizeof(arm), KHAOZ_GPU_DESCRIPTOR_VERSION, observe_arm, take_arm, &armed};
+        CHECK(khaoz_gpu_device_frame_boundary_with_trace(fixture.owner, &arm, &fixture.refusal) ==
               KHAOZ_ERROR_UNSUPPORTED);
         CHECK(fixture.refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
         CHECK(fixture.refusal.subject == fixture.owner);

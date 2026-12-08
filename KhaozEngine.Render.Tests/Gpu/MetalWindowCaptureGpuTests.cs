@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
@@ -50,6 +51,18 @@ public sealed class MetalWindowCaptureGpuTests
         => MetalCandidateWindowFrameGpuTests.Run("capture-trace-worker");
 
     [MetalWindowFixtureFact]
+    public Task CandidateTraceAllowsOffscreenRecordingWithoutAnArm()
+        => MetalCandidateWindowFrameGpuTests.Run("capture-trace-unarmed");
+
+    [MetalWindowFixtureFact]
+    public Task CandidateTraceAdmitsAWorkerBufferAfterCaptureStarts()
+        => MetalCandidateWindowFrameGpuTests.Run("capture-trace-admission");
+
+    [MetalWindowFixtureFact]
+    public Task CandidateTraceRejectsAMalformedArmBeforePresent()
+        => MetalCandidateWindowFrameGpuTests.Run("capture-trace-header");
+
+    [MetalWindowFixtureFact]
     public Task CandidateTraceDefersAnArmWhileAnEncodedBufferIsUnsubmitted()
         => MetalCandidateWindowFrameGpuTests.Run("capture-trace-encoded");
 
@@ -75,6 +88,9 @@ public sealed class MetalWindowCaptureGpuTests
             case "capture-trace": VerifyTrace(host); break;
             case "capture-trace-reentrant-arm": VerifyReentrantArm(host); break;
             case "capture-trace-worker": VerifyOverlappingTrace(host); break;
+            case "capture-trace-unarmed": VerifyUnarmedTrace(host); break;
+            case "capture-trace-admission": VerifyTraceAdmission(host); break;
+            case "capture-trace-header": VerifyTraceArmHeader(host); break;
             case "capture-trace-encoded": VerifyUnsubmittedTrace(host); break;
             default: throw new ArgumentException("Unknown Metal frame fixture scenario.", nameof(scenario));
         }
@@ -383,6 +399,162 @@ public sealed class MetalWindowCaptureGpuTests
             Assert.NotEqual(beforeTrace, tail);
         });
     }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyUnarmedTrace(MetalWindowFrameFixture host)
+    {
+        using var device = host.Open();
+        using var commands = device.Factory.CreateCommandList();
+        using var source = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
+        using var destination = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
+        commands.Begin();
+
+        Exception? workerFailure = null;
+        bool HasArm()
+        {
+            workerFailure = TryWorkerCopy(commands, source, destination);
+            return false;
+        }
+        var (status, refusal) = PresentTrace(device, HasArm, static () => 0);
+        Assert.Equal((int)khaoz_status_code.KHAOZ_OK, status);
+        Assert.Equal(0u, refusal.reason);
+        Assert.Null(workerFailure);
+        Assert.NotEqual(0u, host.RecordingBuffer(device, commands));
+        commands.End();
+        using var fence = device.Factory.CreateFence();
+        device.Submit(commands, fence);
+        device.WaitForIdle();
+        Assert.True(fence.Signaled);
+        Assert.False(TraceActive());
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyTraceAdmission(MetalWindowFrameFixture host)
+    {
+        using var device = host.Open();
+        using var commands = device.Factory.CreateCommandList();
+        using var source = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
+        using var destination = device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.Staging));
+        RunTraceCase((path, enabled) =>
+        {
+            if (!enabled) return;
+
+            commands.Begin();
+            Exception? workerFailure = null;
+            nint utf8 = Marshal.StringToCoTaskMemUTF8(path);
+            nint TakeArm()
+            {
+                workerFailure = TryWorkerCopy(commands, source, destination);
+                return utf8;
+            }
+            try
+            {
+                var (status, refusal) = PresentTrace(device, static () => true, TakeArm);
+                Assert.Equal((int)khaoz_status_code.KHAOZ_OK, status);
+                Assert.Equal(0u, refusal.reason);
+            }
+            finally { Marshal.FreeCoTaskMem(utf8); }
+
+            var busy = Assert.IsType<MetalPresentationException>(workerFailure);
+            Assert.Equal(MetalPresentationRefusal.QueueBusy, busy.Reason);
+            Assert.Equal(device.Identity, busy.SubjectHandle);
+            Assert.Equal(0u, host.RecordingBuffer(device, commands));
+
+            var (capturing, buffer) = Task.Run(() =>
+            {
+                commands.CopyBuffer(source, 0, destination, 0, 16);
+                return (TraceActive(), host.RecordingBuffer(device, commands));
+            }).GetAwaiter().GetResult();
+            Assert.True(capturing);
+            Assert.NotEqual(0u, buffer);
+
+            commands.End();
+            using var fence = device.Factory.CreateFence();
+            device.Submit(commands, fence);
+            device.Present();
+            Assert.True(fence.Signaled);
+            Assert.False(TraceActive());
+            Assert.True(Directory.Exists(path) || File.Exists(path));
+        });
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyTraceArmHeader(MetalWindowFrameFixture host)
+    {
+        using var device = host.Open();
+        using var commands = device.Factory.CreateCommandList();
+        BeginClear(commands, device.SwapchainFramebuffer!, new Color(0, 0, 1));
+        commands.End();
+        device.Submit(commands);
+        var before = host.ScheduledPresent();
+        bool touched = false;
+        bool HasArm()
+        {
+            touched = true;
+            return true;
+        }
+        nint TakeArm()
+        {
+            touched = true;
+            return 0;
+        }
+        (uint? Size, uint Version)[] badHeaders =
+        [
+            (sizeof(uint), KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION),
+            (null, uint.MaxValue),
+        ];
+        foreach (var (size, version) in badHeaders)
+        {
+            var (status, refusal) = PresentTrace(device, HasArm, TakeArm, size, version);
+            Assert.Equal((int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT, status);
+            Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DESCRIPTOR, refusal.reason);
+            Assert.Equal(device.Identity, refusal.subject);
+        }
+        var missingClaim = PresentTrace(device, HasArm, null);
+        Assert.Equal((int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT, missingClaim.Status);
+        Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_INVALID_ARGUMENT, missingClaim.Refusal.reason);
+        Assert.Equal(device.Identity, missingClaim.Refusal.subject);
+        Assert.False(touched);
+        Assert.Equal(before, host.ScheduledPresent());
+
+        var valid = PresentTrace(device, HasArm, TakeArm);
+        Assert.Equal((int)khaoz_status_code.KHAOZ_OK, valid.Status);
+        Assert.NotEqual(before, host.ScheduledPresent());
+        Assert.True(touched);
+    }
+
+    static Exception? TryWorkerCopy(IGpuCommandList commands, IGpuBuffer source, IGpuBuffer destination)
+        => Task.Run(() => Record.Exception(() => commands.CopyBuffer(source, 0, destination, 0, 16)))
+            .GetAwaiter().GetResult();
+
+    static unsafe (int Status, khaoz_gpu_refusal Refusal) PresentTrace(CppMetalDevice device, Func<bool> hasArm,
+        Func<nint>? takeArm, uint? size = null, uint version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION)
+    {
+        var callbacks = GCHandle.Alloc((hasArm, takeArm));
+        try
+        {
+            khaoz_gpu_trace_arm_desc arm = new()
+            {
+                size = size ?? (uint)sizeof(khaoz_gpu_trace_arm_desc),
+                version = version,
+                has_arm = &HasTestTraceArm,
+                take_arm = takeArm is not null ? &TakeTestTraceArm : null,
+                context = (void*)GCHandle.ToIntPtr(callbacks),
+            };
+            khaoz_gpu_refusal refusal;
+            int status = KhaozNative.khaoz_gpu_device_frame_boundary_with_trace(device.Identity, &arm, &refusal);
+            return (status, refusal);
+        }
+        finally { callbacks.Free(); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static unsafe uint HasTestTraceArm(void* context)
+        => ((ValueTuple<Func<bool>, Func<nint>?>)GCHandle.FromIntPtr((nint)context).Target!).Item1() ? 1u : 0u;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static unsafe sbyte* TakeTestTraceArm(void* context)
+        => (sbyte*)((ValueTuple<Func<bool>, Func<nint>?>)GCHandle.FromIntPtr((nint)context).Target!).Item2!();
 
     [SupportedOSPlatform("macos")]
     static void VerifyUnsubmittedTrace(MetalWindowFrameFixture host)

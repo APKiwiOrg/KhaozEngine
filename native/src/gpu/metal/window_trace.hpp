@@ -19,7 +19,7 @@ class window_trace {
 
     bool active() const noexcept { return active_; }
     buffer_ticket admit_buffer(khaoz_gpu_handle owner);
-    void start_if_ready(MTL::CommandQueue&, khaoz_gpu_take_trace_arm, void* context);
+    void start_if_ready(MTL::CommandQueue&, const khaoz_gpu_trace_arm_desc&);
     void stop() noexcept;
 
   private:

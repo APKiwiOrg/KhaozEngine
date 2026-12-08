@@ -1023,15 +1023,28 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle 
 /* Vulkan raw present and the Metal Cocoa boundary reserve queue admission and give the same refusal. */
 /* Bounded waits succeed with completed set to zero while the queue is reserved. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
-/* Cocoa Metal asks for a trace path synchronously after present, outside internal locks. */
-/* Return null or a null-terminated UTF-8 path valid until the boundary returns. */
-/* Native command buffer allocation refuses with WINDOW_QUEUE_BUSY during the trace start transition. */
-/* Unsubmitted Metal buffers defer the callback. A live trace stops without calling it, including on the legacy path. */
+typedef uint32_t(KHAOZ_CALL* khaoz_gpu_has_trace_arm)(void* context);
 typedef const char*(KHAOZ_CALL* khaoz_gpu_take_trace_arm)(void* context);
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary_with_trace_arm(khaoz_gpu_handle device,
-                                                                                 khaoz_gpu_take_trace_arm take_arm,
-                                                                                 void* context,
-                                                                                 khaoz_gpu_refusal* refusal);
+
+typedef struct khaoz_gpu_trace_arm_desc {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_has_trace_arm has_arm;
+    khaoz_gpu_take_trace_arm take_arm;
+    void* context;
+} khaoz_gpu_trace_arm_desc;
+
+/* Initialize size and version. A bad header reports DESCRIPTOR with the device token. */
+/* Both callbacks are required. A missing callback reports INVALID_ARGUMENT with the device token. */
+/* Cocoa Metal calls has_arm after present, outside internal locks. A zero result leaves offscreen recording open. */
+/* A nonzero result allows trace start if no unsubmitted Metal buffer exists. */
+/* After reserving allocation, Cocoa Metal calls take_arm outside internal locks. */
+/* Return null or a null-terminated UTF-8 path valid until the boundary returns. */
+/* Native command buffer allocation refuses with WINDOW_QUEUE_BUSY during trace start. */
+/* A live trace stops without either callback, including on the legacy path. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary_with_trace(khaoz_gpu_handle device,
+                                                                             const khaoz_gpu_trace_arm_desc* arm,
+                                                                             khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);
 /* Waits only for submitted GPU commands before close, leaving the device open. */

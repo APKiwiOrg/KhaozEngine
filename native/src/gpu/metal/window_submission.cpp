@@ -124,10 +124,10 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
         backend_device::frame_boundary(owner);
         return;
     }
-    frame_boundary_trace(owner, nullptr, nullptr);
+    frame_boundary_trace(owner, nullptr);
 }
 
-void device::frame_boundary_trace(khaoz_gpu_handle owner, khaoz_gpu_take_trace_arm take_arm, void* context) {
+void device::frame_boundary_trace(khaoz_gpu_handle owner, const khaoz_gpu_trace_arm_desc* arm) {
     const device_activity::lease active(activity_);
     require_call(owner);
     if (!active)
@@ -180,12 +180,13 @@ void device::frame_boundary_trace(khaoz_gpu_handle owner, khaoz_gpu_take_trace_a
     }
     if (update && *update)
         window_->apply_configuration(*this);
-    service_frame_trace(take_arm, context);
+    service_frame_trace(arm);
 }
 
-void device::service_frame_trace(khaoz_gpu_take_trace_arm take_arm, void* context) {
+void device::service_frame_trace(const khaoz_gpu_trace_arm_desc* arm) {
     if (!trace_.active()) {
-        trace_.start_if_ready(*queue_.get(), take_arm, context);
+        if (arm != nullptr)
+            trace_.start_if_ready(*queue_.get(), *arm);
         return;
     }
     std::shared_ptr<const present_receipt> present;

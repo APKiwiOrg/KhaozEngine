@@ -63,14 +63,25 @@ internal sealed unsafe class CppMetalWindowDevice(ulong handle) : CppMetalDevice
     {
         ulong device = RequireHandle();
         nint utf8 = 0;
+        khaoz_gpu_trace_arm_desc arm = new()
+        {
+            size = (uint)sizeof(khaoz_gpu_trace_arm_desc),
+            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+            has_arm = &HasTraceArm,
+            take_arm = &TakeTraceArm,
+            context = &utf8,
+        };
         try
         {
             khaoz_gpu_refusal refusal;
-            int status = khaoz_gpu_device_frame_boundary_with_trace_arm(device, &TakeTraceArm, &utf8, &refusal);
+            int status = khaoz_gpu_device_frame_boundary_with_trace(device, &arm, &refusal);
             Check(status, in refusal, nameof(Present));
         }
         finally { Marshal.FreeCoTaskMem(utf8); }
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static uint HasTraceArm(void* _) => GpuFrameCapture.IsArmed ? 1u : 0u;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static sbyte* TakeTraceArm(void* context)

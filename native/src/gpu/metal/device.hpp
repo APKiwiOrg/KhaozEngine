@@ -36,7 +36,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     gpu::legacy_backend legacy_route() const noexcept override { return gpu::legacy_backend::metal_native; }
     void require_call(khaoz_gpu_handle owner) override;
     void frame_boundary(khaoz_gpu_handle owner) override;
-    void frame_boundary_trace(khaoz_gpu_handle owner, khaoz_gpu_take_trace_arm, void* context);
+    void frame_boundary_trace(khaoz_gpu_handle owner, const khaoz_gpu_trace_arm_desc* arm);
     khaoz_gpu_presentation_snapshot read_presentation(khaoz_gpu_handle owner) override;
     void configure_presentation(khaoz_gpu_handle owner, const khaoz_gpu_presentation_config&) override;
     void prepare_window(std::unique_ptr<gpu::window_lease> lease, gpu::device_open_options, cocoa_frame_policy);
@@ -148,7 +148,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
                 std::span<const std::shared_ptr<fence>> fences);
     void submit_prefix(recording&);
     void schedule_window_present(khaoz_gpu_handle owner);
-    void service_frame_trace(khaoz_gpu_take_trace_arm, void* context);
+    void service_frame_trace(const khaoz_gpu_trace_arm_desc* arm);
     void close_cocoa(khaoz_gpu_handle owner);
     void destroy_after_drain(khaoz_gpu_handle owner);
     void retire_completed(submissions& retired) noexcept;

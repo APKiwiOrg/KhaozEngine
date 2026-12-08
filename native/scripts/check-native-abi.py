@@ -353,6 +353,7 @@ def check_gpu_call_layouts(include_root, target):
             "segment_stride": 20,
         }),
         "khaoz_gpu_refusal": (104, {"dynamic_offset": 80}),
+        "khaoz_gpu_trace_arm_desc": (32, {"size": 0, "version": 4, "has_arm": 8, "take_arm": 16, "context": 24}),
         "khaoz_gpu_device_diagnostic_desc": (80, {
             "size": 0,
             "version": 4,
@@ -509,8 +510,12 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(_Generic(&khaoz_gpu_device_drain_for_close, '
         'khaoz_status(KHAOZ_CALL *)(khaoz_gpu_handle, uint64_t, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-close-drain-signature");',
-        '_Static_assert(_Generic(&khaoz_gpu_device_frame_boundary_with_trace_arm, '
-        'khaoz_status(KHAOZ_CALL *)(khaoz_gpu_handle, const char*(KHAOZ_CALL *)(void*), void*, khaoz_gpu_refusal*): 1, default: 0), '
+        '_Static_assert(_Generic(((khaoz_gpu_trace_arm_desc*)0)->has_arm, '
+        'uint32_t(KHAOZ_CALL *)(void*): 1, default: 0), "gpu-trace-arm-observation-signature");',
+        '_Static_assert(_Generic(((khaoz_gpu_trace_arm_desc*)0)->take_arm, '
+        'const char*(KHAOZ_CALL *)(void*): 1, default: 0), "gpu-trace-arm-claim-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_frame_boundary_with_trace, '
+        'khaoz_status(KHAOZ_CALL *)(khaoz_gpu_handle, const khaoz_gpu_trace_arm_desc*, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-frame-boundary-trace-signature");',
         '_Static_assert(KHAOZ_GPU_WINDOW_VSYNC == 1, "gpu-window-vsync");',
         '_Static_assert(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE == 2, "gpu-window-drawable-available");',

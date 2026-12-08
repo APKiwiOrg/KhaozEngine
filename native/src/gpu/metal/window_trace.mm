@@ -14,8 +14,8 @@ window_trace::buffer_ticket window_trace::admit_buffer(khaoz_gpu_handle owner) {
     return unsubmitted_;
 }
 
-void window_trace::start_if_ready(MTL::CommandQueue& queue, khaoz_gpu_take_trace_arm take_arm, void* context) {
-    if (take_arm == nullptr)
+void window_trace::start_if_ready(MTL::CommandQueue& queue, const khaoz_gpu_trace_arm_desc& arm) {
+    if (arm.has_arm(arm.context) == 0)
         return;
     std::unique_lock lock(admission_);
     // MTLCaptureManager omits command buffers created before capture starts.
@@ -31,7 +31,7 @@ void window_trace::start_if_ready(MTL::CommandQueue& queue, khaoz_gpu_take_trace
             starting = false;
         }
     } reservation{lock, starting_};
-    if (const char* path = take_arm(context))
+    if (const char* path = arm.take_arm(arm.context))
         start(queue, path);
 }
 

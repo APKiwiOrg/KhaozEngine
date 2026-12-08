@@ -1430,6 +1430,23 @@ internal partial struct khaoz_gpu_draw_indexed_desc
     public uint first_instance;
 }
 
+internal unsafe partial struct khaoz_gpu_trace_arm_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("khaoz_gpu_has_trace_arm")]
+    public delegate* unmanaged[Cdecl]<void*, uint> has_arm;
+
+    [NativeTypeName("khaoz_gpu_take_trace_arm")]
+    public delegate* unmanaged[Cdecl]<void*, sbyte*> take_arm;
+
+    public void* context;
+}
+
 internal enum khaoz_gpu_backend
 {
     KHAOZ_GPU_BACKEND_VULKAN = 0,
@@ -2052,7 +2069,7 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_gpu_device_frame_boundary_with_trace_arm([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_take_trace_arm")] delegate* unmanaged[Cdecl]<void*, sbyte*> take_arm, void* context, khaoz_gpu_refusal* refusal);
+    public static extern int khaoz_gpu_device_frame_boundary_with_trace([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_trace_arm_desc *")] khaoz_gpu_trace_arm_desc* arm, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

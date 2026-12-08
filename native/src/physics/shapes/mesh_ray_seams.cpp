@@ -1,0 +1,161 @@
+#include "physics/shapes/mesh_ray_seams.hpp"
+
+#include "physics/world/world.hpp"
+
+#include <Jolt/Physics/Body/Body.h>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <utility>
+
+namespace khaoz::physics {
+namespace {
+
+using Edge = std::pair<uint32_t, uint32_t>;
+
+Edge edge_key(const std::array<uint32_t, 3>& corners, size_t edge) {
+    return std::minmax(corners[edge], corners[(edge + 1) % corners.size()]);
+}
+
+size_t triangle_ordinal(std::span<const khaoz_geometry_triangle> triangles, uint32_t feature) {
+    if (feature < triangles.size() && triangles[feature].feature_id == feature)
+        return feature;
+    const auto found = std::lower_bound(triangles.begin(), triangles.end(), feature,
+                                        [](const auto& row, uint32_t id) { return row.feature_id < id; });
+    return found != triangles.end() && found->feature_id == feature ? size_t(found - triangles.begin())
+                                                                    : triangles.size();
+}
+
+float mesh_drift(const BodyEntry& entry, const JPH::Body& body, khaoz_vec3 origin) {
+    if (!body.IsStatic() || !entry.installation)
+        return 0;
+    const auto center = body.GetCenterOfMassPosition();
+    const auto& installation = *entry.installation;
+    if (center == to_vec(installation.center) && to_vec(origin) == to_vec(installation.origin))
+        return installation.errors.front();
+    return static_authored_drift(entry.place(body, 0), 0, center, origin);
+}
+
+double distance_to_segment_squared(JPH::DVec3Arg a, JPH::DVec3Arg b) {
+    const auto delta = b - a;
+    const double length = delta.LengthSq();
+    const double fraction = length > 0 ? std::clamp(-a.Dot(delta) / length, 0.0, 1.0) : 0;
+    return (a + delta * fraction).LengthSq();
+}
+
+JPH::DVec3 mesh_front(const khaoz_geometry_triangle& triangle) {
+    const JPH::DVec3 a(to_vec(triangle.a)), b(to_vec(triangle.b)), c(to_vec(triangle.c));
+    return (c - a).Cross(b - a);
+}
+
+} // namespace
+
+void MeshRaySeams::prepare(std::span<const khaoz_geometry_triangle> triangles, std::span<const khaoz_vec3> points,
+                           std::span<const uint32_t> indices) {
+    std::map<std::array<float, 3>, uint32_t> vertex_ids;
+    std::map<Edge, uint32_t> edge_counts;
+    corners_.resize(triangles.size());
+    for (size_t i = 0; i < triangles.size(); ++i) {
+        const size_t first = size_t(triangles[i].feature_id) * 3;
+        auto& vertices = corners_[i].vertices;
+        for (size_t corner = 0; corner < vertices.size(); ++corner) {
+            const auto point = points[indices[first + corner]];
+            const auto [vertex, inserted] =
+                vertex_ids.try_emplace(std::array{point.x, point.y, point.z}, uint32_t(vertex_ids.size()));
+            vertices[corner] = vertex->second;
+        }
+        for (size_t edge = 0; edge < vertices.size(); ++edge)
+            ++edge_counts[edge_key(vertices, edge)];
+    }
+
+    offsets_.assign(vertex_ids.size() + 1, 0);
+    for (auto& face : corners_) {
+        for (size_t edge = 0; edge < face.vertices.size(); ++edge) {
+            if (edge_counts.at(edge_key(face.vertices, edge)) > 1)
+                face.shared_edges |= 1u << edge;
+            ++offsets_[size_t(face.vertices[edge]) + 1];
+        }
+    }
+    for (size_t vertex = 1; vertex < offsets_.size(); ++vertex)
+        offsets_[vertex] += offsets_[vertex - 1];
+    incidence_.resize(offsets_.back());
+    auto write = offsets_;
+    for (size_t i = 0; i < corners_.size(); ++i)
+        for (const uint32_t vertex : corners_[i].vertices)
+            incidence_[write[vertex]++] = uint32_t(i);
+}
+
+std::span<const uint32_t> MeshRaySeams::incident(uint32_t vertex) const {
+    const size_t first = offsets_[vertex], last = offsets_[size_t(vertex) + 1];
+    return std::span(incidence_).subspan(first, last - first);
+}
+
+void MeshRaySeams::refine(const BodyEntry& entry, const JPH::Body& body, const khaoz_query& ray, khaoz_vec3 origin,
+                          khaoz_query_result& hit) const {
+    const auto& geometry = *entry.shape.geometry;
+    const auto& triangles = geometry.triangles;
+    const size_t selected = triangle_ordinal(triangles, hit.feature_id);
+    if (selected >= corners_.size() || corners_[selected].shared_edges == 0)
+        return;
+    const double drift = mesh_drift(entry, body, origin);
+    if (!std::isfinite(drift))
+        return;
+
+    const auto& face = corners_[selected];
+    const auto& triangle = triangles[selected];
+    const auto rotation = body.GetRotation() * geometry.leaves.front().rotation;
+    const bool translation_only = rotation == JPH::Quat::sIdentity();
+    const JPH::DMat44 frame(JPH::Mat44::sRotation(rotation));
+    const auto rotate = [&](JPH::DVec3Arg vector) { return translation_only ? vector : frame.Multiply3x3(vector); };
+    const JPH::DVec3 direction(to_vec(ray.direction));
+    const auto shift = JPH::DVec3(body.GetCenterOfMassPosition()) - JPH::DVec3(to_vec(ray.pose.position));
+    const auto project = [&](khaoz_vec3 vertex) {
+        return (shift + rotate(JPH::DVec3(to_vec(vertex)))).Cross(direction);
+    };
+    // Test across the ray. An oblique face can move the intersection farther along the ray than the seam moved.
+    const std::array projected{project(triangle.a), project(triangle.b), project(triangle.c)};
+    const double bound = drift * drift * direction.LengthSq();
+    unsigned near_edges = 0;
+    for (size_t edge = 0; edge < projected.size(); ++edge)
+        if ((face.shared_edges & (1u << edge)) != 0 &&
+            distance_to_segment_squared(projected[edge], projected[(edge + 1) % projected.size()]) <= bound)
+            near_edges |= 1u << edge;
+    if (near_edges == 0)
+        return;
+
+    size_t best = selected;
+    auto best_front = rotate(mesh_front(triangle)).Normalized();
+    double opposition = -best_front.Dot(direction);
+    const auto consider = [&](size_t candidate) {
+        if (candidate == best)
+            return;
+        const auto front = rotate(mesh_front(triangles[candidate])).Normalized();
+        const double score = -front.Dot(direction);
+        if (score > 0 && (score > opposition || (score == opposition && best != selected && candidate < best))) {
+            best = candidate;
+            best_front = front;
+            opposition = score;
+        }
+    };
+    for (size_t corner = 0; corner < face.vertices.size(); ++corner) {
+        const auto vertex = face.vertices[corner];
+        if (projected[corner].LengthSq() <= bound) {
+            for (const auto candidate : incident(vertex))
+                consider(candidate);
+        } else if ((near_edges & (1u << corner)) != 0) {
+            const auto other = face.vertices[(corner + 1) % face.vertices.size()];
+            for (const auto candidate : incident(vertex)) {
+                const auto& vertices = corners_[candidate].vertices;
+                if (std::ranges::find(vertices, other) != vertices.end())
+                    consider(candidate);
+            }
+        }
+    }
+    if (best != selected) {
+        hit.feature_id = triangles[best].feature_id;
+        hit.normal = from_vec(JPH::Vec3(best_front));
+    }
+}
+
+} // namespace khaoz::physics

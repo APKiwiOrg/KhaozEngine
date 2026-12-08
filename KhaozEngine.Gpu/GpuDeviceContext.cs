@@ -319,6 +319,11 @@ namespace KhaozEngine.Gpu
         }
 
 
+        internal void DrainForClose()
+        {
+            if (GpuDevice is IGpuCloseDrain drain) drain.DrainForClose();
+        }
+
         public void Dispose()
         {
             if (!_ownsDevice) return;

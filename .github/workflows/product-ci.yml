@@ -498,10 +498,12 @@ jobs:
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
       - name: Test X11 and Wayland in separate desktop sessions
         if: runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;')
+        timeout-minutes: 10
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth weston libwayland-egl1
+          # Short apt timeouts with retries stop a stalled mirror from running out the job (https://github.com/APKiwiOrg/KhaozEngine/issues/1537).
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=10 update
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=10 install -y xvfb xauth weston libwayland-egl1
           python3 -B native/scripts/test-platform-linux.py "$BUILD_DIR/khaoz_native_tests"
       - name: Build and test macOS
         if: runner.os == 'macOS'

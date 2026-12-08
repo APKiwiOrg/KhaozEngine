@@ -172,6 +172,11 @@ khaoz_status khaoz::metal::legacy::device_wait(khaoz_gpu_handle owner, uint64_t 
     });
 }
 
+khaoz_status khaoz::metal::legacy::device_drain_for_close(khaoz_gpu_handle owner, uint64_t timeout_ns,
+                                                          khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& device) { device.drain_for_close({owner, timeout_ns}); });
+}
+
 khaoz_status khaoz::metal::legacy::fence_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
                                                 khaoz_gpu_refusal* refusal) {
     clear_if_present(id);

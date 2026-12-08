@@ -155,12 +155,16 @@ uint64_t device::submit_to_queue(const std::shared_ptr<recording>& work, gate_ac
 
     poll();
     require_unfaulted(fault());
+    // MoltenVK signals the submit fence after its Metal timestamp completion handlers.
+    const VkFence done = physical.moltenvk && window_frames_.framebuffer_token != 0 && work->has_timestamps()
+                             ? work->prepare_host_completion()
+                             : VK_NULL_HANDLE;
     auto* slot = reserve_retirement(index, access);
     if (slot == nullptr)
         return 0;
     const uint32_t deferred =
         work->updates_all_uniform_frames() && counters_ != nullptr ? uniforms.busy_segments(completed()) : 0;
-    const VkResult result = api.vkQueueSubmit2(queue_, 1, &submission, VK_NULL_HANDLE);
+    const VkResult result = api.vkQueueSubmit2(queue_, 1, &submission, done);
     if (result == VK_SUCCESS && deferred != 0) {
         slot->deferred_patches = deferred;
         counters_->defer(deferred);
@@ -204,7 +208,7 @@ bool device::drain(submission_admission admission, uint64_t timeout_ns) {
         return false;
     const timeline_wait request{submitted_.load(), timeout_ns};
     auto* counter = counters_ != nullptr ? &counters_->drains : nullptr;
-    if (physical.moltenvk && timestamp_host_work_ && unbounded) {
+    if (physical.moltenvk && window_frames_.framebuffer_token == 0 && timestamp_host_work_ && unbounded) {
         // Host query publication requires device idle under the same queue admission as the cutoff.
         if (request.cutoff > completed())
             query_completion(request.cutoff);
@@ -281,10 +285,47 @@ bool device::wait_for_timeline(timeline_wait request, gpu::wait_counter* counter
     return true;
 }
 
+const char* device::wait_for_submitted(timeline_wait request, gpu::wait_counter* counter) {
+    if (!physical.moltenvk || window_frames_.framebuffer_token == 0)
+        return wait_for_timeline(request, counter) ? nullptr : "vkWaitSemaphores";
+
+    using clock = gpu::wait_counter::clock;
+    const auto start = clock::now();
+    if (!wait_for_timeline(request, counter))
+        return "vkWaitSemaphores";
+
+    constexpr auto forever = std::numeric_limits<uint64_t>::max();
+    std::vector<std::shared_ptr<recording>> host_pending;
+    {
+        std::unique_lock retirement(retirement_mutex_, std::defer_lock);
+        if (request.timeout_ns == forever)
+            retirement.lock();
+        else if (!retirement.try_lock())
+            return "submission_retirement";
+        for (const auto& item : pending_) {
+            if (item.sequence > request.cutoff)
+                break;
+            if (item.work && item.work->has_host_completion())
+                host_pending.push_back(item.work);
+        }
+    }
+    for (const auto& work : host_pending) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now() - start).count();
+        const auto remaining = request.timeout_ns == forever
+                                   ? forever
+                                   : request.timeout_ns - std::min(request.timeout_ns, static_cast<uint64_t>(elapsed));
+        const auto result = work->wait_host_completion(remaining);
+        if (result == VK_TIMEOUT)
+            return "vkWaitForFences";
+        queue_check(result, {"vkWaitForFences", "Could not wait for host timestamp publication"});
+    }
+    return nullptr;
+}
+
 bool device::wait_and_release(timeline_wait request, gpu::wait_counter* counter) {
     if (counter != nullptr && request.cutoff > completed())
         query_completion(request.cutoff);
-    if (!wait_for_timeline(request, request.timeout_ns == 0 ? nullptr : counter))
+    if (wait_for_submitted(request, request.timeout_ns == 0 ? nullptr : counter) != nullptr)
         return false;
     const auto access =
         request.timeout_ns == std::numeric_limits<uint64_t>::max() ? gate_access::blocking : gate_access::bounded;
@@ -322,6 +363,21 @@ bool device::retire_recordings(uint64_t cutoff, gate_access access) noexcept {
     if (!admit())
         return false;
     while (!pending_.empty() && pending_.front().sequence <= cutoff) {
+        if (pending_.front().work && pending_.front().work->has_host_completion()) {
+            auto head = pending_.front().work;
+            retirement.unlock();
+            if (head->wait_host_completion(0) != VK_SUCCESS)
+                return true;
+            if (!admit())
+                return false;
+            if (pending_.empty() || pending_.front().work != head) {
+                retirement.unlock();
+                head.reset();
+                if (!admit())
+                    return false;
+                continue;
+            }
+        }
         const bool last = pending_.front().sequence == cutoff;
         auto work = std::move(pending_.front().work);
         const auto deferred = pending_.front().deferred_patches;
@@ -329,7 +385,9 @@ bool device::retire_recordings(uint64_t cutoff, gate_access access) noexcept {
             counters_->retire(deferred);
         pending_.pop_front();
         retirement.unlock();
-        work->recycle_uploads();
+        // A present sync can publish the timeline value of a rejected recording's empty slot.
+        if (work)
+            work->recycle_uploads();
         work.reset();
         if (last)
             return true;

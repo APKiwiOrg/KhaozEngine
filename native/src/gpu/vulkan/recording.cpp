@@ -45,7 +45,26 @@ recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
     pool_ = pool;
 }
 
-recording::~recording() { owner_.api.vkDestroyCommandPool(owner_.handle, pool_, nullptr); }
+recording::~recording() {
+    if (has_host_completion())
+        owner_.api.vkDestroyFence(owner_.handle, host_completion_, nullptr);
+    owner_.api.vkDestroyCommandPool(owner_.handle, pool_, nullptr);
+}
+
+VkFence recording::prepare_host_completion() {
+    if (!has_host_completion()) {
+        const auto desc = info<VkFenceCreateInfo>(VK_STRUCTURE_TYPE_FENCE_CREATE_INFO);
+        VkFence completion{};
+        owner_.queue_check(owner_.api.vkCreateFence(owner_.handle, &desc, nullptr, &completion),
+                           {"vkCreateFence", "Could not allocate a host completion fence"});
+        host_completion_ = completion;
+    }
+    return host_completion_;
+}
+
+VkResult recording::wait_host_completion(uint64_t timeout_ns) const {
+    return owner_.api.vkWaitForFences(owner_.handle, 1, &host_completion_, VK_TRUE, timeout_ns);
+}
 
 void recording::retain(std::shared_ptr<const void> resource) { retained_resources_.insert(std::move(resource)); }
 

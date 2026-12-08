@@ -74,6 +74,9 @@ class recording {
     void prepare_timestamp_write() { finish_rendering(); }
     bool timestamp_tail_armed() const noexcept { return timestamp_tail_ != nullptr; }
     bool has_timestamps() const noexcept { return timestamp_submission_ != nullptr; }
+    VkFence prepare_host_completion();
+    bool has_host_completion() const noexcept { return host_completion_ != VK_NULL_HANDLE; }
+    VkResult wait_host_completion(uint64_t timeout_ns) const;
     void submit_timestamps(uint64_t completion) noexcept;
     void initialize_presentation_image(VkImage image);
     const auto& bound_frame() const noexcept { return bound_frame_; }
@@ -137,6 +140,7 @@ class recording {
     void seal();
 
     device& owner_;
+    VkFence host_completion_{};
     image_layout_tracker layouts_;
     rendering_state rendering_;
     std::shared_ptr<const presentation_frame> bound_frame_;
@@ -266,6 +270,7 @@ class device final : public gpu::backend_device {
     void recycle_upload(std::shared_ptr<buffer>& chunk) noexcept;
     uint64_t poll();
     bool drain(submission_admission admission, uint64_t timeout_ns);
+    void drain_for_close(uint64_t timeout_ns);
     struct staging_map_request {
         khaoz_gpu_handle id;
         khaoz_gpu_kind kind;
@@ -364,6 +369,7 @@ class device final : public gpu::backend_device {
     };
 
     bool wait_for_timeline(timeline_wait request, gpu::wait_counter* counter = nullptr);
+    const char* wait_for_submitted(timeline_wait request, gpu::wait_counter* counter = nullptr);
     bool wait_and_release(timeline_wait request, gpu::wait_counter* counter = nullptr);
     void advance_uniform_frame();
     void query_completion(uint64_t cutoff);

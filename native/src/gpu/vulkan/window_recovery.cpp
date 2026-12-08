@@ -196,7 +196,30 @@ void device::refuse_window_close_retry(VkResult result, const char* call) const 
     details.actual_kind = window_kind_;
     details.driver_result = result;
     details.driver_call = call;
-    throw gpu::refusal_error{KHAOZ_ERROR_FAULTED, details, "Window presentation could not finish closing"};
+    throw gpu::refusal_error{KHAOZ_ERROR_FAULTED, details, "Vulkan could not complete the close operation"};
+}
+
+void device::drain_for_close(uint64_t timeout_ns) {
+    require_window_owner();
+    const active_operation active{*this};
+    require_unfaulted(fault());
+    if (window_frames_.owner_call_active)
+        refuse_window_close_retry(VK_NOT_READY, "window_call");
+    uint64_t cutoff{};
+    {
+        const std::unique_lock queue(submission_gate, std::try_to_lock);
+        if (!queue || !queue_available())
+            refuse_window_close_retry(VK_NOT_READY, "submission_admission");
+        const std::unique_lock state(mutex, std::try_to_lock);
+        if (!state)
+            refuse_window_close_retry(VK_NOT_READY, "submission_admission");
+        require_live();
+        cutoff = submitted_.load();
+    }
+    const auto* pending = wait_for_submitted({cutoff, std::min(timeout_ns, window_wait_ns)});
+    require_unfaulted(fault());
+    if (pending != nullptr)
+        refuse_window_close_retry(VK_TIMEOUT, pending);
 }
 
 void device::close_window_frames() {
@@ -245,8 +268,8 @@ void device::close_window_frames() {
         observe_completion(submitted_.load());
     }
     try {
-        if (!wait_for_timeline({submitted_.load(), window_wait_ns}))
-            refuse_window_close_retry(VK_TIMEOUT, "vkWaitSemaphores");
+        if (const auto* pending = wait_for_submitted({submitted_.load(), window_wait_ns}))
+            refuse_window_close_retry(VK_TIMEOUT, pending);
     } catch (const gpu::refusal_error& error) {
         if (error.details.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE)
             throw;

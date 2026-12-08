@@ -42,7 +42,7 @@ class completion_checkpoint_test_gate {
 
 class completion_wait_test_access {
   public:
-    static void observe(completion_signal& signal, dispatch_semaphore_t entered) {
+    static void observe(const completion_signal& signal, dispatch_semaphore_t entered) {
         signal.wait_observer_.store(entered);
     }
 

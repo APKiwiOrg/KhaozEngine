@@ -110,6 +110,11 @@ requests at the present boundary. The swapchain extent starts at the host's back
 afterwards only `ResizeSwapchain` changes it, as in the control. A host scale or size change renews
 the drawable without resizing the swapchain. While a drawable is unavailable, the frame can still
 render into a private target and submit. Only the present is skipped.
+The headless and windowed candidates provide a close drain for already submitted GPU commands.
+It uses the same budget as Cocoa close and leaves ownership intact. A pending command gives the
+owner a retryable close outcome. A device fault gives the ordinary queue refusal.
+`WaitForIdle` waits for submitted render, transfer and setup commands. Definitive close also
+waits for the scheduled present buffers and drawable retirement.
 The typed presentation refusals carry the affected token when available. A stale frame includes
 the recorded and current sequences. Dispose the windowed context on AppKit main while its borrowed
 window remains alive. Close drains render work and the matching drawable retirements before

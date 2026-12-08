@@ -36,6 +36,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_fence_value(khaoz_gpu_handle 
                                                                uint64_t*, khaoz_gpu_refusal*);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_read_present(khaoz_gpu_handle, metal_test_present_receipt*,
                                                                 khaoz_gpu_refusal*);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_wait_present(khaoz_gpu_handle, khaoz_gpu_refusal*);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_wait_writer(khaoz_gpu_handle, khaoz_gpu_refusal*);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_copy_drawable(khaoz_gpu_handle, khaoz_gpu_handle, khaoz_gpu_handle,
                                                                  khaoz_gpu_refusal*);
@@ -58,6 +59,7 @@ struct metal_test_close_result {
 
 metal_test_close_result khaoz_test_metal_close_before_drawable(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                                const khaoz_gpu_color_clear_desc& clear);
+bool khaoz_test_metal_wait_while_present_held(khaoz_gpu_handle owner, void* gate);
 bool khaoz_test_metal_wait_present_buffer(khaoz_gpu_handle owner);
 
 void khaoz_test_metal_control_presented_handler(void* layer);

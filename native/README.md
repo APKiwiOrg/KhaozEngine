@@ -292,6 +292,12 @@ replacement format stays on the orphan path until the stable format returns. Sur
 orphan rendering available and ends WSI for that device. Device loss latches and allows terminal
 cleanup, including the instance surface.
 
+Before close, `khaoz_gpu_device_drain_for_close` can wait for the submitted graphics and setup
+commands on either native candidate. It does not submit pending setup, wait for presentation or
+revoke handles. Its timeout is capped at the backend close budget. Use zero for a non-waiting
+probe. Timeout reports `WINDOW_CLOSE_INCONCLUSIVE`, and device loss keeps its ordinary refusal.
+A host call in progress returns a retryable refusal without waiting for the host.
+
 Window close withdraws acquisition and waits for graphics and each outstanding present outside
 the device and queue gates. Inconclusive completion or a post-drain registry allocation failure
 returns `KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE`, retaining the device token, surface and host
@@ -328,7 +334,8 @@ with the Cocoa kind and Metal backend. Custody remains held through an inconclus
 Cocoa destroy runs on AppKit main. A host call in progress returns `WINDOW_QUEUE_BUSY` so the
 owner can retry. After close admits, new GPU work stays blocked across retries. Close waits for
 accepted render buffers, each scheduled present buffer and the retirement of each matching drawable.
-A matching presented handler or release of that drawable retires its presentation. The handler's
+An ordinary Metal device wait drains recorded commands and setup. Close owns the present buffers
+and drawable receipts. A matching presented handler or release of that drawable retires its presentation. The handler's
 timestamp is display evidence only. An acquired drawable with no scheduled present can be discarded
 after its writers complete. Close uses a bounded GPU wait and returns `WINDOW_CLOSE_INCONCLUSIVE`
 while retirement or mandatory cleanup remains pending. The refusal identifies the device, Cocoa
@@ -782,9 +789,11 @@ mutex to wake teardown. The condition variable preserves the Windows runtime imp
 floor. Teardown drops the state gate before waiting and rechecks the count under that
 gate before detaching children and releasing the remaining resources.
 
-On MoltenVK an unbounded drain covering timestamp work holds queue admission from the cutoff
-probe through `vkDeviceWaitIdle` for host query publication. Successful drains collect recordings
-through their captured timeline value. Driver submission and destruction run as CPU work outside the wait budget.
+On headless MoltenVK an unbounded drain covering timestamp work holds queue admission from the
+cutoff probe through `vkDeviceWaitIdle` for host query publication. A windowed MoltenVK device
+attaches a fence to each timestamped submission and drains that fence alongside the submitted
+timeline. It retains the recording and its query storage until the fence signals. Present fences
+remain with window close. Successful drains collect recordings through their captured timeline value. Driver submission and destruction run as CPU work outside the wait budget.
 Finite drains leave validation delivery for a blocking call. Fence polls and fenced buffer readback
 return not-ready if the registry or device is busy. Buffer readback validates token generations,
 ownership, the staging window and device fault status before trying either lock. A busy buffer

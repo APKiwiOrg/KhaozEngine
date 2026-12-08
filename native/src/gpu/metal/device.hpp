@@ -93,6 +93,11 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     std::shared_ptr<submission> protected_prefix(const buffer_use& use) const noexcept;
     void wait_for(const std::shared_ptr<submission>& item) const;
     bool drain(const wait_budget& budget);
+    struct close_drain_request {
+        khaoz_gpu_handle owner;
+        uint64_t timeout_ns;
+    };
+    void drain_for_close(close_drain_request request);
     void submit(command_list& list, khaoz_gpu_handle owner, std::span<const khaoz_gpu_handle> fence_ids);
     void queue_texture_upload(khaoz_gpu_handle id, std::shared_ptr<texture> target,
                               const khaoz_gpu_texture_region& region, MTL::Buffer& upload, uint64_t pitch);

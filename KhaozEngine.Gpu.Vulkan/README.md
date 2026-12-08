@@ -1931,7 +1931,9 @@ The internal windowed device implements [`IGpuSwapchainCapture`](../KhaozEngine.
 Window frame taps request transfer source usage, then record a copy of the image bound by the frame's
 own list. The candidate materializes a pending clear before copying. A superseded binding reports
 `SwapchainNotBound`. Taps use the normal fenced staging path to read the copy.
-Close retains all outstanding presentation ownership until the matching fences and graphics work
+The candidate close drain waits for submitted commands up to the native window close budget.
+It leaves device ownership intact and can be tried again after a timeout. Device loss keeps its
+ordinary refusal. Definitive close retains all outstanding presentation ownership until the matching fences and graphics work
 complete. `VulkanResultRefusal.PresentationCloseInconclusive` leaves the device and host lease
 live for owner-thread retry. `GpuDeviceContext.Dispose` exposes that exception in the
 `gpu.context.dispose.native` failure of `GpuDiagnosticFailureException`. A timeout waiting for an
@@ -2014,8 +2016,10 @@ The candidate supports timestamp pools on the selected graphics queue when its c
 64 valid bits and the device supplies a finite positive tick period. A pool has one unresolved
 batch. Use the submission's completion fence to poll it. A terminal result is repeatable until
 the next batch. Final-on-End writes after pending clears, rendering and layout restoration.
-An explicit idle drain on MoltenVK completes host query publication for outstanding timestamp
-work. Timestamp polling defers validation delivery to a blocking device call.
+`WaitForIdle` on MoltenVK also completes host query publication. The headless path uses
+device idle. The windowed path waits for the submitted timestamp recordings' own fences, so
+pending presentation stays with definitive close. Timestamp polling defers validation delivery
+to a blocking device call.
 Queues without usable counters refuse pool and recording operations with
 `GpuTimestampUnsupportedException`, which identifies the backend and operation.
 

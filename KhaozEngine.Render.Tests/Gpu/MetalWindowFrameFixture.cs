@@ -116,6 +116,13 @@ internal sealed unsafe class MetalWindowFrameFixture : IDisposable
         return value;
     }
 
+    internal void WaitForPresentBuffer(CppMetalDevice device)
+    {
+        var wait = (delegate* unmanaged[Cdecl]<ulong, khaoz_gpu_refusal*, int>)Export("khaoz_test_metal_wait_present");
+        khaoz_gpu_refusal failure;
+        Check(wait(device.Identity, &failure), in failure, nameof(WaitForPresentBuffer));
+    }
+
     internal void CopyDrawable(CppMetalDevice device, IGpuCommandList commands, IGpuBuffer destination)
     {
         var copy = (delegate* unmanaged[Cdecl]<ulong, ulong, ulong, khaoz_gpu_refusal*, int>)

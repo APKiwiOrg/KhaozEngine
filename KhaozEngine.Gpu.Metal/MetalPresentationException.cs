@@ -17,13 +17,13 @@ internal sealed class MetalPresentationException(MetalPresentationRefusal reason
 {
     public MetalPresentationRefusal Reason { get; } = reason;
     public string Command { get; } = command;
-    public GpuWindowKind WindowKind => GpuWindowKind.Cocoa;
+    public GpuWindowKind? WindowKind { get; init; } = GpuWindowKind.Cocoa;
     public ulong? SubjectHandle { get; init; }
     public ulong? RecordedSequence { get; init; }
     public ulong? CurrentSequence { get; init; }
     public string? NativeOperation { get; init; }
     public int? DeviceLossCode { get; init; }
 
-    bool IGpuCloseOutcome.CloseInconclusive => Command == nameof(IDisposable.Dispose)
+    bool IGpuCloseOutcome.CloseInconclusive => Command is nameof(IDisposable.Dispose) or nameof(IGpuCloseDrain.DrainForClose)
         && Reason is MetalPresentationRefusal.CloseInconclusive or MetalPresentationRefusal.QueueBusy;
 }

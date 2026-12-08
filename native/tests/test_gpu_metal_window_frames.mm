@@ -1075,6 +1075,9 @@ TEST_SUITE("GpuMetalWindowFrames") {
                 }
             }
 
+            CHECK(khaoz_gpu_device_drain_for_close(owner, 0, nullptr) == KHAOZ_OK);
+            if (hold_present_buffer)
+                CHECK(khaoz_test_metal_wait_while_present_held(owner, gate.get()));
             khaoz_gpu_refusal refusal{};
             const auto status = khaoz_gpu_device_destroy(owner, &refusal);
             if (status == KHAOZ_OK)
@@ -1186,15 +1189,23 @@ TEST_SUITE("GpuMetalWindowFrames") {
             REQUIRE(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr) == KHAOZ_OK);
             __block khaoz_gpu_refusal refusal{};
             __block khaoz_status status{};
+            __block khaoz_status drain_status{};
+            __block khaoz_gpu_refusal drain_refusal{};
             khaoz_test_metal_before_present((__bridge void*)layer, ^{
+              drain_status = khaoz_gpu_device_drain_for_close(owner, 0, &drain_refusal);
               status = khaoz_gpu_device_destroy(owner, &refusal);
             });
 
             REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
+            CHECK(drain_status == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(drain_refusal.reason == KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY);
+            CHECK(drain_refusal.subject == owner);
+            CHECK(drain_refusal.actual_kind == KHAOZ_GPU_WINDOW_COCOA);
             REQUIRE(status == KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY);
             CHECK(refusal.subject == owner);
             CHECK(read_frame(owner).presents == 1);
+            CHECK(khaoz_gpu_device_drain_for_close(owner, UINT64_MAX, nullptr) == KHAOZ_OK);
             require_owner_close(window);
         }
     }

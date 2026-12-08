@@ -197,6 +197,11 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t time
     return route_output<KHAOZ_LEGACY_BACKENDS(device_wait)>(id, refusal, completed, timeout_ns);
 }
 
+khaoz_status KHAOZ_CALL khaoz_gpu_device_drain_for_close(khaoz_gpu_handle id, uint64_t timeout_ns,
+                                                         khaoz_gpu_refusal* refusal) {
+    return route<KHAOZ_LEGACY_BACKENDS(device_drain_for_close)>(id, refusal, timeout_ns);
+}
+
 khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
 #if defined(__APPLE__)
     const auto backend = legacy_for(id);

@@ -1025,6 +1025,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);
+/* Waits only for submitted GPU commands before close, leaving the device open. */
+/* timeout_ns is capped at the backend close budget. Zero probes without waiting. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_drain_for_close(khaoz_gpu_handle device, uint64_t timeout_ns,
+                                                                   khaoz_gpu_refusal* refusal);
 /* Metal Cocoa destroy is refused during acquisition, layer updates, present or window metric sampling. */
 /* WINDOW_QUEUE_BUSY identifies the device and leaves its host lease active for an owner-thread retry. */
 /* Cocoa destroy closes admission before a bounded GPU drain and retires each matched drawable. */

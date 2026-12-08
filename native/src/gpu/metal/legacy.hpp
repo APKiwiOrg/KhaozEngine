@@ -11,6 +11,7 @@ decltype(vulkan::legacy::buffer_unmap) buffer_unmap;
 decltype(vulkan::legacy::buffer_try_read) buffer_try_read;
 decltype(vulkan::legacy::resource_destroy) resource_destroy;
 decltype(vulkan::legacy::device_wait) device_wait;
+decltype(vulkan::legacy::device_drain_for_close) device_drain_for_close;
 decltype(vulkan::legacy::commands_create) commands_create;
 decltype(vulkan::legacy::commands_begin) commands_begin;
 decltype(vulkan::legacy::commands_end) commands_end;

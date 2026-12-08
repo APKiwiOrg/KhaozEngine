@@ -165,7 +165,6 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
 
 bool device::drain(const wait_budget& budget) {
     std::vector<std::shared_ptr<submission>> prefix;
-    std::shared_ptr<const present_receipt> presentation;
     {
         const submission_turn turn(*this, budget.bounded());
         if (!turn)
@@ -180,8 +179,6 @@ bool device::drain(const wait_budget& budget) {
         }
 
         route().require_live();
-        if (window_)
-            presentation = window_->latest_present();
         prefix.reserve(pending_.size() + (setup_.work ? 1u : 0u));
         auto setup = reserve_setup(retired);
         const auto through = completed_value();
@@ -196,11 +193,6 @@ bool device::drain(const wait_budget& budget) {
             route().require_live();
             return false;
         }
-    }
-
-    if (presentation && !budget.wait(presentation->buffer_completed, route())) {
-        route().require_live();
-        return false;
     }
 
     submissions retired;

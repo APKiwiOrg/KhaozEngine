@@ -44,6 +44,17 @@ khaoz_status KHAOZ_CALL khaoz_test_metal_read_present(khaoz_gpu_handle owner, me
     });
 }
 
+khaoz_status KHAOZ_CALL khaoz_test_metal_wait_present(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& device) {
+        const auto receipt = device.latest_present();
+        if (!receipt)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_DEVICE_STATE, "The fixture has no pending present",
+                   owner);
+        static_cast<void>(receipt->buffer_completed.wait(DISPATCH_TIME_FOREVER));
+        device.route().require_live();
+    });
+}
+
 khaoz_status KHAOZ_CALL khaoz_test_metal_wait_writer(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device) {
         const auto receipt = device.latest_present();

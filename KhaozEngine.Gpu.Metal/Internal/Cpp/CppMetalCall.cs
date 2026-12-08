@@ -99,6 +99,8 @@ internal static unsafe class CppMetalCall
         return new(reason, command, message)
         {
             SubjectHandle = refusal.subject == 0 ? null : refusal.subject,
+            WindowKind = reason == MetalPresentationRefusal.CloseInconclusive && refusal.actual_kind == 0
+                ? null : GpuWindowKind.Cocoa,
             RecordedSequence = reason == MetalPresentationRefusal.StaleFrame ? refusal.dynamic_offset.ring_base : null,
             CurrentSequence = reason == MetalPresentationRefusal.StaleFrame ? refusal.limit : null,
             NativeOperation = Marshal.PtrToStringUTF8((nint)refusal.driver_call),

@@ -42,6 +42,7 @@ khaoz_status device_describe(khaoz_gpu_handle id, khaoz_gpu_device_info* info, k
 khaoz_status device_describe_v2(khaoz_gpu_handle id, khaoz_gpu_device_info_v2* info, khaoz_gpu_refusal* refusal);
 khaoz_status device_read_counters(khaoz_gpu_handle id, khaoz_gpu_device_counters* counters, khaoz_gpu_refusal* refusal);
 khaoz_status device_wait(khaoz_gpu_handle id, uint64_t timeout_ns, uint32_t* completed, khaoz_gpu_refusal* refusal);
+khaoz_status device_drain_for_close(khaoz_gpu_handle id, uint64_t timeout_ns, khaoz_gpu_refusal* refusal);
 khaoz_status device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal);
 khaoz_status resource_destroy(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal);
 khaoz_status graphics_pipeline_create(khaoz_gpu_handle owner, const khaoz_gpu_graphics_pipeline_desc* desc,

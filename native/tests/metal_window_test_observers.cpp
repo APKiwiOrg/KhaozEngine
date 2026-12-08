@@ -3,6 +3,7 @@
 #include "gpu/metal/device.hpp"
 #include "gpu_metal_checkpoint_gate.hpp"
 
+#include <limits>
 #include <thread>
 
 using namespace khaoz::metal;
@@ -30,6 +31,30 @@ metal_test_close_result khaoz_test_metal_close_before_drawable(khaoz_gpu_handle 
 }
 
 bool khaoz_test_metal_wait_present_buffer(khaoz_gpu_handle owner) {
+    return khaoz_test_metal_wait_present(owner, nullptr) == KHAOZ_OK;
+}
+
+bool khaoz_test_metal_wait_while_present_held(khaoz_gpu_handle owner, void* gate) {
     const auto present = device_for(owner)->latest_present();
-    return present && present->buffer_completed.wait(DISPATCH_TIME_FOREVER);
+    if (!present)
+        return false;
+    const auto entered = dispatch_semaphore_create(0);
+    completion_wait_test_access::observe(present->buffer_completed, entered);
+    std::atomic_bool returned{};
+    bool waited{};
+    std::jthread release_if_waiting([&] {
+        dispatch_semaphore_wait(entered, DISPATCH_TIME_FOREVER);
+        if (!returned.load()) {
+            waited = true;
+            static_cast<MTL::SharedEvent*>(gate)->setSignaledValue(1);
+        }
+    });
+    uint32_t completed{};
+    const auto status = khaoz_gpu_device_wait(owner, std::numeric_limits<uint64_t>::max(), &completed, nullptr);
+    returned = true;
+    dispatch_semaphore_signal(entered);
+    release_if_waiting.join();
+    completion_wait_test_access::observe(present->buffer_completed, nullptr);
+    dispatch_release(entered);
+    return status == KHAOZ_OK && completed == 1 && !waited;
 }

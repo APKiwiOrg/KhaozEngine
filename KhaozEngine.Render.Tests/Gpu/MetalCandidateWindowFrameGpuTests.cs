@@ -49,6 +49,15 @@ public sealed class MetalCandidateWindowFrameGpuTests
     [MetalWindowFixtureFact]
     public Task AppWindowRetainsTheHostUntilNativeCloseFinishes() => Run("appwindow-close");
 
+    [MetalWindowFixtureFact]
+    public Task CloseDrainCanRetryAWindowedDevice() => Run("close-drain-windowed");
+
+    [MetalWindowFixtureFact]
+    public Task HeadlessCloseDrainCanRetry() => Run("close-drain-headless");
+
+    [MetalWindowFixtureFact]
+    public Task CloseDrainReportsOrdinaryDeviceLoss() => Run("close-drain-loss");
+
     static Task Run(string scenario) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
         new Dictionary<string, string?> { ["KE_METAL_FRAMES_IN_FLIGHT"] = "2" },
         MetalWindowFixtureFactAttribute.Fixture, "metal-window-frame", scenario);
@@ -70,6 +79,9 @@ public sealed class MetalCandidateWindowFrameGpuTests
             case "vsync-reenable": VerifyVsyncReenable(host); break;
             case "appwindow-resize": VerifyAppWindowResize(host); break;
             case "appwindow-close": VerifyAppWindowClose(host); break;
+            case "close-drain-windowed": VerifyCloseDrain(host, windowed: true); break;
+            case "close-drain-headless": VerifyCloseDrain(host, windowed: false); break;
+            case "close-drain-loss": VerifyCloseDrainLoss(host); break;
             case "split":
                 byte[][] unsplit = Render(host, split: false);
                 byte[][] split = Render(host, split: true);
@@ -78,6 +90,48 @@ public sealed class MetalCandidateWindowFrameGpuTests
             default: throw new ArgumentException("Unknown Metal frame fixture scenario.", nameof(scenario));
         }
         return 0;
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyCloseDrain(MetalWindowFrameFixture host, bool windowed)
+    {
+        using var device = windowed ? host.Open() : (CppMetalDevice)new CppMetalProvider().CreateHeadless().Device;
+        var drain = Assert.IsAssignableFrom<IGpuCloseDrain>(device);
+        device.DrainForClose(0);
+        using var commands = device.Factory.CreateCommandList();
+        using var fence = device.Factory.CreateFence();
+        commands.Begin();
+        using (host.HoldCommands(device, commands))
+        {
+            commands.End();
+            device.Submit(commands, fence);
+            var pending = Assert.Throws<MetalPresentationException>(() => device.DrainForClose(0));
+            Assert.Equal(MetalPresentationRefusal.CloseInconclusive, pending.Reason);
+            Assert.True(((IGpuCloseOutcome)pending).CloseInconclusive);
+            Assert.Equal(device.Identity, pending.SubjectHandle);
+            Assert.Equal(windowed ? GpuWindowKind.Cocoa : (GpuWindowKind?)null, pending.WindowKind);
+            Assert.Equal("MTLCommandBuffer.renderCompletion", pending.NativeOperation);
+        }
+
+        drain.DrainForClose();
+        Assert.True(fence.Signaled);
+        commands.Begin();
+        commands.End();
+        device.Submit(commands);
+        device.WaitForIdle();
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyCloseDrainLoss(MetalWindowFrameFixture host)
+    {
+        using var device = (CppMetalDevice)new CppMetalProvider().CreateHeadless().Device;
+        var drain = Assert.IsAssignableFrom<IGpuCloseDrain>(device);
+        drain.DrainForClose();
+        host.Fault(device, 7);
+        var failure = Assert.Throws<MetalQueueException>(drain.DrainForClose);
+        Assert.Equal(MetalQueueRefusal.DeviceLost, failure.Reason);
+        Assert.Equal(7, failure.DriverErrorCode);
+        Assert.False(((IGpuCloseOutcome)failure).CloseInconclusive);
     }
 
     [SupportedOSPlatform("macos")]
@@ -207,7 +261,7 @@ public sealed class MetalCandidateWindowFrameGpuTests
         Assert.Equal(0u, writerComplete.PresentBufferCompleted);
 
         presentHold.Dispose();
-        device.WaitForIdle();
+        host.WaitForPresentBuffer(device);
         var completed = host.Receipt(device);
         Assert.True(completion.Signaled);
         Assert.Equal(1u, completed.RenderCompleted);
@@ -269,6 +323,7 @@ public sealed class MetalCandidateWindowFrameGpuTests
 
         hold.Dispose();
         device.WaitForIdle();
+        host.WaitForPresentBuffer(device);
         Assert.Equal(previous.Drawable, host.Receipt(device).Drawable);
         Assert.Equal(1u, host.Receipt(device).PresentBufferCompleted);
         Assert.All(ReadDrawable(device, framebuffer, readback).Chunk(4),

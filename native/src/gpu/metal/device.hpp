@@ -40,7 +40,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     void prepare_window(std::unique_ptr<gpu::window_lease> lease, gpu::device_open_options, cocoa_frame_policy);
     khaoz_gpu_handle publish_window(const khaoz_gpu_device_desc& request);
     std::shared_ptr<const framebuffer> presentation_target(const recording&, khaoz_gpu_handle,
-                                                           std::shared_ptr<const framebuffer>) const;
+                                                           std::shared_ptr<const framebuffer>);
     void prepare_drawable_write(recording&);
     std::shared_ptr<const present_receipt> latest_present();
     gpu::resolve_textures inspect_resolve(gpu::resolve_recording recording,
@@ -141,6 +141,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     void apply_patches(uint32_t segment, std::list<uniform_patch>& applied);
 
     const uint32_t frames_in_flight_;
+    device_activity activity_;
     std::unique_ptr<window_frames> window_;
     bool cocoa_owner_{};
     khaoz_gpu_handle owner_{};
@@ -154,7 +155,6 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     timestamp_support timestamps_;
     bool compiler_metadata_{true};
 
-    device_activity activity_;
     std::shared_ptr<completion_route> completion_ = std::make_shared<completion_route>();
     completion_test_checkpoints test_checkpoints_;
     timestamp_test_checkpoints timestamp_checkpoints_;

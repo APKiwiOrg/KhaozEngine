@@ -319,7 +319,9 @@ The first drawable write acquires with the layer timeout enabled. Known unavaila
 acquisition. A nil drawable or a texture that raced a host change or has the wrong pixel extent binds
 a private render target for that frame. Recording and submission proceed and the boundary skips present.
 A later frame can acquire again. Framebuffer metadata and snapshot reads leave acquisition lazy.
-Drawable acquisition, layer updates and synchronous present calls share an admission gate with close.
+Drawable acquisition, layer updates, synchronous present calls and window metric sampling share
+an admission gate with close. Cocoa notifications can sample while an acquire is in flight,
+so a host change can invalidate the acquired texture.
 While a host call is in flight on any thread, owner-thread destroy reports `WINDOW_QUEUE_BUSY`
 with the device token and leaves the lease active for a retry. Once admitted, close prevents new
 host calls. A write or boundary that reaches host admission after close reports `STALE` with the
@@ -333,7 +335,10 @@ recording keeps its original command buffer so its receipt covers the full query
 present boundary submits a separate buffer on the writer's queue and schedules exactly the
 drawable written by the last accepted list. The boundary reserves the queue before withdrawing a
 written drawable and commits its present buffer ahead of later submissions. Host calls run outside
-the locks. Recording can proceed after withdrawal and acquisition is exclusive with layer updates.
+the locks. Recording can proceed after withdrawal. A pending configuration excludes acquisition
+during present scheduling and layer updates. An acquire refused during this interval reports
+`WINDOW_FRAME_UNAVAILABLE` with the framebuffer token and can retry after the owner applies the
+configuration. If acquisition begins first, the request applies at a later owner boundary.
 A resize advances the framebuffer generation while the older present buffer and its writer retain
 their ordered GPU work. The new generation needs no queue drain or displayed-present timestamp. Operations
 that need the queue, including submits, split-prefix commits and unbounded waits, report
@@ -343,7 +348,7 @@ counts each present buffer committed for scheduling in `present_attempts`. Its s
 stays zero, and the Vulkan queue families and mode stay unavailable. A render receipt,
 present-buffer completion and the drawable's presented callback are distinct observations. A callback
 reports its actual drawable ID and time. A recorded frame sequence stops being submit-eligible at the boundary, including when
-the boundary discards an acquired image with no accepted writer. The fixed-size fixture closes on
+the boundary discards an acquired image with no accepted writer. The fixture closes on
 the AppKit main thread after the queue work. Matching terminal retirement and recoverable close
 are required before ordinary windowed creation can return a device.
 

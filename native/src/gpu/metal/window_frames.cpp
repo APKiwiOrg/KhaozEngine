@@ -54,8 +54,8 @@ gpu::drawable_pixels layer_extent(gpu::drawable_pixels pixels) {
 } // namespace
 
 window_frames::window_frames(std::unique_ptr<gpu::window_lease> lease, MTL::Device& adapter,
-                             gpu::device_open_options options, cocoa_frame_policy policy)
-    : attachment_(std::move(lease)), metrics_(attachment_.content_view(), attachment_.lease().drawable()),
+                             gpu::device_open_options options, cocoa_frame_policy policy, device_activity& activity)
+    : attachment_(std::move(lease)), metrics_(attachment_.content_view(), attachment_.lease().drawable(), activity),
       policy_(policy), requested_vsync_(options.window_vsync) {
     try {
         applied_host_ = metrics_.snapshot();
@@ -102,8 +102,10 @@ gpu::drawable_pixels window_frames::requested_pixels(gpu::drawable_pixels host) 
     return host;
 }
 
-bool window_frames::configuration_pending() const {
-    const auto pixels = requested_pixels(metrics_.snapshot());
+bool window_frames::configuration_pending() const { return configuration_pending(metrics_.snapshot()); }
+
+bool window_frames::configuration_pending(gpu::drawable_pixels host) const noexcept {
+    const auto pixels = requested_pixels(host);
     return pixels.sequence != applied_host_.sequence || pixels.available != available_ ||
            std::max(1u, pixels.width) != snapshot_.width || std::max(1u, pixels.height) != snapshot_.height ||
            requested_vsync_ != ((snapshot_.flags & KHAOZ_GPU_PRESENTATION_VSYNC) != 0);
@@ -174,7 +176,7 @@ void window_frames::bind_current(recording& work) const noexcept {
 }
 
 void window_frames::acquire(device& device, recording& work, khaoz_gpu_handle owner) {
-    std::optional<device_activity::host_call> host;
+    std::optional<cocoa_host_call> host;
     std::shared_ptr<const framebuffer> fallback;
     gpu::drawable_pixels pixels{};
     {
@@ -187,13 +189,15 @@ void window_frames::acquire(device& device, recording& work, khaoz_gpu_handle ow
             return;
         }
         device.test_checkpoints().before_drawable_host.pause();
-        host.emplace(device.activity(), device_activity::host_operation::acquire_drawable);
+        host.emplace(device.activity(), cocoa_host_operation::acquire_drawable);
         if (!*host) {
             if (device.activity().closing())
                 gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
             unavailable(framebuffer_token());
         }
         const auto published = metrics_.snapshot();
+        if (device.activity().hosting(cocoa_host_operation::present) && configuration_pending(published))
+            unavailable(framebuffer_token());
         pixels = {snapshot_.width, snapshot_.height,
                   available_ && published.available && published.sequence == applied_host_.sequence, published.sequence,
                   published.backing_scale};

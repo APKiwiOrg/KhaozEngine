@@ -406,6 +406,8 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaCloseRetiresTheLeaseWithNoHostCall",
     "gpu.Metal.MetalCocoaPresentCompletesBeforeTheNextFrameWriter",
     "gpu.Metal.MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer",
+    "gpu.Metal.MetalCocoaCloseRefusesFromANotificationGetter",
+    "gpu.Metal.MetalWorkerBindsTheBorrowedFramebufferDuringResize",
     "gpu.Metal.MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied",
 }
 

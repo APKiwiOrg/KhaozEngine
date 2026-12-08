@@ -59,11 +59,23 @@ void device_activity::leave() noexcept {
         idle_.signal();
 }
 
-bool device_activity::enter_host(host_operation operation) noexcept {
+cocoa_host_call::cocoa_host_call(device_activity& activity, cocoa_host_operation operation) noexcept
+    : activity_(activity.enter_host(operation) ? &activity : nullptr), operation_(operation) {}
+
+cocoa_host_call::~cocoa_host_call() {
+    if (activity_ != nullptr)
+        activity_->leave_host(operation_);
+}
+
+bool device_activity::enter_host(cocoa_host_operation operation) noexcept {
     const auto bit = static_cast<uint64_t>(operation);
-    constexpr auto layer_calls =
-        static_cast<uint64_t>(host_operation::acquire_drawable) | static_cast<uint64_t>(host_operation::update_layer);
-    const auto blocked = closed_bit | (operation == host_operation::present ? host_bits : layer_calls);
+    constexpr auto layer_calls = static_cast<uint64_t>(cocoa_host_operation::acquire_drawable) |
+                                 static_cast<uint64_t>(cocoa_host_operation::update_layer);
+    auto blocked = closed_bit | layer_calls;
+    if (operation == cocoa_host_operation::present)
+        blocked = closed_bit | host_bits;
+    if (operation == cocoa_host_operation::sample_metrics)
+        blocked = closed_bit | bit;
     auto count = count_.load();
     while ((count & blocked) == 0) {
         if (count_.compare_exchange_weak(count, count | bit))
@@ -72,7 +84,7 @@ bool device_activity::enter_host(host_operation operation) noexcept {
     return false;
 }
 
-void device_activity::leave_host(host_operation operation) noexcept {
+void device_activity::leave_host(cocoa_host_operation operation) noexcept {
     count_.fetch_and(~static_cast<uint64_t>(operation));
 }
 

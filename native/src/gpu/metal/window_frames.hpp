@@ -34,7 +34,8 @@ struct present_receipt {
 
 class window_frames {
   public:
-    window_frames(std::unique_ptr<gpu::window_lease>, MTL::Device&, gpu::device_open_options, cocoa_frame_policy);
+    window_frames(std::unique_ptr<gpu::window_lease>, MTL::Device&, gpu::device_open_options, cocoa_frame_policy,
+                  device_activity&);
     void publish(khaoz_gpu_handle owner);
     void configure(const khaoz_gpu_presentation_config&);
     bool configuration_pending() const;
@@ -44,6 +45,7 @@ class window_frames {
     khaoz_gpu_handle framebuffer_token() const noexcept { return snapshot_.framebuffer; }
     bool is_framebuffer(khaoz_gpu_handle id) const noexcept { return id == framebuffer_token(); }
     bool split_enabled() const noexcept { return policy_.split; }
+    bool has_target() const noexcept { return target_ != nullptr; }
     bool has_writer() const noexcept { return writer_.value != 0; }
     uint64_t sequence() const noexcept { return snapshot_.sequence; }
     khaoz_gpu_presentation_snapshot snapshot() const noexcept { return snapshot_; }
@@ -67,6 +69,7 @@ class window_frames {
 
     bool owns_layer_extent() const noexcept { return !attachment_.has_provider_layer() || policy_.fixture_owns_extent; }
     void bind_current(recording&) const noexcept;
+    bool configuration_pending(gpu::drawable_pixels host) const noexcept;
     gpu::drawable_pixels requested_pixels(gpu::drawable_pixels host) const noexcept;
 
     cocoa_attachment attachment_;

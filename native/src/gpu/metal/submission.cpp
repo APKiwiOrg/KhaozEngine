@@ -6,7 +6,7 @@ namespace khaoz::metal {
 
 device::submission_turn::submission_turn(device& owner, bool bounded) : owner_(owner) {
     const auto presenting = [&owner] {
-        return owner.cocoa_owner_ && owner.activity_.hosting(device_activity::host_operation::present);
+        return owner.cocoa_owner_ && owner.activity_.hosting(cocoa_host_operation::present);
     };
     if (!presenting()) {
         entered_ =

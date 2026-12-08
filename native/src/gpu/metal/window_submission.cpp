@@ -4,7 +4,7 @@ namespace khaoz::metal {
 
 void device::prepare_window(std::unique_ptr<gpu::window_lease> lease, gpu::device_open_options options,
                             cocoa_frame_policy policy) {
-    window_ = std::make_unique<window_frames>(std::move(lease), adapter(), options, policy);
+    window_ = std::make_unique<window_frames>(std::move(lease), adapter(), options, policy, activity_);
     cocoa_owner_ = true;
 }
 
@@ -61,9 +61,11 @@ void device::configure_presentation(khaoz_gpu_handle owner, const khaoz_gpu_pres
 }
 
 std::shared_ptr<const framebuffer> device::presentation_target(const recording& work, khaoz_gpu_handle token,
-                                                               std::shared_ptr<const framebuffer> requested) const {
-    if (window_ && window_->is_framebuffer(token))
+                                                               std::shared_ptr<const framebuffer> requested) {
+    if (window_ && window_->is_framebuffer(token)) {
+        const std::lock_guard lock(state_);
         return window_->bind_target(work);
+    }
     return requested;
 }
 
@@ -117,13 +119,13 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
     if (!active)
         gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
 
-    std::optional<device_activity::host_call> host;
+    std::optional<cocoa_host_call> host;
     const auto refuse_busy = [owner] {
         gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY,
                     "The Metal device is in a Cocoa host call", owner);
     };
     const auto enter_host = [&] {
-        host.emplace(activity_, device_activity::host_operation::present);
+        host.emplace(activity_, cocoa_host_operation::present);
         if (*host)
             return;
         if (activity_.closing())
@@ -135,7 +137,7 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
 
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     const bool owner_thread = on_cocoa_main_thread();
-    std::optional<device_activity::host_call> update;
+    std::optional<cocoa_host_call> update;
     bool schedule{};
     {
         withdrawn_frame unused;
@@ -146,7 +148,7 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
         // Present admission reserves the queue through commit without holding the submission gate.
         enter_host();
         if (owner_thread && window_->configuration_pending())
-            update.emplace(activity_, device_activity::host_operation::update_layer);
+            update.emplace(activity_, cocoa_host_operation::update_layer);
         schedule = window_->has_writer();
         if (!schedule)
             unused = window_->withdraw();
@@ -155,8 +157,11 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
     if (schedule)
         schedule_window_present(owner);
 
-    if (owner_thread && !update)
-        update.emplace(activity_, device_activity::host_operation::update_layer);
+    if (owner_thread && !update) {
+        const std::lock_guard lock(state_);
+        if (!window_->has_target())
+            update.emplace(activity_, cocoa_host_operation::update_layer);
+    }
     if (update && *update)
         window_->apply_configuration(*this);
 }

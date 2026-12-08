@@ -1016,12 +1016,13 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle 
 /* The Vulkan window owner thread runs the boundary. Cocoa layer configuration applies on AppKit main. */
 /* Host reentry may read presentation and diagnostics. */
 /* Nested boundary and destroy calls refuse with KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY. */
+/* Cocoa acquisition during a boundary with pending configuration refuses with WINDOW_FRAME_UNAVAILABLE. */
 /* Vulkan raw present and the Metal Cocoa boundary reserve queue admission and give the same refusal. */
 /* Bounded waits succeed with completed set to zero while the queue is reserved. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);
-/* Metal Cocoa destroy is refused while acquisition, layer updates or present host calls are in flight. */
+/* Metal Cocoa destroy is refused during acquisition, layer updates, present or window metric sampling. */
 /* WINDOW_QUEUE_BUSY identifies the device and leaves its host lease active for an owner-thread retry. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle device, const khaoz_gpu_buffer_desc* desc,

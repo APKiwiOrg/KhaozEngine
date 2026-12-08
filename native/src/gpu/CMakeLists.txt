@@ -147,6 +147,7 @@ if(BUILD_TESTING)
             MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer MetalCocoaCloseRefusesFromAPresentCallback
             MetalCocoaCloseRetiresTheLeaseWithNoHostCall MetalCocoaPresentCompletesBeforeTheNextFrameWriter
             MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer
+            MetalCocoaCloseRefusesFromANotificationGetter MetalWorkerBindsTheBorrowedFramebufferDuringResize
             MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied)
             khaoz_add_doctest("gpu.Metal.${case}" 1 --case-sensitive=true --test-suite=GpuMetalWindowFrames
                 "--test-case=${case}")

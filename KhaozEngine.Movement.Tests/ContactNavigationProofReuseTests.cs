@@ -96,12 +96,12 @@ public class ContactNavigationProofReuseTests
             Assert.Contains(reused.Trace.OfType<ContactNavigationReuseFixture.BindingCall>(),
                 call => call.Status == MovementAvailability.Known && call.Request.Static.HasValue == physicsWins);
             Assert.Equal(new[] { true, true }, reused.Results.Take(2));
-            Assert.Equal(fail, reused.Failure is not null);
+            Assert.Equal(fail, reused.Failure);
             ContactNavigationReuseFixture.Released();
         }
         finally { SupportQueryDiagnostics.Exchange(prior); }
 
-        (object[] Trace, SupportFindObservation[] Finds, bool[] Results, string? Failure,
+        (object[] Trace, SupportFindObservation[] Finds, bool[] Results, bool Failure,
             SupportQueryCounts Counts, SupportRouteCounts Routes) Run(bool reuse)
         {
             fixture.Trace.Clear();
@@ -109,7 +109,7 @@ public class ContactNavigationProofReuseTests
             SupportQueryDiagnostics.SetFindObserver(finds.Add);
             using var proof = fixture.Proof(reuse);
             var results = new List<bool>();
-            string? failure = null;
+            bool failure = false;
             try
             {
                 using var group = proof.BeginSource(ContactNavigationReuseFixture.Source());
@@ -117,7 +117,7 @@ public class ContactNavigationProofReuseTests
                 results.Add(proof.TryEdge(fixture.From, fixture.From));
                 results.Add(proof.TryEdge(fixture.From, fixture.To));
             }
-            catch (ContactNavigationReuseFixture.ProviderFailure thrown) { failure = thrown.Message; }
+            catch (ContactNavigationReuseFixture.ProviderFailure) { failure = true; }
             return ([.. fixture.Trace], [.. finds], [.. results], failure,
                 SupportQueryDiagnostics.Snapshot(), SupportQueryDiagnostics.Routes);
         }

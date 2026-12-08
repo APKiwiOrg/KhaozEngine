@@ -9,11 +9,10 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public class SeparatingMeshSweepParityTests
 {
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void SeparatingCliffCastClearsWhileAnInitialPenetrationStillHits(bool candidate)
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void SeparatingCliffCastClearsWhileAnInitialPenetrationStillHits()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var cliff = world.AddStatic(CliffMesh(), Pose.Identity);
         var capsule = new CapsuleShape(0.4f, 0.59999996f);
         Vector3 center = new(2.1027048f, -6.116751f, 2.2371125f);

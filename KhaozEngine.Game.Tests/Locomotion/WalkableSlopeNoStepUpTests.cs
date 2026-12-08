@@ -39,17 +39,15 @@ public class WalkableSlopeNoStepUpTests
         return new TriangleMeshShape(v.ToArray(), idx.ToArray());
     }
 
-    public static IEnumerable<object[]> Paces() =>
-        PhysicsBackendWorlds.WithBackends([[false], [true]]);
-
     [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(Paces))]
-    public void WalkableSlope_ClimbsSmoothly_NoStepUpForwardTeleport(bool run, bool candidate)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WalkableSlope_ClimbsSmoothly_NoStepUpForwardTeleport(bool run)
     {
         var t = Consumer;
         float dt = 1f / 30f;
         float halfH = t.CapsuleHalfHeight;
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(Ramp(), Pose.At(Vector3.Zero));
         world.Step(dt);
 

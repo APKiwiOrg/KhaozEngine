@@ -9,7 +9,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
@@ -44,7 +43,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         return new Pose(-BoxHalf.Y * up - BoxHalf.X * across, orientation);
     }
 
-    internal static FootSupportScene Partition(string partition, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) => (partition switch
+    internal static FootSupportScene Partition(string partition, bool candidate = true) => (partition switch
     {
         "one-polygon" => new FootSupportScene(SceneVariant.Box, candidate: candidate).Add("a", new BoxShape(BoxHalf), BoxPose()),
         "one-mesh" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", [.. TriangleA(), .. TriangleB()]),
@@ -734,7 +733,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
 
         using var installed = new SupportFootprintScene();
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)installed.Physics).AcquireQueryReadLease();
-        var collector = new SupportFootprintCollector();
+        var collector = new SupportFootprintProof();
         Assert.True(collector.Begin(request));
         collector.SeedMembersForTests([(west, westValue), (unresolved, eastValue)]);
         var raw = new RawFootprint();

@@ -101,13 +101,13 @@ public sealed class SupportFootprintStairStratumTests
         Assert.Equal(reference.Extrema, optimized.Extrema);
     }
 
-    public static IEnumerable<object[]> StairCapacities() => PhysicsBackendWorlds.WithBackends([[256], [257]]);
-
-    [Theory, MemberData(nameof(StairCapacities))]
+    [Theory]
+    [InlineData(256)]
+    [InlineData(257)]
     [Trait("Category", "PhysicsParity")]
-    public void StairStratumKeepsCapacityAndBandVerdicts(int count, bool candidate)
+    public void StairStratumKeepsCapacityAndBandVerdicts(int count)
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var capability = Assert.IsAssignableFrom<IPhysicsSupportFootprint>(world);
         for (int i = 0; i < count - 1; i++)
             world.AddStatic(new BoxShape(new(2, 2, 2)), Pose.At(new(0, -2.40005f, 0)));

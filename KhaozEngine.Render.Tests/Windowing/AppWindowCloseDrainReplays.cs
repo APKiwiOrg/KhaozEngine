@@ -51,41 +51,94 @@ public sealed partial class AppWindowDisposalTests
         Assert.Equal(0u, Initialized());
     }
 
-    [NativeFact]
+    [NativeTheory]
+    [InlineData("game-disposal-drain-retry")]
+    [InlineData("game-disposal-drain-reentry")]
     [Trait("Issue", "2151")]
-    public Task GameApp_retries_the_drain_before_releasing_game_resources() => Run("game-disposal-drain-retry");
+    public Task GameApp_keeps_resources_until_the_window_drain_finishes(string scenario) => Run(scenario);
 
-    internal static void ReplayGameDrainRetry()
+    internal static void ReplayGameDrainRetry(bool directWindowClose)
     {
         const string title = "GameApp GPU drain replay";
         var device = new CloseDrainDevice();
         var window = CreateWindow(title, device);
-        var options = GameAppOptions.For(title, 160, 120);
-        options.WindowFactory = _ => window;
-        options.DisableDiagnosticsOverlay = true;
-        options.SuppressCrashReportFile = true;
-        options.SuppressParentConsoleAttach = true;
-        var game = new CloseDrainGame(options);
+        var game = CreateCloseDrainGame(title, window);
         uint id = Window(title);
         var pipeline = Assert.IsType<FakeGpuResourceFactory>(device.Factory).Pipelines[0];
+        Exception? reentryFailure = null;
+        if (directWindowClose)
+        {
+            device.OnDrain = () =>
+            {
+                window.Dispose();
+                reentryFailure = Record.Exception(game.Dispose);
+            };
+        }
 
-        Assert.Same(device.Pending, Record.Exception(game.Dispose));
+        Assert.Same(device.Pending, Record.Exception(directWindowClose ? window.Dispose : game.Dispose));
         Assert.False(game.ResourcesReleased);
         Assert.False(pipeline.Disposed);
         Assert.Equal(id, FindWindow(title));
         Assert.Equal(0, IsVisible(id));
+        if (directWindowClose) Assert.IsType<InvalidOperationException>(reentryFailure);
 
         device.CanDrain = true;
+        device.OnDrain = null;
+        if (directWindowClose) window.Dispose();
         game.Dispose();
         Assert.True(game.ResourcesReleased);
         Assert.True(pipeline.Disposed);
         Assert.Equal(0u, FindWindow(title));
     }
 
-    sealed class CloseDrainGame(in GameAppOptions options) : GameApp(options)
+    [NativeFact]
+    [Trait("Issue", "2151")]
+    public Task GameApp_reports_the_terminal_drain_failure_after_the_window_closes() => Run("game-disposal-drain-failure");
+
+    internal static void ReplayGameDrainFailure()
+    {
+        const string title = "GameApp terminal drain replay";
+        var drainFailure = new InvalidOperationException();
+        var cleanupFailure = new InvalidOperationException();
+        var presentationPending = new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive,
+            "Injected presentation wait failure");
+        bool canClose = false;
+        var device = new CloseDrainDevice
+        {
+            CanDrain = true,
+            OnDrain = () => throw drainFailure,
+            OnDispose = () => { if (!canClose) throw presentationPending; },
+        };
+        var window = CreateWindow(title, device);
+        var game = CreateCloseDrainGame(title, window, cleanupFailure);
+
+        Assert.Same(presentationPending, Record.Exception(game.Dispose));
+        Assert.True(game.ResourcesReleased);
+        Window(title);
+
+        canClose = true;
+        Assert.Same(drainFailure, Record.Exception(game.Dispose));
+        Assert.Equal(0u, FindWindow(title));
+    }
+
+    static CloseDrainGame CreateCloseDrainGame(string title, AppWindow window, Exception? cleanupFailure = null)
+    {
+        var options = GameAppOptions.For(title, 160, 120);
+        options.WindowFactory = _ => window;
+        options.DisableDiagnosticsOverlay = true;
+        options.SuppressCrashReportFile = true;
+        options.SuppressParentConsoleAttach = true;
+        return new CloseDrainGame(options, cleanupFailure);
+    }
+
+    sealed class CloseDrainGame(in GameAppOptions options, Exception? cleanupFailure) : GameApp(options)
     {
         internal bool ResourcesReleased { get; private set; }
-        protected override void OnDispose() => ResourcesReleased = true;
+        protected override void OnDispose()
+        {
+            ResourcesReleased = true;
+            if (cleanupFailure is not null) throw cleanupFailure;
+        }
     }
 
     sealed class CloseDrainDevice : FakeGpuDevice, IGpuCloseDrain
@@ -100,6 +153,7 @@ public sealed partial class AppWindowDisposalTests
 
         bool _drained;
         internal bool CanDrain { get; set; }
+        internal Action? OnDrain { get; set; }
         internal VulkanResultException Pending { get; } = new(VulkanResultRefusal.PresentationCloseInconclusive,
             "Injected completion wait failure");
         public override IGpuFramebuffer SwapchainFramebuffer { get; } = new FakeFramebuffer(
@@ -107,8 +161,9 @@ public sealed partial class AppWindowDisposalTests
 
         void IGpuCloseDrain.DrainForClose()
         {
-            if (!CanDrain) throw Pending;
-            _drained = true;
+            _drained = CanDrain;
+            OnDrain?.Invoke();
+            if (!_drained) throw Pending;
         }
     }
 }

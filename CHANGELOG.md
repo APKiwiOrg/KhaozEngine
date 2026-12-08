@@ -58,6 +58,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   teardown and retains all resources if the drain is inconclusive. Closing an exclusive fullscreen Silk
   window minimizes it when GPU close remains pending.
   `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
+  It refuses cleanup during an active window disposal and reports terminal drain errors ahead of
+  later cleanup failures.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture

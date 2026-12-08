@@ -17,17 +17,22 @@ public sealed partial class AppWindow
     internal bool IsDisposed => _disposalPhase == DisposalPhase.Complete;
     bool DisposalStarted => _disposing || _disposalPhase != DisposalPhase.Drain;
 
-    internal void PrepareForDisposal()
+    internal void ValidateDisposal()
     {
         if (UsesNativeWindow) RequireNativeOwner();
         else if (Environment.CurrentManagedThreadId != _windowOwner)
             throw new InvalidOperationException("Dispose the window on its UI owner thread.");
         if (_insideFrame)
             throw new InvalidOperationException("Call Close() from the frame callback and dispose the window after Run() returns.");
-        if (_disposing || IsDisposed) return;
+    }
+
+    internal ExceptionDispatchInfo? PrepareForDisposal()
+    {
+        if (_disposing) throw new InvalidOperationException("The window is already being disposed.");
+        if (IsDisposed) return null;
         // A host callback must pass the native re-entry check before the drain or any teardown.
         if (UsesNativeWindow) ReadNativeMetrics();
-        if (_disposalPhase != DisposalPhase.Drain) return;
+        if (_disposalPhase != DisposalPhase.Drain) return _disposalFailure;
 
         _disposing = true;
         try { _gpu?.DrainForClose(); }
@@ -39,13 +44,15 @@ public sealed partial class AppWindow
         catch (Exception failure) { _disposalFailure ??= ExceptionDispatchInfo.Capture(failure); }
         finally { _disposing = false; }
         _disposalPhase = DisposalPhase.ManagedResources;
+        return _disposalFailure;
     }
 
     public void Dispose()
     {
         if (IsDisposed) return;
-        PrepareForDisposal();
+        ValidateDisposal();
         if (_disposing) return;
+        PrepareForDisposal();
         if (UsesNativeWindow) BeginNativeDisposal();
 
         _disposing = true;

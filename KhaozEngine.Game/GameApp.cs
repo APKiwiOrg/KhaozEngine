@@ -681,7 +681,8 @@ namespace KhaozEngine.Game
         {
             try
             {
-                _disposal.Dispose(_window.PrepareForDisposal, _window.Dispose, () => _window.IsDisposed, _singleInstanceLock,
+                _disposal.Dispose(_window.ValidateDisposal, _window.PrepareForDisposal, _window.Dispose,
+                    () => _window.IsDisposed, _singleInstanceLock,
                     OnDispose, () => _hudFont?.Dispose(), () => _hudWhite?.Dispose(), _surface2D.Dispose);
             }
             finally { if (_disposal.IsDisposed) GC.SuppressFinalize(this); }

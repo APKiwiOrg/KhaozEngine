@@ -459,8 +459,9 @@ windows on Silk are minimized before hiding to release the display. Vulkan repor
 with reason `VulkanResultRefusal.PresentationCloseInconclusive`.
 
 After managed teardown, a retry resumes at GPU close or window destruction. Both Silk and SDL destroy
-the window once the backend releases it. Other drain failures and saved teardown errors surface once
-the window is destroyed. Disposing a closed window does nothing.
+the window once the backend releases it. The first saved drain or teardown error surfaces after window
+destruction. A re-entrant call to `AppWindow.Dispose()` returns while the active call owns teardown.
+Disposing a closed window does nothing.
 
 ## Native desktop provider
 

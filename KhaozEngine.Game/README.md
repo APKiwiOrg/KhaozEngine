@@ -41,10 +41,13 @@ call and asks a backend that supports a bounded close drain to finish submitted 
 resources, and throws the backend's close exception directly. See
 [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
 
-`OnDispose()` and each facade cleanup step run once, even if a step throws. The first saved error
-surfaces after the window is destroyed. An inconclusive GPU close or failed window destruction
-surfaces immediately. Retry `Dispose()` on the same thread to finish closing the window and release
-the single-instance lock.
+If a separate call is actively disposing the window, `GameApp.Dispose()` throws
+`InvalidOperationException` before releasing game resources. An already closed window allows game
+cleanup to proceed. `OnDispose()` and each facade cleanup step run once, even if a step throws.
+The first saved error surfaces after the window is destroyed, with a terminal drain failure taking
+precedence over later cleanup errors. An inconclusive GPU close or failed window destruction surfaces
+immediately. Retry `Dispose()` on the same thread to finish closing the window and release the
+single-instance lock.
 
 `GameAppOptions.RendererInitializesSwapchain` is an explicit opt-in, default false even for raw or
 default-constructed options. It forwards to `AppWindow` on both the default and a custom `WindowFactory` window.

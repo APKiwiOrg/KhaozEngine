@@ -40,6 +40,9 @@ public sealed class MetalCandidateWindowFrameGpuTests
     public Task ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled() => Run("resize");
 
     [MetalWindowFixtureFact]
+    public Task VsyncReenableAppliesAtTheOwnerBoundary() => Run("vsync-reenable");
+
+    [MetalWindowFixtureFact]
     public Task AppWindowResizeUsesTheCocoaBackingPixels() => Run("appwindow-resize");
 
     static Task Run(string scenario) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
@@ -60,6 +63,7 @@ public sealed class MetalCandidateWindowFrameGpuTests
             case "last-writer": VerifyLastWriter(host); break;
             case "dispose": VerifyOwnerDispose(host); break;
             case "resize": VerifyResize(host); break;
+            case "vsync-reenable": VerifyVsyncReenable(host); break;
             case "appwindow-resize": VerifyAppWindowResize(host); break;
             case "split":
                 byte[][] unsplit = Render(host, split: false);
@@ -227,7 +231,7 @@ public sealed class MetalCandidateWindowFrameGpuTests
         device.ResizeSwapchain(60, 40);
         device.ResizeSwapchain(48, 32);
         device.SyncToVerticalBlank = false;
-        Assert.False(device.SyncToVerticalBlank);
+        bool requestedVsync = device.SyncToVerticalBlank;
         Assert.True(host.Layer.DisplaySyncEnabled());
         Assert.Equal((double)initial.width, host.Layer.DrawableSize().Width);
         device.Present();
@@ -236,21 +240,23 @@ public sealed class MetalCandidateWindowFrameGpuTests
         Assert.Equal(0u, host.Receipt(device).PresentBufferCompleted);
         Assert.Equal(initial.sequence, host.Receipt(device).Frame);
         Assert.Same(framebuffer, device.SwapchainFramebuffer);
-        Assert.Equal(48u, framebuffer.Width);
-        Assert.Equal(32u, framebuffer.Height);
-        Assert.Equal(48d, host.Layer.DrawableSize().Width);
-        Assert.Equal(32d, host.Layer.DrawableSize().Height);
-        Assert.False(host.Layer.DisplaySyncEnabled());
-
         using var resizedWriter = device.Factory.CreateCommandList();
-        using var readback = device.Factory.CreateBuffer(
-            new(MetalWindowFrameFixture.ReadbackPitch * framebuffer.Height, GpuBufferUsage.Staging));
         resizedWriter.Begin();
         resizedWriter.SetFramebuffer(framebuffer);
         resizedWriter.ClearColorTarget(0, new Color(1, 0, 0));
         var resized = host.RecordedDrawable(device, resizedWriter);
         Assert.NotEqual(previous.Drawable, resized.Drawable);
         Assert.Equal(previous.Queue, resized.Queue);
+        var held = host.Receipt(device);
+        Assert.Equal((previous.Drawable, 48u, 32u), (held.Drawable, framebuffer.Width, framebuffer.Height));
+        Assert.Equal(0u, held.PresentBufferCompleted);
+        Assert.True(device.ReadPresentation().generation > initial.generation);
+        Assert.Equal(48d, host.Layer.DrawableSize().Width);
+        Assert.Equal(32d, host.Layer.DrawableSize().Height);
+        Assert.False(requestedVsync);
+        Assert.False(host.Layer.DisplaySyncEnabled());
+        using var readback = device.Factory.CreateBuffer(
+            new(MetalWindowFrameFixture.ReadbackPitch * framebuffer.Height, GpuBufferUsage.Staging));
         host.CopyDrawable(device, resizedWriter, readback);
         resizedWriter.End();
         device.Submit(resizedWriter);
@@ -262,12 +268,22 @@ public sealed class MetalCandidateWindowFrameGpuTests
         Assert.Equal(1u, host.Receipt(device).PresentBufferCompleted);
         Assert.All(ReadDrawable(device, framebuffer, readback).Chunk(4),
             pixel => Assert.Equal(new byte[] { 0, 0, 255, 255 }, pixel));
-        device.SyncToVerticalBlank = true;
-        Assert.True(device.SyncToVerticalBlank);
+        device.Present();
+        Assert.Equal(resized, host.ScheduledPresent());
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyVsyncReenable(MetalWindowFrameFixture host)
+    {
+        using var device = host.Open(vsync: false);
+        Assert.False(device.SyncToVerticalBlank);
         Assert.False(host.Layer.DisplaySyncEnabled());
+        device.SyncToVerticalBlank = true;
+        Assert.False(host.Layer.DisplaySyncEnabled());
+
         device.Present();
         Assert.True(host.Layer.DisplaySyncEnabled());
-        Assert.Equal(resized, host.ScheduledPresent());
+        Assert.True(device.SyncToVerticalBlank);
     }
 
     [SupportedOSPlatform("macos")]
@@ -282,12 +298,13 @@ public sealed class MetalCandidateWindowFrameGpuTests
         });
         silk.Initialize();
         nint cocoa = silk.Native?.Cocoa ?? throw new InvalidOperationException("No Cocoa window.");
-        using var device = host.OpenAttached(cocoa);
+        var startup = silk.FramebufferSize;
+        using var device = host.OpenAttached(cocoa, (uint)startup.X, (uint)startup.Y);
         using var app = new AppWindow(silk, device);
         var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
         var layer = new CAMetalLayer(new NSWindow(cocoa).ContentView().Layer());
-        Assert.Equal((uint)silk.FramebufferSize.X, framebuffer.Width);
-        Assert.Equal((uint)silk.FramebufferSize.Y, framebuffer.Height);
+        Assert.Equal((uint)startup.X, framebuffer.Width);
+        Assert.Equal((uint)startup.Y, framebuffer.Height);
 
         app.Resize(96, 72);
         silk.DoEvents();

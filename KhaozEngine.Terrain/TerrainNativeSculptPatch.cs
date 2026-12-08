@@ -29,6 +29,7 @@ internal static unsafe class TerrainNativeSculptPatch
                 if (previous is not null && previous.Tiles.TryGetValue(key, out float[]? prior) && ReferenceEquals(prior, deltas))
                     continue;
 
+                ArgumentNullException.ThrowIfNull(deltas);
                 var tile = new khaoz_terrain_sculpt_tile { tile_x = TileX(key), tile_z = TileZ(key) };
                 deltas.AsSpan().CopyTo(tile.deltas);
                 upserts.Add(tile);

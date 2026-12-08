@@ -15,8 +15,10 @@ across the shipping RIDs.
   `WaterLevel`. The field owns a native document. It captures the initial biome array and observes edits to
   its contents, the config's scalar fields, the current feature array and rim passes. It publishes config
   when those native inputs change. **`SetSculpt(TerrainSculpt?)`** publishes changed and removed tiles together.
-  Native samples see one version, including all four normal taps. A null or empty sculpt removes the layer
-  and restores the 1 m normal step.
+  Readers with unchanged config sample without the managed writer lock. Native samples see one version,
+  including all four normal taps. A null or empty sculpt removes the layer and restores the 1 m normal step.
+  A sculpt containing a default tile stays on the managed sampling path so reads of that tile retain their
+  deferred exception. The native document holds the previous valid sculpt until a valid snapshot arrives.
 - **`TerrainSculpt`** (+ **`TerrainSculptTile`**) - runtime composition of hand-authored height deltas
   over the analytic base: a sparse map of 32x32 (`TerrainSculpt.TileSize`) delta tiles at a fixed cell
   size. `SampleDelta(x, z)` bilinearly interpolates the authored deltas between cell centers and returns

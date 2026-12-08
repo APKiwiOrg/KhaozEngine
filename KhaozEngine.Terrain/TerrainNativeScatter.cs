@@ -94,6 +94,9 @@ internal static unsafe class TerrainNativeScatter
         if (config.Kinds.Length == 0 || config.CountMax < config.CountMin)
             return new List<PropPlacement>();
 
+        if (hosts is not PropPlacement[] && hosts.GetType() != typeof(List<PropPlacement>))
+            return TerrainManagedExtensions.GenerateCompanions(field, hosts, config);
+
         using var document = field.View.Handle.Borrow();
         if (field.View.Prepare(document.Token, out _) || config.HostKinds is null)
             return TerrainManagedExtensions.GenerateCompanions(field, hosts, config);

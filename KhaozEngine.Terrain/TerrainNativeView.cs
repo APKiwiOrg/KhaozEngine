@@ -9,7 +9,10 @@ internal sealed unsafe class TerrainNativeView
 {
     private readonly object _writer = new();
     private readonly TerrainNativeConfiguration _config;
-    private TerrainSculpt? _sculpt;
+    private volatile PublishedState _state;
+
+    private sealed record PublishedState(TerrainNativeConfiguration.Publication Configuration,
+        TerrainSculpt? Sculpt, TerrainSculpt? NativeSculpt);
 
     internal TerrainNativeView(TerrainConfig config, TerrainSculpt? sculpt)
     {
@@ -18,7 +21,7 @@ internal sealed unsafe class TerrainNativeView
         try
         {
             using var document = Handle.Borrow();
-            _config.Synchronize(document.Token);
+            _state = new(_config.Synchronize(document.Token, null), null, null);
             SetSculpt(sculpt);
         }
         catch
@@ -30,24 +33,48 @@ internal sealed unsafe class TerrainNativeView
 
     internal TerrainDocumentHandle Handle { get; }
 
-    internal void SetSculpt(TerrainSculpt? sculpt)
+    internal void SetSculpt(TerrainSculpt? sculpt, Action? beforePublication = null)
     {
         TerrainSculpt? next = sculpt is { IsEmpty: false } ? sculpt : null;
+        if (ReferenceEquals(_state.Sculpt, next))
+            return;
+
         lock (_writer)
         {
-            using var document = Handle.Borrow();
-            TerrainNativeSculptPatch.Publish(document.Token, _sculpt, next);
-            _sculpt = next;
+            PublishedState state = _state;
+            if (ReferenceEquals(state.Sculpt, next))
+                return;
+
+            beforePublication?.Invoke();
+            TerrainSculpt? nativeSculpt = state.NativeSculpt;
+            // Keep the last valid native version when a legacy tile must fail on managed lookup.
+            if (next?.HasUninitializedTiles != true)
+            {
+                using var document = Handle.Borrow();
+                TerrainNativeSculptPatch.Publish(document.Token, nativeSculpt, next);
+                nativeSculpt = next;
+            }
+
+            _state = state with { Sculpt = next, NativeSculpt = nativeSculpt };
         }
     }
 
     internal bool Prepare(ulong token, out TerrainSculpt? sculpt)
     {
-        lock (_writer)
+        PublishedState state = _state;
+        if (!_config.IsCurrent(state.Configuration))
         {
-            sculpt = _sculpt;
-            return _config.Synchronize(token);
+            lock (_writer)
+            {
+                state = _state;
+                var configuration = _config.Synchronize(token, state.Configuration);
+                if (!ReferenceEquals(configuration, state.Configuration))
+                    _state = state = state with { Configuration = configuration };
+            }
         }
+
+        sculpt = state.Sculpt;
+        return state.Configuration.HasExtensions || !ReferenceEquals(sculpt, state.NativeSculpt);
     }
 
     internal khaoz_terrain_field_sample Sample(float x, float z, khaoz_terrain_field_channels channels)

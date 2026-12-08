@@ -107,9 +107,10 @@ namespace KhaozEngine.Tests.Terrain
         [Fact]
         public void A_config_with_no_bands_keeps_the_default_meadow_shape()
         {
-            var field = new TerrainField(new TerrainConfig { GentleAmplitude = 0f, Biomes = Array.Empty<BiomeBand>() });
-
-
+            var field = new TerrainField(new TerrainConfig
+            {
+                GentleAmplitude = 0f, Biomes = Array.Empty<BiomeBand>(), DetailOctaves = 0,
+            });
             BiomeWeights weights = field.SampleBiomeWeights(0f, 500f);
 
             Assert.Equal(0f, field.SampleHeight(0, 500f));
@@ -117,6 +118,21 @@ namespace KhaozEngine.Tests.Terrain
             Assert.Equal(1f, weights[BiomeId.Meadow]);
             Assert.Equal(1f, Sum(weights));
             Assert.Equal(field.SampleBiome(0, 500f), weights.Dominant);
+        }
+
+        [Fact]
+        public void A_config_with_no_bands_has_zero_hill_amplitude()
+        {
+            var config = new TerrainConfig
+            {
+                Seed = 0, GentleAmplitude = 0f, Biomes = Array.Empty<BiomeBand>(), DetailOctaves = 0,
+            };
+            var field = new TerrainField(config);
+            float baseHeight = field.SampleHeight(0, 0);
+
+            config.DetailOctaves = 1;
+            Assert.Equal(1f, TerrainNoise.Turbulence(0, 0, config.Seed, config.DetailOctaves));
+            Assert.Equal(baseHeight, field.SampleHeight(0, 0));
         }
     }
 }

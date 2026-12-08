@@ -166,7 +166,6 @@ namespace KhaozEngine.Terrain
     /// <see cref="TerrainNoise.Hash2"/>.</summary>
     public static class PropScatter
     {
-        // Independent hash channels (XOR salts) so position-jitter, density, kind, scale, and yaw are uncorrelated.
         /// <summary>Generates placements for cell centres inside the half-open area.</summary>
         public static IReadOnlyList<PropPlacement> Generate(TerrainField field, ScatterConfig config, RectArea area)
         {

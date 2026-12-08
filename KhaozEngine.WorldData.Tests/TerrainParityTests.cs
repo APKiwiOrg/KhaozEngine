@@ -1,5 +1,7 @@
 using System;
 using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
 using KhaozEngine.Tests.Native;
 using Xunit;
 using Oracle = KhaozEngine.Tests.WorldData.TerrainOracle;
@@ -82,6 +84,68 @@ public sealed partial class TerrainParityTests
         field.SetSculpt(sculpt.With([new(0, 0, (float[])actualDeltas.Clone())], null));
         oracle.SetSculpt(oracleSculpt.With([new(0, 0, (float[])oracleDeltas.Clone())], null));
         CompareSample(field, oracle, 0.125f, 0.125f);
+    }
+
+    [NativeFact]
+    public async Task UnchangedReadCanFinishWhileSculptPublicationIsHeld()
+    {
+        var (config, _) = FlatConfig(1);
+        var field = new Terrain.TerrainField(config);
+        var next = new Terrain.TerrainSculpt(1, [new(0, 0, TileDeltas(0, 3))]);
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        TimeSpan watchdog = TimeSpan.FromSeconds(15);
+        Task publication = Task.Run(() => field.View.SetSculpt(next, () =>
+        {
+            held.SetResult();
+            release.Wait();
+        }));
+
+        Task<float>? read = null;
+        try
+        {
+            await held.Task.WaitAsync(watchdog);
+            read = Task.Run(() => field.SampleHeight(0, 0));
+            Bits(1f, await read.WaitAsync(watchdog));
+        }
+        finally
+        {
+            release.Set();
+            await publication.WaitAsync(watchdog);
+            if (read is not null)
+                await read.WaitAsync(watchdog);
+        }
+
+        Bits(4f, field.SampleHeight(0, 0));
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UninitializedSculptTileFailsWhenSampled(bool customFeature)
+    {
+        var (config, oracleConfig) = FlatConfig(1);
+        if (customFeature)
+        {
+            config.Features = [new HeightFeature(static height => height)];
+            oracleConfig.Features = [new OracleHeightFeature(static height => height)];
+        }
+
+        var sculpt = new Terrain.TerrainSculpt(1, [default, new(1, 0, TileDeltas(0, 3))]);
+        var oracleSculpt = new Oracle.TerrainSculpt(1, [default, new(1, 0, TileDeltas(0, 3))]);
+        var field = new Terrain.TerrainField(config, sculpt);
+        var oracle = new Oracle.TerrainField(oracleConfig, oracleSculpt);
+        Bits(oracle.SampleHeight(32, 0), field.SampleHeight(32, 0));
+        Assert.Throws<NullReferenceException>(() => oracle.SampleHeight(0, 0));
+        Assert.Throws<NullReferenceException>(() => field.SampleHeight(0, 0));
+        Assert.Throws<NullReferenceException>(() => new Terrain.TerrainCollision(field).GroundHeight(0, 0));
+        Assert.Throws<NullReferenceException>(() =>
+            Terrain.TerrainRaycast.Raycast(field, new(0, 10, 0), -Vector3.UnitY, 20, out _));
+
+        field.SetSculpt(sculpt.With(null, [(0, 0)]));
+        oracle.SetSculpt(oracleSculpt.With(null, [(0, 0)]));
+        CompareSample(field, oracle, 0, 0);
+        CompareSample(field, oracle, 32, 0);
     }
 
     [NativeFact]

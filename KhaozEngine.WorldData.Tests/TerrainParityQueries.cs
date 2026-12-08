@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
@@ -136,6 +137,39 @@ public sealed partial class TerrainParityTests
         var oracleCompanions = new Oracle.CompanionConfig { Kinds = [new("fern", 2), new("flower", 1)], HostKinds = ["first"], MaxHeight = 2 };
         ComparePlacements(Oracle.PropScatter.GenerateCompanions(oracleField, expected, oracleCompanions),
             Terrain.PropScatter.GenerateCompanions(field, placements, companions));
+    }
+
+    [NativeTheory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void CompanionScatterSamplesEachHostBeforeReadingTheNextIndexer(int hostCount)
+    {
+        var (config, oracleConfig) = FlatConfig(1);
+        var field = new Terrain.TerrainField(config);
+        var oracleField = new Oracle.TerrainField(oracleConfig);
+        var actualHosts = new IndexedHosts<Terrain.PropPlacement>(hostCount, index =>
+        {
+            config.Biomes![0].BaseHeight = index + 2;
+            return new("pine", index, 0, 0, 1, 0, index);
+        });
+        var expectedHosts = new IndexedHosts<Oracle.PropPlacement>(hostCount, index =>
+        {
+            oracleConfig.Biomes![0].BaseHeight = index + 2;
+            return new("pine", index, 0, 0, 1, 0, index);
+        });
+
+        var actual = Terrain.PropScatter.GenerateCompanions(field, actualHosts, new()
+        {
+            Kinds = [new("fern", 1)], CountMin = 1, CountMax = 1, RadiusMin = 0, RadiusMax = 0,
+        });
+        var expected = Oracle.PropScatter.GenerateCompanions(oracleField, expectedHosts, new()
+        {
+            Kinds = [new("fern", 1)], CountMin = 1, CountMax = 1, RadiusMin = 0, RadiusMax = 0,
+        });
+
+        Assert.Equal(hostCount, actual.Count);
+        Bits(2f, actual[0].Y);
+        ComparePlacements(expected, actual);
     }
 
     [NativeFact]
@@ -278,6 +312,21 @@ public sealed partial class TerrainParityTests
         for (int row = 0; row < 4; row++)
         for (int column = 0; column < 4; column++)
             Bits(expected.Transform[row, column], actual.Transform[row, column]);
+    }
+
+    private sealed class IndexedHosts<T>(int count, Func<int, T> read) : IReadOnlyList<T>
+    {
+        public int Count { get; } = count;
+
+        public T this[int index] => read(index);
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            for (int i = 0; i < Count; i++)
+                yield return this[i];
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private sealed class CustomArea : Terrain.IArea2D

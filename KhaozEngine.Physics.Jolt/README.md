@@ -60,6 +60,8 @@ An identity-box-only selection retains its wider query domain after removal or e
 leaves. Selected leaf coordinates still have to be within the stored coordinate limit.
 Each admitted evidence snapshot prepares its sweep eligibility once. Queries use that summary with
 their mobility and static exclusions. Warm admission work depends on problem leaves and exclusions.
+For identity boxes the sweep index encloses the same installed centres and half extents as the exact
+solver. Native placement padding alone cannot push an identity box into the sweep work budget.
 
 Static evidence reports mesh packing and placement drift in the current frame through
 `PhysicsEvidenceFace.AuthoredDriftMetres`. A rebase measures the translation from the installation
@@ -94,9 +96,11 @@ When translated rows match the current evidence inventory, the rebase stages tho
 published leaf order. A stale inventory or a row mismatch takes the ordinary inventory admission path.
 Successful world and view read leases contribute to the active support query capture.
 
-Large support meshes use the represented triangle bounds index to crop proposals and footprint members
-before polygon construction. Downward proposals can pass a back-facing triangle when the stationary
-capsule axis is proved entirely behind it. Raw mesh rays keep their one-sided behaviour. See the
+Large support meshes use the represented triangle bounds index to crop proposals, footprints and
+neighborhoods before polygon construction. A neighborhood charges triangles whose outward bounds can
+reach the probe or whose geometry domain needs validation. A neighborhood that exhausts its work
+budget refuses without writing elements or joins. Downward proposals can pass a back-facing
+triangle when the stationary capsule axis is proved entirely behind it. Raw mesh rays keep their one-sided behaviour. See the
 [physics pipeline](../docs/PHYSICS-PIPELINE.md#evidence-and-certification).
 
 Contact evidence reuses the world's query workspace on each reader thread. Warm reads

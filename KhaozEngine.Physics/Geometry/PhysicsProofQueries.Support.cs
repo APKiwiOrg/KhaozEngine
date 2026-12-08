@@ -64,15 +64,17 @@ internal static partial class PhysicsProofQueries
         PhysicsAabb bounds = SupportNeighborhoodProof.CandidateBounds(probe, pose, bandMetres);
         var status = input.ForStaticSupport().Collect(bounds, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return SupportNeighborhoodResult.Refused(FeatureStatus(status));
-        int work = count;
+        int work = count, remainingMeshNodes = SupportNeighborhoodMeshCapture.MaximumTraversalNodes;
         foreach (int candidate in candidates[..count])
         {
             ref readonly var leaf = ref input.Leaves[candidate];
             scratch.Polygons.Clear();
             scratch.Curves.Clear();
             geometry.Reset();
-            var captured = CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
-                scratch.Low, scratch.High, scratch.Reach.Upper, footprint: false, ref work);
+            var captured = leaf.Represented is SnapshotMeshShape mesh
+                ? SupportNeighborhoodMeshCapture.Collect(leaf, mesh, scratch, ref remainingMeshNodes, ref work)
+                : CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
+                    scratch.Low, scratch.High, scratch.Reach.Upper, footprint: false, ref work);
             if (captured != CapsuleFeatureStatus.Complete) return SupportNeighborhoodResult.Refused(captured);
             var collected = scratch.CollectSource(new(leaf.LogicalBodyId));
             if (collected != CapsuleFeatureStatus.Complete) return SupportNeighborhoodResult.Refused(collected);
@@ -205,11 +207,7 @@ internal static partial class PhysicsProofQueries
         for (int i = 0; i < mesh.Indices.Length; i += 3)
         {
             if (++work > PhysicsCandidateIndex.MaximumWork) return CapsuleFeatureStatus.Unresolved;
-            int face = i / 3;
-            int feature = leaf.AuthoredFeatureIds.IsEmpty ? face : leaf.AuthoredFeatureIds[face];
-            int id = leaf.LeafId * CapsuleFeatureMesh.MaximumTriangles + feature;
-            var captured = SupportMeshPolygon.Capture(mesh.Vertices[mesh.Indices[i]], mesh.Vertices[mesh.Indices[i + 1]],
-                mesh.Vertices[mesh.Indices[i + 2]], owner, id, map, pool, footprint, out var polygon);
+            var captured = SupportMeshPolygon.Capture(leaf, mesh, i / 3, map, pool, footprint, out var polygon);
             if (captured != CapsuleFeatureStatus.Complete) return captured;
             if (polygon is null) continue;
             if (SupportGeometry.BoxGap(low, high, polygon.Low, polygon.High) > reach) pool.ReturnLast();

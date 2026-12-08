@@ -228,10 +228,12 @@ full pass for the same tree from Product CI, including a PR test merge or a merg
 still checks package declarations and the project inventory, then the work below Scope skips and
 `CI passed` reports the reused verdict. A recent conflicting full failure or inconclusive lookup
 blocks reuse. Scoped runs create no full-pass marker. Product CI, foliage and Windows console can
-use their own passing merge-group run at the exact push SHA as the push baseline. The empty diff
-selects no test segments. Product CI still runs the Linux convention checks when it has no full-pass
-marker to reuse. GPU, terrain and tooling keep their separate push selection rules. Manual Product
-CI dispatch always runs the full suite.
+use their own passing merge-group run at the exact push SHA when the queue's base is also the
+workflow's last passing branch baseline. The empty diff selects no test segments. If the bases
+differ, Scope compares the push with its last passing branch baseline to include any intervening
+untested changes. Product CI still runs the Linux convention checks when it has no full-pass marker
+to reuse and the diff is empty. GPU, terrain and tooling keep their separate push selection rules.
+Manual Product CI dispatch always runs the full suite.
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.
@@ -344,8 +346,10 @@ workflow or repository, API error, pagination gap, malformed responses, report-o
 ## Held pull requests
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Their PR runs
-skip Product CI's GPU, terrain, navigation and other tooling calls, as well as the standalone
-foliage and Windows console workflows. The ordinary Product CI jobs run normally.
+skip Product CI's GPU, terrain, navigation and other tooling calls. The standalone foliage and
+Windows console workflows skip Scope and tests. All three workflows still publish their verdict
+jobs, `CI passed`, `Foliage conformance passed` and `Windows console regression passed`.
+The ordinary Product CI jobs run normally.
 
 M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cross-platform-gpu`
 separately. This label skips only Product CI's GPU call. Merge groups, dispatches and scheduled runs
@@ -355,19 +359,19 @@ GitHub attaches labels given at PR creation after the `opened` event, so that fi
 every workflow. Label a new held PR before pushing the commit that should skip, or reopen it once
 labelled.
 
-Removing a skip label lets the lanes it guards run against the current PR diff, subject to normal
-scope and any remaining skip label. Adding a label starts no run. Label removals use separate
-concurrency groups. The foliage and Windows console verdicts carry their own prior verdict when
-an unrelated label is removed from a PR without `ci/product-only`. After the released lanes finish,
-`CI passed` looks up the newest completed
-Product CI run for the same pull request and head SHA on every attempt. Its latest attempt must
-have one completed, successful `CI passed` job and the run must have succeeded. When GitHub returns
-an empty pull request association list for a fork, the lookup matches by head SHA. An association
-without a positive integer pull request number refuses the carry. After reading
-the job, `CI passed` refreshes the list and requires the same newest run, attempt and conclusion.
-Both reads exclude the current run and refuse an unfinished match, naming it in the failure.
-Removing an unrelated label starts only `CI passed`, which performs the same lookup. Like other
-pull request checks, a carried verdict is not re-tested when the base branch moves.
+Adding a label starts no run. Each label removal starts all three verdict paths in separate
+concurrency groups. Product CI runs the calls released by a removed skip label against the current
+PR diff, subject to scope and any remaining hold. Its verdict combines those results with the
+latest successful Product CI verdict for the same PR and head SHA. An unrelated removal carries
+that prior Product CI verdict without releasing any calls. Product CI matches by head SHA when
+GitHub omits the PR association for a fork.
+
+Removing `ci/product-only` lets foliage and Windows console evaluate Scope and run any selected
+tests. While the label remains, both publish held verdicts. After any other label removal on an
+unheld PR, each may carry its newest successful verdict only if the source attempt ran Scope and
+checked out the exact synthetic merge for the same PR number, head and base. Missing evidence
+or a changed base makes the workflow evaluate Scope and any selected tests again. Both lookups
+refresh the run history before using a prior verdict and reject incomplete or changed evidence.
 
 ## As implemented
 

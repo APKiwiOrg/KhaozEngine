@@ -26,8 +26,7 @@ jobs:
   scope:
     if: >-
       github.event_name != 'pull_request' ||
-      (!contains(github.event.pull_request.labels.*.name, 'ci/product-only') &&
-       (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only'))
+      !contains(github.event.pull_request.labels.*.name, 'ci/product-only')
     name: Scope
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -35,7 +34,7 @@ jobs:
       contents: read
       actions: read
     outputs:
-      selected: ${{ steps.scope.outputs.selected }}
+      selected: ${{ steps.carry.outputs.reused == 'true' && 'false' || steps.scope.outputs.selected }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,8 +43,24 @@ jobs:
           sparse-checkout: |
             /.github/actions/native-ci-scope/
             /.github/ci-scope.txt
+            /scripts/ci-prior-pr-verdict.py
+            /scripts/github_checkout_log.py
           sparse-checkout-cone-mode: false
+      - name: Look up the prior scoped verdict
+        id: carry
+        if: github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $PR_BASE $PR_HEAD" ]] &&
+            python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" --workflow windows-console.yml; then
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+          fi
       - id: scope
+        if: steps.carry.outputs.reused != 'true'
         uses: ./.github/actions/native-ci-scope
         with:
           segments: '["compile-windows-console-driver", "compile-windows-console-probe"]'
@@ -105,20 +120,8 @@ jobs:
             true:success|false:skipped) ;;
             *) exit 1 ;;
           esac
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.scope.result == 'skipped' && github.event.action == 'unlabeled' && !contains(github.event.pull_request.labels.*.name, 'ci/product-only')
-        with:
-          persist-credentials: false
-      - name: Check held or carried verdict
+      - name: Check held validation
         if: needs.scope.result == 'skipped'
         env:
           HELD: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci/product-only') }}
-          ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [[ "$HELD" != true ]]; then
-            test "$ACTION" = unlabeled
-            python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" --workflow windows-console.yml
-          fi
+        run: test "$HELD" = true

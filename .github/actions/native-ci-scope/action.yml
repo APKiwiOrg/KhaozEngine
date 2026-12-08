@@ -18,7 +18,7 @@ runs:
   using: composite
   steps:
     - id: scope
-      uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@06d8dd9409427452218e3f488b1f42f66d95c84e
+      uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@ce344e5daf029dab507f40d6984ee9a4610d0159
       with:
         token: ${{ inputs.token }}
         base-events: ${{ inputs.base-events }}

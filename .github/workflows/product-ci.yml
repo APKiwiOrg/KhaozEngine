@@ -69,7 +69,7 @@ jobs:
       - name: 'Test: shader package declarations'
         run: python3 -B scripts/check-shader-package-graph.py
       - id: scope
-        uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@06d8dd9409427452218e3f488b1f42f66d95c84e
+        uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@ce344e5daf029dab507f40d6984ee9a4610d0159
         with:
           base-events: push schedule workflow_dispatch merge_group
       - id: tested
@@ -78,7 +78,7 @@ jobs:
           !startsWith(steps.scope.outputs.reason, 'Full run: the last full run') &&
           !startsWith(steps.scope.outputs.reason, 'Full run: the last passing run could not be read') &&
           !startsWith(steps.scope.outputs.reason, 'Full run: cannot tell which workflow')
-        uses: APKiwiOrg/ci-workflows/.github/actions/ci-tested-tree@06d8dd9409427452218e3f488b1f42f66d95c84e
+        uses: APKiwiOrg/ci-workflows/.github/actions/ci-tested-tree@ce344e5daf029dab507f40d6984ee9a4610d0159
         with:
           workflow: .github/workflows/product-ci.yml
       - name: Resolve build and test roots
@@ -218,7 +218,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: APKiwiOrg/ci-workflows
-          ref: 06d8dd9409427452218e3f488b1f42f66d95c84e
+          ref: ce344e5daf029dab507f40d6984ee9a4610d0159
           path: obj/ci-workflows
           persist-credentials: false
           sparse-checkout: |
@@ -1317,7 +1317,7 @@ jobs:
           python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" || result=failure
           verdict=$(jq -c --arg result "$result" '.["prior-verdict"] = {result: $result}' <<< "$NEEDS")
           echo "needs=$verdict" >> "$GITHUB_OUTPUT"
-      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@06d8dd9409427452218e3f488b1f42f66d95c84e
+      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@ce344e5daf029dab507f40d6984ee9a4610d0159
         with:
           needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}
           allow-skipped: >-

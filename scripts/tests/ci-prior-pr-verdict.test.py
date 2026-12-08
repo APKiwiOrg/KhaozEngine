@@ -13,17 +13,25 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/ci-prior-pr-verdict.py'
 HEAD = 'a' * 40
 OTHER_HEAD = 'b' * 40
+BASE = 'c' * 40
+MERGE = 'd' * 40
 REPO = 'APKiwiOrg/KhaozEngine'
 WORKFLOW = 'product-ci.yml'
 CURRENT = 999
 PR = 2089
+CHECKOUT_STEP = 'Run actions/checkout@' + 'e' * 40
+SCOPE_STEP = 'Run ./.github/actions/native-ci-scope'
+STANDALONE_VERDICTS = (
+    ('foliage-conformance.yml', 'Foliage conformance passed'),
+    ('windows-console.yml', 'Windows console regression passed'),
+)
 
 
 def run(run_id, *, day=1, number=PR, head=HEAD, status='completed', attempt=1, conclusion='success',
-        workflow=WORKFLOW):
+        workflow=WORKFLOW, base=BASE):
     return dict(id=run_id, path=f'.github/workflows/{workflow}', event='pull_request', run_attempt=attempt,
                 created_at=f'2026-12-{day:02d}T00:00:00Z', head_sha=head, status=status, conclusion=conclusion,
-                pull_requests=[] if number is None else [dict(number=number)])
+                pull_requests=[] if number is None else [dict(number=number, base=dict(sha=base), head=dict(sha=head))])
 
 
 def verdict(run_id, conclusion, *, attempt=1, name='CI passed'):
@@ -31,8 +39,26 @@ def verdict(run_id, conclusion, *, attempt=1, name='CI passed'):
                 head_sha=HEAD, status='completed', conclusion=conclusion)
 
 
+def scope(run_id, *, conclusion='success', action='success'):
+    return {**verdict(run_id, conclusion, name='Scope'), 'id': run_id + 200, 'steps': [
+        dict(number=2, name=CHECKOUT_STEP, status='completed', conclusion='success'),
+        dict(number=3, name=SCOPE_STEP, status='completed', conclusion=action),
+    ]}
+
+
+def checkout_log(commit):
+    return ''.join(f'2026-12-01T00:00:00Z {line}\n' for line in (
+        f'##[group]{CHECKOUT_STEP}',
+        f'Syncing repository: {REPO}',
+        '[command]/usr/bin/git log -1 --format=%H',
+        commit,
+        f'##[group]{SCOPE_STEP}',
+    ))
+
+
 class PriorVerdictTests(unittest.TestCase):
-    def lookup(self, runs, jobs, *, unavailable=None, publishing_attempt=None, after_jobs=None, workflow=WORKFLOW):
+    def lookup(self, runs, jobs, *, unavailable=None, publishing_attempt=None, after_jobs=None, workflow=WORKFLOW,
+               logs=None):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             fake = home / 'gh'
@@ -52,6 +78,9 @@ if jobs_read.exists() and f'{endpoint}:after-jobs' in fixture:
 if endpoint not in fixture:
     sys.exit(1)
 pages = fixture[endpoint]
+if isinstance(pages, str):
+    sys.stdout.write(pages)
+    sys.exit(0)
 if endpoint.endswith('/jobs'):
     jobs_read.touch()
 if status := parse_qs(query).get('status'):
@@ -67,12 +96,14 @@ print(json.dumps(pages))
                 stages[f'{listing}:after-jobs'] = [dict(total_count=len(after_jobs), workflow_runs=after_jobs)]
             for (run_id, attempt), entries in jobs.items():
                 stages[f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs'] = [dict(total_count=len(entries), jobs=entries)]
+            for job_id, log in (logs or {}).items():
+                stages[f'{prefix}/jobs/{job_id}/logs'] = log
             if unavailable:
                 del stages[f'{prefix}/{unavailable}']
             fixture = home / 'fixture.json'
             fixture.write_text(json.dumps(stages))
             env = dict(os.environ, PATH=f'{home}{os.pathsep}{os.environ["PATH"]}', FIXTURE=str(fixture),
-                       GITHUB_REPOSITORY=REPO)
+                       GITHUB_REPOSITORY=REPO, PR_BASE=BASE, GITHUB_SHA=MERGE)
             if publishing_attempt is not None:
                 workflow = (ROOT / '.github/workflows/product-ci.yml').read_text().split('\n  ci-passed:\n', 1)[1]
                 marker = '      - name: Evaluate carried verdict\n'
@@ -97,13 +128,29 @@ print(json.dumps(pages))
         for number, workflow, name in (
                 (PR, WORKFLOW, 'CI passed'),
                 (None, WORKFLOW, 'CI passed'),
-                (PR, 'foliage-conformance.yml', 'Foliage conformance passed'),
-                (PR, 'windows-console.yml', 'Windows console regression passed')):
+                *((PR, workflow, name) for workflow, name in STANDALONE_VERDICTS)):
             with self.subTest(number=number, workflow=workflow):
+                scope_job = scope(10)
                 result = self.lookup([run(10, number=number, workflow=workflow)],
-                                     {(10, 1): [verdict(10, 'success', name=name)]}, workflow=workflow)
+                                     {(10, 1): [verdict(10, 'success', name=name), scope_job]},
+                                     workflow=workflow, logs={scope_job['id']: checkout_log(MERGE)})
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f'https://github.com/{REPO}/actions/runs/10', result.stdout)
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2145
+    def test_standalone_verdict_requires_the_scoped_checkout(self):
+        for workflow, name in STANDALONE_VERDICTS:
+            for case, association, scope_job, observed_checkout, status in (
+                    ('missing PR', {'number': None}, scope(10), MERGE, 1),
+                    ('different base', {'base': 'f' * 40}, scope(10), MERGE, 1),
+                    ('different checkout', {}, scope(10), 'f' * 40, 2),
+                    ('held run', {}, scope(10, conclusion='skipped'), MERGE, 2),
+                    ('carried run', {}, scope(10, action='skipped'), MERGE, 2)):
+                with self.subTest(workflow=workflow, case=case):
+                    result = self.lookup([run(10, workflow=workflow, **association)],
+                                         {(10, 1): [scope_job, verdict(10, 'success', name=name)]},
+                                         workflow=workflow, logs={scope_job['id']: checkout_log(observed_checkout)})
+                    self.assertEqual(result.returncode, status, result.stdout + result.stderr)
 
     def test_missing_verdict_is_a_refusal(self):
         for runs in ([], [run(CURRENT)]):

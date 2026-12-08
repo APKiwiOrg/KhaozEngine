@@ -26,6 +26,7 @@ from native_archive import canonical_entries
 from native_source import NATIVE, git_command, pack_source_identity
 from native_stage import LIBRARIES, domain_set, read_inventory, sha256, validate
 from gpu_suite_stage import qualification
+from github_checkout_log import checkout_log_sha, job_log_rows
 
 REPO = "APKiwiOrg/KhaozEngine"
 WORKFLOW = "product-ci.yml"
@@ -288,33 +289,6 @@ def github_text(path):
     return github_api(path, "--allow-escape-sequences")
 
 
-def job_log_rows(log):
-    rows = []
-    for line in log.splitlines():
-        record = re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z (.*)", line)
-        if record:
-            rows.append(record[1])
-    return rows
-
-
-def checkout_log_sha(rows, checkout_step, next_step):
-    starts = [index for index, row in enumerate(rows) if row == f"##[group]{checkout_step}"]
-    if len(starts) != 1:
-        return None
-    start = starts[0]
-    end = next((index for index in range(start + 1, len(rows)) if rows[index].startswith("##[group]Run ")), None)
-    if end is None or rows[end] != f"##[group]{next_step}":
-        return None
-    checkout = rows[start + 1:end]
-    if f"Syncing repository: {REPO}" not in checkout:
-        return None
-    values = [checkout[index + 1] for index in range(len(checkout) - 1)
-              if checkout[index] == "[command]/usr/bin/git log -1 --format=%H"]
-    if len(values) == 1 and re.fullmatch(r"[0-9a-f]{40}", values[0]):
-        return values[0]
-    return None
-
-
 def same_repository(metadata):
     # A fork's pull request runs the fork's workflow, so its logged checkout and uploads cannot be trusted.
     head = metadata.get("head_repository") or {}
@@ -378,7 +352,7 @@ def checkout_from_job(job, rows):
             or not re.fullmatch(r"Run actions/checkout@[0-9a-f]{40}", step["name"])
             or not re.fullmatch(r"Run actions/setup-dotnet@[0-9a-f]{40}", following[0]["name"])):
         return None
-    return checkout_log_sha(rows, step["name"], following[0]["name"])
+    return checkout_log_sha(rows, step["name"], REPO, next_step=following[0]["name"])
 
 
 def rows_for_job(job):

@@ -18,6 +18,7 @@ on:
       - 'scripts/resolve-release-test-stage.sh'
       - 'scripts/world_data_projects.py'
       - 'scripts/resolve-native-stage.py'
+      - 'scripts/github_checkout_log.py'
       - 'scripts/native_host_stage.py'
       - 'scripts/build-native-host-windows.ps1'
       - 'native/areas.txt'

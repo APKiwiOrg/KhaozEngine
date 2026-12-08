@@ -35,7 +35,7 @@
 # This file is per-repo and is NOT part of the verbatim template layer.
 
 798 CHANGELOG.md
-260 docs/USING-KHAOZENGINE.md
+259 docs/USING-KHAOZENGINE.md
 26 KhaozEngine.NetWorld/README.md
 21 KhaozEngine.Updates/README.md
 20 docs/SECURITY-BASELINE.md
@@ -78,7 +78,6 @@
 3 KhaozEngine.Collision/README.md
 2 tools/PixelLabSheetAssembler/README.md
 2 docs/design/MAP-EDITOR-DESIGN.md
-2 docs/PHYSICS-PIPELINE.md
 2 SnapshotTool/README.md
 2 KhaozEngine.Social.Discord/README.md
 2 KhaozEngine.Showcase/assets/character/CREDITS.md
@@ -86,6 +85,7 @@
 2 KhaozEngine.Commerce/README.md
 2 KhaozEngine.Commerce.SqlServer/README.md
 1 docs/design/SCREEN-COMPONENT-DESIGN-2026-07-18.md
+1 docs/PHYSICS-PIPELINE.md
 1 docs/INDEX.md
 1 docs/CROSS-PLATFORM.md
 1 KhaozEngine.Updates.Tool/README.md

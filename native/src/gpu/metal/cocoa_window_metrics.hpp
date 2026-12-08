@@ -10,6 +10,7 @@ class device_activity;
 
 struct cocoa_metrics_snapshot {
     gpu::drawable_pixels pixels;
+    uint64_t epoch{};
     bool dirty{};
 };
 
@@ -22,7 +23,8 @@ class cocoa_window_metrics {
 
     cocoa_metrics_snapshot snapshot() const;
     void refresh(const gpu::window_lease&);
-    void publish(gpu::drawable_pixels, bool renew, bool dirty);
+    void invalidate(bool renew);
+    bool publish_if_current(uint64_t epoch, gpu::drawable_pixels, bool polled);
 
   private:
     mutable std::mutex mutex_;

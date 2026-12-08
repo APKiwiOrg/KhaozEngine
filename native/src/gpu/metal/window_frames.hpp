@@ -64,7 +64,7 @@ class window_frames {
     struct extent_request {
         uint32_t width;
         uint32_t height;
-        uint64_t host_sequence;
+        uint64_t host_epoch;
     };
 
     bool owns_layer_extent() const noexcept { return !attachment_.has_provider_layer() || policy_.fixture_owns_extent; }

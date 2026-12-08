@@ -399,6 +399,7 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaBackingChangeDuringAcquireSupersedesAnOlderPixelRequest",
     "gpu.Metal.MetalCocoaNestedNotificationsInvalidateAnAcquireInProgress",
     "gpu.Metal.MetalCocoaResamplesBoundsChangedByANestedResize",
+    "gpu.Metal.MetalCocoaKeepsAppliedGeometryWhileBoundsAndScaleAreUnstable",
     "gpu.Metal.MetalCocoaInvalidatedMetricsRetryAtTheNextFrameBoundary",
     "gpu.Metal.MetalRejectsAnActualDrawableTextureOfTheWrongSize",
     "gpu.Metal.MetalPresentationBindingDefersAcquisitionUntilAWrite",

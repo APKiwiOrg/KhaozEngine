@@ -454,21 +454,52 @@ TEST_SUITE("GpuMetalWindowFrames") {
                 window_device window;
                 REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
                 const auto old = read_frame(window.owner);
-                during_next_acquire(host, ^(MetricsWindow* current) {
-                  during_metrics_sample(current, ^(MetricsWindow* sampling) {
-                    [sampling.contentView setBoundsSize:NSMakeSize(48, 36)];
-                    notify(sampling, NSWindowDidResizeNotification);
-                  });
-                });
-                clear_and_submit(window.owner, old.framebuffer);
-                CHECK(read_frame(window.owner).acquisitions == 0);
-
                 std::array<uint32_t, 2> expected{48, 36};
-                SUBCASE("Apply the new Cocoa extent") {}
-                SUBCASE("Keep an extent requested after the nested resize publishes") {
-                    expected = {52, 40};
-                    request_extent(window.owner, expected);
+                SUBCASE("Worker finishes after delivery and before publication") {
+                    const auto owner = window.owner;
+                    std::latch entered(1), complete_acquire(1);
+                    auto* entered_gate = &entered;
+                    auto* resume_gate = &complete_acquire;
+                    layer.beforeAcquire = ^{
+                      entered_gate->count_down();
+                      resume_gate->wait();
+                    };
+                    std::jthread worker([&] {
+                        clear_and_submit(owner, old.framebuffer);
+                        if (!entered.try_wait())
+                            entered.count_down();
+                    });
+                    entered.wait();
+                    auto* writer = &worker;
+                    during_metrics_sample(host, ^(MetricsWindow* sampling) {
+                      [sampling.contentView setBoundsSize:NSMakeSize(48, 36)];
+                      notify(sampling, NSWindowDidResizeNotification);
+                      resume_gate->count_down();
+                      writer->join();
+                    });
+                    if (worker.joinable()) {
+                        complete_acquire.count_down();
+                        worker.join();
+                        FAIL("The worker never finished inside the nested resize");
+                    }
+                    CHECK(layer.textureSize.width == old.width);
+                    layer.beforeAcquire = nil;
                 }
+                SUBCASE("Acquire returns after the nested resize publishes") {
+                    during_next_acquire(host, ^(MetricsWindow* current) {
+                      during_metrics_sample(current, ^(MetricsWindow* sampling) {
+                        [sampling.contentView setBoundsSize:NSMakeSize(48, 36)];
+                        notify(sampling, NSWindowDidResizeNotification);
+                      });
+                    });
+                    clear_and_submit(window.owner, old.framebuffer);
+                    SUBCASE("Apply the new Cocoa extent") {}
+                    SUBCASE("Keep an extent requested after the nested resize publishes") {
+                        expected = {52, 40};
+                        request_extent(window.owner, expected);
+                    }
+                }
+                CHECK(read_frame(window.owner).acquisitions == 0);
                 REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
                 const auto resized = read_frame(window.owner);
                 CHECK(resized.framebuffer == old.framebuffer);
@@ -511,16 +542,80 @@ TEST_SUITE("GpuMetalWindowFrames") {
 
                 clear_and_submit(window.owner, old.framebuffer);
                 CHECK(read_frame(window.owner).acquisitions == 0);
-                host.testScale = 2;
+                std::array<uint32_t, 2> expected{64, 48};
+                SUBCASE("A new backing scale supersedes the explicit extent") {
+                    request_extent(window.owner, {52, 40});
+                    host.testScale = 2;
+                }
+                SUBCASE("Keep a later explicit extent when only dirty state clears") {
+                    expected = {52, 40};
+                    request_extent(window.owner, expected);
+                }
                 REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
                 const auto recovered = read_frame(window.owner);
                 CHECK(recovered.presents == 0);
-                CHECK(recovered.width == 64);
-                CHECK(recovered.height == 48);
+                CHECK(recovered.width == expected[0]);
+                CHECK(recovered.height == expected[1]);
                 clear_and_submit(window.owner, recovered.framebuffer);
                 CHECK(read_frame(window.owner).acquisitions == 1);
                 REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
                 CHECK(read_frame(window.owner).presents == 1);
+            }
+            [host close];
+        }
+    }
+
+    TEST_CASE("MetalCocoaKeepsAppliedGeometryWhileBoundsAndScaleAreUnstable") {
+        @autoreleasepool {
+            auto* host = observed_window(true);
+            auto* layer = (UnavailableMetalLayer*)host.contentView.layer;
+            const auto request = attached_request(host, true);
+            {
+                window_device window;
+                REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
+                const auto old = read_frame(window.owner);
+                const khaoz_gpu_presentation_config vsync{
+                    sizeof(vsync), KHAOZ_GPU_DESCRIPTOR_VERSION, KHAOZ_GPU_PRESENTATION_FIELD_VSYNC, 0, 0, 0, 0};
+                REQUIRE(khaoz_gpu_device_configure_presentation(window.owner, &vsync, nullptr) == KHAOZ_OK);
+                SUBCASE("A stable change has 9000 backing pixels") {
+                    [host.contentView setBoundsSize:NSMakeSize(4500, 12)];
+                    host.testScale = 2;
+                }
+                SUBCASE("Bounds and scale change while the observer reads them") {
+                    auto* view = host.contentView;
+                    [view setBoundsSize:NSMakeSize(9000, 24)];
+                    __weak MetricsWindow* weak_host = host;
+                    host.testScale = 1;
+                    __block bool changing{};
+                    host.beforeScaleQuery = ^{
+                      if (changing)
+                          return;
+                      changing = true;
+                      auto* current = weak_host;
+                      const CGFloat scale = current.testScale == 1 ? 2 : 1;
+                      current.testScale = scale;
+                      [current.contentView setBoundsSize:NSMakeSize(9000 / scale, 24 / scale)];
+                      notify(current, NSWindowDidChangeBackingPropertiesNotification);
+                      changing = false;
+                    };
+                    const auto boundary = khaoz_gpu_device_frame_boundary(window.owner, nullptr);
+                    host.beforeScaleQuery = nil;
+                    REQUIRE(boundary == KHAOZ_OK);
+                    const auto pending = read_frame(window.owner);
+                    CHECK_FALSE(layer.displaySyncEnabled);
+                    CHECK(pending.generation == old.generation);
+                    CHECK(pending.width == old.width);
+                    CHECK(layer.drawableSize.width == old.width);
+                    clear_and_submit(window.owner, old.framebuffer);
+                    CHECK(read_frame(window.owner).acquisitions == 0);
+                }
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                CHECK(read_frame(window.owner).width == 9000);
+                CHECK(layer.drawableSize.width == 9000);
+                clear_and_submit(window.owner, old.framebuffer);
+                CHECK(read_frame(window.owner).acquisitions == 1);
+                CHECK(layer.textureSize.width == 9000);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
             }
             [host close];
         }

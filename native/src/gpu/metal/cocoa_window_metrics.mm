@@ -6,9 +6,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 namespace {
+
+enum class sample_trigger : std::uint8_t { refresh, change, renewal };
 
 constexpr int max_metrics_passes = 3;
 
@@ -30,42 +33,13 @@ khaoz::gpu::drawable_pixels read_metrics(NSView* view, NSWindow* window) {
     return {width, height, available && width != 0 && height != 0, 0, scale};
 }
 
-class metrics_sample {
-  public:
-    explicit metrics_sample(metrics_sample*& active) noexcept : active_(active) { active_ = this; }
-    ~metrics_sample() { active_ = nullptr; }
-    metrics_sample(const metrics_sample&) = delete;
-    metrics_sample& operator=(const metrics_sample&) = delete;
-
-    void renew_on_restore_or_expose(NSNotification* notification) {
-        const auto name = notification.name;
-        if ([name isEqualToString:NSWindowDidDeminiaturizeNotification] ||
-            [name isEqualToString:NSWindowDidExposeNotification])
-            renew_ = true;
-    }
-
-    void invalidate() noexcept {
-        stale_ = true;
-        renew_ = true;
-    }
-
-    void begin_pass() noexcept { stale_ = false; }
-    bool stale() const noexcept { return stale_; }
-    bool renews_sequence() const noexcept { return renew_; }
-
-  private:
-    metrics_sample*& active_;
-    bool stale_{};
-    bool renew_{};
-};
-
 } // namespace
 
 @interface KhaozCocoaWindowObserver : NSObject
 - (instancetype)initWithView:(NSView*)view
                    publisher:(khaoz::metal::cocoa_window_metrics*)publisher
                     activity:(khaoz::metal::device_activity*)activity;
-- (void)sample:(NSNotification*)notification;
+- (void)sample:(sample_trigger)trigger;
 @end
 
 @implementation KhaozCocoaWindowObserver {
@@ -73,7 +47,7 @@ class metrics_sample {
     __weak NSWindow* _window;
     khaoz::metal::cocoa_window_metrics* _publisher;
     khaoz::metal::device_activity* _activity;
-    metrics_sample* _activeSample;
+    bool _sampling;
 }
 
 - (instancetype)initWithView:(NSView*)view
@@ -93,10 +67,15 @@ class metrics_sample {
                      NSWindowDidChangeOcclusionStateNotification, NSWindowDidMiniaturizeNotification,
                      NSWindowDidDeminiaturizeNotification, NSWindowDidExposeNotification
                  ]) {
-                [center addObserver:self selector:@selector(windowChanged:) name:name object:window];
+                const bool renew = [name isEqualToString:NSWindowDidDeminiaturizeNotification] ||
+                                   [name isEqualToString:NSWindowDidExposeNotification];
+                [center addObserver:self
+                           selector:renew ? @selector(windowRenewed:) : @selector(windowChanged:)
+                               name:name
+                             object:window];
             }
         }
-        [self sample:nil];
+        [self sample:sample_trigger::refresh];
     }
     return self;
 }
@@ -106,28 +85,36 @@ class metrics_sample {
 }
 
 - (void)windowChanged:(NSNotification*)notification {
-    [self sample:notification];
+    [self sample:sample_trigger::change];
 }
 
-- (void)sample:(NSNotification*)notification {
+- (void)windowRenewed:(NSNotification*)notification {
+    [self sample:sample_trigger::renewal];
+}
+
+- (void)sample:(sample_trigger)trigger {
     khaoz::metal::require_cocoa_main_thread();
-    if (_activeSample != nullptr) {
-        _activeSample->invalidate();
+    if (_sampling) {
+        if (trigger != sample_trigger::refresh)
+            _publisher->invalidate(true);
         return;
     }
     const khaoz::metal::cocoa_host_call sampling(*_activity, khaoz::metal::cocoa_host_operation::sample_metrics);
     if (!sampling)
         return;
-    metrics_sample sample(_activeSample);
-    sample.renew_on_restore_or_expose(notification);
-    khaoz::gpu::drawable_pixels next{};
-    for (int pass = 0; pass < max_metrics_passes; ++pass) {
-        sample.begin_pass();
-        next = read_metrics(_view, _window);
-        if (!sample.stale())
-            break;
+    if (trigger != sample_trigger::refresh)
+        _publisher->invalidate(trigger == sample_trigger::renewal);
+    _sampling = true;
+    @try {
+        for (int pass = 0; pass < max_metrics_passes; ++pass) {
+            const auto epoch = _publisher->snapshot().epoch;
+            const bool polled = pass == 0 && trigger == sample_trigger::refresh;
+            if (_publisher->publish_if_current(epoch, read_metrics(_view, _window), polled))
+                break;
+        }
+    } @finally {
+        _sampling = false;
     }
-    _publisher->publish(next, sample.renews_sequence(), sample.stale());
 }
 
 @end
@@ -135,7 +122,7 @@ class metrics_sample {
 namespace khaoz::metal {
 
 cocoa_window_metrics::cocoa_window_metrics(void* view, gpu::drawable_pixels initial, device_activity& activity)
-    : snapshot_{initial} {
+    : snapshot_{initial, initial.sequence} {
     if (view != nullptr) {
         @autoreleasepool {
             auto* observer = [[KhaozCocoaWindowObserver alloc] initWithView:(__bridge NSView*)view
@@ -154,31 +141,44 @@ cocoa_window_metrics::~cocoa_window_metrics() {
 
 cocoa_metrics_snapshot cocoa_window_metrics::snapshot() const {
     const std::lock_guard lock(mutex_);
-    auto snapshot = snapshot_;
-    snapshot.pixels.available = snapshot.pixels.available && !snapshot.dirty;
-    return snapshot;
+    return snapshot_;
 }
 
 void cocoa_window_metrics::refresh(const gpu::window_lease& lease) {
     @autoreleasepool {
         if (observer_ != nullptr) {
-            [(__bridge KhaozCocoaWindowObserver*)observer_ sample:nil];
+            [(__bridge KhaozCocoaWindowObserver*)observer_ sample:sample_trigger::refresh];
         } else {
             const auto pixels = lease.drawable();
             const std::lock_guard lock(mutex_);
-            snapshot_ = {pixels};
+            snapshot_ = {pixels, pixels.sequence};
         }
     }
 }
 
-void cocoa_window_metrics::publish(gpu::drawable_pixels next, bool renew, bool dirty) {
+void cocoa_window_metrics::invalidate(bool renew) {
     const std::lock_guard lock(mutex_);
+    ++snapshot_.epoch;
+    snapshot_.dirty = true;
+    if (renew)
+        snapshot_.pixels.sequence = snapshot_.epoch;
+}
+
+bool cocoa_window_metrics::publish_if_current(uint64_t epoch, gpu::drawable_pixels next, bool polled) {
+    const std::lock_guard lock(mutex_);
+    if (epoch != snapshot_.epoch)
+        return false;
     const auto& previous = snapshot_.pixels;
-    if (!renew && dirty == snapshot_.dirty && next.width == previous.width && next.height == previous.height &&
-        next.available == previous.available && next.backing_scale == previous.backing_scale)
-        return;
-    next.sequence = previous.sequence + 1;
-    snapshot_ = {next, dirty};
+    next.sequence = previous.sequence;
+    if (next.width != previous.width || next.height != previous.height || next.available != previous.available ||
+        next.backing_scale != previous.backing_scale) {
+        if (polled)
+            ++snapshot_.epoch;
+        next.sequence = snapshot_.epoch;
+    }
+    snapshot_.pixels = next;
+    snapshot_.dirty = false;
+    return true;
 }
 
 } // namespace khaoz::metal

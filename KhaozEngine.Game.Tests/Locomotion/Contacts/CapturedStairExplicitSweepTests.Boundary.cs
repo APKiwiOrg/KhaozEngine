@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Text.Json;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
@@ -12,11 +11,10 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public sealed partial class CapturedStairExplicitSweepTests
 {
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void CapturedStairBoundaryFootprintMissesTheUnreachableApproachPad(bool candidate)
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void CapturedStairBoundaryFootprintMissesTheUnreachableApproachPad()
     {
-        using var fixture = Fixture(compound: false, candidate: candidate);
+        using var fixture = Fixture(compound: false);
         const float band = 2.2f;
         var request = SupportFootprintTests.Request(0, -2.15f, 0.15f,
             MathF.Cos(fixture.Tuning.MaxSlopeRadians), -band, band);
@@ -42,20 +40,6 @@ public sealed partial class CapturedStairExplicitSweepTests
         return anchor;
 
         static bool SameBits(float a, float b) => BitConverter.SingleToInt32Bits(a) == BitConverter.SingleToInt32Bits(b);
-    }
-
-    static void AssertRecordedBoundary(bool compound, SupportFootprintRequest observed) =>
-        Assert.Equal(JsonSerializer.Serialize(ReadAcquiredBoundary(compound), BepuCutoverBaseline.Options),
-            JsonSerializer.Serialize(observed, BepuCutoverBaseline.Options));
-
-    static SupportFootprintRequest CaptureBepuAcquiredBoundary(bool compound)
-    {
-        using var control = Fixture(compound, rotated: true, candidate: false);
-        var capture = new TickCapture(control);
-        Vector3 along = control.Rotate(Vector3.UnitZ);
-        _ = capture.Step(control.StateAtFeet(control.Rotate(new(0, 0.5f, -0.25f))), new(along.X, along.Z));
-        var edge = new CapturedStairEdgeOracle(control);
-        return capture.Footprints.First(f => edge.HasMapDisagreement(f.Request)).Request;
     }
 
     static void AssertCandidateBoundary(CapturedStairSweepFixture fixture, SupportFootprintRequest request)

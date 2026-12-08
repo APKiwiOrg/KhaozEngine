@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -27,7 +28,7 @@ public partial class SupportNeighborhoodEquivalenceTests
         var counts = new SortedDictionary<string, int>();
         var unresolved = new List<string>();
         int changed = 0, protectedChanges = 0;
-        var anchors = new SupportEquivalenceQueryAnchors(candidate: false);
+        var anchors = new SupportEquivalenceQueryAnchors(createWorld: () => new BepuPhysicsWorld(Vector3.Zero));
         anchors.Generate((q, world, lease) =>
         {
             var old = baseline[q.Row];

@@ -7,7 +7,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 
@@ -18,20 +17,17 @@ internal sealed record SupportEquivalenceQueryAnchor(string Row, Pose Pose, floa
 
 // Owns the historical questions independently of the support geometry oracle. The fixture has only integer
 // float encodings. Capture still compares the original answer fixture and never enables digest replacement.
-internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate,
-    Action<IPhysicsWorld>? prepareFeatureWorld = null, Action<SupportHistoricalAnchor>? recordHistory = null,
-    bool frozenHistory = false)
+internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false,
+    Action<IPhysicsWorld>? prepareFeatureWorld = null, bool frozenHistory = false, Func<IPhysicsWorld>? createWorld = null)
 {
     const string FixtureName = "support-equivalence-queries.json";
     readonly Action<IPhysicsWorld>? _prepareFeatureWorld = prepareFeatureWorld;
     readonly List<Bits> _observed = [];
     readonly HashSet<string> _usedHistoricalScenes = new(StringComparer.Ordinal);
 
-    internal sealed class Scene(bool candidate, bool worldFree) : IDisposable
+    internal sealed class Scene(IPhysicsWorld? receiver) : IDisposable
     {
-        readonly IPhysicsWorld? _receiver = worldFree ? null : PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
-        internal IPhysicsWorld Receiver => _receiver ?? throw new InvalidOperationException("Archive replay has no world.");
-        internal BepuPhysicsWorld Control => (BepuPhysicsWorld)Receiver;
+        internal IPhysicsWorld Receiver => receiver ?? throw new InvalidOperationException("Archive replay has no world.");
         internal string Digest { get; set; } = string.Empty;
         internal StaticHandle? CandidateHandle { get; private set; }
         internal PhysicsShape AuthoredShape { get; private set; } = null!;
@@ -41,28 +37,27 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
 
 
         internal IPhysicsQueryLease? AcquireRead() =>
-            _receiver is null ? null : ((IPhysicsQueryLeaseSource)_receiver).AcquireQueryReadLease();
+            receiver is null ? null : ((IPhysicsQueryLeaseSource)receiver).AcquireQueryReadLease();
 
         internal StaticHandle AddStatic(PhysicsShape shape, Pose pose)
         {
             AuthoredShape = shape;
             AuthoredPose = pose;
-            if (_receiver is null) return new(0);
-            StaticHandle handle = _receiver.AddStatic(shape, pose);
-            if (candidate) CandidateHandle = handle;
-            return candidate ? new StaticHandle(0) : handle;
+            if (receiver is not null) CandidateHandle = receiver.AddStatic(shape, pose);
+            return new StaticHandle(0);
         }
 
         RepresentedSupportScene? _represented;
         internal RepresentedSupportScene Represented(IPhysicsQueryLease read) =>
             _represented ??= RepresentedSupportScene.Capture(Receiver, read, CandidateHandle ?? new(0), AuthoredShape, AuthoredPose);
 
-        public void Dispose() => _receiver?.Dispose();
+        public void Dispose() => receiver?.Dispose();
     }
     static readonly Lazy<Dictionary<string, Bits>> Frozen = new(() =>
         JsonSerializer.Deserialize<Bits[]>(File.ReadAllText(FixturePath))!.ToDictionary(row => row.Row));
     internal bool VerifyOnly { get; } = verifyOnly;
-    Scene CreateScene() => new(candidate, worldFree: VerifyOnly && frozenHistory);
+    Scene CreateScene() => new(VerifyOnly && frozenHistory ? null :
+        createWorld?.Invoke() ?? PhysicsBackendWorlds.CreateDefault(Vector3.Zero));
     static string FixturePath => Path.Combine(AppContext.BaseDirectory, "Locomotion", "Contacts", "Fixtures", FixtureName);
     internal static SupportEquivalenceQueryAnchor Read(string row) => Frozen.Value[row].Decode();
 
@@ -87,7 +82,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
         _observed.Add(bits);
         Bits frozen = Frozen.Value[row];
         Assert.Equal(frozen.SceneDigest, bits.SceneDigest);
-        if (VerifyOnly || candidate || recordHistory is not null) Assert.Equal(JsonSerializer.Serialize(frozen), JsonSerializer.Serialize(bits));
+        Assert.Equal(JsonSerializer.Serialize(frozen), JsonSerializer.Serialize(bits));
         return frozen.Decode();
     }
 
@@ -96,14 +91,11 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
         Assert.Equal(1952, _observed.Count);
         Assert.Equal(_observed.Count, _observed.Select(row => row.Row).Distinct().Count());
         Assert.Equal(Frozen.Value.Keys.Order(), _observed.Select(row => row.Row).Order());
-        if (UseHistoricalFixture)
-            Assert.Equal(BepuCutoverBaseline.HistoricalRows.Value.Keys.Order(StringComparer.Ordinal),
-                _usedHistoricalScenes.Order(StringComparer.Ordinal));
+        Assert.Equal(BepuCutoverBaseline.HistoricalRows.Value.Keys.Order(StringComparer.Ordinal),
+            _usedHistoricalScenes.Order(StringComparer.Ordinal));
     }
 
     internal static string CapturePath(string path) => Path.GetFullPath(path, Path.GetFullPath("../../../../", AppContext.BaseDirectory));
-
-    bool UseHistoricalFixture => candidate || frozenHistory;
 
     SupportHistoricalAnchor FrozenAnchor(Scene scene)
     {
@@ -111,29 +103,12 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
         return BepuCutoverBaseline.HistoricalRows.Value[scene.Digest];
     }
 
-    List<OracleFace> HistoricalFaces(Scene scene, Func<List<OracleFace>> capture)
-    {
-        if (UseHistoricalFixture)
-        {
-            var loops = FrozenAnchor(scene).Faces!;
-            return loops.Select((vertices, index) => new OracleFace(new(0), index, vertices)).ToList();
-        }
+    List<OracleFace> HistoricalFaces(Scene scene) => FrozenAnchor(scene).Faces!
+        .Select((vertices, index) => new OracleFace(new(0), index, vertices)).ToList();
 
-        var faces = capture();
-        recordHistory?.Invoke(new(scene.Digest, faces.Select(face => face.Vertices).ToArray(), null));
-        return faces;
-    }
-
-    List<OracleTangent> HistoricalTangents(Scene scene, Func<List<OracleTangent>> capture)
-    {
-        if (UseHistoricalFixture)
-            return FrozenAnchor(scene).Tangents!.Select(part =>
-                new OracleTangent(new(0), part.Id, part.Surface, part.Centre, part.Axis, part.Radius, part.HalfLength)).ToList();
-
-        var tangents = capture();
-        recordHistory?.Invoke(new(scene.Digest, null, tangents.Select(SupportHistoricalTangent.From).ToArray()));
-        return tangents;
-    }
+    List<OracleTangent> HistoricalTangents(Scene scene) => FrozenAnchor(scene).Tangents!
+        .Select(part => new OracleTangent(new(0), part.Id, part.Surface, part.Centre, part.Axis, part.Radius, part.HalfLength))
+        .ToList();
 
     const float Band = SupportCertification.ContactBand;
     static readonly CapsuleShape[] Probes = [new(0.01f, 0.01f), new(0.2f, 0.01f)];
@@ -175,16 +150,6 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
     }
     static OracleVector HistoricalPoint(Pose pose, Vector3 local) =>
         HistoricalRotate(pose.Orientation, OracleVector.From(local)) + OracleVector.From(pose.Position);
-    static OracleVector HistoricalHull(Pose root, Pose child, Vector3 local) =>
-        HistoricalRotate(root.Orientation, OracleVector.From(child.Position) + OracleVector.From(local)) + OracleVector.From(root.Position);
-    static (OracleVector, OracleVector) HistoricalCurved(Pose root, Pose? child)
-    {
-        OracleVector position = OracleVector.From(root.Position);
-        if (child is not { } part) return (position, HistoricalRotate(root.Orientation, new(0, 1, 0)).Unit);
-        return (HistoricalRotate(root.Orientation, OracleVector.From(part.Position)) + position,
-            HistoricalRotate(root.Orientation, HistoricalRotate(part.Orientation, new(0, 1, 0))).Unit);
-    }
-
     // Random boxes and hulls under random rotations, each probe placed against a random face point, both radii.
     static void Polyhedra(Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe, SupportEquivalenceQueryAnchors anchors)
     {
@@ -210,8 +175,8 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
                     OracleVector direction = new OracleVector(Signed(random), Signed(random), Signed(random)).Unit;
                     points[i] = new Vector3((float)direction.X, (float)direction.Y, (float)direction.Z) * scale;
                 }
-                StaticHandle hull = AddStatic(world, new ConvexHullShape(points), new Pose(position, rotation));
-                faces = anchors.HistoricalFaces(world, () => SupportNeighborhoodOracle.InstalledHull(world.Control, hull, HistoricalHull));
+                AddStatic(world, new ConvexHullShape(points), new Pose(position, rotation));
+                faces = anchors.HistoricalFaces(world);
             }
             using IPhysicsQueryLease? lease = world.AcquireRead();
             for (int sample = 0; sample < 10; sample++)
@@ -236,9 +201,9 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
             Vector3[] vertices = Heightfield(random, 4, Between(random, 0.2, 0.5), Between(random, 0.05, 0.3));
             Quaternion rotation = field % 2 == 0 ? Quaternion.Identity : RandomRotation(random);
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
-            StaticHandle mesh = AddStatic(world, new TriangleMeshShape(vertices,
+            AddStatic(world, new TriangleMeshShape(vertices,
                 [.. Enumerable.Range(0, vertices.Length)]), new Pose(position, rotation));
-            List<OracleFace> faces = anchors.HistoricalFaces(world, () => SupportNeighborhoodOracle.InstalledMesh(world.Control, mesh, HistoricalPoint));
+            List<OracleFace> faces = anchors.HistoricalFaces(world);
             using IPhysicsQueryLease? lease = world.AcquireRead();
             for (int sample = 0; sample < 10; sample++)
             {
@@ -275,8 +240,8 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
             if (solid % 2 == 1)
                 shape = new CompoundShape([new(shape, new Pose(new Vector3(Signed(random), Signed(random),
                     Signed(random)) * 0.5f, RandomRotation(random)))]);
-            StaticHandle handle = AddStatic(world, shape, new Pose(position, rotation));
-            List<OracleTangent> tangents = anchors.HistoricalTangents(world, () => SupportNeighborhoodOracle.InstalledCurved(world.Control, handle, HistoricalCurved));
+            AddStatic(world, shape, new Pose(position, rotation));
+            List<OracleTangent> tangents = anchors.HistoricalTangents(world);
             using IPhysicsQueryLease? lease = world.AcquireRead();
             for (int sample = 0; sample < 10; sample++)
             {
@@ -372,13 +337,13 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
                         points[i] = new Vector3((float)direction.X, (float)direction.Y, (float)direction.Z) * scale;
                     }
                     target = AddStatic(world, new ConvexHullShape(points), pose);
-                    faces = anchors.HistoricalFaces(world, () => SupportNeighborhoodOracle.InstalledHull(world.Control, target, HistoricalHull));
+                    faces = anchors.HistoricalFaces(world);
                     break;
                 default:
                     Vector3[] vertices = Heightfield(random, 4, Between(random, 0.2, 0.5), Between(random, 0.05, 0.3));
                     target = AddStatic(world, new TriangleMeshShape(vertices, [.. Enumerable.Range(0, vertices.Length)]),
                         pose);
-                    faces = anchors.HistoricalFaces(world, () => SupportNeighborhoodOracle.InstalledMesh(world.Control, target, HistoricalPoint));
+                    faces = anchors.HistoricalFaces(world);
                     break;
             }
             anchors._prepareFeatureWorld?.Invoke(world.Receiver);

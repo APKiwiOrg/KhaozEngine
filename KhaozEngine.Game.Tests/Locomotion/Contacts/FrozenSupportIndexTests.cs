@@ -9,11 +9,11 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public sealed class FrozenSupportIndexTests
 {
-    [NativePhysicsFact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "PhysicsParity")]
     public void FrozenSupportQueriesKeepLinearAdmissionAndLeafOrder()
     {
         StaticHandle other = default;
-        var anchors = new SupportEquivalenceQueryAnchors(candidate: true,
+        var anchors = new SupportEquivalenceQueryAnchors(
             prepareFeatureWorld: world => other = world.AddStatic(new BoxShape(Vector3.One), Pose.At(new(10, 0, 0))));
         var faces = new CapsuleIncidentFace[256];
         var elements = new SupportElement[256];

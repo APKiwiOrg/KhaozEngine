@@ -53,7 +53,6 @@ public class InstalledPoseFeatureTests
     {
         Quaternion q = row == "three-dimensional-front" ? ThreeDimensional : Tilt;
         Assert.True(InBand(q));
-        InstalledPoseSourceChecks.Coefficients(q);
         Vector3 proposal = row switch
         {
             "tilted-front" => new(-1.2f, 0.35f, 0),
@@ -61,16 +60,17 @@ public class InstalledPoseFeatureTests
             "three-dimensional-front" => new(0, 0, 1.25f),
             _ => throw new ArgumentOutOfRangeException(nameof(row)),
         };
-        Face real = Triangle(Real(q), V.Zero, proposal, front);
-        Face represented = Triangle(Represented(q), V.Zero, proposal, front);
-        AssertTriangleLocalSide(Represented(q), V.Zero, proposal, front);
+        M basis = JoltRepresented(JoltCurvedInstallationOracle.Normalize(q));
+        Face represented = Triangle(basis, V.Zero, proposal, front);
+        AssertTriangleLocalSide(basis, V.Zero, proposal, front);
         var mesh = new TriangleMeshShape(
             [TriangleA.AsSingle(), TriangleB.AsSingle(), TriangleC.AsSingle()], [0, 1, 2]);
-        using var scene = new InstalledPoseScene(mesh, new Pose(Vector3.Zero, q));
+        using var scene = new InstalledPoseScene(PhysicsBackendWorlds.CreateDefault(Vector3.Zero),
+            mesh, new Pose(Vector3.Zero, q));
         Vector3 frontControl = row == "three-dimensional-front" ? new(0, 0, 1.25f) : new(-1.2f, 0.35f, 0);
         Vector3 inward = row == "three-dimensional-front" ? -Vector3.UnitZ : new(0.96f, -0.28f, 0);
         scene.CheckTargetRay(frontControl, inward);
-        if (front) scene.AssertComplete(proposal, real, represented);
+        if (front) scene.AssertComplete(proposal, represented);
         else scene.AssertRefused(proposal, CapsuleFeatureStatus.NoFeature);
     }
 

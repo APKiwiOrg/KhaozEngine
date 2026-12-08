@@ -302,10 +302,11 @@ id is `KhaozEngine.Sharding`, not `KhaozEngine.World`, because a World package s
 
 Changes to main land through the GitHub merge queue. Require the GitHub Actions checks
 `CI passed`, `Foliage conformance passed` and `Windows console regression passed`.
-After review and the PR checks pass, select **Merge when ready** on GitHub and confirm.
-Automation can use the [`enqueuePullRequest` mutation](https://docs.github.com/en/graphql/reference/pulls#enqueuepullrequestinput)
-with the expected head SHA. GitHub CLI's `gh pr merge` uses an auto-merge request, which the
-repository rejects while its auto-merge setting is off.
+After review, use T3's auto-merge option or run `gh pr merge N --merge --auto`, where `N` is
+the PR number. Auto-merge adds the PR to the queue once its checks pass. For an already green PR,
+the [`enqueuePullRequest` mutation](https://docs.github.com/en/graphql/reference/pulls#enqueuepullrequestinput)
+is the fallback and takes the expected head SHA. The queue runs PR code with the repository token,
+so only maintainers may enqueue PRs.
 
 The queue tests the combined changes at the current target branch tip. Lanes can enqueue without
 merging main into their branches to retest. If the queue ejects a PR, read the failed or timed-out

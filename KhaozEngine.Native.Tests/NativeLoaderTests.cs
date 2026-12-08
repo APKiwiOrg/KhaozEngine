@@ -11,7 +11,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Native;
 
-public sealed class NativeLoaderTests
+public sealed partial class NativeLoaderTests
 {
     [Theory]
     [Trait("Issue", "2042")]
@@ -112,27 +112,27 @@ public sealed class NativeLoaderTests
         {
             var native = (delegate* unmanaged[Cdecl]<uint, uint>)NativeLibrary.GetExport(library, "khaoz_test_gpu_abi_layout");
             uint member = 0;
-            CheckGpuLayout<khaoz_gpu_device_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_device_desc>(native, ref member,
                 [nameof(khaoz_gpu_device_desc.size), nameof(khaoz_gpu_device_desc.version),
                  nameof(khaoz_gpu_device_desc.validation), nameof(khaoz_gpu_device_desc.adapter_name),
                  nameof(khaoz_gpu_device_desc.select_adapter), nameof(khaoz_gpu_device_desc.selection_context),
                  nameof(khaoz_gpu_device_desc.validation_sink), nameof(khaoz_gpu_device_desc.validation_context)]);
-            CheckGpuLayout<khaoz_gpu_device_desc_v2>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_device_desc_v2>(native, ref member,
                 [nameof(khaoz_gpu_device_desc_v2.legacy), nameof(khaoz_gpu_device_desc_v2.frames_in_flight),
                  nameof(khaoz_gpu_device_desc_v2.reserved)]);
-            CheckGpuLayout<khaoz_gpu_adapter>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_adapter>(native, ref member,
                 [nameof(khaoz_gpu_adapter.name), nameof(khaoz_gpu_adapter.rejection),
                  nameof(khaoz_gpu_adapter.persistent_id), nameof(khaoz_gpu_adapter.adapter_class),
                  nameof(khaoz_gpu_adapter.software_adapter), nameof(khaoz_gpu_adapter.window_reason),
                  nameof(khaoz_gpu_adapter.reserved)]);
-            CheckGpuLayout<khaoz_gpu_buffer_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_buffer_desc>(native, ref member,
                 [nameof(khaoz_gpu_buffer_desc.size), nameof(khaoz_gpu_buffer_desc.version),
                  nameof(khaoz_gpu_buffer_desc.size_bytes), nameof(khaoz_gpu_buffer_desc.usage)]);
-            CheckGpuLayout<khaoz_gpu_dynamic_offset_refusal>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_dynamic_offset_refusal>(native, ref member,
                 [nameof(khaoz_gpu_dynamic_offset_refusal.ring_base), nameof(khaoz_gpu_dynamic_offset_refusal.range_offset),
                  nameof(khaoz_gpu_dynamic_offset_refusal.caller_offset), nameof(khaoz_gpu_dynamic_offset_refusal.range_bytes),
                  nameof(khaoz_gpu_dynamic_offset_refusal.segment_stride)]);
-            CheckGpuLayout<khaoz_gpu_refusal>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_refusal>(native, ref member,
                 [nameof(khaoz_gpu_refusal.reason), nameof(khaoz_gpu_refusal.driver_result), nameof(khaoz_gpu_refusal.subject),
                  nameof(khaoz_gpu_refusal.expected_owner), nameof(khaoz_gpu_refusal.actual_owner),
                  nameof(khaoz_gpu_refusal.expected_kind), nameof(khaoz_gpu_refusal.actual_kind),
@@ -140,7 +140,7 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_refusal.invalid_value), nameof(khaoz_gpu_refusal.shader_stage),
                  nameof(khaoz_gpu_refusal.binding), nameof(khaoz_gpu_refusal.required_usage), nameof(khaoz_gpu_refusal.limit),
                  nameof(khaoz_gpu_refusal.driver_call), nameof(khaoz_gpu_refusal.dynamic_offset)]);
-            CheckGpuLayout<khaoz_gpu_device_info>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_device_info>(native, ref member,
                 [nameof(khaoz_gpu_device_info.adapter_name), nameof(khaoz_gpu_device_info.validation_armed),
                  nameof(khaoz_gpu_device_info.validation_errors), nameof(khaoz_gpu_device_info.software_adapter),
                  nameof(khaoz_gpu_device_info.device_lost), nameof(khaoz_gpu_device_info.sampler_anisotropy),
@@ -151,34 +151,34 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_device_info.sampled_depth_attachment_formats),
                  nameof(khaoz_gpu_device_info.max_color_attachments),
                  nameof(khaoz_gpu_device_info.max_render_texture_dimension)]);
-            CheckGpuLayout<khaoz_gpu_device_info_v2>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_device_info_v2>(native, ref member,
                 [nameof(khaoz_gpu_device_info_v2.size), nameof(khaoz_gpu_device_info_v2.version),
                  nameof(khaoz_gpu_device_info_v2.legacy), nameof(khaoz_gpu_device_info_v2.max_fragment_storage_buffers)]);
-            CheckGpuLayout<khaoz_gpu_attachment_sample_counts>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_attachment_sample_counts>(native, ref member,
                 [nameof(khaoz_gpu_attachment_sample_counts.color), nameof(khaoz_gpu_attachment_sample_counts.sampled_color),
                  nameof(khaoz_gpu_attachment_sample_counts.depth), nameof(khaoz_gpu_attachment_sample_counts.sampled_depth)]);
-            CheckGpuLayout<khaoz_gpu_device_info_v3>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_device_info_v3>(native, ref member,
                 [nameof(khaoz_gpu_device_info_v3.size), nameof(khaoz_gpu_device_info_v3.version),
                  nameof(khaoz_gpu_device_info_v3.legacy), nameof(khaoz_gpu_device_info_v3.max_fragment_storage_buffers),
                  nameof(khaoz_gpu_device_info_v3.max_storage_buffer_range_bytes), nameof(khaoz_gpu_device_info_v3.features),
                  nameof(khaoz_gpu_device_info_v3.sample_count_mask), nameof(khaoz_gpu_device_info_v3.timestamp_valid_bits),
                  nameof(khaoz_gpu_device_info_v3.timestamp_period_bits), nameof(khaoz_gpu_device_info_v3.diagnostics_available),
                  nameof(khaoz_gpu_device_info_v3.storage_texture_formats), nameof(khaoz_gpu_device_info_v3.attachment_samples)]);
-            CheckGpuLayout<khaoz_gpu_device_diagnostic_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_device_diagnostic_desc>(native, ref member,
                 [nameof(khaoz_gpu_device_diagnostic_desc.size),
                  nameof(khaoz_gpu_device_diagnostic_desc.version),
                  nameof(khaoz_gpu_device_diagnostic_desc.legacy),
                  nameof(khaoz_gpu_device_diagnostic_desc.backend),
                  nameof(khaoz_gpu_device_diagnostic_desc.diagnostic_features),
                  nameof(khaoz_gpu_device_diagnostic_desc.frames_in_flight)]);
-            CheckGpuLayout<khaoz_gpu_borrowed_window_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_borrowed_window_desc>(native, ref member,
                 [nameof(khaoz_gpu_borrowed_window_desc.size),
                  nameof(khaoz_gpu_borrowed_window_desc.version),
                  nameof(khaoz_gpu_borrowed_window_desc.kind),
                  nameof(khaoz_gpu_borrowed_window_desc.reserved),
                  nameof(khaoz_gpu_borrowed_window_desc.window),
                  nameof(khaoz_gpu_borrowed_window_desc.display_or_module)]);
-            CheckGpuLayout<khaoz_gpu_device_windowed_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_device_windowed_desc>(native, ref member,
                 [nameof(khaoz_gpu_device_windowed_desc.size),
                  nameof(khaoz_gpu_device_windowed_desc.version),
                  nameof(khaoz_gpu_device_windowed_desc.width),
@@ -187,7 +187,7 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_device_windowed_desc.reserved),
                  nameof(khaoz_gpu_device_windowed_desc.window),
                  nameof(khaoz_gpu_device_windowed_desc.startup)]);
-            CheckGpuLayout<khaoz_gpu_presentation_snapshot>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_presentation_snapshot>(native, ref member,
                 [nameof(khaoz_gpu_presentation_snapshot.size),
                  nameof(khaoz_gpu_presentation_snapshot.version),
                  nameof(khaoz_gpu_presentation_snapshot.framebuffer),
@@ -202,7 +202,7 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_presentation_snapshot.flags),
                  nameof(khaoz_gpu_presentation_snapshot.driver_result),
                  nameof(khaoz_gpu_presentation_snapshot.reserved)]);
-            CheckGpuLayout<khaoz_gpu_presentation_snapshot_v2>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_presentation_snapshot_v2>(native, ref member,
                 [nameof(khaoz_gpu_presentation_snapshot_v2.legacy),
                  nameof(khaoz_gpu_presentation_snapshot_v2.present_attempts),
                  nameof(khaoz_gpu_presentation_snapshot_v2.present_result),
@@ -217,7 +217,7 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_presentation_snapshot_v2.device_features),
                  nameof(khaoz_gpu_presentation_snapshot_v2.supported_mode_count),
                  nameof(khaoz_gpu_presentation_snapshot_v2.supported_modes)]);
-            CheckGpuLayout<khaoz_gpu_presentation_config>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_presentation_config>(native, ref member,
                 [nameof(khaoz_gpu_presentation_config.size),
                  nameof(khaoz_gpu_presentation_config.version),
                  nameof(khaoz_gpu_presentation_config.fields),
@@ -225,29 +225,29 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_presentation_config.height),
                  nameof(khaoz_gpu_presentation_config.vsync),
                  nameof(khaoz_gpu_presentation_config.capture)]);
-            CheckGpuLayout<khaoz_gpu_timestamp_pool_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_timestamp_pool_desc>(native, ref member,
                 [nameof(khaoz_gpu_timestamp_pool_desc.size),
                  nameof(khaoz_gpu_timestamp_pool_desc.version),
                  nameof(khaoz_gpu_timestamp_pool_desc.capacity)]);
-            CheckGpuLayout<khaoz_gpu_timestamp_command_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_timestamp_command_desc>(native, ref member,
                 [nameof(khaoz_gpu_timestamp_command_desc.size),
                  nameof(khaoz_gpu_timestamp_command_desc.version),
                  nameof(khaoz_gpu_timestamp_command_desc.pool),
                  nameof(khaoz_gpu_timestamp_command_desc.operation),
                  nameof(khaoz_gpu_timestamp_command_desc.value)]);
-            CheckGpuLayout<khaoz_gpu_timestamp_resolve_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_timestamp_resolve_desc>(native, ref member,
                 [nameof(khaoz_gpu_timestamp_resolve_desc.size),
                  nameof(khaoz_gpu_timestamp_resolve_desc.version),
                  nameof(khaoz_gpu_timestamp_resolve_desc.fence),
                  nameof(khaoz_gpu_timestamp_resolve_desc.ticks),
                  nameof(khaoz_gpu_timestamp_resolve_desc.tick_capacity)]);
-            CheckGpuLayout<khaoz_gpu_timestamp_resolve_result>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_timestamp_resolve_result>(native, ref member,
                 [nameof(khaoz_gpu_timestamp_resolve_result.size),
                  nameof(khaoz_gpu_timestamp_resolve_result.version),
                  nameof(khaoz_gpu_timestamp_resolve_result.status),
                  nameof(khaoz_gpu_timestamp_resolve_result.written_ticks),
                  nameof(khaoz_gpu_timestamp_resolve_result.period_bits)]);
-            CheckGpuLayout<khaoz_gpu_diagnostic_read_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_diagnostic_read_desc>(native, ref member,
                 [nameof(khaoz_gpu_diagnostic_read_desc.size),
                  nameof(khaoz_gpu_diagnostic_read_desc.version),
                  nameof(khaoz_gpu_diagnostic_read_desc.kind),
@@ -259,81 +259,81 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_diagnostic_read_desc.max_text_utf8_bytes),
                  nameof(khaoz_gpu_diagnostic_read_desc.max_compiler_flags_utf8_bytes),
                  nameof(khaoz_gpu_diagnostic_read_desc.max_enumeration_attempts)]);
-            CheckGpuLayout<khaoz_gpu_diagnostic_read_result>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_diagnostic_read_result>(native, ref member,
                 [nameof(khaoz_gpu_diagnostic_read_result.size),
                  nameof(khaoz_gpu_diagnostic_read_result.version),
                  nameof(khaoz_gpu_diagnostic_read_result.status),
                  nameof(khaoz_gpu_diagnostic_read_result.reason),
                  nameof(khaoz_gpu_diagnostic_read_result.written_bytes),
                  nameof(khaoz_gpu_diagnostic_read_result.required_bytes)]);
-            CheckGpuLayout<khaoz_gpu_texture_resolve_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_texture_resolve_desc>(native, ref member,
                 [nameof(khaoz_gpu_texture_resolve_desc.size), nameof(khaoz_gpu_texture_resolve_desc.version),
                  nameof(khaoz_gpu_texture_resolve_desc.source), nameof(khaoz_gpu_texture_resolve_desc.destination),
                  nameof(khaoz_gpu_texture_resolve_desc.preserve_source)]);
-            CheckGpuLayout<khaoz_gpu_texture_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_texture_desc>(native, ref member,
                 [nameof(khaoz_gpu_texture_desc.size), nameof(khaoz_gpu_texture_desc.version),
                  nameof(khaoz_gpu_texture_desc.width), nameof(khaoz_gpu_texture_desc.height),
                  nameof(khaoz_gpu_texture_desc.mip_levels), nameof(khaoz_gpu_texture_desc.array_layers),
                  nameof(khaoz_gpu_texture_desc.format), nameof(khaoz_gpu_texture_desc.usage),
                  nameof(khaoz_gpu_texture_desc.sample_count), nameof(khaoz_gpu_texture_desc.is_array)]);
-            CheckGpuLayout<khaoz_gpu_texture_region>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_texture_region>(native, ref member,
                 [nameof(khaoz_gpu_texture_region.size), nameof(khaoz_gpu_texture_region.version),
                  nameof(khaoz_gpu_texture_region.mip_level), nameof(khaoz_gpu_texture_region.array_layer),
                  nameof(khaoz_gpu_texture_region.x), nameof(khaoz_gpu_texture_region.y),
                  nameof(khaoz_gpu_texture_region.width), nameof(khaoz_gpu_texture_region.height)]);
-            CheckGpuLayout<khaoz_gpu_texture_copy_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_texture_copy_desc>(native, ref member,
                 [nameof(khaoz_gpu_texture_copy_desc.size), nameof(khaoz_gpu_texture_copy_desc.version),
                  nameof(khaoz_gpu_texture_copy_desc.source_mip), nameof(khaoz_gpu_texture_copy_desc.source_layer),
                  nameof(khaoz_gpu_texture_copy_desc.target_mip), nameof(khaoz_gpu_texture_copy_desc.target_layer),
                  nameof(khaoz_gpu_texture_copy_desc.width), nameof(khaoz_gpu_texture_copy_desc.height)]);
-            CheckGpuLayout<khaoz_gpu_texture_mapping>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_texture_mapping>(native, ref member,
                 [nameof(khaoz_gpu_texture_mapping.data), nameof(khaoz_gpu_texture_mapping.row_pitch),
                  nameof(khaoz_gpu_texture_mapping.size_bytes)]);
-            CheckGpuLayout<khaoz_gpu_sampler_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_sampler_desc>(native, ref member,
                 [nameof(khaoz_gpu_sampler_desc.size), nameof(khaoz_gpu_sampler_desc.version),
                  nameof(khaoz_gpu_sampler_desc.filter), nameof(khaoz_gpu_sampler_desc.address_u),
                  nameof(khaoz_gpu_sampler_desc.address_v), nameof(khaoz_gpu_sampler_desc.address_w),
                  nameof(khaoz_gpu_sampler_desc.max_anisotropy), nameof(khaoz_gpu_sampler_desc.mip_lod_bias)]);
-            CheckGpuLayout<khaoz_gpu_shader_stage_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_shader_stage_desc>(native, ref member,
                 [nameof(khaoz_gpu_shader_stage_desc.size), nameof(khaoz_gpu_shader_stage_desc.version),
                  nameof(khaoz_gpu_shader_stage_desc.spirv), nameof(khaoz_gpu_shader_stage_desc.entry_point),
                  nameof(khaoz_gpu_shader_stage_desc.spirv_bytes), nameof(khaoz_gpu_shader_stage_desc.entry_point_bytes),
                  nameof(khaoz_gpu_shader_stage_desc.precise)]);
-            CheckGpuLayout<khaoz_gpu_shader_binding>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_shader_binding>(native, ref member,
                 [nameof(khaoz_gpu_shader_binding.size), nameof(khaoz_gpu_shader_binding.version),
                  nameof(khaoz_gpu_shader_binding.set), nameof(khaoz_gpu_shader_binding.binding),
                  nameof(khaoz_gpu_shader_binding.kind)]);
-            CheckGpuLayout<khaoz_gpu_shader_program_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_shader_program_desc>(native, ref member,
                 [nameof(khaoz_gpu_shader_program_desc.size), nameof(khaoz_gpu_shader_program_desc.version),
                  nameof(khaoz_gpu_shader_program_desc.vertex), nameof(khaoz_gpu_shader_program_desc.fragment),
                  nameof(khaoz_gpu_shader_program_desc.bindings), nameof(khaoz_gpu_shader_program_desc.binding_count)]);
-            CheckGpuLayout<khaoz_gpu_resource_layout_element>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_resource_layout_element>(native, ref member,
                 [nameof(khaoz_gpu_resource_layout_element.size), nameof(khaoz_gpu_resource_layout_element.version),
                  nameof(khaoz_gpu_resource_layout_element.kind), nameof(khaoz_gpu_resource_layout_element.stages),
                  nameof(khaoz_gpu_resource_layout_element.dynamic_offset)]);
-            CheckGpuLayout<khaoz_gpu_resource_layout_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_resource_layout_desc>(native, ref member,
                 [nameof(khaoz_gpu_resource_layout_desc.size), nameof(khaoz_gpu_resource_layout_desc.version),
                  nameof(khaoz_gpu_resource_layout_desc.elements), nameof(khaoz_gpu_resource_layout_desc.element_count)]);
-            CheckGpuLayout<khaoz_gpu_resource_binding>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_resource_binding>(native, ref member,
                 [nameof(khaoz_gpu_resource_binding.size), nameof(khaoz_gpu_resource_binding.version),
                  nameof(khaoz_gpu_resource_binding.resource), nameof(khaoz_gpu_resource_binding.offset),
                  nameof(khaoz_gpu_resource_binding.range_bytes)]);
-            CheckGpuLayout<khaoz_gpu_resource_set_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_resource_set_desc>(native, ref member,
                 [nameof(khaoz_gpu_resource_set_desc.size), nameof(khaoz_gpu_resource_set_desc.version),
                  nameof(khaoz_gpu_resource_set_desc.layout), nameof(khaoz_gpu_resource_set_desc.bindings),
                  nameof(khaoz_gpu_resource_set_desc.binding_count)]);
-            CheckGpuLayout<khaoz_gpu_vertex_binding>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_vertex_binding>(native, ref member,
                 [nameof(khaoz_gpu_vertex_binding.size),
                 nameof(khaoz_gpu_vertex_binding.version),
                 nameof(khaoz_gpu_vertex_binding.stride),
                 nameof(khaoz_gpu_vertex_binding.per_instance)]);
-            CheckGpuLayout<khaoz_gpu_vertex_attribute>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_vertex_attribute>(native, ref member,
                 [nameof(khaoz_gpu_vertex_attribute.size),
                 nameof(khaoz_gpu_vertex_attribute.version),
                 nameof(khaoz_gpu_vertex_attribute.binding),
                 nameof(khaoz_gpu_vertex_attribute.offset),
                 nameof(khaoz_gpu_vertex_attribute.format)]);
-            CheckGpuLayout<khaoz_gpu_pipeline_attachment>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_pipeline_attachment>(native, ref member,
                 [nameof(khaoz_gpu_pipeline_attachment.size),
                 nameof(khaoz_gpu_pipeline_attachment.version),
                 nameof(khaoz_gpu_pipeline_attachment.format),
@@ -344,7 +344,7 @@ public sealed class NativeLoaderTests
                 nameof(khaoz_gpu_pipeline_attachment.source_alpha),
                 nameof(khaoz_gpu_pipeline_attachment.destination_alpha),
                 nameof(khaoz_gpu_pipeline_attachment.alpha_operation)]);
-            CheckGpuLayout<khaoz_gpu_graphics_pipeline_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_graphics_pipeline_desc>(native, ref member,
                 [nameof(khaoz_gpu_graphics_pipeline_desc.size),
                 nameof(khaoz_gpu_graphics_pipeline_desc.version),
                 nameof(khaoz_gpu_graphics_pipeline_desc.program),
@@ -368,26 +368,26 @@ public sealed class NativeLoaderTests
                 nameof(khaoz_gpu_graphics_pipeline_desc.depth_write),
                 nameof(khaoz_gpu_graphics_pipeline_desc.depth_compare),
                 nameof(khaoz_gpu_graphics_pipeline_desc.blend_constant)]);
-            CheckGpuLayout<khaoz_gpu_framebuffer_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_framebuffer_desc>(native, ref member,
                 [nameof(khaoz_gpu_framebuffer_desc.size),
                 nameof(khaoz_gpu_framebuffer_desc.version),
                 nameof(khaoz_gpu_framebuffer_desc.colors),
                 nameof(khaoz_gpu_framebuffer_desc.color_count),
                 nameof(khaoz_gpu_framebuffer_desc.depth)]);
-            CheckGpuLayout<khaoz_gpu_attachment_store_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_attachment_store_desc>(native, ref member,
                 [nameof(khaoz_gpu_attachment_store_desc.size),
                 nameof(khaoz_gpu_attachment_store_desc.version),
                 nameof(khaoz_gpu_attachment_store_desc.discard_color_mask),
                 nameof(khaoz_gpu_attachment_store_desc.discard_depth),
                 nameof(khaoz_gpu_attachment_store_desc.discard_stencil)]);
-            CheckGpuLayout<khaoz_gpu_attachment_clear_state>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_attachment_clear_state>(native, ref member,
                 [nameof(khaoz_gpu_attachment_clear_state.size),
                 nameof(khaoz_gpu_attachment_clear_state.version),
                 nameof(khaoz_gpu_attachment_clear_state.consumed_batches),
                 nameof(khaoz_gpu_attachment_clear_state.pending_color_mask),
                 nameof(khaoz_gpu_attachment_clear_state.pending_depth_stencil),
                 nameof(khaoz_gpu_attachment_clear_state.reserved)]);
-            CheckGpuLayout<khaoz_gpu_color_clear_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_color_clear_desc>(native, ref member,
                 [nameof(khaoz_gpu_color_clear_desc.size),
                 nameof(khaoz_gpu_color_clear_desc.version),
                 nameof(khaoz_gpu_color_clear_desc.index),
@@ -395,7 +395,7 @@ public sealed class NativeLoaderTests
                 nameof(khaoz_gpu_color_clear_desc.green),
                 nameof(khaoz_gpu_color_clear_desc.blue),
                 nameof(khaoz_gpu_color_clear_desc.alpha)]);
-            CheckGpuLayout<khaoz_gpu_scissor_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_scissor_desc>(native, ref member,
                 [nameof(khaoz_gpu_scissor_desc.size),
                 nameof(khaoz_gpu_scissor_desc.version),
                 nameof(khaoz_gpu_scissor_desc.index),
@@ -403,14 +403,14 @@ public sealed class NativeLoaderTests
                 nameof(khaoz_gpu_scissor_desc.y),
                 nameof(khaoz_gpu_scissor_desc.width),
                 nameof(khaoz_gpu_scissor_desc.height)]);
-            CheckGpuLayout<khaoz_gpu_draw_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_draw_desc>(native, ref member,
                 [nameof(khaoz_gpu_draw_desc.size),
                 nameof(khaoz_gpu_draw_desc.version),
                 nameof(khaoz_gpu_draw_desc.vertex_count),
                 nameof(khaoz_gpu_draw_desc.instance_count),
                 nameof(khaoz_gpu_draw_desc.first_vertex),
                 nameof(khaoz_gpu_draw_desc.first_instance)]);
-            CheckGpuLayout<khaoz_gpu_draw_indexed_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_draw_indexed_desc>(native, ref member,
                 [nameof(khaoz_gpu_draw_indexed_desc.size),
                 nameof(khaoz_gpu_draw_indexed_desc.version),
                 nameof(khaoz_gpu_draw_indexed_desc.index_count),
@@ -418,7 +418,7 @@ public sealed class NativeLoaderTests
                 nameof(khaoz_gpu_draw_indexed_desc.first_index),
                 nameof(khaoz_gpu_draw_indexed_desc.vertex_offset),
                 nameof(khaoz_gpu_draw_indexed_desc.first_instance)]);
-            CheckGpuLayout<khaoz_gpu_shader_payload>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_shader_payload>(native, ref member,
                 [nameof(khaoz_gpu_shader_payload.size),
                  nameof(khaoz_gpu_shader_payload.version),
                  nameof(khaoz_gpu_shader_payload.stage),
@@ -428,7 +428,7 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_shader_payload.byte_count),
                  nameof(khaoz_gpu_shader_payload.entry_point_bytes),
                  nameof(khaoz_gpu_shader_payload.precise_math)]);
-            CheckGpuLayout<khaoz_gpu_shader_binding_v2>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_shader_binding_v2>(native, ref member,
                 [nameof(khaoz_gpu_shader_binding_v2.size),
                  nameof(khaoz_gpu_shader_binding_v2.version),
                  nameof(khaoz_gpu_shader_binding_v2.set),
@@ -437,7 +437,7 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_shader_binding_v2.stages),
                  nameof(khaoz_gpu_shader_binding_v2.metal_index),
                  nameof(khaoz_gpu_shader_binding_v2.metal_namespace)]);
-            CheckGpuLayout<khaoz_gpu_compute_program_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_compute_program_desc>(native, ref member,
                 [nameof(khaoz_gpu_compute_program_desc.size),
                  nameof(khaoz_gpu_compute_program_desc.version),
                  nameof(khaoz_gpu_compute_program_desc.shader),
@@ -446,20 +446,20 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_compute_program_desc.workgroup_x),
                  nameof(khaoz_gpu_compute_program_desc.workgroup_y),
                  nameof(khaoz_gpu_compute_program_desc.workgroup_z)]);
-            CheckGpuLayout<khaoz_gpu_graphics_program_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_graphics_program_desc>(native, ref member,
                 [nameof(khaoz_gpu_graphics_program_desc.size),
                  nameof(khaoz_gpu_graphics_program_desc.version),
                  nameof(khaoz_gpu_graphics_program_desc.vertex),
                  nameof(khaoz_gpu_graphics_program_desc.fragment),
                  nameof(khaoz_gpu_graphics_program_desc.bindings),
                  nameof(khaoz_gpu_graphics_program_desc.binding_count)]);
-            CheckGpuLayout<khaoz_gpu_compute_pipeline_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_compute_pipeline_desc>(native, ref member,
                 [nameof(khaoz_gpu_compute_pipeline_desc.size),
                  nameof(khaoz_gpu_compute_pipeline_desc.version),
                  nameof(khaoz_gpu_compute_pipeline_desc.program),
                  nameof(khaoz_gpu_compute_pipeline_desc.layouts),
                  nameof(khaoz_gpu_compute_pipeline_desc.layout_count)]);
-            CheckGpuLayout<khaoz_gpu_dispatch_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_dispatch_desc>(native, ref member,
                 [nameof(khaoz_gpu_dispatch_desc.size),
                  nameof(khaoz_gpu_dispatch_desc.version),
                  nameof(khaoz_gpu_dispatch_desc.group_count_x),
@@ -472,24 +472,24 @@ public sealed class NativeLoaderTests
             Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET, native(member++));
             Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE, native(member++));
             Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE, native(member++));
-            CheckGpuLayout<khaoz_gpu_compiler_read_counts>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_compiler_read_counts>(native, ref member,
                 [nameof(khaoz_gpu_compiler_read_counts.size), nameof(khaoz_gpu_compiler_read_counts.version),
                  nameof(khaoz_gpu_compiler_read_counts.flags), nameof(khaoz_gpu_compiler_read_counts.executable_count),
                  nameof(khaoz_gpu_compiler_read_counts.total_statistics),
                  nameof(khaoz_gpu_compiler_read_counts.refused_executable_index),
                  nameof(khaoz_gpu_compiler_read_counts.refused_count)]);
-            CheckGpuLayout<khaoz_gpu_device_diagnostic_info>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_device_diagnostic_info>(native, ref member,
                 [nameof(khaoz_gpu_device_diagnostic_info.size),
                  nameof(khaoz_gpu_device_diagnostic_info.version),
                  nameof(khaoz_gpu_device_diagnostic_info.driver_version),
                  nameof(khaoz_gpu_device_diagnostic_info.capture_flags),
                  nameof(khaoz_gpu_device_diagnostic_info.adapter_id)]);
-            CheckGpuLayout<khaoz_gpu_pipeline_witness_desc>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_pipeline_witness_desc>(native, ref member,
                 [nameof(khaoz_gpu_pipeline_witness_desc.size),
                  nameof(khaoz_gpu_pipeline_witness_desc.version),
                  nameof(khaoz_gpu_pipeline_witness_desc.json),
                  nameof(khaoz_gpu_pipeline_witness_desc.json_bytes)]);
-            CheckGpuLayout<khaoz_gpu_device_counters>(native, ref member,
+            CheckNativeLayout<khaoz_gpu_device_counters>(native, ref member,
                 [nameof(khaoz_gpu_device_counters.size),
                  nameof(khaoz_gpu_device_counters.version),
                  nameof(khaoz_gpu_device_counters.frames_begun),
@@ -509,7 +509,7 @@ public sealed class NativeLoaderTests
         }
     }
 
-    private static unsafe void CheckGpuLayout<T>(delegate* unmanaged[Cdecl]<uint, uint> native,
+    private static unsafe void CheckNativeLayout<T>(delegate* unmanaged[Cdecl]<uint, uint> native,
         ref uint member, string[] fields) where T : unmanaged
     {
         Assert.Equal((uint)Unsafe.SizeOf<T>(), native(member++));

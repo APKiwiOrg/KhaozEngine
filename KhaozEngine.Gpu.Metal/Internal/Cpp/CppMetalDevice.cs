@@ -11,8 +11,10 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_device_feature;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, IGpuDeviceDiagnosticConfiguration
+internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, IGpuDeviceDiagnosticConfiguration, INativeGpuToken
 {
+    ulong INativeGpuToken.NativeToken => HandleOrZero;
+
     readonly object _lifetime = new();
     ulong _handle;
     bool _fencePollTerminal;

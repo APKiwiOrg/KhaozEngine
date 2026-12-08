@@ -88,7 +88,7 @@ def check_test_stage_routing(matcher, rules, scratch):
     fake.write_text(
         '#!/bin/sh\n'
         'case "$*" in\n'
-        '    "--host --rid linux-x64"|"--host --rid linux-x64 --world-data") ;;\n'
+        '    "--host --rid linux-x64"|"--host --rid osx-arm64"|"--host --rid linux-x64 --world-data") ;;\n'
         '    "--host --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
@@ -98,7 +98,8 @@ def check_test_stage_routing(matcher, rules, scratch):
     fake.chmod(0o755)
     stage = scratch / 'verified-stage'
     (stage / 'lib/linux-x64').mkdir(parents=True)
-    (stage / 'lib/win-x64').mkdir(parents=True)
+    (stage / 'lib/osx-arm64').mkdir()
+    (stage / 'lib/win-x64').mkdir()
     (stage / 'inventory.json').touch()
     for rid, stage_plan, retained in (
         ('linux-x64', linux, 'yes'),
@@ -117,6 +118,19 @@ def check_test_stage_routing(matcher, rules, scratch):
         assert json.loads(result.stdout)['native'] == (retained == 'no')
         assert (destination / rid / 'inventory.json').is_file() == (retained == 'yes')
         assert (destination / 'qualification' / f'{rid}.json').is_file() == (rid == 'win-x64')
+    candidate = {**foundation, 'candidate': True}
+    for retained in ('yes', 'no'):
+        destination = scratch / f'candidate-retained-{retained}'
+        result = subprocess.run(
+            ['bash', 'scripts/ci-product-physics-stage.sh', str(destination)],
+            input=json.dumps(candidate), text=True, capture_output=True, cwd=ROOT,
+            env={**os.environ, 'KE_NATIVE_STAGE_RESOLVER': str(fake),
+                 'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': retained},
+        )
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)['native'] == (retained == 'no')
+        found = {path.parent.name for path in destination.glob('*/inventory.json')}
+        assert found == ({'linux-x64', 'osx-arm64'} if retained == 'yes' else set())
 
 
 def check_pr_physics_routes():
@@ -630,17 +644,20 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     legs_job = selector.split('\n  vulkan-stage:\n', 1)[0]
     pick = textwrap.dedent(legs_job.split('      - id: pick\n', 1)[1].split('        run: |\n', 1)[1])
     output = scratch / 'gpu-leg-output'
-    subprocess.run(
-        ['bash', '-c', pick],
-        env={**os.environ, 'WANT': 'all', 'EVENT': 'pull_request', 'BAKE': 'false',
-             'RENDER_FILTER': '', 'GITHUB_OUTPUT': str(output)},
-        cwd=ROOT, check=True, capture_output=True,
-    )
-    values = dict(line.split('=', 1) for line in output.read_text().splitlines())
-    rows = json.loads(values['matrix'])['include']
-    assert sorted(row['backend'] for row in rows) == ['direct3d11-native', 'metal-native', 'vulkan-native']
-    assert all(row['shard'] == '' and row['primary'] == '1' for row in rows)
-    assert values['sharded'] == '[]' and values['sync'] == '[]' and values['candidate'] == 'false'
+    for event in ('pull_request', 'merge_group'):
+        output.write_text('')
+        subprocess.run(
+            ['bash', '-c', pick],
+            env={**os.environ, 'WANT': 'all', 'EVENT': event, 'RENDERER': 'managed', 'BAKE': 'false',
+                 'RENDER_FILTER': '', 'GITHUB_OUTPUT': str(output)},
+            cwd=ROOT, check=True, capture_output=True,
+        )
+        values = dict(line.split('=', 1) for line in output.read_text().splitlines())
+        rows = json.loads(values['matrix'])['include']
+        assert sorted(row['backend'] for row in rows) == ['direct3d11-native', 'metal-native', 'vulkan-native']
+        assert all(row['shard'] == '' and row['primary'] == '1' for row in rows)
+        assert values['sharded'] == '[]' and values['sync'] == '[]' and values['candidate'] == 'false'
+        assert set(json.loads(values['physics-rids'])) == {'linux-x64', 'osx-arm64', 'win-x64'}, event
 
 
 def check_native_call_sites(matcher, rules, manifest, scratch):

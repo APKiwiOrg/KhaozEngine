@@ -677,12 +677,17 @@ namespace KhaozEngine.Game
         /// <summary>Dispose a subclass's own resources (e.g. a 3D surface) before the 2D surface + window tear down.</summary>
         protected virtual void OnDispose() { }
 
-        public void Dispose()
+        public void Dispose() => DisposeApp(OnDispose);
+
+        /// <summary>Release the base app resources without calling into a derived app that failed to construct.</summary>
+        protected void DisposeHostResources() => DisposeApp(static () => { });
+
+        void DisposeApp(Action derivedRelease)
         {
             try
             {
                 _disposal.Dispose(_window.ValidateDisposal, _window.Dispose, () => _window.IsDisposed, _singleInstanceLock,
-                    OnDispose, () => _hudFont?.Dispose(), () => _hudWhite?.Dispose(), _surface2D.Dispose);
+                    derivedRelease, () => _hudFont?.Dispose(), () => _hudWhite?.Dispose(), _surface2D.Dispose);
             }
             finally { if (_disposal.IsDisposed) GC.SuppressFinalize(this); }
         }

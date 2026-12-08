@@ -74,7 +74,7 @@ What draws, plays and lays out a frame, plus the game loop and headless screensh
 | Package | What it gives you | Depends on | Carried by |
 |---|---|---|---|
 | [KhaozEngine.Render2D](../KhaozEngine.Render2D/README.md) | Sprites, fonts, visual RGBA8 decoding with a native desktop default, text layout, cameras, primitives and offscreen capture. | Windowing, Gpu, Primitives, Imaging, Native | Game2D, Game3D |
-| [KhaozEngine.Render3D](../KhaozEngine.Render3D/README.md) | Mesh rendering, animation, materials, lighting, shadows, cameras, water, visual effects and skinned GLB loading from paths or bytes. | Windowing, Gpu, Render2D, Collision, Physics, Primitives, Diagnostics | Game3D |
+| [KhaozEngine.Render3D](../KhaozEngine.Render3D/README.md) | Mesh rendering, animation, materials, lighting, shadows, cameras, water, visual effects and skinned GLB loading from paths or bytes. | Windowing, Gpu, Render2D, Collision, Physics, Primitives, Diagnostics, Native | Game3D |
 | [KhaozEngine.Render3D.Ecs](../KhaozEngine.Render3D.Ecs/README.md) | Components and a scene binder for drawing entities with 3D transforms, meshes and materials. | Ecs, Render3D | Game3D |
 | [KhaozEngine.Gui](../KhaozEngine.Gui/README.md) | Immediate-mode controls, retained widgets, screen stacks, menus, notifications and editor tools. | App, Windowing, Render2D, Updates, Diagnostics, Netcode | Game2D, Game3D |
 | [KhaozEngine.Audio](../KhaozEngine.Audio/README.md) | Streaming music, positional effects, protected loops, volume buses and output-device recovery. Defaults to native output on supported desktop RIDs and OpenAL elsewhere. | Diagnostics, Primitives, Native | Game2D, Game3D |

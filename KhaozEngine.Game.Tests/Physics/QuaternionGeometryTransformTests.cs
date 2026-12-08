@@ -1,8 +1,6 @@
 using System;
 using System.Numerics;
-using BepuUtilities;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -17,7 +15,7 @@ public class QuaternionGeometryTransformTests
         Vector3 local = new(0.125f, -2, 4);
         GeometryVector value = Probe(pose, local);
         Contains(value, 54.125, (double)pose.Position.Y - 2, -93.75);
-        ContainsBackend(value, pose, local);
+        ContainsScalarRotation(value, pose, local);
     }
 
     [Fact]
@@ -27,7 +25,7 @@ public class QuaternionGeometryTransformTests
         Vector3 local = new(2, 3, 4);
         GeometryVector value = Probe(pose, local);
         Contains(value, -2, -3, 4);
-        ContainsBackend(value, pose, local);
+        ContainsScalarRotation(value, pose, local);
     }
 
     [Fact]
@@ -37,16 +35,16 @@ public class QuaternionGeometryTransformTests
         Vector3 local = new(2, 3, 4);
         GeometryVector value = Probe(pose, local);
         Contains(value, 4, 2, 3);
-        ContainsBackend(value, pose, local);
+        ContainsScalarRotation(value, pose, local);
     }
 
     [Fact]
-    public void GeneralRepresentedUnitRotationEnclosesTheBackendEvaluation()
+    public void GeneralRepresentedUnitRotationEnclosesSinglePrecisionEvaluation()
     {
         var pose = new Pose(new Vector3(45, 1.4825f, -97.75f), Quaternion.CreateFromYawPitchRoll(0.2f, 0.3f, -0.4f));
         Vector3 local = new(-9, 0.0425f, 2);
         GeometryVector value = Probe(pose, local);
-        ContainsBackend(value, pose, local);
+        ContainsScalarRotation(value, pose, local);
     }
 
     [Fact]
@@ -91,11 +89,9 @@ public class QuaternionGeometryTransformTests
 
     static GeometryVector Probe(Pose pose, Vector3 local) => RepresentedGeometryTransforms.PosePoint(pose, local);
 
-    static void ContainsBackend(GeometryVector value, Pose pose, Vector3 local)
+    static void ContainsScalarRotation(GeometryVector value, Pose pose, Vector3 local)
     {
-        Matrix3x3.CreateFromQuaternion(pose.Orientation, out Matrix3x3 matrix);
-        Matrix3x3.Transform(local, matrix, out Vector3 rotated);
-        Vector3 actual = rotated + pose.Position;
+        Vector3 actual = Vector3.TransformNormal(local, Matrix4x4.CreateFromQuaternion(pose.Orientation)) + pose.Position;
         Contains(value, actual.X, actual.Y, actual.Z);
     }
 

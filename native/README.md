@@ -325,7 +325,10 @@ published metrics. A backing-scale change renews the drawable and updates the co
 next owner boundary, and the extent follows only when the caller asks. A color-space change only
 invalidates an acquisition in flight. A host whose swapchain tracks its window forwards each resize
 as a pixel request, as `AppWindow` does. If notifications interrupt the open-time sample, the
-descriptor's extent stands in until the first stable sample or a pixel request supplies the extent.
+descriptor's extent stands in and acquisition stays gated until an owner boundary applies a stable
+host sample. That sample supplies the extent unless a pixel request arrived first. A sampled extent
+over the Metal texture limit refuses that boundary with `INVALID_ARGUMENT` and stays unlatched, so
+the next valid sample or a pixel request recovers.
 Pixel requests coalesce with live VSync requests. The owner applies them after scheduling the
 current frame's present. Restore, expose and nested notifications renew the host sequence even when
 the metrics are unchanged, so the next acquire waits for an owner boundary.

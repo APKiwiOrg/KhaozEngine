@@ -399,6 +399,8 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent",
     "gpu.Metal.MetalCocoaHostResizeChangesTheExtentOnlyWhenRequested",
     "gpu.Metal.MetalCocoaInterruptedOpenTakesTheExtentFromTheFirstStableSample",
+    "gpu.Metal.MetalCocoaInterruptedOpenStaysGatedUntilAnOwnerBoundaryAppliesTheHost",
+    "gpu.Metal.MetalCocoaInterruptedOpenRecoversFromAnOversizedHostSample",
     "gpu.Metal.MetalCocoaNestedNotificationsInvalidateAnAcquireInProgress",
     "gpu.Metal.MetalCocoaNestedResizeInvalidatesTheAcquireAndKeepsTheExtent",
     "gpu.Metal.MetalCocoaPolledScaleChangeKeepsTheExtent",

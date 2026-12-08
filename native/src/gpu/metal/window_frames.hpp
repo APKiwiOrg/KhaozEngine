@@ -82,6 +82,7 @@ class window_frames {
     uint64_t drawable_id_{};
     gpu::drawable_pixels applied_host_{};
     std::optional<pixel_extent> extent_;
+    bool awaiting_host_{};
     bool available_{};
     bool requested_vsync_{};
     render_receipt writer_;

@@ -61,7 +61,8 @@ window_frames::window_frames(std::unique_ptr<gpu::window_lease> lease, MTL::Devi
         const auto opened = metrics_.snapshot();
         applied_host_ = opened.pixels;
         const auto pixels = layer_extent(applied_host_);
-        if (!opened.dirty)
+        awaiting_host_ = opened.dirty;
+        if (!awaiting_host_)
             extent_ = {applied_host_.width, applied_host_.height};
         available_ = pixels.available;
         metadata_ = frame_target(pixels, {});
@@ -108,7 +109,7 @@ gpu::drawable_pixels window_frames::requested_pixels(gpu::drawable_pixels host) 
 bool window_frames::configuration_pending() const { return configuration_pending(metrics_.snapshot()); }
 
 bool window_frames::configuration_pending(cocoa_metrics_snapshot host) const noexcept {
-    if (host.dirty)
+    if (host.dirty || awaiting_host_)
         return true;
     const auto pixels = requested_pixels(host.pixels);
     return pixels.sequence != applied_host_.sequence || pixels.available != available_ ||
@@ -121,20 +122,22 @@ void window_frames::apply_configuration(device& device) {
     const auto published = metrics_.snapshot();
     gpu::drawable_pixels host{};
     gpu::drawable_pixels pixels{};
+    const bool settled = !published.dirty;
     bool resized{};
     bool rescaled{};
     std::optional<bool> vsync;
     {
         const std::lock_guard lock(device.state());
-        host = published.dirty ? applied_host_ : published.pixels;
-        if (!published.dirty && !extent_)
-            extent_ = {host.width, host.height};
+        host = settled ? published.pixels : applied_host_;
         pixels = layer_extent(requested_pixels(host));
+        if (settled && !extent_)
+            extent_ = {host.width, host.height};
         resized = pixels.width != snapshot_.width || pixels.height != snapshot_.height;
         rescaled = pixels.backing_scale != applied_host_.backing_scale;
         if (requested_vsync_ != ((snapshot_.flags & KHAOZ_GPU_PRESENTATION_VSYNC) != 0))
             vsync = requested_vsync_;
-        if (!resized && !vsync && pixels.available == available_ && host.sequence == applied_host_.sequence)
+        if (!resized && !vsync && pixels.available == available_ && host.sequence == applied_host_.sequence &&
+            !(settled && awaiting_host_))
             return;
     }
 
@@ -150,6 +153,8 @@ void window_frames::apply_configuration(device& device) {
         withdrawn = withdraw();
     applied_host_ = host;
     available_ = pixels.available;
+    if (settled)
+        awaiting_host_ = false;
     if (metadata) {
         metadata_ = std::move(metadata);
         orphan = std::move(orphan_);
@@ -212,7 +217,7 @@ void window_frames::acquire(device& device, recording& work, khaoz_gpu_handle ow
         acquire_epoch = published.epoch;
         const auto& host_pixels = published.pixels;
         pixels = {snapshot_.width, snapshot_.height,
-                  !published.dirty && available_ && host_pixels.available &&
+                  !published.dirty && !awaiting_host_ && available_ && host_pixels.available &&
                       host_pixels.sequence == applied_host_.sequence,
                   host_pixels.sequence, host_pixels.backing_scale};
         fallback = orphan_;

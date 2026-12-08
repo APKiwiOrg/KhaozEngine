@@ -581,7 +581,9 @@ resize, notified or polled, changes the extent only when it is forwarded as a pi
 backing-scale change renews the drawable and the layer's contents scale at the same extent, and a
 colour-space notification only invalidates the acquisition in flight. Repeated invalidation checks
 that a pixel request still applies while host metrics are unstable, and that mixed bounds and scale
-never reach the layer. An interrupted open-time sample takes the extent from the first stable sample.
+never reach the layer. An interrupted open-time sample takes the extent from the first stable sample
+at an owner boundary. Until then an unchanged notification cannot reopen acquisition, and an
+oversized sample refuses the boundary without blocking a later valid one.
 Another case covers an acquired texture with the wrong pixel dimensions. They check owner-thread close during worker acquisition,
 synchronous present callbacks and notification-driven sampling, then retry close after the host
 call returns. A writer paused at admission verifies that a winning

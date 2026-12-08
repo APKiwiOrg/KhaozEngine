@@ -145,6 +145,8 @@ if(BUILD_TESTING)
             MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent
             MetalCocoaHostResizeChangesTheExtentOnlyWhenRequested
             MetalCocoaInterruptedOpenTakesTheExtentFromTheFirstStableSample
+            MetalCocoaInterruptedOpenStaysGatedUntilAnOwnerBoundaryAppliesTheHost
+            MetalCocoaInterruptedOpenRecoversFromAnOversizedHostSample
             MetalCocoaNestedNotificationsInvalidateAnAcquireInProgress
             MetalCocoaNestedResizeInvalidatesTheAcquireAndKeepsTheExtent MetalCocoaPolledScaleChangeKeepsTheExtent
             MetalCocoaColorSpaceNotificationOnlyInvalidatesTheDrawable

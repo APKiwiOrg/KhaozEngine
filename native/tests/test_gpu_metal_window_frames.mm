@@ -516,6 +516,96 @@ TEST_SUITE("GpuMetalWindowFrames") {
         }
     }
 
+    TEST_CASE("MetalCocoaInterruptedOpenStaysGatedUntilAnOwnerBoundaryAppliesTheHost") {
+        @autoreleasepool {
+            auto* host = observed_window(true);
+            auto* layer = (UnavailableMetalLayer*)host.contentView.layer;
+            const auto request = attached_request(host, true);
+            bool interrupted{};
+            SUBCASE("A stable open acquires after an unchanged notification") {}
+            SUBCASE("An interrupted open waits for the owner boundary") {
+                interrupted = true;
+                __weak MetricsWindow* weak_host = host;
+                __block int remaining_queries = 16;
+                host.beforeScaleQuery = ^{
+                  REQUIRE(remaining_queries-- > 0);
+                  notify(weak_host, NSWindowDidResizeNotification);
+                };
+            }
+            {
+                window_device window;
+                REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
+                host.beforeScaleQuery = nil;
+                const auto opened = read_frame(window.owner);
+                REQUIRE(opened.width == 32);
+                REQUIRE(opened.height == 24);
+                notify(host, NSWindowDidChangeBackingPropertiesNotification);
+                clear_and_submit(window.owner, opened.framebuffer);
+                CHECK(layer.acquireCalls == (interrupted ? 0 : 1));
+                CHECK(read_frame(window.owner).acquisitions == (interrupted ? 0 : 1));
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                const auto applied = read_frame(window.owner);
+                CHECK(applied.presents == (interrupted ? 0 : 1));
+                CHECK(applied.width == 32);
+                CHECK(applied.height == 24);
+                clear_and_submit(window.owner, applied.framebuffer);
+                CHECK(read_frame(window.owner).acquisitions == (interrupted ? 1 : 2));
+                CHECK(layer.textureSize.width == 32);
+                CHECK(layer.textureSize.height == 24);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                CHECK(read_frame(window.owner).presents == (interrupted ? 1 : 2));
+            }
+            [host close];
+        }
+    }
+
+    TEST_CASE("MetalCocoaInterruptedOpenRecoversFromAnOversizedHostSample") {
+        @autoreleasepool {
+            auto* host = observed_window(true);
+            auto* layer = (UnavailableMetalLayer*)host.contentView.layer;
+            [host.contentView setBoundsSize:NSMakeSize(9000, 24)];
+            const auto request = attached_request(host, true);
+            __weak MetricsWindow* weak_host = host;
+            __block int remaining_queries = 16;
+            host.beforeScaleQuery = ^{
+              REQUIRE(remaining_queries-- > 0);
+              notify(weak_host, NSWindowDidResizeNotification);
+            };
+            {
+                window_device window;
+                REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
+                host.beforeScaleQuery = nil;
+                const auto opened = read_frame(window.owner);
+                SUBCASE("The first stable sample is within the texture limit") {}
+                SUBCASE("The first stable sample exceeds the texture limit") {
+                    host.testScale = 2;
+                    khaoz_gpu_refusal refusal{};
+                    CHECK(khaoz_gpu_device_frame_boundary(window.owner, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+                    CHECK(refusal.reason == KHAOZ_GPU_REASON_INVALID_ARGUMENT);
+                    const auto refused = read_frame(window.owner);
+                    CHECK(refused.generation == opened.generation);
+                    CHECK(refused.width == opened.width);
+                    CHECK(layer.drawableSize.width == opened.width);
+                    clear_and_submit(window.owner, opened.framebuffer);
+                    CHECK(read_frame(window.owner).acquisitions == 0);
+                    host.testScale = 1;
+                }
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                const auto seeded = read_frame(window.owner);
+                CHECK(seeded.presents == 0);
+                CHECK(seeded.width == 9000);
+                CHECK(seeded.height == 24);
+                CHECK(layer.drawableSize.width == 9000);
+                clear_and_submit(window.owner, seeded.framebuffer);
+                CHECK(read_frame(window.owner).acquisitions == 1);
+                CHECK(layer.textureSize.width == 9000);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                CHECK(read_frame(window.owner).presents == 1);
+            }
+            [host close];
+        }
+    }
+
     TEST_CASE("MetalCocoaNestedNotificationsInvalidateAnAcquireInProgress") {
         const struct {
             const char* label;

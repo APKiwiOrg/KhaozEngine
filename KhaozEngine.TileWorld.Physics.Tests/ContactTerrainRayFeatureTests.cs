@@ -1,7 +1,6 @@
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
-using KhaozEngine.Tests.Physics;
 using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 using Xunit;
 
@@ -28,8 +27,7 @@ public sealed class ContactTerrainRayFeatureTests
             .. ContactTerrainDistortedScene.Represented(authored[1], Vector3.Zero),
         ];
         using var scene = new ContactTerrainDistortedScene(authored, represented, drift, joined: false,
-            authoritative: true, describe: (_, _) => authored[upper],
-            world: PhysicsBackendWorlds.CreateDefault(Vector3.Zero));
+            authoritative: true, describe: (_, _) => authored[upper]);
         var options = new PhysicsNavBakeOptions(-0.125f, -0.125f, 0.125f, 0.125f, 0.25f, 4, 8, 0.75f, 1, 8);
 
         if (!upperCanBeBound)

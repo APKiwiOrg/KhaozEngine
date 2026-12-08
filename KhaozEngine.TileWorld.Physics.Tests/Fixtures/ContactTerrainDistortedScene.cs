@@ -28,9 +28,9 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
         bool joined = true, bool authoritative = false, bool originalInterfaceOnly = false, Func<int, int, bool>? adjacency = null,
         float[]? leafDrifts = null, float? unlistedHeight = null,
         Func<Vector2, MovementSurfaceFeature, MovementSurfaceFeature>? describe = null, string? reread = null,
-        IPhysicsWorld? world = null)
+        bool losslessGrid = false)
     {
-        _world = world ?? PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        _world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         _authored = authored;
         _describe = describe;
         _joined = joined;
@@ -43,8 +43,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
         StaticHandle firstLeaf = default;
         if (leafDrifts is null)
         {
-            var mesh = new TriangleMeshShape(represented, Enumerable.Range(0, represented.Length).ToArray());
-            var handle = _world.AddStatic(mesh, Pose.Identity);
+            var handle = InstallMesh(represented);
             builder.Add(handle, 0, authored.Length - 1, Owner, new(-2), new(2)).Exclude(handle);
         }
         else
@@ -52,8 +51,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
             audits = [];
             for (int i = 0; i < leafDrifts.Length; i++)
             {
-                var mesh = new TriangleMeshShape(represented.AsSpan(3 * i, 3).ToArray(), [0, 1, 2]);
-                var handle = _world.AddStatic(mesh, Pose.Identity);
+                var handle = InstallMesh(represented.AsSpan(3 * i, 3).ToArray());
                 var owner = new MovementSupportKey(Owner.WorldId, $"leaf/{i}");
                 builder.Add(handle, 0, 0, owner, new(-2), new(2)).Exclude(handle);
                 _leafParts.Add(owner, i);
@@ -63,17 +61,18 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
         }
         if (unlistedHeight is { } y)
         {
-            var mesh = new TriangleMeshShape([new(-1, y, -1), new(1, y, -1), new(0, y, 1)], [0, 1, 2]);
-            var handle = _world.AddStatic(mesh, Pose.Identity);
+            var handle = InstallMesh([new(-1, y, -1), new(1, y, -1), new(0, y, 1)]);
             audits?.Add(handle, 0);
         }
         OrdinaryMovementRegistration registration;
         using (var lease = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease()) registration = builder.Build(lease);
         _context = new(_height, _normal, _world, null, null, null, null, registration, null);
         _evidence = new DriftEvidence((IPhysicsStaticEvidence)_world, drift, audits, firstLeaf, reread);
-    }
 
-    internal static IPhysicsWorld CreateBepuControl() => PhysicsBackendWorlds.Create(PhysicsBackend.Bepu, Vector3.Zero);
+        StaticHandle InstallMesh(Vector3[] points) => losslessGrid
+            ? LosslessTerrainMesh.Install(_world, points)
+            : _world.AddStatic(new TriangleMeshShape(points, Enumerable.Range(0, points.Length).ToArray()), Pose.Identity);
+    }
 
     internal static MovementSurfaceFeature Feature(int part, Vector3 a, Vector3 b, Vector3 c) =>
         new(new("authored", 0, part), Owner, a, b, c, Vector3.UnitY);

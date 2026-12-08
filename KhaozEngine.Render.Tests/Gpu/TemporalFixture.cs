@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -79,6 +80,7 @@ public sealed class TemporalFixture : IDisposable
     public byte[] Frame(Action<Scene3D, int> draw)
     {
         Render(draw);
+        RendererSelection.RequireManagedForGoldenBake(Scene.LastFrameRenderer);
         return GpuReadback.ToRgba(Device, _targetTexture, DisplayWidth, DisplayHeight);
     }
 

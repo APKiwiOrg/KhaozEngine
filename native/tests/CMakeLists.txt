@@ -33,7 +33,7 @@ khaoz_add_doctest(doctest.RefusesEmptySelection nonempty --test-suite=abi --test
 set_tests_properties(doctest.RefusesEmptySelection PROPERTIES WILL_FAIL TRUE)
 
 add_library(khaoz_native_stale_abi_fixture SHARED stale_abi_fixture.cpp)
-add_library(khaoz_native_abi_layout_fixture SHARED abi_layout_fixture.c)
+add_library(khaoz_native_abi_layout_fixture SHARED abi_layout_fixture.c render_layout_fixture.c)
 add_library(khaoz_native_missing_export_fixture SHARED missing_export_fixture.c)
 add_library(khaoz_native_missing_abi_fixture SHARED missing_abi_fixture.c)
 add_library(khaoz_native_diagnostics_fixture SHARED diagnostics_fixture.cpp

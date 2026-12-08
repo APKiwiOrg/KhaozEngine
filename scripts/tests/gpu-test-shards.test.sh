@@ -53,6 +53,52 @@ check "schedule matches dispatch"           "23 metal-native,direct3d11-native,v
 check "a bake shards nothing"               "3 none"          "$(expand workflow_dispatch true '')"
 check "a render filter shards nothing"      "3 none"          "$(expand workflow_dispatch false 'FullyQualifiedName~Golden')"
 
+echo "expand: native renderer dispatch"
+native_matrix() {
+  renderer=$1
+  bake=$2
+  legs=$3
+  printf '%s' "$legs" | EVENT=workflow_dispatch RENDERER="$renderer" BAKE="$bake" \
+    RENDER_FILTER=FullyQualifiedName~Golden python3 "$PLAN" expand > "$OUTFILE" 2>/dev/null
+}
+renderer_legs=$(printf '%s' "$LEGS" | sed 's/"os":"macos-26"/"os":"macos-26","runner":"macos-26"/')
+renderer_rows() {
+  native_matrix "$1" false "$renderer_legs" || return
+  python3 - "$OUTFILE" <<'PYTHON'
+import json, sys
+outputs = dict(line.split("=", 1) for line in open(sys.argv[1]).read().splitlines())
+rows = json.loads(outputs["matrix"])["include"]
+native = [row for row in rows if row.get("nativeRenderer")]
+assert all(row["provider"] == "candidate" and row["shard"] == "" for row in native)
+print(len(rows) - len(native), ",".join(row["backend"] for row in native) or "none",
+      outputs["candidate"], outputs["metal_candidate"], len(json.loads(outputs["sync"])))
+PYTHON
+}
+check "managed uses only the existing managed legs" "3 none false false 1" "$(renderer_rows managed)"
+check "native uses both C++ candidates with no managed or sync rows" \
+  "0 metal-native,vulkan-native true true 0" "$(renderer_rows native)"
+check "both keeps the managed legs and adds both C++ candidates" \
+  "3 metal-native,vulkan-native true true 1" "$(renderer_rows both)"
+check "native mode refuses bake selection" 1 "$(rc=0; native_matrix native true "$renderer_legs" || rc=$?; echo "$rc")"
+windows_legs='[{"os":"windows-latest","backend":"direct3d11-native","fullSuite":"scheduled"}]'
+check "native mode refuses a selection without candidate legs" 1 \
+  "$(rc=0; native_matrix native false "$windows_legs" || rc=$?; echo "$rc")"
+
+echo "renderer filters"
+check "Vulkan comparison excludes driver fixtures and opt-in renderer rows" \
+  '(Category!=Diagnostic)&VulkanFixture!=Required&NativeRendererGpu!=Required' \
+  "$(python3 "$PLAN" comparison-filter 'Category!=Diagnostic' 2>/dev/null || true)"
+check "managed selection excludes opt-in renderer rows" \
+  '(Category!=Diagnostic)&NativeRendererGpu!=Required' \
+  "$(python3 "$PLAN" managed-renderer-filter 'Category!=Diagnostic' 2>/dev/null || true)"
+check "native selection includes the opt-in renderer trait" 1 \
+  "$(python3 "$PLAN" native-renderer-filter vulkan-native 2>/dev/null | grep -c 'NativeRendererGpu=Required' || true)"
+check "Metal native selection excludes the Vulkan-only frame facts" 1 \
+  "$(python3 "$PLAN" native-renderer-filter metal-native 2>/dev/null | grep -c 'NativeSceneRendererTests.WarmVulkan' || true)"
+
+check "Vulkan native selection excludes the Metal-only frame facts" 1 \
+  "$(python3 "$PLAN" native-renderer-filter vulkan-native 2>/dev/null | grep -c 'FullyQualifiedName!~NativeSceneRendererTests.WarmMetal' || true)"
+
 echo "check-render: every backend's slices partition a listing exactly once"
 G=KhaozEngine.Tests.Gpu
 cat > "$TMPROOT/list.txt" <<EOF

@@ -177,7 +177,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (24), fixed-width status type, Cdecl
+[`khaoz_core.h`](include/khaoz/khaoz_core.h) defines the library-wide ABI version (25), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -762,6 +762,51 @@ managed golden. Candidate allocation stacks there include managed runtime frames
 those frames could mask native leaks. The golden's Vulkan validation checks for leaked Vulkan
 objects at destruction. Host-memory paths reached only through the managed host have no leak check.
 
+## Render domain
+
+The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) supports multiple
+renderers on one live GPU device. The creating thread owns registration, lookup, prepare, record
+and destroy. It can destroy a renderer after device teardown. Renderer operations that require a
+live device report loss as unavailable with the renderer and device identifiers.
+
+Prepare borrows a version 1 frame packet, validates the full block table, then latches the view and
+returns the rigid instance count and an FNV-1a digest of the payloads in table order. One view is
+required. The rigid stream is optional and carries either an absolute transform or an integer anchor
+and local transform. Render3D writes the packet into a pinned arena that grows at frame boundaries.
+The digest excludes the header, table and alignment gaps. Record returns a typed frame-recording
+refusal with the renderer and device identifiers.
+
+The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
+Use the host's recording thread and keep its borrowed device, command and target tokens live
+through their use. The renderer registry owns resources created for it and checks generation,
+owner and kind on lookup. Retirement revokes the tokens immediately and retains the GPU resources
+until their dedicated final-use fence signals. Prepare probes the fence without blocking. Destroy
+drains submitted work before releasing remaining owned resources. Use checked reset at explicit
+retirement boundaries. Move assignment also checks release before
+transferring ownership and preserves both wrappers' tokens if release refuses. The noexcept
+destructor makes a best-effort release.
+Validation sinks must return before calling the render ABI. Nested GPU refusals retain their
+operation, status and structured fields independently of the thread-local diagnostic.
+
+The renderer creation descriptor declares the backend used to create the GPU device. Render3D
+registers typed program records that match that backend's shader format. A format mismatch,
+malformed record or duplicate key leaves the entire table unregistered. The renderer copies
+the records by program id and variant and creates the shader objects on first lookup. Eager
+registration attempts every record and reports a token, GPU creation refusal or host allocation
+refusal for each row. A host allocation refusal leaves that program available for a later retry.
+Shader entry points name the compiled payload's entry. Render3D passes `main` for Slang SPIR-V and
+adds the binary32 float-controls declaration to precise stages. It keeps the compiled MSL entry
+names and passes the stage precision options to Metal.
+
+Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
+The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
+A device drain waits on submitted work and returns the GPU ABI's completion result. A fence-specific
+blocking wait requires GPU ABI support.
+The explicit frame-boundary operation follows GPU ABI support, which currently covers Vulkan.
+RGBA readback takes the source description from the caller. Submit writes to the single-level,
+single-sample RGBA8 source before calling it between recordings. The helper copies to a staging
+texture and returns packed top-left-origin rows.
+
 ## Audio and image domains
 
 ### Device-free audio mixer
@@ -1136,10 +1181,12 @@ dummy driver, which supports relative mouse mode.
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Add `physics` after a path to select it only when the job stages the physics domain.
 Each native RID job runs its selected projects against the staged shipping library.
-It sets `KE_NATIVE_TESTS=1` and uses the filter `(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required`.
+It sets `KE_NATIVE_TESTS=1` and uses the filter
+`(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required&GpuCandidate!=Required`.
 When the job sets `KE_NATIVE_PHYSICS=1`, parity theories include Jolt and the Showcase project's
 staged Jolt selection must pass. The Linux Vulkan candidate
-gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. An empty
+gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
+and macOS Metal candidate steps require a passing real-bundle renderer warm-up. An empty
 registration runs no managed tests. Each listed project must produce a passing, nonempty result
 with no skips. The loader suite additionally requires its named cases.
 
@@ -1230,6 +1277,12 @@ Each selected optional domain declares its required CTest results in `ci/require
 The required GPU roster is independent of CTest registration. Both ABI and driver groups
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
+When `render` is selected, driver-free jobs require `render.Abi.Descriptors`, and the staged and
+sanitized Vulkan driver jobs require `render.Device.Lifetime`, `render.Device.FramePacket`,
+`render.Device.Loss` and `render.Device.Gfx`. The managed GPU candidate job also requires the Render3D
+packet digest round trip against the staged native library with the regular Vulkan loader.
+The macOS native suite also runs the graphics fixture on Metal as `render.Metal.Gfx`.
+Its isolated process requires an API validation device and treats validation errors as fatal through teardown.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory

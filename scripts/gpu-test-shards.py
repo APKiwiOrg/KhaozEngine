@@ -371,6 +371,11 @@ def cmd_expand(_args):
     legs = json.load(sys.stdin)
     event = os.environ.get("EVENT", "")
     bake = os.environ.get("BAKE", "") == "true"
+    renderer = os.environ.get("RENDERER", "managed") if event == "workflow_dispatch" else "managed"
+    if renderer not in ("managed", "native", "both"):
+        fail(f"unsupported renderer: {renderer}")
+    if bake and renderer != "managed":
+        fail("Golden bakes require the managed renderer")
     render_filter = os.environ.get("RENDER_FILTER", "")
     selection = os.environ.get("VULKAN_IMPLEMENTATION", "control") if event == "workflow_dispatch" else "control"
     if selection not in ("control", "candidate", "both"):
@@ -387,9 +392,16 @@ def cmd_expand(_args):
     metal_compare = event == "workflow_dispatch" and not bake and (
         metal_selection != "control" or os.environ.get("WANT") == "metal-native")
     entries, summaries, sync = [], [], []
+    native_renderers = []
     for leg in legs:
         vulkan = leg["backend"] == "vulkan-native"
         metal = leg["backend"] == "metal-native" and leg.get("runner") == "macos-26"
+        if renderer != "managed" and (vulkan or metal):
+            native_renderers.append(dict(leg, provider="candidate", vulkanEvidence=vulkan, metalEvidence=metal,
+                                         providerSuffix="-native-renderer", nativeRenderer=True, shard="",
+                                         primary="", nativeContracts=False))
+        if renderer == "native":
+            continue
         mode = selection if vulkan else metal_selection if metal else ""
         providers = ["control", "candidate"] if mode == "both" else [mode]
         for provider in providers:
@@ -412,6 +424,9 @@ def cmd_expand(_args):
                     continue
                 entries.append(dict(row, shard=shard, primary="1" if shard == REST else "",
                                     nativeContracts=vulkan and provider == "candidate" and shard == REST))
+    if renderer != "managed" and not native_renderers:
+        fail("Select the Vulkan or Metal leg to run native renderer tests")
+    entries.extend(native_renderers)
     print(f"matrix={json.dumps({'include': entries}, separators=(',', ':'))}")
     print(f"sharded={json.dumps(summaries, separators=(',', ':'))}")
     print(f"sync={json.dumps(sync, separators=(',', ':'))}")
@@ -628,13 +643,41 @@ def cmd_summarize(args):
         sys.exit(1)
 
 
+MANAGED_RENDERER = "NativeRendererGpu!=Required"
+
+
+def cmd_managed_renderer_filter(args):
+    [selection] = args
+    print(f"({selection})&{MANAGED_RENDERER}")
+
+
 def cmd_comparison_filter(args):
     [selection] = args
-    print(f"({selection})&VulkanFixture!=Required")
+    print(f"({selection})&VulkanFixture!=Required&{MANAGED_RENDERER}")
+
+
+def cmd_native_renderer_filter(args):
+    [backend] = args
+    if backend not in ("metal-native", "vulkan-native"):
+        fail(f"no native renderer tests for {backend}")
+    headless = ("PairedPixelComparisonTests", "NativeRendererGoldenFamilyTests", "NativeRendererRefusalTests",
+                "NativeFramePacketTests.WarmWriterAllocatesNoManagedBytes",
+                "NativeRendererRosterTests.EveryGoldenSnapshot3DSceneHasAnL0RefusalRow", "SceneRendererSelectionTests")
+    selection = "|".join(("NativeRendererGpu=Required", *(f"FullyQualifiedName~{name}" for name in headless)))
+    if backend == "metal-native":
+        selection = (f"({selection})&FullyQualifiedName!~NativeSceneRendererTests.Vulkan"
+                     "&FullyQualifiedName!~NativeSceneRendererTests.WarmVulkan"
+                     "&FullyQualifiedName!~NativeFramePacketTests.WriterRoundTripsThroughNativePrepare")
+    else:
+        selection = (f"({selection})&FullyQualifiedName!~NativeSceneRendererTests.Metal"
+                     "&FullyQualifiedName!~NativeSceneRendererTests.WarmMetal")
+    print(selection)
 
 
 COMMANDS = {
     "comparison-filter": cmd_comparison_filter,
+    "managed-renderer-filter": cmd_managed_renderer_filter,
+    "native-renderer-filter": cmd_native_renderer_filter,
     "expand": cmd_expand,
     "filter": cmd_filter,
     "solution": cmd_solution,

@@ -199,13 +199,14 @@ possible and schedules a native build on a lookup miss. Only the physics selecti
 physics canary and backend. Physics, ABI and core runtime inputs select physics-dependent
 segments even where the managed project reference graph has no direct edge to those inputs.
 
-The render segment requires the Linux x64 native Vulkan candidate gate. This includes the scene
+The render segment requires the Linux x64 native Vulkan and macOS ARM64 Metal candidate gates. This includes the scene
 and shader proof tests, shader inputs and both GPU projects. A partial render selection can reuse a
 verified stage when its native inputs match the scope baseline, any Render.Tests changes are in
 `Gpu/`, and Render.Tests is the only selected native test or project. Changes to the image or
 windowing tests in Render.Tests trigger fresh native validation. Pushes use the last passing commit selected by the pinned scope action.
 Pull requests use the merge base of the checked-out tree and the PR base. The reuse path runs the
-current scene proof on both Vulkan providers. Full runs and explicit native selections build and
+current scene proof on both Vulkan providers and checks the native renderer packet and refusal on the Vulkan
+and Metal candidates. Both native renderer legs require passing TRX rows. Full runs and explicit native selections build and
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
 driver rosters and sanitizer tests. The additional candidate build roots are included when Product

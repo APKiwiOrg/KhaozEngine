@@ -1,17 +1,11 @@
-using System;
-using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Terrain;
 
-internal sealed class TerrainDocumentHandle : SafeHandle
+internal sealed class TerrainDocumentHandle : TerrainStoreHandle
 {
-    private TerrainDocumentHandle() : base(IntPtr.Zero, ownsHandle: true) { }
-
-    public override bool IsInvalid => handle == IntPtr.Zero;
-
-    internal ulong Token => unchecked((ulong)(nuint)handle);
+    private TerrainDocumentHandle() { }
 
     internal static unsafe TerrainDocumentHandle Create()
     {
@@ -35,30 +29,5 @@ internal sealed class TerrainDocumentHandle : SafeHandle
         }
     }
 
-    internal BorrowedToken Borrow() => new(this);
-
     protected override bool ReleaseHandle() => khaoz_worldstore_destroy_document(Token) == 0;
-
-    internal ref struct BorrowedToken
-    {
-        private readonly TerrainDocumentHandle _owner;
-        private bool _added;
-
-        internal BorrowedToken(TerrainDocumentHandle owner)
-        {
-            _owner = owner;
-            owner.DangerousAddRef(ref _added);
-        }
-
-        internal readonly ulong Token => _owner.Token;
-
-        public void Dispose()
-        {
-            if (_added)
-            {
-                _added = false;
-                _owner.DangerousRelease();
-            }
-        }
-    }
 }

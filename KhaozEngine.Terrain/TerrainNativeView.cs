@@ -1,18 +1,19 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
-using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Terrain;
 
-internal sealed unsafe class TerrainNativeView
+internal sealed class TerrainNativeView
 {
     private readonly object _writer = new();
     private readonly TerrainNativeConfiguration _config;
     private volatile PublishedState _state;
+    private TerrainNativeConfiguration.NativeConfiguration? _documentConfig;
+    private TerrainSculpt? _documentSculpt;
 
     private sealed record PublishedState(TerrainNativeConfiguration.Publication Configuration,
-        TerrainSculpt? Sculpt, TerrainSculpt? NativeSculpt);
+        TerrainSculpt? Sculpt, TerrainSculpt? NativeSculpt, TerrainVersionHandle Version);
 
     internal TerrainNativeView(TerrainConfig config, TerrainSculpt? sculpt)
     {
@@ -20,9 +21,9 @@ internal sealed unsafe class TerrainNativeView
         Handle = TerrainDocumentHandle.Create();
         try
         {
-            using var document = Handle.Borrow();
-            _state = new(_config.Synchronize(document.Token, null), null, null);
-            SetSculpt(sculpt);
+            TerrainSculpt? initial = NonemptySculpt(sculpt);
+            TerrainSculpt? native = initial?.HasUninitializedTiles == true ? null : initial;
+            _state = CreateState(null, _config.Capture(null), initial, native);
         }
         catch
         {
@@ -33,97 +34,107 @@ internal sealed unsafe class TerrainNativeView
 
     internal TerrainDocumentHandle Handle { get; }
 
-    internal void SetSculpt(TerrainSculpt? sculpt, Action? beforePublication = null)
+    internal void SetSculpt(TerrainSculpt? sculpt, Action? beforePublication = null, Action? afterNativePublication = null)
     {
-        TerrainSculpt? next = sculpt is { IsEmpty: false } ? sculpt : null;
+        TerrainSculpt? next = NonemptySculpt(sculpt);
         if (ReferenceEquals(_state.Sculpt, next))
             return;
 
         lock (_writer)
         {
-            PublishedState state = _state;
-            if (ReferenceEquals(state.Sculpt, next))
+            PublishedState previous = _state;
+            if (ReferenceEquals(previous.Sculpt, next))
                 return;
 
             beforePublication?.Invoke();
-            TerrainSculpt? nativeSculpt = state.NativeSculpt;
             // Keep the last valid native version when a legacy tile must fail on managed lookup.
-            if (next?.HasUninitializedTiles != true)
-            {
-                using var document = Handle.Borrow();
-                TerrainNativeSculptPatch.Publish(document.Token, nativeSculpt, next);
-                nativeSculpt = next;
-            }
-
-            _state = state with { Sculpt = next, NativeSculpt = nativeSculpt };
+            TerrainSculpt? native = next?.HasUninitializedTiles == true ? previous.NativeSculpt : next;
+            Publish(previous, CreateState(previous, previous.Configuration, next, native, afterNativePublication));
         }
     }
 
-    internal bool Prepare(ulong token, out TerrainSculpt? sculpt)
+    internal TerrainNativeRead Read()
     {
-        PublishedState state = _state;
-        if (!_config.IsCurrent(state.Configuration))
+        while (true)
         {
-            lock (_writer)
-            {
-                state = _state;
-                var configuration = _config.Synchronize(token, state.Configuration);
-                if (!ReferenceEquals(configuration, state.Configuration))
-                    _state = state = state with { Configuration = configuration };
-            }
+            PublishedState state = Prepare();
+            if (state.Version.TryBorrow(out var version))
+                return new(version, state.Configuration.Features, state.Sculpt,
+                    state.Configuration.HasExtensions || !ReferenceEquals(state.Sculpt, state.NativeSculpt));
         }
-
-        sculpt = state.Sculpt;
-        return state.Configuration.HasExtensions || !ReferenceEquals(sculpt, state.NativeSculpt);
     }
 
     internal khaoz_terrain_field_sample Sample(float x, float z, khaoz_terrain_field_channels channels)
     {
-        using var document = Handle.Borrow();
-        Prepare(document.Token, out _);
-        return Sample(document.Token, x, z, channels);
+        using var read = Read();
+        return read.Sample(x, z, channels);
     }
 
-    internal static khaoz_terrain_field_sample Sample(ulong token, float x, float z, khaoz_terrain_field_channels channels)
+    private PublishedState Prepare()
     {
-        khaoz_terrain_field_sample sample;
-        Check(khaoz_terrain_sample_field(token, x, z, (uint)channels, &sample));
-        return sample;
-    }
+        PublishedState state = _state;
+        if (_config.IsCurrent(state.Configuration))
+            return state;
 
-    internal static khaoz_terrain_ground_sample Ground(ulong token, float x, float z, float slope,
-        khaoz_terrain_ground_channels channels)
-    {
-        khaoz_terrain_ground_sample sample;
-        Check(khaoz_terrain_ground(token, x, z, slope, (uint)channels, &sample));
-        return sample;
-    }
-
-    internal static bool Raycast(ulong token, Vector3 origin, Vector3 direction, float maxDistance,
-        out Vector3 hit, float step, int bisectIterations)
-    {
-        var desc = new khaoz_terrain_ray_desc
+        lock (_writer)
         {
-            byte_size = (uint)sizeof(khaoz_terrain_ray_desc),
-            abi_version = KHAOZ_NATIVE_ABI_VERSION,
-            origin = ToNative(origin),
-            direction = ToNative(direction),
-            max_distance = maxDistance,
-            step = step,
-            bisect_iterations = bisectIterations,
-        };
-        khaoz_terrain_ray_hit result;
-        Check(khaoz_terrain_raycast(token, &desc, &result));
-        hit = ToManaged(result.position);
-        return result.hit != 0;
+            state = _state;
+            var configuration = _config.Capture(state.Configuration);
+            if (ReferenceEquals(configuration, state.Configuration))
+                return state;
+
+            return Publish(state, CreateState(state, configuration, state.Sculpt, state.NativeSculpt));
+        }
     }
 
-    internal static ulong Lease(ulong document)
+    private PublishedState CreateState(PublishedState? previous, TerrainNativeConfiguration.Publication config,
+        TerrainSculpt? sculpt, TerrainSculpt? native, Action? afterNativePublication = null)
     {
-        khaoz_worldstore_lease_info info;
-        Check(khaoz_worldstore_lease_current(document, &info));
-        return info.lease;
+        bool updateConfig = !ReferenceEquals(_documentConfig, config.Native);
+        bool updateSculpt = !ReferenceEquals(_documentSculpt, native);
+        if (previous is not null && !updateConfig && !updateSculpt &&
+            ReferenceEquals(previous.Configuration.Native, config.Native) && ReferenceEquals(previous.NativeSculpt, native))
+        {
+            afterNativePublication?.Invoke();
+            return new(config, sculpt, native, previous.Version);
+        }
+
+        var version = new TerrainVersionHandle();
+        var next = new PublishedState(config, sculpt, native, version);
+        try
+        {
+            using var document = Handle.Borrow();
+            // Track successful document edits even if acquiring their lease later fails.
+            if (updateConfig)
+            {
+                config.Native.Publish(document.Token);
+                _documentConfig = config.Native;
+            }
+            if (updateSculpt)
+            {
+                TerrainNativeSculptPatch.Publish(document.Token, _documentSculpt, native);
+                _documentSculpt = native;
+            }
+            afterNativePublication?.Invoke();
+            version.Capture(document.Token);
+            return next;
+        }
+        catch
+        {
+            version.Dispose();
+            throw;
+        }
     }
+
+    private PublishedState Publish(PublishedState previous, PublishedState next)
+    {
+        _state = next;
+        if (!ReferenceEquals(previous.Version, next.Version))
+            previous.Version.Dispose();
+        return next;
+    }
+
+    private static TerrainSculpt? NonemptySculpt(TerrainSculpt? sculpt) => sculpt is { IsEmpty: false } ? sculpt : null;
 
     internal static khaoz_terrain_vec3 ToNative(Vector3 value) => new() { x = value.X, y = value.Y, z = value.Z };
 

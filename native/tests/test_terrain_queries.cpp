@@ -97,6 +97,48 @@ TEST_SUITE("terrain_queries") {
               KHAOZ_ERROR_INVALID_ARGUMENT);
     }
 
+    TEST_CASE("LeasedQueriesRetainTheVersionAfterEditAndDocumentDestruction") {
+        khaoz_worldstore_lease_info original{};
+        {
+            const flat_terrain doc;
+            REQUIRE(khaoz_worldstore_lease_current(doc.token, &original) == KHAOZ_OK);
+            khaoz_terrain_sculpt_tile tile{};
+            tile.deltas[0] = 2;
+            khaoz_terrain_sculpt_patch_desc patch{};
+            patch.byte_size = sizeof(patch);
+            patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+            patch.cell_size = 1;
+            patch.upserts = &tile;
+            patch.upsert_count = 1;
+            REQUIRE(khaoz_terrain_patch_sculpt(doc.token, &patch) == KHAOZ_OK);
+
+            khaoz_terrain_field_sample current{};
+            REQUIRE(khaoz_terrain_sample_field(doc.token, 0, 0, KHAOZ_TERRAIN_HEIGHT, &current) == KHAOZ_OK);
+            CHECK(current.height == 5);
+            CHECK(khaoz_terrain_sample_field_lease(doc.token, 0, 0, KHAOZ_TERRAIN_HEIGHT, &current) ==
+                  KHAOZ_ERROR_WRONG_KIND);
+        }
+
+        khaoz_terrain_field_sample field{};
+        khaoz_terrain_ground_sample ground{};
+        constexpr khaoz_terrain_ray_desc ray{sizeof(ray), KHAOZ_NATIVE_ABI_VERSION, {0, 8, 0}, {0, -1, 0}, 8, 1, 0};
+        khaoz_terrain_ray_hit hit{};
+        REQUIRE(khaoz_terrain_sample_field_lease(original.lease, 0, 0, KHAOZ_TERRAIN_HEIGHT, &field) == KHAOZ_OK);
+        REQUIRE(khaoz_terrain_ground_lease(original.lease, 0, 0, 0, KHAOZ_TERRAIN_GROUND_HEIGHT, &ground) == KHAOZ_OK);
+        REQUIRE(khaoz_terrain_raycast_lease(original.lease, &ray, &hit) == KHAOZ_OK);
+        REQUIRE(khaoz_worldstore_release_lease(original.lease) == KHAOZ_OK);
+
+        CHECK(field.height == 3);
+        CHECK(ground.height == 3);
+        CHECK(hit.hit == 1);
+        check_position(hit.position, {0, 3, 0});
+        CHECK(khaoz_terrain_sample_field_lease(original.lease, 0, 0, KHAOZ_TERRAIN_HEIGHT, &field) ==
+              KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(khaoz_terrain_ground_lease(original.lease, 0, 0, 0, KHAOZ_TERRAIN_GROUND_HEIGHT, &ground) ==
+              KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(khaoz_terrain_raycast_lease(original.lease, &ray, &hit) == KHAOZ_ERROR_STALE_HANDLE);
+    }
+
     TEST_CASE("RayMarchPreservesEndpointAndMiss") {
         const flat_terrain doc;
         constexpr khaoz_terrain_ray_desc ray{

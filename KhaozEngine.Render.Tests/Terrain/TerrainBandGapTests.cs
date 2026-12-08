@@ -123,16 +123,18 @@ namespace KhaozEngine.Tests.Terrain
         [Fact]
         public void A_config_with_no_bands_has_zero_hill_amplitude()
         {
-            var config = new TerrainConfig
+            const int seed = 0;
+            var detailOff = new TerrainField(new TerrainConfig
             {
-                Seed = 0, GentleAmplitude = 0f, Biomes = Array.Empty<BiomeBand>(), DetailOctaves = 0,
-            };
-            var field = new TerrainField(config);
-            float baseHeight = field.SampleHeight(0, 0);
+                Seed = seed, GentleAmplitude = 0f, Biomes = Array.Empty<BiomeBand>(), DetailOctaves = 0,
+            });
+            var detailOn = new TerrainField(new TerrainConfig
+            {
+                Seed = seed, GentleAmplitude = 0f, Biomes = Array.Empty<BiomeBand>(), DetailOctaves = 1,
+            });
 
-            config.DetailOctaves = 1;
-            Assert.Equal(1f, TerrainNoise.Turbulence(0, 0, config.Seed, config.DetailOctaves));
-            Assert.Equal(baseHeight, field.SampleHeight(0, 0));
+            Assert.NotEqual(0f, TerrainNoise.Turbulence(0, 0, seed, 1));
+            Assert.Equal(detailOff.SampleHeight(0, 0), detailOn.SampleHeight(0, 0));
         }
     }
 }

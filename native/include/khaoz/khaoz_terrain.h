@@ -404,6 +404,16 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_ground(khaoz_worldstore_token to
 /* Marches origin + direction * t through max_distance on one version. A miss writes a zero record. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_raycast(khaoz_worldstore_token token,
                                                         const khaoz_terrain_ray_desc* desc, khaoz_terrain_ray_hit* hit);
+/* These queries sample the retained version even after its document publishes or is destroyed. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_sample_field_lease(khaoz_worldstore_token lease, float x, float z,
+                                                                   uint32_t channels,
+                                                                   khaoz_terrain_field_sample* sample);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_ground_lease(khaoz_worldstore_token lease, float x, float z,
+                                                             float max_slope_radians, uint32_t channels,
+                                                             khaoz_terrain_ground_sample* sample);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_raycast_lease(khaoz_worldstore_token lease,
+                                                              const khaoz_terrain_ray_desc* desc,
+                                                              khaoz_terrain_ray_hit* hit);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_apply_feature(const khaoz_terrain_feature* feature,
                                                               const khaoz_terrain_rim_pass* passes, uint32_t pass_count,
                                                               float x, float z, float height, float* result);

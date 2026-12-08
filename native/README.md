@@ -901,14 +901,19 @@ nonempty, or when the cell size changes. A failed publication discards its draft
 
 A field sample holds one version for all requested channels and normal taps. Base height
 combines biome shape and noise. The composited height adds features in authored order,
-then the bilinearly interpolated sculpt delta. A caller may request both height fields together. Empty biome spans use a meadow band, and an unset config uses the terrain
-defaults. The normal step is 1 m for analytic terrain or the cell size when tiles are
-present. Terrain arithmetic runs at round-to-nearest with subnormals enabled and restores
+then the bilinearly interpolated sculpt delta. A caller may request both height fields together.
+Empty biome spans use a meadow band, and an unset config uses the terrain defaults. The normal
+step is 1 m for analytic terrain or the cell size when tiles are present. Terrain arithmetic runs at round-to-nearest with subnormals enabled and restores
 the caller's FP controls and status flags.
 
-The public C# `TerrainField` owns the document through a safe handle. It syncs changed
-config inputs and publishes removals with changed sculpt tiles in one patch. Mixed feature
-lists compose the native base height and built-in feature calls with managed callbacks,
+`khaoz_terrain_sample_field_lease`, `khaoz_terrain_ground_lease` and
+`khaoz_terrain_raycast_lease` use a retained worldstore lease. They sample the retained
+version after later document edits or document destruction, until that lease is released.
+
+The public C# `TerrainField` owns the document and the current publication's lease through
+safe handles. Readers retain the lease that matches their routing and sculpt. The field syncs
+changed config inputs and publishes removals with changed sculpt tiles in one patch. Mixed
+feature lists apply built-in feature calls and managed callbacks over the retained base height,
 then add the captured sculpt. Ground-cover callbacks and draw matrices also stay managed.
 
 `worlddata.TerrainTrace` and the managed [terrain trace](../KhaozEngine.WorldData.Tests/TerrainTraceTests.cs)

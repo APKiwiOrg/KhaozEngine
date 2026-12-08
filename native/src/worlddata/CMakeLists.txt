@@ -88,7 +88,7 @@ if(BUILD_TESTING)
     add_test(NAME worlddata.Layout COMMAND khaoz_native_worldstore_layout_fixture)
 
     khaoz_add_doctest(worlddata.TerrainField 6 --test-suite=terrain_field)
-    khaoz_add_doctest(worlddata.TerrainQueries 2 --test-suite=terrain_queries)
+    khaoz_add_doctest(worlddata.TerrainQueries 3 --test-suite=terrain_queries)
     khaoz_add_doctest(worlddata.TerrainScatter 3 --test-suite=terrain_scatter)
     foreach(fixture terrain.trace terrain.expected)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/terrain/${fixture}"

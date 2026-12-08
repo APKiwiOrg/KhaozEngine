@@ -8,28 +8,30 @@ namespace KhaozEngine.Terrain
 {
     internal static class TerrainManagedExtensions
     {
-        internal static float SampleHeight(TerrainNativeView view, TerrainConfig config, TerrainSculpt? sculpt,
-            float x, float z)
+        internal static float SampleHeight(in TerrainNativeRead read, TerrainSculpt? sculpt, float x, float z)
         {
-            float height = view.Sample(x, z, KHAOZ_TERRAIN_BASE_HEIGHT).base_height;
-            ITerrainFeature[]? features = config.Features;
-            if (features is not null)
-            {
-                foreach (ITerrainFeature feature in features)
-                    height = feature.Apply(x, z, height);
-            }
+            float height = read.Sample(x, z, KHAOZ_TERRAIN_BASE_HEIGHT).base_height;
+            foreach (ITerrainFeature feature in read.Features)
+                height = feature.Apply(x, z, height);
             return sculpt is null ? height : height + sculpt.SampleDelta(x, z);
         }
 
-        internal static Vector3 SampleNormal(TerrainNativeView view, TerrainConfig config, TerrainSculpt? sculpt,
-            float x, float z)
+        internal static Vector3 SampleNormal(TerrainNativeView view, in TerrainNativeRead first, float x, float z)
         {
+            TerrainSculpt? sculpt = first.Sculpt;
             float step = sculpt?.CellSize ?? 1f;
-            float right = SampleHeight(view, config, sculpt, x + step, z);
-            float left = SampleHeight(view, config, sculpt, x - step, z);
-            float front = SampleHeight(view, config, sculpt, x, z + step);
-            float back = SampleHeight(view, config, sculpt, x, z - step);
+            float right = SampleHeight(in first, sculpt, x + step, z);
+            // Later taps can observe config edits made by earlier callbacks while retaining the sculpt.
+            float left = SampleHeight(view, sculpt, x - step, z);
+            float front = SampleHeight(view, sculpt, x, z + step);
+            float back = SampleHeight(view, sculpt, x, z - step);
             return Vector3.Normalize(new Vector3(-(right - left) / (2f * step), 1f, -(front - back) / (2f * step)));
+        }
+
+        private static float SampleHeight(TerrainNativeView view, TerrainSculpt? sculpt, float x, float z)
+        {
+            using var read = view.Read();
+            return SampleHeight(in read, sculpt, x, z);
         }
 
         const int SaltJitterX = 0x1A2B3C4D;

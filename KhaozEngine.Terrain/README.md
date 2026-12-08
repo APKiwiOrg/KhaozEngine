@@ -15,8 +15,9 @@ across the shipping RIDs.
   `WaterLevel`. The field owns a native document. It captures the initial biome array and observes edits to
   its contents, the config's scalar fields, the current feature array and rim passes. It publishes config
   when those native inputs change. **`SetSculpt(TerrainSculpt?)`** publishes changed and removed tiles together.
-  Readers with unchanged config sample without the managed writer lock. Native samples see one version,
-  including all four normal taps. A null or empty sculpt removes the layer and restores the 1 m normal step.
+  Readers with unchanged config sample without the managed writer lock. Each read retains the native version
+  that supplied its route and sculpt snapshot. Built-in normals use one version for all four taps. A null or
+  empty sculpt removes the layer and restores the 1 m normal step.
   A sculpt containing a default tile stays on the managed sampling path so reads of that tile retain their
   deferred exception. The native document holds the previous valid sculpt until a valid snapshot arrives.
 - **`TerrainSculpt`** (+ **`TerrainSculptTile`**) - runtime composition of hand-authored height deltas
@@ -62,9 +63,9 @@ across the shipping RIDs.
   ringed by a rim wall with one pass out).
 - **`PropScatter`** (+ `PropPlacement`) - deterministic coordinate-hash prop placement, and
   **`PropColliders`** / **`PropSurfaces`** turn those placements into `Collision` collider/surface
-  sets that line up exactly with the rendered props (tiled build equals whole-area build). Scatter uses one
-  native version for built-in fields and areas. Queries that use custom features or areas preserve managed
-  callback order.
+  sets that line up exactly with the rendered props (tiled build equals whole-area build). Grid scatter uses
+  one retained native version for a native field and built-in areas. Managed field or area callbacks preserve
+  their sampling order.
 - **`GroundCoverDistribution`** - bounded deterministic placement over any world-space `RectArea` through a
   caller-supplied `Func<float, float, GroundCoverSample>`. `GroundCoverSettings` carries seed, spacing, scale,
   root offset and weighted `GroundCoverModel` ids. Each `GroundCoverInstance` contains its model id, sampled
@@ -252,9 +253,11 @@ No buffer is pooled. Ordinary `GroundCoverBatch` construction in Terrain.Render3
 
 `PropScatter.GenerateCompanions(field, hosts, config)` rings each matching host placement (a tree, say)
 with a few small-foliage instances (a fern, a bush) in a jittered ring, Y resampled from the field.
-Pure per-host: every value (count, ring angle/radius, kind, scale, yaw) hashes off the host's
-centimetre-quantized world XZ plus per-channel salts, never the host's list index, so the result is
-deterministic and tiling-invariant.
+Count, ring angle and radius, kind, scale, and yaw hash from the host's centimetre-quantized world XZ
+and per-channel salts. With a fixed field and host data, results are deterministic and tiling-invariant.
+A native field batches a `PropPlacement[]` or an exact `List<PropPlacement>` against one retained version.
+The managed path reads a host, samples that host's companions, and then reads the next host. This lets
+a custom collection's indexer edit the field before its host is sampled.
 
 `CompanionConfig.HostKinds` selects which hosts grow companions: a host matches when its
 `PropPlacement.Id` is listed in `HostKinds`, or when `HostKinds` is empty or absent, which now matches

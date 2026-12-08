@@ -88,4 +88,9 @@ _Static_assert(offsetof(khaoz_terrain_cover_decision, model_index) == 4, "cover 
 _Static_assert(offsetof(khaoz_terrain_cover_decision, position) == 20, "cover position offset");
 _Static_assert(offsetof(khaoz_terrain_cover_decision, rank) == 40, "cover rank offset");
 
-int main(void) { return khaoz_terrain_sample_field(0, 0, 0, 0, NULL) != KHAOZ_ERROR_INVALID_ARGUMENT; }
+int main(void) {
+    return khaoz_terrain_sample_field(0, 0, 0, 0, NULL) != KHAOZ_ERROR_INVALID_ARGUMENT ||
+           khaoz_terrain_sample_field_lease(0, 0, 0, 0, NULL) != KHAOZ_ERROR_INVALID_ARGUMENT ||
+           khaoz_terrain_ground_lease(0, 0, 0, 0, 0, NULL) != KHAOZ_ERROR_INVALID_ARGUMENT ||
+           khaoz_terrain_raycast_lease(0, NULL, NULL) != KHAOZ_ERROR_INVALID_ARGUMENT;
+}

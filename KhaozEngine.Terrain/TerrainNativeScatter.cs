@@ -10,8 +10,8 @@ internal static unsafe class TerrainNativeScatter
 {
     internal static IReadOnlyList<PropPlacement> Generate(TerrainField field, ScatterConfig config, RectArea area)
     {
-        using var document = field.View.Handle.Borrow();
-        if (field.View.Prepare(document.Token, out _) || RequiresManagedAreas(config))
+        using var read = field.View.Read();
+        if (read.RequiresManaged || RequiresManagedAreas(config))
             return TerrainManagedExtensions.Generate(field, config, area);
 
         var rows = new TerrainScatterRows();
@@ -84,7 +84,7 @@ internal static unsafe class TerrainNativeScatter
                 overrides = overridePointer,
                 override_count = (uint)overrides.Count,
             };
-            return Read(document.Token, &desc, rows, &khaoz_terrain_scatter);
+            return Read(read.Lease, &desc, rows, &khaoz_terrain_scatter);
         }
     }
 
@@ -97,8 +97,8 @@ internal static unsafe class TerrainNativeScatter
         if (hosts is not PropPlacement[] && hosts.GetType() != typeof(List<PropPlacement>))
             return TerrainManagedExtensions.GenerateCompanions(field, hosts, config);
 
-        using var document = field.View.Handle.Borrow();
-        if (field.View.Prepare(document.Token, out _) || config.HostKinds is null)
+        using var read = field.View.Read();
+        if (read.RequiresManaged || config.HostKinds is null)
             return TerrainManagedExtensions.GenerateCompanions(field, hosts, config);
 
         var rows = new TerrainScatterRows();
@@ -135,34 +135,26 @@ internal static unsafe class TerrainNativeScatter
                 kinds = kindPointer,
                 kind_count = (uint)rows.Kinds.Count,
             };
-            return Read(document.Token, &desc, rows, &khaoz_terrain_scatter_companions);
+            return Read(read.Lease, &desc, rows, &khaoz_terrain_scatter_companions);
         }
     }
 
-    private static List<PropPlacement> Read<T>(ulong document, T* desc, TerrainScatterRows rows,
+    private static List<PropPlacement> Read<T>(ulong lease, T* desc, TerrainScatterRows rows,
         delegate* managed<ulong, T*, khaoz_terrain_placement*, uint, khaoz_worldstore_change_counts*, int> query)
         where T : unmanaged
     {
-        ulong lease = TerrainNativeView.Lease(document);
-        try
+        khaoz_worldstore_change_counts counts;
+        int status = query(lease, desc, null, 0, &counts);
+        if (status != (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
         {
-            khaoz_worldstore_change_counts counts;
-            int status = query(lease, desc, null, 0, &counts);
-            if (status != (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
-            {
-                TerrainNativeView.Check(status);
-                return new List<PropPlacement>();
-            }
+            TerrainNativeView.Check(status);
+            return new List<PropPlacement>();
+        }
 
-            var placements = new khaoz_terrain_placement[checked((int)counts.required)];
-            fixed (khaoz_terrain_placement* output = placements)
-                TerrainNativeView.Check(query(lease, desc, output, (uint)placements.Length, &counts));
-            return rows.Decode(placements.AsSpan(0, (int)counts.written));
-        }
-        finally
-        {
-            khaoz_worldstore_release_lease(lease);
-        }
+        var placements = new khaoz_terrain_placement[checked((int)counts.required)];
+        fixed (khaoz_terrain_placement* output = placements)
+            TerrainNativeView.Check(query(lease, desc, output, (uint)placements.Length, &counts));
+        return rows.Decode(placements.AsSpan(0, (int)counts.written));
     }
 
     private static bool RequiresManagedAreas(ScatterConfig config)

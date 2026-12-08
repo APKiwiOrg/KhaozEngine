@@ -14,10 +14,13 @@ namespace KhaozEngine.Terrain
         {
             ArgumentNullException.ThrowIfNull(field);
             Validate(maxDistance, step, bisectIterations);
-            using var document = field.View.Handle.Borrow();
-            return field.View.Prepare(document.Token, out _)
-                ? RaycastCore(field.SampleHeight, origin, direction, maxDistance, out hit, step, bisectIterations)
-                : TerrainNativeView.Raycast(document.Token, origin, direction, maxDistance, out hit, step, bisectIterations);
+            using var read = field.View.Read();
+            if (!read.RequiresManaged)
+                return read.Raycast(origin, direction, maxDistance, out hit, step, bisectIterations);
+
+            float originHeight = TerrainManagedExtensions.SampleHeight(in read, read.Sculpt, origin.X, origin.Z);
+            return RaycastCore(field.SampleHeight, origin, direction, maxDistance, out hit, step, bisectIterations,
+                originHeight);
         }
 
         /// <summary>Marches and refines against a caller-supplied height function.</summary>
@@ -30,9 +33,9 @@ namespace KhaozEngine.Terrain
         }
 
         private static bool RaycastCore(Func<float, float, float> heightAt, Vector3 origin, Vector3 direction,
-            float maxDistance, out Vector3 hit, float step, int bisectIterations)
+            float maxDistance, out Vector3 hit, float step, int bisectIterations, float? originHeight = null)
         {
-            if (origin.Y - heightAt(origin.X, origin.Z) <= 0f)
+            if (origin.Y - (originHeight ?? heightAt(origin.X, origin.Z)) <= 0f)
             {
                 hit = origin;
                 return true;

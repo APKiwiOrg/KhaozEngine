@@ -13,23 +13,27 @@ internal sealed unsafe class TerrainNativeConfiguration(TerrainConfig config)
     internal bool IsCurrent(Publication current)
     {
         var inputs = ReadInputs();
-        return current.HasExtensions == inputs.HasExtensions && NativeInputsMatch(current, inputs);
+        return ManagedInputsMatch(current, inputs) && NativeInputsMatch(current.Native, inputs);
     }
 
-    internal Publication Synchronize(ulong token, Publication? current)
+    internal Publication Capture(Publication? current)
     {
         var inputs = ReadInputs();
-        if (current is not null && NativeInputsMatch(current, inputs))
-            return current.WithExtensions(inputs.HasExtensions);
+        if (current is not null && NativeInputsMatch(current.Native, inputs))
+            return ManagedInputsMatch(current, inputs)
+                ? current
+                : new(current.Native, inputs.Features, inputs.HasExtensions);
 
-        return Publish(token, inputs);
+        return new(Pack(inputs), inputs.Features, inputs.HasExtensions);
     }
+
+    private static bool ManagedInputsMatch(Publication current, Inputs inputs) =>
+        current.HasExtensions == inputs.HasExtensions && ReferenceEquals(current.Features, inputs.Features);
 
     private Inputs ReadInputs()
     {
         ITerrainFeature[] features = config.Features ?? [];
         bool hasExtensions = Array.Exists(features, static feature => !TerrainFeatureInterop.IsBuiltIn(feature));
-        ITerrainFeature[] nativeFeatures = hasExtensions ? [] : features;
         var settings = new khaoz_terrain_config_desc
         {
             byte_size = (uint)sizeof(khaoz_terrain_config_desc),
@@ -42,12 +46,12 @@ internal sealed unsafe class TerrainNativeConfiguration(TerrainConfig config)
             gentle_amplitude = config.GentleAmplitude,
             detail_frequency = config.DetailFrequency,
             band_count = (uint)_bands.Length,
-            feature_count = (uint)nativeFeatures.Length,
+            feature_count = hasExtensions ? 0u : (uint)features.Length,
         };
-        return new(settings, nativeFeatures, hasExtensions);
+        return new(settings, features, hasExtensions);
     }
 
-    private bool NativeInputsMatch(Publication current, Inputs inputs) =>
+    private bool NativeInputsMatch(NativeConfiguration current, Inputs inputs) =>
         SameBits(current.Settings, inputs.Settings) &&
         BandsMatch(current.Bands) && FeaturesMatch(current, inputs.NativeFeatures);
 
@@ -59,7 +63,7 @@ internal sealed unsafe class TerrainNativeConfiguration(TerrainConfig config)
         return true;
     }
 
-    private static bool FeaturesMatch(Publication current, ReadOnlySpan<ITerrainFeature> features)
+    private static bool FeaturesMatch(NativeConfiguration current, ReadOnlySpan<ITerrainFeature> features)
     {
         var publishedFeatures = current.Features;
         var publishedPasses = current.Passes;
@@ -80,7 +84,7 @@ internal sealed unsafe class TerrainNativeConfiguration(TerrainConfig config)
         return true;
     }
 
-    private Publication Publish(ulong token, Inputs inputs)
+    private NativeConfiguration Pack(Inputs inputs)
     {
         var nativeBands = new khaoz_terrain_biome_band[_bands.Length];
         for (int i = 0; i < _bands.Length; i++)
@@ -98,19 +102,7 @@ internal sealed unsafe class TerrainNativeConfiguration(TerrainConfig config)
         }
         khaoz_terrain_rim_pass[] nativePasses = passes.ToArray();
 
-        var desc = inputs.Settings;
-        fixed (khaoz_terrain_biome_band* bandsPointer = nativeBands)
-        fixed (khaoz_terrain_feature* featuresPointer = nativeFeatures)
-        fixed (khaoz_terrain_rim_pass* passesPointer = nativePasses)
-        {
-            desc.bands = bandsPointer;
-            desc.features = featuresPointer;
-            desc.passes = passesPointer;
-            desc.pass_count = (uint)nativePasses.Length;
-            TerrainNativeView.Check(khaoz_terrain_set_config(token, &desc));
-        }
-
-        return new(inputs.Settings, inputs.HasExtensions, nativeBands, nativeFeatures, nativePasses);
+        return new(inputs.Settings, nativeBands, nativeFeatures, nativePasses);
     }
 
     private static khaoz_terrain_biome_band Describe(BiomeBand band) => new()
@@ -125,19 +117,34 @@ internal sealed unsafe class TerrainNativeConfiguration(TerrainConfig config)
     private static bool SameBits<T>(in T left, in T right) where T : unmanaged =>
         MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in left)).SequenceEqual(MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in right)));
 
-    private readonly record struct Inputs(khaoz_terrain_config_desc Settings, ITerrainFeature[] NativeFeatures, bool HasExtensions);
+    private readonly record struct Inputs(khaoz_terrain_config_desc Settings, ITerrainFeature[] Features, bool HasExtensions)
+    {
+        internal ReadOnlySpan<ITerrainFeature> NativeFeatures => HasExtensions ? [] : Features;
+    }
 
-    internal sealed class Publication(khaoz_terrain_config_desc settings, bool hasExtensions,
+    internal sealed record Publication(NativeConfiguration Native, ITerrainFeature[] Features, bool HasExtensions);
+
+    internal sealed class NativeConfiguration(khaoz_terrain_config_desc settings,
         khaoz_terrain_biome_band[] bands, khaoz_terrain_feature[] features, khaoz_terrain_rim_pass[] passes)
     {
         internal khaoz_terrain_config_desc Settings { get; } = settings;
-        internal bool HasExtensions { get; } = hasExtensions;
         internal ReadOnlySpan<khaoz_terrain_biome_band> Bands => bands;
         internal ReadOnlySpan<khaoz_terrain_feature> Features => features;
         internal ReadOnlySpan<khaoz_terrain_rim_pass> Passes => passes;
 
-        internal Publication WithExtensions(bool extensions) => HasExtensions == extensions
-            ? this
-            : new(Settings, extensions, bands, features, passes);
+        internal void Publish(ulong token)
+        {
+            var desc = Settings;
+            fixed (khaoz_terrain_biome_band* bandsPointer = bands)
+            fixed (khaoz_terrain_feature* featuresPointer = features)
+            fixed (khaoz_terrain_rim_pass* passesPointer = passes)
+            {
+                desc.bands = bandsPointer;
+                desc.features = featuresPointer;
+                desc.passes = passesPointer;
+                desc.pass_count = (uint)passes.Length;
+                TerrainNativeView.Check(khaoz_terrain_set_config(token, &desc));
+            }
+        }
     }
 }

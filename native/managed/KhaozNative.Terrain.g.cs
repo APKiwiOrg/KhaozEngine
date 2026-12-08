@@ -833,6 +833,18 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_terrain_sample_field_lease([NativeTypeName("khaoz_worldstore_token")] ulong lease, float x, float z, [NativeTypeName("uint32_t")] uint channels, khaoz_terrain_field_sample* sample);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_terrain_ground_lease([NativeTypeName("khaoz_worldstore_token")] ulong lease, float x, float z, float max_slope_radians, [NativeTypeName("uint32_t")] uint channels, khaoz_terrain_ground_sample* sample);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_terrain_raycast_lease([NativeTypeName("khaoz_worldstore_token")] ulong lease, [NativeTypeName("const khaoz_terrain_ray_desc *")] khaoz_terrain_ray_desc* desc, khaoz_terrain_ray_hit* hit);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_terrain_apply_feature([NativeTypeName("const khaoz_terrain_feature *")] khaoz_terrain_feature* feature, [NativeTypeName("const khaoz_terrain_rim_pass *")] khaoz_terrain_rim_pass* passes, [NativeTypeName("uint32_t")] uint pass_count, float x, float z, float height, float* result);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

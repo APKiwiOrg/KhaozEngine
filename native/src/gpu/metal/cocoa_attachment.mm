@@ -28,6 +28,30 @@ bool is_kind(__unsafe_unretained id object, Class expected) {
                        operation);
 }
 
+char presentation_custody_key;
+
+void claim_presentation(void*& custody, id target) {
+    if (objc_getAssociatedObject(target, &presentation_custody_key) != nil)
+        gpu::refuse_window(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE,
+                           "The Cocoa presentation target already belongs to a GPU device", cocoa);
+    objc_setAssociatedObject(target, &presentation_custody_key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    custody = (__bridge_retained void*)target;
+}
+
+void release_presentation(void* custody) {
+    if (custody != nullptr)
+        objc_setAssociatedObject((__bridge_transfer id)custody, &presentation_custody_key, nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+NSWindow* borrowed_cocoa_window(const gpu::window_host& host) {
+    auto* __unsafe_unretained window = (__bridge NSWindow*)std::bit_cast<void*>(static_cast<uintptr_t>(host.window));
+    if (!is_kind(window, [NSWindow class]))
+        gpu::refuse_window(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_HANDLES,
+                           "The Cocoa handle must identify an NSWindow", cocoa);
+    return window;
+}
+
 } // namespace
 
 bool on_cocoa_main_thread() noexcept { return pthread_main_np() != 0; }
@@ -79,11 +103,7 @@ drawable_image next_cocoa_drawable(void* handle) {
 
 gpu::cocoa_window_target borrowed_cocoa_target(const gpu::window_host& host) {
     require_cocoa_main_thread();
-    auto* __unsafe_unretained window = (__bridge NSWindow*)std::bit_cast<void*>(static_cast<uintptr_t>(host.window));
-    if (!is_kind(window, [NSWindow class]))
-        gpu::refuse_window(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_HANDLES,
-                           "The Cocoa handle must identify an NSWindow", cocoa);
-    auto* view = window.contentView;
+    auto* view = borrowed_cocoa_window(host).contentView;
     if (view == nil)
         gpu::refuse_window(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING,
                            "The Cocoa window has no content view", cocoa, "contentView");
@@ -94,12 +114,15 @@ cocoa_attachment::cocoa_attachment(std::unique_ptr<gpu::window_lease> lease) : c
     require_cocoa_main_thread();
     lease_ = std::move(lease);
     @autoreleasepool {
+        const auto& host = lease_->host();
+        if (host.cocoa == borrowed_cocoa_target)
+            claim_presentation(window_, borrowed_cocoa_window(host));
         const auto target = lease_->cocoa_target();
         if (target.kind == gpu::cocoa_target_kind::metal_layer) {
             auto* __unsafe_unretained layer = (__bridge CAMetalLayer*)target.target;
             if (!is_kind(layer, [CAMetalLayer class]))
                 refuse_layer("The provider target must identify a CAMetalLayer", "cocoa_target");
-            layer_ = (__bridge_retained void*)layer;
+            claim_presentation(layer_, layer);
             return;
         }
 
@@ -107,12 +130,12 @@ cocoa_attachment::cocoa_attachment(std::unique_ptr<gpu::window_lease> lease) : c
         if (!is_kind(view, [NSView class]))
             gpu::refuse_window(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING,
                                "The Cocoa lease has no content view", cocoa, "cocoa_target");
-        view_ = (__bridge_retained void*)view;
+        claim_presentation(view_, view);
         auto* existing = view.layer;
         if (existing != nil) {
             if (!is_kind(existing, [CAMetalLayer class]))
                 refuse_layer("The Cocoa view already has an incompatible backing layer", "layer");
-            layer_ = (__bridge_retained void*)existing;
+            claim_presentation(layer_, existing);
             return;
         }
 
@@ -120,7 +143,7 @@ cocoa_attachment::cocoa_attachment(std::unique_ptr<gpu::window_lease> lease) : c
         auto* layer = [CAMetalLayer new];
         if (layer == nil)
             refuse_layer("The Cocoa view could not allocate a CAMetalLayer", "CAMetalLayer.new");
-        layer_ = (__bridge_retained void*)layer;
+        claim_presentation(layer_, layer);
         installed_ = true;
         try {
             // AppKit requires the layer before wantsLayer when the view hosts a caller-supplied layer.
@@ -138,7 +161,7 @@ cocoa_attachment::cocoa_attachment(std::unique_ptr<gpu::window_lease> lease) : c
 }
 
 cocoa_attachment::~cocoa_attachment() {
-    if (view_ == nullptr && layer_ == nullptr)
+    if (window_ == nullptr && view_ == nullptr && layer_ == nullptr)
         return;
     if (pthread_main_np() == 0)
         std::terminate();
@@ -146,8 +169,10 @@ cocoa_attachment::~cocoa_attachment() {
         // A checked restore already reported the host's final state, so teardown must not change it.
         if (!restore_checked_)
             static_cast<void>(rollback_operation());
-        static_cast<void>((__bridge_transfer CAMetalLayer*)layer_);
-        static_cast<void>((__bridge_transfer NSView*)view_);
+        lease_.reset();
+        release_presentation(layer_);
+        release_presentation(view_);
+        release_presentation(window_);
     }
 }
 
@@ -157,20 +182,31 @@ const char* cocoa_attachment::rollback_operation(bool allow_replacement) noexcep
     @autoreleasepool {
         auto* view = (__bridge NSView*)view_;
         auto* layer = (__bridge CAMetalLayer*)layer_;
-        auto* current = view.layer;
-        if (current != nil && current != layer) {
-            if (!allow_replacement)
+        const auto relinquish = [&](CALayer* current) -> const char* {
+            if (!allow_replacement && current != nil)
                 return "setLayer:";
             installed_ = false;
             return nullptr;
-        }
-        if (view.wantsLayer != wanted_layer_)
+        };
+        auto* current = view.layer;
+        if (current != layer && !(current == nil && hosting_restore_pending_))
+            return relinquish(current);
+        if (view.wantsLayer != wanted_layer_) {
             view.wantsLayer = wanted_layer_;
-        if (view.layer == layer)
+            current = view.layer;
+            if (current != nil && current != layer)
+                return relinquish(current);
+        }
+        if (current == layer) {
             view.layer = nil;
-        if (view.layer != nil)
-            return "setLayer:";
-        if (view.wantsLayer != wanted_layer_)
+            current = view.layer;
+            if (current == layer)
+                return "setLayer:";
+            if (current != nil)
+                return relinquish(current);
+        }
+        hosting_restore_pending_ = view.wantsLayer != wanted_layer_;
+        if (hosting_restore_pending_)
             return "setWantsLayer:";
         installed_ = false;
         return nullptr;

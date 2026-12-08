@@ -9,14 +9,62 @@
 
 #include <bit>
 
+@interface ControlledMetalDrawable : NSObject <CAMetalDrawable>
+@property(nonatomic, strong) id<CAMetalDrawable> nativeDrawable;
+@property(nonatomic) NSUInteger drawableID;
+@property(nonatomic, copy) MTLDrawablePresentedHandler handler;
+@end
+
+@implementation ControlledMetalDrawable
+- (id<MTLTexture>)texture {
+    return self.nativeDrawable.texture;
+}
+
+- (CAMetalLayer*)layer {
+    return self.nativeDrawable.layer;
+}
+
+- (CFTimeInterval)presentedTime {
+    return 0;
+}
+
+- (void)present {
+    [self.nativeDrawable present];
+}
+
+- (void)presentAtTime:(CFTimeInterval)time {
+    [self.nativeDrawable presentAtTime:time];
+}
+
+- (void)presentAfterMinimumDuration:(CFTimeInterval)duration {
+    [self.nativeDrawable presentAfterMinimumDuration:duration];
+}
+
+- (void)addPresentedHandler:(MTLDrawablePresentedHandler)handler {
+    self.handler = handler;
+}
+@end
+
 @interface MetalReceiptLayer : CAMetalLayer
 @property(nonatomic, strong) id<MTLSharedEvent> presentGate;
 @property(nonatomic, copy) void (^beforePresent)();
 @property(nonatomic) metal_test_drawable_binding scheduledPresent;
-@property(nonatomic) void* retirementTicket;
+@property(nonatomic) BOOL controlsPresentedHandler;
+@property(nonatomic) NSUInteger drawableSequence;
+@property(nonatomic, strong) ControlledMetalDrawable* observedDrawable;
 @end
 
 @implementation MetalReceiptLayer
+- (id<CAMetalDrawable>)nextDrawable {
+    auto drawable = [super nextDrawable];
+    if (drawable == nil || !self.controlsPresentedHandler)
+        return drawable;
+    auto* observed = [ControlledMetalDrawable new];
+    observed.nativeDrawable = drawable;
+    observed.drawableID = ++self.drawableSequence;
+    self.observedDrawable = observed;
+    return observed;
+}
 @end
 
 @interface MetalReceiptCommandBuffer : NSObject
@@ -30,7 +78,10 @@
         self.layer.beforePresent = nil;
         callback();
     }
-    [self.commands presentDrawable:drawable];
+    id<MTLDrawable> native = drawable;
+    if (self.layer.controlsPresentedHandler)
+        native = ((ControlledMetalDrawable*)drawable).nativeDrawable;
+    [self.commands presentDrawable:native];
     self.layer.scheduledPresent = metal_test_drawable_binding{
         drawable.drawableID, std::bit_cast<uintptr_t>((__bridge void*)self.commands.commandQueue)};
 }
@@ -54,13 +105,7 @@ NS::SharedPtr<MTL::CommandBuffer> observe_present_buffer(void* host, MTL::Comman
     return NS::TransferPtr((__bridge_retained MTL::CommandBuffer*)proxy);
 }
 
-void observe_test_retirement(void* host, MTL::CommandBuffer& buffer, const std::shared_ptr<std::atomic_bool>& retired) {
-    auto* layer = (__bridge MetalReceiptLayer*)host;
-    if (layer.retirementTicket != nullptr) {
-        *static_cast<std::shared_ptr<std::atomic_bool>*>(layer.retirementTicket) = retired;
-        layer.retirementTicket = nullptr;
-        return;
-    }
+void observe_test_retirement(void*, MTL::CommandBuffer& buffer, const std::shared_ptr<std::atomic_bool>& retired) {
     const auto complete = [retired] { retired->store(true); };
     buffer.addCompletedHandler(^(MTL::CommandBuffer*) {
       complete();
@@ -80,7 +125,8 @@ khaoz_gpu_handle create_window(const khaoz_gpu_device_windowed_desc& request, kh
         __unsafe_unretained id object = (__bridge id)std::bit_cast<void*>(static_cast<uintptr_t>(host.window));
         if (object_getClass(object) == [MetalReceiptLayer class]) {
             policy.decorate_present_buffer = observe_present_buffer;
-            policy.observe_retirement = observe_test_retirement;
+            if (!((MetalReceiptLayer*)object).controlsPresentedHandler)
+                policy.observe_retirement = observe_test_retirement;
         }
         host.cocoa = [](const window_host& owner) {
             return cocoa_window_target{cocoa_target_kind::metal_layer,
@@ -100,9 +146,31 @@ void khaoz_test_metal_before_present(void* host, void (^callback)()) {
     layer.beforePresent = callback;
 }
 
-void khaoz_test_metal_hold_drawable_retirement(void* host, std::shared_ptr<std::atomic_bool>& retirement) {
-    auto* layer = (__bridge MetalReceiptLayer*)host;
-    layer.retirementTicket = &retirement;
+void khaoz_test_metal_control_presented_handler(void* host) {
+    ((__bridge MetalReceiptLayer*)host).controlsPresentedHandler = YES;
+}
+
+void* khaoz_test_metal_take_observed_drawable(void* host) {
+    @autoreleasepool {
+        auto* layer = (__bridge MetalReceiptLayer*)host;
+        auto* drawable = layer.observedDrawable;
+        layer.observedDrawable = nil;
+        return (__bridge_retained void*)drawable;
+    }
+}
+
+void khaoz_test_metal_release_observed_drawable(void* drawable) {
+    static_cast<void>((__bridge_transfer ControlledMetalDrawable*)drawable);
+}
+
+bool khaoz_test_metal_deliver_presented(metal_test_presented_callback callback) {
+    const auto [source, reported] = callback;
+    auto* drawable = (__bridge ControlledMetalDrawable*)source;
+    auto handler = drawable.handler;
+    if (handler == nil)
+        return false;
+    handler((__bridge ControlledMetalDrawable*)reported);
+    return true;
 }
 
 void* KHAOZ_CALL khaoz_test_metal_hold_present(void* host) {

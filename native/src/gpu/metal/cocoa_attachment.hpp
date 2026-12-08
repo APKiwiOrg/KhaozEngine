@@ -29,10 +29,12 @@ class cocoa_attachment {
     const char* rollback_operation(bool allow_replacement = false) noexcept;
 
     std::unique_ptr<gpu::window_lease> lease_;
+    void* window_{};
     void* view_{};
     void* layer_{};
     bool installed_{};
     bool wanted_layer_{};
+    bool hosting_restore_pending_{};
     bool restore_checked_{};
 };
 

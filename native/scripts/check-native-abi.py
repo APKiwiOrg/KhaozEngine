@@ -505,6 +505,7 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE == 147, "gpu-reason-swapchain-copy-shape");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING == 148, "gpu-reason-window-cocoa-view-missing");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE == 149, "gpu-reason-window-cocoa-layer-unavailable");',
+        '_Static_assert(KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE == 150, "gpu-reason-window-cocoa-presentation-in-use");',
         '_Static_assert(KHAOZ_GPU_WINDOW_VSYNC == 1, "gpu-window-vsync");',
         '_Static_assert(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE == 2, "gpu-window-drawable-available");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_KIND == 125, "gpu-reason-window-kind");',

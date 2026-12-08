@@ -123,6 +123,12 @@ internal static unsafe class CppMetalWindowedDevice
                 Operation = Operation,
                 NativeOperation = Marshal.PtrToStringUTF8((nint)refusal.driver_call),
             },
+            KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE =>
+                new MetalBackendCreationStateException(PresentationTargetInUse, message)
+                {
+                    WindowKind = kind,
+                    Operation = Operation,
+                },
             KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE or KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE
                 => Unsupported(CandidateUnavailable, kind, message),
             KHAOZ_GPU_REASON_DESCRIPTOR or KHAOZ_GPU_REASON_INVALID_ARGUMENT =>

@@ -15,6 +15,7 @@
 @property(nonatomic) BOOL declinesLayer;
 @property(nonatomic) BOOL declinesRollback;
 @property(nonatomic) BOOL declinesRollbackOnce;
+@property(nonatomic, strong) CALayer* replacementDuringRollback;
 @end
 
 @implementation AttachmentTestView
@@ -30,6 +31,10 @@
     }
     if (wanted || !self.declinesRollback)
         [super setWantsLayer:wanted];
+    if (!wanted && self.replacementDuringRollback != nil) {
+        self.layer = self.replacementDuringRollback;
+        [super setWantsLayer:YES];
+    }
 }
 @end
 
@@ -209,7 +214,7 @@ TEST_SUITE("GpuCocoaAttachment") {
                                                            defer:YES];
             REQUIRE((window != nil));
             window.releasedWhenClosed = NO;
-            auto* view = [NSView new];
+            auto* view = [AttachmentTestView new];
             window.contentView = view;
             khaoz_gpu_device_windowed_desc request{};
             request.size = sizeof(request);
@@ -226,6 +231,13 @@ TEST_SUITE("GpuCocoaAttachment") {
             request.startup.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
             request.startup.backend = KHAOZ_GPU_BACKEND_METAL;
             request.startup.frames_in_flight = 2;
+            bool duplicate = false;
+            bool pending_close = false;
+            bool replaced_view = false;
+            SUBCASE("sequential opens") {}
+            SUBCASE("a second live device cannot adopt the installed layer") { duplicate = true; }
+            SUBCASE("a pending close keeps presentation custody") { duplicate = pending_close = true; }
+            SUBCASE("swapping the content view does not release window custody") { duplicate = replaced_view = true; }
             khaoz_gpu_handle previous{};
             for (unsigned attempt = 0; attempt < 2; ++attempt) {
                 khaoz_gpu_handle token{};
@@ -239,6 +251,33 @@ TEST_SUITE("GpuCocoaAttachment") {
                 REQUIRE(khaoz_gpu_device_read_presentation(token, &snapshot, nullptr) == KHAOZ_OK);
                 CHECK(snapshot.framebuffer != 0);
                 CHECK(snapshot.acquisitions == 0);
+                if (duplicate && attempt == 0) {
+                    auto* original_layer = view.layer;
+                    if (pending_close) {
+                        view.declinesRollback = YES;
+                        khaoz_gpu_refusal close{};
+                        REQUIRE(khaoz_gpu_device_destroy(token, &close) == KHAOZ_ERROR_FAULTED);
+                        CHECK(close.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+                    }
+                    auto* other_view = [NSView new];
+                    if (replaced_view)
+                        window.contentView = other_view;
+                    khaoz_gpu_handle second = 1;
+                    khaoz_gpu_refusal refused{};
+                    const auto status = khaoz_gpu_device_create_windowed(&request, &second, &refused);
+                    CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
+                    CHECK(second == 0);
+                    CHECK(refused.reason == KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE);
+                    CHECK(refused.actual_kind == KHAOZ_GPU_WINDOW_COCOA);
+                    CHECK(refused.invalid_value == KHAOZ_GPU_BACKEND_METAL);
+                    CHECK((view.layer == original_layer));
+                    CHECK((other_view.layer == nil));
+                    if (status == KHAOZ_OK)
+                        CHECK(khaoz_gpu_device_destroy(second, nullptr) == KHAOZ_OK);
+                    if (replaced_view)
+                        window.contentView = view;
+                    view.declinesRollback = NO;
+                }
                 REQUIRE(khaoz_gpu_device_destroy(token, nullptr) == KHAOZ_OK);
                 CHECK((window.contentView == view));
                 CHECK((view.layer == nil));
@@ -261,10 +300,27 @@ TEST_SUITE("GpuCocoaAttachment") {
             bool registry_failure = false;
             bool device_loss = false;
             bool replacement = false;
+            bool host_removed = false;
+            bool pending_hosting_restore = false;
+            CALayer* reentrant_replacement = nil;
             SUBCASE("the view refuses to detach") { view.declinesRollback = YES; }
             SUBCASE("the host replaced the attachment") {
                 view.layer = [CALayer layer];
                 replacement = true;
+            }
+            SUBCASE("the host removed the attachment and kept layer hosting enabled") {
+                view.layer = nil;
+                REQUIRE((view.layer == nil));
+                REQUIRE(view.wantsLayer);
+                host_removed = true;
+            }
+            SUBCASE("the host installs its own layer from the hosting setter") {
+                reentrant_replacement = [CALayer layer];
+                view.replacementDuringRollback = reentrant_replacement;
+            }
+            SUBCASE("the hosting setter refuses once after which restoration can finish") {
+                pending_hosting_restore = true;
+                view.declinesRollbackOnce = YES;
             }
             SUBCASE("registry reservation fails before revocation") { registry_failure = true; }
             SUBCASE("a device fault accompanies a detach refusal") {
@@ -280,16 +336,21 @@ TEST_SUITE("GpuCocoaAttachment") {
             khaoz_gpu_refusal refusal{};
             const auto close = khaoz_gpu_device_destroy(token, &refusal);
             const bool retry = host.held;
-            if (registry_failure || view.declinesRollback) {
+            if (registry_failure || view.declinesRollback || pending_hosting_restore) {
                 CHECK(close == KHAOZ_ERROR_FAULTED);
                 CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
                 CHECK(refusal.subject == token);
                 CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_COCOA);
                 CHECK(refusal.driver_result == (device_loss ? 7 : 0));
-                if (refusal.driver_call != nullptr)
-                    CHECK(std::string_view{refusal.driver_call} == (registry_failure ? "detach_device" : "setLayer:"));
-                else
-                    CHECK(refusal.driver_call != nullptr);
+                REQUIRE(refusal.driver_call != nullptr);
+                const auto* operation = registry_failure ? "detach_device" : "setLayer:";
+                if (pending_hosting_restore)
+                    operation = "setWantsLayer:";
+                CHECK(std::string_view{refusal.driver_call} == operation);
+                if (pending_hosting_restore) {
+                    CHECK((view.layer == nil));
+                    CHECK(view.wantsLayer);
+                }
                 CHECK(retry);
                 if (view.declinesRollback)
                     CHECK((view.layer == installed));
@@ -311,8 +372,14 @@ TEST_SUITE("GpuCocoaAttachment") {
             }
             CHECK_FALSE(host.held);
             CHECK(host.released_on_main);
-            CHECK((view.layer == (replacement ? installed : nil)));
-            if (replacement) {
+            auto* expected_layer = replacement ? installed : reentrant_replacement;
+            const bool keeps_hosting = host_removed || expected_layer != nil;
+            CHECK((view.layer == expected_layer));
+            CHECK((host.released_with_layer == expected_layer));
+            CHECK(view.wantsLayer == keeps_hosting);
+            CHECK(host.released_with_wants_layer == keeps_hosting);
+            view.replacementDuringRollback = nil;
+            if (keeps_hosting) {
                 view.wantsLayer = NO;
                 view.layer = nil;
             }

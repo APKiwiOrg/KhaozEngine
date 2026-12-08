@@ -100,7 +100,8 @@ The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`
 
 The C++ candidate checks borrowed Cocoa attachment on the AppKit main thread through the
 prepared window path. A missing host, wrong calling thread or unavailable layer reports its own
-`MetalBackendCreationRefusal`. The public managed provider returns `CandidateHeadlessOnly`
+`MetalBackendCreationRefusal`. A live presentation owner makes another open report
+`PresentationTargetInUse` with the Cocoa kind and creation operation. The public managed provider returns `CandidateHeadlessOnly`
 after admission while Cocoa presentation awaits qualification. The native candidate window
 fixture exercises a stable borrowed framebuffer, lazy acquisition and split recording through
 the ordinary command and device operations.
@@ -1391,6 +1392,7 @@ These backend policies use required reason enums and preserve the BCL base type,
 | `MetalBackendCreationArgumentException`, `MetalBackendCreationRefusal.ContentViewMissing` | Refuses a Cocoa window that has no content view. | `ParamName`, `WindowKind` |
 | `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.MachineUnsupported` | Refuses Metal creation when the machine probe reports a missing requirement. | `MissingRequirement`, `Backend` |
 | `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.NativeLayerUnavailable` | Refuses creation when a CAMetalLayer cannot be materialized. | `Detail`, `NativeClass` |
+| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.PresentationTargetInUse` | Refuses a competing native Cocoa presentation open. | `WindowKind`, `Operation` |
 | `MetalBackendCreationPlatformException`, `MetalBackendCreationRefusal.NativeResourceUnavailableOnPlatform` | Refuses constructing a native Metal resource on another platform. | `ResourceKind`, `RequiredOperatingSystem` |
 | `MetalBackendCreationPlatformException`, `MetalBackendCreationRefusal.OperatingSystemUnsupported` | Refuses native Metal creation off macOS. | `CreationPath`, `RequiredOperatingSystem` |
 | `MetalBackendCreationArgumentException`, `MetalBackendCreationRefusal.WindowHandleMissing` | Refuses a null Cocoa window handle. | `ParamName`, `WindowKind` |

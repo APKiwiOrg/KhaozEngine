@@ -1030,34 +1030,49 @@ TEST_SUITE("GpuMetalWindowFrames") {
             void* const host = (__bridge void*)layer;
             const auto request = window_request(layer);
             window_device window;
+            bool hold_present_buffer = false;
+            bool hold_drawable = false;
+            bool wrong_drawable_callback = false;
+            SUBCASE("the present buffer is still executing") { hold_present_buffer = true; }
+            SUBCASE("the earlier drawable is still retained") { hold_drawable = true; }
+            SUBCASE("the earlier handler reports a different drawable") {
+                hold_drawable = wrong_drawable_callback = true;
+            }
+            SUBCASE("both drawables retire") {}
+            if (!hold_present_buffer)
+                khaoz_test_metal_control_presented_handler(host);
             REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
             const auto owner = window.owner;
             const auto framebuffer = read_frame(owner).framebuffer;
-            bool hold_present_buffer = false;
-            bool hold_drawable = false;
-            SUBCASE("the present buffer is still executing") { hold_present_buffer = true; }
-            SUBCASE("an earlier drawable is still outstanding") { hold_drawable = true; }
-            SUBCASE("both drawables retire") {}
-            std::shared_ptr<std::atomic_bool> first_retirement;
-            if (hold_drawable)
-                khaoz_test_metal_hold_drawable_retirement(host, first_retirement);
+            const auto release = khaoz_test_metal_release_observed_drawable;
+            std::unique_ptr<void, decltype(release)> first(nullptr, release);
+            std::unique_ptr<void, decltype(release)> second(nullptr, release);
             std::unique_ptr<void, decltype(&khaoz_test_metal_release_commands)> gate(
                 hold_present_buffer ? khaoz_test_metal_hold_present(host) : nullptr, khaoz_test_metal_release_commands);
             clear_and_submit(owner, framebuffer);
             request_extent(owner, {48, 32});
             REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
             REQUIRE(khaoz_test_metal_wait_writer(owner, nullptr) == KHAOZ_OK);
-            if (hold_drawable)
-                REQUIRE(first_retirement != nullptr);
-            if (hold_present_buffer)
+            if (hold_present_buffer) {
                 REQUIRE(gate != nullptr);
-
-            if (!hold_present_buffer) {
+            } else {
+                first.reset(khaoz_test_metal_take_observed_drawable(host));
+                REQUIRE(first != nullptr);
                 REQUIRE(khaoz_test_metal_wait_present_buffer(owner));
                 clear_and_submit(owner, framebuffer);
                 REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
                 REQUIRE(khaoz_test_metal_wait_present_buffer(owner));
+                second.reset(khaoz_test_metal_take_observed_drawable(host));
+                REQUIRE(second != nullptr);
                 CHECK(read_frame(owner).presents == 2);
+                if (hold_drawable) {
+                    if (wrong_drawable_callback)
+                        REQUIRE(khaoz_test_metal_deliver_presented({.source = first.get(), .reported = second.get()}));
+                    REQUIRE(khaoz_test_metal_deliver_presented({.source = second.get(), .reported = second.get()}));
+                } else {
+                    first.reset();
+                    second.reset();
+                }
             }
 
             khaoz_gpu_refusal refusal{};
@@ -1065,8 +1080,7 @@ TEST_SUITE("GpuMetalWindowFrames") {
             if (status == KHAOZ_OK)
                 window.owner = 0;
             gate.reset();
-            if (first_retirement)
-                first_retirement->store(true);
+            first.reset();
 
             if (hold_present_buffer || hold_drawable) {
                 CHECK(status == KHAOZ_ERROR_FAULTED);

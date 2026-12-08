@@ -321,7 +321,9 @@ An admission-only call returns a zero device token after returning the lease. An
 window request opens the candidate device through the same Cocoa lease. Opening
 configures the layer on main with the selected Metal device, linear BGRA8, a two- or three-drawable
 pool matching the frames in flight, and the requested display sync. Framebuffer-only is the default.
-A provider-owned layer keeps its own geometry.
+A provider-owned layer keeps its own geometry. Cocoa presentation takes exclusive custody of the
+window and its attachment. A competing open reports `KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE`
+with the Cocoa kind and Metal backend. Custody remains held through an inconclusive close.
 
 Cocoa destroy runs on AppKit main. A host call in progress returns `WINDOW_QUEUE_BUSY` so the
 owner can retry. After close admits, new GPU work stays blocked across retries. Close waits for
@@ -332,7 +334,8 @@ after its writers complete. Close uses a bounded GPU wait and returns `WINDOW_CL
 while retirement or mandatory cleanup remains pending. The refusal identifies the device, Cocoa
 kind and outstanding operation, with any previously latched Metal error in `driver_result`.
 Retry on AppKit main with the host alive. Successful cleanup restores only an engine-installed
-layer still owned by the device and releases the view and lease on main. If there was a device
+layer still owned by the device. A layer the host has removed or replaced stays under host control.
+The attachment and lease are released on main. If there was a device
 fault, definitive teardown revokes the token before returning the original fault.
 
 The device owns one stable presentation framebuffer token. AppKit publishes the content view's backing

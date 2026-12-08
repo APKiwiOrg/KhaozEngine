@@ -117,8 +117,11 @@ public sealed class MetalCreationRefusalTests
         Assert.Equal(nameof(IGpuBackendProvider.CreateForWindow), failure.Operation);
     }
 
-    [Fact]
-    public unsafe void CandidateDistinguishesLayerRefusalFromProvisionalPresentation()
+    [Theory]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE, MetalBackendCreationRefusal.NativeLayerUnavailable)]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE, MetalBackendCreationRefusal.PresentationTargetInUse)]
+    public unsafe void CandidateDistinguishesLayerRefusalFromProvisionalPresentation(uint nativeReason,
+        MetalBackendCreationRefusal expected)
     {
         var native = new khaoz_gpu_refusal { reason = (uint)KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE };
         var provision = Assert.IsType<MetalBackendCreationUnsupportedException>(
@@ -127,16 +130,19 @@ public sealed class MetalCreationRefusalTests
         Assert.Equal(GpuWindowKind.Cocoa, provision.WindowKind);
         Assert.Equal(GpuBackendKind.MetalNative, provision.Backend);
 
-        native.reason = (uint)KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE;
+        native.reason = nativeReason;
         fixed (byte* operation = "setLayer:\0"u8)
         {
-            native.driver_call = (sbyte*)operation;
+            if (expected == MetalBackendCreationRefusal.NativeLayerUnavailable)
+                native.driver_call = (sbyte*)operation;
             var layer = Assert.IsType<MetalBackendCreationStateException>(
                 CppMetalWindowedDevice.ProjectRefusal(in native, "Cocoa layer unavailable."));
-            Assert.Equal(MetalBackendCreationRefusal.NativeLayerUnavailable, layer.Reason);
+            Assert.Equal(expected, layer.Reason);
             Assert.Equal(GpuWindowKind.Cocoa, layer.WindowKind);
-            Assert.Equal("CAMetalLayer", layer.NativeClass);
-            Assert.Equal("setLayer:", layer.NativeOperation);
+            Assert.Equal(nameof(IGpuBackendProvider.CreateForWindow), layer.Operation);
+            bool unavailable = expected == MetalBackendCreationRefusal.NativeLayerUnavailable;
+            Assert.Equal(unavailable ? "CAMetalLayer" : null, layer.NativeClass);
+            Assert.Equal(unavailable ? "setLayer:" : null, layer.NativeOperation);
         }
     }
 

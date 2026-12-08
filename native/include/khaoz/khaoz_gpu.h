@@ -259,7 +259,9 @@ enum khaoz_gpu_reason {
     /* actual_kind is Cocoa and invalid_value is the Metal backend. */
     /* driver_call contains the Cocoa selector or operation. */
     KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING = 148,
-    KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE = 149
+    KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE = 149,
+    /* actual_kind is Cocoa and invalid_value is Metal. The existing presentation owner keeps custody. */
+    KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE = 150
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -1409,7 +1411,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_swapchain_color(khaoz_
                                                                           khaoz_gpu_handle destination,
                                                                           khaoz_gpu_refusal* refusal);
 /* Call on the window owner thread and keep the borrowed handles live through device destruction. */
-/* Cocoa Metal requires an NSWindow on the AppKit main thread. Only Cocoa attachment admission is available. */
+/* Cocoa Metal requires an NSWindow on the AppKit main thread. A native open returns a device with exclusive custody. */
+/* WINDOW_ADMISSION_ONLY checks reversible attachment, returns the lease and writes a zero device token. */
 /* Reserve raw Cocoa handles for hosts that allow GPU attachment. Platform-owned windows use the platform tag. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_windowed(const khaoz_gpu_device_windowed_desc* request,
                                                                    khaoz_gpu_handle* device,

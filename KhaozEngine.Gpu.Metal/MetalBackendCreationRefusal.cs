@@ -35,4 +35,6 @@ public enum MetalBackendCreationRefusal
     InvalidWindowedOptions,
     /// <summary>The platform-owned window requires a native platform lease.</summary>
     PlatformWindowLeaseUnavailable,
+    /// <summary>The Cocoa presentation target already belongs to a live GPU device.</summary>
+    PresentationTargetInUse,
 }

@@ -15,7 +15,7 @@ public sealed class ContactTerrainAuthoredAddressTests
         var authored = ContactTerrainDistortedScene.Feature(0, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ);
         using var scene = new ContactTerrainDistortedScene([authored],
             ContactTerrainDistortedScene.Represented(authored, Vector3.Zero), 0, originalInterfaceOnly: true,
-            describe: (axis, face) => mismatched && axis == new Vector2(-0.5f, 0) ? face with { A = face.A + Vector3.UnitX } : face);
+            describe: (axis, face) => mismatched && axis == new Vector2(-0.5f, 0) ? face with { A = face.A + Vector3.UnitX } : face, world: ContactTerrainDistortedScene.CreateBepuControl());
         var options = new PhysicsNavBakeOptions(-0.625f, -0.125f, -0.375f, 0.125f, 0.25f, 2, 4, 0.75f, 4, 32);
         if (mismatched)
         {
@@ -36,7 +36,7 @@ public sealed class ContactTerrainAuthoredAddressTests
         var authored = ContactTerrainDistortedScene.Feature(0, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ);
         using var scene = new ContactTerrainDistortedScene([authored],
             ContactTerrainDistortedScene.Represented(authored, Vector3.Zero), drift, authoritative: true,
-            describe: (axis, face) => axis == new Vector2(-0.5f, 0) ? face with { A = face.A + Vector3.UnitX * (drift / 2) } : face);
+            describe: (axis, face) => axis == new Vector2(-0.5f, 0) ? face with { A = face.A + Vector3.UnitX * (drift / 2) } : face, world: ContactTerrainDistortedScene.CreateBepuControl());
         var options = new PhysicsNavBakeOptions(-0.625f, -0.125f, -0.375f, 0.125f, 0.25f, 2, 4, 0.75f, 4, 32);
         var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(options));
         Assert.Equal(PhysicsNavDescentEvidenceReason.IdentityUnavailable, error.Reason);
@@ -55,7 +55,7 @@ public sealed class ContactTerrainAuthoredAddressTests
             .. ContactTerrainDistortedScene.Represented(north, new(0, 0, -displacement)),
             .. ContactTerrainDistortedScene.Represented(south, Vector3.Zero),
         ];
-        using var scene = new ContactTerrainDistortedScene([north, south], represented, displacement, authoritative: authoritative);
+        using var scene = new ContactTerrainDistortedScene([north, south], represented, displacement, authoritative: authoritative, world: ContactTerrainDistortedScene.CreateBepuControl());
         var options = new PhysicsNavBakeOptions(-0.5f, -0.5f, 1.5f, 0.5f, 0.5f, 2, 4,
             ContactTerrainScene.Tuning.MaxSlopeRadians, 16, 64);
         if (authoritative)
@@ -79,7 +79,7 @@ public sealed class ContactTerrainAuthoredAddressTests
         var unique = ContactTerrainDistortedScene.Feature(1, new(-drift / 2, 0, 0), new(1.5f * drift, 0, 0), apex);
         var installed = ContactTerrainDistortedScene.Feature(0, Vector3.Zero, new(drift, 0, 0), apex);
         using var scene = new ContactTerrainDistortedScene([ambiguous, unique],
-            ContactTerrainDistortedScene.Represented(installed, Vector3.Zero), drift);
+            ContactTerrainDistortedScene.Represented(installed, Vector3.Zero), drift, world: ContactTerrainDistortedScene.CreateBepuControl());
         var options = new PhysicsNavBakeOptions(-0.5f, -1f, 0.5f, 0.5f, 0.5f, 2, 4, 0.75f, 16, 64);
         var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(options));
         Assert.Equal(PhysicsNavDescentEvidenceReason.IdentityUnavailable, error.Reason);

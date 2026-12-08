@@ -174,7 +174,7 @@ public sealed class ContactTerrainRepresentedWitnessTests
         var represented = authored.SelectMany((face, i) =>
             ContactTerrainDistortedScene.Represented(face, new(audits[i], 0, 0))).ToArray();
         using var scene = new ContactTerrainDistortedScene(authored, represented, Drift, authoritative: true,
-            adjacency: (first, second) => first == middle || second == middle, leafDrifts: audits);
+            adjacency: (first, second) => first == middle || second == middle, leafDrifts: audits, world: ContactTerrainDistortedScene.CreateBepuControl());
         var capture = scene.Capture(new(axis - half, -half, axis + half, half, 2 * half, 2, 4, 0.75f, 1, 3));
         var raw = Assert.Single(capture.RawBindings.ToArray());
         Assert.Equal(scene.AuthoredKey(witness), capture.Face(raw.Face).Key);
@@ -278,7 +278,7 @@ public sealed class ContactTerrainRepresentedWitnessTests
         var audits = new float[2];
         audits[downward] = Drift;
         using var scene = new ContactTerrainDistortedScene(authored, represented, Drift, authoritative: true,
-            adjacency: (_, _) => false, leafDrifts: audits);
+            adjacency: (_, _) => false, leafDrifts: audits, world: ContactTerrainDistortedScene.CreateBepuControl());
         const float half = Drift / 32;
         var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() =>
             scene.Capture(new(-half, -half, half, half, 2 * half, 2, 4, 0.75f, 1, 8)));
@@ -293,7 +293,8 @@ public sealed class ContactTerrainRepresentedWitnessTests
             [.. ContactTerrainDistortedScene.Represented(left, new(Drift / 2, Drift / 2, 0)),
                 .. ContactTerrainDistortedScene.Represented(right, Vector3.Zero)],
             Drift, authoritative: true, leafDrifts: [Drift, 0],
-            describe: (at, face) => at == new Vector2(Drift / 4, 0) ? describe(face) : face);
+            describe: (at, face) => at == new Vector2(Drift / 4, 0) ? describe(face) : face,
+            world: ContactTerrainDistortedScene.CreateBepuControl());
     }
 
     [Theory]
@@ -349,7 +350,7 @@ public sealed class ContactTerrainRepresentedWitnessTests
             {
                 if (axis == Vector2.Zero) features[0] = witness with { B = witness.B + shift / 4 };
                 return feature;
-            } : null, reread: reread);
+            } : null, reread: reread, world: ContactTerrainDistortedScene.CreateBepuControl());
     }
 
     private static ContactTerrainDistortedScene Diamond(System.Func<int, int, bool>? adjacency = null)
@@ -375,7 +376,8 @@ public sealed class ContactTerrainRepresentedWitnessTests
         var shift = new Vector3(Drift, 0, 0);
         return new([left, right],
             [.. ContactTerrainDistortedScene.Represented(left, shift), .. ContactTerrainDistortedScene.Represented(right, shift)],
-            Drift, joined, authoritative: true, leafDrifts: [Drift, Drift]);
+            Drift, joined, authoritative: true, leafDrifts: [Drift, Drift],
+            world: ContactTerrainDistortedScene.CreateBepuControl());
     }
 
     static PhysicsNavBakeOptions Aperture(float x, float z = 0) =>

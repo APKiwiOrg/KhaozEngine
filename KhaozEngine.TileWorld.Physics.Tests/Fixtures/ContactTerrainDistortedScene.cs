@@ -30,7 +30,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
         Func<Vector2, MovementSurfaceFeature, MovementSurfaceFeature>? describe = null, string? reread = null,
         IPhysicsWorld? world = null)
     {
-        _world = world ?? PhysicsBackendWorlds.Create(PhysicsBackend.Bepu, Vector3.Zero);
+        _world = world ?? PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         _authored = authored;
         _describe = describe;
         _joined = joined;
@@ -72,6 +72,8 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
         _context = new(_height, _normal, _world, null, null, null, null, registration, null);
         _evidence = new DriftEvidence((IPhysicsStaticEvidence)_world, drift, audits, firstLeaf, reread);
     }
+
+    internal static IPhysicsWorld CreateBepuControl() => PhysicsBackendWorlds.Create(PhysicsBackend.Bepu, Vector3.Zero);
 
     internal static MovementSurfaceFeature Feature(int part, Vector3 a, Vector3 b, Vector3 c) =>
         new(new("authored", 0, part), Owner, a, b, c, Vector3.UnitY);

@@ -156,6 +156,7 @@ public sealed class CertifiedCompoundSweepTests
             Clear(Read(world, new(MathF.BitDecrement(-0.375f), 0, 0), new(0, 0.125f, 0)), 0.125f);
             HitContains(Read(world, new(-1.375f, 0, 0), Vector3.UnitX), 1, 1);
             HitContains(Read(world, Vector3.Zero, Vector3.Zero), 0, 0);
+            HitContains(Read(world, new(98, 0.75f, 0.25f), new(4, 0, 0)), 1.75, 1.75);
         }
     }
 

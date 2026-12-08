@@ -143,7 +143,8 @@ if(BUILD_TESTING)
             MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame MetalSplitRetryProtectsEachSubmittedPrefix
             MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires
             MetalCocoaBackingChangeDuringAcquireSupersedesAnOlderPixelRequest
-            MetalCocoaSameSizeExposeInvalidatesAnAcquireInProgress MetalRejectsAnActualDrawableTextureOfTheWrongSize
+            MetalCocoaNestedNotificationsInvalidateAnAcquireInProgress MetalCocoaResamplesBoundsChangedByANestedResize
+            MetalCocoaInvalidatedMetricsRetryAtTheNextFrameBoundary MetalRejectsAnActualDrawableTextureOfTheWrongSize
             MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer MetalCocoaCloseRefusesFromAPresentCallback
             MetalCocoaCloseRetiresTheLeaseWithNoHostCall MetalCocoaPresentCompletesBeforeTheNextFrameWriter
             MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer

@@ -8,6 +8,11 @@ namespace khaoz::metal {
 
 class device_activity;
 
+struct cocoa_metrics_snapshot {
+    gpu::drawable_pixels pixels;
+    bool dirty{};
+};
+
 class cocoa_window_metrics {
   public:
     cocoa_window_metrics(void* view, gpu::drawable_pixels initial, device_activity&);
@@ -15,13 +20,13 @@ class cocoa_window_metrics {
     cocoa_window_metrics(const cocoa_window_metrics&) = delete;
     cocoa_window_metrics& operator=(const cocoa_window_metrics&) = delete;
 
-    gpu::drawable_pixels snapshot() const;
+    cocoa_metrics_snapshot snapshot() const;
     void refresh(const gpu::window_lease&);
-    void publish(gpu::drawable_pixels, bool renew);
+    void publish(gpu::drawable_pixels, bool renew, bool dirty);
 
   private:
     mutable std::mutex mutex_;
-    gpu::drawable_pixels pixels_;
+    cocoa_metrics_snapshot snapshot_;
     void* observer_{};
 };
 

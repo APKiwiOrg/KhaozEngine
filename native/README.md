@@ -310,12 +310,14 @@ A provider-owned layer keeps its own geometry.
 
 The device owns one stable presentation framebuffer token. AppKit publishes the content view's backing
 pixels, scale and drawable availability on main. Resize, backing and visibility changes publish new
-metrics. Restore and expose renew the host sequence at the same size. If an AppKit getter delivers
-either notification during sampling, the active sample includes the renewal in its publication.
-A hidden, minimized or occluded view can still have a positive pixel extent. The initial extent
-comes from the content view. Later pixel requests coalesce with live VSync requests. The owner
-applies them after scheduling the current frame's present, and a newer host snapshot supersedes an
-older pixel request.
+metrics. Restore and expose renew the host sequence at the same size. Any observed notification
+delivered during a sample invalidates the pass. The observer re-reads all metrics and renews the
+sequence when it publishes. If notifications invalidate all three passes, the observer publishes
+the last sample as dirty and retries at the next owner frame boundary. A dirty snapshot cannot
+admit a new drawable until sampling settles. A hidden, minimized or occluded view can still have
+a positive pixel extent. The initial extent comes from the content view. Later pixel requests
+coalesce with live VSync requests. The owner applies them after scheduling the current frame's
+present, and a newer host snapshot supersedes an older pixel request.
 
 The first drawable write acquires with the layer timeout enabled. Known unavailable views skip
 acquisition. A nil drawable or a texture that raced a host change or has the wrong pixel extent binds

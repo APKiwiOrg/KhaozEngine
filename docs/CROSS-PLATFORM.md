@@ -575,10 +575,12 @@ classifies the Objective-C class held by each observed device to check the tier.
 The Apple native test build includes the Cocoa frame fixture. Its CTest rows exercise the
 attached view under the Cocoa lease, late drawable acquisition on a real layer, and render
 readback from the fallback texture when the layer returns nil. They cover same-size restore, direct
-expose and expose delivered during an occlusion sample. They also cover a backing-scale change during
-acquire and an acquired texture with the wrong pixel dimensions. They check owner-thread close
-during worker acquisition, synchronous present callbacks and notification-driven sampling, then
-retry close after the host call returns. A writer paused at admission verifies that a winning
+expose, and nested delivery of each observed Cocoa notification. They verify a nested resize
+refreshes bounds before publication and that repeated invalidation defers acquisition until a stable
+boundary sample. They also cover a backing-scale change during acquire and an acquired texture
+with the wrong pixel dimensions. They check owner-thread close during worker acquisition,
+synchronous present callbacks and notification-driven sampling, then retry close after the host
+call returns. A writer paused at admission verifies that a winning
 close prevents entry to the layer. A resize can race a worker
 binding the borrowed framebuffer. A resize requested during present excludes the next acquire
 until the new extent applies. A shared event holds a later writer while the earlier present

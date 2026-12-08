@@ -10,11 +10,24 @@
 
 namespace {
 
+constexpr int max_metrics_passes = 3;
+
 uint32_t backing_pixels(double points, double scale) {
     const double pixels = points * scale;
     if (!(pixels > 0))
         return 0;
     return static_cast<uint32_t>(std::min(pixels, double{std::numeric_limits<uint32_t>::max()}));
+}
+
+khaoz::gpu::drawable_pixels read_metrics(NSView* view, NSWindow* window) {
+    const auto size = view.bounds.size;
+    const double reported = window.backingScaleFactor;
+    const double scale = std::isfinite(reported) && reported > 0 ? reported : 1;
+    const auto width = backing_pixels(size.width, scale);
+    const auto height = backing_pixels(size.height, scale);
+    const bool available = window != nil && view.window == window && window.visible && !window.miniaturized &&
+                           !view.hiddenOrHasHiddenAncestor && (window.occlusionState & NSWindowOcclusionStateVisible);
+    return {width, height, available && width != 0 && height != 0, 0, scale};
 }
 
 class metrics_sample {
@@ -24,17 +37,25 @@ class metrics_sample {
     metrics_sample(const metrics_sample&) = delete;
     metrics_sample& operator=(const metrics_sample&) = delete;
 
-    void include(NSNotification* notification) {
+    void renew_on_restore_or_expose(NSNotification* notification) {
         const auto name = notification.name;
         if ([name isEqualToString:NSWindowDidDeminiaturizeNotification] ||
             [name isEqualToString:NSWindowDidExposeNotification])
             renew_ = true;
     }
 
+    void invalidate() noexcept {
+        stale_ = true;
+        renew_ = true;
+    }
+
+    void begin_pass() noexcept { stale_ = false; }
+    bool stale() const noexcept { return stale_; }
     bool renews_sequence() const noexcept { return renew_; }
 
   private:
     metrics_sample*& active_;
+    bool stale_{};
     bool renew_{};
 };
 
@@ -91,24 +112,22 @@ class metrics_sample {
 - (void)sample:(NSNotification*)notification {
     khaoz::metal::require_cocoa_main_thread();
     if (_activeSample != nullptr) {
-        _activeSample->include(notification);
+        _activeSample->invalidate();
         return;
     }
     const khaoz::metal::cocoa_host_call sampling(*_activity, khaoz::metal::cocoa_host_operation::sample_metrics);
     if (!sampling)
         return;
     metrics_sample sample(_activeSample);
-    sample.include(notification);
-    auto* view = _view;
-    auto* window = _window;
-    const auto size = view.bounds.size;
-    const double reported = window.backingScaleFactor;
-    const double scale = std::isfinite(reported) && reported > 0 ? reported : 1;
-    const auto width = backing_pixels(size.width, scale);
-    const auto height = backing_pixels(size.height, scale);
-    const bool available = window != nil && view.window == window && window.visible && !window.miniaturized &&
-                           !view.hiddenOrHasHiddenAncestor && (window.occlusionState & NSWindowOcclusionStateVisible);
-    _publisher->publish({width, height, available && width != 0 && height != 0, 0, scale}, sample.renews_sequence());
+    sample.renew_on_restore_or_expose(notification);
+    khaoz::gpu::drawable_pixels next{};
+    for (int pass = 0; pass < max_metrics_passes; ++pass) {
+        sample.begin_pass();
+        next = read_metrics(_view, _window);
+        if (!sample.stale())
+            break;
+    }
+    _publisher->publish(next, sample.renews_sequence(), sample.stale());
 }
 
 @end
@@ -116,7 +135,7 @@ class metrics_sample {
 namespace khaoz::metal {
 
 cocoa_window_metrics::cocoa_window_metrics(void* view, gpu::drawable_pixels initial, device_activity& activity)
-    : pixels_(initial) {
+    : snapshot_{initial} {
     if (view != nullptr) {
         @autoreleasepool {
             auto* observer = [[KhaozCocoaWindowObserver alloc] initWithView:(__bridge NSView*)view
@@ -133,9 +152,11 @@ cocoa_window_metrics::~cocoa_window_metrics() {
     }
 }
 
-gpu::drawable_pixels cocoa_window_metrics::snapshot() const {
+cocoa_metrics_snapshot cocoa_window_metrics::snapshot() const {
     const std::lock_guard lock(mutex_);
-    return pixels_;
+    auto snapshot = snapshot_;
+    snapshot.pixels.available = snapshot.pixels.available && !snapshot.dirty;
+    return snapshot;
 }
 
 void cocoa_window_metrics::refresh(const gpu::window_lease& lease) {
@@ -145,19 +166,19 @@ void cocoa_window_metrics::refresh(const gpu::window_lease& lease) {
         } else {
             const auto pixels = lease.drawable();
             const std::lock_guard lock(mutex_);
-            pixels_ = pixels;
+            snapshot_ = {pixels};
         }
     }
 }
 
-void cocoa_window_metrics::publish(gpu::drawable_pixels next, bool renew) {
+void cocoa_window_metrics::publish(gpu::drawable_pixels next, bool renew, bool dirty) {
     const std::lock_guard lock(mutex_);
-    const auto& previous = pixels_;
-    if (!renew && next.width == previous.width && next.height == previous.height &&
+    const auto& previous = snapshot_.pixels;
+    if (!renew && dirty == snapshot_.dirty && next.width == previous.width && next.height == previous.height &&
         next.available == previous.available && next.backing_scale == previous.backing_scale)
         return;
     next.sequence = previous.sequence + 1;
-    pixels_ = next;
+    snapshot_ = {next, dirty};
 }
 
 } // namespace khaoz::metal

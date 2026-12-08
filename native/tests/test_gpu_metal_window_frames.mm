@@ -191,6 +191,24 @@ void notify(NSWindow* window, NSNotificationName name) {
     [[NSNotificationCenter defaultCenter] postNotificationName:name object:window];
 }
 
+void during_next_acquire(MetricsWindow* host, void (^action)(MetricsWindow*)) {
+    __weak MetricsWindow* weak_host = host;
+    __weak UnavailableMetalLayer* weak_layer = (UnavailableMetalLayer*)host.contentView.layer;
+    weak_layer.beforeAcquire = ^{
+      weak_layer.beforeAcquire = nil;
+      action(weak_host);
+    };
+}
+
+void during_metrics_sample(MetricsWindow* host, void (^action)(MetricsWindow*)) {
+    __weak MetricsWindow* weak_host = host;
+    host.beforeScaleQuery = ^{
+      weak_host.beforeScaleQuery = nil;
+      action(weak_host);
+    };
+    notify(host, NSWindowDidChangeOcclusionStateNotification);
+}
+
 struct writer_attempt {
     khaoz_gpu_handle list{};
     khaoz_status status{};
@@ -375,7 +393,59 @@ TEST_SUITE("GpuMetalWindowFrames") {
         }
     }
 
-    TEST_CASE("MetalCocoaSameSizeExposeInvalidatesAnAcquireInProgress") {
+    TEST_CASE("MetalCocoaNestedNotificationsInvalidateAnAcquireInProgress") {
+        const struct {
+            const char* label;
+            NSNotificationName notification;
+            bool nested;
+        } cases[] = {
+            {"Direct expose", NSWindowDidExposeNotification, false},
+            {"Expose during occlusion sampling", NSWindowDidExposeNotification, true},
+            {"Restore during occlusion sampling", NSWindowDidDeminiaturizeNotification, true},
+            {"Resize during occlusion sampling", NSWindowDidResizeNotification, true},
+            {"Backing change during occlusion sampling", NSWindowDidChangeBackingPropertiesNotification, true},
+            {"Occlusion change during occlusion sampling", NSWindowDidChangeOcclusionStateNotification, true},
+            {"Minimize during occlusion sampling", NSWindowDidMiniaturizeNotification, true},
+        };
+        for (const auto& row : cases) {
+            SUBCASE(row.label) {
+                @autoreleasepool {
+                    auto* host = observed_window(true);
+                    const auto request = attached_request(host, true);
+                    {
+                        window_device window;
+                        REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
+                        const auto old = read_frame(window.owner);
+                        const auto notification = row.notification;
+                        const auto nested = row.nested;
+                        during_next_acquire(host, ^(MetricsWindow* current) {
+                          if (nested) {
+                              during_metrics_sample(current, ^(MetricsWindow* sampling) {
+                                notify(sampling, notification);
+                              });
+                          } else {
+                              notify(current, notification);
+                          }
+                        });
+                        clear_and_submit(window.owner, old.framebuffer);
+                        CHECK(read_frame(window.owner).acquisitions == 0);
+                        REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                        const auto recovered = read_frame(window.owner);
+                        CHECK(recovered.presents == 0);
+                        CHECK(recovered.width == old.width);
+                        CHECK(recovered.height == old.height);
+                        clear_and_submit(window.owner, recovered.framebuffer);
+                        CHECK(read_frame(window.owner).acquisitions == 1);
+                        REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                        CHECK(read_frame(window.owner).presents == 1);
+                    }
+                    [host close];
+                }
+            }
+        }
+    }
+
+    TEST_CASE("MetalCocoaResamplesBoundsChangedByANestedResize") {
         @autoreleasepool {
             auto* host = observed_window(true);
             auto* layer = (UnavailableMetalLayer*)host.contentView.layer;
@@ -384,31 +454,70 @@ TEST_SUITE("GpuMetalWindowFrames") {
                 window_device window;
                 REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
                 const auto old = read_frame(window.owner);
+                during_next_acquire(host, ^(MetricsWindow* current) {
+                  during_metrics_sample(current, ^(MetricsWindow* sampling) {
+                    [sampling.contentView setBoundsSize:NSMakeSize(48, 36)];
+                    notify(sampling, NSWindowDidResizeNotification);
+                  });
+                });
+                clear_and_submit(window.owner, old.framebuffer);
+                CHECK(read_frame(window.owner).acquisitions == 0);
+
+                std::array<uint32_t, 2> expected{48, 36};
+                SUBCASE("Apply the new Cocoa extent") {}
+                SUBCASE("Keep an extent requested after the nested resize publishes") {
+                    expected = {52, 40};
+                    request_extent(window.owner, expected);
+                }
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                const auto resized = read_frame(window.owner);
+                CHECK(resized.framebuffer == old.framebuffer);
+                CHECK(resized.presents == 0);
+                CHECK(resized.width == expected[0]);
+                CHECK(resized.height == expected[1]);
+                clear_and_submit(window.owner, resized.framebuffer);
+                CHECK(read_frame(window.owner).acquisitions == 1);
+                CHECK(layer.textureSize.width == expected[0]);
+                CHECK(layer.textureSize.height == expected[1]);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                CHECK(read_frame(window.owner).presents == 1);
+            }
+            [host close];
+        }
+    }
+
+    TEST_CASE("MetalCocoaInvalidatedMetricsRetryAtTheNextFrameBoundary") {
+        @autoreleasepool {
+            auto* host = observed_window(true);
+            const auto request = attached_request(host, true);
+            {
+                window_device window;
+                REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
+                const auto old = read_frame(window.owner);
                 __weak MetricsWindow* weak_host = host;
-                __weak UnavailableMetalLayer* weak_layer = layer;
-                bool nested = false;
-                SUBCASE("Direct expose") {}
-                SUBCASE("Expose during occlusion sampling") { nested = true; }
-                layer.beforeAcquire = ^{
-                  weak_layer.beforeAcquire = nil;
-                  if (nested) {
-                      weak_host.beforeScaleQuery = ^{
-                        weak_host.beforeScaleQuery = nil;
-                        notify(weak_host, NSWindowDidExposeNotification);
-                      };
-                      notify(weak_host, NSWindowDidChangeOcclusionStateNotification);
-                  } else {
-                      notify(weak_host, NSWindowDidExposeNotification);
-                  }
-                };
+                __block int remaining_queries = 16;
+                during_next_acquire(host, ^(MetricsWindow* current) {
+                  current.beforeScaleQuery = ^{
+                    REQUIRE(remaining_queries-- > 0);
+                    notify(weak_host, NSWindowDidResizeNotification);
+                  };
+                  notify(current, NSWindowDidChangeOcclusionStateNotification);
+                });
                 clear_and_submit(window.owner, old.framebuffer);
                 CHECK(read_frame(window.owner).acquisitions == 0);
                 REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
-                const auto exposed = read_frame(window.owner);
-                CHECK(exposed.presents == 0);
-                CHECK(exposed.width == old.width);
-                CHECK(exposed.height == old.height);
-                clear_and_submit(window.owner, exposed.framebuffer);
+                CHECK(read_frame(window.owner).presents == 0);
+                host.beforeScaleQuery = nil;
+
+                clear_and_submit(window.owner, old.framebuffer);
+                CHECK(read_frame(window.owner).acquisitions == 0);
+                host.testScale = 2;
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                const auto recovered = read_frame(window.owner);
+                CHECK(recovered.presents == 0);
+                CHECK(recovered.width == 64);
+                CHECK(recovered.height == 48);
+                clear_and_submit(window.owner, recovered.framebuffer);
                 CHECK(read_frame(window.owner).acquisitions == 1);
                 REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
                 CHECK(read_frame(window.owner).presents == 1);

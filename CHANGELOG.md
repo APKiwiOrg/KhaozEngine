@@ -206,17 +206,18 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   are removed. Reference `KhaozEngine.Physics.Jolt` and create worlds with
   `JoltPhysicsWorld.Create(JoltWorldOptions.Default)`, which loads the `KhaozEngine.Native` library for the host
   RID. An unavailable runtime raises `PhysicsBackendUnavailableException` with a reason, runtime identifier and ABI
-  details. The Bepu constructor's solver substep count has no Jolt option, because Jolt runs four collision steps
-  per tick. Product CI qualifies the Jolt CPU library with profiling and debug rendering disabled. The NativeAOT probe
+  details. The Bepu constructor's `substepCount` and `velocityIterationCount` have no Jolt option, because Jolt runs
+  four collision steps per tick. Product CI qualifies the Jolt CPU library with profiling and debug rendering disabled. The NativeAOT probe
   publishes the Jolt head only, and the Showcase drops its `--physics` option.
   [Migrate from Bepu](docs/USING-KHAOZENGINE.md#migrate-from-bepu)
   [#2046](https://github.com/APKiwiOrg/KhaozEngine/issues/2046)
 - Release test builds require a staged host `khaoz_native` library, and `KE_NATIVE_PHYSICS` is gone. Physics tests
   construct Jolt and a missing library fails with the typed loader refusal. Cases that must run on every shipping
   native RID carry `[Trait("Category", "NativePhysics")]`.
-- Jolt support neighborhoods walk the represented triangle index of a selected mesh and charge work only for
-  triangles that can reach the probe, so a small neighborhood on a large mesh completes. The selected meshes may
-  hold up to 65,536 represented triangles in total, checked before any index is built.
+- Jolt support neighborhoods walk the represented triangle index of a selected mesh and skip subtrees proved out of
+  the probe's reach and inside the capture domain, so a small neighborhood on a large mesh completes. Triangles that
+  cannot be proved that way still count against the work budget. The selected meshes may hold up to 65,536
+  represented triangles in total, checked before any index is built.
   [#2159](https://github.com/APKiwiOrg/KhaozEngine/issues/2159)
 - Jolt certified capsule sweeps admit exact identity boxes by their exact outward enclosure instead of their padded
   published bounds, so a dense fringe of boxes the query cannot reach no longer exhausts the candidate budget.

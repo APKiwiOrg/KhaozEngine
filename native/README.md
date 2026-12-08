@@ -1178,7 +1178,7 @@ refusal also runs against the staged shipping library. The capture replay uses S
 dummy driver, which supports relative mouse mode.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Add `physics` after a path to select it only when the job stages the physics domain.
+project path per line. Every listed project runs against the job's staged shipping library.
 Each native RID job runs its selected projects against the staged shipping library.
 It sets `KE_NATIVE_TESTS=1` and uses the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.

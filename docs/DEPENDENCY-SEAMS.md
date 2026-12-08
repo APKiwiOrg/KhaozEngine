@@ -753,8 +753,8 @@ KhaozEngine.Movement -> KhaozEngine.Physics
 
 These forward edges compose the existing seams without adding a reverse edge to Navigation or Physics.
 Movement has no direct Primitives reference and carries no backend, input, rendering, ECS, NetWorld or
-TileWorld dependency. The caller chooses any physics backend. The nonpackable Movement test project
-references Movement, both physics adapters and TestSupport.Native for headless backend parity.
+TileWorld dependency. The caller composes the physics world. The nonpackable Movement test project
+references Movement, the Jolt adapter and TestSupport.Native to run headless against the native library.
 
 `MovementBody`, `ReachTarget` and `ReachGeometry` provide pure numeric 3D capsule, yawed-box and point
 reach. Capsule half-height includes its radius. Box yaw follows a physics pose about +Y. Distance and

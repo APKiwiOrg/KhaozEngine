@@ -250,7 +250,7 @@ probes and per-pose support admission use their own queries.
   `AssertFeatureCurrent(result, lease)` before publishing from it, and never consume it after the lease is
   disposed. A later lease of the same generation cannot revive it. Structural fields alone do not permit
   movement. Support eligibility is the caller's decision. The
-  [mesh proof](../docs/design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md) describes each backend's candidate ordering.
+  [mesh proof](../docs/design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md) describes the Jolt adapter's candidate ordering.
 - **`IPhysicsSupportNeighborhood`** - optional support neighborhood capability, separate from
   `IPhysicsCapsuleFeatures` and bound to leases and receivers the same way.
   `QuerySupportNeighborhood(lease, probe, pose, bandMetres, elements, joins, filter)` publishes every front-facing element of every selected static whose separation from an upright probe may be

@@ -43,7 +43,7 @@ internal static class ContactFollowupScenes
     /// <summary>A 1 m lying cylinder or capsule of <paramref name="radius"/> on the floor, a quarter turn about X or Z as
     /// installed floats. The direction crosses it: +X for a turn about X, +Z for a turn about Z.</summary>
     internal static (FootSupportScene Scene, StaticHandle Obstacle, Vector2 Direction) Log(bool capsule, float radius,
-        bool aboutX) => Log(capsule, radius, aboutX, PhysicsBackendWorlds.DefaultIsCandidate);
+        bool aboutX) => Log(capsule, radius, aboutX, true);
 
     internal static (FootSupportScene Scene, StaticHandle Obstacle, Vector2 Direction) Log(bool capsule, float radius,
         bool aboutX, bool candidate)
@@ -57,10 +57,10 @@ internal static class ContactFollowupScenes
 
     /// <summary>The oracle's support for <paramref name="query"/> over an identical plate installation.</summary>
     internal static FootprintOracleSupport PlateSupport(float pitch, bool compound, in FootSupportQuery query) =>
-        Oracle(PlateInstalls(pitch, compound), query, PhysicsBackendWorlds.DefaultIsCandidate);
+        Oracle(PlateInstalls(pitch, compound), query, true);
 
     /// <summary>The oracle's support for <paramref name="query"/> over an identical log installation.</summary>
-    internal static FootprintOracleSupport LogSupport(bool capsule, float radius, bool aboutX, in FootSupportQuery query, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) =>
+    internal static FootprintOracleSupport LogSupport(bool capsule, float radius, bool aboutX, in FootSupportQuery query, bool candidate = true) =>
         Oracle(LogInstalls(capsule, radius, aboutX, candidate), query, candidate);
 
     internal static FootprintOracleSupport CapsuleLogSupport(StaticHandle owner, float radius, bool aboutX,

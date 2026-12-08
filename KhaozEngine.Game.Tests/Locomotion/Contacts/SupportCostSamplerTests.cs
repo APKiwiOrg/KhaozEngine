@@ -49,10 +49,8 @@ public sealed class SupportCostSamplerTests
             Assert.True(allInvocationsIsolated, "Cold, priming and warm operations must share the checked no-GC region.");
             var whole = samples[0];
             Assert.Equal(whole.ColdEndState, whole.EndState);
-            // First use builds the floor's world form and every later call binds it. Every other counter repeats.
-            bool retainedWorldForm = whole.ScratchHighWaterBytes.HasValue;
-            Assert.Equal(!PhysicsBackendWorlds.DefaultIsCandidate, retainedWorldForm);
-            Assert.Equal(retainedWorldForm && whole.ColdCounts.Find > 0 ? 1 : 0, whole.ColdCounts.WorldFormBuilds);
+            Assert.Null(whole.ScratchHighWaterBytes);
+            Assert.Equal(0, whole.ColdCounts.WorldFormBuilds);
             Assert.Equal(0, whole.Counts.WorldFormBuilds);
             Assert.Equal(whole.ColdCounts with { WorldFormBuilds = 0 }, whole.Counts);
             Assert.Equal(whole.ColdQueries, whole.Queries);

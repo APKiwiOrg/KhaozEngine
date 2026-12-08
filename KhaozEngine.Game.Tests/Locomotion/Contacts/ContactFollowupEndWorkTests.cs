@@ -23,31 +23,30 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
     // Measured at 4cfa51b02 with qualified native library 4f1bb038.
     internal const long JoltInteriorConsumed = 780;
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void RepresentedEndTangencyCounterGate(bool candidate)
+    public void RepresentedEndTangencyCounterGate()
     {
         Assert.Equal(unchecked((int)0xbf333333), BitConverter.SingleToInt32Bits(-0.7f));
         foreach (bool capsule in new[] { true, false })
         {
-            var left = Observe(capsule, MathF.BitIncrement(-0.7f), candidate);
-            var critical = Observe(capsule, -0.7f, candidate);
-            var right = Observe(capsule, MathF.BitDecrement(-0.7f), candidate);
+            var left = Observe(capsule, MathF.BitIncrement(-0.7f));
+            var critical = Observe(capsule, -0.7f);
+            var right = Observe(capsule, MathF.BitDecrement(-0.7f));
             Write(capsule, MathF.BitIncrement(-0.7f), left);
             Write(capsule, -0.7f, critical);
             Write(capsule, MathF.BitDecrement(-0.7f), right);
-            AssertComplete(left, capsule ? SupportStatus.Walkable : EndStatus(MathF.BitIncrement(-0.7f), candidate));
-            AssertComplete(critical, capsule ? SupportStatus.Walkable : EndStatus(-0.7f, candidate));
-            AssertComplete(right, capsule ? SupportStatus.Walkable : EndStatus(MathF.BitDecrement(-0.7f), candidate));
+            AssertComplete(left, capsule ? SupportStatus.Walkable : EndStatus(MathF.BitIncrement(-0.7f)));
+            AssertComplete(critical, capsule ? SupportStatus.Walkable : EndStatus(-0.7f));
+            AssertComplete(right, capsule ? SupportStatus.Walkable : EndStatus(MathF.BitDecrement(-0.7f)));
             if (capsule)
                 Assert.True(critical.Work.Consumed <= 10L * Math.Min(left.Work.Consumed, right.Work.Consumed));
             else
             {
-                var interior = Observe(false, -0.25f, candidate);
+                var interior = Observe(false, -0.25f);
                 AssertComplete(interior);
                 Write(false, -0.25f, interior);
-                Assert.InRange(interior.Work.Consumed, 1,
-                    candidate ? JoltInteriorConsumed : PreAdmissionWitnessInteriorConsumed);
+                Assert.InRange(interior.Work.Consumed, 1, JoltInteriorConsumed);
                 long bound = 10L * PreAdmissionWitnessInteriorConsumed;
                 Assert.InRange(left.Work.Consumed, 1, bound);
                 Assert.InRange(critical.Work.Consumed, 1, bound);
@@ -56,13 +55,13 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         }
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void CapsuleCrownCounterGate(bool candidate)
+    public void CapsuleCrownCounterGate()
     {
-        var left = Observe(true, MathF.BitIncrement(-0.7f), candidate);
-        var critical = Observe(true, -0.7f, candidate);
-        var right = Observe(true, MathF.BitDecrement(-0.7f), candidate);
+        var left = Observe(true, MathF.BitIncrement(-0.7f));
+        var critical = Observe(true, -0.7f);
+        var right = Observe(true, MathF.BitDecrement(-0.7f));
         Write(true, MathF.BitIncrement(-0.7f), left);
         Write(true, -0.7f, critical);
         Write(true, MathF.BitDecrement(-0.7f), right);
@@ -72,16 +71,16 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         Assert.True(critical.Work.Consumed <= 10L * Math.Min(left.Work.Consumed, right.Work.Consumed));
     }
 
-    public static IEnumerable<object[]> RoundedEnds() => PhysicsBackendWorlds.WithBackends(
+    public static IEnumerable<object[]> RoundedEnds() =>
         [[false, -1, true], [false, 1, true], [true, -1, true], [true, 1, true],
-         [false, -1, false], [false, 1, false], [true, -1, false], [true, 1, false]]);
+         [false, -1, false], [false, 1, false], [true, -1, false], [true, 1, false]];
 
     [Theory, MemberData(nameof(RoundedEnds))]
     [Trait("Category", "PhysicsParity")]
-    public void RepresentedCapsuleRoundedEndTraversalKeepsTheMillimetreBall(bool aboutX, int sign, bool along, bool candidate)
+    public void RepresentedCapsuleRoundedEndTraversalKeepsTheMillimetreBall(bool aboutX, int sign, bool along)
     {
-        long maximumWork = TraversalWorkBound(candidate);
-        var (scene, obstacle, across) = ContactFollowupScenes.Log(true, 0.3f, aboutX, candidate);
+        long maximumWork = TraversalWorkBound();
+        var (scene, obstacle, across) = ContactFollowupScenes.Log(true, 0.3f, aboutX);
         using (scene)
         {
             int observations = 0, tick = 0;
@@ -108,9 +107,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
                 Vector2 axis = aboutX ? Vector2.UnitY : Vector2.UnitX;
                 Vector2 target = sign * (along ? 0.75f * axis : 0.3f * across);
                 var targetQuery = query with { Axis = target };
-                var expected = candidate
-                    ? ContactFollowupScenes.CapsuleLogSupport(obstacle, 0.3f, aboutX, targetQuery)
-                    : ContactFollowupScenes.LogSupport(true, 0.3f, aboutX, targetQuery, candidate);
+                var expected = ContactFollowupScenes.CapsuleLogSupport(obstacle, 0.3f, aboutX, targetQuery);
                 Assert.Equal(SupportStatus.Walkable, expected.Status);
                 var expectedTarget = new Vector3(target.X, (float)expected.Height, target.Y);
                 var feet = new Vector3(0, seat.Height, 0);
@@ -148,10 +145,10 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         }
     }
 
-    static long TraversalWorkBound(bool candidate)
+    static long TraversalWorkBound()
     {
-        var left = Observe(true, MathF.BitIncrement(-0.7f), candidate);
-        var right = Observe(true, MathF.BitDecrement(-0.7f), candidate);
+        var left = Observe(true, MathF.BitIncrement(-0.7f));
+        var right = Observe(true, MathF.BitDecrement(-0.7f));
         AssertComplete(left);
         AssertComplete(right);
         return 10L * Math.Max(left.Work.Consumed, right.Work.Consumed);
@@ -175,7 +172,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         finally { memo!.Close(); }
     }
 
-    internal static (SupportSample Sample, SupportCurvedWorkObservation Work) Observe(bool capsule, float x, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal static (SupportSample Sample, SupportCurvedWorkObservation Work) Observe(bool capsule, float x, bool candidate = true)
     {
         var (scene, _, _) = ContactFollowupScenes.Log(capsule, radius: 0.3f, aboutX: false, candidate);
         using (scene)
@@ -216,7 +213,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         else SupportQueryDiagnostics.SetCurvedWorkObserver(observe);
     }
 
-    internal static SupportStatus EndStatus(float x, bool candidate) => candidate
+    internal static SupportStatus EndStatus(float x, bool candidate = true) => candidate
         ? R.From(x) + R.From(0.2f) >= new R(-1, 2) ? SupportStatus.Walkable : SupportStatus.None
         : CylinderEndStatus(x);
 

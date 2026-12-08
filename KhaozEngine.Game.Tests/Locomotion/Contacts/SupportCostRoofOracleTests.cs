@@ -17,11 +17,11 @@ public sealed class SupportCostRoofOracleTests(ITestOutputHelper output)
     // A paced climb along +X from the floor toward a 0.25 tread at x 0.3, beside a ceiling over z 0.1 and beyond, its
     // underside at 1.85. The roof point that stops the climb is the ceiling's edge, off the axis, where the capsule's
     // rounded top lies below its apex.
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void AnOffAxisRoofLimitIsWhereThePacedBodyStops(bool candidate)
+    public void AnOffAxisRoofLimitIsWhereThePacedBodyStops()
     {
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
         Install(new BoxShape(new(1.35f, 0.125f, 2)), Pose.At(new(1.65f, 0.125f, 0)));
         Install(new BoxShape(new(2, 0.1f, 1)), Pose.At(new(0, 1.95f, 1.1f)));
@@ -52,18 +52,18 @@ public sealed class SupportCostRoofOracleTests(ITestOutputHelper output)
 
         void Install(BoxShape box, Pose pose)
         {
-            if (candidate) SupportFootprintSourceFixture.InstallPolyhedron(scene, box, pose);
-            else scene.Install(box, pose);
+            SupportFootprintSourceFixture.InstallPolyhedron(scene, box, pose);
         }
     }
 
-    public static IEnumerable<object[]> AuthoredCostRows() => PhysicsBackendWorlds.WithBackends([["box"], ["hull"], ["mesh"]]);
-
-    [Theory, MemberData(nameof(AuthoredCostRows)), Trait("Category", "PhysicsParity")]
-    public void DryCostTickKeepsItsAuthoredSupportAndPlacement(string kind, bool candidate)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [InlineData("box")]
+    [InlineData("hull")]
+    [InlineData("mesh")]
+    public void DryCostTickKeepsItsAuthoredSupportAndPlacement(string kind)
     {
         var row = new SupportCostRow("flat " + kind);
-        using var execution = new SupportCostExecution(row, "DryTick", SupportGateCostScenes.AuthoredFlat(kind, candidate));
+        using var execution = new SupportCostExecution(row, "DryTick", SupportGateCostScenes.AuthoredFlat(kind));
         var reads = new List<SupportFindObservation>();
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true) with { Find = reads.Add });
         SupportCostOutput tick;

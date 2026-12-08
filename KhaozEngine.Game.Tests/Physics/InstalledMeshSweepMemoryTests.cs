@@ -35,6 +35,8 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
         HitContains(first, 1.25, 1.25);
         SameBits(first, Sweep(world));
         Assert.True(installed.Value > warm.Value);
+        // ABI 25 ARM64 capture from 1b2bae9904f42936d16af71f5289e6970a93a2c6 with capture patch SHA-256
+        // 35a3d9a8c870d90d357a8da34956f4a1a3f955758d2269684a77cc1733534dde.
         Assert.True(unswept < 640, $"Unswept mesh allocated {unswept:F3} B/triangle, budget 640.");
         Assert.True(swept < 768, $"Swept mesh allocated {swept:F3} B/triangle, budget 768.");
     }

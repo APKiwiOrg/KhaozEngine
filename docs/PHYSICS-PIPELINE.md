@@ -75,6 +75,10 @@ perpendicular to the ray. Near a shared edge, it uses the incident triangle whos
 most opposes the ray. It retains the solver's hit point and distance and reports the chosen
 triangle's authored identity.
 
+Whole-map evidence capture uses a bounded geometry allowance tied to the requested feature limit.
+Descent capture reports its refusal reason and backend status, with grid coordinates for failures
+within an individual column.
+
 ### Jolt box faces
 
 For an upright capsule at the interior of a Jolt box face, the raw query answers from the ideal face

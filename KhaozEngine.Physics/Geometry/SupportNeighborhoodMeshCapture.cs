@@ -6,6 +6,18 @@ internal static class SupportNeighborhoodMeshCapture
 {
     internal const int MaximumTraversalNodes = 65_536;
 
+    internal static bool FitsIndexBudget(ReadOnlySpan<AdmittedColliderLeaf> leaves, ReadOnlySpan<int> candidates)
+    {
+        int remaining = CapsuleFeatureMesh.MaximumTriangles;
+        foreach (int candidate in candidates)
+        {
+            if (leaves[candidate].Represented is not SnapshotMeshShape mesh) continue;
+            remaining -= mesh.Indices.Length / 3;
+            if (remaining < 0) return false;
+        }
+        return true;
+    }
+
     internal static CapsuleFeatureStatus Collect(in AdmittedColliderLeaf leaf, SnapshotMeshShape mesh,
         SupportNeighborhoodProof proof, ref int remainingNodes, ref int work)
     {

@@ -64,8 +64,12 @@ internal static partial class PhysicsProofQueries
         PhysicsAabb bounds = SupportNeighborhoodProof.CandidateBounds(probe, pose, bandMetres);
         var status = input.ForStaticSupport().Collect(bounds, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return SupportNeighborhoodResult.Refused(FeatureStatus(status));
+        var selected = candidates[..count];
+        if (!SupportNeighborhoodMeshCapture.FitsIndexBudget(input.Leaves, selected))
+            return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.Unresolved);
+
         int work = count, remainingMeshNodes = SupportNeighborhoodMeshCapture.MaximumTraversalNodes;
-        foreach (int candidate in candidates[..count])
+        foreach (int candidate in selected)
         {
             ref readonly var leaf = ref input.Leaves[candidate];
             scratch.Polygons.Clear();

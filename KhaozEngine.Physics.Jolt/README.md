@@ -98,9 +98,12 @@ Successful world and view read leases contribute to the active support query cap
 
 Large support meshes use the represented triangle bounds index to crop proposals, footprints and
 neighborhoods before polygon construction. A neighborhood charges triangles whose outward bounds can
-reach the probe or whose geometry domain needs validation. A neighborhood that exhausts its work
+reach the probe or whose geometry domain needs validation. The selected meshes may contain up to
+65,536 represented triangles in total, regardless of whether their indexes are already cached.
+Index admission happens before any triangle index is built. A neighborhood that exhausts a work
 budget refuses without writing elements or joins. Downward proposals can pass a back-facing
-triangle when the stationary capsule axis is proved entirely behind it. Raw mesh rays keep their one-sided behaviour. See the
+triangle when the stationary capsule axis is proved entirely behind it. Raw mesh rays keep their
+one-sided behaviour. See the
 [physics pipeline](../docs/PHYSICS-PIPELINE.md#evidence-and-certification).
 
 Contact evidence reuses the world's query workspace on each reader thread. Warm reads

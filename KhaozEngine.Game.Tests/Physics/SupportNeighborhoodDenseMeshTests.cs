@@ -45,6 +45,26 @@ public sealed class SupportNeighborhoodDenseMeshTests
     }
 
     [NativeFact]
+    public void ExactReachIncludesTheTriangleAtTheClosedBoundary()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
+        StaticHandle mesh = AddMesh(world, [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
+            new(8, 0, -1), new(10, 0, -1), new(8, 0, 1)]);
+        using var lease = world.AcquireQueryReadLease();
+        SupportElement[] elements = new SupportElement[2];
+        ulong[] joins = new ulong[2];
+
+        var result = world.QuerySupportNeighborhood(lease, new CapsuleShape(0.25f, 0),
+            Pose.At(new(-0.5f, 0.2578125f, -0.5f)), 0.0078125f, elements, joins);
+
+        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        world.AssertNeighborhoodCurrent(result, lease);
+        SupportElement boundary = Assert.Single(elements[..result.Elements]);
+        Assert.Equal(mesh, boundary.Static);
+        Assert.Equal(0, boundary.ElementId);
+    }
+
+    [NativeFact]
     public void DenseReachableTrianglesRefuseWithoutWritingTheNeighborhood()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });

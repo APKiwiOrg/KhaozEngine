@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Movement.CornerFeatureOracle;
@@ -49,12 +48,12 @@ internal sealed class CornerFeatureControlScene : IDisposable
                 ExpectedEligibility = true;
                 break;
             case "ridge":
-                // Two near-flat incident planes have unit normals (+/-5/13,12/13,0).
-                // They meet at a genuine convex ridge, but neither is a sole supporting top.
+                // The distant triangle fixes the decoder scale without touching the ridge aperture.
                 triangles =
                 [
                     new(new(0, 0, -2), new(0, 0, 2), new(-1.5f, -0.625f, -2)),
                     new(new(0, 0, 2), new(0, 0, -2), new(1.5f, -0.625f, -2)),
+                    new(new(2, -0.625f, -2), new(EncodedMaximum(-1.5f), -0.625f, -2), new(2, -0.625f, 2)),
                 ];
                 shape = Mesh(triangles);
                 controls =
@@ -81,7 +80,7 @@ internal sealed class CornerFeatureControlScene : IDisposable
                 triangles =
                 [
                     new(new(-2, 0, -2), new(-5f / 32, 0, -2), new(-5f / 32, 0, 2)),
-                    new(new(5f / 32, 0, -2), new(2, 0, -2), new(5f / 32, 0, 2)),
+                    new(new(5f / 32, 0, -2), new(EncodedMaximum(-2), 0, -2), new(5f / 32, 0, 2)),
                 ];
                 shape = Mesh(triangles);
                 controls = [new(new(-0.5f, 0, -1), Vector3.UnitY), new(new(0.5f, 0, -1), Vector3.UnitY)];
@@ -132,9 +131,7 @@ internal sealed class CornerFeatureControlScene : IDisposable
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(fixture));
         }
-        World = fixture is "competing" or "ridge"
-            ? new BepuPhysicsWorld(Vector3.Zero)
-            : PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        World = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Install(shape, triangles, controls);
     }
 
@@ -160,9 +157,7 @@ internal sealed class CornerFeatureControlScene : IDisposable
             Assert.Same(World, Lease.SourceWorld);
             Assert.Same(World, View.SourceWorld);
             Assert.Equal(Vector3.Zero, Lease.Origin);
-            if (triangles is not null && World is BepuPhysicsWorld bepu)
-                AssertInstalledMesh(bepu, Pose.Identity, triangles);
-            else if (triangles is not null)
+            if (triangles is not null)
             {
                 Vector3 minimum = new(float.PositiveInfinity), maximum = new(float.NegativeInfinity);
                 foreach (var triangle in triangles)
@@ -205,6 +200,8 @@ internal sealed class CornerFeatureControlScene : IDisposable
         Lease.AssertCurrent();
         return result;
     }
+
+    static float EncodedMaximum(float minimum) => minimum + MathF.ScaleB((1 << 21) - 1, -19);
 
     internal static Triangle Top() => new(new(0, 0, -2), new(2, 0, -2), new(0, 0, 2));
     static RayControl TopControl() => new(new(0.5f, 0, -1), Vector3.UnitY);

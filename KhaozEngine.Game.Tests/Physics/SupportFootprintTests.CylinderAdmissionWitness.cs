@@ -155,18 +155,20 @@ public partial class SupportFootprintTests
     [InlineData(true, true)]
     public void CylinderAdmissionWitnessNeverCertifiesTheWrongInstalledQuarterTurnPart(bool aboutX, bool inverted)
     {
-        using var scene = new SupportFootprintScene(candidate: false);
-        float angle = inverted ? MathF.BitIncrement(MathF.PI / 2) : MathF.PI / 2;
-        StaticHandle owner = InstallLyingLog(scene, false, 0.3f,
-            Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, angle));
-        var part = scene.CurvedParts(owner)[0];
+        using var scene = new SupportFootprintScene();
+        var shape = new CylinderShape(0.3f, 1);
+        var rotation = AdjacentQuarterTurn(aboutX, inverted);
+        var pose = new Pose(new Vector3(0, 0.3f, 0) - Vector3.Transform(new Vector3(0, 0.5f, 0), rotation), rotation);
+        StaticHandle owner = scene.InstallCurvedFixture(shape, pose);
+        var part = SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, shape, pose)
+            .Single(value => value.Tangent.Surface == OracleSurface.CylinderSide);
         int ySign = inverted ? -1 : 1;
         Assert.True(ySign > 0 ? part.Axis.Y.Lower > R.Zero : part.Axis.Y.Upper < R.Zero);
         B along = aboutX ? part.Axis.Z : part.Axis.X;
         int alongSign = along.Lower > R.Zero ? 1 : -1;
         B u = (B)new R(alongSign, 1) * along;
         var geometry = new SupportTiltedCurvedGeometry(NewCurvedWork());
-        Assert.True(geometry.Begin(CrownLeaf(scene, owner), 0, 0, 0.01));
+        Assert.True(geometry.Begin(JoltPlacedCurvedLeaf(shape, pose), 0, 0, 0.01));
         foreach (int end in new[] { -1, 1 })
         {
             B t = new R(end, 1) * part.Half;

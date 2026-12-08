@@ -2,17 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
-using BepuCompound = BepuPhysics.Collidables.Compound;
 using P = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Point;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
-using RigidPose = BepuPhysics.RigidPose;
-using TypedIndex = BepuPhysics.Collidables.TypedIndex;
 using V = KhaozEngine.Tests.Physics.InstalledPoseOracle.V;
 
 namespace KhaozEngine.Tests.Physics;
@@ -119,9 +114,10 @@ public partial class SupportFootprintTests
         Vector3 centre = new(0, 1, 0);
         // The engine cylinder is placed at its base.
         Vector3 position = cylinder ? centre - Vector3.Transform(new Vector3(0, 0.5f, 0), rotation) : centre;
-        using var scene = new SupportFootprintScene(candidate: false);
-        StaticHandle owner = scene.InstallCurvedFixture(shape, new(position, rotation));
-        SupportCurvedLeaf leaf = CheckRepresentedCapture(scene, owner, 0);
+        using var scene = new SupportFootprintScene();
+        var pose = new Pose(position, rotation);
+        StaticHandle owner = scene.InstallCurvedFixture(shape, pose);
+        SupportCurvedLeaf leaf = CheckRepresentedCapture(scene, owner, shape, pose);
         bool tilted = row.StartsWith("tilt", StringComparison.Ordinal);
         bool boundary = row.StartsWith("boundary", StringComparison.Ordinal);
         Assert.Equal(boundary ? 0 : BitConverter.SingleToInt32Bits(leaf.SourceColumn.Y),
@@ -139,9 +135,9 @@ public partial class SupportFootprintTests
         // The two tilts mirror each other about X, and so do their queries.
         var query = new FootSupportQuery(new(row == "tilt-negative" ? -0.05f : 0.05f, 0.05f), top, 0.2f, 0.4f, 0.4f,
             MathF.Cos(MathF.PI / 4));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         CheckRepresentedFootprint(scene, owner, leaf, FootSupport.DescribeFootprint(query), lease, out _, !tilted);
-        SupportSample sample = FootSupport.Find(null, scene.World, lease, query);
+        SupportSample sample = FootSupport.Find(null, scene.Physics, lease, query);
         Assert.Equal(SupportStatus.Walkable, sample.Status);
         Assert.Equal(owner, sample.Static);
         Assert.InRange(sample.HeightError, 0f, 0.0005f);
@@ -162,22 +158,23 @@ public partial class SupportFootprintTests
     [InlineData(true, 0.1f, 1f)]
     public void RepresentedCurvedBoundaryPoseCertifiesInTheHorizontalStratum(bool capsule, float z, float cosine)
     {
-        using var scene = new SupportFootprintScene(candidate: false);
+        using var scene = new SupportFootprintScene();
         var orientation = new Quaternion(0.6f, 0, 0.3741657f, 0.70710677f);
         Vector3 centre = new(0, -0.25f, 0);
-        BepuCompound.GetWorldPose(new(new Vector3(0, 0.5f, 0), Quaternion.Identity), new(Vector3.Zero, orientation),
-            out RigidPose lift);
-        StaticHandle owner = scene.InstallCurvedFixture(capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1),
-            new(capsule ? centre : centre - lift.Position, orientation));
-        SupportCurvedLeaf leaf = CheckRepresentedCapture(scene, owner, 0);
+        PhysicsShape shape = capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1);
+        Pose lift = Assert.Single(JoltCurvedInstallationOracle.Place(JoltCurvedInstallationOracle.Flatten(shape),
+            new(Vector3.Zero, orientation)));
+        var pose = new Pose(centre - lift.Position, orientation);
+        StaticHandle owner = scene.InstallCurvedFixture(shape, pose);
+        SupportCurvedLeaf leaf = CheckRepresentedCapture(scene, owner, shape, pose);
         Assert.Equal(0, BitConverter.SingleToInt32Bits(leaf.SourceColumn.Y));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         CheckRepresentedFootprint(scene, owner, leaf, Request(z: z, lower: -2, upper: 2, cosine: cosine), lease, out _,
             closedForm: true);
     }
 
     [Fact]
-    public void RepresentedCurvedColumnFeedsEverySupportRoleOnlyThroughTheSupportDoor()
+    public void RepresentedCurvedInstallsPublishBothSupportQueries()
     {
         Quaternion quarter = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
         Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6);
@@ -193,29 +190,20 @@ public partial class SupportFootprintTests
         ];
         foreach ((string name, PhysicsShape shape, Pose pose) in statics)
         {
-            using var scene = new SupportFootprintScene(candidate: false);
+            using var scene = new SupportFootprintScene();
             scene.Install(shape, pose);
-            using var lease = scene.World.AcquireQueryReadLease();
+            using var lease = scene.AcquireQueryReadLease();
             var members = new SupportFootprintMember[256];
             var elements = new SupportElement[256];
             var joins = new ulong[1024];
-            var dualAdmissions = new StrongBox<int>();
-            StrongBox<int>? prior = BepuInstalledPose.ObserveDualAdmissions(dualAdmissions);
-            SupportNeighborhoodResult neighborhood;
-            SupportFootprintResult footprint;
-            try
-            {
-                neighborhood = ((IPhysicsSupportNeighborhood)scene.World).QuerySupportNeighborhood(
-                    lease, new CapsuleShape(0.2f, 0.01f), Pose.At(new(0, 0.805f, 0)), 0.0001f, elements, joins);
-                footprint = Capability(scene.World).QuerySupportFootprint(lease, Request(z: 0.05f, lower: 0.2, upper: 0.8),
-                    members, joins);
-            }
-            finally { BepuInstalledPose.ObserveDualAdmissions(prior); }
+            var neighborhood = Assert.IsAssignableFrom<IPhysicsSupportNeighborhood>(scene.Physics).QuerySupportNeighborhood(
+                lease, new CapsuleShape(0.2f, 0.01f), Pose.At(new(0, 0.805f, 0)), 0.0001f, elements, joins);
+            var footprint = Capability(scene.Physics).QuerySupportFootprint(
+                lease, Request(z: 0.05f, lower: 0.2, upper: 0.8), members, joins);
             Assert.True(CapsuleFeatureStatus.Complete == neighborhood.Status, $"{name} neighborhood {neighborhood.Status}");
             Assert.True(neighborhood.Elements > 0, name);
             Assert.True(CapsuleFeatureStatus.Complete == footprint.Status, $"{name} footprint {footprint.Status}");
             Assert.True(footprint.Members > 0, name);
-            Assert.True(dualAdmissions.Value == 0, $"{name} reached {dualAdmissions.Value} dual admissions");
         }
     }
 
@@ -248,10 +236,13 @@ public partial class SupportFootprintTests
         GeometryVectorOutput published = GeometryVectorOperations.Publish(new(arithmetic.Bounds(u), arithmetic.Bounds(k),
             GeometryInterval.Exact(0)));
         Assert.True(published.IsResolved && published.Error > 0);
-        // A captured leaf of the same column keeps an outward, nonsingleton unit axis.
+        // Keep the historical represented column to exercise the same irrational-root bounds.
         var leaves = new List<SupportCurvedLeaf>();
-        Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodCurved.Leaf(SupportCurvedShape.Cylinder, 0.25f,
-            0.5f, new RigidPose(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2)), 0, leaves));
+        var pose = new Pose(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
+        var map = SupportFootprintSourceFixture.Map(pose);
+        Assert.Equal(CapsuleFeatureStatus.Complete, SupportCurvedGeometry.Leaf(SupportCurvedShape.Cylinder, 0.25f,
+            0.5f, pose.Position, 0, map, leaves));
+        Assert.Equal(column, Assert.Single(leaves).SourceColumn);
         Assert.True(Assert.Single(leaves).Axis.X.Lower < leaves[0].Axis.X.Upper);
         // Genuine bounded failure: an undecided constant expression beyond the compile ceiling refuses.
         int checkpoint = arithmetic.Checkpoint;
@@ -276,16 +267,6 @@ public partial class SupportFootprintTests
         Assert.Equal(GeometrySign.Zero, arithmetic.Sign(arithmetic.Subtract(arithmetic.Square(k), slope)));
     }
 
-    static StaticHandle InstallLyingLogCompound(SupportFootprintScene scene, bool capsule, float radius,
-        Quaternion rotation, bool reversed)
-    {
-        Vector3 centre = new(0, radius, 0);
-        Vector3 root = capsule ? centre : centre - Vector3.Transform(new Vector3(0, 0.5f, 0), rotation);
-        PhysicsShape log = capsule ? new CapsuleShape(radius, 1) : new CylinderShape(radius, 1);
-        var pose = new Pose(root, rotation);
-        return scene.InstallCurvedFixture(LyingLogCompound(log, pose, reversed, centre), pose);
-    }
-
     static CompoundShape LyingLogCompound(PhysicsShape log, Pose pose, bool reversed, Vector3 centre)
     {
         Vector3 beside = Vector3.Transform(new Vector3(1.5f, 0, 1.5f) + centre - pose.Position,
@@ -294,40 +275,23 @@ public partial class SupportFootprintTests
         return new(reversed ? [second, first] : [first, second]);
     }
 
-    // Both curved capture doors return the same leaf. Its source column is the represented Y of the actual
-    // installed leaf pose, bit for bit, and its unit axis encloses the exact normalization of that column.
-    static SupportCurvedLeaf CheckRepresentedCapture(SupportFootprintScene scene, StaticHandle owner, int leafId)
+    static SupportCurvedLeaf CheckRepresentedCapture(SupportFootprintScene scene, StaticHandle owner,
+        PhysicsShape shape, Pose authored)
     {
-        var simulation = SimulationOf(scene.World);
-        simulation.Statics.GetDescription(HandlesOf(scene.World)[owner.Value].Handle, out var description);
-        TypedIndex shape = description.Shape;
-        RigidPose installed = description.Pose;
-        if (shape.Type == default(BepuCompound).TypeId)
-        {
-            ref var child = ref simulation.Shapes.GetShape<BepuCompound>(shape.Index).Children[leafId];
-            BepuCompound.GetWorldPose(child.LocalPose, description.Pose, out installed);
-            shape = child.ShapeIndex;
-        }
-        var leaves = new List<SupportCurvedLeaf>();
-        Assert.Equal(CapsuleFeatureStatus.Complete,
-            SupportNeighborhoodCurved.Capture(simulation, description.Shape, description.Pose, leaves));
-        SupportCurvedLeaf leaf = Assert.Single(leaves, l => l.LeafId == leafId);
-        int[] expectedColumnBits = InstalledSupportPoseTests.CoefficientBits(installed.Orientation)[3..6];
+        var captured = SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, shape, authored)[0];
+        var placed = Assert.Single(JoltCurvedInstallationOracle.Place(JoltCurvedInstallationOracle.Flatten(shape), authored));
+        V column = InstalledPoseOracle.JoltRepresented(placed.Orientation).Y;
+        Vector3 encoded = column.AsSingle();
+        int[] expectedColumnBits = [BitConverter.SingleToInt32Bits(encoded.X),
+            BitConverter.SingleToInt32Bits(encoded.Y), BitConverter.SingleToInt32Bits(encoded.Z)];
+        var leaf = JoltPlacedCurvedLeaf(shape, authored);
         Assert.Equal(expectedColumnBits, ColumnBits(leaf));
-        V column = InstalledPoseOracle.Represented(installed.Orientation).Y;
-        B length = B.Root(column.LengthSquared);
-        var unit = new P((B)column.X / length, (B)column.Y / length, (B)column.Z / length);
-        bool axisEnclosureContainsIndependentNormalizedColumn =
-            R.From(leaf.Axis.X.Lower) <= unit.X.Lower && unit.X.Upper <= R.From(leaf.Axis.X.Upper) &&
-            R.From(leaf.Axis.Y.Lower) <= unit.Y.Lower && unit.Y.Upper <= R.From(leaf.Axis.Y.Upper) &&
-            R.From(leaf.Axis.Z.Lower) <= unit.Z.Lower && unit.Z.Upper <= R.From(leaf.Axis.Z.Upper);
-        Assert.True(axisEnclosureContainsIndependentNormalizedColumn);
-        Assert.Equal(FeaturePoint.Exact(installed.Position).Bounds, leaf.Centre);
-        var direct = new List<SupportCurvedLeaf>();
-        Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodCurved.Leaf(simulation, shape, installed, leafId, direct));
-        Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodCurved.Leaf(leaf.Shape, (float)leaf.Radius,
-            (float)leaf.HalfLength, installed, leafId, direct));
-        Assert.Equal(new[] { leaf, leaf }, direct);
+        bool containsNormalizedColumn =
+            R.From(leaf.Axis.X.Lower) <= captured.Axis.X.Lower && captured.Axis.X.Upper <= R.From(leaf.Axis.X.Upper) &&
+            R.From(leaf.Axis.Y.Lower) <= captured.Axis.Y.Lower && captured.Axis.Y.Upper <= R.From(leaf.Axis.Y.Upper) &&
+            R.From(leaf.Axis.Z.Lower) <= captured.Axis.Z.Lower && captured.Axis.Z.Upper <= R.From(leaf.Axis.Z.Upper);
+        Assert.True(containsNormalizedColumn);
+        Assert.Equal(FeaturePoint.Exact(placed.Position).Bounds, leaf.Centre);
         return leaf;
     }
 
@@ -348,7 +312,7 @@ public partial class SupportFootprintTests
             for (int pass = 0; pass < 2; pass++)
             {
                 var members = new SupportFootprintMember[256];
-                SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease, request, members,
+                SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members,
                     new ulong[1024]);
                 Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
                 SupportFootprintMember[] mine = [.. members.Take(result.Members).Where(m => m.Static == owner)];
@@ -380,7 +344,7 @@ public partial class SupportFootprintTests
     // A probe resting on the top of the leaf meets its tangent, within the published errors.
     static void CheckRepresentedTangents(SupportFootprintScene scene, StaticHandle owner, IPhysicsQueryLease lease,
         Vector3 top, int elementId) =>
-        CheckSourceTangents(scene.Physics, owner, lease, top, elementId, SupportNeighborhoodOracle.InstalledCurved(scene.World, owner));
+        CheckSourceTangents(scene.Physics, owner, lease, top, elementId, scene.CurvedParts(owner).Select(part => part.Tangent).ToArray());
 
     static void CheckSourceTangents(IPhysicsWorld world, StaticHandle owner, IPhysicsQueryLease lease,
         Vector3 top, int elementId, IReadOnlyList<OracleTangent> source)

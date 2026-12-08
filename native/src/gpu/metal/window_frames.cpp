@@ -93,19 +93,20 @@ void window_frames::configure(const khaoz_gpu_presentation_config& config) {
         requested_vsync_ = config.vsync != 0;
 }
 
-gpu::drawable_pixels window_frames::requested_pixels(gpu::drawable_pixels host) const noexcept {
-    if (extent_ && extent_->host_epoch >= host.sequence) {
-        host.width = extent_->width;
-        host.height = extent_->height;
+gpu::drawable_pixels window_frames::requested_pixels(cocoa_metrics_snapshot host) const noexcept {
+    auto pixels = host.pixels;
+    if (extent_ && extent_->host_epoch >= host.notified_change_epoch) {
+        pixels.width = extent_->width;
+        pixels.height = extent_->height;
     }
-    host.available = host.available && host.width != 0 && host.height != 0;
-    return host;
+    pixels.available = pixels.available && pixels.width != 0 && pixels.height != 0;
+    return pixels;
 }
 
 bool window_frames::configuration_pending() const { return configuration_pending(metrics_.snapshot()); }
 
 bool window_frames::configuration_pending(cocoa_metrics_snapshot host) const noexcept {
-    const auto pixels = requested_pixels(host.pixels);
+    const auto pixels = requested_pixels(host);
     return host.dirty || pixels.sequence != applied_host_.sequence || pixels.available != available_ ||
            std::max(1u, pixels.width) != snapshot_.width || std::max(1u, pixels.height) != snapshot_.height ||
            requested_vsync_ != ((snapshot_.flags & KHAOZ_GPU_PRESENTATION_VSYNC) != 0);
@@ -124,7 +125,7 @@ void window_frames::apply_configuration(device& device) {
             host = applied_host_;
             pixels = {snapshot_.width, snapshot_.height, available_, host.sequence, host.backing_scale};
         } else {
-            pixels = layer_extent(requested_pixels(host));
+            pixels = layer_extent(requested_pixels(published));
         }
         resized = pixels.width != snapshot_.width || pixels.height != snapshot_.height ||
                   pixels.backing_scale != applied_host_.backing_scale;

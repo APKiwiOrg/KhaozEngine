@@ -578,8 +578,9 @@ readback from the fallback texture when the layer returns nil. They cover same-s
 expose, and nested delivery of each observed Cocoa notification. A worker completes its write after a nested resize arrives and before
 publication. The boundary skips its old drawable and the next frame uses the new extent. Repeated
 invalidation checks that the layer keeps its applied geometry across mixed bounds and scale, and
-that a stable refresh preserves a later explicit extent when host metrics stay the same. They also cover a backing-scale change during acquire and an acquired texture
-with the wrong pixel dimensions. They check owner-thread close during worker acquisition,
+that an explicit extent survives a retry of an earlier resize. A separate row checks polling with
+and without an explicit request, followed by a backing notification. Other cases cover a backing-scale
+change during acquire and an acquired texture with the wrong pixel dimensions. They check owner-thread close during worker acquisition,
 synchronous present callbacks and notification-driven sampling, then retry close after the host
 call returns. A writer paused at admission verifies that a winning
 close prevents entry to the layer. A resize can race a worker

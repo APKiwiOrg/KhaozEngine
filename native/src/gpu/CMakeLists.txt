@@ -144,6 +144,7 @@ if(BUILD_TESTING)
             MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires
             MetalCocoaBackingChangeDuringAcquireSupersedesAnOlderPixelRequest
             MetalCocoaNestedNotificationsInvalidateAnAcquireInProgress MetalCocoaResamplesBoundsChangedByANestedResize
+            MetalCocoaPollsHostSizeWithoutSupersedingARequestedExtent
             MetalCocoaKeepsAppliedGeometryWhileBoundsAndScaleAreUnstable
             MetalCocoaInvalidatedMetricsRetryAtTheNextFrameBoundary MetalRejectsAnActualDrawableTextureOfTheWrongSize
             MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer MetalCocoaCloseRefusesFromAPresentCallback

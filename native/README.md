@@ -317,11 +317,12 @@ target, and the next owner boundary retries. VSync can still change at a boundar
 is pending. Hidden, minimized and occluded views can still have a positive pixel extent.
 
 The initial extent comes from the content view. Later pixel requests coalesce with live VSync
-requests. The owner applies them after scheduling the current frame's present. A changed host sample
-uses the epoch of its notification, or a new epoch if the boundary itself discovers the change.
-Restore, expose and nested notifications renew the host sequence even at the same size. An explicit
-pixel request takes precedence over host changes through the epoch in which the request arrived.
-A refresh that only confirms the previous metrics preserves that request.
+requests. The owner applies them after scheduling the current frame's present. An explicit pixel
+request remains in force until a later host notification reports a change. The notification keeps
+its delivery epoch even if a later boundary finishes sampling it. Restore, expose and nested notifications renew
+the host sequence even at the same size. A poll updates host metrics and supplies the layer extent
+when there is no effective request. If a poll sees a change before its notification arrives, the
+explicit extent still wins until that notification.
 
 The first drawable write acquires with the layer timeout enabled. Known unavailable views skip
 acquisition. A nil drawable or a texture that raced a host change or has the wrong pixel extent binds

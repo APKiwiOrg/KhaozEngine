@@ -70,7 +70,7 @@ class window_frames {
     bool owns_layer_extent() const noexcept { return !attachment_.has_provider_layer() || policy_.fixture_owns_extent; }
     void bind_current(recording&) const noexcept;
     bool configuration_pending(cocoa_metrics_snapshot host) const noexcept;
-    gpu::drawable_pixels requested_pixels(gpu::drawable_pixels host) const noexcept;
+    gpu::drawable_pixels requested_pixels(cocoa_metrics_snapshot host) const noexcept;
 
     cocoa_attachment attachment_;
     cocoa_window_metrics metrics_;

@@ -525,11 +525,25 @@ TEST_SUITE("GpuMetalWindowFrames") {
                 window_device window;
                 REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
                 const auto old = read_frame(window.owner);
+                auto* layer = (UnavailableMetalLayer*)host.contentView.layer;
+                __block bool resize_during_sample{};
+                bool later_backing_notification{};
+                std::array<uint32_t, 2> expected{52, 40};
+                SUBCASE("A notified backing change supersedes the explicit extent") {
+                    later_backing_notification = true;
+                    expected = {64, 48};
+                }
+                SUBCASE("Keep a later explicit extent when only dirty state clears") {}
+                SUBCASE("The request follows an exhausted real resize") { resize_during_sample = true; }
                 __weak MetricsWindow* weak_host = host;
                 __block int remaining_queries = 16;
                 during_next_acquire(host, ^(MetricsWindow* current) {
                   current.beforeScaleQuery = ^{
                     REQUIRE(remaining_queries-- > 0);
+                    if (resize_during_sample) {
+                        resize_during_sample = false;
+                        [weak_host.contentView setBoundsSize:NSMakeSize(48, 36)];
+                    }
                     notify(weak_host, NSWindowDidResizeNotification);
                   };
                   notify(current, NSWindowDidChangeOcclusionStateNotification);
@@ -542,24 +556,58 @@ TEST_SUITE("GpuMetalWindowFrames") {
 
                 clear_and_submit(window.owner, old.framebuffer);
                 CHECK(read_frame(window.owner).acquisitions == 0);
-                std::array<uint32_t, 2> expected{64, 48};
-                SUBCASE("A new backing scale supersedes the explicit extent") {
-                    request_extent(window.owner, {52, 40});
+                request_extent(window.owner, {52, 40});
+                if (later_backing_notification) {
                     host.testScale = 2;
-                }
-                SUBCASE("Keep a later explicit extent when only dirty state clears") {
-                    expected = {52, 40};
-                    request_extent(window.owner, expected);
+                    notify(host, NSWindowDidChangeBackingPropertiesNotification);
                 }
                 REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
                 const auto recovered = read_frame(window.owner);
                 CHECK(recovered.presents == 0);
                 CHECK(recovered.width == expected[0]);
                 CHECK(recovered.height == expected[1]);
+                CHECK(layer.drawableSize.width == expected[0]);
+                CHECK(layer.drawableSize.height == expected[1]);
                 clear_and_submit(window.owner, recovered.framebuffer);
                 CHECK(read_frame(window.owner).acquisitions == 1);
+                CHECK(layer.textureSize.width == expected[0]);
+                CHECK(layer.textureSize.height == expected[1]);
                 REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
                 CHECK(read_frame(window.owner).presents == 1);
+            }
+            [host close];
+        }
+    }
+
+    TEST_CASE("MetalCocoaPollsHostSizeWithoutSupersedingARequestedExtent") {
+        @autoreleasepool {
+            auto* host = observed_window(true);
+            auto* layer = (UnavailableMetalLayer*)host.contentView.layer;
+            const auto request = attached_request(host, true);
+            {
+                window_device window;
+                REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
+                const auto framebuffer = read_frame(window.owner).framebuffer;
+                std::array<uint32_t, 2> expected{64, 48};
+                SUBCASE("A poll follows the host without an explicit extent") {}
+                SUBCASE("A poll preserves the explicit extent") {
+                    expected = {52, 40};
+                    request_extent(window.owner, expected);
+                }
+                host.testScale = 2;
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                CHECK(layer.drawableSize.width == expected[0]);
+                CHECK(layer.drawableSize.height == expected[1]);
+                clear_and_submit(window.owner, framebuffer);
+                CHECK(layer.textureSize.width == expected[0]);
+                CHECK(layer.textureSize.height == expected[1]);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                CHECK(layer.drawableSize.width == expected[0]);
+                CHECK(layer.drawableSize.height == expected[1]);
+                notify(host, NSWindowDidChangeBackingPropertiesNotification);
+                REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
+                CHECK(layer.drawableSize.width == 64);
+                CHECK(layer.drawableSize.height == 48);
             }
             [host close];
         }

@@ -33,6 +33,11 @@ khaoz::gpu::drawable_pixels read_metrics(NSView* view, NSWindow* window) {
     return {width, height, available && width != 0 && height != 0, 0, scale};
 }
 
+bool same_metrics(const khaoz::gpu::drawable_pixels& left, const khaoz::gpu::drawable_pixels& right) {
+    return left.width == right.width && left.height == right.height && left.available == right.available &&
+           left.backing_scale == right.backing_scale;
+}
+
 } // namespace
 
 @interface KhaozCocoaWindowObserver : NSObject
@@ -108,8 +113,7 @@ khaoz::gpu::drawable_pixels read_metrics(NSView* view, NSWindow* window) {
     @try {
         for (int pass = 0; pass < max_metrics_passes; ++pass) {
             const auto epoch = _publisher->snapshot().epoch;
-            const bool polled = pass == 0 && trigger == sample_trigger::refresh;
-            if (_publisher->publish_if_current(epoch, read_metrics(_view, _window), polled))
+            if (_publisher->publish_if_current(epoch, read_metrics(_view, _window)))
                 break;
         }
     } @finally {
@@ -122,13 +126,14 @@ khaoz::gpu::drawable_pixels read_metrics(NSView* view, NSWindow* window) {
 namespace khaoz::metal {
 
 cocoa_window_metrics::cocoa_window_metrics(void* view, gpu::drawable_pixels initial, device_activity& activity)
-    : snapshot_{initial, initial.sequence} {
+    : pixels_(initial), notified_pixels_(initial), epoch_(initial.sequence) {
     if (view != nullptr) {
         @autoreleasepool {
             auto* observer = [[KhaozCocoaWindowObserver alloc] initWithView:(__bridge NSView*)view
                                                                   publisher:this
                                                                    activity:&activity];
             observer_ = (__bridge_retained void*)observer;
+            notified_pixels_ = pixels_;
         }
     }
 }
@@ -141,7 +146,7 @@ cocoa_window_metrics::~cocoa_window_metrics() {
 
 cocoa_metrics_snapshot cocoa_window_metrics::snapshot() const {
     const std::lock_guard lock(mutex_);
-    return snapshot_;
+    return {pixels_, epoch_, notified_pixels_.sequence, dirty_};
 }
 
 void cocoa_window_metrics::refresh(const gpu::window_lease& lease) {
@@ -151,33 +156,36 @@ void cocoa_window_metrics::refresh(const gpu::window_lease& lease) {
         } else {
             const auto pixels = lease.drawable();
             const std::lock_guard lock(mutex_);
-            snapshot_ = {pixels, pixels.sequence};
+            pixels_ = notified_pixels_ = pixels;
+            epoch_ = pixels.sequence;
         }
     }
 }
 
 void cocoa_window_metrics::invalidate(bool renew) {
     const std::lock_guard lock(mutex_);
-    ++snapshot_.epoch;
-    snapshot_.dirty = true;
+    ++epoch_;
+    dirty_ = true;
     if (renew)
-        snapshot_.pixels.sequence = snapshot_.epoch;
+        pixels_.sequence = notified_pixels_.sequence = epoch_;
 }
 
-bool cocoa_window_metrics::publish_if_current(uint64_t epoch, gpu::drawable_pixels next, bool polled) {
+bool cocoa_window_metrics::publish_if_current(uint64_t epoch, gpu::drawable_pixels next) {
     const std::lock_guard lock(mutex_);
-    if (epoch != snapshot_.epoch)
+    if (epoch != epoch_)
         return false;
-    const auto& previous = snapshot_.pixels;
-    next.sequence = previous.sequence;
-    if (next.width != previous.width || next.height != previous.height || next.available != previous.available ||
-        next.backing_scale != previous.backing_scale) {
-        if (polled)
-            ++snapshot_.epoch;
-        next.sequence = snapshot_.epoch;
+    const bool changed = !same_metrics(next, pixels_);
+    next.sequence = pixels_.sequence;
+    if (dirty_) {
+        if (changed || !same_metrics(next, notified_pixels_)) {
+            next.sequence = epoch;
+            notified_pixels_ = next;
+        }
+    } else if (changed) {
+        next.sequence = ++epoch_;
     }
-    snapshot_.pixels = next;
-    snapshot_.dirty = false;
+    pixels_ = next;
+    dirty_ = false;
     return true;
 }
 

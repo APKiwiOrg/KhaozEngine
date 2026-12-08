@@ -157,6 +157,22 @@ public class ContactTerrainRepresentationTests
             options.MaxLayerCells * DescentReferenceBudget.ReferencesPerLayerCell);
     }
 
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void ExactEvidenceRefusesReferencesBeyondTheLayerCellLimit()
+    {
+        using var scene = Scene();
+        var evidence = new AuthoredTerrainEvidence(scene);
+        using var complete = PhysicsNavBake.Capture(scene.Context, Options with { CaptureTerrainDescentEvidence = false }, _ => 0);
+        var observed = PhysicsNavDescentCapture.Capture(complete, evidence);
+        Assert.True(observed.ReferenceCount > 256);
+
+        using var limited = PhysicsNavBake.Capture(scene.Context,
+            Options with { CaptureTerrainDescentEvidence = false, MaxLayerCells = 256 }, _ => 0);
+        var failure = Assert.Throws<PhysicsNavDescentEvidenceException>(
+            () => PhysicsNavDescentCapture.Capture(limited, evidence));
+        Assert.Equal(PhysicsNavDescentEvidenceReason.CapacityExceeded, failure.Reason);
+    }
+
     // Each row reseals the workload digest and the payload checksum, so only the named decoder check can refuse it.
     [Theory]
     [InlineData("encoding", NavBakeLoadStatus.UnsupportedFormat)]

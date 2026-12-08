@@ -5,6 +5,7 @@ using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -15,12 +16,12 @@ public sealed class ConcurrentReadGateTests
     static readonly BoxShape Box = new(new Vector3(0.5f));
     static readonly CapsuleShape Capsule = new(0.3f, 0.9f);
 
-    public static IEnumerable<object[]> ReadReceivers() => PhysicsBackendWorlds.WithBackends([[false], [true]]);
+    public static IEnumerable<object[]> ReadReceivers() => [[false], [true]];
 
     [Theory, MemberData(nameof(ReadReceivers)), Trait("Category", "PhysicsParity")]
-    public void TwoThreadsHoldReadLeasesOnOneWorldAtOnceAndBothQuery(bool selected, bool candidate)
+    public void TwoThreadsHoldReadLeasesOnOneWorldAtOnceAndBothQuery(bool selected)
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle solid = world.AddStatic(Box, Pose.At(new Vector3(2f, 0f, 0f)));
         using var view = selected ? world.CreateQueryViewExcludingStatics([]) : null;
         IPhysicsWorld receiver = view ?? world;
@@ -48,11 +49,11 @@ public sealed class ConcurrentReadGateTests
         Assert.Equal(hits[0], hits[1]);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void ANestedSecondLeaseStillThrowsWhileAnotherThreadHoldsItsOwn(bool candidate)
+    public void ANestedSecondLeaseStillThrowsWhileAnotherThreadHoldsItsOwn()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var source = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world);
         world.AddStatic(Box, Pose.At(new Vector3(2f, 0f, 0f)));
         using var held = new ManualResetEventSlim();
@@ -80,7 +81,7 @@ public sealed class ConcurrentReadGateTests
     [Fact]
     public void AMutationFromADiagnosticCallbackThrowsBeforeTheGenerationChanges()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new BoxShape(new Vector3(2f, 1f, 2f)), Pose.At(new Vector3(0f, -1f, 0f)));
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
         long staticGeneration = world.StaticGeometryGeneration;
@@ -90,7 +91,7 @@ public sealed class ConcurrentReadGateTests
         long generation = lease.GeometryGeneration;
         ContactAllocationDiagnostics.SetObserver((phase, entering) =>
         {
-            if (fired || !entering || phase != ContactAllocationPhase.SupportProposals) return;
+            if (fired || !entering || phase != ContactAllocationPhase.SupportColumnSetup) return;
             fired = true;
             mutation = Record.Exception(() => world.AddStatic(Box, Pose.At(new Vector3(0f, 0.25f, 0f))));
             disposal = Record.Exception(view.Dispose);
@@ -116,13 +117,14 @@ public sealed class ConcurrentReadGateTests
     [Fact]
     public void ARefusedAcquisitionReleasesEverythingItTook()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
         view.Dispose();
         Assert.Throws<ObjectDisposedException>(() => ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease());
         // No read interval survives the refusal: this thread may mutate, and another thread's writer runs.
-        world.AddStatic(Box, Pose.At(new Vector3(2f, 0f, 0f)));
-        BoundedThread writer = BoundedThread.Start(() => world.AddStatic(Box, Pose.At(new Vector3(4f, 0f, 0f))));
+        StaticHandle removed = world.AddStatic(Box, Pose.At(new Vector3(2f, 0f, 0f)));
+        StaticHandle remaining = default;
+        BoundedThread writer = BoundedThread.Start(() => remaining = world.AddStatic(Box, Pose.At(new Vector3(4f, 0f, 0f))));
         writer.Join();
 
         using (IPhysicsQueryLease first = world.AcquireQueryReadLease())
@@ -131,9 +133,9 @@ public sealed class ConcurrentReadGateTests
             first.AssertCurrent();
         }
         world.AddStatic(Box, Pose.At(new Vector3(6f, 0f, 0f)));
-        BoundedThread.Start(() => world.RemoveStatic(new StaticHandle(0))).Join();
+        BoundedThread.Start(() => world.RemoveStatic(removed)).Join();
         Assert.True(world.Raycast(Vector3.Zero, Vector3.UnitX, 8f, out RayHit hit));
-        Assert.Equal(new StaticHandle(1), hit.Body);
+        Assert.Equal(remaining, hit.Body);
     }
 
     [Fact]
@@ -236,7 +238,7 @@ public sealed class ConcurrentReadGateTests
     [Fact]
     public void AMutationFromAGroundCallbackThrowsBeforeTheGenerationChanges()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         MoveTuning tuning = MoveTuning.Default with { Controller = MovementControllerKind.Contact };
         long staticGeneration = world.StaticGeometryGeneration, generation;
         using (IPhysicsQueryLease before = world.AcquireQueryReadLease()) generation = before.GeometryGeneration;
@@ -260,27 +262,6 @@ public sealed class ConcurrentReadGateTests
         Assert.Equal(staticGeneration, world.StaticGeometryGeneration);
         using IPhysicsQueryLease after = world.AcquireQueryReadLease();
         Assert.Equal(generation, after.GeometryGeneration);
-    }
-
-    [Fact]
-    public void ABorrowedViewsDisposalNeverDisposesWorldOwnedScratch()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        Vector3[] floor = [new(-4f, 0f, -4f), new(-4f, 0f, 4f), new(4f, 0f, 4f), new(4f, 0f, -4f)];
-        world.AddStatic(new TriangleMeshShape(floor, [0, 2, 1, 0, 3, 2]), Pose.Identity);
-        QueryScratchPool pool = Gate(world).ScratchPool;
-        IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
-        // A mesh sweep through the view allocates natively in the world's interval scratch.
-        Assert.True(view.SweepCapsule(Capsule, Pose.At(new Vector3(1f, 3f, 1f)), -Vector3.UnitY, 5f, out _));
-        QueryScratch scratch = Assert.Single(pool.Constructed());
-        long capacity = scratch.NativeCapacity;
-        Assert.True(capacity > 0);
-        view.Dispose();
-        Assert.Equal(0, scratch.Disposals);
-        Assert.Equal(capacity, scratch.NativeCapacity);
-        Assert.Equal(1, pool.IdleCount);
-        Assert.True(world.SweepCapsule(Capsule, Pose.At(new Vector3(1f, 3f, 1f)), -Vector3.UnitY, 5f, out _));
-        Assert.Same(scratch, Assert.Single(pool.Constructed()));
     }
 
     [Fact]
@@ -337,48 +318,10 @@ public sealed class ConcurrentReadGateTests
     }
 
     [Fact]
-    public void WriterIntervalsNestWritesAndReadsRefuseLeasesAndReleaseScratchAtTheirOuterExit()
-    {
-        var pool = new QueryScratchPool();
-        var gate = new QueryGate(pool);
-        QueryGate.Holder writer = gate.EnterWrite();
-        Assert.Same(writer, gate.EnterWrite());
-        gate.ExitWrite(writer);
-        Assert.Throws<InvalidOperationException>(() => gate.EnterLease());
-        QueryGate.Holder read = gate.EnterRead();
-        Assert.Same(writer, read);
-        QueryScratch scratch = gate.Scratch(read);
-        Assert.Same(scratch, gate.Scratch(gate.EnterRead()));
-        gate.ExitRead(read);
-        gate.ExitRead(read);
-        Assert.Same(scratch, writer.Scratch);
-        gate.ExitWrite(writer);
-        Assert.Null(writer.Scratch);
-        Assert.Equal(0, writer.Writes);
-
-        QueryGate.Holder reader = gate.EnterRead();
-        Assert.Throws<InvalidOperationException>(() => gate.EnterWrite());
-        Assert.Same(scratch, gate.Scratch(reader));
-        gate.ExitRead(reader);
-        Assert.Single(pool.Constructed());
-        Assert.Equal(0, scratch.Disposals);
-
-        QueryScratch borrowed = pool.Rent();
-        Assert.Same(scratch, borrowed);
-        QueryScratch late = pool.Rent();
-        pool.Return(borrowed);
-        pool.Close();
-        Assert.Equal(1, scratch.Disposals);
-        pool.Return(late);
-        Assert.Equal(1, late.Disposals);
-        Assert.Throws<ObjectDisposedException>(() => pool.Rent());
-    }
-
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     [Trait("Category", "PhysicsParity")]
-    public void WorldAndViewDeclareConcurrentReads(bool candidate)
+    public void WorldAndViewDeclareConcurrentReads()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
         Assert.IsAssignableFrom<IPhysicsConcurrentReadSource>(world);
         Assert.IsAssignableFrom<IPhysicsConcurrentReadSource>(view);
@@ -387,9 +330,9 @@ public sealed class ConcurrentReadGateTests
     [Fact]
     public void AnUnchangedLeaseSourceStillCompilesAndWorksSerially()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Box, Pose.At(new Vector3(2f, 0f, 0f)));
-        IPhysicsQueryLeaseSource source = new ForwardingLeaseSource(world);
+        IPhysicsQueryLeaseSource source = new ForwardingLeaseSource((IPhysicsQueryLeaseSource)world);
         Assert.False(source is IPhysicsConcurrentReadSource);
         using (IPhysicsQueryLease lease = source.AcquireQueryReadLease())
         {

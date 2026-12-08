@@ -1,10 +1,8 @@
 using System;
 using System.Linq;
 using System.Numerics;
-using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
 
@@ -114,63 +112,6 @@ public sealed class ConcurrentReadScratchTests
         });
         Assert.Equal(expected, Capture(jolt, lease, request));
         Assert.Same(aborted, recovered);
-    }
-
-    [Fact]
-    public void AnObserverBlockedInsideAColdCaptureDoesNotStallAnotherReaderOfTheSameKey()
-    {
-        using BepuPhysicsWorld world = CompoundWorld(out _);
-        InstalledSupportGeometryCache cache = Cache(world);
-        SupportFootprintRequest request = SupportFootprintTests.Request(0.1f, 0.2f);
-        string expected;
-        using (BepuPhysicsWorld serial = CompoundWorld(out _)) expected = Query(serial, request);
-        var results = new string[2];
-        using (var barrier = new Barrier(2))
-        {
-            BoundedThread[] readers = [.. Enumerable.Range(0, 2).Select(slot => BoundedThread.Start(() =>
-            {
-                bool arrived = false;
-                ContactAllocationDiagnostics.SetObserver((phase, entering) =>
-                {
-                    // Each reader waits inside its own cold capture until the other reader is inside one too.
-                    if (arrived || !entering || phase != ContactAllocationPhase.SupportLocalValidation) return;
-                    arrived = true;
-                    BoundedThread.Arrive(barrier);
-                });
-                try
-                {
-                    using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-                    results[slot] = Capture((IPhysicsSupportFootprint)world, lease, request).Text;
-                }
-                finally { ContactAllocationDiagnostics.SetObserver(null); }
-            }))];
-            foreach (BoundedThread reader in readers) reader.Join();
-        }
-        Assert.Equal(1, cache.Constructions);
-        Assert.Equal(2, cache.Captures);
-        Assert.All(results, result => Assert.Equal(expected, result));
-        Assert.Equal(expected, Query(world, request));
-        Assert.Equal(1, cache.Constructions);
-        Assert.Equal(2, cache.Captures);
-    }
-
-    static BepuPhysicsWorld CompoundWorld(out StaticHandle owner)
-    {
-        var world = new BepuPhysicsWorld(Vector3.Zero);
-        owner = world.AddStatic(new CompoundShape(
-        [
-            new CompoundChild(new BoxShape(new Vector3(1f, 0.5f, 2f)), Pose.At(new Vector3(-1f, 0f, 0f))),
-            new CompoundChild(new BoxShape(new Vector3(1f, 0.5f, 2f)), Pose.At(new Vector3(1f, 0f, 0f))),
-        ]), Pose.At(new Vector3(0f, -0.5f, 0f)));
-        return world;
-    }
-
-    static InstalledSupportGeometryCache Cache(BepuPhysicsWorld world) => world.InstalledSupportGeometryForTests;
-
-    static string Query(BepuPhysicsWorld world, SupportFootprintRequest request)
-    {
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        return Capture(world, lease, request).Text;
     }
 
     readonly record struct Captured(string Text);

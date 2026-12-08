@@ -576,11 +576,13 @@ The Apple native test build includes the Cocoa frame fixture. Its CTest rows exe
 attached view under the Cocoa lease, late drawable acquisition on a real layer, and render
 readback from the fallback texture when the layer returns nil. They cover same-size restore, direct
 expose, and nested delivery of each observed Cocoa notification. A worker completes its write after a nested resize arrives and before
-publication. The boundary skips its old drawable and the next frame uses the new extent. Repeated
-invalidation checks that the layer keeps its applied geometry across mixed bounds and scale, and
-that an explicit extent survives a retry of an earlier resize. A separate row checks polling with
-and without an explicit request, followed by a backing notification. Other cases cover a backing-scale
-change during acquire and an acquired texture with the wrong pixel dimensions. They check owner-thread close during worker acquisition,
+publication. The boundary skips its old drawable and the extent stays where the caller left it. A host
+resize, notified or polled, changes the extent only when it is forwarded as a pixel request. A
+backing-scale change renews the drawable and the layer's contents scale at the same extent, and a
+colour-space notification only invalidates the acquisition in flight. Repeated invalidation checks
+that a pixel request still applies while host metrics are unstable, and that mixed bounds and scale
+never reach the layer. An interrupted open-time sample takes the extent from the first stable sample.
+Another case covers an acquired texture with the wrong pixel dimensions. They check owner-thread close during worker acquisition,
 synchronous present callbacks and notification-driven sampling, then retry close after the host
 call returns. A writer paused at admission verifies that a winning
 close prevents entry to the layer. A resize can race a worker

@@ -58,8 +58,11 @@ window_frames::window_frames(std::unique_ptr<gpu::window_lease> lease, MTL::Devi
     : attachment_(std::move(lease)), metrics_(attachment_.content_view(), attachment_.lease().drawable(), activity),
       policy_(policy), requested_vsync_(options.window_vsync) {
     try {
-        applied_host_ = metrics_.snapshot().pixels;
+        const auto opened = metrics_.snapshot();
+        applied_host_ = opened.pixels;
         const auto pixels = layer_extent(applied_host_);
+        if (!opened.dirty)
+            extent_ = {applied_host_.width, applied_host_.height};
         available_ = pixels.available;
         metadata_ = frame_target(pixels, {});
         const auto extent = owns_layer_extent() ? std::optional{pixels} : std::nullopt;
@@ -87,27 +90,28 @@ void window_frames::publish(khaoz_gpu_handle owner) {
 void window_frames::configure(const khaoz_gpu_presentation_config& config) {
     if ((config.fields & KHAOZ_GPU_PRESENTATION_FIELD_EXTENT) != 0) {
         require_extent({config.width, config.height, false, 0});
-        extent_ = {config.width, config.height, metrics_.snapshot().epoch};
+        extent_ = {config.width, config.height};
     }
     if ((config.fields & KHAOZ_GPU_PRESENTATION_FIELD_VSYNC) != 0)
         requested_vsync_ = config.vsync != 0;
 }
 
-gpu::drawable_pixels window_frames::requested_pixels(cocoa_metrics_snapshot host) const noexcept {
-    auto pixels = host.pixels;
-    if (extent_ && extent_->host_epoch >= host.notified_change_epoch) {
-        pixels.width = extent_->width;
-        pixels.height = extent_->height;
+gpu::drawable_pixels window_frames::requested_pixels(gpu::drawable_pixels host) const noexcept {
+    if (extent_) {
+        host.width = extent_->width;
+        host.height = extent_->height;
     }
-    pixels.available = pixels.available && pixels.width != 0 && pixels.height != 0;
-    return pixels;
+    host.available = host.available && host.width != 0 && host.height != 0;
+    return host;
 }
 
 bool window_frames::configuration_pending() const { return configuration_pending(metrics_.snapshot()); }
 
 bool window_frames::configuration_pending(cocoa_metrics_snapshot host) const noexcept {
-    const auto pixels = requested_pixels(host);
-    return host.dirty || pixels.sequence != applied_host_.sequence || pixels.available != available_ ||
+    if (host.dirty)
+        return true;
+    const auto pixels = requested_pixels(host.pixels);
+    return pixels.sequence != applied_host_.sequence || pixels.available != available_ ||
            std::max(1u, pixels.width) != snapshot_.width || std::max(1u, pixels.height) != snapshot_.height ||
            requested_vsync_ != ((snapshot_.flags & KHAOZ_GPU_PRESENTATION_VSYNC) != 0);
 }
@@ -115,20 +119,19 @@ bool window_frames::configuration_pending(cocoa_metrics_snapshot host) const noe
 void window_frames::apply_configuration(device& device) {
     metrics_.refresh(attachment_.lease());
     const auto published = metrics_.snapshot();
-    auto host = published.pixels;
+    gpu::drawable_pixels host{};
     gpu::drawable_pixels pixels{};
     bool resized{};
+    bool rescaled{};
     std::optional<bool> vsync;
     {
         const std::lock_guard lock(device.state());
-        if (published.dirty) {
-            host = applied_host_;
-            pixels = {snapshot_.width, snapshot_.height, available_, host.sequence, host.backing_scale};
-        } else {
-            pixels = layer_extent(requested_pixels(published));
-        }
-        resized = pixels.width != snapshot_.width || pixels.height != snapshot_.height ||
-                  pixels.backing_scale != applied_host_.backing_scale;
+        host = published.dirty ? applied_host_ : published.pixels;
+        if (!published.dirty && !extent_)
+            extent_ = {host.width, host.height};
+        pixels = layer_extent(requested_pixels(host));
+        resized = pixels.width != snapshot_.width || pixels.height != snapshot_.height;
+        rescaled = pixels.backing_scale != applied_host_.backing_scale;
         if (requested_vsync_ != ((snapshot_.flags & KHAOZ_GPU_PRESENTATION_VSYNC) != 0))
             vsync = requested_vsync_;
         if (!resized && !vsync && pixels.available == available_ && host.sequence == applied_host_.sequence)
@@ -136,14 +139,14 @@ void window_frames::apply_configuration(device& device) {
     }
 
     auto metadata = resized ? frame_target(pixels, {}) : nullptr;
-    const auto geometry = resized && owns_layer_extent() ? std::optional{pixels} : std::nullopt;
+    const auto geometry = (resized || rescaled) && owns_layer_extent() ? std::optional{pixels} : std::nullopt;
     if (geometry || vsync)
         update_cocoa_drawable_layer(attachment_.layer(), geometry, vsync);
 
     withdrawn_frame withdrawn;
     std::shared_ptr<const framebuffer> orphan;
     const std::lock_guard lock(device.state());
-    if (target_ && (resized || vsync || pixels.available != available_ || host.sequence != applied_host_.sequence))
+    if (target_)
         withdrawn = withdraw();
     applied_host_ = host;
     available_ = pixels.available;

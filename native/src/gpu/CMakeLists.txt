@@ -142,9 +142,12 @@ if(BUILD_TESTING)
         foreach(case MetalPresentationBindingDefersAcquisitionUntilAWrite MetalCocoaFrameConfiguresAndReturnsTheOwnedView
             MetalNilDrawableRendersAnOrphanAndRecoversTheNextFrame MetalSplitRetryProtectsEachSubmittedPrefix
             MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires
-            MetalCocoaBackingChangeDuringAcquireSupersedesAnOlderPixelRequest
-            MetalCocoaNestedNotificationsInvalidateAnAcquireInProgress MetalCocoaResamplesBoundsChangedByANestedResize
-            MetalCocoaPollsHostSizeWithoutSupersedingARequestedExtent
+            MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent
+            MetalCocoaHostResizeChangesTheExtentOnlyWhenRequested
+            MetalCocoaInterruptedOpenTakesTheExtentFromTheFirstStableSample
+            MetalCocoaNestedNotificationsInvalidateAnAcquireInProgress
+            MetalCocoaNestedResizeInvalidatesTheAcquireAndKeepsTheExtent MetalCocoaPolledScaleChangeKeepsTheExtent
+            MetalCocoaColorSpaceNotificationOnlyInvalidatesTheDrawable
             MetalCocoaKeepsAppliedGeometryWhileBoundsAndScaleAreUnstable
             MetalCocoaInvalidatedMetricsRetryAtTheNextFrameBoundary MetalRejectsAnActualDrawableTextureOfTheWrongSize
             MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer MetalCocoaCloseRefusesFromAPresentCallback

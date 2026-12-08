@@ -126,14 +126,13 @@ bool same_metrics(const khaoz::gpu::drawable_pixels& left, const khaoz::gpu::dra
 namespace khaoz::metal {
 
 cocoa_window_metrics::cocoa_window_metrics(void* view, gpu::drawable_pixels initial, device_activity& activity)
-    : pixels_(initial), notified_pixels_(initial), epoch_(initial.sequence) {
+    : pixels_(initial), epoch_(initial.sequence) {
     if (view != nullptr) {
         @autoreleasepool {
             auto* observer = [[KhaozCocoaWindowObserver alloc] initWithView:(__bridge NSView*)view
                                                                   publisher:this
                                                                    activity:&activity];
             observer_ = (__bridge_retained void*)observer;
-            notified_pixels_ = pixels_;
         }
     }
 }
@@ -146,7 +145,7 @@ cocoa_window_metrics::~cocoa_window_metrics() {
 
 cocoa_metrics_snapshot cocoa_window_metrics::snapshot() const {
     const std::lock_guard lock(mutex_);
-    return {pixels_, epoch_, notified_pixels_.sequence, dirty_};
+    return {pixels_, epoch_, dirty_};
 }
 
 void cocoa_window_metrics::refresh(const gpu::window_lease& lease) {
@@ -156,7 +155,7 @@ void cocoa_window_metrics::refresh(const gpu::window_lease& lease) {
         } else {
             const auto pixels = lease.drawable();
             const std::lock_guard lock(mutex_);
-            pixels_ = notified_pixels_ = pixels;
+            pixels_ = pixels;
             epoch_ = pixels.sequence;
         }
     }
@@ -167,23 +166,14 @@ void cocoa_window_metrics::invalidate(bool renew) {
     ++epoch_;
     dirty_ = true;
     if (renew)
-        pixels_.sequence = notified_pixels_.sequence = epoch_;
+        pixels_.sequence = epoch_;
 }
 
 bool cocoa_window_metrics::publish_if_current(uint64_t epoch, gpu::drawable_pixels next) {
     const std::lock_guard lock(mutex_);
     if (epoch != epoch_)
         return false;
-    const bool changed = !same_metrics(next, pixels_);
-    next.sequence = pixels_.sequence;
-    if (dirty_) {
-        if (changed || !same_metrics(next, notified_pixels_)) {
-            next.sequence = epoch;
-            notified_pixels_ = next;
-        }
-    } else if (changed) {
-        next.sequence = ++epoch_;
-    }
+    next.sequence = same_metrics(next, pixels_) ? pixels_.sequence : ++epoch_;
     pixels_ = next;
     dirty_ = false;
     return true;

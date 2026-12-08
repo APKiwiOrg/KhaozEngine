@@ -99,8 +99,10 @@ reports its own `MetalBackendCreationRefusal`. After a successful attachment che
 The internal window fixture exercises the candidate's stable borrowed framebuffer, lazy drawable
 acquisition, split recording and present through the ordinary managed command and device operations.
 Cocoa publishes backing pixels and availability on main. The owner applies queued resize and VSync
-requests at the present boundary. While a drawable is unavailable, the frame can still render into
-a private target and submit. Only the present is skipped.
+requests at the present boundary. The swapchain extent starts at the host's backing pixels, and
+afterwards only `ResizeSwapchain` changes it, as in the control. A host scale or size change renews
+the drawable without resizing the swapchain. While a drawable is unavailable, the frame can still
+render into a private target and submit. Only the present is skipped.
 The fixture's typed presentation refusals carry the affected token when available. A stale
 frame includes the recorded and current sequences. Windowed disposal checks the AppKit owner
 thread before withdrawing the device handle.

@@ -311,18 +311,24 @@ A provider-owned layer keeps its own geometry.
 The device owns one stable presentation framebuffer token. AppKit publishes the content view's backing
 pixels, scale and drawable availability on main. Every observed notification advances the acquisition
 epoch before the observer reads AppKit. The device accepts a drawable only if its acquisition epoch
-still matches. A sample can publish geometry only if the epoch holds across all its getters. After three
-interrupted reads, the layer and framebuffer keep their applied geometry, new writes use the fallback
-target, and the next owner boundary retries. VSync can still change at a boundary while geometry
-is pending. Hidden, minimized and occluded views can still have a positive pixel extent.
+still matches. A sample can publish host metrics only if the epoch holds across all its getters. After
+three interrupted reads, the layer keeps its applied contents scale and availability, new writes use
+the fallback target, and the next owner boundary retries. Pixel and VSync requests still apply at a
+boundary while host metrics are pending. Hidden, minimized and occluded views can still have a
+positive pixel extent.
 
-The initial extent comes from the content view. Later pixel requests coalesce with live VSync
-requests. The owner applies them after scheduling the current frame's present. An explicit pixel
-request remains in force until a later host notification reports a change. The notification keeps
-its delivery epoch even if a later boundary finishes sampling it. Restore, expose and nested notifications renew
-the host sequence even at the same size. A poll updates host metrics and supplies the layer extent
-when there is no effective request. If a poll sees a change before its notification arrives, the
-explicit extent still wins until that notification.
+The swapchain extent comes from the content view's bounds times its backing scale when the device
+opens. After that, only an explicit pixel request changes it, and the last request wins. AppKit has no
+revision that dates a metric change against a request, so host notifications and polls never change
+the extent. They drive availability, drawable invalidation, the layer's contents scale and the
+published metrics. A backing-scale change renews the drawable and updates the contents scale at the
+next owner boundary, and the extent follows only when the caller asks. A color-space change only
+invalidates an acquisition in flight. A host whose swapchain tracks its window forwards each resize
+as a pixel request, as `AppWindow` does. If notifications interrupt the open-time sample, the
+descriptor's extent stands in until the first stable sample or a pixel request supplies the extent.
+Pixel requests coalesce with live VSync requests. The owner applies them after scheduling the
+current frame's present. Restore, expose and nested notifications renew the host sequence even when
+the metrics are unchanged, so the next acquire waits for an owner boundary.
 
 The first drawable write acquires with the layer timeout enabled. Known unavailable views skip
 acquisition. A nil drawable or a texture that raced a host change or has the wrong pixel extent binds

@@ -61,16 +61,15 @@ class window_frames {
     void publish_present(std::shared_ptr<present_receipt>);
 
   private:
-    struct extent_request {
+    struct pixel_extent {
         uint32_t width;
         uint32_t height;
-        uint64_t host_epoch;
     };
 
     bool owns_layer_extent() const noexcept { return !attachment_.has_provider_layer() || policy_.fixture_owns_extent; }
     void bind_current(recording&) const noexcept;
     bool configuration_pending(cocoa_metrics_snapshot host) const noexcept;
-    gpu::drawable_pixels requested_pixels(cocoa_metrics_snapshot host) const noexcept;
+    gpu::drawable_pixels requested_pixels(gpu::drawable_pixels host) const noexcept;
 
     cocoa_attachment attachment_;
     cocoa_window_metrics metrics_;
@@ -82,7 +81,7 @@ class window_frames {
     NS::SharedPtr<MTL::Drawable> drawable_;
     uint64_t drawable_id_{};
     gpu::drawable_pixels applied_host_{};
-    std::optional<extent_request> extent_;
+    std::optional<pixel_extent> extent_;
     bool available_{};
     bool requested_vsync_{};
     render_receipt writer_;

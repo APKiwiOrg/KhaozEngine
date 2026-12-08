@@ -11,7 +11,6 @@ class device_activity;
 struct cocoa_metrics_snapshot {
     gpu::drawable_pixels pixels;
     uint64_t epoch{};
-    uint64_t notified_change_epoch{};
     bool dirty{};
 };
 
@@ -30,7 +29,6 @@ class cocoa_window_metrics {
   private:
     mutable std::mutex mutex_;
     gpu::drawable_pixels pixels_;
-    gpu::drawable_pixels notified_pixels_;
     uint64_t epoch_;
     bool dirty_{};
     void* observer_{};

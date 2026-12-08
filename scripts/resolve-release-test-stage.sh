@@ -21,7 +21,15 @@ for argument do
   esac
   expect_property=false
   properties=$(printf '%s' "$property" | tr '[:upper:],' '[:lower:];')
-  case ";$properties" in *';khaoznativelibpath='*) exit 0 ;; esac
+  case ";$properties" in
+    *';khaoznativelibpath='*)
+      library=";$properties"
+      library=${library#*;khaoznativelibpath=}
+      if [ -n "${library%%;*}" ]; then exit 0; fi
+      printf 'An empty KhaozNativeLibPath stages no khaoz_native. Pass a verified library directory or omit the property.\n' >&2
+      exit 2
+      ;;
+  esac
 done
 
 python=python3

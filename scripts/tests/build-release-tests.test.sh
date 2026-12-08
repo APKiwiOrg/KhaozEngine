@@ -250,6 +250,12 @@ run_build "$physics" > "$task_tmp/physics-output" 2>&1 || status=$?
 grep -qF "$physics" "$task_tmp/physics-output"
 [ ! -s "$PREREQUISITE_COMMANDS" ]
 : > "$PREREQUISITE_COMMANDS"
+status=0
+sh scripts/build-release-tests.sh "$physics" --no-restore -p:KhaozNativeLibPath= > "$task_tmp/empty-override" 2>&1 || status=$?
+[ "$status" -eq 2 ]
+grep -qF 'empty KhaozNativeLibPath' "$task_tmp/empty-override"
+[ ! -s "$PREREQUISITE_COMMANDS" ]
+: > "$PREREQUISITE_COMMANDS"
 sh scripts/build-release-tests.sh "$project" --no-restore "-p:KhaozNativeLibPath=$FIXTURE_STAGE"
 grep -qxF "dotnet build $project -c Release --no-restore -p:KhaozNativeLibPath=$FIXTURE_STAGE$release_references" "$PREREQUISITE_COMMANDS"
 : > "$PREREQUISITE_COMMANDS"

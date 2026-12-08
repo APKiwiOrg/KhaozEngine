@@ -70,6 +70,8 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
                                   mesh_cutoff_lookup cutoff) {
     const auto count = records.size() / stride;
     runs.clear();
+    culled_count = 0;
+    shadow_only_count = 0;
     slots_.resize(count);
     buckets_.resize(std::bit_ceil(count * 2));
     std::ranges::fill(buckets_, empty_bucket);
@@ -90,6 +92,8 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
             if ((source.flags & KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS) != 0)
                 ++runs[slot].cut_count;
             reduce_absolute |= (source.flags & KHAOZ_RENDER_RIGID_ANCHORED) != 0;
+        } else {
+            ++culled_count;
         }
         slots_[i] = slot;
     }
@@ -112,9 +116,11 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
         const std::size_t partition = (source.flags & KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS) != 0 ? 0 : 1;
         const auto slot = cursors_[slots_[i]][partition]++;
         images[slot] = pack_instance(source, view, cutoff(source.mesh_key), reduce_absolute);
-        constexpr auto hidden = static_cast<uint32_t>(KHAOZ_RENDER_RIGID_SHADOW_ONLY) |
-                                static_cast<uint32_t>(KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED);
-        main_pass[slot] = static_cast<uint8_t>((source.flags & hidden) == 0);
+        const bool shadow_only = (source.flags & KHAOZ_RENDER_RIGID_SHADOW_ONLY) != 0;
+        const bool culled = (source.flags & KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED) != 0;
+        shadow_only_count += static_cast<uint32_t>(shadow_only);
+        culled_count += static_cast<uint32_t>(!shadow_only && culled);
+        main_pass[slot] = static_cast<uint8_t>(!shadow_only && !culled);
     }
 }
 

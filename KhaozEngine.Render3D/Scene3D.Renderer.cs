@@ -86,6 +86,31 @@ public sealed partial class Scene3D
         native.RequirePreparedViewport(_framePrepared, width, height);
         LastFrameRenderer = RendererKind.Native;
         failure = native.Record(commands, target);
-        return failure.Status == 0;
+        if (failure.Status != 0) return false;
+        PublishNativeFrameStats(failure.RecordResults);
+        return true;
+    }
+
+    void PublishNativeFrameStats(in khaoz_render_record_results result)
+    {
+        _frameStats = new RenderFrameStats
+        {
+            DrawCalls = (int)result.scene_draw_count,
+            Instances = (int)result.drawn_rigid_instance_count,
+            Triangles = (long)result.rigid_triangle_count,
+        };
+        _frameStats.AddInstanceUpload(result.rigid_instance_upload_bytes);
+        _drawnInstances = (int)result.visible_rigid_instance_count;
+        _culledInstances = (int)result.culled_rigid_instance_count;
+        _shadowOnlyInstances = (int)result.shadow_only_rigid_instance_count;
+        _drawnSkinnedInstances = 0;
+        _culledSkinnedInstances = 0;
+        LastFoliageStats = new(_foliagePatchTests, 0, 0, 0, 0);
+        _shadowPassSkippedLastFrame = false;
+        _lastShadowPassDiagnostics = default;
+        _shadowCasterCandidateCount = 0;
+        PointShadowedLights = 0;
+        PointLightClusters = _model.PointLightClusterDiagnostics(0);
+        WaterVolumeClusters = default;
     }
 }

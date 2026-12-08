@@ -635,8 +635,10 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
 `Render3DSurface` constructor. An explicit choice overrides `KE_RENDERER=managed|native`, and the
-default is managed. The native path is currently exercised on headless C++ candidate GPU devices and
-refuses recording with `NativeRendererException` and `NativeRendererRefusal.FeatureUnported`. Read
+default is managed. On the C++ candidate GPU devices, the native path records opaque rigid models with
+optional albedo textures, a solid or starfield background, HDR tonemapping, optional post edges,
+and display lines. Frames that require an unsupported feature raise `NativeRendererException`
+with `NativeRendererRefusal.FeatureUnported` and the feature identifier. Read
 `Scene3D.LastFrameRenderer` to identify the latest record attempt. See the
 [3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) for refusal details
 and the native frame lifecycle.

@@ -84,7 +84,7 @@ public sealed class NativeRendererFirstFrameTests(ITestOutputHelper output)
         Environment.SetEnvironmentVariable("KE_RENDERER", "native");
         try
         {
-            var fixture = new GoldenSnapshotTests(output);
+            var fixture = new GoldenSnapshotTests(output) { ExpectedSnapshotRenderer = RendererKind.Native };
             switch (name)
             {
                 case nameof(GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene):
@@ -146,15 +146,19 @@ public sealed class NativeRendererFirstFrameTests(ITestOutputHelper output)
             scene.FrustumCulling = frustumCulling;
             scene.Camera.Frame(Vector3.Zero, new Vector3(5f));
             MeshHandle box = scene.LoadMesh(MeshPrimitives.Box());
+            MeshHandle retiring = scene.LoadMesh(MeshPrimitives.Box());
             return _ =>
             {
                 scene.Draw(box, Matrix4x4.CreateTranslation(-1f, 0f, 0f));
                 scene.Draw(box, Matrix4x4.CreateTranslation(10_000f, 0f, 0f));
                 scene.Draw(box, Matrix4x4.CreateTranslation(1f, 0f, 0f));
+                scene.DrawShadowOnly(box, Matrix4x4.Identity);
+                scene.Draw(retiring, Matrix4x4.Identity);
+                scene.UnloadMesh(retiring);
             };
         }, output, compareGolden: false, verifyNativeDraws: (scene, draws) =>
         {
-            Assert.Equal(3 * (int)ModelRenderer.InstanceData.SizeInBytes,
+            Assert.Equal(5 * (int)ModelRenderer.InstanceData.SizeInBytes,
                 scene.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_RIGID_INSTANCES, []));
             Assert.Equal(frustumCulling ? 4u : 3u, draws);
         });

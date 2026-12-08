@@ -264,6 +264,15 @@ class NativeCiTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             CHECK_RESULTS(results("ctest", invalid), suite, domains, native)
 
+            headless = CTEST_NAMES + [abi, render_abi, render_cpu]
+            full_macos = headless + ["render.Metal.Assets"]
+            self.assertEqual(CHECK_RESULTS(results("ctest", full_macos), "ctest", "gpu;render", native,
+                                           rid="osx-arm64"), len(full_macos))
+            with self.assertRaises(ValueError):
+                CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native, rid="osx-arm64")
+            self.assertEqual(CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native,
+                                           rid="linux-x64"), len(headless))
+
     def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
         gpu_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
                      if line.startswith(("gpu.Device.", "gpu.Wait."))]

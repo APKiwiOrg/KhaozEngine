@@ -89,9 +89,8 @@ void frame_recording::ensure(renderer_state& renderer, const prepared_frame& fra
     line_vertices_.ensure(gpu, static_cast<uint32_t>(frame.images.display_lines.size()));
 }
 
-uint32_t frame_recording::draw_rigid(const renderer_state& renderer, const gfx::recorder& commands,
-                                     const packed_rigid_instances& instances) const {
-    uint32_t draws = 0;
+void frame_recording::draw_rigid(const renderer_state& renderer, const gfx::recorder& commands,
+                                 const packed_rigid_instances& instances, khaoz_render_record_results& result) const {
     for (const auto& run : instances.runs) {
         if (run.count == 0)
             continue;
@@ -113,13 +112,15 @@ uint32_t frame_recording::draw_rigid(const renderer_state& renderer, const gfx::
             while (end < run.count && visible[end] != 0)
                 ++end;
             if (start != end) {
-                commands.draw_indexed(mesh->index_count, end - start, 0, 0, run.start + start);
-                ++draws;
+                const auto count = end - start;
+                commands.draw_indexed(mesh->index_count, count, 0, 0, run.start + start);
+                ++result.scene_draw_count;
+                result.drawn_rigid_instance_count += count;
+                result.rigid_triangle_count += uint64_t{mesh->index_count / 3U} * count;
             }
             start = end;
         }
     }
-    return draws;
 }
 
 khaoz_render_record_results frame_recording::record(renderer_state& renderer, const prepared_frame& frame,
@@ -143,7 +144,15 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     commands.clear_depth(1.0F);
     upload(commands, renderer.rigid.frame_uniform(), images.model);
     commands.set_pipeline(rigid_.pipeline());
-    khaoz_render_record_results result{1, draw_rigid(renderer, commands, images.rigid)};
+    khaoz_render_record_results result{};
+    result.recorded_pass_count = 1;
+    result.culled_rigid_instance_count = images.rigid.culled_count;
+    result.shadow_only_rigid_instance_count = images.rigid.shadow_only_count;
+    result.visible_rigid_instance_count =
+        frame.results.rigid_instance_count - images.rigid.culled_count - images.rigid.shadow_only_count;
+    result.rigid_instance_upload_bytes = static_cast<uint32_t>(images.rigid.images.size() * sizeof(rigid_image));
+    draw_rigid(renderer, commands, images.rigid, result);
+    result.recorded_draw_count = result.scene_draw_count;
 
     if (images.has_starfield) {
         upload(commands, starfield_uniform_.borrow(), images.starfield);
@@ -151,6 +160,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
         fullscreen(commands, starfield_, starfield_set_.borrow());
         ++result.recorded_pass_count;
         ++result.recorded_draw_count;
+        ++result.scene_draw_count;
     }
 
     commands.set_framebuffer(targets_->ping_a());
@@ -181,6 +191,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
         commands.draw(static_cast<uint32_t>(images.display_lines.size()));
         ++result.recorded_pass_count;
         ++result.recorded_draw_count;
+        ++result.scene_draw_count;
     }
     return result;
 }

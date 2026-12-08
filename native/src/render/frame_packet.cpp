@@ -76,9 +76,16 @@ PIN_FIELD(prepare_results, packet_digest, 0);
 PIN_FIELD(prepare_results, block_count, 8);
 PIN_FIELD(prepare_results, rigid_instance_count, 12);
 
-PIN_SIZE(record_results, 8);
+PIN_SIZE(record_results, 40);
 PIN_FIELD(record_results, recorded_pass_count, 0);
 PIN_FIELD(record_results, recorded_draw_count, 4);
+PIN_FIELD(record_results, scene_draw_count, 8);
+PIN_FIELD(record_results, drawn_rigid_instance_count, 12);
+PIN_FIELD(record_results, visible_rigid_instance_count, 16);
+PIN_FIELD(record_results, culled_rigid_instance_count, 20);
+PIN_FIELD(record_results, shadow_only_rigid_instance_count, 24);
+PIN_FIELD(record_results, rigid_instance_upload_bytes, 28);
+PIN_FIELD(record_results, rigid_triangle_count, 32);
 
 PIN_SIZE(refusal, 56);
 PIN_FIELD(refusal, reason, 0);

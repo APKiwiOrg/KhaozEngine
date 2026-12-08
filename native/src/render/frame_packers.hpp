@@ -46,6 +46,8 @@ class packed_rigid_instances {
     std::vector<rigid_run> runs;
     std::vector<rigid_image> images;
     std::vector<uint8_t> main_pass;
+    uint32_t culled_count{};
+    uint32_t shadow_only_count{};
 
   private:
     std::vector<uint32_t> buckets_;

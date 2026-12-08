@@ -535,7 +535,7 @@ def check_textured_golden_proof(root, identity):
             raise ValueError(f"Expected armed validation with a clean teardown for {name}")
 
 
-def check_results(root, suite, domains="", native=NATIVE):
+def check_results(root, suite, domains="", native=NATIVE, *, rid=""):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
@@ -555,6 +555,8 @@ def check_results(root, suite, domains="", native=NATIVE):
         selected = domain_set(domains)
         if suite != "ctest" and "gpu" not in selected:
             selected.append("gpu")
+        if suite == "ctest" and rid.startswith("osx-") and "render" in selected:
+            required.add("render.Metal.Assets")
         for domain in selected:
             if domain in DRIVER_CTEST_PREFIXES:
                 abi, driver = ctest_groups(domain, native)
@@ -576,11 +578,14 @@ def main():
     parser.add_argument("results")
     parser.add_argument("--suite", choices=REQUIRED, required=True)
     parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
+    parser.add_argument("--rid", default="", help="runtime identifier that produced the CTest receipt")
     args = parser.parse_args()
     if args.domains and args.suite not in ("ctest", "ctest-gpu"):
         parser.error("--domains requires the ctest or ctest-gpu suite")
+    if args.rid and args.suite != "ctest":
+        parser.error("--rid requires the ctest suite")
     try:
-        count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains)
+        count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains, rid=args.rid)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

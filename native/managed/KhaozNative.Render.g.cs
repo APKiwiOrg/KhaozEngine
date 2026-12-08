@@ -557,6 +557,27 @@ internal partial struct khaoz_render_record_results
 
     [NativeTypeName("uint32_t")]
     public uint recorded_draw_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint scene_draw_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint drawn_rigid_instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint visible_rigid_instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint culled_rigid_instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint shadow_only_rigid_instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint rigid_instance_upload_bytes;
+
+    [NativeTypeName("uint64_t")]
+    public ulong rigid_triangle_count;
 }
 
 internal enum khaoz_render_program_options

@@ -31,8 +31,8 @@ class frame_recording {
     };
 
     void ensure(renderer_state& renderer, const prepared_frame& frame);
-    uint32_t draw_rigid(const renderer_state& renderer, const gfx::recorder& commands,
-                        const packed_rigid_instances& instances) const;
+    void draw_rigid(const renderer_state& renderer, const gfx::recorder& commands,
+                    const packed_rigid_instances& instances, khaoz_render_record_results& result) const;
 
     frame_outputs outputs_;
     frame_pipeline rigid_;

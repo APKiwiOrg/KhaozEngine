@@ -242,7 +242,7 @@ gpu::timestamp_read device::try_resolve_timestamps(const gpu::timestamp_poll_req
         return {KHAOZ_GPU_TIMESTAMP_PENDING};
     std::unique_lock lock(state_, std::try_to_lock);
     const auto target = fence->target.load();
-    if (!lock || target == 0 || target != pool.submitted_at() || target > completed_value())
+    if (!lock || target == 0 || target != pool.submitted_at() || target > ready_value())
         return {KHAOZ_GPU_TIMESTAMP_PENDING};
     lock.unlock();
     route().require_live();

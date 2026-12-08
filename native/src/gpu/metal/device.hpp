@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu/backend_device.hpp"
+#include "gpu/observed_mutex.hpp"
 #include "recording.hpp"
 #include "shader_program.hpp"
 #include "test_checkpoint.hpp"
@@ -11,6 +12,7 @@
 
 #include <condition_variable>
 #include <list>
+#include <optional>
 #include <span>
 
 namespace khaoz::metal {
@@ -84,7 +86,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     device_activity& activity() noexcept { return activity_; }
     completion_route& route() const noexcept { return *completion_; }
     std::mutex& state() noexcept { return state_; }
-    std::mutex& readback_gate() noexcept { return readback_gate_; }
+    gpu::observed_mutex& readback_gate() noexcept { return readback_gate_; }
     uniform_upload& partial_uniform_upload() noexcept { return uniform_upload_; }
     completion_test_checkpoints& test_checkpoints() noexcept { return test_checkpoints_; }
     timestamp_test_checkpoints& timestamp_checkpoints() noexcept { return timestamp_checkpoints_; }
@@ -143,7 +145,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     std::unique_ptr<recording> open_recording(khaoz_gpu_handle list, bool retains_resources = true);
     void allocate_recording(recording&, bool retains_resources = true);
     void flush_setup_under_turn();
-    setup_commit reserve_setup(submissions& retired);
+    std::optional<setup_commit> reserve_setup(submissions& retired, bool bounded);
     void commit_setup(setup_commit setup);
     std::shared_ptr<submission> next_submission() const;
     bool schedule(recording& work, const std::shared_ptr<submission>& item);
@@ -156,6 +158,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     void destroy_after_drain(khaoz_gpu_handle owner);
     uint64_t ready_value() const noexcept;
     std::shared_ptr<submission> conflicting_work_after(const buffer_use& use, uint64_t through) const noexcept;
+    std::unique_lock<gpu::observed_mutex> readback_admission(bool bounded);
     void retire_completed(submissions& retired) noexcept;
     void apply_patches(uint32_t segment, std::list<uniform_patch>& applied);
 
@@ -181,14 +184,14 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     timestamp_test_checkpoints timestamp_checkpoints_;
     std::mutex state_;
     // Probe admission shares queue and buffer metadata with state mutations, outside driver and host calls.
-    std::mutex readback_gate_;
+    gpu::observed_mutex readback_gate_;
     dispatch_semaphore_t submit_gate_{dispatch_semaphore_create(1)};
     std::condition_variable publication_changed_;
     submissions pending_;
     command_list setup_;
     uint64_t setup_bytes_{};
     std::atomic_uint64_t submitted_{};
-    uint64_t completed_{};
+    std::atomic_uint64_t completed_{};
     uint32_t next_segment_{1 % frames_in_flight_};
     uint32_t current_segment_{};
     std::array<uint64_t, max_segments> segment_owner_{};

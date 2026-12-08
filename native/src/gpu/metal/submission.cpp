@@ -34,7 +34,8 @@ std::shared_ptr<submission> device::next_submission() const {
 }
 
 uint64_t device::ready_value() const noexcept {
-    auto through = completed_;
+    // Pending queue mutations hold both device state and the readback gate.
+    auto through = completed_.load(std::memory_order_relaxed);
     for (const auto& item : pending_) {
         if (!item->published || !item->completion->ready())
             break;
@@ -44,9 +45,9 @@ uint64_t device::ready_value() const noexcept {
 }
 
 uint64_t device::completed_value() noexcept {
-    const std::lock_guard lock(readback_gate_);
-    completed_ = ready_value();
-    return completed_;
+    const auto through = ready_value();
+    completed_.store(through, std::memory_order_relaxed);
+    return through;
 }
 
 bool device::fence_ready(const fence& completion) {
@@ -55,10 +56,14 @@ bool device::fence_ready(const fence& completion) {
     return target != 0 && target <= ready_value();
 }
 
+std::unique_lock<gpu::observed_mutex> device::readback_admission(bool bounded) {
+    if (bounded)
+        return std::unique_lock(readback_gate_, std::try_to_lock);
+    return std::unique_lock(readback_gate_);
+}
+
 void device::retire_completed(submissions& retired) noexcept {
-    const std::lock_guard lock(readback_gate_);
-    completed_ = ready_value();
-    const auto through = completed_;
+    const auto through = completed_value();
     while (!pending_.empty() && pending_.front()->value <= through)
         retired.splice(retired.end(), pending_, pending_.begin());
 }
@@ -106,9 +111,9 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
                 gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FENCE_BUSY,
                             "The Metal completion fence appears twice", fence_ids[i]);
         }
-        retire_completed(retired);
         {
             const std::lock_guard admission(readback_gate_);
+            retire_completed(retired);
             for (const auto& use : list.work->uses)
                 require_gpu_access(use);
             work = std::move(list.work);
@@ -204,13 +209,15 @@ bool device::drain(const wait_budget& budget) {
 
         route().require_live();
         prefix.reserve(pending_.size() + (setup_.work ? 1u : 0u));
-        auto setup = reserve_setup(retired);
+        auto setup = reserve_setup(retired, budget.bounded());
+        if (!setup)
+            return false;
         const auto through = completed_value();
         for (const auto& item : pending_)
             if (item->value > through)
                 prefix.push_back(item);
         lock.unlock();
-        commit_setup(std::move(setup));
+        commit_setup(std::move(*setup));
     }
     for (const auto& item : prefix) {
         if (!budget.wait(*item->completion, route())) {
@@ -228,6 +235,9 @@ bool device::drain(const wait_budget& budget) {
         lock.lock();
     }
     route().require_live();
+    const auto admission = readback_admission(budget.bounded());
+    if (!admission)
+        return false;
     retire_completed(retired);
     return true;
 }

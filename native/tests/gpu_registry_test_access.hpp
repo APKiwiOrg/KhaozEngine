@@ -9,6 +9,8 @@ namespace khaoz::gpu {
 
 class registry_test_access {
   public:
+    static observed_mutex& gate(handles& owner) { return owner.mutex_; }
+
     static bool completes_with_gate_held(handles& owner, auto poll) {
         return mutex_test_access::completes_with_gate_held(owner.mutex_, std::move(poll));
     }

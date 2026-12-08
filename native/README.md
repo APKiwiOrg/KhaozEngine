@@ -474,8 +474,9 @@ order. Recorded uniform uploads snapshot the caller's bytes and write the list's
 order. Aligned writes use a blit, and partial words use a private byte-copy kernel. Begin refuses when the
 queue's command-buffer slots are occupied so an unsubmitted recording cannot keep another Begin parked in
 Metal during teardown. Each fence targets one commit on the queue. Reset clears the target while the earlier
-work can still complete. A finite idle wait caps GPU waiting and declines admission when the queue, device
-state or device handle slot is busy.
+work can still complete. A finite idle wait caps GPU waiting and uses try-once admission for the queue,
+device state and device handle slot. It also tries the readback gate once when reserving setup or retiring
+completed work.
 Ordinary read maps drain submitted work. A uniform segment claim waits for its owner's receipt to publish
 or be canceled on loss. Once published, the claim waits through the contiguous completion prefix for that
 receipt before replaying deferred device writes. Receipt publication wakes the claim even while the submit
@@ -506,11 +507,13 @@ Private image uploads accumulate in the device setup batch. A submission commits
 its own work. A drain reserves one submitted prefix and its pending setup, then waits for their completion
 handlers to signal the receipts within the supplied budget. Fence polls and fenced buffer reads retain
 the relevant handles through their individual slot gates. A short Metal gate protects the completion prefix
-and staging reservations while the registry or general device state is busy. It holds only CPU metadata
-and releases before copying bytes. A setup receipt retains its image and upload buffer through completion. Healthy
-teardown waits for the submitted prefix and abandons setup after revoking the device's handles.
-Direct staging uploads write Shared memory. A mixed image and staging copy tracks only the accessed rows,
-so an update in the row gaps can proceed. Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
+and staging reservations while the registry or general device state is busy. It releases before copying bytes
+or updating the registry during failed buffer-map cleanup. A setup receipt retains its image and upload buffer
+through completion. Healthy teardown waits for the submitted prefix and abandons setup after revoking the device's
+handles.
+Direct staging uploads write Shared memory and reserve only the bytes they copy against fenced buffer reads.
+A mixed image and staging copy tracks only the accessed rows, so an update in the row gaps can proceed.
+Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
 target and staging use history, and return a null pointer while either is pending. Metal advertises timestamps
 after creating a sample buffer on an adapter with a timestamp counter and a usable sampling boundary.
 Timestamp markers close active encoders. A final-on-End marker follows owed clears and render finalization.
@@ -659,7 +662,8 @@ both record headers. A short span is refused before polling. Pending and Invalid
 and report zero period. Ready copies the ended batch only, with a zero first tick and positive finite
 nanoseconds per tick encoded as IEEE binary64 bits. Terminal data remains stable until the next
 begin. A busy device, timestamp pool or fence slot can report Pending without waiting, as can busy
-backend polling state. A published device fault takes precedence over contention. Backends recheck loss after polling and before reading ticks. Metal rechecks
+backend polling state. Metal samples the completion prefix under its try-once device state admission.
+A published device fault takes precedence over contention. Backends recheck loss after polling and before reading ticks. Metal rechecks
 again after sampling the end clocks, before reading its counter buffer or making the batch terminal.
 Resolving retains the device through publication and pool release. Validation queued by a
 poll is delivered at a later blocking boundary.

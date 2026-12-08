@@ -39,9 +39,13 @@ struct readback_lease {
 };
 
 struct host_write_lease {
+    observed_mutex& gate;
     buffer& target;
 
-    ~host_write_lease() { target.host_write.store(false); }
+    ~host_write_lease() {
+        const std::lock_guard lock(gate);
+        target.host_write.reset();
+    }
 };
 
 } // namespace
@@ -109,6 +113,7 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
         }
 
         try {
+            device.test_checkpoints().buffer_map_reserved.pause();
             if (mode != write_mode)
                 static_cast<void>(device.drain(wait_budget(infinite_wait)));
             const std::lock_guard lock(device.state());
@@ -119,8 +124,10 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
         } catch (...) {
             const std::lock_guard lock(device.state());
             if (target->map && target->map_generation == reservation) {
-                const std::lock_guard admission(device.readback_gate());
-                target->map.reset();
+                {
+                    const std::lock_guard admission(device.readback_gate());
+                    target->map.reset();
+                }
                 registry().clear_map_if_live(id);
             }
             throw;
@@ -182,7 +189,9 @@ bool device::copy_completed_buffer(const buffer_use& use, const fence& completio
         require_map_closed(map_mode(*use.target), {use.id, read_mode});
         const auto target = completion.target.load();
         const auto through = ready_value();
-        if (target == 0 || target > through || conflicting_work_after(use, through) || use.target->host_write.load())
+        const auto& writing = use.target->host_write;
+        if (target == 0 || target > through || conflicting_work_after(use, through) ||
+            (writing && overlaps(use.window, *writing)))
             return false;
         ++use.target->readbacks;
     }
@@ -243,9 +252,10 @@ void device::write(const buffer_use& use, const void* data) {
         require_gpu_access(use);
         if (busy)
             refuse_busy(use, *busy);
-        use.target->host_write.store(true);
+        use.target->host_write = use.window;
     }
-    const host_write_lease writing{*use.target};
+    const host_write_lease writing{readback_gate_, *use.target};
+    test_checkpoints_.buffer_write_reserved.pause();
     std::memcpy(use.target->contents + use.window.offset, data, use.window.length);
 }
 

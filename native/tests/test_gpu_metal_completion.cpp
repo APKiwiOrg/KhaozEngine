@@ -252,6 +252,41 @@ TEST_SUITE("GpuMetal") {
         CHECK(idle == 1);
     }
 
+    TEST_CASE("MetalTimestampPollSurvivesAnOccupiedReadbackGate" *
+              doctest::description("https://github.com/APKiwiOrg/KhaozEngine/issues/2134")) {
+        const metal_completion_fixture device;
+        const auto pool = device.timestamps();
+        if (pool == 0)
+            return;
+        device.begin();
+        device.arm_timestamp_tail(pool);
+        device.end();
+        device.submit();
+        uint32_t idle{};
+        ok(khaoz_gpu_device_wait(device.owner, forever, &idle, nullptr));
+        REQUIRE(idle == 1);
+
+        uint32_t signaled{};
+        ok(khaoz_gpu_fence_signaled(device.owner, device.fence, &signaled, nullptr));
+        REQUIRE(signaled == 1);
+
+        std::array<uint64_t, 2> ticks{23, 29};
+        auto resolve = record<khaoz_gpu_timestamp_resolve_desc>();
+        resolve.fence = device.fence;
+        resolve.ticks = ticks.data();
+        resolve.tick_capacity = static_cast<uint32_t>(ticks.size());
+        auto result = record<khaoz_gpu_timestamp_resolve_result>();
+        khaoz_status status{};
+        const auto adapter = device_for(device.owner);
+        CHECK(mutex_test_access::completes_with_gate_held(adapter->readback_gate(), [&] {
+            status = khaoz_gpu_timestamp_try_resolve(device.owner, pool, &resolve, &result, nullptr);
+        }));
+        ok(status);
+        CHECK(result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_READY));
+        CHECK(ticks[0] == 0);
+        CHECK(ticks[1] >= ticks[0]);
+    }
+
     TEST_CASE("MetalTimestampTailResolvesAndRejectsCompletionLoss") {
         metal_completion_fixture device;
         const auto pool = device.timestamps();

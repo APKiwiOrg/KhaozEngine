@@ -344,12 +344,17 @@ if(BUILD_TESTING)
     if(APPLE)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_metal_buffer_queue.cpp)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_metal_completion.cpp
+            ../../tests/test_gpu_metal_readback.cpp
             ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
             ../../tests/test_gpu_metal_compute.cpp)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
             MetalIdleReadbackSurvivesRegistryContention MetalIdleUploadFenceSurvivesRegistryContention
             MetalCompletedFencePollSurvivesRegistryContentionWithoutAnIdleWait
+            MetalRevokedMapCleanupDoesNotBlockCompletionProbes
+            MetalFiniteDrainDeclinesAnOccupiedReadbackGate
+            MetalTimestampPollSurvivesAnOccupiedReadbackGate
+            MetalFencedReadbackExcludesOverlappingHostWrites
             MetalFiniteDrainDeclinesAnOccupiedStateGate MetalLossLatchesTheFirstFaultAndRevokesSubmission
             MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren MetalWrappedUniformReplaysDeferredWritesAfterUnmap
             MetalWrappedUniformWaitsForAnEarlierCompletionReceipt MetalMslProgramDistinguishesSourceEntryAndStage

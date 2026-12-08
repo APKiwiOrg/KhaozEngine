@@ -29,20 +29,20 @@ void device::queue_texture_upload(khaoz_gpu_handle id, std::shared_ptr<texture> 
     setup_bytes_ += bytes;
 }
 
-device::setup_commit device::reserve_setup(submissions& retired) {
+std::optional<device::setup_commit> device::reserve_setup(submissions& retired, bool bounded) {
     if (!setup_.work)
-        return {};
-    retire_completed(retired);
+        return setup_commit{};
     auto item = next_submission();
     submissions admitted{item};
+    const auto admission = readback_admission(bounded);
+    if (!admission)
+        return std::nullopt;
+    retire_completed(retired);
     auto work = std::move(setup_.work);
     item->uploads = std::move(work->uploads);
-    {
-        const std::lock_guard admission(readback_gate_);
-        pending_.splice(pending_.end(), admitted);
-    }
+    pending_.splice(pending_.end(), admitted);
     setup_bytes_ = 0;
-    return {std::move(item), std::move(work)};
+    return setup_commit{std::move(item), std::move(work)};
 }
 
 void device::commit_setup(setup_commit setup) {
@@ -61,9 +61,10 @@ void device::flush_setup_under_turn() {
     submissions retired;
     auto setup = [&] {
         const std::lock_guard lock(state_);
-        return reserve_setup(retired);
+        return reserve_setup(retired, false);
     }();
-    commit_setup(std::move(setup));
+    if (setup)
+        commit_setup(std::move(*setup));
 }
 
 void device::flush_texture_setup() {

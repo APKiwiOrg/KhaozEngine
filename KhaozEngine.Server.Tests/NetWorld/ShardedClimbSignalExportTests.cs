@@ -50,7 +50,7 @@ public class ShardedClimbSignalExportTests
 
     // Drive the SHARDED per-cell step (PlayerMovementSystem, physics-fed, bounds/medium null, exactly as
     // ShardedWorldServer wires it) up the staircase, and IN LOCKSTEP a single-World head reference chain (the full
-    // MoveState carried tick-to-tick, exported as MovementState.From(state).ClimbRateQ). Same static Bepu world (queried
+    // MoveState carried tick-to-tick, exported as MovementState.From(state).ClimbRateQ). Same static physics world (queried
     // read-only by both), same seed, same command, so the ONLY thing that can differ is whether the sharded head
     // actually exports the signal.
     [Theory]

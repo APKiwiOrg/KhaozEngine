@@ -78,7 +78,6 @@ public class ClientCollisionTests
         Assert.Equal(expected, predicted.Y, 1);
     }
 
-    // End-to-end: WorldServer + WorldClient both given a BepuPhysicsWorld containing the same wall.
     // Fire ~60 forward-into-wall commands (prediction only, no interleaved server pump) and assert:
     //   (a) The client prediction does not pass through the wall.
     //   (b) The position is blocked (significantly less movement than the unblocked case).

@@ -4,7 +4,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
@@ -146,11 +145,4 @@ public partial class SupportFootprintTests
             row.Direction * tuning.WalkSpeed * row.Dt, row.Dt, tuning, new(),
             DryQueries.For(null, null, view, lease, tuning)), name);
     }
-
-    static object MeshForm(InstalledSupportMeshWorldCache cache, StaticHandle owner, int id) =>
-        cache.PublishedFormForTests(owner, id);
-
-    static InstalledSupportMeshWorldCache MeshForms(BepuPhysicsWorld world) =>
-        (world.InstalledSupportGeometryForTests)
-        .MeshWorldForms;
 }

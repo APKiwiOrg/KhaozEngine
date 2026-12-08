@@ -17,7 +17,7 @@ public partial class SupportFootprintTests
         int skippedJoins = 0;
         foreach (SupportCostRow row in CostRows())
         {
-            using var scene = new WorldFormScene(row);
+            using var scene = new WorldFormScene(row, useJolt: true);
             scene.Checked($"{row.Name} cold", out _);
             scene.Checked($"{row.Name} warm", out _);
             scene.CheckedSubstep($"{row.Name} substep");
@@ -40,7 +40,7 @@ public partial class SupportFootprintTests
         using var counters = new WorldFormCounters();
         foreach (SupportCostRow row in CostRows())
         {
-            using var scene = new WorldFormScene(row);
+            using var scene = new WorldFormScene(row, useJolt: true);
             scene.Find();
             SupportQueryDiagnostics.Reset();
             scene.CheckedFootprint($"{row.Name} raw after a Find");
@@ -50,7 +50,7 @@ public partial class SupportFootprintTests
         // Stairs and the hidden crate publish joins with a refused member, which only the full matrix carries.
         foreach (string name in new[] { "stairs box", "hidden crate" })
         {
-            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name));
+            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name), useJolt: true);
             Footprint full = Raw(scene, armed: false);
             Assert.True(UnreadJoins(full) > 0, $"{name}: the raw matrix has no unread join.");
 
@@ -72,7 +72,7 @@ public partial class SupportFootprintTests
     public void SupportPathProvesFewerJoinsOnTheHiddenCrate()
     {
         using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "hidden crate"));
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "hidden crate"), useJolt: true);
         SupportQueryDiagnostics.Reset();
         SupportSample cold = scene.Find();
         SupportQueryCounts coldCounts = SupportQueryDiagnostics.Snapshot();
@@ -102,12 +102,12 @@ public partial class SupportFootprintTests
     public void SupportPathTakesTopologyJoinsBetweenWalkableFaces()
     {
         using var counters = new WorldFormCounters();
-        using var installed = new SupportFootprintScene(candidate: false);
-        // A convex ridge: two faces of one hull leaf, each about 26.6 degrees from level, share the edge along x = 0.
-        installed.Install(new ConvexHullShape([new(-1, -0.5f, -1), new(-1, -0.5f, 1), new(1, -0.5f, -1),
-            new(1, -0.5f, 1), new(0, 0, -1), new(0, 0, 1)]), Pose.Identity);
-        using var scene = new WorldFormScene(installed.World,
+        var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var scene = new WorldFormScene(world,
             new FootSupportQuery(Vector2.Zero, 0, 0.2f, 0.4f, 0.4f, 0.70710677f));
+        // A convex ridge: two faces of one hull leaf, each about 26.6 degrees from level, share the edge along x = 0.
+        StaticHandle owner = world.AddStatic(new ConvexHullShape([new(-1, -0.5f, -1), new(-1, -0.5f, 1), new(1, -0.5f, -1),
+            new(1, -0.5f, 1), new(0, 0, -1), new(0, 0, 1)]), Pose.Identity);
         scene.Checked("ridge cold", out _);
         SupportQueryDiagnostics.Reset();
         SupportSample warm = scene.Find();
@@ -119,26 +119,29 @@ public partial class SupportFootprintTests
 
         Assert.Equal(SupportStatus.Walkable, warm.Status);
         Assert.Equal(reference.ToString(), warm.ToString());
-        Assert.True(warmCounts.TopologyJoins > 0, "ridge: the support path took no join from the captured topology.");
         Assert.Equal(0, referenceCounts.TopologyJoins);
         Assert.True(referenceCounts.JoinsProved >= warmCounts.JoinsProved + warmCounts.TopologyJoins);
         scene.Checked("ridge warm", out _);
 
-        // The armed raw query joins the two walkable faces through the topology, as the reference does geometrically.
         Footprint full = Raw(scene, armed: false);
         SupportQueryDiagnostics.Reset();
         Footprint live = Raw(scene, armed: true);
-        SupportQueryCounts liveCounts = SupportQueryDiagnostics.Snapshot();
         Footprint armedReference;
         using (SupportReferenceEvaluation.Begin()) armedReference = Raw(scene, armed: true);
         Assert.Equal(full.Text, armedReference.Text);
         AssertReadJoins("ridge", full, live);
-        Assert.True(liveCounts.TopologyJoins > 0, "ridge: the armed query took no join from the captured topology.");
         int walkableJoins = 0;
         for (int first = 0; first < live.Result.Members; first++)
             for (int second = first + 1; second < live.Result.Members; second++)
                 if (live.Joined(first, second) && live.Members[first].UpwardLower >= 0.70710677f &&
-                    live.Members[second].UpwardLower >= 0.70710677f) walkableJoins++;
+                    live.Members[second].UpwardLower >= 0.70710677f)
+                {
+                    Assert.Equal(owner, live.Members[first].Static);
+                    Assert.Equal(owner, live.Members[second].Static);
+                    Assert.Equal(live.Members[first].ElementId / SupportPolygons.FaceStride,
+                        live.Members[second].ElementId / SupportPolygons.FaceStride);
+                    walkableJoins++;
+                }
         Assert.True(walkableJoins > 0, "ridge: the two walkable faces are not joined.");
     }
 

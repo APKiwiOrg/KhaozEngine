@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/fp_scope.hpp"
 #include "worlddata/store/product_cache.hpp"
 #include "worlddata/terrain/field.hpp"
 
@@ -27,6 +28,10 @@ struct chunk_sample_refusal {
     chunk_grid_request request;
     chunk_sample_refusal_reason reason;
 };
+
+/// World X and Z of grid sample (ix, iz), in the float32 order the managed chunk builder uses.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Sample indices use the X, Z order of the grid.
+point sample_position(const fp::FpScope& scope, chunk_grid_request request, uint32_t ix, uint32_t iz) noexcept;
 
 class chunk_sample_cache;
 

@@ -929,7 +929,9 @@ The product owns `(resolution + 1)²` samples in Z-major order, with separate sp
 height, +Y-up normal, and biome shares with the dominant biome. Mesh X/Z coordinates
 are local to the chunk, at `float(i) / resolution * scale`. Heights are in metres
 relative to zero. Field lookups add each local offset to the float32 origin, matching
-the managed chunk builder.
+the managed chunk builder. `sample_position` returns a sample's world X and Z through the
+same function the reader samples with, so mesh positions match sampled heights bit for bit.
+It is compiled with the worlddata domain's floating-point flags rather than the caller's.
 
 Before dispatch, the renderer acquires a lease through `TerrainNativeView.TryAcquireRendererLease`.
 Acquisition synchronizes live config edits and borrows the version from the same managed publication as

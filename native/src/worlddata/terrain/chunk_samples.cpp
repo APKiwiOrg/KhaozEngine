@@ -24,19 +24,13 @@ product_key chunk_key(chunk_grid_request request) noexcept {
 }
 
 struct chunk_positions {
+    const fp::FpScope& scope;
     chunk_grid_request request;
-    point origin;
 
     template <class Visit> void for_each(Visit visit) const {
-        const auto resolution = static_cast<float>(request.resolution);
-        const auto scale = request.metres_per_origin_cell;
-        for (uint32_t iz = 0; iz <= request.resolution; ++iz) {
-            const float z = origin.z + (static_cast<float>(iz) / resolution) * scale;
-            for (uint32_t ix = 0; ix <= request.resolution; ++ix) {
-                const float x = origin.x + (static_cast<float>(ix) / resolution) * scale;
-                visit(point{x, z});
-            }
-        }
+        for (uint32_t iz = 0; iz <= request.resolution; ++iz)
+            for (uint32_t ix = 0; ix <= request.resolution; ++ix)
+                visit(sample_position(scope, request, ix, iz));
     }
 };
 
@@ -119,6 +113,16 @@ class chunk_waiter {
 };
 
 } // namespace
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Sample indices use the X, Z order of the grid.
+point sample_position(const fp::FpScope&, chunk_grid_request request, uint32_t ix, uint32_t iz) noexcept {
+    const auto scale = request.metres_per_origin_cell;
+    const auto resolution = static_cast<float>(request.resolution);
+    const point origin{static_cast<float>(request.origin_cell_x) * scale,
+                       static_cast<float>(request.origin_cell_z) * scale};
+    return {origin.x + (static_cast<float>(ix) / resolution) * scale,
+            origin.z + (static_cast<float>(iz) / resolution) * scale};
+}
 
 struct chunk_sample_cache::flight {
     product_key key;
@@ -214,7 +218,7 @@ khaoz_status read_chunk_samples(chunk_sample_cache& cache, const version_lease& 
         built.status = abi::guard([&]() -> khaoz_status {
             const auto count = static_cast<std::size_t>(cols * cols);
             const auto cell_size = sculpt_cell_size(*snapshot);
-            const chunk_positions positions{request, origin};
+            const chunk_positions positions{scope, request};
             built.grid = cache.products_.get_or_build<chunk_sample_grid>(
                 active.key, std::bit_cast<uint32_t>(cell_size), *snapshot,
                 [&] { return chunk_inputs(positions, cell_size); },

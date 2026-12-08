@@ -16,9 +16,11 @@ JOLT_PATCHES = ("patches/jolt-rebase", "patches/jolt-solver-trace")
 SHA256 = r"[a-f0-9]{64}"
 NAME = r"[a-z0-9][a-z0-9_-]*"
 PIN = re.compile(
-    rf"\| ({NAME}) \| [^|]+ \| https://github\.com/([\w.-]+/[\w.-]+) "
-    r"\| ([\w./-]+) \| [a-f0-9]{40} \| [^|]+ \| [^|]+ \|"
+    rf"\| ({NAME}) \| [^|]+ \| (https://[^ |]+) "
+    r"\| ([\w./-]+) \| ([a-f0-9]{40}) \| [^|]+ \| [^|]+ \|"
 )
+GITHUB_REPOSITORY = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)")
+CORE_MATH_REPOSITORY = "https://gitlab.inria.fr/core-math/core-math"
 
 
 def read_pins():
@@ -30,10 +32,16 @@ def read_pins():
         match = PIN.fullmatch(line)
         if not match:
             raise ValueError(f"invalid pin row: {line}")
-        name, repo, ref = match.groups()
+        name, repo, ref, commit = match.groups()
         if name in pins:
             raise ValueError(f"duplicate pin: {name}")
-        pins[name] = f"https://codeload.github.com/{repo}/tar.gz/{ref}"
+        if github := GITHUB_REPOSITORY.fullmatch(repo):
+            pins[name] = f"https://codeload.github.com/{github[1]}/tar.gz/{ref}"
+        elif name == "core-math" and repo == CORE_MATH_REPOSITORY and ref == commit:
+            pins[name] = ("https://gitlab.inria.fr/api/v4/projects/core-math%2Fcore-math/repository/"
+                          f"archive.tar.gz?sha={commit}")
+        else:
+            raise ValueError(f"unsupported vendor archive source or reference: {line}")
     if not pins:
         raise ValueError("no dependency pins")
     return pins

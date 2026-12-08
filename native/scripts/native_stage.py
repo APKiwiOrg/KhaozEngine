@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 import re
 
 from native_binary_identity import check_binary_identity
-from native_build_recipe import read_recipe, toolchain_mismatch
+from native_build_recipe import read_recipe, toolchain_mismatch, worldmath_llvm_identity
 from native_isa import BASELINE_OPTIONS, ISA, allowed_machine_options
 from native_notices import NOTICE_FILE, render_notices
 from native_source import NATIVE
@@ -104,8 +104,10 @@ def check_entry(rid, entry, domains, abi, recipe):
     if any(not re.fullmatch(r"[0-9a-f]{64}", toolchain[field])
            for field in ("compile_database_sha256", "build_library_sha256")):
         raise ValueError(f"{rid} is missing qualified build digests")
-    if mismatch := toolchain_mismatch(recipe, toolchain):
+    if mismatch := toolchain_mismatch(recipe["toolchain"], toolchain):
         raise StageRefusal("BUILD_RECIPE", f"{rid} recorded {mismatch} differs from the native build recipe")
+    if toolchain.get("worldmath_llvm") != worldmath_llvm_identity(rid, domains, recipe):
+        raise StageRefusal("BUILD_RECIPE", f"{rid} recorded LLVM provenance differs from the native build recipe")
     if not isinstance(facts["dependencies"], list) or not facts["dependencies"]:
         raise ValueError(f"{rid} is missing runtime imports")
     if rid == "osx-arm64" and facts["minimum_os"] != "15.0":
@@ -144,7 +146,7 @@ def validate(stage, domains, expected_rids, source, require_current_commit=False
     recipe = read_recipe(native)["shipping"]
     files = {}
     for rid, entry in entries.items():
-        check_entry(rid, entry, domains, abi, recipe[rid]["toolchain"])
+        check_entry(rid, entry, domains, abi, recipe[rid])
         provenance = entry["source"]
         if provenance["native_inputs"] != source["native_inputs"]:
             raise StageRefusal("NATIVE_INPUTS", f"{rid} native inputs do not match the packing tree")

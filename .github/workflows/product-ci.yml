@@ -475,6 +475,8 @@ jobs:
           "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
             --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
           cd "$build/source/native"
+          "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests
+          "$BUILD_PYTHON" -B scripts/check-native-build-flags.py "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS"
           "$CTEST_EXE" -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             platform_probe="$build/src/platform/tests/khaoz_native_sdl_dependency_probe"
@@ -509,6 +511,8 @@ jobs:
           python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS" \
             --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
           build="$PWD/$BUILD_DIR"
+          python3 -B "$build/source/native/scripts/check-native-fp-scope.py" "$build/compile_commands.json" "--domains=$DOMAINS" --tests
+          python3 -B "$build/source/native/scripts/check-native-build-flags.py" "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS"
           (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -LE gpu-driver -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
@@ -535,6 +539,7 @@ jobs:
           MSVC_COMPONENT: ${{ matrix.msvc_component }}
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          BUILD_TOOL_ARCHIVE_CACHE: ${{ runner.temp }}/native-build-tool-archives
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -543,10 +548,12 @@ jobs:
             -requires $env:MSVC_COMPONENT -property installationPath
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch $env:MSVC_ARCH -HostArch $env:MSVC_ARCH -SkipAutomaticLocation
           python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" `
-            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE
+            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE --archive-cache $env:BUILD_TOOL_ARCHIVE_CACHE
           $build = Join-Path $PWD $env:BUILD_DIR
           $ctestResults = Join-Path $build "ctest.xml"
           Push-Location (Join-Path $build "source/native")
+          python -B scripts/check-native-fp-scope.py (Join-Path $build "compile_commands.json") "--domains=$env:DOMAINS" --tests
+          python -B scripts/check-native-build-flags.py $env:RID (Join-Path $build "qualified-compile-commands.json") "--domains=$env:DOMAINS"
           & $env:CTEST_EXE -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS"
@@ -563,10 +570,6 @@ jobs:
           $env:KhaozNativePython = 'python'
           $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
           & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
-      - name: Verify production physics compile options
-        if: contains(format(';{0};', env.DOMAINS), ';physics;')
-        shell: bash
-        run: python -B native/scripts/check-physics-build-flags.py "$RID" "$BUILD_DIR/qualified-compile-commands.json"
       - name: 'Test: native GPU ABI'
         shell: bash
         run: python -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest-gpu-abi
@@ -1226,8 +1229,8 @@ jobs:
           sh scripts/refresh-third-party.sh --check
           python3 scripts/check-native-abi.py --source
           python3 scripts/test_native_abi.py
-          python3 -B scripts/test_physics_build_flags.py
-          python3 -B scripts/test_physics_fp_scope.py
+          python3 -B scripts/test_native_build_flags.py
+          python3 -B scripts/test_native_fp_scope.py
           python3 -B scripts/test_physics_trace_hashes.py
           python3 -B scripts/test_vendored_includes.py
           python3 -B scripts/test_floor_audit.py
@@ -1243,10 +1246,9 @@ jobs:
           fi
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
           python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET"
-          python3 -B scripts/check-physics-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json"
-          if [[ ";$DOMAINS;" == *";physics;"* ]]; then
-            python3 -B scripts/check-physics-build-flags.py linux-x64 "out/build/$SANITIZER_PRESET/compile_commands.json"
-          fi
+          python3 -B scripts/check-native-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json" \
+            "--domains=$DOMAINS" --tests
+          python3 -B scripts/check-native-build-flags.py linux-x64 "out/build/$SANITIZER_PRESET/compile_commands.json" "--domains=$DOMAINS"
           git ls-files -z -- \
             'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --

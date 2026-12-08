@@ -8,6 +8,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-07
 
+- `KhaozEngine.Native` adds the `worlddata` domain with the `worldstore` and `worldmath` ABI areas.
+  The renamed `check-native-fp-scope.py` and
+  `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
+  and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
 - **Breaking.** GPU factories accept compiled shader programs. Removed `CreateShadersFromSpirv`,
   `CreateComputeShaderFromSpirv`, `ShaderValidation.ValidatePair`, `ShaderValidation.ValidateCompute`,
   `KhaozEngineD3D11.ValidateShaderPair`, `KhaozEngineD3D11.ValidateComputeShader` and the runtime GLSL
@@ -87,8 +91,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 24 binaries for Linux x64 and arm64, macOS arm64
-  and Windows x64, with GPU, audio, image, platform, physics and render areas. Public GPU refusals identify unavailable
+  The new `KhaozEngine.Native` package supplies ABI 25 binaries for Linux x64 and arm64, macOS arm64
+  and Windows x64, with GPU, audio, image, platform, physics, world data and render areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)
 - Compute dispatches above a backend's workgroup count limit now report the rejected axis and count

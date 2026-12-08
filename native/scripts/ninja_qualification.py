@@ -1,15 +1,18 @@
 """Read and classify the executed compile operations in Ninja's shipping closure."""
 
+import os
 import re
 import shlex
 import subprocess
 from pathlib import Path
 
-from compile_commands import read_compile_commands
+from compile_commands import read_compile_commands, windows_tokens
 
 COMPILE_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_COMPILER__")
 LINK_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_(?:STATIC|SHARED|MODULE)_LIBRARY_LINKER__")
 COMPILE_EVIDENCE = "qualified-compile-commands.json"
+WORLDMATH_BUILD = "worldmath-core-math"
+WORLDMATH_ARCHIVE = f"{WORLDMATH_BUILD}/khaoz_core_math.lib"
 
 
 def wayland_generation_commands(build):
@@ -28,13 +31,49 @@ def wayland_generation_commands(build):
     }
 
 
-def ninja_tool(build, name, *args):
+def ninja_program(build):
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-    ninja = re.search(r"^CMAKE_MAKE_PROGRAM:FILEPATH=(.+)$", cache, re.M)[1]
-    return subprocess.check_output([ninja, "-t", name, *args], cwd=build)
+    return re.search(r"^CMAKE_MAKE_PROGRAM:FILEPATH=(.+)$", cache, re.M)[1]
 
 
-def shipping_compile_commands(build):
+def ninja_tool(build, name, *args):
+    return subprocess.check_output([ninja_program(build), "-t", name, *args], cwd=build)
+
+
+def worldmath_build_command(build):
+    command = ninja_tool(build, "commands", WORLDMATH_ARCHIVE).decode("utf-8").strip()
+    if os.name == "nt":
+        shell = re.fullmatch(r'(?i)"?(?:[^"]*[\\/])?cmd\.exe"? /C "([^\r\n]+)"', command)
+        tokens = tuple(windows_tokens(shell[1])) if shell else ()
+        prefix = ("cd", "/D")
+    else:
+        tokens = tuple(shlex.split(command))
+        prefix = ("cd",)
+    invocation = ("-C", WORLDMATH_BUILD, "khaoz_core_math")
+    if (len(tokens) != len(prefix) + 6 or tokens[:len(prefix)] != prefix
+            or Path(tokens[len(prefix)]).resolve() != build.resolve()
+            or tokens[-5] != "&&"
+            or Path(tokens[-4]).resolve() != Path(ninja_program(build)).resolve()
+            or tokens[-3:] != invocation):
+        raise ValueError(f"Unexpected command for the Windows CORE-MATH archive: {command}")
+    return command
+
+
+def shipping_compile_commands(build, *, worldmath_subbuild=False):
+    nested = {}
+    if worldmath_subbuild:
+        command = worldmath_build_command(build)
+        commands = target_compile_commands(build / WORLDMATH_BUILD, "khaoz_core_math")
+        vendor = build / "source/native/third_party/core-math"
+        inputs = {(Path(entry["directory"]) / entry["file"]).resolve() for entry in commands}
+        retained = {path.resolve() for path in vendor.rglob("*.c")}
+        if len(commands) != len(inputs) or inputs != retained:
+            raise ValueError("The Windows CORE-MATH archive must compile exactly the retained C sources")
+        nested[command] = commands
+    return target_compile_commands(build, "khaoz_native", nested=nested)
+
+
+def target_compile_commands(build, target, *, nested=None):
     def tool(name, *args):
         return ninja_tool(build, name, *args)
 
@@ -54,37 +93,53 @@ def shipping_compile_commands(build):
 
     allowed_generation = wayland_generation_commands(build)
     selected = []
-    for command in tool("commands", "khaoz_native").decode("utf-8").splitlines():
+    nested = dict(nested or {})
+    for command in tool("commands", target).decode("utf-8").splitlines():
         if command in compile_by_command:
             selected.append(expanded[compile_by_command[command]])
+        elif command in nested:
+            selected.extend(nested.pop(command))
         elif command not in link_commands and (not allowed_generation or
                                                 tuple(shlex.split(command)) not in allowed_generation):
             raise ValueError(f"Unexpected command in the native shipping closure: {command}")
+    if nested:
+        raise ValueError("Ninja did not link the qualified CORE-MATH archive into the shipping library")
     if not selected:
         raise ValueError("Ninja reported no compile operations in the shipping closure")
     return selected
 
 
-def shipping_notice_inputs(build, snapshot, commands):
-    vendor = snapshot / "third_party"
-    outputs = {build / entry["output"] for entry in commands}
-    paths = {Path(entry["directory"]) / entry["file"] for entry in commands}
+def compiler_dependencies(directory, outputs):
+    paths = set()
     selected = False
-    for line in ninja_tool(build, "deps").decode("utf-8").splitlines():
+    for line in ninja_tool(directory, "deps").decode("utf-8").splitlines():
         if line.startswith("    "):
             if selected:
-                paths.add(build / line.strip())
+                paths.add(directory / line.strip())
         else:
             selected = False
             header = re.fullmatch(r"(.+): #deps \d+, deps mtime \d+ \((VALID|STALE)\)", line)
             if header:
-                output = build / header[1]
+                output = directory / header[1]
                 if output in outputs and header[2] == "VALID":
                     outputs.remove(output)
                     selected = True
     if outputs:
-        missing = ", ".join(sorted(str(output.relative_to(build)) for output in outputs))
+        missing = ", ".join(sorted(str(output.relative_to(directory)) for output in outputs))
         raise ValueError(f"Ninja reported no valid compiler dependencies for {missing}")
+    return paths
+
+
+def shipping_notice_inputs(build, snapshot, commands):
+    vendor = snapshot / "third_party"
+    by_directory = {}
+    paths = set()
+    for entry in commands:
+        directory = Path(entry["directory"])
+        paths.add(directory / entry["file"])
+        by_directory.setdefault(directory, set()).add(directory / entry["output"])
+    for directory, outputs in by_directory.items():
+        paths.update(compiler_dependencies(directory, outputs))
     inputs = set()
     for path in paths:
         resolved = path.resolve()

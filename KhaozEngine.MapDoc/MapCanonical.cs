@@ -160,13 +160,15 @@ internal static class MapCanonical
         w.WriteEndArray();
     }
 
+    internal static JsonWriterOptions HashWriterOptions => new() { Indented = false, SkipValidation = true };
+
     /// <summary>Streams a compact JSON body through a <see cref="Utf8JsonWriter"/> straight into a SHA-256
     /// state and returns the digest as lower hex. No intermediate string or byte array of the body exists at
     /// any point, which is the whole reason the hash replaced "serialize the document, then hash the text".</summary>
     internal static string HashHex(Action<Utf8JsonWriter> body)
     {
         using var sink = new HashingBufferWriter();
-        using (var w = new Utf8JsonWriter(sink, new JsonWriterOptions { Indented = false, SkipValidation = true }))
+        using (var w = new Utf8JsonWriter(sink, HashWriterOptions))
         {
             body(w);
             w.Flush();

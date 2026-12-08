@@ -7,8 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
 
-/// <summary>A real duck baked aquatic over AquaticProfileTests' steep channel, steered by MoveToRange and stepped by
-/// NpcGroundMovement through the movement context with its medium and matching ground height.</summary>
+/// <summary>Exercises a baked aquatic route through range steering and NPC movement.</summary>
 public class NpcSwimNavigationAcceptanceTests
 {
     private const float Dt = 1f / 30f;

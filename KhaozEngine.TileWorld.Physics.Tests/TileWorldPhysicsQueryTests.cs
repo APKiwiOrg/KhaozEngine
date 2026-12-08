@@ -11,8 +11,7 @@ using static KhaozEngine.Tests.TileWorld.Physics.TileWorldPhysicsTestData;
 
 namespace KhaozEngine.Tests.TileWorld.Physics;
 
-/// <summary>The colliders registered in a physics world: rays straight down land where the floor sampler says the
-/// ground is, in a rebased world too, and removal takes every static out exactly once.</summary>
+/// <summary>Checks installed terrain queries and removal across physics origins.</summary>
 public class TileWorldPhysicsQueryTests
 {
     const float Millimetre = 1e-3f;

@@ -33,9 +33,7 @@ public class AirMomentumReplicationTests
     const float Dt = 1f / 30f;
     const float Quantum = MovementState.HorizontalVelocityQuantum;   // 1/256 m/s
 
-    // The solid-box staircase ClimbSignalTests / StairGlideReconcileParityTests / ShardedClimbSignalExportTests already
-    // share (grade 0.75, riser 0.30 / tread 0.40, climbing in -Z from the origin). Installed geometry rather than a flat
-    // fixture, so the flight below is swept against something that can actually deny it, tick by tick, on both heads.
+    // The installed stair boxes can deny a flight on either prediction path.
     const float Riser = 0.30f, Tread = 0.40f;
     const int Risers = 33;
 
@@ -181,11 +179,7 @@ public class AirMomentumReplicationTests
 
     static Frame Snap(in PlayerMoveState s) => new(s.Position, s.Move.HorizontalVelocity, s.Grounded);
 
-    // A continuous (lag-free) authoritative chain and the SAME chain driven through ClientPrediction with a periodic
-    // reconcile at ack lag `lag`, exactly as WorldClient does it: the basis is rebuilt from the replicated components
-    // through MovementState.From + PlayerMoveState.From, so anything missing from that seed is missing from the replay.
-    // Both share one static physics world (queried read-only), so matching physics means the ONLY thing that can separate
-    // the two streams is what the basis failed to carry.
+    // Both replays share read-only geometry so only the replicated basis can change the outcome.
     static (List<Frame> cont, List<Frame> recon, List<MovementState> wire) DriveContinuousAndReconciled(
         MoveCommand flight, int lag, int ticks)
     {

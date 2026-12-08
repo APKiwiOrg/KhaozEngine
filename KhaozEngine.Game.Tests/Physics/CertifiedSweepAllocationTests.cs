@@ -55,4 +55,25 @@ public sealed class CertifiedSweepAllocationTests
 
         CapsuleSweepResult Read() => sweep.SweepCapsuleCertified(dimensions, start, delta, QueryFilter.StaticsOnly);
     }
+
+    internal static void AssertWarmSweepOverloads(IPhysicsWorld world, CapsuleShape shape, Pose pose, Vector3 displacement,
+        CapsuleSweepResult expected, QueryFilter filter = default)
+    {
+        var shapeQueries = Assert.IsAssignableFrom<IPhysicsCapsuleSweep>(world);
+        var valueQueries = Assert.IsAssignableFrom<IPhysicsCapsuleGeometryQueries>(world);
+        using var read = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world).AcquireQueryReadLease();
+        var dimensions = new CapsuleQueryDimensions(shape.Radius, shape.Length);
+        CertifiedGeneralSweepFixture.SameBits(expected, shapeQueries.SweepCapsuleCertified(shape, pose, displacement, filter));
+        CertifiedGeneralSweepFixture.SameBits(expected, valueQueries.SweepCapsuleCertified(dimensions, pose, displacement, filter));
+
+        CapsuleSweepResult byShape = default, byDimensions = default;
+        AllocationMeasurement.NoPerCallAllocation(nameof(AssertWarmSweepOverloads), () =>
+        {
+            byShape = shapeQueries.SweepCapsuleCertified(shape, pose, displacement, filter);
+            byDimensions = valueQueries.SweepCapsuleCertified(dimensions, pose, displacement, filter);
+        });
+        CertifiedGeneralSweepFixture.SameBits(expected, byShape);
+        CertifiedGeneralSweepFixture.SameBits(expected, byDimensions);
+        read.AssertCurrent();
+    }
 }

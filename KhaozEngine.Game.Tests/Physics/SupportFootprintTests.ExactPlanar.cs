@@ -127,6 +127,26 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
+    public void FlatHullTopTakesThePlanarFastPath()
+    {
+        using var counters = new WorldFormCounters();
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat hull"));
+        scene.Checked("flat hull cold", out _);
+
+        bool contact = false, height = false;
+        var prior = ContactAllocationDiagnostics.Exchange((phase, entering) =>
+        {
+            if (!entering) return;
+            contact |= phase == ContactAllocationPhase.SupportPlanarContact;
+            height |= phase == ContactAllocationPhase.SupportPlanarHeight;
+        });
+        try { scene.Find(); }
+        finally { ContactAllocationDiagnostics.Exchange(prior); }
+
+        Assert.Equal((true, true), (contact, height));
+    }
+
+    [Fact]
     public void ExactPlanarCertificatesKeepEveryCostRowEquivalent()
     {
         using var counters = new WorldFormCounters();

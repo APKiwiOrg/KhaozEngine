@@ -508,8 +508,14 @@ jobs:
         if: runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;')
         shell: bash
         run: |
-          # Let APT reach the fallback mirror quickly when the runner's primary mirror stalls.
           apt_network=(-o Acquire::http::Timeout=5 -o Acquire::https::Timeout=10)
+          # Regional x64 mirrors can stall on each package. The runner's Ubuntu archive fallback served them.
+          if [[ "$RUNNER_ARCH" == X64 ]]; then
+            desktop_sources="$RUNNER_TEMP/desktop-ubuntu.sources"
+            sed 's|^URIs:.*|URIs: https://archive.ubuntu.com/ubuntu/|' \
+              /etc/apt/sources.list.d/ubuntu.sources > "$desktop_sources"
+            apt_network+=(-o "Dir::Etc::sourcelist=$desktop_sources" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=false)
+          fi
           sudo apt-get "${apt_network[@]}" update
           sudo apt-get "${apt_network[@]}" install -y --no-install-recommends \
             xvfb xauth weston libwayland-egl1 libgl1-mesa-dri xfonts-base

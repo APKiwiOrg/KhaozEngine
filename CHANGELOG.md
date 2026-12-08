@@ -47,13 +47,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Game and tool registration continues to select Objective-C Metal.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
-- Added the opt-in native 3D renderer foundation for the C++ Vulkan and Metal candidate devices.
+- Added the opt-in native 3D renderer for the C++ Vulkan and Metal candidate devices.
   Select it with `RendererKind` through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
-  or set `KE_RENDERER=native`. Render3D now references `KhaozEngine.Native` for the render ABI.
-  Native preparation validates and digests the frame packet. Recording currently raises
-  `NativeRendererException` with `NativeRendererRefusal.FeatureUnported` and
-  `NativeRendererFeature.FrameRecording`. `Scene3D.LastFrameRenderer` identifies the most recent
-  recording attempt, including a refusal.
+  or set `KE_RENDERER=native`. It records rigid albedo meshes, the starfield or solid background, the
+  HDR tonemap, the edge pass, the final blit and display debug lines natively, matching the managed
+  renderer's output on both candidates. Textures and meshes loaded while it is selected also live
+  natively. A frame that needs any other feature raises `NativeRendererException` with
+  `NativeRendererRefusal.FeatureUnported` and the `NativeRendererFeature` it needs, before any command
+  reaches the list. `Scene3D.LastFrameRenderer` identifies the most recent recording attempt.
+  Render3D references `KhaozEngine.Native` for the render and assets ABI.
 - Managed Vulkan disables swapchain clipping when capture is granted, so captures include defined pixels
   in obscured regions.
 - Managed Vulkan synchronizes the first use of acquired images and completes pending presents before releasing swapchain resources. [#2120](https://github.com/APKiwiOrg/KhaozEngine/issues/2120)
@@ -91,7 +93,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 25 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 26 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)

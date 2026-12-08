@@ -16,10 +16,12 @@ public partial class SupportFootprintTests
         return work;
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Category", "PhysicsParity")]
-    public void CurvedWorkRefusesBeforePublishingEitherSpan() =>
-        JoltCurvedWorkRefusesBeforePublishingEitherSpan();
+    public void CurvedWorkRefusesBeforePublishingEitherSpan(bool diagnostics) =>
+        JoltCurvedWorkRefusesBeforePublishingEitherSpan(diagnostics);
 
     [Fact]
     [Trait("Category", "PhysicsParity")]

@@ -73,7 +73,10 @@ public partial class SupportFootprintTests
     [InlineData(3, true, false)]
     [InlineData(4, true, false)]
     [InlineData(2, true, true)]
+    [InlineData(3, true, true)]
+    [InlineData(4, true, true)]
     [InlineData(5, true, false)]
+    [InlineData(5, true, true)]
     public void CurvedOracleInstalledPoseCrestsHaveIndependentExactReadings(int kind, bool tilted, bool compound)
     {
         using var scene = new SupportFootprintScene();

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
@@ -74,6 +75,63 @@ public partial class SupportFootprintTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [Trait("Category", "PhysicsParity")]
+    public void LyingLogFlankDoesNotPublishAClippedBarrelRoot(bool aboutX, bool inverted)
+    {
+        using var scene = new SupportFootprintScene();
+        const float middle = 0.70710677f;
+        float sin = inverted ? MathF.BitIncrement(middle) : MathF.BitDecrement(middle);
+        Quaternion quarter = aboutX ? new(sin, 0, 0, middle) : new(0, 0, sin, middle);
+        Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 4) * quarter;
+        var shape = new CylinderShape(0.3f, 1);
+        var pose = new Pose(new(0, -0.05f, 0), rotation);
+        StaticHandle owner = scene.InstallCurvedFixture(shape, pose);
+        var barrel = scene.CurvedParts(owner).Single(part => part.Tangent.Surface == OracleSurface.CylinderSide);
+        Assert.True(inverted ? barrel.Axis.Y.Upper < R.Zero : barrel.Axis.Y.Lower > R.Zero);
+        var centre = new Vector2((float)barrel.Tangent.Centre.X, (float)barrel.Tangent.Centre.Z);
+        var direction = new Vector2((float)barrel.Tangent.Axis.X, (float)barrel.Tangent.Axis.Z);
+        var lateral = Vector2.Normalize(new(-direction.Y, direction.X));
+        var inside = Request(x: centre.X, z: centre.Y, radius: 0.2f, lower: -2, upper: 2, cosine: 0.4f);
+        Vector2 offset = centre + 0.65f * lateral;
+        var outside = Request(x: offset.X, z: offset.Y, radius: inside.Radius, lower: -2, upper: 2, cosine: 0.4f);
+        double crossAxis = Math.Abs(Vector2.Dot(direction, lateral));
+        double crossReach = barrel.Tangent.Radius + barrel.Tangent.HalfLength * crossAxis;
+        Assert.True(Vector2.Distance(outside.Axis, centre) > crossReach + outside.Radius + outside.ContactBand);
+
+        using var lease = scene.AcquireQueryReadLease();
+        var members = new SupportFootprintMember[256];
+        var joins = new ulong[1024];
+        var footprint = Capability(scene.Physics);
+
+        var interior = footprint.QuerySupportFootprint(lease, inside, members, joins);
+        Assert.Equal(CapsuleFeatureStatus.Complete, interior.Status);
+        var insideBarrel = Assert.Single(members.Take(interior.Members), IsBarrel);
+        Assert.True(insideBarrel.HasDiscMaximum);
+        Assert.True(insideBarrel.WitnessCount > 0);
+        Assert.Equal(SupportProposalStatus.Contact, interior.FootVerdict.Status);
+
+        JoltFootprintCompletion? completion = null;
+        var jolt = (JoltPhysicsWorld)scene.Physics;
+        jolt.ObserveFootprintForTests = new((_, entering, observed) =>
+        {
+            if (!entering) completion = observed;
+        }, owner);
+        var clipped = footprint.QuerySupportFootprint(lease, outside, members, joins);
+        Assert.Equal(CapsuleFeatureStatus.Complete, clipped.Status);
+        Assert.Equal(SupportProposalStatus.Miss, clipped.FootVerdict.Status);
+        Assert.NotNull(Assert.IsType<JoltFootprintCompletion>(completion).Publication);
+        Assert.DoesNotContain(members.Take(clipped.Members),
+            member => IsBarrel(member) && (member.HasDiscMaximum || member.WitnessCount != 0));
+
+        bool IsBarrel(SupportFootprintMember member) =>
+            member.Static == owner && member.ElementId == barrel.Tangent.ElementId;
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
@@ -93,6 +151,42 @@ public partial class SupportFootprintTests
         Assert.True((double)sample.Height - sample.HeightError <= expected.HeightLower);
         Assert.True((double)sample.Height + sample.HeightError >= expected.HeightUpper);
         CheckLyingLogParts(scene, owner, request, horizontal: true, lease: lease);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LyingLogBoundaryIdentityDoesNotCertifyAClippedOrUnprovedRoot(bool aboutX)
+    {
+        foreach (float angle in new[] { MathF.PI / 2, MathF.BitDecrement(MathF.PI / 2),
+            MathF.BitIncrement(MathF.PI / 2), MathF.PI / 2 - 0.000001f, MathF.PI / 2 + 0.000001f })
+        {
+            using var scene = new SupportFootprintScene(candidate: false);
+            Quaternion rotation = Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, angle);
+            StaticHandle owner = InstallLyingLog(scene, false, 0.15f, rotation);
+            var simulation = SimulationOf(scene.World);
+            simulation.Statics.GetDescription(HandlesOf(scene.World)[owner.Value].Handle, out var description);
+            var leaves = new List<SupportCurvedLeaf>();
+            Assert.Equal(CapsuleFeatureStatus.Complete,
+                SupportNeighborhoodCurved.Capture(simulation, description.Shape, description.Pose, leaves));
+            foreach (int sign in new[] { -1, 1 })
+            {
+                var query = LyingLogQuery(0.15f, aboutX, sign * 0.25f);
+                var request = FootSupport.DescribeFootprint(query);
+                var geometry = new SupportTiltedCurvedGeometry(NewCurvedWork());
+                Assert.True(geometry.Begin(Assert.Single(leaves), query.Axis.X, query.Axis.Y, 0.2f));
+                Assert.Equal(GeometrySign.Positive, geometry.Side(query.CosMaxSlope, out _, out var maximum));
+                Assert.True(maximum.IsResolved && double.IsFinite(maximum.Lower) && double.IsFinite(maximum.Upper));
+                var source = scene.CurvedParts(owner)[0];
+                var reference = SupportFootprintOracle.Curved(source.Tangent, request)!;
+                var reading = SupportFootprintTiltedOracle.Enclose(source, reference.GeometricMaximum!.Value, request, false);
+                ContainsCurvedBounds(maximum.Lower, maximum.Upper, reading.Position.Y);
+                // Both lateral roots are outside the barrel here. Clipping one to a pole
+                // must not confer the source equation or invent a feasible side point.
+                Assert.True(geometry.Begin(leaves[0], aboutX ? sign : 0, aboutX ? 0 : sign, 0.2f));
+                Assert.Equal(GeometrySign.Negative, geometry.Side(query.CosMaxSlope, out _, out _));
+            }
+        }
     }
 
     [Fact]

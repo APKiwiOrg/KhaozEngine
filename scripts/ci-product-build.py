@@ -150,7 +150,7 @@ def git_lines(*arguments):
     return result.stdout.splitlines() if result.returncode == 0 else []
 
 
-def changed_paths(base):
+def pull_request_paths(base):
     if not re.fullmatch(r'[0-9a-f]{40}', base):
         return None
     result = subprocess.run(['git', 'diff', '--name-only', '--no-renames', '-z', base, 'HEAD'],
@@ -261,7 +261,7 @@ def main():
         if args.pr_event_file:
             route_planner = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
             routes, reasons, pr_rids, ordinary, pr_full, pr_suites = route_planner['plan_routes'](
-                full, selected, args.pr_event_file, changed_paths(args.native_base),
+                full, selected, args.pr_event_file, pull_request_paths(args.native_base),
             )
             if pr_full:
                 pr_full_skips = route_planner['FULL_PR_NON_TEST_SKIPS']

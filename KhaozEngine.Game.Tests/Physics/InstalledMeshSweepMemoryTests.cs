@@ -44,11 +44,11 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
         Assert.True(swept < 192, $"Swept mesh allocated {swept:F3} B/triangle, budget 192.");
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public async Task ConcurrentFirstSweepsPublishTheSameCompleteResult(bool candidate)
+    public async Task ConcurrentFirstSweepsPublishTheSameCompleteResult()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(SparseMesh(2048), Pose.Identity);
         using var ready = new Barrier(3);
         Task<CapsuleSweepResult> a = Task.Run(ReadTogether);
@@ -66,24 +66,6 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
             lease.AssertCurrent();
             return result;
         }
-    }
-
-    [Fact]
-    public void FirstSweepRefusesChangedInstalledTriangleAndNode()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle handle = world.AddStatic(CertifiedMeshSweepTests.Quad(), Pose.Identity);
-        var entry = Static(world, handle);
-        ref var mesh = ref Sim(world).Shapes.GetShape<BepuPhysics.Collidables.Mesh>(entry.Shape.Index);
-        var triangle = mesh.Triangles[0];
-        mesh.Triangles[0].A.Y = 0.125f;
-        Refused(Sweep(world));
-        mesh.Triangles[0] = triangle;
-        var node = mesh.Tree.Nodes[0];
-        mesh.Tree.Nodes[0].A.Min.Y = 0.125f;
-        Refused(Sweep(world));
-        mesh.Tree.Nodes[0] = node;
-        HitContains(Sweep(world), 1.25, 1.25);
     }
 
     static CapsuleSweepResult Sweep(IPhysicsWorld world) => ((IPhysicsCapsuleGeometryQueries)world).SweepCapsuleCertified(

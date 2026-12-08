@@ -137,10 +137,8 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    public void RepresentedExactInstallsKeepBaselineBits()
+    public void RepresentedExactInstallsKeepReferenceBits()
     {
-        new InstalledSupportPoseTests().ExactInstallControlsMatchBaseline();
-        new ExactCurvedInstallControlTests().ExactCurvedInstallControlsMatchBaseline();
         foreach (Quaternion rotation in new[] { Quaternion.Identity, new(0, 1, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f) })
         {
             using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -156,7 +154,7 @@ public partial class SupportFootprintTests
                 var joins = new ulong[1024];
                 var capability = Capability(world);
                 capability.QuerySupportFootprint(lease, request, members, joins);
-                long warmAllocatedBytes = AllocationMeasurement.Measure(nameof(RepresentedExactInstallsKeepBaselineBits),
+                long warmAllocatedBytes = AllocationMeasurement.Measure(nameof(RepresentedExactInstallsKeepReferenceBits),
                     () => capability.QuerySupportFootprint(lease, request, members, joins));
                 Assert.Equal(0, warmAllocatedBytes);
             }

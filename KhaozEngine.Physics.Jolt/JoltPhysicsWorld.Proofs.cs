@@ -30,7 +30,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         using var read = EnterQuery(view);
         if (!ProofFilter(filter)) return default;
         var input = _proofEvidence.ReadLive(Selection(view, filter));
-        if (!input.IsAvailable || !SweepLeafDomain(input)) return default;
+        if (!input.AdmitsStoredSweepDomain(ref work)) return default;
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
         var scratch = _sweepWorkspaces.Rent();
         var observer = ObserveSweepScratchForTests;
@@ -44,24 +44,6 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
             try { observer?.Invoke(scratch, false); }
             finally { _sweepWorkspaces.Return(scratch); }
         }
-    }
-
-    private static bool SweepLeafDomain(scoped in PhysicsProofInput input)
-    {
-        const float limit = CapsuleGeneralSweepPolicy.MaximumStoredCoordinate;
-        foreach (ref readonly var leaf in input.Leaves)
-        {
-            if (!input.Allows(leaf)) continue;
-            if (leaf.Basis is null && leaf.Represented is BoxShape box)
-            {
-                Vector3 p = leaf.Pose.Position, h = box.HalfExtents;
-                if (Math.Abs((double)p.X) + h.X > limit || Math.Abs((double)p.Y) + h.Y > limit ||
-                    Math.Abs((double)p.Z) + h.Z > limit) return false;
-            }
-            else if (!InstalledPoseOperator.Within(leaf.Bounds.Lower, limit) ||
-                !InstalledPoseOperator.Within(leaf.Bounds.Upper, limit)) return false;
-        }
-        return true;
     }
 
     public CapsuleContactResult QueryCapsuleContacts(CapsuleShape capsule, Pose pose, float maxSeparationMetres,

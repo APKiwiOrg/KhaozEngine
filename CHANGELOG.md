@@ -39,6 +39,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The Metal package includes an internal headless C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
   bundles with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
+  An internal command-list hook restores managed scissor handling after native GPU recording on that list.
   Game and tool registration continues to select Objective-C Metal.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
@@ -203,6 +204,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The Jolt world maintains its broadphase while bodies install, so queries on a dense installation before the first
   simulation step no longer walk Jolt's unmaintained insertion tree. Navigation capture over a freshly installed
   world depends on this. [#2126](https://github.com/APKiwiOrg/KhaozEngine/issues/2126)
+- Jolt certified capsule sweeps read an eligibility summary built once per published evidence snapshot instead of
+  walking the whole static inventory twice per query, so their admission cost no longer grows with unrelated installed
+  statics. Proof results and refusals are unchanged. [#2128](https://github.com/APKiwiOrg/KhaozEngine/issues/2128)
 - `khaoz_physics_read` adds `KHAOZ_RECORD_LEAF_EVIDENCE`, `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE`,
   `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` and `KHAOZ_RECORD_LIVE_ORIGIN`. The leaf selectors return
   `khaoz_leaf_evidence` rows. Rebase preview takes a `khaoz_rebase_evidence` request with the target origin

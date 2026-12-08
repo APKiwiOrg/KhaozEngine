@@ -207,7 +207,7 @@ public sealed partial class JoltPhysicsWorld
                 _staging.SortStagedLeaves();
                 _rebaseInventory.SortPending();
             }
-            _staging.Index.Prepare(_liveSnapshot.Index);
+            _staging.Prepare(_liveSnapshot);
             work = new(fullPlacements, rows.Length);
             snapshot = _staging;
             return true;

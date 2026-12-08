@@ -16,7 +16,7 @@ crown proof. The verification record retains the golden dispositions and determi
 ## Problem and evidence
 
 The captured eight-hull stairs at a binary32 quarter-turn yaw contain a tread-edge query where
-the real polynomial of the stored quaternion and Bepu's represented matrix give opposite exact
+the ideal authored rotation and installed represented coefficients can give opposite exact
 disc discriminant signs. Keeping both in one source box makes a uniform certificate impossible.
 The shell sweeps are already Clear. Support alone makes six original zero-origin rows refuse.
 A test-only represented-map projection made the unchanged original compound tick Advanced with
@@ -54,7 +54,9 @@ for the explicitly derived support-source and work-policy dispositions here.
 
 The following rulings are quoted from the dispatch. They are decisions, not alternatives to score.
 
-> FU-R2: the represented Bepu transform (Matrix3x3.CreateFromQuaternion on the installed binary32 leaf pose, compounds through Compound.GetWorldPose) is the single truth for every support predicate. The real-quaternion reading leaves every support source. The legacy feature and sweeps factory keep their dual contract unchanged. Follow research-1494 section 3, including the explicit support factory, operator-accepting capture cores, point-valued SupportPolygonSourceMap and Vector3 curved source column.
+> FU-R2: support predicates use one authenticated represented transform for each installed leaf.
+> Polygon sources and curved primitives share that placement so the slope, witness and join
+> decisions refer to the same geometry.
 
 > FU-R3: add a cumulative per-Find curved certification work ceiling that latches across sub-solves and checkpoint restores and refuses atomically with untouched caller spans, with diagnostics naming the consumed work and exhaustion reason. Root-cell storage exhaustion must also become visible in diagnostics rather than hiding inside Unsupported. Choose the budget from existing certified strata and query ceilings with a written derivation, asserted by tests, never by timing.
 
@@ -70,7 +72,7 @@ The following rulings are quoted from the dispatch. They are decisions, not alte
 
 ### CC-1. Capture one represented support authority
 
-Support uses pinned BepuPhysics 2.4.0 `Matrix3x3.CreateFromQuaternion` on the actual installed
+Support uses the represented transform and placement from the authenticated installed
 leaf quaternion. Capture the scalar and every broadcast `Matrix3x3Wide` lane and require matching
 binary32 coefficient bits. Preserve stored signed zeros. The separate conjugate unit-axis
 correspondence check remains numerical dyadic equality, so an equivalent opposite zero there

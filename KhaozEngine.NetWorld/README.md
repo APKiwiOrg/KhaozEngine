@@ -1325,7 +1325,7 @@ when publication throws. Legacy bindings return a null read scope and keep legac
 Configured simulators called without a read scope hold and clear refused-step effects rather than
 falling back to legacy sampling. `LastExplicitOutcome` reports the last leased simulation result for either composition.
 
-Real Bepu/prediction tests cover publication fencing, corrected pending-command replay, acknowledged
+Jolt-backed prediction tests cover publication fencing, corrected pending-command replay, acknowledged
 refused presses and frame mismatch. WorldServerConfig and WorldClientConfig expose ExplicitMovement. Single-world ticks, prediction,
 replay, spawn, reset and teleport hold the lease through publication. Unclassified client bases
 remain pending and retry before new prediction. A first unclassified basis renders no local avatar.
@@ -1611,7 +1611,7 @@ The server owns the sim; the **client never simulates a replicated body** (no cl
 renders the interpolated authoritative pose read via `WorldClient.TryGetComponent<DynamicBodyState>` (orientation +
 velocity) and the body's interpolated `ReplicatedPosition` (surfaced on each `EntityRenderState`).
 
-**Sleep gating.** A body Bepu has put to sleep (`IsAwake` false) is not re-sampled, so a resting prop stops generating
+**Sleep gating.** Sampling skips sleeping bodies (`IsAwake` false), so a resting prop stops generating
 snapshot churn (like a still remote player that need not stream). The pose written on the last awake tick IS the rest
 pose, so the client's interpolation converges to it and then holds (the fixed-delay buffer clamps at the newest sample);
 a body woken later (a collision, `SetDynamicVelocity`) resumes sampling. Removing the entity server-side propagates to

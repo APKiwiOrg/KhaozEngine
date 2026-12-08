@@ -8906,8 +8906,7 @@ world can instead register each streamed chunk's surface as a static triangle me
 off a `PhysicsGroundProbe` (a downward raycast against that world). Turn it on with the `collideTerrain`
 flag on `Scene3DChunkSink` (requires a `physics` world), then swap the ground delegates:
 
-    // Register each chunk's surface as a static Bepu mesh on load, remove on unload (churn-safe: the mesh
-    // BufferPool buffer is disposed on RemoveStatic, so thousands of streaming cycles keep the pool flat).
+    // Register each chunk's surface as a static mesh on load and remove it on unload.
     var sink = new Scene3DChunkSink(scene, field, layers, chunkSize,
                                     physics: world, collideTerrain: true);
 
@@ -8917,8 +8916,8 @@ flag on `Scene3DChunkSink` (requires a `physics` world), then swap the ground de
                                    groundNormal: probe.NormalDelegate, world: world);
 
 `TerrainChunkCollision.Build(chunk)` does the surface extraction (skirts dropped, winding flipped so the top
-face is collidable) if you want the shape directly. A Bepu mesh is one-sided and not recentered, so terrain
-must present its top face up (the helper handles this) and is registered at `Pose.Identity`.
+face is collidable) if you want the shape directly. Register the mesh at the chunk's region origin
+minus the physics world's origin, because the extracted vertices are chunk-local.
 
 **Running this behind a framed `WorldServer` (`FrameAnchoring` on)?** Set `WorldServerConfig.SamplerSpace =
 SamplerSpace.Frame`, not the default: `probe` reads the island's own rebased `IPhysicsWorld` in its own rebased
@@ -9642,7 +9641,7 @@ so a default config (1/1 widths, 0% halls) consumes no extra randomness and repr
 Both sinks share the same cell-to-piece mapping internally, so a bake and a stamp of the same
 (layout, kit, plot) place identical props - see `KhaozEngine.Showcase`'s "Dungeon (walk)" room for a
 wiring example (generate once, stamp, load the committed greybox kit through `AssetManifest`/`PropLoader`, spawn
-the player at the layout's `Entrance` marker, register `stamp.Statics` with a `BepuPhysicsWorld` for wall/floor/stair
+the player at the layout's `Entrance` marker, register `stamp.Statics` with a `JoltPhysicsWorld` for wall/floor/stair
 collision). It drives `CharacterController3D` directly and presents the climb through the same signal-driven stair
 glide described under "Animated characters" above (`CharacterController3D.ClimbRate`/`StepDeltaY` feeding a one-entity
 `ReplicatedCharacterAnimators`), not a networked bridge - see that section's "No netcode?" note.
@@ -10642,7 +10641,7 @@ build serially. `Create` builds profiles one after another and passes execution 
 
 A degree below 1 throws `ArgumentOutOfRangeException` before any other check. After every existing check, a contact
 profile above degree 1 needs `IPhysicsConcurrentReadSource` on both the capture's physics source and the context's
-selected query view, or it throws `NotSupportedException`. `BepuPhysicsWorld` and its restricted views declare it.
+selected query view, or it throws `NotSupportedException`. `JoltPhysicsWorld` and its restricted views declare it.
 Every provider the game supplies (ground height and normal, medium, water field, registration and area classifier)
 must answer deterministically from its inputs, whatever the call order or thread, and be safe for concurrent reads.
 Keep their data fixed through capture and build. The audited TileWorld providers are endorsed:
@@ -11355,7 +11354,7 @@ registration.ApplyRuntimeStatics([RuntimeStaticChange.Remove(owner)]);
 
 Set deep-copies descriptors and replaces that owner's stationary shape. Its pose is absolute, including with a
 nonzero physics origin. Every admitted shape blocks and supplies support through existing Contact and Legacy
-views. Duplicate owners and absent removes refuse before editing. Bepu's complete owner supplies the required
+views. Duplicate owners and absent removes refuse before editing. The complete Jolt owner supplies the required
 optional static-mutation lease. A source without the certified read and writer capabilities refuses this API.
 
 Authored identity, exclusions and installation `GeometryGeneration` stay fixed. Live `Generation` advances once
@@ -11398,13 +11397,6 @@ original evaluator. Unsupported readers, reference evaluation, excessive identif
 claims and storage budgets are performance fallbacks. Cheap empty/outside-extent flat dry traces bypass lookup
 because fresh key/control work would avoid no geometry and would occupy wet-result slots.
 
-Bepu separately retains one thread-local rotational-admission Boolean with a payload under 128 bytes and no
-references. It keys all quaternion bits and the same Physics-owned native controls reader. Only exact canonical
-`(0, 0, 0, 1)` bits qualify on .NET 10 x64/arm64 with hardware SIMD. Translation cannot affect this rotation proof,
-but each call still validates finite position and the inclusive +/-2048 m bounds. Radius/length guards and fresh
-support work remain. Other rotations, unsupported runtimes/readers and reference evaluation run the original
-predicate. The slot lasts until replacement/reset and needs no world invalidation because it retains no geometry.
-
 Locomotion's two retained water scratch lanes are not result caches. Validated complete engine writers use runtime
 bulk clear. Arbitrary consumer pins keep the original full-exposed-slice nondefault-run cleanup because callbacks
 can partially write before refusing or throwing, including default-equal signed-zero bits. A lane changing to a
@@ -11415,12 +11407,10 @@ the complete-writer lane. No producer validation or buffer-atomicity guarantee i
 Internal opt-in water counters separate small-tier hits/misses from added-tier hits/misses/stores/bypasses.
 PrismTraces remains logical requests and MemoMisses includes a large-tier replay after a small-tier miss.
 Intersection/preparation/coefficient counters measure executed work, so hits do not fabricate skipped work.
-Admission diagnostics separately report Boolean hits/misses/bypasses. No public diagnostic API is added.
 Numeric equality excludes sticky FP status. Joined-triangle boundary ids replay by string value.
 Controls remain exact inputs, and no lookup installs a canonical FP environment. Complete movement-state bits,
-selection, commitment, refusal and publication contracts remain unchanged. These caches establish no timing ratio.
-See [TileWorld water reuse](../KhaozEngine.TileWorld.Physics/README.md#exact-water-query-reuse),
-[Bepu support](../KhaozEngine.Physics.Bepu/README.md) and
+selection, commitment, refusal and publication contracts remain unchanged. These counts describe executed work.
+See [TileWorld water reuse](../KhaozEngine.TileWorld.Physics/README.md#exact-water-query-reuse) and
 [Locomotion buffer ownership](../KhaozEngine.Locomotion/README.md#explicit-environment-value-contracts) for details.
 
 ### Movement medium + wading (`MovementMedium`, `KhaozEngine.Locomotion`)
@@ -11542,16 +11532,21 @@ A rig without them falls back to `Idle` while swimming.
 
 ## 3D physics (`KhaozEngine.Physics`)
 
-The dependency-free `KhaozEngine.Physics` seam comes through `Foundation`. Reference a backend explicitly
-in the host that installs the world. Both backends are outside the umbrella packages.
+The dependency-free `KhaozEngine.Physics` seam comes through `Foundation`. Jolt is the shipped backend.
+Reference its adapter explicitly in each host that installs a physics world.
 
-### Choose a physics backend
+<a id="choose-a-physics-backend"></a>
 
-Bepu is the default. Reference `KhaozEngine.Physics.Bepu` and construct `BepuPhysicsWorld` as in the
-example below. To opt into Jolt, reference `KhaozEngine.Physics.Jolt` in the client or server head.
-It brings in the matching `KhaozEngine.Native` package. Restore it for one of the supported RIDs
-(`osx-arm64`, `win-x64`, `linux-x64`, `linux-arm64`). Source checkouts stage a native build that
-includes the `physics` domain. [Native build and staging](../native/README.md#build-and-test)
+### Set up Jolt
+
+Reference `KhaozEngine.Physics.Jolt` in the client or server head. It brings in the matching
+`KhaozEngine.Native` package. Restore it for the target RID: `osx-arm64`, `win-x64`,
+`linux-x64` or `linux-arm64`. Source checkouts must stage a matching native build with the
+`physics` domain. [Native build and staging](../native/README.md#build-and-test)
+
+```xml
+<PackageReference Include="KhaozEngine.Physics.Jolt" Version="25.0.0" />
+```
 
 ```csharp
 using KhaozEngine.Physics;
@@ -11561,81 +11556,106 @@ using IPhysicsWorld physics = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 ```
 
 Construct one world per installation and pass it to movement and streaming as `IPhysicsWorld`.
-Use the same backend on the authority and the predicting client so both query the same representation.
-An explicit Jolt choice either constructs Jolt or throws `PhysicsBackendUnavailableException`.
-Branch on `Reason` to distinguish `UnsupportedRid`, `LoadFailed` (missing or unloadable library),
-`MissingExport` (including a library built without physics), `AbiMismatch` and `MissingEvidenceRecords`
-(a matching ABI library without the required physics evidence records). The exception
-carries `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the loader can read the latter.
+Build the authoritative and predicting heads with the same physics version and settings so both
+query the same representation. The published physics probe and package smoke qualify NativeAOT.
 
-Jolt applies a 1 mm primitive placement audit at installation. It retains authored indices for surviving mesh
-triangles and reports `PhysicsWorldFailureReason.MeshCookingTriangleLoss` when a required triangle cannot survive
-cooking. See [Jolt installation and queries](../KhaozEngine.Physics.Jolt/README.md).
+Creation requires matching native ABI 25, the physics exports and the required evidence records.
+On failure, `PhysicsBackendUnavailableException` (an `InvalidOperationException`) reports a
+`PhysicsBackendUnavailableReason` through `Reason`:
 
-For NativeAOT, the published physics probe and package smoke qualify Jolt. Publishing BepuPhysics
-2.4.0 under NativeAOT hits trim diagnostic IL2072 because the solver passes a type without the
-required annotations to `Activator.CreateInstance`. The Bepu configuration is exercised under JIT.
-[#2046](https://github.com/APKiwiOrg/KhaozEngine/issues/2046)
+- `UnsupportedRid` for an unsupported runtime.
+- `LoadFailed` when the library is missing or unloadable.
+- `MissingExport` when a required export is absent, including a build without physics.
+- `AbiMismatch` when the library reports a different ABI.
+- `MissingEvidenceRecords` when the matching library fails the startup evidence probe.
+
+Use the exception's `RuntimeIdentifier`, `ExpectedAbi` and nullable `ActualAbi` to diagnose the
+asset. Jolt also audits primitive placement to 1 mm at installation. It retains authored indices for
+surviving mesh triangles and reports `PhysicsWorldFailureReason.MeshCookingTriangleLoss` when a
+required triangle cannot survive cooking. [Jolt installation and queries](../KhaozEngine.Physics.Jolt/README.md)
+
+### Migrate from Bepu
+
+Replace the `KhaozEngine.Physics.Bepu` package with `KhaozEngine.Physics.Jolt` and change the
+namespace import. Replace `new BepuPhysicsWorld(gravity)` with
+`JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = gravity })`. The parameterless
+constructor maps to `JoltPhysicsWorld.Create(JoltWorldOptions.Default)`, with gravity
+`(0, -9.81, 0)`. Use `Gravity = Vector3.Zero` for zero gravity.
+
+The defaults are 65,536 `BodyCapacity` slots, 8,192 `PairCapacity` pairs, 8,192
+`ContactCapacity` constraints, 16 MiB of `ScratchCapacity` in bytes, and
+`JoltWorkerMode.Single`. Set the capacity at creation. Raise `BodyCapacity` for the largest
+resident installation, including streamed statics. Raise `PairCapacity` and `ContactCapacity`
+for the expected simultaneous collision load, and budget `ScratchCapacity` for its temporary
+solver work. Body capacity exhaustion at installation reports
+`PhysicsWorldFailureReason.InsufficientCapacity`.
+
+The former `substepCount` and `velocityIterationCount` constructor arguments have no Jolt
+option. The adapter runs four collision steps per tick. Backend-specific test hooks and
+representation controls also have no direct mapping:
+
+- Proposal-admission pose norm predicate, caller FP-control memo, slot cap and cache bypass.
+- Completed-footprint reuse sessions, bitwise keys, epoch and source resets, retained payloads
+  and collision handling. Jolt evaluates the ordinary footprint query.
+- Raw static evidence walks and counts of owner visits, excluded triangles and expanded
+  triangles, plus mutable broadphase ancestors. Jolt proves the selected represented geometry.
+- Scalar and SIMD pose lanes, dual admission and operational maps, unnormalized child
+  composition, hull centroid wrappers and direct identity-box projection with its raw
+  type and pose gates. Jolt proofs use represented transforms.
+- Direct penetration scratch-pool capacity, pinning and disposal counters, geometry registry
+  accounting and automatic raw slot reuse. Jolt owns workspace loans and native token lifetimes.
+- Raw refit and static-description mutation fences, mutation completion tokens and registration
+  slot counters. Jolt publishes tick and proof evidence through the world transaction.
+- The old convex tester's zero progression, raw iterations and callback bracket, and the
+  64-child compound-sweep admission cap. The certified sweep still reports closed endpoints,
+  grazing and clearance under its applicable proof budgets.
+- Mutable sweep trees and mesh scale, raw mesh publication, tree node counts, pending order,
+  backlinks, recentered mesh companion maps and invalid raw bounds repair. Jolt authenticates
+  installed geometry and selected candidates.
+- Duplicate mesh-triangle rosters and exact uncompressed slivers. Jolt retains authored triangle
+  addresses across cooking and refuses positive-area faces it cannot represent.
+- In-place cache and support scratch accounting, warm locks and eviction counters, thin-deck
+  work tuples, first world-form publication counters and phase attribution instrumentation.
+- Live cross-backend terrain certificate comparisons. Qualify or rebake against the current
+  Jolt installation when packed geometry, addresses or drift no longer match.
 
 **Seam (`KhaozEngine.Physics`)** - what every caller sees:
 - Optional `IPhysicsQueryLeaseSource.AcquireQueryReadLease() -> IPhysicsQueryLease` establishes a
-  stable synchronous read interval. Bepu and Jolt owners and restricted views support it. The lease captures
+  stable synchronous read interval. Jolt owners and restricted views support it. The lease captures
   `SourceWorld`, `Origin` and process-local `GeometryGeneration`. `AssertCurrent()` rejects expired or
   wrong-thread use. Perform queries and publish pure state under the lease, then dispose it on its
   acquiring thread before changing physics. Same-thread writes and nested leases are refused, other
   threads' writes wait behind the gate, and view disposal cannot invalidate an active interval. This does
   not certify native environment residency or provide a cross-head world/bake identity.
 - Optional marker `IPhysicsConcurrentReadSource` declares that the exact receiver accepts simultaneous
-  read leases and queries from several threads. Bepu and Jolt owners and their restricted views declare
+  read leases and queries from several threads. Jolt owners and their restricted views declare
   it. Nested reads on one thread can complete while a writer waits. Writers are exclusive, run in
   arrival order and hold back new readers once queued. Forwarding wrappers stay serial unless they
-  declare it after auditing their own state. The Bepu read-path audit is in
-  `docs/verification/2026-10-14-bepu-concurrent-read-audit.md`.
+  declare it after auditing their own state. Jolt captures represented support once per cold leaf.
+  Concurrent readers of that leaf wait for the leaf-local capture and share its published form.
+  The capture takes no other lock.
 - Optional `IPhysicsCapsuleContacts.QueryCapsuleContacts(capsule, pose, maxSeparationMetres,
   destination, filter) -> CapsuleContactResult` gathers independent constraints, including positive
   separations within the margin. Check `Complete` and `CertifiedErrorMetres` before using the output.
   Incomplete queries write nothing and report zero `Written`, with `RequiredCapacity` when known.
   Contact normals point out of the source body. Body/child/feature identifiers are source-local.
-  Bepu preserves child constraints before final manifold reduction and refuses unsupported layer masks.
-  Its [backend limits](../KhaozEngine.Physics.Bepu/README.md) can refuse otherwise valid mesh inputs.
+  Jolt refuses unsupported layer masks and preserves the provenance of the installed witnesses.
 - Optional `IPhysicsCapsuleSweep.SweepCapsuleCertified(capsule, pose, displacement, filter)` returns
-  a validated `CapsuleSweepResult` value. Bepu certifies identity boxes, admitted rotated boxes and
-  installed convex hulls, including `ShapeFactory`'s exact single-hull centroid wrapper. Hull topology
-  and installed vertex identity must be proved within 256 faces, 508 vertices and 1524 face-index
-  entries. The child offset is preserved. A hull is never replaced by its AABB. Finite static triangle
-  meshes now retain positive installed scale, raw triangle identity, sidedness and closed boundaries.
-  Their inner traversal and separate recentered sweep continuation must be proved. The
-  [side/filter matrix](design/CERTIFIED-GENERAL-SWEEPS-2026-10-18.md#installed-mesh-implementation-and-pinned-side-policy)
-  distinguishes initial front contact from direction-based culling and raw back-face blocking.
-  Unproved sides, degeneracy, continuation or work refuse. Sphere and capsule leaves use closed
-  point/segment distance. Cylinders retain continuous side, cap-disc and rim-circle geometry and
-  their exact single-child base-offset wrapper. Unproved isolated rim events refuse atomically.
-  Compounds certify every actual flattened box, hull, sphere, capsule and cylinder child atomically,
-  within 64 children per root and the shared 4096-descendant budget. Hull centering and nested seam
-  poses are retained. Mesh children remain an installation refusal. Unsupported children, stale
-  registration or installation generation, and any unproved child discard the whole query even
-  after Hit(0). Admitted non-rigid poses can still refuse on an ambiguous enclosed tangency.
-  General queries require radius and half-cylinder length at most 1000 m, with original centre and
-  displacement components within [-1000000, 1000000] m. Out-of-domain requests refuse before traversal
-  if the selected set contains any non-identity-box installation. Identity-only selections keep their
-  original domain and unpadded traversal. General-only traversal uses an actual-query enclosure
-  without inflating the simulation collision tree. General poses require proved forward/operational correspondence and a complete
-  bracket within 0.001 m. The [backend domain and work ceilings](../KhaozEngine.Physics.Bepu/README.md) apply. Default is
-  `Unresolved` without a usable prefix. `IsComplete` reports structural Clear/Hit status, not proof of
-  the backend certificate. Validate the whole request extent, error budget, scope and read lifetime.
+  a validated `CapsuleSweepResult`. Jolt certifies against authenticated represented leaves under
+  the selected view. The general domain applies when the selected inventory has a leaf that needs
+  the general proof. An identity-box-only selection retains its wider query domain. Selected leaves
+  must satisfy the stored coordinate limit. A shape, filter or request outside the applicable numerical
+  or work domain refuses atomically. See [Jolt query limits](../KhaozEngine.Physics.Jolt/README.md)
+  and the [sweep proof](design/CERTIFIED-GENERAL-SWEEPS-2026-10-18.md).
+  `CapsuleSweepResult` defaults to `Unresolved` without a usable prefix. `IsComplete` reports
+  the structural Clear/Hit status. Validate the whole extent, error budget, scope and read lifetime.
   Closed endpoints and stationary requests are included. Hit bounds do not authorize placement.
-  [Captured player-scale hull stairs](design/CERTIFIED-GENERAL-SWEEPS-2026-10-18.md#task-6-captured-content-evidence-and-gb-r13)
-  prove acquired split/compound ascent and descent within the unchanged Euclidean 1 mm arrival ball.
-  [Lane C](design/CONTACT-CONTROLLER-FOLLOWUPS-C-2026-10-19.md) resolves #1494 exact quarter-turn
-  tread-edge support using the represented installed transform. Historical GB-R13 results remain.
-  Native G1b, SG-12/#1334 cost, navigation and consumer adoption remain separate gates.
 - Optional `IPhysicsCapsuleGeometryQueries` offers the same complete sweep and contact queries with
   `CapsuleQueryDimensions` value inputs. Exact represented radius and cylindrical length reach the same
-  Bepu query core without constructing a shape. Restricted views retain their exclusions and read gates.
+  Jolt query core without constructing a shape. Restricted views retain their exclusions and read gates.
   Use this capability for continuously varying geometric enclosures, including endpoint rounding.
 - Optional `IPhysicsCapsuleFeatures.QueryCapsuleFeature(lease, target, capsule, pose, maximumSeparationMetres, faces) -> CapsuleFeatureResult`
-  certifies the closest finite feature of one static under a read lease. Bepu and Jolt owners and
-  restricted views support it. See [Capsule-feature certification](#capsule-feature-certification-iphysicscapsulefeatures).
+  certifies the closest finite feature of one static under a read lease. Jolt owners and restricted views support it. See [Capsule-feature certification](#capsule-feature-certification-iphysicscapsulefeatures).
 - Optional `IPhysicsSupportNeighborhood.QuerySupportNeighborhood(lease, probe, pose, bandMetres, elements, joins, filter) -> SupportNeighborhoodResult`
   publishes every front-facing surface element of every selected static within a band of an upright probe,
   with the symmetric join matrix over them. See [Support neighborhoods](#support-neighborhoods).
@@ -11645,20 +11665,9 @@ required annotations to `Activator.CreateInstance`. The Bepu configuration is ex
   parts carry axis and footprint roles without changing raw IDs. The raw cap is 256, with atomic
   refusal at 257. `SupportFootprintBounds.TryCreate` encloses both proposal paths and the admission
   column for pre-query scope guards. Contact-controller footprints require radius at least 0.01 m.
-  Bepu support uses one represented affine source per installed leaf. Circular primitives exactly
-  normalize its represented Y column, retaining circular radius and length. Feature/sweep factories
-  keep their dual contract. A complete Find shares a sticky 1,048,576-event curved certification
-  ceiling (256 raw slots times 4,096 graph nodes). WorkLimit, RootStorage, TerminalRoots and
-  AdmissionStorage remain visible with work categories and cell high water. Failure refuses
-  atomically with untouched spans, including after checkpoint restores. The capsule crown and
-  nearest-point cylinder admission witness resolve #1487 without bypassing full admission, roof,
-  proposal, axis or lowest-contact proofs. A declined certificate retains complete traversal.
-  Bepu reuses only the proposal pose admission Boolean for canonical identity rotation, with exact
-  quaternion bits and native FP controls in one thread-local slot. Live position bounds and probe
-  dimensions still run every call. Other rotations, unsupported readers/runtimes and reference
-  evaluation use the original predicate. See the backend README for its qualification and memory bound.
-  See the [backend source/work contract](../KhaozEngine.Physics.Bepu/README.md#support-source-and-curved-work-contract)
-  and [Complete support footprints](#complete-support-footprints) for storage, witness and lifetime use.
+  Jolt uses the authenticated represented geometry of each installed leaf. Curved certification
+  shares the Find work ceiling and reports typed work and storage refusals without publishing a
+  partial result. See [Complete support footprints](#complete-support-footprints) for the query contract.
 - `IPhysicsWorld` static bodies + queries: `AddStatic(PhysicsShape shape, Pose pose, PhysicsMaterial? material = null) -> StaticHandle`,
   `RemoveStatic(StaticHandle handle)`, `Step(float dt)`,
   `Raycast(Vector3 origin, Vector3 direction, float maxDistance, out RayHit hit, QueryFilter filter = default) -> bool`,
@@ -11673,8 +11682,8 @@ required annotations to `Activator.CreateInstance`. The Bepu configuration is ex
   `BoxShape(halfExtents)`, `CylinderShape(radius, length)`, `ConvexHullShape(points)`,
   `TriangleMeshShape(vertices, indices)`, `CompoundShape(children)`. A dynamic body accepts any of these EXCEPT a
   triangle mesh (a mesh has no closed volume, so no mass/inertia); use a convex primitive, hull, or compound of
-  convex leaves. Every mesh vertex must be finite. The Bepu backend throws `ArgumentException` at `AddStatic`
-  for a mesh with a non-finite vertex, which would otherwise hide valid triangles from its mesh tree. Base-aligned shapes (cylinder/hull) rest base-on-ground exactly as statics do (centroid-safe).
+  convex leaves. Every mesh vertex must be finite. The Jolt adapter audits installed geometry against the authored
+  primitive and mesh coordinates, including base-aligned cylinder and hull placement.
 - `DynamicBodyDescription(float mass)` / `DynamicBodyDescription.WithMass(mass)`, with optional
   `LinearVelocity`, `AngularVelocity`, `SleepThreshold` (negative = backend default, 0 = never sleep). Mass &lt;= 0
   is an infinite-mass (kinematic) body: gravity and impacts do not move it, but its velocity does.
@@ -11704,11 +11713,11 @@ required annotations to `Activator.CreateInstance`. The Bepu configuration is ex
   `QueryFilter.StaticsOnly` / `QueryFilter.DynamicsOnly` restrict by mobility, so a downward ground probe
   passing `StaticsOnly` ignores a dynamic crate under the character. The layer
   mask (`0` = all layers) is reserved. The init-only `CullBackFaces` property (default false, outside the
-  positional parameters) leaves ordinary capsule sweeps against static meshes two-sided by default on
-  Bepu and Jolt. Setting it to true makes `SweepCapsule` skip a static mesh
+  positional parameters) leaves ordinary capsule sweeps against static meshes two-sided by default.
+  Setting it to true makes `SweepCapsule` skip a static mesh
   triangle that does not face against the sweep, one whose front normal `Cross(C - A, B - A)` has a dot product
   with the sweep direction of at least zero, so vertical triangles are skipped too. A downward support probe
-  then passes the back of a one-sided mesh and reaches what lies beyond, as Bepu's one-sided mesh contacts do.
+  then passes the back of a one-sided mesh and reaches what lies beyond.
   Compound children are never culled, raycasts are already one-sided and ignore the flag, and
   `ComputePenetration` takes no filter. Use it as `QueryFilter.StaticsOnly with { CullBackFaces = true }`.
 - `IPhysicsWorld` joint constraints (connect two dynamic bodies, or one dynamic body to a fixed world anchor):
@@ -11761,20 +11770,13 @@ required annotations to `Activator.CreateInstance`. The Bepu configuration is ex
   `ArgumentException`, as does a stale body handle.
 - `StaticHandle`, `DynamicBodyHandle`, `ConstraintHandle`, `RayHit(Distance, Point, Normal, Body)`, `SweepHit(Distance, Point, Normal, Body)`.
 
-**Backend (`KhaozEngine.Physics.Bepu`)** - add this package to your game head / server:
-
-```xml
-<PackageReference Include="KhaozEngine.Physics.Bepu" Version="25.0.0" />
-```
+**World usage.**
 
 ```csharp
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 
-// Create a single-threaded deterministic Simulation. Default ctor uses Earth gravity (0, -9.81, 0);
-// pass Vector3.Zero for the static-only, non-falling behaviour:
-IPhysicsWorld physics = new BepuPhysicsWorld();               // Earth gravity
-// IPhysicsWorld physics = new BepuPhysicsWorld(Vector3.Zero); // static-only, no fall
+using IPhysicsWorld physics = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 
 // Add a static mesh (triangle mesh for a building, convex hull for a rock).
 // Shapes come from PropCollisionLoader (baked by ke-propbake) or built inline:
@@ -11897,9 +11899,9 @@ from prop tops. Terrain height stays analytic; null = terrain-only.
 ```csharp
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 
-IPhysicsWorld physics = new BepuPhysicsWorld();
+using IPhysicsWorld physics = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 // ... add statics from the streamer ...
 
 // Local single-player controller (CharacterController3D takes IPhysicsWorld? as a ctor param):
@@ -11947,14 +11949,14 @@ and the predicting client use the same backend and baked shapes so `ComputePenet
 
 ```csharp
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 
 // A flat kit of baked shapes shipped to the server as <id>.coll files (no manifest needed):
 IReadOnlyDictionary<string, PhysicsShape> shapes = PropCollisionFormat.LoadDirectory(kitDir);
 // ...or explicit (id, path) pairs if the layout differs:
 //   PropCollisionFormat.Load(new[] { ("rock_01", "/data/rock_01.coll"), ("oak", "/data/oak.coll") });
 
-IPhysicsWorld physics = new BepuPhysicsWorld();
+using IPhysicsWorld physics = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 foreach ((string id, Pose pose) in placements)        // the server's deterministic prop placements
     physics.AddStatic(shapes[id], pose);
 physics.Step(dt);                                     // now authoritative against the same shapes the client uses
@@ -12014,8 +12016,8 @@ if (world is IPhysicsCapsuleFeatures features && world is IPhysicsQueryLeaseSour
   `faces` is left untouched.
 - `NoFeature` means nothing lies within the capsule radius plus the band. `Unavailable` means the target is
   not a live static in this view, for example excluded by the view or removed. `Unsupported` means the shape
-  or pose is outside the backend's certified domain. The Bepu backend certifies boxes, convex hulls,
-  compounds of those and one-sided triangle meshes, and refuses sphere, capsule and cylinder statics.
+  or pose is outside the certified domain. Jolt certifies supported installed faces, including convex
+  and mesh leaves, from their represented coordinates.
   `Ambiguous` and `Unresolved` mean the closest feature could not be decided exactly. `CapacityExceeded`
   means `faces` is too short, and `RequiredCapacity` names the need when it is known.
 - Treat a refusal as "not certified", never as a guessed plane. A sweep normal or a nudged ray must not stand
@@ -12028,7 +12030,7 @@ if (world is IPhysicsCapsuleFeatures features && world is IPhysicsQueryLeaseSour
 ### Complete support footprints
 
 `IPhysicsSupportFootprint` is the contact controller's optional capability. Test for it separately
-from features and neighborhoods. Bepu and Jolt owners and selected views provide it. A caller supplies the
+from features and neighborhoods. Jolt owners and selected views provide it. A caller supplies the
 closed disc, inclusive band, cosine slope gate, represented `0.0001f` contact band and two original
 upright downward proposal paths in one `SupportFootprintRequest`. No prior sweep hit is trusted.
 The backend authenticates the exact receiver and lease before executing both proposals on a full
@@ -12042,7 +12044,7 @@ expanded by the contact band from `L - max(r * sqrt(1 - c*c) / c, 0.001) - 0.000
 Use `SupportFootprintBounds.TryCreate` to guard the required volume against an environment scope
 before backend or producer work. This envelope does not extend the accepted disc or contribution band.
 Radius below 0.01 m is invalid, including analytic-only contact movement. A zero cosine returns
-`Unsupported`. Bepu accepts radius at most 2 m and proposal length at most 8 m.
+`Unsupported`.
 The shared local-vertex admission cap is 2048 m. It limits the represented range, while every query still
 enforces its position, separation and normal publication ceilings, exact-arithmetic capacity and 256 m
 incidence bound. Admitting a vertex does not promise that its query can certify under those unchanged budgets.
@@ -12098,7 +12100,7 @@ navigation capture and phase 6 game adoption/aggregate CPU remain separate.
 
 Discover `IPhysicsSupportFootprintReuseSource` separately on the exact selected query receiver,
 including a restricted view. Discover the capability on that receiver even when you know the underlying
-owner. Bepu owners and selected views implement it. Jolt uses the ordinary footprint query path.
+owner. The shipped Jolt world uses the ordinary footprint query path.
 Reuse is optional because a backend can produce the same complete footprint without retaining a
 session cache. [Jolt reuse investigation](https://github.com/APKiwiOrg/KhaozEngine/issues/2038)
 
@@ -12131,15 +12133,8 @@ The old result remains expired. Analytic sampling, selection, binding, medium an
 still execute, with fresh current-arena continuity evidence. Tick-local `SupportRequestMemo`
 and interval-owned support evidence never escape their original lifetime.
 
-Each Bepu source session retains at most 512 keys and 2 MiB, with no eviction. It charges all
-fixed entry capacity and actual member/join buffer capacities by element size. Saturation or
-budget exhaustion keeps the full path. Exceptions, Unsupported, Ambiguous, CapacityExceeded
-and work-limit refusals never seed a payload. Original lease/probe/filter/span validation and
-untouched-output refusals remain in force. Stale bases keep their authentication failures.
-Reference evaluation and non-default diagnostic work policies bypass lookup and publication.
-Volumes, Proposals and curved-work counters count actual evaluation, never replayed hits.
-[Measured work](verification/2026-10-19-bake-proof-reuse.md) separates footprint savings from
-stable initial Holds and the existing tick memo. Neither is a new wall-clock speedup claim.
+The implementation owns the cache limits and refusal policy.
+[Historical proof-reuse measurements](verification/2026-10-19-bake-proof-reuse.md)
 
 ### Support-query measurement
 
@@ -12200,7 +12195,7 @@ The optional `IPhysicsSupportNeighborhood` capability answers a wider question t
 surface element of every selected static whose separation from an upright probe capsule may be at most
 `bandMetres`. Membership uses the lower bound of each separation interval, so a tie never refuses. Use it where
 support must not depend on which static a sweep reported or on how a scene is split into statics. It is separate
-from `IPhysicsCapsuleFeatures`, so test for it on its own. Bepu owners and restricted views offer both.
+from `IPhysicsCapsuleFeatures`, so test for it on its own. Jolt owners and restricted views offer both.
 
 ```csharp
 // Under the same lease rules as the feature query. Spans can be reused across calls.
@@ -12289,9 +12284,9 @@ removed once no consumer needs it.
 ## Social / Discord presence (`KhaozEngine.Social` / `KhaozEngine.Social.Discord`)
 
 `KhaozEngine.Social` is the provider-neutral seam (in `Foundation`): `ISocialProvider` +
-`SocialPresenceController`. `KhaozEngine.Social.Discord` is the opt-in Discord backend (add it
-explicitly on the client head, like `Physics.Bepu`); a headless server or a game without it uses the
-silent `NullSocialProvider`, so the same game code runs everywhere.
+`SocialPresenceController`. Reference the opt-in `KhaozEngine.Social.Discord` backend explicitly
+in the client head. A headless server or a game without it uses the silent `NullSocialProvider`,
+so the same game code runs everywhere.
 
 ```csharp
 using KhaozEngine.Social;
@@ -15178,9 +15173,9 @@ a start inside that inflated box, so invisible branches do not shorten the camer
 
 A tile world walks, renders and serves with no physics. A game that wants a continuous body moving over it, a
 capsule driven by `CharacterMovement` rather than a player stepping tile to tile, adds
-`KhaozEngine.TileWorld.Physics` explicitly, with the backend it picks (`KhaozEngine.Physics.Bepu` is the shipped
-one). The package is in no umbrella, renders nothing and references no backend. The code for building,
-registering and stepping a body is in the package README's
+`KhaozEngine.TileWorld.Physics` and `KhaozEngine.Physics.Jolt` explicitly. The tile adapter sits
+outside the umbrellas and registers through the physics seam. The code for building, registering
+and stepping a body is in the package README's
 [Use](../KhaozEngine.TileWorld.Physics/README.md#use) section.
 
 `TileWorldColliders.Build(document, catalogs, options)` describes the loaded plane-0 regions as static colliders
@@ -15200,8 +15195,10 @@ the whole collider set.
 For analytic TileWorld ground, keep one complete physics owner and select movement queries from it:
 
 ```csharp
+using KhaozEngine.Physics.Jolt;
+
 TileWorldColliders colliders = TileWorldColliders.Build(document, catalogs);
-using var fullWorld = new BepuPhysicsWorld();
+using var fullWorld = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 using TileColliderRegistration registration = colliders.AddTo(fullWorld);
 using IPhysicsWorldQueryView movementView = registration.CreateMovementQueryView();
 
@@ -15249,7 +15246,7 @@ and exclusions. Physical capture sees the installed set, so rejected ground cann
 
 The source remains caller-owned and must outlive contexts, views and registration, disposed in that order.
 Ordinary registration still authenticates the exact source and refuses stale static snapshots, while supported
-Bepu rebases and simulation steps preserve provenance. `Hash` always names the complete built set, independent
+Jolt rebases and simulation steps preserve provenance. `Hash` always names the complete built set, independent
 of selection. Persist the [installation-policy source](#baked-profile-sets-groundnavigationbake) separately in both bake and
 runtime expectations. The [package contract](../KhaozEngine.TileWorld.Physics/README.md#filtered-installation)
 details rollback, default/all-true compatibility and the matching-load/policy-only refusal proof.
@@ -18070,13 +18067,15 @@ of an entity in it (two entities in one physics world cannot disagree about wher
 island per CELL, which is what lets a shard server serve players spread over a whole 100 km map.
 
 ```csharp
+using KhaozEngine.Physics.Jolt;
+
 // Flat head: one island, re-anchoring to follow the player.
 var config = new WorldServerConfig
 {
     FrameAnchoring = true,                    // the default
     SamplerSpace = SamplerSpace.World,        // the default: your samplers keep taking absolute coordinates
 };
-var server = new WorldServer(transport, config, groundHeight, tuning, physics: bepuWorld);
+var server = new WorldServer(transport, config, groundHeight, tuning, physics: physicsWorld);
 server.FrameChanged += (from, to, delta) => myOwnColliderIndex.Translate(delta);   // usually nothing to do
 
 // Sharded head: one island per cell, and one physics world per cell to go with it.
@@ -18089,7 +18088,7 @@ var sharded = new ShardedWorldServerConfig
 
 IPhysicsWorld BuildCellWorld(CellCoord coord)
 {
-    var world = new BepuPhysicsWorld();
+    var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
     world.Rebase(host.FrameFor(coord).Anchor);        // the space this cell's poses are expressed in
     foreach (var s in MyStaticsNear(coord)) world.AddStatic(s.Shape, new Pose(s.Absolute - world.Origin, s.Rot));
     return world;                                      // disposed with the cell
@@ -18127,7 +18126,7 @@ IPhysicsWorld BuildCellWorld(CellCoord coord)
   `IPhysicsWorld` whose `CanRebase` is false throws, and so does constructing a `WorldClient` with one, because a
   framed step querying an unframed world is a wrong answer rather than an imprecise one. The refusal is
   `WorldConfigurationException` (`ArgumentException`) with `PhysicsCannotRebase`, `MemberName` (`CanRebase`)
-  and `ParamName` (`physics`). `BepuPhysicsWorld` can.
+  and `ParamName` (`physics`). `JoltPhysicsWorld` supports rebasing.
   A hand-written backend or test double reports false through the seam's default and has to opt in.
 - **The frame is reachable from a `World` alone.** Anything the engine hands only a world - the `WorldPickups`
   spawn callback, your `OnBeforeTick` brain, a system reading a cross-border ghost - reads
@@ -18170,7 +18169,7 @@ almost all of it.
    This is the largest item on the list: a consumer whose statics come from terrain chunks on a headless head
    needs its own server-side collider sink.
 4. **A non-rebasable `IPhysicsWorld` is refused** by both `WorldServer` (with `FrameAnchoring`) and `WorldClient`.
-   Use `BepuPhysicsWorld`, implement `Origin`/`CanRebase`/`Rebase` on your own backend, or turn `FrameAnchoring`
+   Use `JoltPhysicsWorld`, implement `Origin`/`CanRebase`/`Rebase` on your own backend, or turn `FrameAnchoring`
    off and pass no physics world to the client.
 5. **Persisted cell blobs come forward on their own.** The cell-blob schema is version 3, and
    `PositionFrameBlobMigration.FrameV2ToV3` is folded into `CellPersistence`'s default chain, so an existing save
@@ -27010,7 +27009,7 @@ non-determinism that comes from JIT *codegen* differences:
     changes folded `float` and `double` arithmetic, among them `float` `1/3` and `1.1*1.3` and `double`
     `0.1+0.2` and `sqrt(2)`. Flush turns a `double` fold whose operand or result is subnormal into zero,
     and can zero a `float` subnormal folded from operands learned after inlining. Constants in third-party
-    code such as Bepu or in the BCL remain exposed when the JIT inlines them into an engine method.
+    third-party code or the BCL remain exposed when the JIT inlines them into an engine method.
     A literal `double` constant kept its value.
   - The probes showed both effects for `AggressiveOptimization` and on-stack replacement on macOS arm64, Linux
     arm64 and Linux x64 under Rosetta. With tiered compilation off they bake wherever the constant reaches the
@@ -29172,7 +29171,9 @@ that glides a remote player - so a tumbling crate rotates smoothly between the ~
 `DynamicBodyReplication`:
 
 ```csharp
-var physics = new BepuPhysicsWorld();                          // the server's authoritative physics world
+using KhaozEngine.Physics.Jolt;
+
+using var physics = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 // ... add static ground / terrain, then a dynamic body:
 DynamicBodyHandle crate = physics.AddDynamic(
     new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)), Pose.At(new Vector3(0, 8, 0)),
@@ -29191,7 +29192,7 @@ foreach (EntityRenderState s in client.Snapshot())
         DrawProp(s.Position, body.Orientation);                // interpolated: position glides, orientation slerps
 ```
 
-`Sample()` writes only **awake** bodies (`IsAwake`): a body Bepu has put to sleep stops generating snapshot churn (like
+`Sample()` writes only **awake** bodies (`IsAwake`): a sleeping body stops generating snapshot churn (like
 a still remote player), and its last-written pose IS the rest pose, so the client's interpolation converges to it and
 holds. A body woken later (a collision, `SetDynamicVelocity`) resumes sampling. To remove a prop, `Untrack(netId, out
 handle)` + `physics.RemoveDynamic(handle)` + despawn the entity server-side; the despawn reaches clients as a normal AoI

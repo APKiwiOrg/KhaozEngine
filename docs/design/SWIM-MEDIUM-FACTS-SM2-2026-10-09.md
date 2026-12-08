@@ -44,7 +44,7 @@ Stored-coordinate enclosures remain mandatory. When the endpoint arithmetic and 
 CapsuleShape conversion are both proved exact, the original body already encloses the path.
 Unnecessary inflation must not destroy its exact tangency certificate. Inexact arithmetic retains
 the outward enclosure and its 1 mm refusal budget. This change is in locomotion rounding only,
-not shared Bepu arithmetic.
+independent of physics-backend arithmetic.
 
 Migration carries SM2 into R4 alongside SM1. These generic fixtures do not certify native producers,
 released adoption, nav completeness or a playable game feature.

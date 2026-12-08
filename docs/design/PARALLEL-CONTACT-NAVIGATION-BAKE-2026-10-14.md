@@ -19,9 +19,9 @@ in edge proofs. At Hollowmere scale (about one million columns, one or two raw s
 bakes in about 18 to 61 hours on one thread. Every world edit and engine pin rebakes navigation, so contact adoption
 is not practical at that cost.
 
-Facts that make the bake serial today, verified at `c45768b73`:
+Historical sources of serialization at `c45768b73`:
 
-1. `BepuPhysicsWorld` has one reentrant query monitor (`BepuPhysicsWorld.QueryLease.cs`). Every query and read lease
+1. `BepuPhysicsWorld` had one reentrant query monitor (`BepuPhysicsWorld.QueryLease.cs`). Every query and read lease
    enters it, because reads share one Bepu `BufferPool` (`BepuPhysicsWorld.cs:40`), shared collectors and the
    world-wide `InstalledSupportGeometryCache`, whose dictionary is written from the read path. A movement lease holds
    the monitor for a whole step.
@@ -32,7 +32,7 @@ Facts that make the bake serial today, verified at `c45768b73`:
 
 ## Scope
 
-In scope: concurrent physics readers on `BepuPhysicsWorld`, a worker model for contact profile builds, a partitioned
+The design covers concurrent physics readers, a worker model for contact profile builds, a partitioned
 schedule with serial-equivalent failures, an opt-in execution setting, worker diagnostics and a measured speedup.
 
 Out of scope: legacy profile parallelism (legacy bakes take minutes), multi-process or multi-world bakes, proof reuse
@@ -42,8 +42,7 @@ or cheaper proofs (#1401 option B), native MapDoc movement, Grimhollow adoption,
 
 ### PB-1 Concurrent physics readers
 
-**Gate.** `BepuPhysicsWorld` replaces its monitor with a writer-preferring reader and writer gate that tracks read and
-write depth per thread.
+**Gate.** Jolt has a writer-preferring gate that tracks read and write depth per thread.
 
 - The outermost read on a thread (a lease or a single query) admits one reader interval. Every nested read on that
   thread (view-to-core delegation, footprint-to-sweep delegation, registration authentication, ground delegates,
@@ -58,37 +57,23 @@ write depth per thread.
   throws, so no lease can outlive the writer.
 - Wrong-thread lease use and disposal are rejected before waiting on any gate.
 - **Supported dependencies.** Same-thread reentrancy is supported. A read callback must not synchronously wait on
-  another thread entering this world or on a writer completing, exactly as the current exclusive monitor already
-  forbids. Writers make progress once every admitted reader interval ends. A continuous writer queue can delay new
+  another thread entering this world or on a writer completing, because such a wait can form a dependency cycle. Writers make progress once every admitted reader interval ends. A continuous writer queue can delay new
   readers, which is accepted because no writer runs during a bake.
 
-**Scratch.** Gate nesting and scratch loans are separate concepts.
+**Scratch.** The Jolt world lends query workspaces per operation. A nested operation gets an
+independent loan while the outer operation owns its scratch. Returning a workspace allows its
+storage to be reused. The world owns the pool, including across disposal of restricted views.
 
-- Each outer interval borrows one `QueryScratch` from a world-owned pool. It owns a private Bepu `BufferPool`, distinct
-  from the simulation pool. Every read-side allocation and return goes through it, including `Simulation.Sweep`,
-  penetration and contact batchers, mesh contact reduction and smoothing.
-- Collectors and buffer sets inside a `QueryScratch` are loaned per operation with the existing take-and-restore
-  pattern (`BepuPhysicsWorld.SupportFootprint.cs`, `SupportNeighborhood.cs`). A nested operation of the same kind,
-  such as a footprint query issued from a diagnostic callback, gets an inactive set or a fresh one, never the active
-  one.
-- Returning scratch resets it logically and keeps its allocator capacity. Pools are not cleared per interval.
-- World disposal is exclusive. After every interval has left, it drains the scratch pool and disposes every
-  `QueryScratch` exactly once, clearing each private `BufferPool`. A partially constructed scratch is cleaned where it
-  failed. A borrowed view's disposal never disposes world-owned scratch.
-
-**Installed support geometry.** The cache publishes immutable installed topology through a thread-safe map keyed by
-installation identity and static geometry version. Concurrent misses for one key construct it once. With a diagnostic allocation observer attached, a miss captures with no cache lock held, so concurrent or nested misses may each capture and only the first publication is kept and counted (`Constructions` counts published captures, `Captures` counts every capture). Mutations
-invalidate entries inside the writer interval. Materialization writes only into the borrowed scratch. No lock is held
-across a footprint proof.
+**Installed support geometry.** Capture is single-flight per leaf. Concurrent readers of one cold
+leaf wait for its first capture and share the published representation. The capture computes only
+that leaf and takes no other lock. Materialization for a query uses its own workspace.
 
 **Capability.** A new optional interface, `IPhysicsConcurrentReadSource`, declares that a receiver supports simultaneous
 reader intervals and simultaneous query calls under the rules above. `IPhysicsQueryLeaseSource` does not change.
-`BepuPhysicsWorld` and its restricted `QueryView` declare the capability. A forwarding wrapper declares it only after
+`JoltPhysicsWorld` and its restricted views declare the capability. A forwarding wrapper declares it only after
 auditing its own state.
 
-**Audit.** The implementation records a call-graph audit of the pinned BepuPhysics 2.4.0 read paths (ray, sweep,
-broad-phase overlap, mesh, compound and hull branches) showing no shared write outside the borrowed pool, and pins it
-with simultaneous-reader result comparisons.
+Simultaneous-reader tests compare results while sharing the same world and installed evidence.
 
 **Why:** edge proofs are almost the whole bake. Concurrent readers are also the engine capability a multi-threaded
 server tick needs. A per-thread world copy would duplicate world construction and multiply memory for the same result.
@@ -218,8 +203,8 @@ Physics:
   explicit lease inside a writer interval throws.
 - Scratch accounting: every constructed `QueryScratch` is disposed exactly once with its native pool cleared, after
   success, a query exception, a failed acquisition and owner disposal.
-- Capability: an unchanged old `IPhysicsQueryLeaseSource` implementer still compiles and works serially. The Bepu world
-  and its view declare concurrent reads. A borrowed wrapper without the capability over a Bepu owner refuses degree
+- Capability: an unchanged old `IPhysicsQueryLeaseSource` implementer still compiles and works serially. The Jolt world
+  and its view declare concurrent reads. A borrowed wrapper without the capability over a Jolt owner refuses degree
   above 1.
 - A nested second lease on one thread still throws. Every existing physics, lease, support and movement test passes
   unchanged.
@@ -251,7 +236,7 @@ Cost: the PB-5 record with the measured speedup and an updated Hollowmere extrap
 ## Tasks
 
 1. Pre-change contact and mixed full-file baselines.
-2. Concurrent physics readers: gate, reader scratch pools, installed support geometry publication and the Bepu audit
+2. Concurrent physics readers: gate, reader workspace loans and installed support geometry publication
    (PB-1).
 3. Contact bake workers: snapshot, frame, schedule, failure selection and shutdown, execution setting and worker
    diagnostics (PB-2 to PB-5).
@@ -262,7 +247,6 @@ Cost: the PB-5 record with the measured speedup and an updated Hollowmere extrap
 Round 1 (`review-1.md`, Not ready, 0 Critical, 6 Important, 2 Minor):
 
 - F1: installed support geometry publication (PB-1).
-- F2: one Bepu `BufferPool` per reader scratch, all read allocations routed through it (PB-1).
 - F3: per-thread read depth, nested reads never wait, writer preference, same-thread write refusal before upgrade,
   wrong-thread rejection before waiting (PB-1).
 - F4: deterministic provider contract, one build snapshot with a start barrier and a post-join check (PB-2).
@@ -270,7 +254,7 @@ Round 1 (`review-1.md`, Not ready, 0 Critical, 6 Important, 2 Minor):
 - F6: pre-change baselines and the expanded fixture matrix (Acceptance).
 - F7: forwarding overloads, validation order, maximum degree semantics, backend declaration (PB-4).
 - F8: worker diagnostics and all-thread cost accounting (PB-5).
-- Unverified notes: the Bepu audit is an implementation deliverable (PB-1), MapDoc is excluded from endorsement (PB-4),
+- Unverified notes: MapDoc is excluded from endorsement (PB-4),
   and the speedup is measured rather than claimed (PB-5).
 
 Round 2 (`review-2.md`, Not ready, 0 Critical, 6 Important, 1 Minor):

@@ -19,7 +19,7 @@ Movement is already physics-driven in every sense that matters. `KhaozEngine.Loc
 is a kinematic capsule character controller that integrates gravity (`CharacterMovement.cs:251-256`),
 jumps with coyote time and input buffering (`:748-755`), carries opt-in airborne momentum
 (`CharacterMovement.Momentum.cs`), swims with a buoyancy solver (`CharacterMovement.Fluid.cs`), and
-resolves collision by substepped swept collide-and-slide against the Bepu physics world
+resolves collision by substepped swept collide-and-slide against the installed physics world
 (`CharacterMovement.Collision.cs:97`, 14 `IPhysicsWorld` query call sites: 7 `SweepCapsule`,
 4 `Raycast`, 3 `ComputePenetration`). NPCs run the same core through `StepTowards` (`:128`), so
 enemies inherit everything for free. The physics world is a statics query oracle: `IPhysicsWorld.Step`
@@ -59,9 +59,11 @@ Three candidate ends, weighted. Criteria scored 1-10, higher is better.
 | Cost (x1) | 9 | 4 | 1 |
 | **Weighted total (max 130)** | **111** | **102** | **44** |
 
-(c) is ruled out, not merely deprioritized. Bepu 2.4 exposes no snapshot or rollback, so replaying
-256 ticks means rewinding contact manifolds, warm-start impulses, and island state that the library
-does not expose. Anyone reopening (c) must answer that first, not last.
+The decision table records the Bepu-era baseline. The current controller remains kinematic
+because prediction replays the character's movement state over world queries. Jolt supports
+same-build world checkpoints, but the character prediction path does not rewind rigid-body
+contacts, islands or warm-start state. Those would become part of the network prediction contract
+if the controlled character were a solver body.
 
 (a) wins the near term and (b) wins the long term, and they are not in conflict: the phase 1 items
 below are (a)-shaped fixes specified so that none of them is thrown away by (b). The decision is
@@ -90,7 +92,7 @@ destination ground normal exceeds `MaxSlopeRadians`, regardless of direction. Ne
   The absolute term survives only as a noise floor for a near-level traverse across a steep face.
   Neither term is a knob: `tan(MaxSlopeRadians)` is the existing gate read as a gradient.
 - Grounded walk toward a cliff edge now proceeds, the support-floor logic finds no walkable floor,
-  the character goes airborne, and gravity does the rest. This is the same asymmetry the Bepu-backed
+  the character goes airborne, and gravity does the rest. This is the same asymmetry the physics-backed
   collide-and-slide already applies (`CharacterMovement.Collision.cs:232-252`), extended to the
   analytic-terrain path that the reference consumer's cliffs actually use.
 - The airborne check against feet height (not current ground height) keeps the anti-tunnel property:
@@ -171,7 +173,7 @@ and flips per game only after that game's own playtest. Acceptance bar is the re
 
 ## Phase 3 (with #31, not this release)
 
-Character presence in the physics world: mirror each character as a kinematic Bepu body after the
+Character presence in the physics world: mirror each character as a kinematic body after the
 authoritative step (a post-step write, never sim input, so purity is preserved), giving other systems
 (AI queries, projectiles, future pickups) a physical player to query. Character-carrying platforms
 (velocity inheritance from the support body) live here, alongside the existing notes on
@@ -269,7 +271,7 @@ or open air).
 
 Relation to the phases: this is a slice of phase 2's semantics (surfaces as contacts, not gates)
 delivered early on the analytic path where the pain is. #438 still owns the full
-contact-classification rebuild over the physics-query path (props, buildings, Bepu geometry).
+contact-classification rebuild over the physics-query path (props, buildings and installed geometry).
 
 ### Correction: what adversarial review changed in the model above
 

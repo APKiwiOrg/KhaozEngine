@@ -46,7 +46,7 @@ the probe's contact, and completeness replaces uniqueness as the property the ba
 
 A new optional capability `IPhysicsSupportNeighborhood`, beside `IPhysicsCapsuleFeatures` in the same
 optional-interface pattern. `IPhysicsCapsuleFeatures` keeps its released members, so the addition is additive and
-an outside implementer of the feature query is unaffected. Bepu owners and their restricted views implement both.
+an outside implementer of the feature query is unaffected. Jolt owners and their restricted views implement both.
 
 ```csharp
 namespace KhaozEngine.Physics;
@@ -88,13 +88,11 @@ The contract:
   Coplanar mesh triangles are not merged. Each triangle is its own element.
 - **Tangent elements.** A point on a sphere, a capsule, a cylinder side or a cylinder cap: the witness and the
   surface normal there, with bounded error from closed-form arithmetic. A cylinder cap is planar and is published
-  as a tangent element with the cap normal. The errors enclose a rigid solid built from the installed leaf
-  position, not Bepu's per-pair float path, which differs from it by about 1e-7 m.
+  as a tangent element with the cap normal. The errors enclose the represented installed primitive.
 - **Element ids.** Stable per static: a polyhedron face is `leaf * 256 + face`, a mesh triangle is its triangle
   index, and a tangent element is `leaf * 256 + part`, where part 0 is the sphere, capsule or cylinder side and
   parts 1 and 2 are the cylinder's top and bottom caps.
-- **Joins.** The backend decides joins, because the join test needs bounded polygon geometry that lives in
-  `KhaozEngine.Physics.Bepu`. The result therefore carries no vertex span. Joins form a symmetric bit matrix over
+- **Joins.** The backend decides joins, because the join test needs bounded polygon geometry from the represented installed leaves. The result therefore carries no vertex span. Joins form a symmetric bit matrix over
   the published elements: row `i` starts at word `i * JoinWordsPerRow`, and bit `j` of that row (word `j / 64`,
   bit `j % 64`) is set when elements `i` and `j` are joined. `JoinWordsPerRow` equals
   `JoinWordsFor(Elements)`, so callers index rows with the published stride and never with a stride derived from
@@ -104,13 +102,9 @@ The contract:
 - **Sidedness.** An element whose front faces away from the probe is not a member. Boxes, hulls and curved
   primitives are closed solids. Mesh triangles use the winding `Cross(C - A, B - A)` the feature backend already
   defines.
-- **Meshes.** Candidate triangles come from the mesh's own bounding tree over the probe's band-inflated bounds,
-  so cost grows with the triangles near the probe, not the mesh size. Membership, front facing and joins are
-  decided per triangle, so mesh topology is never validated. Non-manifold edges, duplicate triangles and
-  inconsistent winding certify triangle by triangle. A mis-wound triangle reads as a back face and becomes a hole,
-  which matches Bepu's one-sided contacts. A triangle whose cross product is exactly zero, or whose normal cannot
-  be bounded away from zero, has no certifiable surface and is not a member. Its edges belong to its neighbours.
-  Under a rotated pose that happens when the sine of a triangle's smallest angle is below about 1e-7.
+- **Meshes.** Jolt gathers represented triangles whose bounds can meet the probe aperture. Mesh cooking
+  retains the original indices of admitted triangles, omitting exact zero-area faces and same-winding duplicates.
+  Sidedness, witness and joins are decided from the represented triangles.
 - **Order.** Elements are ordered by static handle, then element id, so certification is deterministic.
 - **Capacity.** 256 elements per query, matching the backend's existing 256 incident-face cap, so a dense mesh fan
   never meets a capacity refusal the feature query would not.
@@ -128,12 +122,10 @@ The contract:
   beside it.
 - **Install.** A `TriangleMeshShape` with a non-finite vertex is rejected at `AddStatic` with
   `ArgumentException`. A NaN vertex would poison the mesh tree's bounds and silently hide valid triangles from
-  every tree query, and Bepu cannot simulate it either.
+  the bounds index.
 
-The broadphase collector behind it is backend-internal. Swimming's `IPhysicsCapsuleContacts` enumerates contacts
-over the same candidate set. When phase 4 integrates `feature/swimming-contract`, both queries share the one
-collector, so there is one membership definition and two projections of it. `QueryCapsuleFeature` stays as it is
-for its existing callers.
+Jolt uses the authenticated snapshot and selected query view for each proof. The contact,
+neighborhood and closest-feature queries retain their own publication contracts.
 
 ## Certifying support from the neighborhood
 
@@ -188,8 +180,7 @@ pose to the neighborhood query instead of naming a single static.
   does not face against the sweep, one whose front normal has a dot product with the sweep direction of at least
   zero, through the backend's per-child sweep filter. Vertical triangles are culled too. A vertical triangle can
   never support, and its upper edge belongs to an upward neighbour in a closed mesh. Compound children are never
-  culled, and raycasts are already one-sided. Bepu's contact generation treats mesh triangles as one-sided, so the
-  support probe now agrees with the simulation. It passes a down-facing or vertical one-sided triangle and reaches
+  culled, and mesh rays are one-sided. The support probe passes a down-facing or vertical one-sided triangle and reaches
   the floor beneath. Shell sweeps do not set the flag, and a back face stays a wall to the shell.
 - **Hidden lower surface.** The probe now passes back faces, so a one-sided triangle no longer hides the floor
   beneath it. The limit is not closed in general. Each probe certifies only the neighborhood at its first sweep
@@ -216,7 +207,7 @@ query. Phase 2b measured time and allocation per `FootSupport.Find` and records 
 `docs/verification/2026-10-10-p2b-support-cost.json` for [#1334](https://github.com/APKiwiOrg/KhaozEngine/issues/1334).
 The figures are one local arm64 run under the parallel suite. Before is the first neighborhood implementation,
 after is the allocation-free pass that kept every result bit-identical over a 3,013-row recorded fixture on arm64.
-Its 1,213 `FootSupport` rows passed through Bepu sweeps and differed in the last bits on hosted x64, so they left
+Its 1,213 `FootSupport` rows passed through Bepu sweeps and differed in the last bits on hosted x64, so the original run excluded them from
 the committed fixture, as the Suite table describes.
 
 | Scene | Bytes before | Bytes after | Microseconds before | Microseconds after |
@@ -291,10 +282,8 @@ contact skin, and no test depends on a micrometre sweep result.
 
 - `KhaozEngine.Physics/SupportNeighborhoodQuery.cs`: the element, the result and `IPhysicsSupportNeighborhood`.
 - `KhaozEngine.Physics/QueryFilter.cs`: the `CullBackFaces` property.
-- `KhaozEngine.Physics.Bepu/`: the collector, polygon publication for boxes, hulls and meshes, tangent publication
-  for spheres, capsules and cylinders, the join test, the per-child back-face filter in the sweep handler, the
-  install guard for non-finite mesh vertices, and the reusable capture scratch and expansion arithmetic that make a
-  warm query allocation-free.
+- `KhaozEngine.Physics.Jolt/JoltPhysicsWorld.Proofs.cs` authenticates queries. The shared
+  `KhaozEngine.Physics/Geometry` proof publishes polygons, tangents and joins.
 - `KhaozEngine.Locomotion/Contacts/SupportCertification.cs` and `FootSupport.cs`: neighborhood certification and the
   switch from the feature query. `GroundPlacement.cs` rounds paced feet down so a paid climb never exceeds its
   budget, a phase 2 defect the honest neighborhood errors exposed.

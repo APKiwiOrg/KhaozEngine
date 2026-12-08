@@ -3,9 +3,11 @@
 Design for [#1401](https://github.com/APKiwiOrg/KhaozEngine/issues/1401), option B of the
 [#438](https://github.com/APKiwiOrg/KhaozEngine/issues/438) contact-controller navigation lane.
 Source baseline: `f23e19ec0b814add04dd5d19ab05ea2b5129b7b9`, staged 21.5.2.
-Status: implemented under BB-R1.
+The original implementation and measurements below used Bepu. Jolt evaluates each complete
+footprint through the ordinary path. The optional reuse seam remains available to other
+implementers, and the stable initial Hold still has its own lifetime contract.
 [Verification](../verification/2026-10-19-bake-proof-reuse.md) records the unchanged payload/byte matrix,
-measured counters and final Release checks. Living use belongs in the Physics, Bepu and Movement
+measured counters and final Release checks. Living use belongs in the Physics and Movement
 READMEs and [consumer contract](../USING-KHAOZENGINE.md#exact-completed-footprint-reuse).
 BR-R4 and BR-R6 supersede the original staged-version premise after the releases of 21.5.2 and 21.6.0. This lane stages 21.6.1.
 
@@ -326,7 +328,7 @@ invalid. Reference mode neither reads nor seeds a session.
 
 Record reds, focused greens, complete byte/hash comparisons, counter targets versus actuals,
 bounded storage and provider/failure controls in a committed verification record. Update living
-Physics, Bepu, Movement and consumer-use documentation for the capability and serial assertion.
+Physics, Movement and consumer-use documentation for the capability and serial assertion.
 Search all Markdown for changed names and stale callback/cache lifetime claims.
 
 The final implementation task follows BR-R4 and BR-R6 and stages 21.6.1 after merging released 21.6.0
@@ -354,5 +356,5 @@ consumer adoption, #1334/SG-12 acceptance or closure of world-scale cost work.
 - No reverse-verdict reuse, reachable-region pruning, new start-set policy or output omission.
 - No admission-Hold sharing, Stair-Hold sharing, admission payload reuse or cross-source/world-sized cache.
 - No movement/analytic result cache, cross-lease SupportRequestMemo, persisted cache or old continuity export.
-- No new dependency on Bepu from Movement or Locomotion, tuning, controller, KENB schema or content change.
+- The seam keeps backend dependencies out of Movement and Locomotion.
 - No timing, load, allocation or Hollowmere speedup claim and no game edits, release, tag or automatic pin adoption.

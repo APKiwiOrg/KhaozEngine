@@ -68,9 +68,8 @@ The scene draws those materials with the bundled [terrain splat programs](../doc
   `docs/USING-KHAOZENGINE.md`).
 - **Terrain collision placement.** A chunk's collision mesh is built from those same chunk-local vertices
   (`TerrainChunkCollision.Build`), so it is registered at the chunk's REGION ORIGIN rather than `Pose.Identity`.
-  Bepu transforms a query into a mesh's local space using the static's pose, so every triangle test runs at chunk
-  magnitude however far out the chunk sits. Both halves of the placement are reduced by `IPhysicsWorld.Origin`, so
-  streaming into a rebased physics world lands in that world's space.
+  Chunk-local coordinates keep the mesh's cooking bounds small. Subtract `IPhysicsWorld.Origin`
+  from the chunk's region origin to install the mesh in the rebased world's frame.
 - **The streaming core lives in `KhaozEngine.Terrain` now.** `TerrainStreamer`, `StreamerConfig`,
   `IChunkSink`/`IAsyncChunkSink`, `ChunkCoord`/`ChunkGrid`/`ChunkRing`, `ChunkBuildScheduler<T>`/
   `ChunkBuild<T>`/`ChunkBuildException`/`IChunkBuildDispatcher`/`TaskChunkBuildDispatcher`, and
@@ -361,7 +360,7 @@ The scene draws those materials with the bundled [terrain splat programs](../doc
 - **`TerrainChunkCollision`** - extracts a chunk's SURFACE triangles (skirts excluded, winding flipped so
   the collidable face points up) into a static `TriangleMeshShape`. `Build(TerrainChunkMesh)` or
   `Build(GltfMesh, surfaceVertexCount)`; returns null for an empty chunk. Render-free (no GPU), so terrain
-  collision is headless-testable. A Bepu mesh is not recentered. Register it at the chunk's region origin
+  collision is headless-testable. Register it at the chunk's region origin
   reduced by `IPhysicsWorld.Origin`, because its vertices are chunk-local. This is what `collideTerrain` uses
   per chunk.
 - **Splat materials** - **`TerrainMaterialLayer`** / **`TerrainLayeredMaterial`** (five tileable

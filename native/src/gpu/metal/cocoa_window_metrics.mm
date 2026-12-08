@@ -17,6 +17,27 @@ uint32_t backing_pixels(double points, double scale) {
     return static_cast<uint32_t>(std::min(pixels, double{std::numeric_limits<uint32_t>::max()}));
 }
 
+class metrics_sample {
+  public:
+    explicit metrics_sample(metrics_sample*& active) noexcept : active_(active) { active_ = this; }
+    ~metrics_sample() { active_ = nullptr; }
+    metrics_sample(const metrics_sample&) = delete;
+    metrics_sample& operator=(const metrics_sample&) = delete;
+
+    void include(NSNotification* notification) {
+        const auto name = notification.name;
+        if ([name isEqualToString:NSWindowDidDeminiaturizeNotification] ||
+            [name isEqualToString:NSWindowDidExposeNotification])
+            renew_ = true;
+    }
+
+    bool renews_sequence() const noexcept { return renew_; }
+
+  private:
+    metrics_sample*& active_;
+    bool renew_{};
+};
+
 } // namespace
 
 @interface KhaozCocoaWindowObserver : NSObject
@@ -31,6 +52,7 @@ uint32_t backing_pixels(double points, double scale) {
     __weak NSWindow* _window;
     khaoz::metal::cocoa_window_metrics* _publisher;
     khaoz::metal::device_activity* _activity;
+    metrics_sample* _activeSample;
 }
 
 - (instancetype)initWithView:(NSView*)view
@@ -68,12 +90,15 @@ uint32_t backing_pixels(double points, double scale) {
 
 - (void)sample:(NSNotification*)notification {
     khaoz::metal::require_cocoa_main_thread();
+    if (_activeSample != nullptr) {
+        _activeSample->include(notification);
+        return;
+    }
     const khaoz::metal::cocoa_host_call sampling(*_activity, khaoz::metal::cocoa_host_operation::sample_metrics);
     if (!sampling)
         return;
-    const auto name = notification.name;
-    const bool renew = [name isEqualToString:NSWindowDidDeminiaturizeNotification] ||
-                       [name isEqualToString:NSWindowDidExposeNotification];
+    metrics_sample sample(_activeSample);
+    sample.include(notification);
     auto* view = _view;
     auto* window = _window;
     const auto size = view.bounds.size;
@@ -83,7 +108,7 @@ uint32_t backing_pixels(double points, double scale) {
     const auto height = backing_pixels(size.height, scale);
     const bool available = window != nil && view.window == window && window.visible && !window.miniaturized &&
                            !view.hiddenOrHasHiddenAncestor && (window.occlusionState & NSWindowOcclusionStateVisible);
-    _publisher->publish({width, height, available && width != 0 && height != 0, 0, scale}, renew);
+    _publisher->publish({width, height, available && width != 0 && height != 0, 0, scale}, sample.renews_sequence());
 }
 
 @end

@@ -386,9 +386,20 @@ TEST_SUITE("GpuMetalWindowFrames") {
                 const auto old = read_frame(window.owner);
                 __weak MetricsWindow* weak_host = host;
                 __weak UnavailableMetalLayer* weak_layer = layer;
+                bool nested = false;
+                SUBCASE("Direct expose") {}
+                SUBCASE("Expose during occlusion sampling") { nested = true; }
                 layer.beforeAcquire = ^{
                   weak_layer.beforeAcquire = nil;
-                  notify(weak_host, NSWindowDidExposeNotification);
+                  if (nested) {
+                      weak_host.beforeScaleQuery = ^{
+                        weak_host.beforeScaleQuery = nil;
+                        notify(weak_host, NSWindowDidExposeNotification);
+                      };
+                      notify(weak_host, NSWindowDidChangeOcclusionStateNotification);
+                  } else {
+                      notify(weak_host, NSWindowDidExposeNotification);
+                  }
                 };
                 clear_and_submit(window.owner, old.framebuffer);
                 CHECK(read_frame(window.owner).acquisitions == 0);

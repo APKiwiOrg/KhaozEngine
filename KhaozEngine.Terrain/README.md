@@ -1,9 +1,8 @@
 # KhaozEngine.Terrain
 
-Render-free analytic terrain. `TerrainField` is the single source of truth for ground height, and it is
-stateless: the height at `(x, z)` depends only on `(x, z, seed)`, never on which neighbour chunks are
-loaded, so the authoritative server and the visual client sample the same field and streamed chunks line
-up regardless of load order. Plain `float` math throughout.
+Render-free analytic terrain backed by the `worlddata` domain in `KhaozEngine.Native`. At fixed
+configuration and sculpt data, the height at `(x, z)` is independent of chunk loading and is bit-identical
+across the shipping RIDs.
 
 ## Types
 
@@ -13,14 +12,11 @@ up regardless of load order. Plain `float` math throughout.
   the composited height, at the sculpt cell size when sculpted), `SampleBiome` (dominant band),
   `SampleBiomeWeights` (every biome's share off the same band blend, continuous across boundaries and uncovered
   gaps, and summing to 1, which the default terrain splat fades its per-biome tilt over), and
-  `WaterLevel`. The `TerrainField(TerrainConfig, TerrainSculpt?)` constructor takes the sculpt layer; a
-  null or empty one keeps the exact pure-analytic fast path. **`SetSculpt(TerrainSculpt?)`** swaps that
-  layer at runtime by an atomic reference exchange, for a game whose authored sculpt streams in and out
-  around the player. A sampler running concurrently on a worker thread sees the old snapshot or the new
-  one and never a torn state: the field is `volatile`, and every public sampler reads it exactly once per
-  call, including `SampleNormal`, whose four height taps and epsilon all come from that one snapshot.
-  `SetSculpt` applies the same normalization the constructor does, so a null or empty sculpt restores both
-  the analytic fast path and the 1 m normal epsilon.
+  `WaterLevel`. The field owns a native document. It captures the initial biome array and observes edits to
+  its contents, the config's scalar fields, the current feature array and rim passes. It publishes config
+  when those native inputs change. **`SetSculpt(TerrainSculpt?)`** publishes changed and removed tiles together.
+  Native samples see one version, including all four normal taps. A null or empty sculpt removes the layer
+  and restores the 1 m normal step.
 - **`TerrainSculpt`** (+ **`TerrainSculptTile`**) - runtime composition of hand-authored height deltas
   over the analytic base: a sparse map of 32x32 (`TerrainSculpt.TileSize`) delta tiles at a fixed cell
   size. `SampleDelta(x, z)` bilinearly interpolates the authored deltas between cell centers and returns
@@ -44,7 +40,9 @@ up regardless of load order. Plain `float` math throughout.
 - **`ITerrainFeature`** - a pure, composable height modifier applied in list order. Ready-made:
   **`LakeFeature`** (carved basin), **`RidgeFeature`** (gaussian wall, optionally pierced by a pass gap),
   **`FlattenFeature`** (levelled hub pad), **`RimFeature`** + `RimPass` (enclosing mountain wall with
-  corridors out, the diegetic world border).
+  corridors out, the diegetic world border). A field with custom features runs the ordered list in managed
+  code over the native base height. Built-in features still use the native kernels. All features run before
+  the sculpt snapshot captured at the start of the sample.
 - **`TerrainCollision`** - ground-follow over a field: `GroundHeight`, `GroundNormal` (feed both to
   `CharacterMovement.Step` so steep terrain gates movement), and `IsWalkable(x, z, maxSlope)`.
 - **`TerrainRaycast`** - GPU-free ray vs terrain intersection for editor and gameplay picking:
@@ -54,14 +52,17 @@ up regardless of load order. Plain `float` math throughout.
   inside the final partial step is still found), a ray starting below the surface returns the origin, and
   `step` must be positive (`ArgumentOutOfRangeException` otherwise). A NaN `step` or `maxDistance` throws the
   same exception rather than silently NaN-poisoning the march into a guaranteed miss.
-  Deterministic: the same field, ray, and parameters always give the same hit.
+  A built-in field raycast uses one native version. The height delegate overload and fields with custom
+  features march in managed code.
   `Vector3` in/out, so `Terrain` stays render-free (build the ray from a camera's `ScreenToRay` and pass its
   `Origin`/`Direction`).
 - **`TerrainPresets`** - `Clearing()` (meadow + mountains + lake) and `BoundedClearing()` (meadow
   ringed by a rim wall with one pass out).
 - **`PropScatter`** (+ `PropPlacement`) - deterministic coordinate-hash prop placement, and
   **`PropColliders`** / **`PropSurfaces`** turn those placements into `Collision` collider/surface
-  sets that line up exactly with the rendered props (tiled build equals whole-area build).
+  sets that line up exactly with the rendered props (tiled build equals whole-area build). Scatter uses one
+  native version for built-in fields and areas. Queries that use custom features or areas preserve managed
+  callback order.
 - **`GroundCoverDistribution`** - bounded deterministic placement over any world-space `RectArea` through a
   caller-supplied `Func<float, float, GroundCoverSample>`. `GroundCoverSettings` carries seed, spacing, scale,
   root offset and weighted `GroundCoverModel` ids. Each `GroundCoverInstance` contains its model id, sampled
@@ -76,7 +77,8 @@ up regardless of load order. Plain `float` math throughout.
   `Evaluate(x, z, surface)` samples once without area clipping, supporting stable-lattice comparison even when jitter
   crosses a generation rectangle. `GroundCoverTrace.cs` defines `GroundCoverCandidate`, `GroundCoverSurfaceInput`,
   `GroundCoverDecisionKind` and `GroundCoverDecision`. `GenerateTraced` uses the same kernel and reports provisional
-  decisions until the enclosing operation completes. These are CPU contracts, independent of render styling.
+  decisions until the enclosing operation completes. The native kernels create candidates and decide placements.
+  Area clipping, caller surface functions, tracing, and assembly of draw transforms run in managed code.
 - **`TerrainStreamer`** + **`StreamerConfig`** - keeps the world loaded in a ring around a viewpoint:
   hysteresis unload band (`UnloadRadius` greater than the outer load radius stops boundary churn), re-LOD
   when a loaded chunk's tier OR residency ring changes, nearest-first ordering. Pure bookkeeping over

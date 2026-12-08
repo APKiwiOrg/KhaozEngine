@@ -1203,10 +1203,11 @@ The renderer reads terrain chunk samples through this C++ interface.
 The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 [`worldmath`](../native/include/khaoz/khaoz_worldmath.h) and
 [`terrain`](../native/include/khaoz/khaoz_terrain.h) areas are its C ABI.
+`KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling and document edits.
 CORE-MATH, yyjson and fast_float are vendored in the native build.
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
-references MapDoc and TileWorld for their production JSON options in the managed fixture oracle.
+references MapDoc and TileWorld for their production JSON options and Terrain for public sampling parity.
 
 ### Optional native map rendering
 

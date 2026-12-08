@@ -33,7 +33,8 @@ enum khaoz_terrain_field_channels {
     KHAOZ_TERRAIN_NORMAL = 2,
     KHAOZ_TERRAIN_DOMINANT = 4,
     KHAOZ_TERRAIN_WEIGHTS = 8,
-    KHAOZ_TERRAIN_WATER_LEVEL = 16
+    KHAOZ_TERRAIN_WATER_LEVEL = 16,
+    KHAOZ_TERRAIN_BASE_HEIGHT = 32
 };
 
 typedef struct khaoz_terrain_field_sample {
@@ -41,6 +42,7 @@ typedef struct khaoz_terrain_field_sample {
     float water_level;
     khaoz_terrain_vec3 normal;
     khaoz_terrain_biome_weights weights;
+    float base_height;
 } khaoz_terrain_field_sample;
 
 enum khaoz_terrain_ground_channels {
@@ -392,7 +394,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_set_config(khaoz_worldstore_toke
                                                            const khaoz_terrain_config_desc* desc);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_patch_sculpt(khaoz_worldstore_token token,
                                                              const khaoz_terrain_sculpt_patch_desc* desc);
-/* Samples one current version. Unrequested fields are zero. Weights include the dominant band. */
+/* Samples one current version. Base height precedes features and sculpt. Unrequested fields are zero. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_terrain_sample_field(khaoz_worldstore_token token, float x, float z,
                                                              uint32_t channels, khaoz_terrain_field_sample* sample);
 /* Samples one current version. Unrequested fields are zero and the slope cutoff is inclusive. */

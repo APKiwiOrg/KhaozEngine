@@ -34,8 +34,7 @@ const terrain_config& config_at(const version& snapshot) {
     return value ? *value : defaults;
 }
 
-float height_at(const fp::FpScope& scope, const version& snapshot, const terrain_config& config, point position,
-                float cell_size) {
+float base_height_at(const fp::FpScope& scope, const terrain_config& config, point position) {
     const auto shape = shape_at(scope, config.biomes(), position.z);
     const float gentle =
         config.gentle_amplitude *
@@ -44,7 +43,11 @@ float height_at(const fp::FpScope& scope, const version& snapshot, const terrain
     const float detail =
         octave_noise(scope, {position.x * config.detail_frequency, position.z * config.detail_frequency}, config.seed,
                      {config.detail_octaves}, noise_kind::turbulence);
-    float height = shape.base_height + gentle + shape.hill_amplitude * detail;
+    return shape.base_height + gentle + shape.hill_amplitude * detail;
+}
+
+float compose_height(const fp::FpScope& scope, const version& snapshot, const terrain_config& config, point position,
+                     float cell_size, float height) {
 
     for (const auto& value : config.features)
         height = apply_feature(scope, value, config.passes, position, height);
@@ -52,6 +55,11 @@ float height_at(const fp::FpScope& scope, const version& snapshot, const terrain
     if (cell_size > 0.0f)
         height += sample_sculpt(scope, snapshot, position, cell_size);
     return height;
+}
+
+float height_at(const fp::FpScope& scope, const version& snapshot, const terrain_config& config, point position,
+                float cell_size) {
+    return compose_height(scope, snapshot, config, position, cell_size, base_height_at(scope, config, position));
 }
 
 } // namespace
@@ -84,6 +92,14 @@ void draft_config(const fp::FpScope& scope, document& owner, const config_desc& 
 }
 
 float sample_water_level(const version& snapshot) { return config_at(snapshot).water_level; }
+
+field_heights sample_heights(const fp::FpScope& scope, const version& snapshot, point position, bool compose) {
+    const auto& config = config_at(snapshot);
+    const float base = base_height_at(scope, config, position);
+    const float composed =
+        compose ? compose_height(scope, snapshot, config, position, sculpt_cell_size(snapshot), base) : 0.0f;
+    return {base, composed};
+}
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Terrain samplers use the world X, Z order.
 float sample_height(const fp::FpScope& scope, const version& snapshot, float x, float z) {

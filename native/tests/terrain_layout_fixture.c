@@ -7,9 +7,10 @@ _Static_assert(sizeof(khaoz_terrain_biome_band) == 20, "biome band size");
 _Static_assert(offsetof(khaoz_terrain_biome_band, biome) == 16, "band biome offset");
 _Static_assert(sizeof(khaoz_terrain_biome_weights) == 28, "biome weights size");
 _Static_assert(offsetof(khaoz_terrain_biome_weights, dominant) == 24, "dominant biome offset");
-_Static_assert(sizeof(khaoz_terrain_field_sample) == 48, "field sample size");
+_Static_assert(sizeof(khaoz_terrain_field_sample) == 52, "field sample size");
 _Static_assert(offsetof(khaoz_terrain_field_sample, normal) == 8, "field normal offset");
 _Static_assert(offsetof(khaoz_terrain_field_sample, weights) == 20, "field weights offset");
+_Static_assert(offsetof(khaoz_terrain_field_sample, base_height) == 48, "field base height offset");
 
 _Static_assert(sizeof(khaoz_terrain_ground_sample) == 20, "ground sample size");
 _Static_assert(offsetof(khaoz_terrain_ground_sample, normal) == 4, "ground normal offset");

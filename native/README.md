@@ -899,12 +899,22 @@ copy their inputs. A patch applies removals before upserts and publishes once. U
 tiles retain their generation, and sculpt metadata changes only when the layer becomes empty or
 nonempty, or when the cell size changes. A failed publication discards its drafts.
 
-A field sample holds one version for all requested channels and normal taps. Heights
-compose biome shape, noise, features in authored order, and the bilinearly interpolated
-sculpt delta. Empty biome spans use a meadow band, and an unset config uses the terrain
+A field sample holds one version for all requested channels and normal taps. Base height
+combines biome shape and noise. The composited height adds features in authored order,
+then the bilinearly interpolated sculpt delta. A caller may request both height fields together. Empty biome spans use a meadow band, and an unset config uses the terrain
 defaults. The normal step is 1 m for analytic terrain or the cell size when tiles are
 present. Terrain arithmetic runs at round-to-nearest with subnormals enabled and restores
 the caller's FP controls and status flags.
+
+The public C# `TerrainField` owns the document through a safe handle. It syncs changed
+config inputs and publishes removals with changed sculpt tiles in one patch. Mixed feature
+lists compose the native base height and built-in feature calls with managed callbacks,
+then add the captured sculpt. Ground-cover callbacks and draw matrices also stay managed.
+
+`worlddata.TerrainTrace` and the managed [terrain trace](../KhaozEngine.WorldData.Tests/TerrainTraceTests.cs)
+read the same little-endian recipe. They compare named scalar rows against the
+[PortableMath oracle golden](tests/fixtures/terrain/terrain.expected) and check its SHA-256 digest
+on all four shipping RIDs. The digest canonicalizes NaNs and excludes managed draw matrices.
 
 Native render jobs can read a chunk through
 [`khaoz/worlddata/terrain_read.hpp`](src/worlddata/include/khaoz/worlddata/terrain_read.hpp).

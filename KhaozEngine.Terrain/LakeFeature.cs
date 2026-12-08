@@ -1,4 +1,4 @@
-using System;
+using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Terrain
 {
@@ -13,11 +13,19 @@ namespace KhaozEngine.Terrain
             _cx = centerX; _cz = centerZ; _radius = radius; _depth = depth; _inner = innerFraction; _outer = outerFraction;
         }
 
-        public float Apply(float x, float z, float h)
+        public float Apply(float x, float z, float h) => TerrainFeatureInterop.Apply(Describe(), x, z, h);
+
+        internal khaoz_terrain_feature Describe() => new()
         {
-            float d = MathF.Sqrt((x - _cx) * (x - _cx) + (z - _cz) * (z - _cz));
-            float carve = 1f - TerrainNoise.SmoothStep(_radius * _inner, _radius * _outer, d);
-            return h - _depth * carve;
-        }
+            kind = (uint)khaoz_terrain_feature_kind.KHAOZ_TERRAIN_LAKE,
+            data = new()
+            {
+                lake = new()
+                {
+                    center_x = _cx, center_z = _cz, radius = _radius, depth = _depth,
+                    inner_fraction = _inner, outer_fraction = _outer,
+                },
+            },
+        };
     }
 }

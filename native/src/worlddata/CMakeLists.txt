@@ -57,7 +57,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_terrain_trace.cpp")
     target_include_directories(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(khaoz_native_worlddata_tests PRIVATE
@@ -86,9 +87,18 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
     add_test(NAME worlddata.Layout COMMAND khaoz_native_worldstore_layout_fixture)
 
-    khaoz_add_doctest(worlddata.TerrainField 5 --test-suite=terrain_field)
+    khaoz_add_doctest(worlddata.TerrainField 6 --test-suite=terrain_field)
     khaoz_add_doctest(worlddata.TerrainQueries 2 --test-suite=terrain_queries)
     khaoz_add_doctest(worlddata.TerrainScatter 3 --test-suite=terrain_scatter)
+    foreach(fixture terrain.trace terrain.expected)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/terrain/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/terrain/${fixture}" COPYONLY)
+    endforeach()
+    add_test(NAME worlddata.TerrainTrace COMMAND "${CMAKE_COMMAND}"
+        "-Dtest_executable=$<TARGET_FILE:khaoz_native_tests>"
+        -P "${PROJECT_SOURCE_DIR}/tests/check-terrain-trace.cmake")
+    set_tests_properties(worlddata.TerrainTrace PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
+
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

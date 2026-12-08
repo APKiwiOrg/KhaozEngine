@@ -66,6 +66,7 @@ internal enum khaoz_terrain_field_channels
     KHAOZ_TERRAIN_DOMINANT = 4,
     KHAOZ_TERRAIN_WEIGHTS = 8,
     KHAOZ_TERRAIN_WATER_LEVEL = 16,
+    KHAOZ_TERRAIN_BASE_HEIGHT = 32,
 }
 
 internal partial struct khaoz_terrain_field_sample
@@ -77,6 +78,8 @@ internal partial struct khaoz_terrain_field_sample
     public khaoz_terrain_vec3 normal;
 
     public khaoz_terrain_biome_weights weights;
+
+    public float base_height;
 }
 
 internal enum khaoz_terrain_ground_channels

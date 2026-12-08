@@ -110,7 +110,7 @@ TEST_SUITE("terrain_field") {
         const auto empty_sculpt = patch(0.5f);
         REQUIRE(khaoz_terrain_patch_sculpt(doc.token, &empty_sculpt) == KHAOZ_OK);
 
-        const auto result = doc.sample(field_x, field_z, full_sample);
+        const auto result = doc.sample(field_x, field_z, full_sample | KHAOZ_TERRAIN_BASE_HEIGHT);
         CHECK(bits(result.height) == 0x40d81ebcu);
         CHECK(result.water_level == -2.75f);
         check_normal(result.normal, {0xbf737d16u, 0x3e895695u, 0x3e1ca833u});
@@ -130,6 +130,11 @@ TEST_SUITE("terrain_field") {
         CHECK(dominant_only.weights.shares[1] == 0.0f);
         CHECK(dominant_only.height == 0.0f);
         CHECK(dominant_only.water_level == 0.0f);
+        CHECK(dominant_only.base_height == 0.0f);
+
+        const auto base_only = doc.sample(field_x, field_z, KHAOZ_TERRAIN_BASE_HEIGHT);
+        CHECK(bits(base_only.base_height) == bits(result.base_height));
+        CHECK(base_only.height == 0.0f);
 
         CHECK(bits(khaoz_terrain_smooth_step(-2, 3, 0.25f)) == 0x3ed9ba5du);
         CHECK(bits(khaoz_terrain_hash2(std::numeric_limits<int32_t>::min(), std::numeric_limits<int32_t>::max(),
@@ -173,6 +178,28 @@ TEST_SUITE("terrain_field") {
         CHECK(bits(nan_ruggedness_height) == 0x41300000u);
         const khaoz::fp::FpScope scope;
         CHECK(bits(terrain::prepare_feature(scope, nan_rim).data.rim.ruggedness) == 0x7fc12345u);
+    }
+
+    TEST_CASE("BaseHeightExcludesFeaturesAndSculpt") {
+        const terrain_document doc;
+        const khaoz_terrain_biome_band band{-infinity, infinity, 1, 0, 0, {}};
+        const khaoz_terrain_feature flatten{KHAOZ_TERRAIN_FLATTEN, {.flatten = {0, 0, 2, 8, 0.5f}}};
+        auto config = flat_config();
+        config.bands = &band;
+        config.band_count = 1;
+        config.features = &flatten;
+        config.feature_count = 1;
+        REQUIRE(khaoz_terrain_set_config(doc.token, &config) == KHAOZ_OK);
+
+        const auto tile = tile_at({0, 0}, 0, 33554432.0f);
+        auto sculpt = patch(1);
+        sculpt.upserts = &tile;
+        sculpt.upsert_count = 1;
+        REQUIRE(khaoz_terrain_patch_sculpt(doc.token, &sculpt) == KHAOZ_OK);
+
+        const auto sample = doc.sample(0, 0, full_sample | KHAOZ_TERRAIN_BASE_HEIGHT);
+        CHECK(sample.base_height == 1.0f);
+        CHECK(sample.height == 33554440.0f);
     }
 
     TEST_CASE("NegativeSculptSeamUsesFourCells") {

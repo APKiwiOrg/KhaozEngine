@@ -1,3 +1,4 @@
+using static KhaozEngine.Native.Interop.KhaozNative;
 using System;
 using System.Collections.Generic;
 
@@ -72,6 +73,8 @@ public sealed class TerrainSculpt
     /// <summary>Number of stored delta tiles.</summary>
     public int TileCount => _tiles.Count;
 
+    internal IReadOnlyDictionary<long, float[]> Tiles => _tiles;
+
     /// <summary>The authored height delta (meters) at a world point, bilinearly interpolated between the
     /// four surrounding cell centers. 0 where no tile covers a corner, so an unsculpted region reads 0.</summary>
     public float SampleDelta(float x, float z)
@@ -103,9 +106,7 @@ public sealed class TerrainSculpt
             d01 = CellDelta(i0, j0 + 1);
             d11 = CellDelta(i0 + 1, j0 + 1);
         }
-        float top = d00 + (d10 - d00) * fx;
-        float bottom = d01 + (d11 - d01) * fx;
-        return top + (bottom - top) * fz;
+        return khaoz_terrain_sculpt_delta(fx, fz, d00, d10, d01, d11);
     }
 
     float CellDelta(int cellX, int cellZ)

@@ -21,6 +21,12 @@ inline constexpr block_key config_key{1, 0, 0, 0, 0};
 bool valid_config(const config_desc& desc) noexcept;
 void draft_config(const fp::FpScope& scope, document& owner, const config_desc& desc);
 float sample_water_level(const version& snapshot);
+struct field_heights {
+    float base;
+    float composed;
+};
+
+field_heights sample_heights(const fp::FpScope& scope, const version& snapshot, point position, bool compose);
 float sample_height(const fp::FpScope& scope, const version& snapshot, float x, float z);
 vec3 sample_normal(const fp::FpScope& scope, const version& snapshot, float x, float z);
 biome_weights sample_biomes(const fp::FpScope& scope, const version& snapshot, float z);

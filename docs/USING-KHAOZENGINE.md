@@ -8862,12 +8862,11 @@ scene.DrawParticles(system, in look);   // this phase warps the scene instead of
 
 ## Terrain (`KhaozEngine.Terrain` / `KhaozEngine.Terrain.Render3D`)
 
-The overworld ground is an **analytic field**, not a baked heightmap. `TerrainField.SampleHeight(x, z)` is the
-single source of truth for ground height; it depends only on `(x, z, seed)` (never on which neighbour chunks
-are loaded), so the authoritative server and the visual client evaluate the same math and streamed chunks line
-up. Plain `float` (NOT `DeterministicFp`): the tiny cross-platform float drift is invisible and the replication
-layer corrects it. The leaf (`KhaozEngine.Terrain`) is render-free and lives in the `Foundation` umbrella, so a
-headless server references it without pulling in `Render3D`.
+The overworld ground is an **analytic field**. `TerrainField.SampleHeight(x, z)` evaluates the current
+configuration, features and sculpt data. Chunk streaming does not affect the result. The render-free
+`KhaozEngine.Terrain` package is in the `Foundation` umbrella and uses `KhaozEngine.Native` for
+portable float sampling across the shipping RIDs. Custom feature and scatter-area callbacks run in managed
+code in authored order.
 
 Build a field (server and client both do this), `using KhaozEngine.Terrain;`:
 
@@ -16270,8 +16269,7 @@ plane in a headless unit test, or a sampler shared identically by two heads with
 Terrain's concrete type) without hand-rolling its own copy of the march/bisect kernel:
 
 ```csharp
-// Same kernel as the TerrainField overload, fed a bare height function instead. Useful in tests against a
-// closed-form surface, or wherever the caller has a height source that isn't a TerrainField.
+// A managed height function supplies the surface for the ray march.
 static float FlatPlane(float x, float z) => 2f;
 if (TerrainRaycast.Raycast(FlatPlane, ray.Origin, dir, 200f, out Vector3 groundHit))
     PlaceAt(groundHit);

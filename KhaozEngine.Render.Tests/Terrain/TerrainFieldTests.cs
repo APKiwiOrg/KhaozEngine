@@ -5,7 +5,7 @@ namespace KhaozEngine.Tests.Terrain
 {
     public class TerrainFieldTests
     {
-        static TerrainField TwoBand()
+        static TerrainField TwoBand(bool shapeOnly = false)
         {
             var cfg = new TerrainConfig
             {
@@ -17,18 +17,23 @@ namespace KhaozEngine.Tests.Terrain
                     new BiomeBand { Start = 48f, End = float.PositiveInfinity, Biome = BiomeId.Mountains, BaseHeight = 34f, HillAmplitude = 22f },
                 },
             };
+            if (shapeOnly)
+            {
+                cfg.GentleAmplitude = 0f;
+                cfg.DetailOctaves = 0;
+            }
             return new TerrainField(cfg);
         }
 
         [Fact]
         public void Shape_blend_is_continuous_across_the_boundary()
         {
-            var f = TwoBand();
-            float prev = f.ShapeAt(20f).baseHeight;
+            var f = TwoBand(shapeOnly: true);
+            float prev = f.SampleHeight(0, 20f);
             // walk across the boundary; no jump larger than the per-step slope allows.
             for (float z = 20f; z <= 76f; z += 0.5f)
             {
-                float h = f.ShapeAt(z).baseHeight;
+                float h = f.SampleHeight(0, z);
                 Assert.True(System.MathF.Abs(h - prev) < 2f, $"discontinuity at z={z}");
                 prev = h;
             }
@@ -37,19 +42,19 @@ namespace KhaozEngine.Tests.Terrain
         [Fact]
         public void Shape_is_meadow_low_and_mountains_high()
         {
-            var f = TwoBand();
-            Assert.True(f.ShapeAt(0f).baseHeight < 2f);
-            Assert.Equal(BiomeId.Meadow, f.ShapeAt(0f).biome);
-            Assert.True(f.ShapeAt(120f).baseHeight > 30f);
-            Assert.Equal(BiomeId.Mountains, f.ShapeAt(120f).biome);
+            var f = TwoBand(shapeOnly: true);
+            Assert.True(f.SampleHeight(0, 0f) < 2f);
+            Assert.Equal(BiomeId.Meadow, f.SampleBiome(0, 0f));
+            Assert.True(f.SampleHeight(0, 120f) > 30f);
+            Assert.Equal(BiomeId.Mountains, f.SampleBiome(0, 120f));
         }
 
         [Fact]
         public void Boundary_blends_half_and_half()
         {
-            var f = TwoBand();
+            var f = TwoBand(shapeOnly: true);
             // at z=48 the two bands are 50/50: baseHeight ~= mean(0, 34) = 17.
-            Assert.Equal(17f, f.ShapeAt(48f).baseHeight, 0);
+            Assert.Equal(17f, f.SampleHeight(0, 48f), 0);
         }
 
         [Fact]

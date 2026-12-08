@@ -21,7 +21,9 @@ constexpr uint32_t channel_normal = KHAOZ_TERRAIN_NORMAL;
 constexpr uint32_t channel_dominant = KHAOZ_TERRAIN_DOMINANT;
 constexpr uint32_t channel_weights = KHAOZ_TERRAIN_WEIGHTS;
 constexpr uint32_t channel_water = KHAOZ_TERRAIN_WATER_LEVEL;
-constexpr uint32_t all_channels = channel_height | channel_normal | channel_dominant | channel_weights | channel_water;
+constexpr uint32_t channel_base = KHAOZ_TERRAIN_BASE_HEIGHT;
+constexpr uint32_t all_channels =
+    channel_height | channel_normal | channel_dominant | channel_weights | channel_water | channel_base;
 
 template <class Desc> khaoz_status descriptor_status(const Desc* desc) noexcept {
     if (!desc || desc->byte_size != sizeof(*desc))
@@ -105,8 +107,12 @@ khaoz_status KHAOZ_CALL khaoz_terrain_sample_field(khaoz_worldstore_token token,
     const khaoz::fp::FpScope scope;
     return sample_document(token, *sample, [&](const version& snapshot) {
         field_sample result{};
-        if ((channels & channel_height) != 0u)
-            result.height = sample_height(scope, snapshot, x, z);
+        if ((channels & (channel_height | channel_base)) != 0u) {
+            const auto heights = sample_heights(scope, snapshot, {x, z}, (channels & channel_height) != 0u);
+            result.height = heights.composed;
+            if ((channels & channel_base) != 0u)
+                result.base_height = heights.base;
+        }
         if ((channels & channel_normal) != 0u)
             result.normal = sample_normal(scope, snapshot, x, z);
         if ((channels & channel_weights) != 0u)

@@ -344,14 +344,15 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, names, skipped=names[1]), suite)
 
-    def test_worlddata_requires_math_trace_in_the_managed_run(self):
+    def test_worlddata_requires_both_traces_in_the_managed_run(self):
         run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
         project = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
         abi = [
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip",
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         ]
-        trace = "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden"
+        math_trace = "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden"
+        terrain_trace = "KhaozEngine.Tests.WorldData.TerrainTraceTests.TerrainTraceMatchesGolden"
 
         def write_report(args, **kwargs):
             directory = Path(args[args.index("--results-directory") + 1])
@@ -363,7 +364,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             names = abi
             with self.assertRaisesRegex(ValueError, "MathTraceMatchesGolden"):
                 run_managed([project], root, root)
-            names = abi + [trace]
+            names = abi + [math_trace]
+            with self.assertRaisesRegex(ValueError, "TerrainTraceMatchesGolden"):
+                run_managed([project], root, root)
+            names = abi + [math_trace, terrain_trace]
             run_managed([project], root, root)
 
     def test_showcase_registration_requires_physics_and_a_named_passing_case(self):

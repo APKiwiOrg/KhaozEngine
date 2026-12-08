@@ -122,10 +122,10 @@ public sealed class SupportDecisionOracleTests
         Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, relabelled, (IPhysicsSupportNeighborhood)world, read, result, elements, joins, addresses).NumericFailure);
     }
 
-    [NativePhysicsFact, Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "PhysicsParity")]
     public void ExportedCornerIdsCannotRelocateAnAuthoredAddress()
     {
-        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var cube = new ConvexHullShape(Enumerable.Range(0, 8).Select(i => new Vector3(
             (i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1)).ToArray());
         var owner = world.AddStatic(cube, Pose.Identity);

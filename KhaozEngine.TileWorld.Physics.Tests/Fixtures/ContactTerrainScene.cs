@@ -27,11 +27,11 @@ internal sealed class ContactTerrainScene : IDisposable
     internal ContactTerrainScene(float height, bool identity = true,
         Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null, TileWorldDocument? document = null,
         MovementBoundary? boundary = null, IMovementWaterField? water = null,
-        Func<float, float, Vector2>? clampXz = null, PhysicsBackend backend = PhysicsBackendWorlds.Default,
+        Func<float, float, Vector2>? clampXz = null,
         bool stableKeys = false, Vector3 origin = default, IPhysicsWorld? world = null)
     {
         _stableKeys = stableKeys;
-        World = world ?? PhysicsBackendWorlds.Create(backend, Vector3.Zero);
+        World = world ?? PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         From = new(0.625f, height, -1.375f);
         var doc = document ?? Document(height);
         var catalogs = TileWorldCatalogs.LoadJson("{\"materials\":[],\"archetypes\":[]}", "contact-terrain-tests");

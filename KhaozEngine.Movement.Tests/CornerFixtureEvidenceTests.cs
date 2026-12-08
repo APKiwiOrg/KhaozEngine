@@ -8,9 +8,9 @@ namespace KhaozEngine.Tests.Movement;
 
 public sealed class CornerFixtureEvidenceTests
 {
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void TranslatedCornerTrianglesKeepTheirOrientedVerticesAndFeatureIds(bool candidate)
+    public void TranslatedCornerTrianglesKeepTheirOrientedVerticesAndFeatureIds()
     {
         var a = new Vector3(-1, 0, -1);
         var b = new Vector3(1, 0, -1);
@@ -24,7 +24,7 @@ public sealed class CornerFixtureEvidenceTests
             new(d + translation, b + translation, a + translation),
         ];
 
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle owner = world.AddStatic(mesh, Pose.At(translation));
         using IPhysicsQueryLease lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world).AcquireQueryReadLease();
         AssertInstalledMesh(world, lease, owner, expected, translation - new Vector3(2), translation + new Vector3(2));

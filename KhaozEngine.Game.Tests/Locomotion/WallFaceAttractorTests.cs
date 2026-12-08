@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
@@ -342,9 +343,9 @@ public class WallFaceAttractorTests
 
     [Theory, Trait("Category", "PhysicsParity")]
     [MemberData(nameof(RidesWithWorlds))]
-    public void A_noisy_bank_traverse_is_never_parked_by_its_own_micro_geometry(float lean, bool run, float hz, bool? candidate)
+    public void A_noisy_bank_traverse_is_never_parked_by_its_own_micro_geometry(float lean, bool run, float hz, bool usePhysics)
     {
-        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        using var world = usePhysics ? PhysicsBackendWorlds.CreateDefault() : null;
         Ride r = WalkAlong(Tuning, lean, run, hz, seconds: 10f, world);
         _out.WriteLine(r.Measured);
         Bounds b = Expected(lean, run, hz);
@@ -465,13 +466,16 @@ public class WallFaceAttractorTests
     // CharacterMovement.WideFaceKeepMargin where the constant it justifies is. What a fixture can see is the
     // consequence, and both of this build's consequences are asserted below.
     public static IEnumerable<object[]> SpeedsAndRatesWithWorlds() =>
-        PhysicsBackendWorlds.WithBackends([[false, 15f], [false, 30f], [true, 15f], [true, 30f]], includeTerrainOnly: true);
+        from run in new[] { false, true }
+        from hz in new[] { 15f, 30f }
+        from usePhysics in new[] { false, true }
+        select new object[] { run, hz, usePhysics };
 
     [Theory, Trait("Category", "PhysicsParity")]
     [MemberData(nameof(SpeedsAndRatesWithWorlds))]
-    public void No_heading_across_the_trigger_boundary_parks_the_walker(bool run, float hz, bool? candidate)
+    public void No_heading_across_the_trigger_boundary_parks_the_walker(bool run, float hz, bool usePhysics)
     {
-        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        using var world = usePhysics ? PhysicsBackendWorlds.CreateDefault() : null;
         float worst = float.MaxValue, best = float.MinValue, worstLean = 0f, bestLean = 0f;
         int longestStall = 0, stallLean = 0;
         for (int lean = 60; lean <= 87; lean++)
@@ -544,9 +548,9 @@ public class WallFaceAttractorTests
     // with the ordinary headroom.
     [Theory, Trait("Category", "PhysicsParity")]
     [MemberData(nameof(SpeedsAndRatesWithWorlds))]
-    public void The_shallow_half_of_the_range_is_swept_too(bool run, float hz, bool? candidate)
+    public void The_shallow_half_of_the_range_is_swept_too(bool run, float hz, bool usePhysics)
     {
-        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        using var world = usePhysics ? PhysicsBackendWorlds.CreateDefault() : null;
         float worst = float.MaxValue, worstLean = 0f;
         int longestStall = 0, stallLean = 0;
         for (int lean = ShallowLo; lean <= ShallowHi; lean++)
@@ -645,5 +649,5 @@ public class WallFaceAttractorTests
     }
 
     public static IEnumerable<object[]> RidesWithWorlds() =>
-        PhysicsBackendWorlds.WithBackends(Rides(), includeTerrainOnly: true);
+        Rides().SelectMany(row => new object[][] { [.. row, false], [.. row, true] });
 }

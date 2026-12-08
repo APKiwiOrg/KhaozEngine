@@ -48,11 +48,7 @@ public class ShardedClimbSignalExportTests
     static float Ground(float x, float z) => 0f;
     static Vector3 Normal(float x, float z) => Vector3.UnitY;
 
-    // Drive the SHARDED per-cell step (PlayerMovementSystem, physics-fed, bounds/medium null, exactly as
-    // ShardedWorldServer wires it) up the staircase, and IN LOCKSTEP a single-World head reference chain (the full
-    // MoveState carried tick-to-tick, exported as MovementState.From(state).ClimbRateQ). Same static Bepu world (queried
-    // read-only by both), same seed, same command, so the ONLY thing that can differ is whether the sharded head
-    // actually exports the signal.
+    // Both movement paths share the same installed staircase to isolate sharded signal export.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

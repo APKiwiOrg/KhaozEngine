@@ -119,7 +119,7 @@ internal static class SupportGateCostScenes
     /// non-supporting member. It is kept out of <see cref="Rows"/> so the gate cost rows stay unchanged.</summary>
     internal static SupportCostRow ThinDeck { get; } = new("thin deck");
 
-    internal static SupportFootprintScene Build(SupportCostRow row, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal static SupportFootprintScene Build(SupportCostRow row, bool candidate = true)
     {
         if (row.Name == ThinDeck.Name)
         {
@@ -187,14 +187,14 @@ internal static class SupportGateCostScenes
         return scene;
     }
 
-    internal static SupportFootprintScene AuthoredFlat(string kind, bool candidate)
+    internal static SupportFootprintScene AuthoredFlat(string kind, bool candidate = true)
     {
         var scene = new SupportFootprintScene(candidate);
         Flat(scene, kind, -4, 4, 0, candidate);
         return scene;
     }
 
-    static void Flat(SupportFootprintScene scene, string kind, float x0, float x1, float y, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    static void Flat(SupportFootprintScene scene, string kind, float x0, float x1, float y, bool candidate = true)
     {
         PhysicsShape shape;
         Pose pose;

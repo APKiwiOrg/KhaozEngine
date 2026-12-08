@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
@@ -11,19 +10,15 @@ using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 /// <summary>Exact edge/disc discriminants from installed source operands under both actual transform readings.</summary>
-internal sealed partial class CapturedStairEdgeOracle
+internal sealed class CapturedStairEdgeOracle
 {
-    readonly List<(StaticHandle Owner, V[] Real, V[] Represented, SupportPolygon? Raw)> faces = [];
+    readonly List<(StaticHandle Owner, V[] Real, V[] Represented)> faces = [];
 
     internal CapturedStairEdgeOracle(CapturedStairSweepFixture fixture)
     {
         using var lease = fixture.Read();
-        if (fixture.Scene.CapturedFaces.Count != 0)
-        {
-            foreach (var face in fixture.Scene.CapturedFaces.Where(f => f.Face.Normal.Y > 0))
-                faces.Add((face.Face.Static, face.Real, face.Face.ExactVertices!, null));
-        }
-        else CaptureBepu(fixture);
+        foreach (var face in fixture.Scene.CapturedFaces.Where(f => f.Face.Normal.Y > 0))
+            faces.Add((face.Face.Static, face.Real, face.Face.ExactVertices!));
 
         AssertAuthoredTops(fixture, lease.Origin);
         lease.AssertCurrent();
@@ -70,26 +65,6 @@ internal sealed partial class CapturedStairEdgeOracle
                     Assert.True(Abs(represented) > new R(1, 10_000_000), $"Represented edge/disc residual {represented} at {request.Axis}.");
                     Assert.Equal(real > R.Zero, represented > R.Zero);
                 }
-    }
-
-    internal bool HasMapDisagreement(SupportFootprintRequest request) => faces.Any(face =>
-        Enumerable.Range(0, face.Real.Length).Any(edge =>
-            Residual(face.Real, edge, request) < R.Zero && Residual(face.Represented, edge, request) > R.Zero));
-
-    internal void AssertRepresentedDisagreement(SupportFootprintRequest request)
-    {
-        Quaternion literal = new(0, 0.70710677f, 0, 0.70710677f);
-        Assert.Equal(new[] { 0x33800000, 0, unchecked((int)0xbf7fffff), 0, 0x3f800000, 0,
-            0x3f7fffff, 0, 0x33800000 }, InstalledSupportPoseTests.CoefficientBits(literal));
-        var disagreement = faces.SelectMany(face => Enumerable.Range(0, face.Real.Length)
-            .Select(edge => (face, edge))).First(pair => Residual(pair.face.Real, pair.edge, request) < R.Zero &&
-                Residual(pair.face.Represented, pair.edge, request) > R.Zero);
-        Assert.True(Residual(disagreement.face.Real, disagreement.edge, request) < R.Zero);
-        Assert.True(Residual(disagreement.face.Represented, disagreement.edge, request) > R.Zero);
-        if (disagreement.face.Raw is { } polygon)
-            Assert.Equal(GeometrySign.Positive, polygon.SourcePredicates.EdgeDiscriminant(
-                polygon, disagreement.edge, FeaturePoint.Exact(new Vector3(request.Axis.X, 0, request.Axis.Y)),
-                FeatureNumber.Exact(request.Radius)));
     }
 
     internal bool IsNearTangency(SupportFootprintRequest request) => faces.Any(face =>

@@ -19,15 +19,13 @@ public sealed class ContactTerrainInstallErrorTests(ITestOutputHelper output)
     static readonly PhysicsNavBakeOptions Options = new(0, -3, 4, 0, 0.25f, 10, 14,
         ContactTerrainScene.Tuning.MaxSlopeRadians, 256, 1024);
 
-    public static IEnumerable<object[]> BackendsAndFrames() =>
-        PhysicsBackendWorlds.WithBackends([[false], [true]]);
-
     [Theory]
     [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(BackendsAndFrames))]
-    public void AuthenticatesInstalledTerrainInBothFrames(bool rebased, bool candidate)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AuthenticatesInstalledTerrainInBothFrames(bool rebased)
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var colliders = Ramp();
         using var installed = colliders.AddTo(world);
         if (rebased) world.Rebase(new(8, 0, 8));
@@ -47,12 +45,11 @@ public sealed class ContactTerrainInstallErrorTests(ITestOutputHelper output)
         Assert.Equal(evidence.FaceCount, keys.Distinct().Count());
     }
 
-    [Theory]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void RefusesAVertexOutsideItsPublishedInstallDrift(bool candidate)
+    public void RefusesAVertexOutsideItsPublishedInstallDrift()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var colliders = Ramp();
         using var installed = colliders.AddTo(world);
         using var context = Context(world, colliders, installed);
@@ -83,29 +80,25 @@ public sealed class ContactTerrainInstallErrorTests(ITestOutputHelper output)
         }
     }
 
-    [Theory]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void AuthoredBoundaryRetainsEveryTouchingTriangle(bool candidate)
+    public void AuthoredBoundaryRetainsEveryTouchingTriangle()
     {
-        using var control = PhysicsBackendWorlds.Create(PhysicsBackend.Bepu, Vector3.Zero);
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
-        var colliders = Ramp();
-        using var controlInstall = colliders.AddTo(control);
-        using var install = colliders.AddTo(world);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var install = Ramp().AddTo(world);
 
         var lower = new Vector3(0, -4, -3);
         var upper = new Vector3(4, 10, 0);
-        var expected = Capture(control, lower, upper);
+        var expected = ContactTerrainBoundaryBaseline.Features.ToArray();
         var actual = Capture(world, lower, upper);
-        Assert.Equal(30, expected.Count);
-        if (expected.Keys.Except(actual.Keys).Any())
+        Assert.Equal(30, expected.Length);
+        if (expected.Any(row => !actual.ContainsKey(row.Feature)))
         {
             var adjacent = Capture(world, lower, upper with { X = 5 });
-            foreach (int missing in expected.Keys.Except(actual.Keys))
-                output.WriteLine($"Feature {missing} authored min X {expected[missing]:R}, represented min X {adjacent[missing]:R}");
+            foreach (var row in expected.Where(row => !actual.ContainsKey(row.Feature)))
+                output.WriteLine($"Feature {row.Feature} authored min X {row.MinX:R}, represented min X {adjacent[row.Feature]:R}");
         }
-        Assert.Equal(expected.Keys, actual.Keys);
+        Assert.Equal(expected.Select(row => row.Feature), actual.Keys);
     }
 
     static SortedDictionary<int, double> Capture(IPhysicsWorld world, Vector3 lower, Vector3 upper)

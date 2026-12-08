@@ -16,7 +16,7 @@ internal sealed class SupportCostSampler
     readonly record struct Window(long Bytes, double Microseconds, SupportQueryCounts Counts,
         SupportGroundObservation Ground, System.Numerics.Vector3 Motion, QueryCounts Queries, int FindStart, int FindEnd);
     readonly Window[] coldSteps = new Window[1024], warmSteps = new Window[1024];
-    readonly bool timing, candidate;
+    readonly bool timing;
     readonly SupportFindObservation[] coldFinds = new SupportFindObservation[16384], warmFinds = new SupportFindObservation[16384];
     SupportFindObservation[] finds;
     int findCount, stepFindStart;
@@ -30,10 +30,9 @@ internal sealed class SupportCostSampler
     System.Numerics.Vector3 stepFeet;
     readonly Action begin, end;
 
-    internal SupportCostSampler(bool timing, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal SupportCostSampler(bool timing)
     {
         this.timing = timing;
-        this.candidate = candidate;
         steps = coldSteps;
         finds = coldFinds;
         observeFind = observation => finds[findCount++] = observation;
@@ -68,7 +67,7 @@ internal sealed class SupportCostSampler
 
     internal IReadOnlyList<SupportCostSample> Measure(SupportCostRow row, string operation)
     {
-        using var execution = new SupportCostExecution(row, operation, SupportGateCostScenes.Build(row, candidate));
+        using var execution = new SupportCostExecution(row, operation, SupportGateCostScenes.Build(row));
         view = execution.View;
         using var observers = new ObserverScope(begin, end, observeFind);
         finds = coldFinds;
@@ -77,7 +76,7 @@ internal sealed class SupportCostSampler
         stepCount = 0;
         execution.View.Reset();
         SupportQueryDiagnostics.Reset();
-        // Dense first use exceeds 40 MB. Reserve room for it and the unmeasured scratch inspection.
+        // Dense first use exceeds 40 MB. Reserve room for it and the priming call.
         using var allocationRegion = SupportAllocationRegion.Start(IsolateAllocations, totalSize: 64 * 1024 * 1024);
         long before = GC.GetAllocatedBytesForCurrentThread();
         long start = timing ? Stopwatch.GetTimestamp() : 0;
@@ -90,10 +89,6 @@ internal sealed class SupportCostSampler
         QueryCounts coldQueries = execution.View.Counts;
         int coldStepCount = stepCount;
         int coldFindCount = findCount;
-        long inspectionBefore = GC.GetAllocatedBytesForCurrentThread();
-        long? coldScratch = execution.ScratchPayloadBytes;
-        long inspectionBytes = GC.GetAllocatedBytesForCurrentThread() - inspectionBefore;
-        bool inspectionIsolated = GCSettings.LatencyMode == GCLatencyMode.NoGCRegion;
 
         steps = warmSteps;
         finds = warmFinds;
@@ -110,7 +105,6 @@ internal sealed class SupportCostSampler
         execution.View.Reset();
         SupportQueryDiagnostics.Reset();
         BeforeWarm?.Invoke();
-        // The checked region spans cold, priming and warm calls. Reflection stays outside the byte windows.
         before = GC.GetAllocatedBytesForCurrentThread();
         start = timing ? Stopwatch.GetTimestamp() : 0;
         SupportCostOutput warm;
@@ -121,8 +115,8 @@ internal sealed class SupportCostSampler
         catch (XunitException error)
         {
             throw new XunitException($"{row.Name} {operation} no-GC region failed. " +
-                $"Cold {coldBytes} B (isolated {coldIsolated}), scratch inspection {inspectionBytes} B " +
-                $"(isolated {inspectionIsolated}), priming {primingBytes} B (isolated {primingIsolated}), warm {warmBytes} B.", error);
+                $"Cold {coldBytes} B (isolated {coldIsolated}), priming {primingBytes} B " +
+                $"(isolated {primingIsolated}), warm {warmBytes} B.", error);
         }
         SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
         QueryCounts queries = execution.View.Counts;
@@ -135,14 +129,12 @@ internal sealed class SupportCostSampler
         cold = execution.CheckGeometry(cold, coldMatches);
         warm = execution.CheckGeometry(warm, warmMatches);
         if (CheckedOperation is { } force) (cold, warm) = (force(cold), force(warm));
-        long? scratch = coldScratch is long coldPayload && execution.ScratchPayloadBytes is long warmPayload
-            ? Math.Max(coldPayload, warmPayload) : null;
         var samples = new List<SupportCostSample>
         {
             new(operation, row.Name, cold.GeometryPassed && warm.GeometryPassed, warm.StepOutcome?.ToString() ?? warm.Outcome,
                 warm.Height, warm.Error, warm.Motion, warmStepCount, counts, coldBytes, warmBytes,
                 coldTicks * 1_000_000d / Stopwatch.Frequency, warmTicks * 1_000_000d / Stopwatch.Frequency,
-                scratch, GroundScenarioTests.SupportFindStackBytes())
+                null, GroundScenarioTests.SupportFindStackBytes())
             {
                 Input = row, Queries = queries, ColdQueries = coldQueries, ColdCounts = coldCounts,
                 OracleOutcome = execution.Expected.Status.ToString(), OracleHeight = execution.Expected.Height,
@@ -172,7 +164,7 @@ internal sealed class SupportCostSampler
                 samples.Add(new($"GroundSubstep/{operation}/{i}", row.Name, verdict.Passed,
                     w.Ground.Supported ? "SupportedSubstep" : "UnsupportedSubstep", w.Ground.Height, w.Ground.HeightError,
                     w.Motion, 1, w.Counts with { GroundSubsteps = 1 }, c.Bytes, w.Bytes,
-                    c.Microseconds, w.Microseconds, scratch, GroundScenarioTests.SupportFindStackBytes())
+                    c.Microseconds, w.Microseconds, null, GroundScenarioTests.SupportFindStackBytes())
                 {
                     Input = row,
                     Dense = row.Dense,

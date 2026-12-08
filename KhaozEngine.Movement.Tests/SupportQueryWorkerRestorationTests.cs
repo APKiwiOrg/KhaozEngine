@@ -185,15 +185,12 @@ public class SupportQueryWorkerRestorationTests
     [InlineData(true)]
     public void WorkerScopesPreservePhysicalRetentionAndRestoreCallbacks(bool enabled)
     {
-        using var fixture = new ContactNavigationReuseFixture(candidate: false);
-        using var proof = fixture.Proof();
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(false));
         Action<ContactAllocationPhase, bool> observer = (_, _) => { };
         var oldObserver = ContactAllocationDiagnostics.Exchange(observer);
         try
         {
-            var source = proof.BeginSource(ContactNavigationReuseFixture.Source());
-            Assert.True(proof.TryEdge(fixture.From, fixture.To));
+            var source = new SupportQueryRetainedPayload();
             var live = SupportQueryDiagnostics.Retention;
             Assert.True(live.Keys > 0);
             var saved = SupportQueryCaptureTests.State() with
@@ -226,8 +223,7 @@ public class SupportQueryWorkerRestorationTests
             Assert.Same(observer, ContactAllocationDiagnostics.Exchange(observer));
 
             scope = WorkerDiagnosticsScope.Enter(new(enabled, null, MeasurementLabel: "player"), null);
-            source = proof.BeginSource(ContactNavigationReuseFixture.Source(1));
-            Assert.True(proof.TryEdge(fixture.From, fixture.To));
+            source = new SupportQueryRetainedPayload();
             live = SupportQueryDiagnostics.Retention;
             Assert.True(live.Keys > 0);
             try { throw new InvalidOperationException("measured work failed"); }

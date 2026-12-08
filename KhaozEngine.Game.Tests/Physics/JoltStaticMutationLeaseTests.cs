@@ -8,7 +8,7 @@ using static KhaozEngine.Tests.Physics.StaticMutationLeaseChecks;
 
 namespace KhaozEngine.Tests.Physics;
 
-    [Trait("Category", "PhysicsParity")]
+[Trait("Category", "PhysicsParity")]
 public sealed class JoltStaticMutationLeaseTests
 {
     [NativeFact]
@@ -28,11 +28,14 @@ public sealed class JoltStaticMutationLeaseTests
             missingRemovalAdvancesGeneration: false);
     }
 
-    [NativeFact]
-    public void AnActiveReadRefusesAcquisitionBeforeEitherGenerationChanges()
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnActiveReadRefusesAcquisitionBeforeEitherGenerationChanges(bool explicitLease)
     {
         using var world = Create();
-        StaticMutationLeaseChecks.AnActiveReadRefusesAcquisitionBeforeEitherGenerationChanges(world, () => Read(world));
+        StaticMutationLeaseChecks.AnActiveReadRefusesAcquisitionBeforeEitherGenerationChanges(world,
+            () => explicitLease ? Read(world) : world.EnterQuery());
     }
 
     [NativeFact]
@@ -130,6 +133,50 @@ public sealed class JoltStaticMutationLeaseTests
         Assert.Equal(CapsuleSweepStatus.Clear, Sweep(world).Status);
         LeaseTestThread.Start(() => world.AddStatic(new BoxShape(new(0.5f)), Pose.At(new(2, 2, 0)))).Join();
         Assert.Equal(CapsuleSweepStatus.Hit, Sweep(world).Status);
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RejectedNativeInstallationPreservesEvidenceAndReleasesItsWriter(bool leased)
+    {
+        using var world = Create();
+        StaticHandle first = world.AddStatic(new BoxShape(new(0.5f)), Pose.At(new(2, 2, 0)));
+        var before = Sweep(world);
+        Assert.Equal(CapsuleSweepStatus.Hit, before.Status);
+        long generation = ReadGeneration(world);
+        long revision = StaticRevision(world);
+        var evidence = Assert.Single(world.CopyLiveLeafBounds());
+        Assert.Equal((ulong)first.Value, evidence.logical_id);
+        var rejectedMesh = new TriangleMeshShape(
+            [Vector3.Zero, new Vector3(16384, 0, 0), new Vector3(0.00390625f, 0, 4)], [0, 1, 2]);
+
+        using (IPhysicsStaticMutationLease? writer = leased ? Acquire(world) : null)
+        {
+            var refusal = Assert.Throws<PhysicsWorldException>(() => world.AddStatic(rejectedMesh, Pose.Identity));
+            Assert.Equal(PhysicsWorldFailureReason.ShapeGeometryAuditFailed, refusal.Reason);
+            Assert.Equal(0u, refusal.OperationIndex);
+            Assert.Equal((ulong)(first.Value + 1), refusal.LogicalId);
+            writer?.AssertCurrent();
+            Assert.Equal(revision, StaticRevision(world));
+            Assert.Equal(evidence, Assert.Single(world.CopyLiveLeafBounds()));
+        }
+
+        Assert.Equal(generation, ReadGeneration(world));
+        var after = Sweep(world);
+        Assert.Equal(before.Status, after.Status);
+        Assert.Equal(before.ImpactDistance, after.ImpactDistance);
+        using (var next = Acquire(world))
+        {
+            var replacement = world.AddStatic(new BoxShape(new(0.5f)), Pose.At(new(0, -3, 0)));
+            Assert.NotEqual(first, replacement);
+            next.AssertCurrent();
+            Assert.Equal(revision + 1, StaticRevision(world));
+        }
+        Assert.Equal(generation + 1, ReadGeneration(world));
+        var recovered = Sweep(world);
+        Assert.Equal(before.Status, recovered.Status);
+        Assert.Equal(before.ImpactDistance, recovered.ImpactDistance);
     }
 
     static JoltPhysicsWorld Create() => JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });

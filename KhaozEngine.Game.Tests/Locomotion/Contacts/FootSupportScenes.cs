@@ -27,16 +27,15 @@ internal sealed class FootSupportScene : IDisposable
 
     /// <summary>A scene whose world is expressed against <paramref name="origin"/> before any static is added, so
     /// every builder still works in the local frame.</summary>
-    internal FootSupportScene(SceneVariant variant, Vector3 origin = default, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal FootSupportScene(SceneVariant variant, Vector3 origin = default, bool candidate = true)
     {
         _variant = variant;
-        Physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        Physics = candidate ? PhysicsBackendWorlds.CreateDefault(Vector3.Zero) : new BepuPhysicsWorld(Vector3.Zero);
         if (origin != Vector3.Zero) Physics.Rebase(origin);
     }
 
     internal IPhysicsWorld Physics { get; }
-    /// <summary>Exposes the installed Bepu world to geometry oracles.</summary>
-    internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
+    BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
 
     /// <summary>The scene's read lease, acquired on first use and released with the scene.</summary>
     internal IPhysicsQueryLease Lease => _lease ??= ((IPhysicsQueryLeaseSource)Physics).AcquireQueryReadLease();
@@ -208,7 +207,7 @@ internal static class FootSupportScenes
     internal const float BankTop = 0.25f;
 
     internal static FootSupportScene Floor(SceneVariant variant, Vector3 origin = default,
-        bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) =>
+        bool candidate = true) =>
         new FootSupportScene(variant, origin, candidate).Flat("floor", -4, 6, -5, 5, 0);
 
     internal static FootSupportScene PropFloor(SceneVariant variant) =>
@@ -286,7 +285,7 @@ internal static class FootSupportScenes
             .Slab("right", new Vector3(half.X, 0.5f - half.Y, 0), -angle, 1, 2);
     }
 
-    internal static FootSupportScene Bank(SceneVariant variant, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) =>
+    internal static FootSupportScene Bank(SceneVariant variant, bool candidate = true) =>
         Floor(variant, candidate: candidate).Flat("bank", 1, 5, -4, 4, BankTop);
 
     internal const float LedgeTop = 0.6f;
@@ -341,7 +340,7 @@ internal static class FootSupportScenes
     /// first tread alone and moves every later riser along by the difference. The box variant stacks solid boxes on
     /// Y 0, so every nosing belongs to one static. The mesh variant is one static of tread and riser quads.</summary>
     internal static FootSupportScene Stairs(SceneVariant variant, float tread, float riser, int risers,
-        float halfWidth = 1, float? firstTread = null, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+        float halfWidth = 1, float? firstTread = null, bool candidate = true)
     {
         float RiserX(int k) => k == 1 ? 0 : (firstTread ?? tread) + tread * (k - 2);
         float landingEnd = RiserX(risers) + 2;
@@ -376,11 +375,11 @@ internal static class FootSupportScenes
     }
 
     /// <summary>Ascending +X from x 0, with a floor before the first riser and a landing after the last.</summary>
-    internal static FootSupportScene Staircase(SceneVariant variant, int steps, float riser, float tread, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) =>
+    internal static FootSupportScene Staircase(SceneVariant variant, int steps, float riser, float tread, bool candidate = true) =>
         Stairs(variant, tread, riser, steps, candidate: candidate);
 
     /// <summary>A single riser at x 0 between a level floor and a level landing.</summary>
-    internal static FootSupportScene Doorstep(SceneVariant variant, float height, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) =>
+    internal static FootSupportScene Doorstep(SceneVariant variant, float height, bool candidate = true) =>
         Staircase(variant, 1, height, 0.3f, candidate);
 
     /// <summary>One mesh triangle "incline" through the origin rising to +X by <paramref name="degrees"/>, covering
@@ -440,14 +439,6 @@ internal static class FootSupportScenes
         return new FootSupportScene(SceneVariant.Box)
             .Add("cylinder", new CylinderShape(radius, length), new Pose(basePoint, lean));
     }
-
-    /// <summary>A cylinder "log" lying along X with its middle at <paramref name="centre"/>: rotated 90 degrees about
-    /// Z, so its base, half a length along +X from the middle, carries the pose.</summary>
-    internal static FootSupportScene LyingLog(Vector3 centre, float radius, float length,
-        bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) =>
-        new FootSupportScene(SceneVariant.Box, candidate: candidate).Add("log", new CylinderShape(radius, length),
-            new Pose(centre + new Vector3(length / 2, 0, 0),
-                Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2)));
 
     /// <summary>A walkable "plateau" at Y 0 over x in [-2, 0] and a separate static "face" falling at 70 degrees from
     /// the plateau's edge at x 0 to Y -1. The box variant's face is a wedge hull whose back is the vertical plane x 0.

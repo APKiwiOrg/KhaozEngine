@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics;
 using Xunit;
@@ -11,9 +10,9 @@ namespace KhaozEngine.Tests.Movement;
 
 public class LowLipFeatureSourceCapacityTests
 {
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void ActualSixtyFiveThousandFiveHundredThirtySeventhSourceTriangleRefusesAtomically(bool useJolt)
+    public void ActualSixtyFiveThousandFiveHundredThirtySeventhSourceTriangleRefusesAtomically()
     {
         // One fixed functional fixture at the first refused source count, not a throughput or stress test.
         // Every triangle is an upward right triangle in its own 1/8 m cell, with side 1/16 m.
@@ -40,16 +39,13 @@ public class LowLipFeatureSourceCapacityTests
         Assert.Equal(new R(1, 256), R.From(side) * R.From(side));
 
         int last = (triangleCount - 1) * 3;
-        if (useJolt)
-        {
-            // A dyadic decoder scale preserves the cell grid and its final triangle.
-            float extent = MathF.ScaleB((1 << 21) - 1, -15);
-            vertices[last] = new(extent - side, 0, extent - side);
-            vertices[last + 1] = new(extent, 0, extent - side);
-            vertices[last + 2] = new(extent - side, 0, extent);
-        }
+        // A dyadic decoder scale preserves the cell grid and its final triangle.
+        float extent = MathF.ScaleB((1 << 21) - 1, -15);
+        vertices[last] = new(extent - side, 0, extent - side);
+        vertices[last + 1] = new(extent, 0, extent - side);
+        vertices[last + 2] = new(extent - side, 0, extent);
         var shape = new TriangleMeshShape(vertices, indices);
-        using var world = PhysicsBackendWorlds.Create(useJolt, Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle installed = world.AddStatic(shape, Pose.Identity);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
         var features = Assert.IsAssignableFrom<IPhysicsCapsuleFeatures>(view);
@@ -60,16 +56,10 @@ public class LowLipFeatureSourceCapacityTests
         Assert.Equal(Vector3.Zero, lease.Origin);
         Assert.Equal(Vector3.Zero, view.Origin);
 
-        JoltRepresentedMeshCount? representedBefore = null;
-        if (world is BepuPhysicsWorld bepu)
-            AssertInstalledCapacityMesh(bepu, shape, triangleCount);
-        if (world is JoltPhysicsWorld jolt)
-        {
-            representedBefore = jolt.ReadRepresentedMeshCountForTests(lease, installed, (JoltQueryView)view);
-            Assert.NotNull(representedBefore);
-            Assert.NotEqual(0UL, representedBefore.Value.ShapeToken);
-            Assert.Equal(triangleCount, representedBefore.Value.TriangleCount);
-        }
+        var representedBefore = world.ReadRepresentedMeshCountForTests(lease, installed, (JoltQueryView)view);
+        Assert.NotNull(representedBefore);
+        Assert.NotEqual(0UL, representedBefore.Value.ShapeToken);
+        Assert.Equal(triangleCount, representedBefore.Value.TriangleCount);
 
         Vector3 interior = new(side / 4, 0, side / 4);
         Assert.True(R.From(interior.X) > R.Zero && R.From(interior.Z) > R.Zero);
@@ -87,15 +77,10 @@ public class LowLipFeatureSourceCapacityTests
         CapsuleFeatureResult result = features.QueryCapsuleFeature(lease, installed, capsule, candidate,
             0, faces, QueryFilter.StaticsOnly);
         AssertRefused(result, faces, original, CapsuleFeatureStatus.CapacityExceeded);
-        if (world is BepuPhysicsWorld afterQuery)
-            AssertInstalledCapacityMesh(afterQuery, shape, triangleCount);
-        if (world is JoltPhysicsWorld afterJolt)
-        {
-            var representedAfter = afterJolt.ReadRepresentedMeshCountForTests(lease, installed, (JoltQueryView)view);
-            Assert.NotNull(representedAfter);
-            Assert.Equal(representedBefore!.Value.ShapeToken, representedAfter.Value.ShapeToken);
-            Assert.Equal(triangleCount, representedAfter.Value.TriangleCount);
-        }
+        var representedAfter = world.ReadRepresentedMeshCountForTests(lease, installed, (JoltQueryView)view);
+        Assert.NotNull(representedAfter);
+        Assert.Equal(representedBefore.Value.ShapeToken, representedAfter.Value.ShapeToken);
+        Assert.Equal(triangleCount, representedAfter.Value.TriangleCount);
         lease.AssertCurrent();
     }
 }

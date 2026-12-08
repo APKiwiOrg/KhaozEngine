@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
@@ -250,9 +251,9 @@ public class WallFaceTroughTests
     [Theory, Trait("Category", "PhysicsParity")]
     [MemberData(nameof(RidesWithWorlds))]
     public void An_asymmetric_trough_keeps_the_narrow_face_that_is_still_telling_the_truth(string name, bool run,
-        float hz, bool? candidate)
+        float hz, bool usePhysics)
     {
-        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        using var world = usePhysics ? PhysicsBackendWorlds.CreateDefault() : null;
         (Trough trough, float lean) = Case(name);
         Ride r = WalkAlong(trough, lean, run, hz, seconds: 10f, world);
         _out.WriteLine(r.Measured);
@@ -357,9 +358,9 @@ public class WallFaceTroughTests
     [Theory, Trait("Category", "PhysicsParity")]
     [MemberData(nameof(FineLeanRidesWithWorlds))]
     public void The_flank_window_at_one_degree_keeps_the_face_that_keeps_more_of_the_command(string name, bool run,
-        float hz, bool? candidate)
+        float hz, bool usePhysics)
     {
-        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        using var world = usePhysics ? PhysicsBackendWorlds.CreateDefault() : null;
         (Trough trough, float _) = Case(name);
         Swept s = SweepWindow(trough, run, hz, 60, 75, world);
         _out.WriteLine(s.Measured);
@@ -468,9 +469,9 @@ public class WallFaceTroughTests
 
     [Theory, Trait("Category", "PhysicsParity")]
     [MemberData(nameof(FineLeanRidesWithWorlds))]
-    public void The_mirrored_flank_window_carries_the_deeper_half_of_the_residual(string name, bool run, float hz, bool? candidate)
+    public void The_mirrored_flank_window_carries_the_deeper_half_of_the_residual(string name, bool run, float hz, bool usePhysics)
     {
-        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        using var world = usePhysics ? PhysicsBackendWorlds.CreateDefault() : null;
         (Trough trough, float _) = Case(name);
         Swept s = SweepWindow(trough, run, hz, -75, -60, world);
         _out.WriteLine(s.Measured);
@@ -579,8 +580,8 @@ public class WallFaceTroughTests
     }
 
     public static IEnumerable<object[]> RidesWithWorlds() =>
-        PhysicsBackendWorlds.WithBackends(Rides(), includeTerrainOnly: true);
+        Rides().SelectMany(row => new object[][] { [.. row, false], [.. row, true] });
 
     public static IEnumerable<object[]> FineLeanRidesWithWorlds() =>
-        PhysicsBackendWorlds.WithBackends(FineLeanRides(), includeTerrainOnly: true);
+        FineLeanRides().SelectMany(row => new object[][] { [.. row, false], [.. row, true] });
 }

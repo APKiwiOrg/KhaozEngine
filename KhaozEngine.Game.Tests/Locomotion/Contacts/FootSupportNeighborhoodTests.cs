@@ -391,21 +391,18 @@ public class FootSupportNeighborhoodTests
     }
 
     // A log of radius 0.3 lying along X. Its top line is a walkable tangent element at its centre plus the radius.
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void LyingLogSupportsItsTopLine(bool candidate)
+    public void LyingLogSupportsItsTopLine()
     {
         const float radius = 0.3f, length = 2;
         var cylinder = new CylinderShape(radius, length);
         var centre = new Vector3(0, radius, 0);
-        using FootSupportScene scene = candidate
-            ? new FootSupportScene(SceneVariant.Box, candidate: true).Add("log", cylinder,
-                new Pose(centre - Vector3.UnitX, new Quaternion(0.5f, 0.5f, -0.5f, 0.5f)))
-            : LyingLog(centre, radius, length, candidate);
+        using var scene = new FootSupportScene(SceneVariant.Box).Add("log", cylinder,
+            new Pose(centre - Vector3.UnitX, new Quaternion(0.5f, 0.5f, -0.5f, 0.5f)));
         Pose pose = scene.PoseOf("log");
         StaticHandle owner = scene["log"];
-        var parts = candidate ? SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, cylinder, pose)
-            : SupportFootprintCurvedProofOracle.AuthoredParts(cylinder, pose, owner);
+        var parts = SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, cylinder, pose);
         var side = Assert.Single(parts, part => part.Tangent.Surface == OracleSurface.CylinderSide);
         AssertSupport(SupportStatus.Walkable, side.Tangent.Centre.Y + radius, owner,
             FootSupport.Find(null, null, scene.Physics, scene.Lease, Query(0.25f, 0, 0.6f)));

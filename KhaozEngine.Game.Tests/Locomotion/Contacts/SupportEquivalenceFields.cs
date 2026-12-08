@@ -205,21 +205,6 @@ internal sealed class SupportEquivalenceFields
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Fixture(BaselineName)))));
         return File.ReadLines(Fixture(BaselineName)).Select(line => JsonSerializer.Deserialize<Row>(line)!).ToArray();
     }
-
-    // The source and scene generator are byte-identical in the detached baseline checkout and lane C.
-    // Capture checks every old digest before writing anything, so a different question cannot bless a baseline.
-    internal static void Freeze()
-    {
-        string path = Environment.GetEnvironmentVariable("KHAOZENGINE_SUPPORT_FIELD_BASELINE_CAPTURE")!;
-        Assert.False(string.IsNullOrEmpty(path));
-        string[] expected = File.ReadAllLines(Fixture("support-equivalence.txt"));
-        var rows = new List<Row>();
-        var anchors = new SupportEquivalenceQueryAnchors(candidate: false);
-        anchors.Generate((q, world, lease) => rows.Add(Read(q, world, lease)));
-        anchors.Complete();
-        Assert.Equal(expected, rows.Select(r => r.Line));
-        File.WriteAllLines(path, rows.Select(r => JsonSerializer.Serialize(r)));
-    }
 }
 
 public sealed class SupportEquivalenceFieldBaselineTests
@@ -227,11 +212,6 @@ public sealed class SupportEquivalenceFieldBaselineTests
     [Fact]
     public void FrozenEquivalenceFieldsMatchThePinnedOriginalBaseline()
     {
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KHAOZENGINE_SUPPORT_FIELD_BASELINE_CAPTURE")))
-        {
-            SupportEquivalenceFields.Freeze();
-            return;
-        }
         var rows = SupportEquivalenceFields.Baseline();
         Assert.Equal(1952, rows.Length);
         foreach (var row in rows)

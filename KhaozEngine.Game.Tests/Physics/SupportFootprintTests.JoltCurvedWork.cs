@@ -55,13 +55,12 @@ public partial class SupportFootprintTests
             world.AssertFootprintCurrent(result, lease);
     }
 
-    static void JoltCurvedWorkRefusesBeforePublishingEitherSpan()
+    static void JoltCurvedWorkRefusesBeforePublishingEitherSpan(bool diagnostics)
     {
-        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new BoxShape(new(1, 0.25f, 1)), Pose.At(new(0, -0.25f, 0)));
         world.AddStatic(new CylinderShape(0.3f, 2),
             new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
-        using var lease = world.AcquireQueryReadLease();
         var request = Request(z: 0.1f, lower: -2, upper: 2, cosine: 0.4f);
         request = request with
         {
@@ -73,33 +72,50 @@ public partial class SupportFootprintTests
         var joins = Enumerable.Repeat(73UL, 1300).ToArray();
         var joinSentinels = joins.ToArray();
         const int limit = 32;
-        var workspace = new JoltPhysicsWorld.FootprintLoanIdentity(limit);
+        var firstLoan = new JoltPhysicsWorld.FootprintLoanIdentity(limit);
+        var secondLoan = new JoltPhysicsWorld.FootprintLoanIdentity(limit);
+        var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(diagnostics));
+        try
+        {
+            var first = ReadBounded(firstLoan);
+            var second = ReadBounded(secondLoan);
+            Assert.Equal(first.CurvedWork, second.CurvedWork);
+            Assert.Equal(first.RetainedMembers, second.RetainedMembers);
+            Assert.Equal(first.Tilted, second.Tilted);
 
-        var refused = world.QueryFootprintWithWorkspaceForTests(null, lease, request, members, joins,
-            QueryFilter.StaticsOnly, workspace, out var completed);
-        Assert.Equal(CapsuleFeatureStatus.Unsupported, refused.Status);
-        Assert.Equal(0, refused.Members);
-        Assert.Equal(0, refused.Witnesses);
-        Assert.Equal(memberSentinels, members);
-        Assert.Equal(joinSentinels, joins);
-        Assert.True(completed.RetainedMembers > 0);
-        Assert.Equal(SupportCurvedWorkFailure.WorkLimit, completed.CurvedWork.Failure);
-        Assert.Equal(limit, completed.CurvedWork.Consumed);
-        Assert.Equal(limit, completed.CurvedWork.Limit);
-        Assert.Equal(refused.Status, completed.CurvedWork.FootprintStatus);
+            using var lease = world.AcquireQueryReadLease();
+            var clear = world.QueryFootprintWithWorkspaceForTests(null, lease, Request(x: 10), members, joins,
+                QueryFilter.StaticsOnly, secondLoan, out var next);
+            Assert.Equal(CapsuleFeatureStatus.Complete, clear.Status);
+            Assert.Equal(0, next.CurvedWork.Consumed);
+            Assert.Equal(limit, second.CurvedWork.Consumed);
+            Assert.Equal(CapsuleFeatureStatus.Complete,
+                world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly).Status);
+        }
+        finally { SupportQueryDiagnostics.Exchange(prior); }
 
-        var clear = world.QueryFootprintWithWorkspaceForTests(null, lease, Request(x: 10), members, joins,
-            QueryFilter.StaticsOnly, workspace, out var next);
-        Assert.Equal(CapsuleFeatureStatus.Complete, clear.Status);
-        Assert.Equal(0, next.CurvedWork.Consumed);
-        Assert.Equal(limit, completed.CurvedWork.Consumed);
-        Assert.Equal(CapsuleFeatureStatus.Complete,
-            world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly).Status);
+        JoltFootprintCompletion ReadBounded(JoltPhysicsWorld.FootprintLoanIdentity loan)
+        {
+            using var lease = world.AcquireQueryReadLease();
+            var refused = world.QueryFootprintWithWorkspaceForTests(null, lease, request, members, joins,
+                QueryFilter.StaticsOnly, loan, out var completed);
+            Assert.Equal(CapsuleFeatureStatus.Unsupported, refused.Status);
+            Assert.Equal(0, refused.Members);
+            Assert.Equal(0, refused.Witnesses);
+            Assert.Equal(memberSentinels, members);
+            Assert.Equal(joinSentinels, joins);
+            Assert.True(completed.RetainedMembers > 0);
+            Assert.Equal(SupportCurvedWorkFailure.WorkLimit, completed.CurvedWork.Failure);
+            Assert.Equal(limit, completed.CurvedWork.Consumed);
+            Assert.Equal(limit, completed.CurvedWork.Limit);
+            Assert.Equal(refused.Status, completed.CurvedWork.FootprintStatus);
+            return completed;
+        }
     }
 
     static void JoltCurvedWorkObserverRestoresNestedScopes()
     {
-        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
         using var lease = world.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
@@ -146,7 +162,7 @@ public partial class SupportFootprintTests
 
     static void JoltCurvedWorkConcurrentObserversStayIndependent()
     {
-        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
         using var barrier = new Barrier(2);
         using var reader = new ThreadLocal<int>();

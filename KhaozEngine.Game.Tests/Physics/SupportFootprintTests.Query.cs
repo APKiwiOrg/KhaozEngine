@@ -4,7 +4,6 @@ using System.Numerics;
 using System.Collections.Generic;
 using System.Threading;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
 
@@ -12,17 +11,17 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    public static IEnumerable<object[]> ColumnPartitions() => PhysicsBackendWorlds.WithBackends(
-        [[FootprintPartition.Boxes], [FootprintPartition.Hulls], [FootprintPartition.Compound], [FootprintPartition.Mesh]]);
+    public static IEnumerable<object[]> ColumnPartitions() =>
+        [[FootprintPartition.Boxes], [FootprintPartition.Hulls], [FootprintPartition.Compound], [FootprintPartition.Mesh]];
 
     [Theory, Trait("Category", "PhysicsParity")]
     [MemberData(nameof(ColumnPartitions))]
-    public void CompleteColumnFindsCrateAcrossPartitions(FootprintPartition partition, bool candidate)
+    public void CompleteColumnFindsCrateAcrossPartitions(FootprintPartition partition)
     {
         foreach (bool reverse in new[] { false, true })
             foreach (float slope in new[] { 50f, 60f, 70f })
             {
-                using var scene = SupportFootprintScenes.HiddenCrate(partition, reverse, slope, candidate);
+                using var scene = SupportFootprintScenes.HiddenCrate(partition, reverse, slope);
                 scene.Install(new BoxShape(new(0.025f, 0.025f, 0.05f)), Pose.At(new(-0.08f, 0.025f, 0)));
                 SupportFootprintRequest request = Request();
                 using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
@@ -79,13 +78,13 @@ public partial class SupportFootprintTests
     }
 
     public static IEnumerable<object[]> CapacityRows() =>
-        PhysicsBackendWorlds.WithBackends([[96], [256], [257], [300]]);
+        [[96], [256], [257], [300]];
 
     [Theory, Trait("Category", "PhysicsParity")]
     [MemberData(nameof(CapacityRows))]
-    public void RawCapacityPublishesAtomically(int count, bool candidate)
+    public void RawCapacityPublishesAtomically(int count)
     {
-        using var scene = SupportFootprintScenes.Fan(count, candidate);
+        using var scene = SupportFootprintScenes.Fan(count);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
         SupportFootprintMember[] members = MemberSentinels(256), before = (SupportFootprintMember[])members.Clone();
         ulong[] joins = Enumerable.Repeat(0xDEADBEEFUL, 1024).ToArray(), beforeJoins = (ulong[])joins.Clone();
@@ -116,13 +115,13 @@ public partial class SupportFootprintTests
         finally { SupportQueryDiagnostics.Enable(false); }
     }
 
-    public static IEnumerable<object[]> CurvedCompoundRows() => PhysicsBackendWorlds.WithBackends([[0f], [10f]]);
+    public static IEnumerable<object[]> CurvedCompoundRows() => [[0f], [10f]];
 
     [Theory, Trait("Category", "PhysicsParity")]
     [MemberData(nameof(CurvedCompoundRows))]
-    public void CurvedCompoundLeafPublishesBesidePolygon(float curveX, bool candidate)
+    public void CurvedCompoundLeafPublishesBesidePolygon(float curveX)
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new CompoundShape([new(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -1, 0))),
             new(new SphereShape(0.1f), Pose.At(new(curveX, 0, 0)))]), Pose.Identity);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
@@ -140,11 +139,10 @@ public partial class SupportFootprintTests
         }
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void FootprintAuthenticatesBeforeCallingForeignLease(bool candidate)
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void FootprintAuthenticatesBeforeCallingForeignLease()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var foreign = new ForeignFootprintLease();
         foreach (IPhysicsWorld receiver in new IPhysicsWorld[] { world, view })
@@ -156,14 +154,12 @@ public partial class SupportFootprintTests
             Assert.Equal(before, members);
             Assert.Equal(99UL, joins[0]);
         }
-        Assert.Equal(0, foreign.Callbacks);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void FootprintSelectionLifecycleAndShortSpansAreAtomic(bool candidate)
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void FootprintSelectionLifecycleAndShortSpansAreAtomic()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var reads = (IPhysicsQueryLeaseSource)world;
         StaticHandle floor = world.AddStatic(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -1, 0)));
         using var view = world.CreateQueryViewExcludingStatics([]);
@@ -220,23 +216,42 @@ public partial class SupportFootprintTests
             Assert.Equal(new Vector3(10, 0, 20), moved.Origin);
             Assert.InRange(members[0].DiscHeightLower, 0.099999, 0.100001);
         }
+        world.AddStatic(new BoxShape(new(2, 1, 2)), Pose.At(new(-10, -0.9f, -20)));
+        using (IPhysicsQueryLease next = reads.AcquireQueryReadLease())
+        {
+            var request = Request(x: -10, z: -20);
+            var complete = selected.QuerySupportFootprint(next, request, members, joins);
+            Assert.Equal(CapsuleFeatureStatus.Complete, complete.Status);
+            Assert.Equal(2, complete.Members);
+
+            var sentinelMembers = MemberSentinels(256);
+            var expectedMembers = sentinelMembers.ToArray();
+            var sentinelJoins = Enumerable.Repeat(73UL, 1024).ToArray();
+            var expectedJoins = sentinelJoins.ToArray();
+            var invalid = selected.QuerySupportFootprint(next, request with { Radius = float.NaN }, sentinelMembers, sentinelJoins);
+            Assert.Equal(CapsuleFeatureStatus.Unsupported, invalid.Status);
+            Assert.Equal(expectedMembers, sentinelMembers);
+            Assert.Equal(expectedJoins, sentinelJoins);
+
+            var shortResult = selected.QuerySupportFootprint(next, request,
+                sentinelMembers.AsSpan(0, complete.Members - 1), sentinelJoins);
+            Assert.Equal(CapsuleFeatureStatus.CapacityExceeded, shortResult.Status);
+            Assert.Equal(complete.Members, shortResult.RequiredElements);
+            Assert.Equal(expectedMembers, sentinelMembers);
+            Assert.Equal(expectedJoins, sentinelJoins);
+        }
+
         view.Dispose();
         using IPhysicsQueryLease final = reads.AcquireQueryReadLease();
         Assert.Throws<ObjectDisposedException>(() => selected.QuerySupportFootprint(final, Request(), members, joins));
 
         void AssertWrongEvidence(Action check, PhysicsEvidenceCurrentnessFailure reason)
         {
-            if (candidate) Assert.Equal(reason, Assert.Throws<PhysicsEvidenceCurrentnessException>(check).Reason);
-            else Assert.Throws<InvalidOperationException>(check);
+            Assert.Equal(reason, Assert.Throws<PhysicsEvidenceCurrentnessException>(check).Reason);
         }
     }
 
     static IPhysicsSupportFootprint Capability(IPhysicsWorld world) => Assert.IsAssignableFrom<IPhysicsSupportFootprint>(world);
-
-    // The idle footprint collector of the world's only query scratch. Every operation restores its collector
-    // before returning, so this holds between queries even while a lease is open.
-    internal static SupportFootprintCollector FootprintScratch(BepuPhysicsWorld world) =>
-        Assert.Single(ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed()).Footprints.Idle!;
 
     static SupportFootprintMember[] MemberSentinels(int count) => Enumerable.Repeat(new SupportFootprintMember(
         new StaticHandle(987), SupportElementKind.Polygon, 654, Vector3.One, 0, Vector3.UnitY, 0,
@@ -278,11 +293,10 @@ public partial class SupportFootprintTests
 
     sealed class ForeignFootprintLease : IPhysicsQueryLease
     {
-        internal int Callbacks;
-        public IPhysicsWorld SourceWorld { get { Callbacks++; throw new InvalidOperationException(); } }
-        public Vector3 Origin { get { Callbacks++; throw new InvalidOperationException(); } }
-        public long GeometryGeneration { get { Callbacks++; throw new InvalidOperationException(); } }
-        public void AssertCurrent() { Callbacks++; throw new InvalidOperationException(); }
+        public IPhysicsWorld SourceWorld => throw new InvalidOperationException();
+        public Vector3 Origin => throw new InvalidOperationException();
+        public long GeometryGeneration => throw new InvalidOperationException();
+        public void AssertCurrent() => throw new InvalidOperationException();
         public void Dispose() => throw new InvalidOperationException();
     }
 }

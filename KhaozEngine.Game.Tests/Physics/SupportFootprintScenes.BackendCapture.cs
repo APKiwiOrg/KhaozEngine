@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
+using Xunit;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
 using BepuPhysics;
 using BepuPhysics.Collidables;
@@ -17,6 +19,8 @@ namespace KhaozEngine.Tests.Physics;
 
 internal sealed partial class SupportFootprintScene
 {
+    internal SupportFootprintScene(bool candidate) : this(PhysicsBackendWorlds.Create(candidate, Vector3.Zero)) { }
+
     internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
 
     void CaptureAuthored(JoltPhysicsWorld world, StaticHandle owner, PhysicsShape shape, Pose pose)
@@ -114,7 +118,7 @@ internal sealed partial class SupportFootprintScene
 
 internal static partial class SupportFootprintScenes
 {
-    internal static SupportFootprintResult PublishTestFootprint(SupportFootprintCollector collector,
+    internal static SupportFootprintResult PublishTestFootprint(SupportFootprintProof collector,
         IPhysicsWorld receiver, IPhysicsQueryLease lease, Span<SupportFootprintMember> members, Span<ulong> joins,
         bool certificationJoins)
     {
@@ -125,4 +129,13 @@ internal static partial class SupportFootprintScenes
         collector.CopyTo(members, joins, default);
         return result;
     }
+}
+
+public partial class SupportFootprintTests
+{
+    internal static BepuPhysics.Simulation SimulationOf(BepuPhysicsWorld world) =>
+        world.SimulationForTests;
+
+    internal static IReadOnlyDictionary<int, (BepuPhysics.StaticHandle Handle, BepuPhysics.Collidables.TypedIndex Shape)> HandlesOf(BepuPhysicsWorld world) =>
+        world.StaticHandlesForTests;
 }

@@ -4,7 +4,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
@@ -13,24 +12,11 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    // Bepu installs the flat hull at this measured centre, so its world vertices are represented sums that binary32
-    // cannot hold. The second offset also lifts the plane off binary32 and moves z.
+    // The captured hull centre puts represented vertex sums outside binary32.
+    // The second offset lifts the plane and moves it along Z.
     static readonly Vector3 HullCentre = new(2.9802326e-8f, -1, 0);
     static readonly Vector3 LiftedCentre = new(-1.3271044e-9f, 9.313226e-10f, 3.7252903e-9f);
     const int SampleRows = 32;
-
-    [Fact]
-    public void FlatHullTopTakesThePlanarFastPath()
-    {
-        using var counters = new WorldFormCounters();
-        (int Contacts, int Heights) box = PlanarPhases("flat box", reference: false);
-        Assert.True(box.Contacts > 0 && box.Heights > 0, $"flat box planar phases {box}.");
-        Assert.Equal(box, PlanarPhases("flat box", reference: true));
-        // The hull's top face is the box's, at an offset centre. It now certifies as the box's does, and the
-        // reference still measures it with the kernel.
-        Assert.Equal(box, PlanarPhases("flat hull", reference: false));
-        Assert.Equal((0, 0), PlanarPhases("flat hull", reference: true));
-    }
 
     [Fact]
     public void ExactPlanarCertificateKeepsKernelVerdicts()
@@ -147,7 +133,7 @@ public partial class SupportFootprintTests
         var gained = new List<string>();
         foreach (SupportCostRow row in CostRows())
         {
-            using var scene = new WorldFormScene(row);
+            using var scene = new WorldFormScene(row, useJolt: true);
             scene.Checked($"{row.Name} cold", out _);
             scene.Checked($"{row.Name} warm", out _);
             scene.CheckedFootprint($"{row.Name} raw members");
@@ -158,9 +144,7 @@ public partial class SupportFootprintTests
                 GainsExactCertificate(scene))
                 gained.Add(row.Name);
         }
-        // Hulls sit at Bepu's computed centres. Stairs box treads sit at centres whose sums with their half
-        // extents leave binary32, while the flat box is centred on represented binary32 corners.
-        Assert.Equal(new[] { "stairs box", "flat hull", "stairs hull" }, gained);
+        Assert.Equal(JoltPlanarCertificateBaseline.CostRows, gained);
     }
 
     [Fact]
@@ -215,46 +199,20 @@ public partial class SupportFootprintTests
         return sign;
     }
 
-    static (int Contacts, int Heights) PlanarPhases(string name, bool reference)
-    {
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name));
-        SupportSample cold = scene.Checked($"{name} cold", out _);
-        int contacts = 0, heights = 0;
-        ContactAllocationDiagnostics.SetObserver((phase, entering) =>
-        {
-            if (entering && phase == ContactAllocationPhase.SupportPlanarContact) contacts++;
-            if (entering && phase == ContactAllocationPhase.SupportPlanarHeight) heights++;
-        });
-        SupportSample warm;
-        try
-        {
-            if (reference)
-                using (SupportReferenceEvaluation.Begin()) warm = scene.Find();
-            else warm = scene.Find();
-        }
-        finally { ContactAllocationDiagnostics.SetObserver(null); }
-        Assert.Equal(cold.ToString(), warm.ToString());
-        return (contacts, heights);
-    }
-
     // Whether a published face of the scene certifies only on its represented, non-binary32 coordinates.
     static bool GainsExactCertificate(WorldFormScene scene)
     {
-        foreach (StaticHandle owner in scene.Owners())
+        bool gained = false;
+        foreach (SupportPolygon polygon in scene.JoltInstalledPolygons())
         {
-            // A static outside every query keeps no published form.
-            if (scene.Form(owner) is not { } form) continue;
-            foreach (InstalledSupportWorldLeaf leaf in form.Leaves)
-                foreach (InstalledSupportWorldFace face in leaf.Faces)
-                {
-                    if (!face.HasJoinIncidenceCertificate) continue;
-                    var polygon = new SupportPolygon();
-                    polygon.Bind(owner, face);
-                    using (SupportReferenceEvaluation.Begin())
-                        if (!SupportJoinIncidence.Certify(polygon)) return true;
-                }
+            if (!polygon.HasJoinIncidenceCertificate) continue;
+            bool leavesBinary32 = polygon.Vertices.ToArray().Any(vertex =>
+                !Binary32(vertex.X.Value) || !Binary32(vertex.Y.Value) || !Binary32(vertex.Z.Value));
+            using (SupportReferenceEvaluation.Begin())
+                Assert.Equal(!leavesBinary32, SupportJoinIncidence.Certify(polygon));
+            gained |= leavesBinary32;
         }
-        return false;
+        return gained;
     }
 
     // A source face installed at an offset centre, as a hull child: world vertices are the exact represented sums.

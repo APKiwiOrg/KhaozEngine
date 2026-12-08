@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
@@ -355,7 +355,7 @@ public class SupportNeighborhoodTests
         int poses = 0;
         for (int solid = 0; solid < 50; solid++)
         {
-            using var scene = solid % 2 == 0 ? new Scene() : Scene.BepuControl();
+            using var scene = new Scene();
             Quaternion rotation = Quaternion.Normalize(new Quaternion(Signed(random), Signed(random), Signed(random),
                 Signed(random)));
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
@@ -376,7 +376,8 @@ public class SupportNeighborhoodTests
                     points[i] = new Vector3((float)direction.X, (float)direction.Y, (float)direction.Z) * scale;
                 }
                 StaticHandle hull = scene.World.AddStatic(new ConvexHullShape(points), new Pose(position, rotation));
-                faces = SupportNeighborhoodOracle.InstalledHull((BepuPhysicsWorld)scene.World, hull);
+                faces = JoltFootprintOracle.CapturePolyhedra((JoltPhysicsWorld)scene.World, hull, excludedLeaves: null)
+                    .ConvertAll(face => face.Face);
             }
             for (int sample = 0; sample < 10; sample++, poses++)
             {

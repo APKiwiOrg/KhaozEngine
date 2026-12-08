@@ -138,32 +138,62 @@ public sealed class JoltFootprintSeamTests
     }
 
     [NativeTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ObservationOmitsAFormTheQueryDidNotAcquire(bool reference)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ObservationOmitsAFormTheQueryDidNotAcquire(bool reference, bool mesh)
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
-        var cylinder = world.AddStatic(new CylinderShape(0.3f, 2), new(new(0, -0.25f, 0),
-            Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
+        StaticHandle owner = mesh
+            ? world.AddStatic(new TriangleMeshShape(
+                [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1), new(1, 0, 1)],
+                [0, 1, 2, 1, 3, 2]), Pose.Identity)
+            : world.AddStatic(new CylinderShape(0.3f, 2), new(new(0, -0.25f, 0),
+                Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
         world.AddStatic(new BoxShape(new(1, .25f, 1)), Pose.At(new(10, -.25f, 0)));
         using var lease = world.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
+        var request = Request(0, mesh ? 0 : .1f);
         JoltFootprintCompletion? completed = null;
         world.ObserveFootprintForTests = new((_, entering, snapshot) =>
         {
             if (!entering) completed = snapshot;
-        }, cylinder);
+        }, owner);
 
-        Assert.Equal(CapsuleFeatureStatus.Complete, world.QuerySupportFootprint(lease, Request(0, .1f), members, joins).Status);
+        if (mesh)
+        {
+            var (coldReference, _) = Read(request, reference: true);
+            Assert.Equal(CapsuleFeatureStatus.Complete, coldReference.Status);
+            Assert.Equal(2, coldReference.Members);
+            Assert.Null(Assert.IsType<JoltFootprintCompletion>(completed).Publication);
+        }
+
+        var (result, captures) = Read(request, reference: false);
+        if (mesh) Assert.True(captures > 0);
+        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         Assert.NotNull(Assert.IsType<JoltFootprintCompletion>(completed).Publication);
 
-        using var evaluation = reference ? SupportReferenceEvaluation.Begin() : SupportReferenceEvaluation.Suspend();
-        var result = world.QuerySupportFootprint(lease, reference ? Request(0, .1f) : Request(10, 0), members, joins);
-
-        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-        Assert.True(result.Members > 0);
+        var (later, _) = Read(reference ? request : Request(10, 0), reference);
+        Assert.Equal(CapsuleFeatureStatus.Complete, later.Status);
+        Assert.True(later.Members > 0);
         Assert.Null(Assert.IsType<JoltFootprintCompletion>(completed).Publication);
+
+        (SupportFootprintResult Result, int Captures) Read(SupportFootprintRequest query, bool reference)
+        {
+            int captures = 0;
+            var prior = ContactAllocationDiagnostics.Exchange((phase, entering) =>
+            {
+                if (entering && phase == ContactAllocationPhase.RepresentedSupportCapture) captures++;
+            });
+            try
+            {
+                using var evaluation = reference ? SupportReferenceEvaluation.Begin() : SupportReferenceEvaluation.Suspend();
+                return (world.QuerySupportFootprint(lease, query, members, joins), captures);
+            }
+            finally { ContactAllocationDiagnostics.SetObserver(prior); }
+        }
     }
 
     [NativeFact]

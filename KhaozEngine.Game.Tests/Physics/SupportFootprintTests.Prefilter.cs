@@ -3,7 +3,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
@@ -16,11 +16,13 @@ public partial class SupportFootprintTests
     public void RejectedPolygonsBeginNoOperands()
     {
         using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat box"));
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat box"), useJolt: true);
+        var world = (JoltPhysicsWorld)scene.Physics;
+        var owner = new StaticHandle(Assert.Single(world.InstalledStatics.Keys));
+        InstalledSupportWorldFace[] faces =
+            [.. JoltBoxPolygons(world, owner).Select(polygon => new InstalledSupportWorldFace(polygon, []))];
         using IPhysicsQueryLease lease = scene.AcquireLease();
         SupportSample cold = scene.Find(lease);
-        InstalledSupportWorldFace[] faces = [.. scene.Form(scene.Owners().Single())!.Leaves.ToArray()
-            .SelectMany(leaf => leaf.Faces.ToArray())];
         SupportFootprintRequest request = FootSupport.DescribeFootprint(scene.Query);
         Assert.True(SupportFootprintBounds.TryCreate(request, out SupportFootprintBounds bounds));
         Assert.True(SupportFootprintBounds.TryColumn(request, out double bottom, out double top));
@@ -50,7 +52,7 @@ public partial class SupportFootprintTests
         using var counters = new WorldFormCounters();
         foreach (string name in new[] { "stairs box", "hidden crate" })
         {
-            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name));
+            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name), useJolt: true);
             SupportQueryDiagnostics.Reset();
             SupportSample cold = scene.Find();
             long coldRejects = SupportQueryDiagnostics.Snapshot().PrefilterRejects;
@@ -69,7 +71,7 @@ public partial class SupportFootprintTests
         // Positive or Unresolved into Negative changes a mask or the result status against the reference.
         foreach (SupportCostRow row in CostRows())
         {
-            using var scene = new WorldFormScene(row);
+            using var scene = new WorldFormScene(row, useJolt: true);
             scene.Checked($"{row.Name} cold", out _);
             scene.Checked($"{row.Name} warm", out _);
             scene.CheckedFootprint($"{row.Name} raw members");
@@ -249,11 +251,11 @@ public partial class SupportFootprintTests
         Member(request, Polygon([new(x, -0.1f, -0.1f), new(x, 0.1f, -0.1f), new(x, 0.1f, 0.1f),
             new(x, -0.1f, 0.1f)], out _, upward: false), reference, out rejects);
 
-    [ThreadStatic] static SupportFootprintCollector? t_memberCollector;
+    [ThreadStatic] static SupportFootprintProof? t_memberCollector;
 
-    static SupportFootprintCollector Resting(in SupportFootprintRequest request, int index)
+    static SupportFootprintProof Resting(in SupportFootprintRequest request, int index)
     {
-        SupportFootprintCollector collector = t_memberCollector ??= new();
+        SupportFootprintProof collector = t_memberCollector ??= new();
         Assert.True(collector.Begin(request));
         SupportFootprintProposal proposal = index == 0 ? request.AxisProposal : request.FootProposal;
         float distance = proposal.Start.Position.Y - proposal.Probe.Radius - proposal.Probe.Length / 2;
@@ -282,7 +284,7 @@ public partial class SupportFootprintTests
     static GeometrySign Member(in SupportFootprintRequest request, SupportPolygon polygon, bool reference,
         out long rejects, int index = 0)
     {
-        SupportFootprintCollector collector = Resting(request, index);
+        SupportFootprintProof collector = Resting(request, index);
         bool enabled = SupportQueryDiagnostics.Enabled;
         SupportQueryDiagnostics.Enable(true);
         SupportQueryDiagnostics.Reset();

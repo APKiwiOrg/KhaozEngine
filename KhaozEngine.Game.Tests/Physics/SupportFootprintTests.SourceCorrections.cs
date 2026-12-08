@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
@@ -11,15 +10,14 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    public static IEnumerable<object[]> YawCrateRows() => PhysicsBackendWorlds.WithBackends(
-        new object[][] { new object[] { FootprintPartition.Boxes }, new object[] { FootprintPartition.Hulls },
-            new object[] { FootprintPartition.Mesh } });
+    public static IEnumerable<object[]> YawCrateRows() =>
+        [[FootprintPartition.Boxes], [FootprintPartition.Hulls], [FootprintPartition.Mesh]];
 
     [Theory, MemberData(nameof(YawCrateRows)), Trait("Category", "PhysicsParity")]
-    public void YawRotatedCrateEdgeKeepsVerticalWallsInCompleteQuery(FootprintPartition partition, bool candidate)
+    public void YawRotatedCrateEdgeKeepsVerticalWallsInCompleteQuery(FootprintPartition partition)
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         Vector3 axis = InstallYawCrate(scene, partition);
         var request = Request(x: axis.X, z: axis.Z);
         using var lease = scene.AcquireQueryReadLease();
@@ -30,21 +28,6 @@ public partial class SupportFootprintTests
         Assert.Equal(SupportProposalStatus.Contact, result.FootVerdict.Status);
         Assert.Contains(members.Take(result.Members), m => !m.HasDiscMaximum);
         Assert.Contains(members.Take(result.Members), m => m.HasDiscMaximum && m.DiscHeightLower <= 0.25 && m.DiscHeightUpper >= 0.25);
-        Assert.Equal(!candidate, scene.Physics is BepuPhysicsWorld);
-        if (candidate) return;
-        var walls = CapturedPolygons(scene, request).Where(p =>
-        {
-            OracleFace face = scene.Faces.Single(f => f.Static == p.Static && f.ElementId == p.ElementId);
-            return SupportFootprintExactOracle.Normal(SupportFootprintExactOracle.Vertices(face)).Y == InstalledPoseOracle.R.Zero;
-        }).ToArray();
-        Assert.NotEmpty(walls);
-        foreach (SupportPolygon wall in walls)
-        {
-            SupportQueryDiagnostics.Reset();
-            Assert.Equal(GeometrySign.Negative, SupportFootprintProposalGeometry.Lowest(wall, request.FootProposal, out _));
-            Assert.Equal(GeometrySign.Zero, wall.SourcePredicates.NormalComponent(wall, 1));
-            Assert.Equal(GeometrySign.Zero, wall.Orientation);
-        }
     }
 
     [Theory]
@@ -53,11 +36,10 @@ public partial class SupportFootprintTests
     public void ProposalInteriorKeepsEveryDecidedFastEdge(bool boundary)
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene(candidate: false);
-        scene.Install(new TriangleMeshShape([new(-2, 0, -2), new(2, 0, -2), new(2, 0, 2)], [0, 1, 2]),
-            new(new(0, 0.125f, 0), Quaternion.CreateFromAxisAngle(boundary ? Vector3.UnitY : Vector3.UnitZ, 0.65f)));
+        var pose = new Pose(new(0, 0.125f, 0), Quaternion.CreateFromAxisAngle(
+            boundary ? Vector3.UnitY : Vector3.UnitZ, 0.65f));
         var request = Request();
-        var polygon = Assert.Single(CapturedMesh(scene, request));
+        var polygon = SourceTriangle(default, [new(-2, 0, -2), new(2, 0, 2), new(2, 0, -2)], pose);
         var axis = FeaturePoint.Exact(Vector3.Zero);
         var radius = FeatureNumber.Exact(request.Radius);
         FeatureNumber length = FeatureNumber.Enclosed(FeaturePoint.Dot(polygon.Normal, polygon.Normal).Bounds.Sqrt());
@@ -81,14 +63,11 @@ public partial class SupportFootprintTests
     public void WarmRepresentedSourceInteriorKeepsScratchBounded(bool general)
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene(candidate: false);
         Vector3 Local(float x, float z) => new(x, 0.25f * x + 0.125f * z, z);
         Quaternion rotation = general ? Quaternion.CreateFromYawPitchRoll(0.3f, 0.2f, 0.65f) :
             Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f);
-        scene.Install(new TriangleMeshShape([Local(-2, -2), Local(2, -2), Local(2, 2)], [0, 1, 2]),
-            new(new(0, 0.125f, 0), rotation));
         var request = Request();
-        var polygon = Assert.Single(CapturedMesh(scene, request));
+        var polygon = SourceTriangle(default, [Local(-2, -2), Local(2, 2), Local(2, -2)], new(new(0, 0.125f, 0), rotation));
         var map = polygon.SourceMap;
         var represented = InstalledPoseOracle.Represented(rotation);
         Assert.Equal(represented.X, InstalledPoseOracle.V.From(map.X));

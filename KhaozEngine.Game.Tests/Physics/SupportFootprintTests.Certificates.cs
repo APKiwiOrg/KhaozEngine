@@ -3,7 +3,6 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
@@ -39,19 +38,18 @@ public partial class SupportFootprintTests
         Assert.Equal(GeometrySign.Negative, SupportFootprintProposalGeometry.Lowest(down, proposal, out _));
     }
 
-    public static IEnumerable<object[]> RoofVerdicts() => PhysicsBackendWorlds.WithBackends(
+    public static IEnumerable<object[]> RoofVerdicts() =>
         [[0.125f, 0.125, SupportProposalStatus.Contact], [0.1255f, 0.125, SupportProposalStatus.Contact],
-         [0.25f, 0.125, SupportProposalStatus.InvalidStart]]);
+         [0.25f, 0.125, SupportProposalStatus.InvalidStart]];
 
     [Theory, MemberData(nameof(RoofVerdicts))]
     [Trait("Category", "PhysicsParity")]
-    public void RoofRaisedStartAndEqualityKeepSeparateVerdicts(float height, double upper, SupportProposalStatus status, bool candidate)
+    public void RoofRaisedStartAndEqualityKeepSeparateVerdicts(float height, double upper, SupportProposalStatus status)
     {
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         var shape = new BoxShape(new(2, 1, 2));
         var pose = Pose.At(new(0, height - 1, 0));
-        if (candidate) SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, pose);
-        else scene.Install(shape, pose);
+        SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, pose);
         var request = Request(upper: upper);
         using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
@@ -71,15 +69,14 @@ public partial class SupportFootprintTests
         }
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void UncertainContactBandSignRefusesBothSpans(bool candidate)
+    public void UncertainContactBandSignRefusesBothSpans()
     {
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         var shape = new TriangleMeshShape([new(-1, -1, -1), new(1, 1, -1), new(1, 1, 1), new(-1, -1, 1)],
             [0, 1, 2, 0, 2, 3]);
-        if (candidate) SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, Pose.Identity);
-        else scene.Install(shape, Pose.Identity);
+        SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, Pose.Identity);
         var request = Request(radius: 0.25f, upper: (Math.Sqrt(2) - 1) / 4);
         using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
         var capability = Capability(scene.Physics);
@@ -95,33 +92,6 @@ public partial class SupportFootprintTests
         Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
         Assert.Equal(before, members);
         Assert.All(joins, word => Assert.Equal(77UL, word));
-    }
-
-    [Fact]
-    public void RotatedMeshVolumeEnclosesAllEightCorners()
-    {
-        using var scene = new SupportFootprintScene(candidate: false);
-        var request = Request();
-        Assert.True(SupportFootprintBounds.TryCreate(request, out var bounds));
-        Quaternion rotation = Quaternion.CreateFromYawPitchRoll(0.47f, 0.63f, 0.79f);
-        var pose = new Pose(new(0.1f, -0.05f, 0.2f), rotation);
-        var vertices = new List<Vector3>();
-        for (int i = 0; i < 8; i++)
-        {
-            var corner = new Vector3((i & 1) == 0 ? bounds.Minimum.X + 0.001f : bounds.Maximum.X - 0.001f,
-                (i & 2) == 0 ? bounds.Minimum.Y + 0.001f : bounds.Maximum.Y - 0.001f,
-                (i & 4) == 0 ? bounds.Minimum.Z + 0.001f : bounds.Maximum.Z - 0.001f);
-            Vector3 local = Vector3.Transform(corner - pose.Position, Quaternion.Conjugate(rotation));
-            vertices.AddRange([local, local + new Vector3(0.0001f, 0, 0), local + new Vector3(0, 0, 0.0001f)]);
-        }
-        var handle = scene.Install(new TriangleMeshShape([.. vertices], Enumerable.Range(0, 24).ToArray()), pose);
-        var simulation = SimulationOf(scene.World);
-        var entry = HandlesOf(scene.World)[handle.Value];
-        simulation.Statics.GetDescription(entry.Handle, out var description);
-        var polygons = new List<SupportPolygon>();
-        Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodMesh.Polygons(simulation, description.Shape,
-            description.Pose, handle, bounds, [], new SupportPolygonPool(), polygons));
-        Assert.Equal(Enumerable.Range(0, 8), polygons.Select(p => p.ElementId));
     }
 
     [Theory]
@@ -140,32 +110,11 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    public void AmbiguousInstalledHullRefusesWithoutPublishingFloor()
-    {
-        using var scene = SupportFootprintScenes.HiddenCrate(FootprintPartition.Hulls, candidate: false);
-        var simulation = SimulationOf(scene.World);
-        var entry = HandlesOf(scene.World)[scene.Crate.Value];
-        simulation.Statics.GetDescription(entry.Handle, out var description);
-        ref var compound = ref simulation.Shapes.GetShape<BepuPhysics.Collidables.Compound>(description.Shape.Index);
-        ref var hull = ref simulation.Shapes.GetShape<BepuPhysics.Collidables.ConvexHull>(compound.Children[0].ShapeIndex.Index);
-        hull.GetVertexIndicesForFace(0, out var indices);
-        indices[1] = indices[0];
-        using var lease = scene.AcquireQueryReadLease();
-        var members = MemberSentinels(256);
-        var before = (SupportFootprintMember[])members.Clone();
-        var joins = Enumerable.Repeat(17UL, 1024).ToArray();
-        var result = Capability(scene.Physics).QuerySupportFootprint(lease, Request(), members, joins);
-        Assert.Equal(CapsuleFeatureStatus.Ambiguous, result.Status);
-        Assert.Equal(before, members);
-        Assert.All(joins, word => Assert.Equal(17UL, word));
-    }
-
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     [Trait("Category", "PhysicsParity")]
-    public void CorruptedResultMetadataAndForeignSourcesAreRejected(bool candidate)
+    public void CorruptedResultMetadataAndForeignSourcesAreRejected()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
-        using var other = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var other = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world).AcquireQueryReadLease();
         var capability = Capability(world);
         var result = capability.QuerySupportFootprint(lease, Request(), [], []);
@@ -184,9 +133,8 @@ public partial class SupportFootprintTests
 
         void Check(SupportFootprintResult corrupt, PhysicsEvidenceCurrentnessFailure reason)
         {
-            if (candidate) Assert.Equal(reason,
+            Assert.Equal(reason,
                 Assert.Throws<PhysicsEvidenceCurrentnessException>(() => capability.AssertFootprintCurrent(corrupt, lease)).Reason);
-            else Assert.Throws<InvalidOperationException>(() => capability.AssertFootprintCurrent(corrupt, lease));
         }
     }
 
@@ -220,19 +168,10 @@ public partial class SupportFootprintTests
             Assert.Equal(0, allocated);
             Assert.Equal(2, SupportQueryDiagnostics.Snapshot().Proposals);
             Assert.Equal(1, SupportQueryDiagnostics.Snapshot().Volumes);
-            long? payload = scene.Physics is BepuPhysicsWorld control
-                ? SupportCostScratch.Visit(FootprintScratch(control), new HashSet<object>(ReferenceEqualityComparer.Instance))
-                : null;
-            _output.WriteLine($"{partition} coldBytes={coldBytes} warmBytes={allocated} scratchPayloadBytes={payload} members={result.Members}");
+            _output.WriteLine($"{partition} coldBytes={coldBytes} warmBytes={allocated} members={result.Members}");
         }
         finally { SupportQueryDiagnostics.Enable(false); }
     }
-
-    internal static BepuPhysics.Simulation SimulationOf(BepuPhysicsWorld world) =>
-        world.SimulationForTests;
-
-    internal static IReadOnlyDictionary<int, (BepuPhysics.StaticHandle Handle, BepuPhysics.Collidables.TypedIndex Shape)> HandlesOf(BepuPhysicsWorld world) =>
-        world.StaticHandlesForTests;
 
     static void ContainsReference(GeometryInterval actual, SupportFootprintExactOracle.Bounds reference)
     {

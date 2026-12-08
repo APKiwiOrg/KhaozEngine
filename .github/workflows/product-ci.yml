@@ -508,8 +508,11 @@ jobs:
         if: runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;')
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth weston libwayland-egl1
+          # Let APT reach the fallback mirror quickly when the runner's primary mirror stalls.
+          apt_network=(-o Acquire::http::Timeout=5 -o Acquire::https::Timeout=10)
+          sudo apt-get "${apt_network[@]}" update
+          sudo apt-get "${apt_network[@]}" install -y --no-install-recommends \
+            xvfb xauth weston libwayland-egl1 libgl1-mesa-dri xfonts-base
           python3 -B native/scripts/test-platform-linux.py "$BUILD_DIR/khaoz_native_tests"
       - name: Build and test macOS
         if: runner.os == 'macOS'

@@ -149,13 +149,13 @@ public class TileInstallationCompatibilityTests(ITestOutputHelper output)
         return normalized;
     }
 
-    private static string RegistrationJson(bool includeAll = false, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    private static string RegistrationJson(bool includeAll = false, bool candidate = true)
     {
         var colliders = TileWorldColliders.Build(TileWorldPhysicsTestData.EveryKindWorld(),
             TileWorldPhysicsTestData.Catalogs(), WorldId);
         string actualColliderHash = Convert.ToHexStringLower(colliders.Hash);
         Assert.Equal("6aa23030d83786938861832e5f220a95614c896da011eb21c14ef31a5e651851", actualColliderHash);
-        using var physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var physics = candidate ? PhysicsBackendWorlds.CreateDefault(Vector3.Zero) : PhysicsBackendWorlds.Create(false, Vector3.Zero);
         using var installed = includeAll ? colliders.AddTo(physics, _ => true) : colliders.AddTo(physics);
         Assert.Equal(actualColliderHash, Convert.ToHexStringLower(colliders.Hash));
         Assert.Equal(Enumerable.Range(0, colliders.Colliders.Count), installed.ColliderIndices);

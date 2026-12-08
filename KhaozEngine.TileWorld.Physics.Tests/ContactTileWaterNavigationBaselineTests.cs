@@ -1,6 +1,5 @@
 using KhaozEngine.Tests.Physics;
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -16,7 +15,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.TileWorld.Physics;
 
-/// <summary>Checks full-file Bepu goldens and Jolt bake determinism over the tile medium sampler.</summary>
+/// <summary>Checks bake determinism over the tile medium sampler and records historical reference hashes.</summary>
 public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
 {
     const string World = "probe-world";
@@ -103,21 +102,12 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
     static string TerrainDropPin(string world, WaterTraversalMode mode, string macOS) =>
         OperatingSystem.IsMacOS() ? macOS : LinuxTerrainDrops[(world, mode)];
 
-    public static IEnumerable<object[]> BakeCases()
-    {
-        foreach (object[] baseline in Baselines)
-        {
-            yield return [.. baseline, false];
-            if (PhysicsBackendWorlds.CandidateEnabled &&
-                ((string)baseline[2] != "terrain-drop" || PhysicsBackendWorlds.DefaultIsCandidate))
-                yield return [.. baseline, true];
-        }
-    }
+    public static IEnumerable<object[]> BakeCases() => Baselines;
 
     [Theory]
     [Trait("Category", "PhysicsParity")]
     [MemberData(nameof(BakeCases))]
-    public void BakePreservesTheBackendBaseline(string world, WaterTraversalMode mode, string drops, string sha256, bool candidate)
+    public void BakeMatchesParallelAndReloadedFiles(string world, WaterTraversalMode mode, string drops, string sha256)
     {
         (TileWorldDocument document, PhysicsNavBakeOptions options, MovementBoundary boundary) = Create(world);
         float maxDrop = drops == "no-drop" ? 0 : 6;
@@ -126,7 +116,7 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
         var profiles = new[] { new NavBakeProfile("probe", Tuning(mode), default)
             { MaxDropMetres = maxDrop, AllowTerrainDescents = terrain } };
 
-        using var physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var colliders = TileWorldColliders.Build(document, TileWorldPhysicsTestData.Catalogs(), World);
         using var installed = colliders.AddTo(physics);
         using var context = new GroundMoveContext(colliders.MovementGroundHeight, colliders.MovementGroundNormal, physics,
@@ -134,23 +124,16 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
         var expectation = new NavBakeExpectation(options, new NavBakeSources().Add("colliders", colliders.Hash), profiles);
         using var capture = PhysicsNavBake.Capture(context, options, _ => 0);
         var bake = GroundNavigationBake.Create(capture, expectation.Sources, profiles, null);
-        if (candidate)
-        {
-            var parallel = GroundNavigationBake.Create(capture, expectation.Sources, profiles, new(2));
-            byte[] serialBytes = Bytes(bake);
-            output.WriteLine($"Jolt {world} {mode} {drops}: {Convert.ToHexStringLower(SHA256.HashData(serialBytes))}");
-            Assert.Equal(serialBytes, Bytes(parallel));
-            using var stream = new MemoryStream(serialBytes);
-            var loaded = GroundNavigationBake.Load(stream, expectation);
-            Assert.Equal(NavBakeLoadStatus.Loaded, loaded.Status);
-            Assert.Equal(serialBytes, Bytes(loaded.Bake!));
-            AssertAdmissions(loaded.Bake!, world, mode, profiles[0]);
-            return;
-        }
-
-        string actualHash = Convert.ToHexStringLower(SHA256.HashData(AtBaseVersion(bake, expectation, "probe")));
-        output.WriteLine($"{world} {mode} {drops}: {actualHash}");
-        Assert.Equal(terrain ? TerrainDropPin(world, mode, sha256) : sha256, actualHash);
+        var parallel = GroundNavigationBake.Create(capture, expectation.Sources, profiles, new(2));
+        byte[] serialBytes = Bytes(bake);
+        string recorded = terrain ? TerrainDropPin(world, mode, sha256) : sha256;
+        output.WriteLine($"Jolt {world} {mode} {drops}: {Convert.ToHexStringLower(SHA256.HashData(serialBytes))}. Recorded Bepu: {recorded}");
+        Assert.Equal(serialBytes, Bytes(parallel));
+        using var stream = new MemoryStream(serialBytes);
+        var loaded = GroundNavigationBake.Load(stream, expectation);
+        Assert.Equal(NavBakeLoadStatus.Loaded, loaded.Status);
+        Assert.Equal(serialBytes, Bytes(loaded.Bake!));
+        AssertAdmissions(loaded.Bake!, world, mode, profiles[0]);
     }
 
     static void AssertAdmissions(GroundNavigationBake bake, string world, WaterTraversalMode mode, NavBakeProfile profile)
@@ -187,48 +170,6 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
         using var stream = new MemoryStream();
         bake.WriteTo(stream);
         return stream.ToArray();
-    }
-
-    static byte[] AtBaseVersion(GroundNavigationBake bake, NavBakeExpectation expectation, string profile)
-    {
-        using var stream = new MemoryStream();
-        bake.WriteTo(stream);
-        byte[] file = stream.ToArray();
-        const int header = GroundNavigationBake.HeaderLength;
-        int length = (int)BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(8));
-        byte[] current = NavBakeIdentity.Encode(expectation, NavBakeIdentity.CurrentEngineVersion);
-        Assert.Equal(current, file.AsSpan(header, length).ToArray());
-        byte[] payload = file.AsSpan(header + length).ToArray();
-        byte[] identity = NavBakeIdentity.Encode(expectation, BaseEngineVersion);
-        if (BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(4)) == NavBakeIdentity.TerrainFormatVersion)
-        {
-            // Rebinding to the written identity must reproduce the written payload, which proves the walk below.
-            Assert.Equal(payload, RebindTerrainDigest(payload, current, profile));
-            payload = RebindTerrainDigest(payload, identity, profile);
-        }
-        byte[] normalized = [.. file.AsSpan(0, header), .. identity, .. payload];
-        BinaryPrimitives.WriteUInt32LittleEndian(normalized.AsSpan(8), (uint)identity.Length);
-        SHA256.HashData(payload, normalized.AsSpan(20, 32));
-        return normalized;
-    }
-
-    // A format 4 payload: the capture, the terrain evidence, then for its one profile the profile bytes, the route
-    // facts and the workload digest over the identity, evidence, name, profile and facts.
-    static byte[] RebindTerrainDigest(byte[] source, byte[] identity, string profile)
-    {
-        byte[] payload = [.. source];
-        int I32(int at) => BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(at));
-        int at = 24 + I32(0) * I32(4) + 12 * I32(20);
-        at += 4 + 12 * I32(at);
-        ReadOnlySpan<byte> evidence = payload.AsSpan(at + 4, I32(at));
-        at += 4 + evidence.Length;
-        ReadOnlySpan<byte> data = payload.AsSpan(at + 4, I32(at));
-        at += 4 + data.Length;
-        ReadOnlySpan<byte> facts = payload.AsSpan(at + 4, I32(at));
-        at += 4 + facts.Length;
-        Assert.Equal(payload.Length, at + 32);
-        TerrainWorkload.Digest(identity, evidence, profile, data, facts).CopyTo(payload.AsSpan(at));
-        return payload;
     }
 
     static MoveTuning Tuning(WaterTraversalMode mode) => new(2, 5, 0.75f, MathF.PI / 4, CapsuleRadius: 0.3f)

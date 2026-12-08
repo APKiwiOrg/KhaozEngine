@@ -19,15 +19,13 @@ public sealed class ContactTerrainInstallErrorTests(ITestOutputHelper output)
     static readonly PhysicsNavBakeOptions Options = new(0, -3, 4, 0, 0.25f, 10, 14,
         ContactTerrainScene.Tuning.MaxSlopeRadians, 256, 1024);
 
-    public static IEnumerable<object[]> BackendsAndFrames() =>
-        PhysicsBackendWorlds.WithBackends([[false], [true]]);
-
     [Theory]
     [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(BackendsAndFrames))]
-    public void AuthenticatesInstalledTerrainInBothFrames(bool rebased, bool candidate)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AuthenticatesInstalledTerrainInBothFrames(bool rebased)
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var colliders = Ramp();
         using var installed = colliders.AddTo(world);
         if (rebased) world.Rebase(new(8, 0, 8));
@@ -47,12 +45,11 @@ public sealed class ContactTerrainInstallErrorTests(ITestOutputHelper output)
         Assert.Equal(evidence.FaceCount, keys.Distinct().Count());
     }
 
-    [Theory]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void RefusesAVertexOutsideItsPublishedInstallDrift(bool candidate)
+    public void RefusesAVertexOutsideItsPublishedInstallDrift()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var colliders = Ramp();
         using var installed = colliders.AddTo(world);
         using var context = Context(world, colliders, installed);

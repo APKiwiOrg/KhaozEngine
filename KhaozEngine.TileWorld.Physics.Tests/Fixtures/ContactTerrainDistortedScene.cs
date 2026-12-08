@@ -28,9 +28,9 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
         bool joined = true, bool authoritative = false, bool originalInterfaceOnly = false, Func<int, int, bool>? adjacency = null,
         float[]? leafDrifts = null, float? unlistedHeight = null,
         Func<Vector2, MovementSurfaceFeature, MovementSurfaceFeature>? describe = null, string? reread = null,
-        PhysicsBackend backend = PhysicsBackend.Bepu)
+        IPhysicsWorld? world = null)
     {
-        _world = PhysicsBackendWorlds.Create(backend, Vector3.Zero);
+        _world = world ?? PhysicsBackendWorlds.Create(PhysicsBackend.Bepu, Vector3.Zero);
         _authored = authored;
         _describe = describe;
         _joined = joined;

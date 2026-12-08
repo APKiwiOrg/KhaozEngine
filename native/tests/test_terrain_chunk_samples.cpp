@@ -24,14 +24,10 @@ thread_local std::size_t scalar_allocations = 0;
 void* operator new(std::size_t bytes) {
     ++scalar_allocations;
     auto*& active = khaoz::test::active_allocation_probe;
-    if (active && (active->bytes == 0 || active->bytes == bytes)) {
-        if (active->skip > 0) {
-            --active->skip;
-        } else {
-            const auto probe = std::exchange(active, active->next);
-            if (probe->observe)
-                probe->observe(probe->context);
-        }
+    if (active && active->bytes == bytes) {
+        const auto probe = std::exchange(active, nullptr);
+        if (probe->observe)
+            probe->observe(probe->context);
     }
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Count C++ allocations in this test executable.
     if (void* memory = std::malloc(bytes == 0 ? 1 : bytes))
@@ -720,13 +716,7 @@ TEST_SUITE("terrain_chunk_samples") {
             request.result.run(request.cache, request.snapshot, gated_request);
         };
         allocation_probe height_reserve{grid_height_bytes, reenter, &nested};
-        // After reserving weights, the stamp and product wrapper precede the locked history allocation.
-        allocation_probe history{0, reenter, &nested, 2};
-        allocation_probe weights_reserve{gated_sample_count * sizeof(biome_weights), nullptr, nullptr, 0, &history};
-        allocation_probe* selected = &height_reserve;
-        SUBCASE("Height reserve") { selected = &height_reserve; }
-        SUBCASE("History publication") { selected = &weights_reserve; }
-        active_allocation_probe = selected;
+        active_allocation_probe = &height_reserve;
         chunk_read outer;
         outer.run(cache, snapshot, gated_request);
         active_allocation_probe = nullptr;

@@ -922,7 +922,10 @@ absent tiles. Warm reads borrow the dependency list for the sculpt cell size and
 nothing. Calls for the same chunk and snapshot generation share one in-flight read. They
 receive the same grid or failure status, and a later call can retry a failure. A same-thread
 read for an active chunk and snapshot returns `ReentrantRead` with the request before taking a
-cache lock. Calls for different keys or snapshot generations can build independently.
+cache lock. Chunk builds call no user code, so that refusal is a guard rather than a supported
+path. Calling either cache from a replacement allocation function or a new-handler is
+unsupported and can deadlock, because publication allocates while it holds the product lock.
+Calls for different keys or snapshot generations can build independently.
 
 The product cache keeps the newest snapshot's grid strong and keeps older grids while readers
 hold them. An older snapshot may rebuild after its last reader releases the grid. Unchanged

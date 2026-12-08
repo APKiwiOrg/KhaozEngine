@@ -15,8 +15,6 @@ struct allocation_probe {
     std::size_t bytes;
     void (*observe)(void*);
     void* context;
-    std::size_t skip = 0;
-    allocation_probe* next = nullptr;
 };
 
 inline thread_local allocation_probe* active_allocation_probe = nullptr;

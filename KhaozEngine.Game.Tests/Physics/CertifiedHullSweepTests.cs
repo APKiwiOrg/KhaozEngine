@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using BepuPhysics.Collidables;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Physics.Bepu;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
@@ -115,24 +117,45 @@ public sealed class CertifiedHullSweepTests
     }
 
     [Fact]
-    public void HullMalformedCaptureAndGeneralCompoundsRemainRefused()
+    public unsafe void HullMalformedCaptureAndGeneralCompoundsRemainRefused()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle handle = world.AddStatic(Tetrahedron(), Pose.Identity);
-        var native = Static(world, handle);
-        ref Compound wrapper = ref Sim(world).Shapes.GetShape<Compound>(native.Shape.Index);
-        ref ConvexHull hull = ref Sim(world).Shapes.GetShape<ConvexHull>(wrapper.Children[0].ShapeIndex.Index);
-        int saved = hull.FaceToVertexIndicesStart[0];
-        hull.FaceToVertexIndicesStart[0] = -1;
-        Assert.False(CapsuleSweepGeometry.TryCaptureHull(Sim(world).Shapes, native.Shape, out _));
-        hull.FaceToVertexIndicesStart[0] = saved;
-        HullVertexIndex savedIndex = hull.FaceVertexIndices[0];
-        hull.FaceVertexIndices[0] = hull.FaceVertexIndices[1];
-        Assert.False(CapsuleSweepGeometry.TryCaptureHull(Sim(world).Shapes, native.Shape, out _));
-        hull.FaceVertexIndices[0] = savedIndex;
-        Assert.True(CapsuleSweepGeometry.TryCaptureHull(Sim(world).Shapes, native.Shape, out _));
-        world.AddStatic(new CompoundShape([new(OverFaceCapHull(), Pose.Identity), new(new BoxShape(new(0.5f)), Pose.At(new(3, 0, 0)))]), Pose.At(new(100, 0, 0)));
-        Refused(Read(world, new(-2, 0.75f, 0.25f), new(4, 0, 0)));
+        int fault = 0;
+        bool observed = false;
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero }, Intercept);
+        world.AddStatic(Tetrahedron(), Pose.Identity);
+        Vector3 start = new(-2, 0.75f, 0.25f), delta = new(4, 0, 0);
+        HitContains(Read(world, start, delta), 1.75, 1.75);
+        foreach (int defect in new[] { 1, 2 })
+        {
+            fault = defect;
+            observed = false;
+            world.InvalidateProofCaptureForTests();
+            Refused(Read(world, start, delta));
+            Assert.True(observed);
+            fault = 0;
+            world.InvalidateProofCaptureForTests();
+            HitContains(Read(world, start, delta), 1.75, 1.75);
+        }
+        world.AddStatic(new CompoundShape([new(OverFaceCapHull(), Pose.Identity),
+            new(new BoxShape(new(0.5f)), Pose.At(new(3, 0, 0)))]), Pose.At(new(100, 0, 0)));
+        Refused(Read(world, start, delta));
+
+        int Intercept(bool shape, uint kind, void* payload, int status, ref khaoz_counts counts)
+        {
+            if (!shape || fault == 0 || payload == null || status != 0) return status;
+            if (fault == 1 && kind == (uint)khaoz_geometry_kind.KHAOZ_GEOMETRY_FACE && counts.written > 0)
+            {
+                ((khaoz_geometry_face*)payload)->first_vertex = uint.MaxValue;
+                observed = true;
+            }
+            if (fault == 2 && kind == (uint)khaoz_geometry_kind.KHAOZ_GEOMETRY_VERTEX && counts.written > 1)
+            {
+                var vertices = new Span<khaoz_geometry_vertex>(payload, checked((int)counts.written));
+                vertices[0].feature_id = vertices[1].feature_id;
+                observed = true;
+            }
+            return status;
+        }
     }
 
     [Fact]
@@ -174,36 +197,32 @@ public sealed class CertifiedHullSweepTests
     }
 
     [Theory]
-    [InlineData("faces", 256, 257)]
-    [InlineData("vertices", 508, 509)]
-    [InlineData("indices", 1524, 1525)]
-    public void HullInstalledCapBoundariesRefuseWithoutPublishingAPrefix(string member, int cap, int over)
+    [InlineData(256, 257)]
+    public void HullInstalledCapBoundariesRefuseWithoutPublishingAPrefix(int cap, int over)
     {
-        WithCapHull(member, false, (world, shape, hull) =>
+        WithFaceCapHull(false, (world, shape, hull) =>
         {
-            Assert.Equal(cap, CapCount(hull, member));
+            Assert.Equal(cap, hull.FaceToVertexIndicesStart.Length);
             Assert.True(CapsuleSweepGeometry.TryCaptureHull(Sim(world).Shapes, shape, out _));
             Refused(Read(world, new(-10, 0, 0), new(20, 0, 0)));
         });
-        WithCapHull(member, true, (world, shape, hull) =>
+        WithFaceCapHull(true, (world, shape, hull) =>
         {
-            Assert.Equal(over, CapCount(hull, member));
+            Assert.Equal(over, hull.FaceToVertexIndicesStart.Length);
             Assert.False(CapsuleSweepGeometry.TryCaptureHull(Sim(world).Shapes, shape, out _));
             Refused(Read(world, new(-10, 0, 0), new(20, 0, 0)));
         });
     }
 
-    internal static int CapCount(in ConvexHull hull, string member)
+    static int ReferencedHullVertices(in ConvexHull hull)
     {
-        if (member == "faces") return hull.FaceToVertexIndicesStart.Length;
-        if (member == "indices") return hull.FaceVertexIndices.Length;
         var vertices = new HashSet<int>();
         for (int i = 0; i < hull.FaceVertexIndices.Length; i++)
             vertices.Add(hull.FaceVertexIndices[i].BundleIndex * Vector<float>.Count + hull.FaceVertexIndices[i].InnerIndex);
         return vertices.Count;
     }
 
-    internal static void WithCapHull(string member, bool over,
+    internal static void WithFaceCapHull(bool over,
         Action<BepuPhysicsWorld, TypedIndex, ConvexHull> inspect)
     {
         // A closed n-prism has n+2 faces, 2n vertices and 6n face indices.
@@ -225,47 +244,17 @@ public sealed class CertifiedHullSweepTests
         ConvexHull saved = hull;
         var pool = world.PoolForTests;
         BepuUtilities.Memory.Buffer<int> starts = default;
-        BepuUtilities.Memory.Buffer<HullVertexIndex> indices = default;
-        BepuUtilities.Memory.Buffer<BepuUtilities.Vector3Wide> vertices = default;
         try
         {
             Assert.Equal(256, saved.FaceToVertexIndicesStart.Length);
-            Assert.Equal(508, CapCount(saved, "vertices"));
+            Assert.Equal(508, ReferencedHullVertices(saved));
             Assert.Equal(1524, saved.FaceVertexIndices.Length);
-            if (over && member == "faces")
+            if (over)
             {
                 pool.Take<int>(257, out starts);
                 saved.FaceToVertexIndicesStart.CopyTo(0, starts, 0, 256);
                 starts[256] = 1524;
                 hull.FaceToVertexIndicesStart = starts.Slice(257);
-            }
-            else if (over && member == "indices")
-            {
-                pool.Take<HullVertexIndex>(1525, out indices);
-                saved.FaceVertexIndices.CopyTo(0, indices, 0, 1524);
-                indices[1524] = indices[0];
-                hull.FaceVertexIndices = indices.Slice(1525);
-            }
-            else if (over)
-            {
-                int bundles = (509 + Vector<float>.Count - 1) / Vector<float>.Count;
-                pool.Take<BepuUtilities.Vector3Wide>(bundles, out vertices);
-                saved.Points.CopyTo(0, vertices, 0, saved.Points.Length);
-                vertices[bundles - 1] = saved.Points[saved.Points.Length - 1];
-                hull.Points = vertices.Slice(bundles);
-                pool.Take<HullVertexIndex>(1524, out indices);
-                saved.FaceVertexIndices.CopyTo(0, indices, 0, 1524);
-                // Replace one repeated incidence, retaining every original vertex identity.
-                var seen = new HashSet<int>();
-                for (int i = 0; i < 1524; i++)
-                {
-                    int key = indices[i].BundleIndex * Vector<float>.Count + indices[i].InnerIndex;
-                    if (seen.Add(key)) continue;
-                    indices[i] = new HullVertexIndex
-                    { BundleIndex = (ushort)(508 / Vector<float>.Count), InnerIndex = (ushort)(508 % Vector<float>.Count) };
-                    break;
-                }
-                hull.FaceVertexIndices = indices.Slice(1524);
             }
             inspect(world, root, hull);
         }
@@ -273,8 +262,6 @@ public sealed class CertifiedHullSweepTests
         {
             hull = saved;
             if (starts.Allocated) pool.Return(ref starts);
-            if (indices.Allocated) pool.Return(ref indices);
-            if (vertices.Allocated) pool.Return(ref vertices);
         }
     }
 

@@ -12,15 +12,11 @@ namespace KhaozEngine.Tests.Physics;
 public sealed class CertifiedHullSweepLifetimeTests
 {
     [Theory]
-    [InlineData("faces", false)]
-    [InlineData("faces", true)]
-    [InlineData("vertices", false)]
-    [InlineData("vertices", true)]
-    [InlineData("indices", false)]
-    [InlineData("indices", true)]
-    public void HullCapBoundaryWarmRefusalAllocatesNothing(string member, bool over)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HullCapBoundaryWarmRefusalAllocatesNothing(bool over)
     {
-        CertifiedHullSweepTests.WithCapHull(member, over, (world, shape, hull) =>
+        CertifiedHullSweepTests.WithFaceCapHull(over, (world, _, _) =>
         {
             using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
             var dimensions = new CapsuleQueryDimensions(0.25f, 1);

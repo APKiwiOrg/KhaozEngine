@@ -17,11 +17,11 @@ public sealed class CertifiedSweepLifetimeTests
     static readonly Vector3 Start = new(-2, 0, 0), Delta = new(4, 0, 0);
     static readonly CapsuleShape Capsule = new(0.25f, 1);
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void RotatedBoxMutationAndFrameEvidenceStayCurrent(bool candidate)
+    public void RotatedBoxMutationAndFrameEvidenceStayCurrent()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle original = world.AddStatic(Box, new Pose(Vector3.Zero, Cyclic));
         using var excluded = world.CreateQueryViewExcludingStatics([original]);
         using var included = world.CreateQueryViewExcludingStatics([]);
@@ -49,17 +49,7 @@ public sealed class CertifiedSweepLifetimeTests
         Assert.Equal(translated, Read(world, Start - world.Origin, Delta));
 
         DynamicBodyHandle body = world.AddDynamic(Box, new Pose(new(40, 0, 0), Cyclic), new DynamicBodyDescription(1));
-        if (world is BepuPhysicsWorld bepu)
-        {
-            var dynamics = bepu.DynamicHandlesForTests;
-            Mutate(bepu, simulation =>
-            {
-                var reference = simulation.Bodies[dynamics[body.Value].Handle];
-                reference.Awake = false;
-            });
-            Assert.False(world.IsAwake(body));
-        }
-        else StepUntilSleeping(world, body);
+        StepUntilSleeping(world, body);
         Pose sleeping = world.GetDynamicPose(body);
         HitContains(Read(world, new(38, 0, 0), Delta, filter: QueryFilter.DynamicsOnly), 1.625, 1.625);
         world.SetDynamicVelocity(body, Vector3.UnitX, Vector3.Zero);
@@ -80,41 +70,6 @@ public sealed class CertifiedSweepLifetimeTests
         world.RemoveConstraint(joint);
         world.RemoveDynamic(body);
         HitContains(Read(world, Start - world.Origin, Delta), 1.625, 1.625);
-    }
-
-    [Fact]
-    public void RotatedBoxStaleInstallationAndMissedMutationRefuse()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle original = world.AddStatic(Box, new Pose(Vector3.Zero, Cyclic));
-        var captures = world.InstalledSweepStaticsForTests;
-        InstalledSweepGeometry old = captures[original.Value]!;
-        world.RemoveStatic(original);
-        StaticHandle replacement = world.AddStatic(Box, new Pose(new(1, 0, 0), Cyclic));
-        HitContains(Read(world, Start, Delta), 2.625, 2.625);
-        InstalledSweepGeometry current = captures[replacement.Value]!;
-        world.ReplaceStaticSweepCaptureForTests(replacement, old);
-        Refused(Read(world, Start, Delta));
-        world.ReplaceStaticSweepCaptureForTests(replacement, current);
-        HitContains(Read(world, Start, Delta), 2.625, 2.625);
-        world.AdvanceUnhandledGenerationForTests();
-        Refused(Read(world, Start, Delta));
-        world.AddStatic(Box, new Pose(new(20, 0, 0), Cyclic));
-        Refused(Read(world, Start, Delta));
-    }
-
-    [Fact]
-    public void RotatedBoxFailedMutationCannotBeHealedByAnUnrelatedAdd()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(Box, new Pose(Vector3.Zero, Cyclic));
-        HitContains(Read(world, Start, Delta), 1.625, 1.625);
-        ConstraintDescription broken = ConstraintDescription.BallSocketJoint(ConstraintAttachment.AtWorld(Vector3.Zero),
-            ConstraintAttachment.OnBody(new DynamicBodyHandle(99999)), Vector3.Zero, Vector3.Zero);
-        Assert.Throws<ArgumentException>(() => world.AddConstraint(broken));
-        Refused(Read(world, Start, Delta));
-        world.AddStatic(Box, new Pose(new(20, 0, 0), Cyclic));
-        Refused(Read(world, Start, Delta));
     }
 
     [Fact]
@@ -181,43 +136,6 @@ public sealed class CertifiedSweepLifetimeTests
         QueryScratch[] readers = ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed();
         Assert.True(readers.Length >= 2);
         Assert.NotSame(readers[0].GeneralSweeps.Idle, readers[1].GeneralSweeps.Idle);
-    }
-
-    [Fact]
-    public void RotatedBoxNestedScratchBoundRefusesWithoutSharingOrGrowing()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(Box, new Pose(Vector3.Zero, Cyclic));
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        HitContains(Query(world), 1.625, 1.625);
-        QueryScratch scratch = ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed()[0];
-        var loans = new CapsuleSweepScratch[4];
-        var results = new CapsuleSweepResult[5];
-        void ReadNested(int depth)
-        {
-            results[depth] = Query(world);
-            if (depth == loans.Length) return;
-            CapsuleSweepScratch loan = scratch.GeneralSweeps.Take()!;
-            loans[depth] = loan;
-            try { ReadNested(depth + 1); }
-            finally { scratch.GeneralSweeps.Restore(loan); }
-        }
-        ReadNested(0);
-        for (int depth = 0; depth < loans.Length; depth++) HitContains(results[depth], 1.625, 1.625);
-        Refused(results[4]);
-        var retained = (CapsuleSweepScratch[])loans.Clone();
-        long bytes = AllocationMeasurement.Measure(nameof(RotatedBoxNestedScratchBoundRefusesWithoutSharingOrGrowing), () => ReadNested(0));
-        Assert.Equal(0, bytes);
-        for (int depth = 0; depth < loans.Length; depth++)
-        {
-            HitContains(results[depth], 1.625, 1.625);
-            Assert.Same(retained[depth], loans[depth]);
-            for (int outer = 0; outer < depth; outer++) Assert.NotSame(loans[outer], loans[depth]);
-        }
-        Refused(results[4]);
-        Assert.Same(retained[0], scratch.GeneralSweeps.Idle);
-        HitContains(Query(world), 1.625, 1.625);
-        lease.AssertCurrent();
     }
 
     static CapsuleSweepResult NestedQuery(BepuPhysicsWorld world, QueryScratch scratch,

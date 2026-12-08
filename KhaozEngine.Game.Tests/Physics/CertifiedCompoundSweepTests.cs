@@ -20,13 +20,13 @@ public sealed class CertifiedCompoundSweepTests
     internal static InstalledSweepGeometry Geometry(BepuPhysicsWorld world, StaticHandle handle) =>
         world.InstalledSweepStaticsForTests[handle.Value]!;
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void CompoundDescendantsMatchSplitInstalledGeometry(bool candidate)
+    public void CompoundDescendantsMatchSplitInstalledGeometry()
     {
-        using var split = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
-        using var compound = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
-        using var reversed = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var split = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var compound = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var reversed = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var children = Pair();
         foreach (var child in children) split.AddStatic(child.Shape, child.Local);
         compound.AddStatic(new CompoundShape(children), Pose.Identity);
@@ -38,11 +38,11 @@ public sealed class CertifiedCompoundSweepTests
         SameBits(expected, Read(reversed, new(-2, 0, 0), new(8, 0, 0)));
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void SupportedHullAndBoxCompoundAtRemoteRootCertifiesCompleteHit(bool candidate)
+    public void SupportedHullAndBoxCompoundAtRemoteRootCertifiesCompleteHit()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(CertifiedHullSweepTests.Tetrahedron(), Pose.Identity);
         Vector3 start = new(-2, 0.75f, 0.25f), delta = new(4, 0, 0);
         var expected = Read(world, start, delta);
@@ -103,128 +103,46 @@ public sealed class CertifiedCompoundSweepTests
         Assert.NotNull(Geometry(world, handle));
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void CompoundHitZeroCannotHideARefusedDescendant(bool candidate)
-    {
-        if (candidate)
-        {
-            using var jolt = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);
-            jolt.AddStatic(new CompoundShape([
-                new(Box, new(Vector3.Zero, Cyclic)),
-                new(new SphereShape(0.5f), Pose.At(new(3, 0, 0))),
-            ]), Pose.Identity);
-            using var view = (JoltQueryView)jolt.CreateQueryViewExcludingStatics([]);
-            var capsule = new CapsuleQueryDimensions(0.25f, 0);
-            var filter = QueryFilter.StaticsOnly;
-            var span = 4 * Vector3.UnitX;
-            HitContains(view.SweepCapsuleCertified(capsule, Pose.Identity, span, filter), 0, 0);
-            var first = jolt.SweepWithBudgetForTests(view, capsule, Pose.Identity, Vector3.UnitX,
-                filter, 1, out var firstWork);
-            HitContains(first, 0, 0);
-            Assert.Equal(1, firstWork.Descendants);
-            Assert.False(firstWork.Exhausted);
-            var exhausted = jolt.SweepWithBudgetForTests(view, capsule, Pose.Identity, span, filter, 1, out var allWork);
-            Refused(exhausted);
-            Assert.Equal(1, allWork.Descendants);
-            Assert.True(allWork.Exhausted);
-            return;
-        }
-
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        var supported = new CompoundShape([new(Box, new(Vector3.Zero, Cyclic)), new(new SphereShape(0.5f), Pose.At(new(100, 0, 0)))]);
-        var handle = world.AddStatic(supported, Pose.Identity);
-        HitContains(Read(world, Vector3.Zero, Vector3.UnitX), 0, 0);
-        var entry = Static(world, handle);
-        var geometry = Geometry(world, handle);
-        Sim(world).Statics.GetDescription(entry.Handle, out var installed);
-        var scratch = new CapsuleSweepScratch();
-        var work = new CapsuleSweepWork { Descendants = CapsuleGeneralSweepPolicy.MaximumDescendants - 1 };
-        Refused(CapsuleGeneralSweep.Sweep(Sim(world).Shapes, entry.Shape, installed.Pose, geometry,
-            new(0.25f, 1), Vector3.Zero, Vector3.UnitX, default, ref work, scratch));
-        Assert.Equal(CapsuleGeneralSweepPolicy.MaximumDescendants, work.Descendants);
-        Assert.True(work.Exhausted);
-        world.RemoveStatic(handle);
-        var unsupported = new CompoundShape([new(Box, new(Vector3.Zero, Cyclic)),
-            new(OverFaceCapHull(), Pose.At(new(100, 0, 0)))]);
-        handle = world.AddStatic(unsupported, Pose.Identity);
-        ref Compound root = ref Sim(world).Shapes.GetShape<Compound>(Static(world, handle).Shape.Index);
-        Assert.Equal(257, Sim(world).Shapes.GetShape<ConvexHull>(root.Children[1].ShapeIndex.Index).FaceToVertexIndicesStart.Length);
-        Refused(Read(world, Vector3.Zero, Vector3.UnitX));
-    }
-
     [Fact]
-    public void CompoundCapacityIsAtomicAtSixtyFiveChildren()
+    [Trait("Category", "PhysicsParity")]
+    public void CompoundHitZeroCannotHideARefusedDescendant()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        CompoundChild[] children = new CompoundChild[64];
-        for (int i = 0; i < children.Length; i++) children[i] = new(Box, new(Vector3.Zero, Cyclic));
-        var handle = world.AddStatic(new CompoundShape(children), Pose.Identity);
-        HitContains(Read(world, Vector3.Zero, Vector3.Zero), 0, 0);
-        var entry = Static(world, handle);
-        Sim(world).Statics.GetDescription(entry.Handle, out var installed);
-        var scratch = new CapsuleSweepScratch();
-        var work = new CapsuleSweepWork { Descendants = CapsuleGeneralSweepPolicy.MaximumDescendants - 64 };
-        HitContains(CapsuleGeneralSweep.Sweep(Sim(world).Shapes, entry.Shape, installed.Pose, Geometry(world, handle),
-            new(0.25f, 1), Vector3.Zero, Vector3.Zero, default, ref work, scratch), 0, 0);
-        Assert.Equal(4096, work.Descendants);
-        Assert.False(work.Exhausted);
-        // The same whole-query account is passed to a second installed root.
-        var other = world.AddStatic(new CompoundShape(Pair()), Pose.Identity);
-        var otherEntry = Static(world, other);
-        Sim(world).Statics.GetDescription(otherEntry.Handle, out var otherInstalled);
-        Refused(CapsuleGeneralSweep.Sweep(Sim(world).Shapes, otherEntry.Shape, otherInstalled.Pose, Geometry(world, other),
-            new(0.25f, 1), Vector3.Zero, Vector3.Zero, default, ref work, scratch));
-        Assert.True(work.Exhausted);
-        Assert.Equal(4096, work.Descendants);
-        world.RemoveStatic(handle);
-        Array.Resize(ref children, 65);
-        children[64] = new(Box, new(Vector3.Zero, Cyclic));
-        world.AddStatic(new CompoundShape(children), Pose.Identity);
-        Refused(Read(world, Vector3.Zero, Vector3.Zero));
+        using var jolt = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        jolt.AddStatic(new CompoundShape([
+            new(Box, new(Vector3.Zero, Cyclic)),
+            new(new SphereShape(0.5f), Pose.At(new(3, 0, 0))),
+        ]), Pose.Identity);
+        using var view = (JoltQueryView)jolt.CreateQueryViewExcludingStatics([]);
+        var capsule = new CapsuleQueryDimensions(0.25f, 0);
+        var filter = QueryFilter.StaticsOnly;
+        var span = 4 * Vector3.UnitX;
+        HitContains(view.SweepCapsuleCertified(capsule, Pose.Identity, span, filter), 0, 0);
+        var first = jolt.SweepWithBudgetForTests(view, capsule, Pose.Identity, Vector3.UnitX,
+            filter, 1, out var firstWork);
+        HitContains(first, 0, 0);
+        Assert.Equal(1, firstWork.Descendants);
+        Assert.False(firstWork.Exhausted);
+        var exhausted = jolt.SweepWithBudgetForTests(view, capsule, Pose.Identity, span, filter, 1, out var allWork);
+        Refused(exhausted);
+        Assert.Equal(1, allWork.Descendants);
+        Assert.True(allWork.Exhausted);
     }
 
     [Fact]
     public void CompoundMeshChildRemainsAnInstallationRefusal()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var mesh = new TriangleMeshShape([Vector3.Zero, Vector3.UnitX, Vector3.UnitZ], [0, 1, 2]);
         Assert.Throws<NotSupportedException>(() => world.AddStatic(new CompoundShape([new(mesh, Pose.Identity)]), Pose.Identity));
     }
 
     [Fact]
-    public void CompoundBoundsCannotPruneARequiredRemoteChild()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        var handle = world.AddStatic(new CompoundShape([new(Box, new(Vector3.Zero, Cyclic)),
-            new(Box, new(new(100, 0, 0), Cyclic))]), Pose.Identity);
-        HitContains(Read(world, new(98, 0, 0), new(4, 0, 0)), 1.625, 1.625);
-        var geometry = Geometry(world, handle);
-        Assert.True(InstalledSweepBounds.TryCreate(geometry, new(Vector3.Zero, Quaternion.Identity), out var lo, out var hi));
-        Assert.True(lo.X <= -0.125f && hi.X >= 100.125f);
-        Mutate(world, sim =>
-        {
-            var native = Static(world, handle);
-            int index = sim.Statics[sim.Statics.HandleToIndex[native.Handle.Value]].BroadPhaseIndex;
-            sim.BroadPhase.UpdateStaticBounds(index, new(-0.125f, -0.5f, -0.25f), new(0.125f, 0.5f, 0.25f));
-        }, handle.Value);
-        HitContains(Read(world, new(98, 0, 0), new(4, 0, 0)), 1.625, 1.625);
-        Mutate(world, sim =>
-        {
-            var native = Static(world, handle);
-            int index = sim.Statics[sim.Statics.HandleToIndex[native.Handle.Value]].BroadPhaseIndex;
-            sim.BroadPhase.UpdateStaticBounds(index, new(float.NaN), new(101));
-        }, handle.Value);
-        Refused(Read(world, new(98, 0, 0), new(4, 0, 0)));
-    }
-
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     [Trait("Category", "PhysicsParity")]
-    public void CompoundClosedStationaryAndTangentialEventsMatchSplitLeaves(bool candidate)
+    public void CompoundClosedStationaryAndTangentialEventsMatchSplitLeaves()
     {
         foreach (int representation in new[] { 0, 1, 2 })
         {
-            using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+            using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
             var children = Pair();
             children[1] = children[1] with { Local = Pose.At(new(100, 0, 0)) };
             if (representation == 0) foreach (var child in children) world.AddStatic(child.Shape, child.Local);

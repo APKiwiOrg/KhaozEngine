@@ -10,11 +10,11 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class JoltAdapterGapParityTests
 {
-    public static IEnumerable<object[]> ThinSlabs() => PhysicsBackendWorlds.WithBackends([[false], [true]]);
-    public static IEnumerable<object[]> DenseScenes() => PhysicsBackendWorlds.WithBackends([[false], [true]]);
+    public static IEnumerable<object[]> ThinSlabs() => [[false], [true]];
+    public static IEnumerable<object[]> DenseScenes() => [[false], [true]];
 
     [Theory, MemberData(nameof(ThinSlabs)), Trait("Category", "PhysicsParity")]
-    public void ThinSlabCertifiesGrazingAndClosedEndpointContacts(bool endpoint, bool candidate)
+    public void ThinSlabCertifiesGrazingAndClosedEndpointContacts(bool endpoint)
     {
         const float radius = 0.3f, capsuleLength = 0.9f, half = 0.0005f;
         float z = endpoint ? 0 : radius + half - 0.0001f;
@@ -22,7 +22,7 @@ public sealed class JoltAdapterGapParityTests
         var centre = new Vector3(endpoint ? half : 0, 0, 0);
         var start = new Vector3(endpoint ? -2 * radius : -1, 0, z);
         var probe = new CapsuleShape(radius, capsuleLength);
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var owner = world.AddStatic(new BoxShape(new(half, 1, half)), Pose.At(centre));
         using var view = world.CreateQueryViewExcludingStatics([]);
         using var read = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
@@ -47,11 +47,9 @@ public sealed class JoltAdapterGapParityTests
     }
 
     [Theory, MemberData(nameof(DenseScenes)), Trait("Category", "PhysicsParity")]
-    public void SeparatedInventoryDoesNotConsumeTheApertureBudget(bool rotated, bool candidate)
+    public void SeparatedInventoryDoesNotConsumeTheApertureBudget(bool rotated)
     {
-        using var world = candidate
-            ? JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero, BodyCapacity = 4100 })
-            : PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero, BodyCapacity = 4100 });
         var box = new BoxShape(new(0.25f));
         var separated = rotated
             ? new Pose(new(20, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f))

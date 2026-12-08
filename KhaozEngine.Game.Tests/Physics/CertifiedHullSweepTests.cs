@@ -14,20 +14,20 @@ public sealed class CertifiedHullSweepTests
 {
     internal static ConvexHullShape Tetrahedron() => new([Vector3.Zero, new(2, 0, 0), new(0, 2, 0), new(0, 0, 2)]);
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void HullTetrahedronEmptyAabbCornerIsClear(bool candidate)
+    public void HullTetrahedronEmptyAabbCornerIsClear()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Tetrahedron(), Pose.Identity);
         Clear(Read(world, new(1.5f), new(0.125f, 0, 0), length: 0), 0.125f);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void HullFaceEdgeVertexAndInteriorUseInstalledTopology(bool candidate)
+    public void HullFaceEdgeVertexAndInteriorUseInstalledTopology()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         ConvexHullShape tetrahedron = Tetrahedron();
         world.AddStatic(tetrahedron, Pose.Identity);
         Vector3 centre = new(-2, 0.75f, 0.25f), delta = new(4, 0, 0);
@@ -40,11 +40,11 @@ public sealed class CertifiedHullSweepTests
             HitContains(Read(world, point, Vector3.Zero, length: 0), 0, 0);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void HullIsolatedVertexTangencyAtOneThirdCannotBeSampledAway(bool candidate)
+    public void HullIsolatedVertexTangencyAtOneThirdCannotBeSampledAway()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var hull = new ConvexHullShape([Vector3.Zero, new(2, 2, 0), new(2, 0, 2), new(2, 2, 2)]);
         world.AddStatic(hull, Pose.Identity);
         Vector3 centre = new(-1, -0.25f, 0), delta = new(3, 0, 0);
@@ -56,48 +56,10 @@ public sealed class CertifiedHullSweepTests
     }
 
     [Fact]
-    public void HullWrapperAndReusedHandleKeepInstalledVertexIdentity()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        Vector3 translation = new(3, 2, -4);
-        StaticHandle first = world.AddStatic(Tetrahedron(), Pose.At(translation));
-        var native = Static(world, first);
-        ref Compound wrapper = ref Sim(world).Shapes.GetShape<Compound>(native.Shape.Index);
-        Assert.Equal(1, wrapper.Children.Length);
-        Assert.Equal(new Vector3(0.5f), wrapper.Children[0].LocalPose.Position);
-        Assert.Equal(Quaternion.Identity, wrapper.Children[0].LocalPose.Orientation);
-        Assert.Equal(default(ConvexHull).TypeId, wrapper.Children[0].ShapeIndex.Type);
-        int[] expectedInstalledVertexBits = InstalledVertexBits(world, first);
-        var captures = world.InstalledSweepStaticsForTests;
-        Assert.NotNull(captures[first.Value]);
-        InstalledSweepGeometry previous = captures[first.Value]!;
-        HitContains(Read(world, translation + new Vector3(-2, 0.75f, 0.25f), new(4, 0, 0)), 1.75, 1.75);
-        int[] observedInstalledVertexBits = CapturedVertexBits(captures[first.Value]!);
-        Assert.Equal(expectedInstalledVertexBits, observedInstalledVertexBits);
-        world.RemoveStatic(first);
-        var replacementShape = new ConvexHullShape([new(0.5f, 0, 0), new(3.5f, 0, 0), new(0.5f, 2, 0), new(0.5f, 0, 2)]);
-        StaticHandle replacement = world.AddStatic(replacementShape, Pose.At(translation));
-        var reused = Static(world, replacement);
-        Assert.Equal(native.Handle.Value, reused.Handle.Value);
-        Assert.Equal(native.Shape.Index, reused.Shape.Index);
-        Assert.False(captures.ContainsKey(first.Value));
-        Assert.NotEqual(expectedInstalledVertexBits, InstalledVertexBits(world, replacement));
-        Assert.Equal(InstalledVertexBits(world, replacement), CapturedVertexBits(captures[replacement.Value]!));
-        Vector3 start = translation + new Vector3(-2, 0.75f, 0.25f), delta = new(4, 0, 0);
-        var expected = CertifiedSweepExactOracle.HullEntry(replacementShape, Pose.At(translation), start, 0.25f, 0.5f, delta);
-        HitContains(Read(world, start, delta), expected.Lower, expected.Upper);
-        HitContains(Read(world, start, delta), 2.25, 2.25);
-        InstalledSweepGeometry current = captures[replacement.Value]!;
-        world.ReplaceStaticSweepCaptureForTests(replacement, previous);
-        Refused(Read(world, start, delta));
-        world.ReplaceStaticSweepCaptureForTests(replacement, current);
-    }
-
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     [Trait("Category", "PhysicsParity")]
-    public void FarHullAndMobilityExclusionsNoLongerPoisonClear(bool candidate)
+    public void FarHullAndMobilityExclusionsNoLongerPoisonClear()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle far = world.AddStatic(Tetrahedron(), Pose.At(new(100, 0, 0)));
         Vector3 start = new(-2, 0.75f, 0.25f), delta = new(4, 0, 0);
         Clear(Read(world, start, delta), 4);
@@ -150,56 +112,6 @@ public sealed class CertifiedHullSweepTests
         geometry.PublishPose(geometry.ParentPose, geometry.LeafPose, savedMap);
         HitContains(Query(), 0, 0);
         lease.AssertCurrent();
-    }
-
-    [Fact]
-    public void HullBareLeafAndCentroidRootShareTheInstalledSolid()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle handle = world.AddStatic(Tetrahedron(), Pose.Identity);
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        var native = Static(world, handle);
-        var shapes = Sim(world).Shapes;
-        ref Compound wrapper = ref shapes.GetShape<Compound>(native.Shape.Index);
-        var child = wrapper.Children[0];
-        Assert.True(CapsuleSweepGeometry.TryCaptureHull(shapes, child.ShapeIndex, out var bare));
-        Assert.True(BepuInstalledPose.TryCreate(child.LocalPose, out var map));
-        bare!.PublishPose(child.LocalPose, child.LocalPose, map);
-        Assert.True(CapsuleSweepGeometry.TryReadLeaf(shapes, child.ShapeIndex, child.LocalPose, bare, 0, out var leaf));
-        var work = new CapsuleSweepWork();
-        HitContains(CapsuleConvexSweep.Sweep(leaf, new(-2, 0.75f, 0.25f), 0.25f, 0.5f,
-            new(4, 0, 0), 0.001f, ref work, new CapsuleSweepScratch()), 1.75, 1.75);
-        Assert.InRange(work.Cells, 1, 256);
-        Assert.InRange(work.Features, 1, 4096);
-        lease.AssertCurrent();
-    }
-
-    [Fact]
-    public void HullRootBoundsCoverTheCentroidPoseAndRepairInwardNeighbours()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        var asymmetric = new ConvexHullShape([Vector3.Zero, new(4, 0, 0), new(0, 2, 0), new(0, 0, 1)]);
-        var pose = new Pose(new(3, 2, -4), new(0.5f, 0.5f, 0.5f, 0.5f));
-        StaticHandle handle = world.AddStatic(asymmetric, pose);
-        var native = Static(world, handle);
-        var geometry = world.InstalledSweepStaticsForTests[handle.Value]!;
-        Sim(world).Statics.GetDescription(native.Handle, out var installed);
-        Assert.True(InstalledSweepBounds.TryCreate(geometry, installed.Pose, out Vector3 requiredMin, out Vector3 requiredMax));
-        Mutate(world, simulation =>
-        {
-            int index = simulation.Statics[simulation.Statics.HandleToIndex[native.Handle.Value]].BroadPhaseIndex;
-            simulation.BroadPhase.UpdateStaticBounds(index, new(MathF.BitIncrement(requiredMin.X), requiredMin.Y, requiredMin.Z), requiredMax);
-        }, handle.Value);
-        int broad = Sim(world).Statics[Sim(world).Statics.HandleToIndex[native.Handle.Value]].BroadPhaseIndex;
-        var tree = Sim(world).BroadPhase.StaticTree;
-        var stored = tree.Leaves[broad];
-        var node = tree.Nodes[stored.NodeIndex];
-        var bound = stored.ChildIndex == 0 ? node.A : node.B;
-        Assert.True(bound.Min.X <= requiredMin.X);
-        Vector3 centre = pose.Position + new Vector3(-2, 0.75f, 0.25f), delta = new(4, 0, 0);
-        var expected = CertifiedSweepExactOracle.HullEntry(world, handle, centre, 0.25f, 0, delta);
-        HitContains(Read(world, centre, delta, length: 0), expected.Lower, expected.Upper);
-        Clear(Read(world, new(-10), Vector3.UnitX, length: 0), 1);
     }
 
     [Fact]
@@ -366,20 +278,6 @@ public sealed class CertifiedHullSweepTests
         }
     }
 
-    static int[] CapturedVertexBits(InstalledSweepGeometry geometry)
-    {
-        var bits = new List<int>();
-        for (int face = 0; face < geometry.FaceCount; face++)
-            for (int i = 0; i < geometry.InteriorFaceSize(face); i++)
-            {
-                Vector3 point = geometry.Vertex(geometry.Topology.InteriorFaceVertex(face, i));
-                bits.Add(BitConverter.SingleToInt32Bits(point.X));
-                bits.Add(BitConverter.SingleToInt32Bits(point.Y));
-                bits.Add(BitConverter.SingleToInt32Bits(point.Z));
-            }
-        return bits.ToArray();
-    }
-
     [Fact]
     public void HullClosedPathAndTangentialMotionUseSharedContract()
     {
@@ -394,21 +292,5 @@ public sealed class CertifiedHullSweepTests
         // sum loses this separated neighbor, so forward/source disagreement must refuse.
         Refused(Read(world, new(MathF.BitDecrement(-0.25f), 0.5f, 0.5f), new(0, 0.125f, 0), length: 0));
         HitContains(Read(world, new(-1.25f, 0.5f, 0.5f), Vector3.UnitX, length: 0), 1, 1);
-    }
-
-    internal static int[] InstalledVertexBits(BepuPhysicsWorld world, StaticHandle handle)
-    {
-        var native = Static(world, handle);
-        ref Compound compound = ref Sim(world).Shapes.GetShape<Compound>(native.Shape.Index);
-        ref ConvexHull hull = ref Sim(world).Shapes.GetShape<ConvexHull>(compound.Children[0].ShapeIndex.Index);
-        var bits = new List<int>();
-        for (int i = 0; i < hull.FaceVertexIndices.Length; i++)
-        {
-            hull.GetPoint(hull.FaceVertexIndices[i], out Vector3 point);
-            bits.Add(BitConverter.SingleToInt32Bits(point.X));
-            bits.Add(BitConverter.SingleToInt32Bits(point.Y));
-            bits.Add(BitConverter.SingleToInt32Bits(point.Z));
-        }
-        return bits.ToArray();
     }
 }

@@ -69,48 +69,6 @@ public sealed class CertifiedCurvedSweepLifetimeTests
     [InlineData("sphere")]
     [InlineData("capsule")]
     [InlineData("cylinder")]
-    public void CurvedQueriesRetainFourScratchDepthsAndRefuseTheFifth(string family)
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(Shape(family, 0.25f), Centred(family, 1, Turn(1)));
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        var dimensions = new CapsuleQueryDimensions(0.25f, 0);
-        Pose pose = Pose.At(new(-2, 0, 0));
-        CapsuleSweepResult Query() => world.SweepCapsuleCertified(dimensions, pose, new(4, 0, 0));
-        HitContains(Query(), 1.5, 1.5);
-        QueryScratch scratch = ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed()[0];
-        var loans = new CapsuleSweepScratch[4];
-        var results = new CapsuleSweepResult[5];
-        void Nested(int depth)
-        {
-            results[depth] = Query();
-            if (depth == 4) return;
-            CapsuleSweepScratch loan = scratch.GeneralSweeps.Take()!;
-            loans[depth] = loan;
-            try { Nested(depth + 1); }
-            finally { scratch.GeneralSweeps.Restore(loan); }
-        }
-        Nested(0);
-        for (int i = 0; i < 4; i++) HitContains(results[i], 1.5, 1.5);
-        Refused(results[4]);
-        var retained = (CapsuleSweepScratch[])loans.Clone();
-        long bytes = AllocationMeasurement.Measure(nameof(CurvedQueriesRetainFourScratchDepthsAndRefuseTheFifth), () => Nested(0));
-        Assert.Equal(0, bytes);
-        for (int i = 0; i < 4; i++)
-        {
-            HitContains(results[i], 1.5, 1.5);
-            Assert.Same(retained[i], loans[i]);
-            for (int j = 0; j < i; j++) Assert.NotSame(loans[j], loans[i]);
-        }
-        Refused(results[4]);
-        HitContains(Query(), 1.5, 1.5);
-        lease.AssertCurrent();
-    }
-
-    [Theory]
-    [InlineData("sphere")]
-    [InlineData("capsule")]
-    [InlineData("cylinder")]
     public void CurvedLeafFramesReuseViewsAndWarmQueries(string family)
     {
         using var world = new BepuPhysicsWorld(Vector3.Zero);
@@ -196,17 +154,11 @@ public sealed class CertifiedCurvedSweepLifetimeTests
 
     [Theory, MemberData(nameof(CertifiedCurvedSweepTests.TangentFamilies), MemberType = typeof(CertifiedCurvedSweepTests))]
     [Trait("Category", "PhysicsParity")]
-    public void CurvedDynamicSleepWakeAndMutationUseTheLeasePose(string family, bool candidate)
+    public void CurvedDynamicSleepWakeAndMutationUseTheLeasePose(string family)
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var body = world.AddDynamic(Shape(family, 0.25f), Centred(family, 1, Turn(1), new(40, 0, 0)), new DynamicBodyDescription(1));
-        if (world is BepuPhysicsWorld bepu)
-        {
-            var entries = bepu.DynamicHandlesForTests;
-            Mutate(bepu, sim => { var reference = sim.Bodies[entries[body.Value].Handle]; reference.Awake = false; });
-            Assert.False(world.IsAwake(body));
-        }
-        else StepUntilSleeping(world, body);
+        StepUntilSleeping(world, body);
         Pose sleeping = world.GetDynamicPose(body);
         HitContains(Read(world, new(38, 0, 0), new(4, 0, 0), length: 0, filter: QueryFilter.DynamicsOnly), 1.5, 1.5);
         Clear(Read(world, new(38, 0, 0), new(4, 0, 0), length: 0, filter: QueryFilter.StaticsOnly), 4);

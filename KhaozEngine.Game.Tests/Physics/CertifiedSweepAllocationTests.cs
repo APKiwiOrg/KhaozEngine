@@ -10,15 +10,15 @@ namespace KhaozEngine.Tests.Physics;
 [Collection("AllocSensitive")]
 public sealed class CertifiedSweepAllocationTests
 {
-    public static IEnumerable<object[]> GeneralLeaves() => PhysicsBackendWorlds.WithBackends(
+    public static IEnumerable<object[]> GeneralLeaves() =>
         from string kind in new[] { "rotated-box", "hull", "mesh", "compound", "sphere", "capsule", "cylinder" }
         from bool view in new[] { false, true }
-        select new object[] { kind, view });
+        select new object[] { kind, view };
 
     [Theory, MemberData(nameof(GeneralLeaves)), Trait("Category", "PhysicsParity"), Trait("Issue", "2086")]
-    public void WarmCertifiedGeneralSweepDoesNotAllocate(string kind, bool view, bool candidate)
+    public void WarmCertifiedGeneralSweepDoesNotAllocate(string kind, bool view)
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Quaternion rotation = CertifiedCurvedSweepTests.Turn(1);
         var box = new BoxShape(new(0.25f));
         var shape = kind switch

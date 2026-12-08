@@ -64,7 +64,7 @@ public sealed class CertifiedSweepDomainTests
     [MemberData(nameof(Routes))]
     public void MobilitySelectionTracksGeneralDynamicsAcrossSleepWakeAndRemoval(bool view, bool dimensions)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new SphereShape(1), Pose.At(Vector3.Zero));
         var identity = world.AddDynamic(new BoxShape(new(0.25f)), Pose.At(new(10, 0, 0)), new DynamicBodyDescription(1));
         StaticHandle[]? exclusions = view ? [world.AddStatic(new BoxShape(new(0.25f)), Pose.At(new(0, 10, 0)))] : null;
@@ -75,9 +75,7 @@ public sealed class CertifiedSweepDomainTests
         Refused(Query(QueryFilter.StaticsOnly));
         var general = world.AddDynamic(new SphereShape(1), Pose.At(new(20, 0, 0)), new DynamicBodyDescription(1));
         Refused(Query(QueryFilter.DynamicsOnly));
-        var bodies = world.DynamicHandlesForTests;
-        Mutate(world, sim => { var body = sim.Bodies[bodies[general.Value].Handle]; body.Awake = false; });
-        Assert.False(world.IsAwake(general));
+        StepUntilSleeping(world, general);
         Refused(Query(QueryFilter.DynamicsOnly));
         world.SetDynamicVelocity(general, Vector3.UnitX, Vector3.Zero);
         Assert.True(world.IsAwake(general));

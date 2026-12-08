@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Numerics;
 using System.Collections.Generic;
-using System.Threading;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
@@ -176,15 +175,12 @@ public partial class SupportFootprintTests
         SupportFootprintResult empty = Capability(excluded).QuerySupportFootprint(lease, Request(), members, joins);
         Assert.Equal(0, empty.Members);
         Assert.Equal(SupportProposalStatus.Miss, empty.FootVerdict.Status);
-        Exception? threadFailure = null;
-        var thread = new Thread(() =>
-        {
-            try { selected.QuerySupportFootprint(lease, Request(), members, joins); }
-            catch (Exception error) { threadFailure = error; }
-        });
-        thread.Start();
-        thread.Join();
-        Assert.IsAssignableFrom<InvalidOperationException>(threadFailure);
+        var refusalMembers = MemberSentinels(256);
+        var refusalJoins = Enumerable.Repeat(0xDEADBEEFUL, 1024).ToArray();
+        var wrongThreadMembers = refusalMembers.ToArray();
+        var wrongThreadJoins = refusalJoins.ToArray();
+        BoundedThread.Start(() => Assert.ThrowsAny<InvalidOperationException>(
+            () => selected.QuerySupportFootprint(lease, Request(), wrongThreadMembers, wrongThreadJoins))).Join();
         var shortJoins = Enumerable.Repeat(0xDEADBEEFUL, 129).ToArray();
         var shortJoinMembers = MemberSentinels(65);
         Assert.Throws<ArgumentException>(() => selected.QuerySupportFootprint(lease, Request(), shortJoinMembers, shortJoins));
@@ -241,7 +237,15 @@ public partial class SupportFootprintTests
 
         view.Dispose();
         using IPhysicsQueryLease final = reads.AcquireQueryReadLease();
-        Assert.Throws<ObjectDisposedException>(() => selected.QuerySupportFootprint(final, Request(), members, joins));
+        var disposedViewMembers = refusalMembers.ToArray();
+        var disposedViewJoins = refusalJoins.ToArray();
+        Assert.Throws<ObjectDisposedException>(
+            () => selected.QuerySupportFootprint(final, Request(), disposedViewMembers, disposedViewJoins));
+        Assert.Multiple(
+            () => Assert.Equal(refusalMembers, wrongThreadMembers),
+            () => Assert.Equal(refusalJoins, wrongThreadJoins),
+            () => Assert.Equal(refusalMembers, disposedViewMembers),
+            () => Assert.Equal(refusalJoins, disposedViewJoins));
 
         void AssertWrongEvidence(Action check, PhysicsEvidenceCurrentnessFailure reason)
         {

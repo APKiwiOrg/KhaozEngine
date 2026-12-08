@@ -47,7 +47,6 @@ public sealed class PhysicsWorldQueryTests
     [Trait("Category", "PhysicsParity")]
     public void SweepCapsule_AgainstACompoundOfConvexHulls_HitsWithoutThrowing()
     {
-        // Two disjoint hull children prove that either child can be hit.
         var compound = new CompoundShape(new[]
         {
             new CompoundChild(BoxHull(new Vector3(0f, 1f, 5f), new Vector3(1f, 1f, 0.5f)), Pose.At(Vector3.Zero)),
@@ -146,7 +145,6 @@ public sealed class PhysicsWorldQueryTests
             Assert.Equal(meshHandle, rh.Body);
             Assert.Equal(meshHandle, sh.Body);
 
-            // Remove everything and step to publish the removal.
             world.RemoveStatic(meshHandle);
             world.RemoveStatic(boxHandle);
             world.RemoveStatic(sphHandle);

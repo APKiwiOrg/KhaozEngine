@@ -9,7 +9,6 @@ namespace KhaozEngine.Tests.Physics;
 // down-facing or vertical triangle. Every vertex is exactly representable in binary32.
 public class SweepBackFaceCullingTests
 {
-    // The capsule reads the floor at 0.4 m and the elevated surface at 0.3 m.
     const float FloorT = 0.4f;
     const float UpperT = 0.3f;
     const float ConvergenceT = 1e-5f * 0.2f;

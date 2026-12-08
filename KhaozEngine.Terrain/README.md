@@ -55,8 +55,8 @@ across the shipping RIDs.
   inside the final partial step is still found), a ray starting below the surface returns the origin, and
   `step` must be positive (`ArgumentOutOfRangeException` otherwise). A NaN `step` or `maxDistance` throws the
   same exception rather than silently NaN-poisoning the march into a guaranteed miss.
-  A built-in field raycast uses one native version. The height delegate overload and fields with custom
-  features march in managed code.
+  A field eligible for native sampling uses one leased native raycast. The height delegate overload and
+  fields that require managed sampling march in managed code.
   `Vector3` in/out, so `Terrain` stays render-free (build the ray from a camera's `ScreenToRay` and pass its
   `Origin`/`Direction`).
 - **`TerrainPresets`** - `Clearing()` (meadow + mountains + lake) and `BoundedClearing()` (meadow
@@ -255,20 +255,14 @@ No buffer is pooled. Ordinary `GroundCoverBatch` construction in Terrain.Render3
 with a few small-foliage instances (a fern, a bush) in a jittered ring, Y resampled from the field.
 Count, ring angle and radius, kind, scale, and yaw hash from the host's centimetre-quantized world XZ
 and per-channel salts. With a fixed field and host data, results are deterministic and tiling-invariant.
-A native field batches a `PropPlacement[]` or an exact `List<PropPlacement>` against one retained version.
-The managed path reads a host, samples that host's companions, and then reads the next host. This lets
-a custom collection's indexer edit the field before its host is sampled.
+Fields eligible for native sampling batch a `PropPlacement[]` or an exact `List<PropPlacement>` against
+one retained version. The managed path reads a host, samples that host's companions, and then reads the
+next host. This lets a custom collection's indexer edit the field before its host is sampled.
 
-`CompanionConfig.HostKinds` selects which hosts grow companions: a host matches when its
-`PropPlacement.Id` is listed in `HostKinds`, or when `HostKinds` is empty or absent, which now matches
-every host placement. **This is a behavior-visible contract change**: earlier builds treated an empty
-`HostKinds` as matching no host, so a companion layer left with an empty list silently grew nothing. A
-document authored against the old behaviour that relied on an empty `HostKinds` staying inert now grows
-companions on every host in the layer, so re-check any existing companion config with an empty
-`HostKinds` before upgrading. A populated `HostKinds` list is unaffected: it still filters by exact
-ordinal match against `PropPlacement.Id`.
+An empty or default `CompanionConfig.HostKinds` matches every host placement. A populated filter matches
+`PropPlacement.Id` by exact ordinal comparison.
 
-Depends on `KhaozEngine.Primitives`, `KhaozEngine.Collision` and `KhaozEngine.Diagnostics`.
+Depends on `KhaozEngine.Primitives`, `KhaozEngine.Collision`, `KhaozEngine.Diagnostics` and `KhaozEngine.Native`.
 `TerrainStreamer`/`IChunkSink`/`ChunkBuildScheduler` are GPU-free and server-usable without a renderer.
 Add [KhaozEngine.Terrain.Render3D](../KhaozEngine.Terrain.Render3D) only for `Scene3DChunkSink`
 (the GPU sink) and the chunk mesh builder. In the `Foundation` umbrella metapackage.

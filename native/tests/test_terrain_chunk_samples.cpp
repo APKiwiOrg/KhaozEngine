@@ -68,9 +68,10 @@ using namespace khaoz::worlddata::terrain;
 struct chunk_document : khaoz::test::OwnedWorldDocument {
     chunk_document() { REQUIRE(acquire_document(token, owner) == KHAOZ_OK); }
 
-    void set_flat_height(float height) const {
+    void set_flat_height(float height, bool requires_managed_sampling = false) const {
         const khaoz_terrain_biome_band band{-infinity, infinity, height, 0, 0, {}};
         auto config = config_with(std::span{&band, 1});
+        config.requires_managed_sampling = requires_managed_sampling ? 1U : 0U;
         REQUIRE(khaoz_terrain_set_config(token, &config) == KHAOZ_OK);
     }
 
@@ -735,7 +736,21 @@ TEST_SUITE("terrain_chunk_samples") {
         const auto empty = doc.owner->lease_current();
         doc.set_flat_height(4);
         const auto configured = doc.owner->lease_current();
+        doc.set_flat_height(4, true);
+        khaoz::test::RetainedLease token;
+        khaoz_worldstore_lease_info info{};
+        REQUIRE(khaoz_worldstore_lease_current(doc.token, &info) == KHAOZ_OK);
+        token.token = info.lease;
+        std::shared_ptr<const version> retained;
+        REQUIRE(acquire_leased_version(token.token, retained) == KHAOZ_OK);
+        const version_lease partial(std::move(retained));
+        REQUIRE(token.release() == KHAOZ_OK);
+        doc.set_flat_height(5);
+        const auto repaired = doc.owner->lease_current();
         chunk_sample_cache cache(6);
+        constexpr chunk_grid_request request{-7, 2, 6, 1};
+        CHECK(read_grid(cache, configured, request)->heights().front() == 4);
+        CHECK(read_grid(cache, repaired, request)->heights().front() == 5);
         struct refusal_case {
             chunk_grid_request request;
             const version_lease& snapshot;
@@ -749,7 +764,8 @@ TEST_SUITE("terrain_chunk_samples") {
                          chunk_sample_refusal_reason::InvalidScale},
             refusal_case{{-7, 2, 6, 0}, configured, chunk_sample_refusal_reason::InvalidResolution},
             refusal_case{{-7, 2, 6, max_resolution}, configured, chunk_sample_refusal_reason::InvalidResolution},
-            refusal_case{{-7, 2, 6, 1}, empty, chunk_sample_refusal_reason::MissingConfig},
+            refusal_case{request, empty, chunk_sample_refusal_reason::MissingConfig},
+            refusal_case{request, partial, chunk_sample_refusal_reason::RequiresManagedSampling},
         };
         for (const auto& row : cases) {
             chunk_sample_refusal refusal{};

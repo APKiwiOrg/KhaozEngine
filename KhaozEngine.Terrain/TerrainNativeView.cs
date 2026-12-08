@@ -4,21 +4,33 @@ using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Terrain;
 
+internal enum TerrainRendererLeaseRefusal
+{
+    None,
+    CustomFeatures,
+    MalformedSculpt,
+}
+
 internal sealed class TerrainNativeView
 {
     private readonly object _writer = new();
     private readonly TerrainNativeConfiguration _config;
+    private readonly TerrainDocumentHandle _document;
     private volatile PublishedState _state;
-    private TerrainNativeConfiguration.NativeConfiguration? _documentConfig;
+    private (TerrainNativeConfiguration.NativeConfiguration? Config, bool RequiresManagedSampling) _documentConfig;
     private TerrainSculpt? _documentSculpt;
 
     private sealed record PublishedState(TerrainNativeConfiguration.Publication Configuration,
-        TerrainSculpt? Sculpt, TerrainSculpt? NativeSculpt, TerrainVersionHandle Version);
+        TerrainSculpt? Sculpt, TerrainSculpt? NativeSculpt, TerrainVersionHandle Version,
+        TerrainRendererLeaseRefusal RendererRefusal)
+    {
+        internal bool RequiresManagedSampling => RendererRefusal != TerrainRendererLeaseRefusal.None;
+    }
 
     internal TerrainNativeView(TerrainConfig config, TerrainSculpt? sculpt)
     {
         _config = new(config);
-        Handle = TerrainDocumentHandle.Create();
+        _document = TerrainDocumentHandle.Create();
         try
         {
             TerrainSculpt? initial = NonemptySculpt(sculpt);
@@ -27,12 +39,12 @@ internal sealed class TerrainNativeView
         }
         catch
         {
-            Handle.Dispose();
+            _document.Dispose();
             throw;
         }
     }
 
-    internal TerrainDocumentHandle Handle { get; }
+    internal TerrainStoreHandle.BorrowedToken BorrowDocumentForTests() => _document.Borrow();
 
     internal void SetSculpt(TerrainSculpt? sculpt, Action? beforePublication = null, Action? afterNativePublication = null)
     {
@@ -59,8 +71,24 @@ internal sealed class TerrainNativeView
         {
             PublishedState state = Prepare();
             if (state.Version.TryBorrow(out var version))
-                return new(version, state.Configuration.Features, state.Sculpt,
-                    state.Configuration.HasExtensions || !ReferenceEquals(state.Sculpt, state.NativeSculpt));
+                return new(version, state.Configuration.Features, state.Sculpt, state.RequiresManagedSampling);
+        }
+    }
+
+    internal bool TryAcquireRendererLease(out TerrainStoreHandle.BorrowedToken lease, out TerrainRendererLeaseRefusal refusal)
+    {
+        while (true)
+        {
+            PublishedState state = Prepare();
+            refusal = state.RendererRefusal;
+            if (state.RequiresManagedSampling)
+            {
+                lease = default;
+                return false;
+            }
+
+            if (state.Version.TryBorrow(out lease))
+                return true;
         }
     }
 
@@ -90,31 +118,35 @@ internal sealed class TerrainNativeView
     private PublishedState CreateState(PublishedState? previous, TerrainNativeConfiguration.Publication config,
         TerrainSculpt? sculpt, TerrainSculpt? native, Action? afterNativePublication = null)
     {
-        bool updateConfig = !ReferenceEquals(_documentConfig, config.Native);
+        TerrainRendererLeaseRefusal refusal = config.HasExtensions
+            ? TerrainRendererLeaseRefusal.CustomFeatures
+            : ReferenceEquals(sculpt, native) ? TerrainRendererLeaseRefusal.None : TerrainRendererLeaseRefusal.MalformedSculpt;
+        var nativeConfig = (Config: config.Native, RequiresManagedSampling: refusal != TerrainRendererLeaseRefusal.None);
+        bool updateConfig = _documentConfig != nativeConfig;
         bool updateSculpt = !ReferenceEquals(_documentSculpt, native);
         if (previous is not null && !updateConfig && !updateSculpt &&
-            ReferenceEquals(previous.Configuration.Native, config.Native) && ReferenceEquals(previous.NativeSculpt, native))
+            ReferenceEquals(previous.Configuration.Native, config.Native) && ReferenceEquals(previous.NativeSculpt, native) &&
+            previous.RequiresManagedSampling == nativeConfig.RequiresManagedSampling)
         {
             afterNativePublication?.Invoke();
-            return new(config, sculpt, native, previous.Version);
+            return new(config, sculpt, native, previous.Version, refusal);
         }
 
         var version = new TerrainVersionHandle();
-        var next = new PublishedState(config, sculpt, native, version);
+        var next = new PublishedState(config, sculpt, native, version, refusal);
         try
         {
-            using var document = Handle.Borrow();
-            // Track successful document edits even if acquiring their lease later fails.
-            if (updateConfig)
-            {
-                config.Native.Publish(document.Token);
-                _documentConfig = config.Native;
-            }
+            using var document = _document.Borrow();
+            // Mark partial snapshots before sculpt changes and admit native reads only after repair.
+            if (nativeConfig.RequiresManagedSampling)
+                PublishConfig(document.Token);
             if (updateSculpt)
             {
                 TerrainNativeSculptPatch.Publish(document.Token, _documentSculpt, native);
                 _documentSculpt = native;
             }
+            if (!nativeConfig.RequiresManagedSampling)
+                PublishConfig(document.Token);
             afterNativePublication?.Invoke();
             version.Capture(document.Token);
             return next;
@@ -123,6 +155,15 @@ internal sealed class TerrainNativeView
         {
             version.Dispose();
             throw;
+        }
+
+        void PublishConfig(ulong token)
+        {
+            if (!updateConfig)
+                return;
+
+            config.Native.Publish(token, nativeConfig.RequiresManagedSampling);
+            _documentConfig = nativeConfig;
         }
     }
 

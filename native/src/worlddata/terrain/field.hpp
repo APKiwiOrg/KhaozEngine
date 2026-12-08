@@ -5,6 +5,7 @@
 #include "worlddata/store/version.hpp"
 
 #include <array>
+#include <optional>
 
 namespace khaoz::worlddata {
 class document;
@@ -20,6 +21,7 @@ inline constexpr block_key config_key{1, 0, 0, 0, 0};
 
 bool valid_config(const config_desc& desc) noexcept;
 void draft_config(const fp::FpScope& scope, document& owner, const config_desc& desc);
+std::optional<bool> managed_sampling_requirement(const version& snapshot) noexcept;
 float sample_water_level(const version& snapshot);
 struct field_heights {
     float base;

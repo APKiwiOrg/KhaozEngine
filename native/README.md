@@ -931,7 +931,18 @@ are local to the chunk, at `float(i) / resolution * scale`. Heights are in metre
 relative to zero. Field lookups add each local offset to the float32 origin, matching
 the managed chunk builder.
 
-A chunk read takes a configured snapshot. The product generation includes config,
+Before dispatch, the renderer acquires a lease through `TerrainNativeView.TryAcquireRendererLease`.
+Acquisition synchronizes live config edits and borrows the version from the same managed publication as
+the eligibility decision. On `CustomFeatures` or `MalformedSculpt`, keep the field on the managed
+renderer. Native workers run without managed callbacks. While the managed borrow is alive, resolve the
+token with `acquire_leased_version` and move the returned owner into a `version_lease` for queued work and
+related reads.
+
+A chunk read takes a configured snapshot. The config records whether its publication requires managed
+sampling. This also protects callers that supply a bare token. Ineligible snapshots return
+`RequiresManagedSampling` with the request and produce no grid, even when the cache holds an eligible
+grid for the same chunk. Existing leases retain their own eligibility across edits and sculpt repair.
+The product generation includes config,
 sculpt metadata, and every tile used by the grid and its four normal taps, including
 absent tiles. Warm reads borrow the dependency list for the sculpt cell size and allocate
 nothing. Calls for the same chunk and snapshot generation share one in-flight read. They

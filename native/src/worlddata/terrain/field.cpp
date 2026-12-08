@@ -21,6 +21,7 @@ struct terrain_config final : block {
     float gentle_frequency = 0.02f;
     float gentle_amplitude = 1.5f;
     float detail_frequency = 0.03f;
+    bool requires_managed_sampling = false;
     std::vector<biome_band> bands;
     std::vector<feature> features;
     std::vector<rim_pass> passes;
@@ -80,6 +81,7 @@ void draft_config(const fp::FpScope& scope, document& owner, const config_desc& 
     config.gentle_frequency = desc.gentle_frequency;
     config.gentle_amplitude = desc.gentle_amplitude;
     config.detail_frequency = desc.detail_frequency;
+    config.requires_managed_sampling = desc.requires_managed_sampling != 0;
     const auto bands = std::span{desc.bands, desc.band_count};
     const auto passes = std::span{desc.passes, desc.pass_count};
     config.bands.assign(bands.begin(), bands.end());
@@ -89,6 +91,13 @@ void draft_config(const fp::FpScope& scope, document& owner, const config_desc& 
         config.features.push_back(prepare_feature(scope, value));
 
     owner.draft<terrain_config>(config_key, change_cause::edit) = std::move(config);
+}
+
+std::optional<bool> managed_sampling_requirement(const version& snapshot) noexcept {
+    const auto* value = static_cast<const terrain_config*>(snapshot.find(config_key));
+    if (!value)
+        return std::nullopt;
+    return value->requires_managed_sampling;
 }
 
 float sample_water_level(const version& snapshot) { return config_at(snapshot).water_level; }

@@ -284,7 +284,7 @@ internal unsafe partial struct khaoz_terrain_config_desc
     public float detail_frequency;
 
     [NativeTypeName("uint32_t")]
-    public uint reserved0;
+    public uint requires_managed_sampling;
 
     [NativeTypeName("const khaoz_terrain_biome_band *")]
     public khaoz_terrain_biome_band* bands;

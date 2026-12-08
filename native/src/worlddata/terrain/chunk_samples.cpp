@@ -174,8 +174,11 @@ khaoz_status read_chunk_samples(chunk_sample_cache& cache, const version_lease& 
             return reject(chunk_sample_refusal_reason::ReentrantRead);
         const chunk_read_scope registration(requested);
 
-        if (!snapshot->find(config_key))
+        const auto requires_managed = managed_sampling_requirement(*snapshot);
+        if (!requires_managed.has_value())
             return reject(chunk_sample_refusal_reason::MissingConfig);
+        if (*requires_managed)
+            return reject(chunk_sample_refusal_reason::RequiresManagedSampling);
         if (!cache.products_.bind_lineage(*snapshot))
             return KHAOZ_ERROR_WRONG_OWNER;
 

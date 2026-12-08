@@ -36,6 +36,8 @@ _Static_assert(offsetof(khaoz_terrain_feature, data) == 4, "feature payload offs
 _Static_assert(sizeof(khaoz_terrain_rim_pass) == 12, "rim pass size");
 
 _Static_assert(sizeof(khaoz_terrain_config_desc) == 88, "config descriptor size");
+_Static_assert(offsetof(khaoz_terrain_config_desc, requires_managed_sampling) == 36,
+               "managed sampling requirement offset");
 _Static_assert(offsetof(khaoz_terrain_config_desc, bands) == 40, "band pointer offset");
 _Static_assert(offsetof(khaoz_terrain_config_desc, band_count) == 48, "band count offset");
 _Static_assert(offsetof(khaoz_terrain_config_desc, features) == 56, "feature pointer offset");

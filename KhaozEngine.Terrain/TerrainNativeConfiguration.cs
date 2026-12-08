@@ -132,9 +132,10 @@ internal sealed unsafe class TerrainNativeConfiguration(TerrainConfig config)
         internal ReadOnlySpan<khaoz_terrain_feature> Features => features;
         internal ReadOnlySpan<khaoz_terrain_rim_pass> Passes => passes;
 
-        internal void Publish(ulong token)
+        internal void Publish(ulong token, bool requiresManagedSampling)
         {
             var desc = Settings;
+            desc.requires_managed_sampling = requiresManagedSampling ? 1u : 0u;
             fixed (khaoz_terrain_biome_band* bandsPointer = bands)
             fixed (khaoz_terrain_feature* featuresPointer = features)
             fixed (khaoz_terrain_rim_pass* passesPointer = passes)

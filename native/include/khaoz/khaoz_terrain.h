@@ -151,7 +151,8 @@ typedef struct khaoz_terrain_config_desc {
     float gentle_frequency;
     float gentle_amplitude;
     float detail_frequency;
-    uint32_t reserved0;
+    /* Nonzero when the snapshot needs managed sampling to produce complete chunks. */
+    uint32_t requires_managed_sampling;
     const khaoz_terrain_biome_band* bands;
     uint32_t band_count;
     uint32_t reserved1;

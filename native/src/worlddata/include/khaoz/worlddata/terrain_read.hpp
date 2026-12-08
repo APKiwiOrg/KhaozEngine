@@ -19,7 +19,8 @@ enum class chunk_sample_refusal_reason : uint8_t {
     InvalidScale,
     InvalidResolution,
     MissingConfig,
-    ReentrantRead
+    ReentrantRead,
+    RequiresManagedSampling
 };
 
 struct chunk_sample_refusal {

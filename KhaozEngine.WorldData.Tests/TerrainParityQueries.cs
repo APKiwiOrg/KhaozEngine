@@ -84,7 +84,7 @@ public sealed partial class TerrainParityTests
     {
         var config = new Terrain.TerrainConfig { WaterLevel = 0f };
         var field = new Terrain.TerrainField(config);
-        using var borrow = field.View.Handle.Borrow();
+        using var borrow = field.View.BorrowDocumentForTests();
         ulong token = borrow.Token;
         ulong before = Generation(token);
 

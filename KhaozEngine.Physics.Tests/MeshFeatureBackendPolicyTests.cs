@@ -6,11 +6,10 @@ namespace KhaozEngine.Tests.Physics;
 
 public class MeshFeatureBackendPolicyTests
 {
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void CompetingDistantWitnessesFollowTheBackendsFeatureReductionPolicy(bool candidate)
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void CompetingDistantWitnessesSelectTheNearestFace()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         const float upper = 1f / 32, far = -1f / 256;
         Vector3[] points =
         [
@@ -24,11 +23,8 @@ public class MeshFeatureBackendPolicyTests
         var result = ((IPhysicsCapsuleFeatures)world).QueryCapsuleFeature(read, floor, new(9f / 16, 0),
             Pose.At(new(0, 9f / 16, 0)), 0.01f, faces);
 
-        Assert.Equal(candidate ? CapsuleFeatureStatus.Complete : CapsuleFeatureStatus.Unresolved, result.Status);
-        if (candidate)
-        {
-            Assert.Equal(Vector3.Zero, result.GeometryPoint);
-            Assert.Equal(2, Assert.Single(faces[..result.Written]).FaceId);
-        }
+        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        Assert.Equal(Vector3.Zero, result.GeometryPoint);
+        Assert.Equal(2, Assert.Single(faces[..result.Written]).FaceId);
     }
 }

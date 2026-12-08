@@ -1,6 +1,7 @@
 #include "gpu/metal/api.hpp"
 #include "gpu_metal_checkpoint_gate.hpp"
 #include "gpu_metal_event_gate.hpp"
+#include "gpu_metal_fixture.hpp"
 #include "gpu_registry_test_access.hpp"
 #include "gpu_test_device.hpp"
 
@@ -80,9 +81,100 @@ class metal_completion_fixture {
     khaoz_gpu_handle fence{};
 };
 
+void release_held_completion(const metal_fixture& fixture, const completion_checkpoint_test_gate& gate) {
+    gate.wait_until_entered();
+    uint32_t complete{1};
+    const auto status = khaoz_gpu_device_wait(fixture.owner, 0, &complete, nullptr);
+    gate.release();
+    ok(status);
+    CHECK(complete == 0);
+}
+
+void require_signaled_with_registry_busy(const metal_fixture& fixture, khaoz_gpu_handle fence) {
+    khaoz_status status{};
+    uint32_t signaled{};
+    REQUIRE(registry_test_access::completes_with_gate_held(
+        registry(), [&] { status = khaoz_gpu_fence_signaled(fixture.owner, fence, &signaled, nullptr); }));
+    ok(status);
+    CHECK(signaled == 1);
+}
+
 } // namespace
 
 TEST_SUITE("GpuMetal") {
+    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2134
+    TEST_CASE("MetalIdleReadbackSurvivesRegistryContention") {
+        metal_fixture fixture;
+        const auto commands = fixture.list();
+        const auto fence = fixture.fence();
+        const auto staging = fixture.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
+        constexpr uint32_t payload = 0x527c9b20;
+        ok(khaoz_gpu_commands_begin(fixture.owner, commands, nullptr));
+        ok(khaoz_gpu_commands_update_buffer(fixture.owner, commands, staging, 0, &payload, sizeof(payload), nullptr));
+        ok(khaoz_gpu_commands_end(fixture.owner, commands, nullptr));
+
+        const auto candidate = device_for(fixture.owner);
+        const completion_checkpoint_test_gate gate(candidate->route().before_signal_for_tests());
+        ok(khaoz_gpu_submit(fixture.owner, commands, &fence, 1, nullptr));
+        release_held_completion(fixture, gate);
+        fixture.wait();
+
+        khaoz_status status{};
+        uint32_t complete{}, bytes{};
+        REQUIRE(registry_test_access::completes_with_gate_held(registry(), [&] {
+            status =
+                khaoz_gpu_buffer_try_read(fixture.owner, staging, fence, 0, &bytes, sizeof(bytes), &complete, nullptr);
+        }));
+        ok(status);
+        REQUIRE(complete == 1);
+        CHECK(bytes == payload);
+    }
+
+    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2134
+    TEST_CASE("MetalIdleUploadFenceSurvivesRegistryContention") {
+        metal_fixture fixture;
+        const auto commands = fixture.list();
+        const auto fence = fixture.fence();
+        auto description = record<khaoz_gpu_texture_desc>();
+        description.width = description.height = description.array_layers = description.mip_levels =
+            description.sample_count = 1;
+        description.format = abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM);
+        description.usage = abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
+        khaoz_gpu_handle texture{};
+        ok(khaoz_gpu_texture_create(fixture.owner, &description, &texture, nullptr));
+        auto region = record<khaoz_gpu_texture_region>();
+        region.width = region.height = 1;
+        constexpr uint32_t pixel = 0xff1256c0;
+        ok(khaoz_gpu_texture_update(fixture.owner, texture, &region, &pixel, sizeof(pixel), nullptr));
+        ok(khaoz_gpu_commands_begin(fixture.owner, commands, nullptr));
+        ok(khaoz_gpu_commands_end(fixture.owner, commands, nullptr));
+
+        const auto candidate = device_for(fixture.owner);
+        const completion_checkpoint_test_gate gate(candidate->route().before_signal_for_tests());
+        ok(khaoz_gpu_submit(fixture.owner, commands, &fence, 1, nullptr));
+        release_held_completion(fixture, gate);
+        fixture.wait();
+        require_signaled_with_registry_busy(fixture, fence);
+    }
+
+    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2134
+    TEST_CASE("MetalCompletedFencePollSurvivesRegistryContentionWithoutAnIdleWait") {
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        metal_fixture fixture;
+        const auto commands = fixture.list();
+        const auto fence = fixture.fence();
+        ok(khaoz_gpu_commands_begin(fixture.owner, commands, nullptr));
+        ok(khaoz_gpu_commands_end(fixture.owner, commands, nullptr));
+        const auto buffer = list_for(fixture.owner, commands)->work->commands;
+
+        const auto candidate = device_for(fixture.owner);
+        const completion_checkpoint_test_gate gate(candidate->route().before_signal_for_tests());
+        ok(khaoz_gpu_submit(fixture.owner, commands, &fence, 1, nullptr));
+        release_held_completion(fixture, gate);
+        buffer->waitUntilCompleted();
+        require_signaled_with_registry_busy(fixture, fence);
+    }
+
     TEST_CASE("MetalTimestampLossDuringClockSamplingSkipsTheCounterRead") {
         metal_completion_fixture device;
         const auto pool = device.timestamps();

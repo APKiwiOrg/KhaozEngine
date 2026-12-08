@@ -51,11 +51,8 @@ class handles {
     }
 
     template <class T> std::shared_ptr<T> try_get(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) {
-        std::unique_lock lock(mutex_, std::try_to_lock);
-        if (!lock)
-            return {};
         inspect(owner, id, kind);
-        return std::static_pointer_cast<T>(slots_.get(id));
+        return std::static_pointer_cast<T>(slots_.try_pin(id));
     }
 
     handle_record inspect(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) const {

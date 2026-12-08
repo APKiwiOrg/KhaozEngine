@@ -474,8 +474,8 @@ order. Recorded uniform uploads snapshot the caller's bytes and write the list's
 order. Aligned writes use a blit, and partial words use a private byte-copy kernel. Begin refuses when the
 queue's command-buffer slots are occupied so an unsubmitted recording cannot keep another Begin parked in
 Metal during teardown. Each fence targets one commit on the queue. Reset clears the target while the earlier
-work can still complete. A finite idle wait caps GPU waiting and declines admission when the queue or registry
-gate is busy.
+work can still complete. A finite idle wait caps GPU waiting and declines admission when the queue, device
+state or device handle slot is busy.
 Ordinary read maps drain submitted work. A uniform segment claim waits for its owner's receipt to publish
 or be canceled on loss. Once published, the claim waits through the contiguous completion prefix for that
 receipt before replaying deferred device writes. Receipt publication wakes the claim even while the submit
@@ -503,8 +503,10 @@ check the native pixel format pair before encoding. Combined depth and stencil u
 requires separate native planes.
 
 Private image uploads accumulate in the device setup batch. A submission commits setup in front of
-its own work. A drain reserves one submitted prefix and its pending setup, then waits on that prefix within
-the supplied budget. A setup receipt retains its image and upload buffer through completion. Healthy
+its own work. A drain reserves one submitted prefix and its pending setup, then waits for their completion
+handlers to signal the receipts within the supplied budget. Fence polls and fenced buffer reads take
+nonblocking leases on the relevant handle slots and device state. The receipts remain observable while
+another device uses the registry. A setup receipt retains its image and upload buffer through completion. Healthy
 teardown waits for the submitted prefix and abandons setup after revoking the device's handles.
 Direct staging uploads write Shared memory. A mixed image and staging copy tracks only the accessed rows,
 so an update in the row gaps can proceed. Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
@@ -819,7 +821,7 @@ attaches a fence to each timestamped submission and drains that fence alongside 
 timeline. It retains the recording and its query storage until the fence signals. Present fences
 remain with window close. Successful drains collect recordings through their captured timeline value. Driver submission and destruction run as CPU work outside the wait budget.
 Finite drains leave validation delivery for a blocking call. Fence polls and fenced buffer readback
-return not-ready if the registry or device is busy. Buffer readback validates token generations,
+return not-ready if a required handle slot or device is busy. Buffer readback validates token generations,
 ownership, the staging window and device fault status before trying either lock. A busy buffer
 read leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Fence polls, fenced texture

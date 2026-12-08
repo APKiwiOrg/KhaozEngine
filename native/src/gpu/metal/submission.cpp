@@ -155,6 +155,7 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
       static_cast<void>(setup_keepalive);
       if (timestamp_keepalive)
           timestamp_keepalive->timestamp_keepalive.reset();
+      completion->before_signal_for_tests().pause();
       signal->signal();
     });
     if (route().lost())

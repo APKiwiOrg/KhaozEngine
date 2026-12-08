@@ -2,6 +2,7 @@
 
 #include "cocoa_host_call.hpp"
 #include "gpu/abi.hpp"
+#include "test_checkpoint.hpp"
 
 #include <atomic>
 #include <dispatch/dispatch.h>
@@ -89,12 +90,14 @@ class completion_route {
     int32_t fault() const noexcept { return code_.load(); }
     bool lost() const noexcept { return fault() != 0; }
     void require_live() const;
+    test_checkpoint& before_signal_for_tests() noexcept { return before_signal_; }
 
   private:
     std::mutex publication_;
     khaoz_gpu_handle owner_{};
     std::atomic_int32_t code_{};
     std::atomic_bool enabled_{true};
+    test_checkpoint before_signal_;
 };
 
 class wait_budget {

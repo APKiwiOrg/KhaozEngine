@@ -7,6 +7,7 @@
 #include <atomic>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <optional>
 #include <utility>
@@ -58,6 +59,7 @@ class handle_slots {
         entry.owner.store(record.owner);
         entry.properties.store(record.properties |
                                (counters != nullptr ? static_cast<uint32_t>(handle_flag::counters) : 0u));
+        const std::lock_guard lock(entry.value_gate);
         entry.value = std::move(value);
         entry.token.store(token);
         return token;
@@ -82,6 +84,16 @@ class handle_slots {
     }
 
     std::shared_ptr<void> get(khaoz_gpu_handle id) const { return at(index_of(id)).value; }
+
+    std::shared_ptr<void> try_pin(khaoz_gpu_handle id) const {
+        const auto* entry = find(id);
+        if (entry == nullptr)
+            return {};
+        const std::unique_lock lock(entry->value_gate, std::try_to_lock);
+        if (!lock || entry->token.load() != id)
+            return {};
+        return entry->value;
+    }
 
     std::shared_ptr<void> remove(khaoz_gpu_handle id) noexcept { return recycle(index_of(id)); }
 
@@ -124,6 +136,7 @@ class handle_slots {
         std::atomic_uint64_t token{};
         std::atomic_uint64_t owner{};
         std::atomic_uint64_t properties{};
+        mutable std::mutex value_gate;
         std::shared_ptr<void> value;
         std::unique_ptr<device_counter_values> counters;
         uint32_t generation{};
@@ -163,6 +176,7 @@ class handle_slots {
 
     std::shared_ptr<void> recycle(uint32_t index) noexcept {
         auto& entry = at(index);
+        const std::lock_guard lock(entry.value_gate);
         entry.token.store(0);
         if (entry.generation != std::numeric_limits<uint32_t>::max()) {
             entry.next_free = free_;

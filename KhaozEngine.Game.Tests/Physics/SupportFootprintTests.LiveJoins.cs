@@ -3,7 +3,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
@@ -259,7 +258,7 @@ public partial class SupportFootprintTests
     static Footprint Publish(IPhysicsWorld receiver, IPhysicsQueryLease lease, in SupportFootprintRequest request,
         bool certificationJoins, (SupportPolygon Polygon, SupportFootprintMember Value)[] admitted)
     {
-        var collector = new SupportFootprintCollector();
+        var collector = new SupportFootprintProof();
         Assert.True(collector.Begin(request));
         collector.SeedMembersForTests(admitted);
         var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];

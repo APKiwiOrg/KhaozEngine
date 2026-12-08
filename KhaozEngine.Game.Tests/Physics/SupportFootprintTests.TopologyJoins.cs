@@ -3,7 +3,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
@@ -91,11 +90,8 @@ public partial class SupportFootprintTests
             }
         Assert.True(topsJoined, "The two top faces meeting along x = 0 are not joined.");
         Assert.True(crossStatic > 0 && sameStatic > 0, $"{sameStatic} same-static and {crossStatic} cross-static joins.");
-        // Box faces join only where they share an edge, so every same-static join is a topology join and every
-        // join across the two statics stays geometric.
-        bool retainedTopology = scene.Physics is BepuPhysicsWorld;
-        Assert.Equal(retainedTopology ? sameStatic : 0, warm.TopologyJoins);
-        Assert.Equal(retainedTopology ? crossStatic : sameStatic + crossStatic, warm.JoinsProved);
+        Assert.Equal(0, warm.TopologyJoins);
+        Assert.Equal(sameStatic + crossStatic, warm.JoinsProved);
         Assert.Equal(cold with { WorldFormBuilds = 0 }, warm);
 
         SupportQueryDiagnostics.Reset();
@@ -148,10 +144,8 @@ public partial class SupportFootprintTests
             }
         Assert.True(topsJoined, "The two top faces meeting along x = 0 are not joined.");
         Assert.True(crossLeaf > 0 && sameLeaf > 0, $"{sameLeaf} same-leaf and {crossLeaf} cross-leaf joins.");
-        // Every same-leaf join comes from the leaf's captured topology, and no join across the two leaves does.
-        bool retainedTopology = scene.Physics is BepuPhysicsWorld;
-        Assert.Equal(retainedTopology ? sameLeaf : 0, warm.TopologyJoins);
-        Assert.Equal(retainedTopology ? crossLeaf : sameLeaf + crossLeaf, warm.JoinsProved);
+        Assert.Equal(0, warm.TopologyJoins);
+        Assert.Equal(sameLeaf + crossLeaf, warm.JoinsProved);
         Assert.Equal(cold with { WorldFormBuilds = 0 }, warm);
 
         SupportQueryDiagnostics.Reset();

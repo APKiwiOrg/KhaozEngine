@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
+using Xunit;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
 using BepuPhysics;
 using BepuPhysics.Collidables;
@@ -17,6 +19,8 @@ namespace KhaozEngine.Tests.Physics;
 
 internal sealed partial class SupportFootprintScene
 {
+    internal SupportFootprintScene(bool candidate) : this(PhysicsBackendWorlds.Create(candidate, Vector3.Zero)) { }
+
     internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
 
     void CaptureAuthored(JoltPhysicsWorld world, StaticHandle owner, PhysicsShape shape, Pose pose)
@@ -114,7 +118,7 @@ internal sealed partial class SupportFootprintScene
 
 internal static partial class SupportFootprintScenes
 {
-    internal static SupportFootprintResult PublishTestFootprint(SupportFootprintCollector collector,
+    internal static SupportFootprintResult PublishTestFootprint(SupportFootprintProof collector,
         IPhysicsWorld receiver, IPhysicsQueryLease lease, Span<SupportFootprintMember> members, Span<ulong> joins,
         bool certificationJoins)
     {
@@ -124,5 +128,49 @@ internal static partial class SupportFootprintScenes
             payload.AxisVerdict, payload.FootVerdict);
         collector.CopyTo(members, joins, default);
         return result;
+    }
+}
+
+public partial class SupportFootprintTests
+{
+    // The idle footprint collector of the world's only query scratch. Every operation restores its collector
+    // before returning, so this holds between queries even while a lease is open.
+    internal static SupportFootprintCollector FootprintScratch(BepuPhysicsWorld world) =>
+        Assert.Single(ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed()).Footprints.Idle!;
+
+    internal static BepuPhysics.Simulation SimulationOf(BepuPhysicsWorld world) =>
+        world.SimulationForTests;
+
+    internal static IReadOnlyDictionary<int, (BepuPhysics.StaticHandle Handle, BepuPhysics.Collidables.TypedIndex Shape)> HandlesOf(BepuPhysicsWorld world) =>
+        world.StaticHandlesForTests;
+
+    static List<SupportPolygon> CapturedPolygons(SupportFootprintScene scene, SupportFootprintRequest request)
+    {
+        var simulation = scene.World.SimulationForTests;
+        var handles = scene.World.StaticHandlesForTests;
+        var polygons = new List<SupportPolygon>();
+        var pool = new SupportPolygonPool();
+        var scratch = new CapsuleFeatureCaptureScratch();
+        var leaves = new List<CapsuleFeaturePolyhedron>();
+        Assert.True(SupportFootprintBounds.TryCreate(request, out var bounds));
+        foreach (var (owner, installed) in handles)
+        {
+            simulation.Statics.GetDescription(installed.Handle, out StaticDescription description);
+            if (SupportNeighborhoodMesh.IsMesh(description.Shape))
+                Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodMesh.Polygons(simulation,
+                    description.Shape, description.Pose, new StaticHandle(owner), FeaturePoint.Exact(new Vector3(0, bounds.Minimum.Y, 0)),
+                    FeaturePoint.Exact(new Vector3(0, bounds.Maximum.Y, 0)),
+                    [bounds.Minimum.X, bounds.Minimum.Y, bounds.Minimum.Z],
+                    [bounds.Maximum.X, bounds.Maximum.Y, bounds.Maximum.Z], GeometryInterval.Exact(1), [], pool, polygons, exactZeroProducts: true));
+            else
+            {
+                scratch.Reset();
+                Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodPolyhedra.Capture(simulation,
+                    description.Shape, description.Pose, scratch, leaves));
+                foreach (var leaf in leaves) SupportPolygons.Polygons(new StaticHandle(owner), leaf, pool, polygons, footprint: true);
+            }
+        }
+        Assert.NotEmpty(polygons);
+        return polygons;
     }
 }

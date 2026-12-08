@@ -19,60 +19,15 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    public static IEnumerable<object[]> RepresentedCurvedRows() => PhysicsBackendWorlds.WithBackends(
+    public static IEnumerable<object[]> RepresentedCurvedRows() =>
         from capsule in new[] { false, true }
         from aboutX in new[] { false, true }
         from sign in new[] { -1, 1 }
-        select new object[] { capsule, aboutX, sign });
+        select new object[] { capsule, aboutX, sign };
 
     [Theory, MemberData(nameof(RepresentedCurvedRows)), Trait("Category", "PhysicsParity")]
-    public void RepresentedCurvedColumnFeedsEverySupportRole(bool capsule, bool aboutX, int sign, bool candidate)
-    {
-        if (candidate)
-        {
-            AuditHorizontalCurvedSource(capsule, aboutX, sign);
-            return;
-        }
-        Quaternion rotation = Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, MathF.PI / 2);
-        foreach (float radius in new[] { 0.1f, 0.15f, 0.3f })
-            for (int layout = 0; layout < 3; layout++)
-            {
-                using var scene = new SupportFootprintScene(candidate);
-                scene.Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
-                StaticHandle owner = layout == 0 ? InstallLyingLog(scene, capsule, radius, rotation) :
-                    InstallLyingLogCompound(scene, capsule, radius, rotation, layout == 2);
-                int leafId = layout == 2 ? 1 : 0;
-                SupportCurvedLeaf leaf = CheckRepresentedCapture(scene, owner, leafId);
-                int side = leafId * SupportNeighborhoodOracle.TangentLeafStride + SupportCurvedGeometry.Side;
-                using var lease = scene.World.AcquireQueryReadLease();
-                // Flank, crest and one end. Longitudinal coordinates follow the installed axis.
-                foreach ((float across, float along) in new[] { (sign * 0.25f, 0f), (0f, 0f), (0f, sign * 0.55f) })
-                {
-                    var query = LyingLogQuery(radius, aboutX, across);
-                    query = query with { Axis = aboutX ? new(across, along) : new(along, across) };
-                    SupportFootprintResult result = CheckRepresentedFootprint(scene, owner, leaf,
-                        FootSupport.DescribeFootprint(query), lease, out SupportFootprintMember[] members);
-                    if (along != 0) continue;
-                    SupportFootprintMember member = Assert.Single(members, m => m.ElementId == side);
-                    int expectedRawElementId = side;
-                    Assert.Equal(expectedRawElementId, member.ElementId);
-                    bool axisMeetsLog = Math.Abs(across) <= radius;
-                    Assert.Equal(axisMeetsLog ? 2 : 1, member.WitnessCount);
-                    Assert.Equal(axisMeetsLog ? SupportWitnessRole.Axis : SupportWitnessRole.Footprint, member.First.Role);
-                    if (axisMeetsLog) Assert.Equal(SupportWitnessRole.Footprint, member.Second.Role);
-                    // The proposal probe's lowest point lies at or below the highest certified point under its disc.
-                    Assert.Equal(SupportProposalStatus.Contact, result.FootVerdict.Status);
-                    Assert.True(result.FootVerdict.LowestLower <= result.FootVerdict.LowestUpper);
-                    Assert.True(result.FootVerdict.LowestLower <= members.Max(m => m.DiscHeightUpper));
-                    SupportSample sample = FootSupport.Find(null, scene.World, lease, query);
-                    Assert.Equal(SupportStatus.Walkable, sample.Status);
-                    Assert.Equal(owner, sample.Static);
-                    Assert.Equal(expectedRawElementId, sample.FeatureId);
-                    Assert.InRange(sample.HeightError, 0f, 0.0005f);
-                }
-                CheckRepresentedTangents(scene, owner, lease, new(0, 2 * radius, 0), side);
-            }
-    }
+    public void RepresentedCurvedColumnFeedsEverySupportRole(bool capsule, bool aboutX, int sign) =>
+        AuditHorizontalCurvedSource(capsule, aboutX, sign);
 
     static void AuditHorizontalCurvedSource(bool capsule, bool aboutX, int sign)
     {
@@ -80,7 +35,7 @@ public partial class SupportFootprintTests
         foreach (float radius in new[] { 0.1f, 0.15f, 0.3f })
             for (int layout = 0; layout < 3; layout++)
             {
-                using var world = PhysicsBackendWorlds.Create(true, Vector3.Zero);
+                using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
                 world.AddStatic(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
                 PhysicsShape log = capsule ? new CapsuleShape(radius, 1) : new CylinderShape(radius, 1);
                 var centre = new Vector3(0, radius, 0);

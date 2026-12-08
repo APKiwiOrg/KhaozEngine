@@ -4,7 +4,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 using V = KhaozEngine.Tests.Physics.InstalledPoseOracle.V;
@@ -13,15 +12,15 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    public static IEnumerable<object[]> YawCratePartitions() => PhysicsBackendWorlds.WithBackends(
-        [[FootprintPartition.Boxes], [FootprintPartition.Hulls], [FootprintPartition.Mesh]]);
+    public static IEnumerable<object[]> YawCratePartitions() =>
+        [[FootprintPartition.Boxes], [FootprintPartition.Hulls], [FootprintPartition.Mesh]];
 
     [Theory, MemberData(nameof(YawCratePartitions))]
     [Trait("Category", "PhysicsParity")]
-    public void YawCrateAtInclusiveBandUpperMatchesOracle(FootprintPartition partition, bool candidate)
+    public void YawCrateAtInclusiveBandUpperMatchesOracle(FootprintPartition partition)
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         Vector3 axis = InstallYawCrate(scene, partition);
         var request = Request(x: axis.X, z: axis.Z, upper: 0.25);
         using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
@@ -35,15 +34,14 @@ public partial class SupportFootprintTests
         Assert.Equal(0.25, result.AxisVerdict.LowestUpper);
         Assert.Equal(0.25, result.FootVerdict.LowestLower);
         Assert.Equal(0.25, result.FootVerdict.LowestUpper);
-        if (!candidate) AssertSourceFallbacks();
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void YawCrateAtInclusiveBandLowerMatchesOracle(bool candidate)
+    public void YawCrateAtInclusiveBandLowerMatchesOracle()
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         Vector3 axis = InstallYawCrate(scene, FootprintPartition.Boxes);
         var request = Request(x: axis.X, z: axis.Z, lower: 0.25);
         using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
@@ -53,17 +51,16 @@ public partial class SupportFootprintTests
         CheckQueryOracle(scene, request, result, members, joins);
         Assert.Equal(0.25, result.FootVerdict.LowestLower);
         Assert.Equal(0.25, result.FootVerdict.LowestUpper);
-        if (!candidate) AssertSourceFallbacks();
     }
 
-    public static IEnumerable<object[]> CrateOrders() => PhysicsBackendWorlds.WithBackends([[false], [true]]);
+    public static IEnumerable<object[]> CrateOrders() => [[false], [true]];
 
     [Theory, MemberData(nameof(CrateOrders))]
     [Trait("Category", "PhysicsParity")]
-    public void HorizontalBandFallbackRetainsEveryContactMaximum(bool lowerFirst, bool candidate)
+    public void HorizontalBandFallbackRetainsEveryContactMaximum(bool lowerFirst)
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         Vector3 axis = InstallYawCrate(scene, FootprintPartition.Boxes, lowerFirst ? 0.24995f : 0.25f);
         InstallYawCrate(scene, FootprintPartition.Boxes, lowerFirst ? 0.25f : 0.24995f);
         var request = Request(x: axis.X, z: axis.Z, upper: 0.25);
@@ -77,15 +74,14 @@ public partial class SupportFootprintTests
         Assert.Equal(0.25, result.AxisVerdict.LowestUpper);
         Assert.Equal(0.25, result.FootVerdict.LowestLower);
         Assert.Equal(0.25, result.FootVerdict.LowestUpper);
-        if (!candidate) AssertSourceFallbacks();
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void YawCrateJustAboveBandKeepsCertifiedRefusal(bool candidate)
+    public void YawCrateJustAboveBandKeepsCertifiedRefusal()
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         float top = MathF.BitIncrement(0.25f);
         Vector3 axis = InstallYawCrate(scene, FootprintPartition.Boxes, top);
         var request = Request(x: axis.X, z: axis.Z, upper: 0.25);
@@ -98,33 +94,24 @@ public partial class SupportFootprintTests
         Assert.True(result.FootVerdict.LowestLower > request.BandUpper);
         Assert.Equal(SupportStatus.Refused, FootSupport.Find(null, null, scene.Physics, lease,
             new(new(axis.X, axis.Z), 0, request.Radius, 0.25f, 0.4f, request.CosMaxSlope)).Status);
-        if (!candidate) AssertSourceFallbacks();
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void RepresentedSourceContactBandMatchesIndependentRationalVerdict(bool candidate)
+    public void RepresentedSourceContactBandMatchesIndependentRationalVerdict()
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f);
         var mesh = new TriangleMeshShape([new(-2, 0, -2), new(2, 0, -2), new(2, 0, 2), new(-2, 0, 2)],
             [0, 1, 2, 0, 2, 3]);
         var pose = new Pose(new(0, 0.125f, 0), rotation);
-        if (candidate) SupportFootprintSourceFixture.InstallPolyhedron(scene, mesh, pose);
-        else scene.Install(mesh, pose);
+        SupportFootprintSourceFixture.InstallPolyhedron(scene, mesh, pose);
         var real = InstalledPoseOracle.Real(rotation);
         var represented = InstalledPoseOracle.Represented(rotation);
         R xx = real.X.X < represented.X.X ? real.X.X : represented.X.X;
         R yLow = real.X.Y < represented.X.Y ? real.X.Y : represented.X.Y;
         R yHigh = real.X.Y > represented.X.Y ? real.X.Y : represented.X.Y;
-        if (!candidate)
-        {
-            Assert.True(BepuInstalledPose.TryCreate(new BepuPhysics.RigidPose(pose.Position, rotation), out var legacy));
-            Assert.Equal(R.From(legacy.X.X.Bounds.Lower), xx);
-            Assert.Equal(R.From(legacy.X.Y.Bounds.Lower), yLow);
-            Assert.Equal(R.From(legacy.X.Y.Bounds.Upper), yHigh);
-        }
         OracleFace Sample(R xy)
         {
             V Transform(float x, float z) => new(xx * R.From(x), xy * R.From(x) + R.From(0.125), R.From(z));
@@ -205,8 +192,7 @@ public partial class SupportFootprintTests
             _ => new TriangleMeshShape(corners, [2, 3, 7, 2, 7, 6, 0, 4, 6, 0, 6, 2]),
         };
         var pose = new Pose(new(0, top - 0.125f, 0), rotation);
-        if (scene.Physics is BepuPhysicsWorld) scene.Install(shape, pose);
-        else SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, pose);
+        SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, pose);
         return Vector3.Transform(new Vector3(-0.2f, 0, 0), rotation);
     }
 }

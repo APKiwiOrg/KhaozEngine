@@ -249,11 +249,11 @@ public partial class SupportFootprintTests
         Member(request, Polygon([new(x, -0.1f, -0.1f), new(x, 0.1f, -0.1f), new(x, 0.1f, 0.1f),
             new(x, -0.1f, 0.1f)], out _, upward: false), reference, out rejects);
 
-    [ThreadStatic] static SupportFootprintCollector? t_memberCollector;
+    [ThreadStatic] static SupportFootprintProof? t_memberCollector;
 
-    static SupportFootprintCollector Resting(in SupportFootprintRequest request, int index)
+    static SupportFootprintProof Resting(in SupportFootprintRequest request, int index)
     {
-        SupportFootprintCollector collector = t_memberCollector ??= new();
+        SupportFootprintProof collector = t_memberCollector ??= new();
         Assert.True(collector.Begin(request));
         SupportFootprintProposal proposal = index == 0 ? request.AxisProposal : request.FootProposal;
         float distance = proposal.Start.Position.Y - proposal.Probe.Radius - proposal.Probe.Length / 2;
@@ -282,7 +282,7 @@ public partial class SupportFootprintTests
     static GeometrySign Member(in SupportFootprintRequest request, SupportPolygon polygon, bool reference,
         out long rejects, int index = 0)
     {
-        SupportFootprintCollector collector = Resting(request, index);
+        SupportFootprintProof collector = Resting(request, index);
         bool enabled = SupportQueryDiagnostics.Enabled;
         SupportQueryDiagnostics.Enable(true);
         SupportQueryDiagnostics.Reset();

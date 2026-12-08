@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -25,25 +24,17 @@ public sealed class SupportRecordContractTests
         Assert.Equal(24, Unsafe.SizeOf<CapsuleIncidentFace>());
     }
 
-    public static IEnumerable<object[]> RecordCases()
-    {
-        foreach (object[] backend in PhysicsBackendWorlds.Backends())
-        {
-            yield return [backend[0], false];
-            yield return [backend[0], true];
-        }
-    }
-
     [Theory]
     [Trait("Category", "PhysicsParity")]
     [Trait("Issue", "2051")]
-    [MemberData(nameof(RecordCases))]
-    public void PublishedRecordsEqualValuesRebuiltFromTheirPublicMembers(bool candidate, bool curvedLedge)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PublishedRecordsEqualValuesRebuiltFromTheirPublicMembers(bool curvedLedge)
     {
         const float ledgeX = 4;
         const float top = 0.5f;
         const float band = 0.0001f;
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle step = world.AddStatic(new BoxShape(new(0.5f, top * 0.5f, 0.5f)),
             Pose.At(new(0, top * 0.5f, 0)));
         StaticHandle ledge = world.AddStatic(new SphereShape(top), Pose.At(new(ledgeX, 0, 0)));

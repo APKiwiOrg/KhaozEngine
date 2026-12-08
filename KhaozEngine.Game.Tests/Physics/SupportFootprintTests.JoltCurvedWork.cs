@@ -57,7 +57,7 @@ public partial class SupportFootprintTests
 
     static void JoltCurvedWorkRefusesBeforePublishingEitherSpan()
     {
-        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new BoxShape(new(1, 0.25f, 1)), Pose.At(new(0, -0.25f, 0)));
         world.AddStatic(new CylinderShape(0.3f, 2),
             new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
@@ -99,7 +99,7 @@ public partial class SupportFootprintTests
 
     static void JoltCurvedWorkObserverRestoresNestedScopes()
     {
-        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
         using var lease = world.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
@@ -146,7 +146,7 @@ public partial class SupportFootprintTests
 
     static void JoltCurvedWorkConcurrentObserversStayIndependent()
     {
-        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
         using var barrier = new Barrier(2);
         using var reader = new ThreadLocal<int>();

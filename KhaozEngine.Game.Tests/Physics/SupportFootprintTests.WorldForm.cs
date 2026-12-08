@@ -407,34 +407,11 @@ public partial class SupportFootprintTests
         Assert.NotSame(form, scene.Form(owner));
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void RebuiltWorldMatchesReference(bool candidate)
+    public void RebuiltWorldMatchesReference()
     {
-        if (candidate)
-        {
-            CompareAuthoredColdWarmAndRebuiltWorlds();
-            return;
-        }
-
-        using var counters = new WorldFormCounters();
-        foreach (SupportCostRow row in CostRows())
-        {
-            SupportSample first, warm, rebuilt;
-            using (var scene = new WorldFormScene(row))
-            {
-                first = scene.Checked($"{row.Name} first", out _);
-                warm = scene.Checked($"{row.Name} first warm", out _);
-            }
-            using (var scene = new WorldFormScene(row)) rebuilt = scene.Checked($"{row.Name} rebuilt", out _);
-            SupportFootprintEquivalence.AssertSame(first, warm, row.Name);
-            SupportFootprintEquivalence.AssertSame(first, rebuilt, row.Name);
-        }
-    }
-
-    static void CompareAuthoredColdWarmAndRebuiltWorlds()
-    {
-        using var raised = new SupportFootprintScene(true);
+        using var raised = new SupportFootprintScene();
         SupportFootprintSourceFixture.InstallPolyhedron(raised, new BoxShape(new(2, 1, 2)), Pose.At(new(0, -0.75f, 0)));
         foreach (string kind in new[] { "box", "hull", "mesh" })
         {

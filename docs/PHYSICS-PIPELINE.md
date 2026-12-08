@@ -11,6 +11,12 @@ Movement, streaming and netcode use the dependency-free `KhaozEngine.Physics` se
 native physics library and reports a typed refusal if it cannot load it.
 [Consumer setup and refusal reasons](USING-KHAOZENGINE.md#set-up-jolt)
 
+Jolt runs behind the physics C ABI, so the native core owns rigid-body simulation and scene queries. Movement
+policy stays managed. `KhaozEngine.Locomotion` decides stairs, slopes, ledges, support and water exits from seam
+queries. The adapter does not use Jolt's `CharacterVirtual`, because its own stair and floor adhesion rules would
+change movement feel, prediction, replay and navigation evidence all at once.
+[Jolt CharacterVirtual](https://github.com/jrouwe/JoltPhysics/blob/v5.7.0/Jolt/Physics/Character/CharacterVirtual.h)
+
 ## The flow
 
 ```mermaid

@@ -140,6 +140,33 @@ public sealed class JoltStaticEvidenceCapacityTests
         }
     }
 
+    [NativeFact]
+    public void MapCaptureReturnsEveryFaceAcrossElevenCompleteRegions()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        const int side = 64, regions = 11, facesPerRegion = side * side * 2;
+        var mesh = RegionMesh(side);
+        var owners = new HashSet<StaticHandle>();
+        for (int region = 0; region < regions; region++)
+            owners.Add(world.AddStatic(mesh, Pose.At(new(region * side, 0, 0))));
+        using var lease = world.AcquireQueryReadLease();
+        var captured = new HashSet<(StaticHandle Owner, int Feature)>();
+
+        Assert.Equal(PhysicsEvidenceStatus.Complete, world.CaptureStaticEvidence(lease, new(0, -1, 0),
+            new(regions * side, 1, side), regions * facesPerRegion, Visit));
+        Assert.Equal(regions * facesPerRegion, captured.Count);
+
+        bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+        {
+            Assert.Contains(face.Static, owners);
+            Assert.Equal(0, face.Leaf);
+            Assert.Equal(PhysicsEvidenceKind.Triangle, face.Kind);
+            Assert.InRange(face.Feature, 0, facesPerRegion - 1);
+            Assert.True(captured.Add((face.Static, face.Feature)));
+            return true;
+        }
+    }
+
     private static TriangleMeshShape RegionMesh(int side)
     {
         int row = side + 1;

@@ -223,6 +223,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   drift of a shared edge takes the incident triangle most opposed to the ray. Hit points and distances are unchanged,
   and static evidence rays agree. [#2141](https://github.com/APKiwiOrg/KhaozEngine/issues/2141)
   [#2142](https://github.com/APKiwiOrg/KhaozEngine/issues/2142)
+- Jolt static evidence capture scales its geometry work allowance with the requested feature limit, up to the index
+  limit, so a full-world navigation descent capture completes (Grimhollow's Hollowmere has 280,860 static faces).
+  `PhysicsNavDescentEvidenceException` names its reason and status, and `ColumnX` and `ColumnZ` give the failing
+  column. [#2149](https://github.com/APKiwiOrg/KhaozEngine/issues/2149)
 - `khaoz_physics_read` adds `KHAOZ_RECORD_LEAF_EVIDENCE`, `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE`,
   `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` and `KHAOZ_RECORD_LIVE_ORIGIN`. The leaf selectors return
   `khaoz_leaf_evidence` rows. Rebase preview takes a `khaoz_rebase_evidence` request with the target origin

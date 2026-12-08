@@ -40,6 +40,8 @@ public sealed class ContactTerrainRayFeatureTests
         {
             var refusal = Assert.Throws<PhysicsNavDescentEvidenceException>(() => Capture());
             Assert.Equal(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous, refusal.Reason);
+            Assert.Equal(0, refusal.ColumnX);
+            Assert.Equal(0, refusal.ColumnZ);
             return;
         }
 

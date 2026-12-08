@@ -54,7 +54,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   path. The native presentation observation reports the selected queues and the most recent present call
   separately from any acquire or recreation that follows it.
 - Silk and SDL retain windows when GPU close is inconclusive and retry on the owner thread after `Run()`
-  returns. Closing an exclusive fullscreen Silk window minimizes it when GPU close remains pending.
+  returns. A backend with a bounded close drain checks submitted commands before window or game
+  teardown and retains all resources if the drain is inconclusive. Closing an exclusive fullscreen Silk
+  window minimizes it when GPU close remains pending.
   `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)

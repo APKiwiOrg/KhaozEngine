@@ -42,6 +42,7 @@ jobs:
       build: ${{ steps.plan.outputs.build }}
       water: ${{ steps.plan.outputs.water }}
       physics: ${{ steps.plan.outputs.physics }}
+      native-test-stage: ${{ steps.plan.outputs.native-test-stage }}
       native: ${{ steps.plan.outputs.native }}
       candidate: ${{ steps.plan.outputs.candidate }}
       native-domains: ${{ steps.native-domains.outputs.domains }}
@@ -115,11 +116,12 @@ jobs:
             echo "candidate=$(jq -r '.candidate' <<< "$plan")"
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
             echo "physics=$(jq -r '.physics_rids | length > 0' <<< "$plan")"
+            echo "native-test-stage=$(jq -r '.native_test_rids | length > 0' <<< "$plan")"
             jq -r '.pr_routes | to_entries[] | "pr-\(.key)=\(.value)"' <<< "$plan"
             echo "pr-tooling-suites=$(jq -c '.pr_tooling_suites' <<< "$plan")"
             echo "pr-full=$(jq -r '.pr_full' <<< "$plan")"
             echo "pr-full-skips=$(jq -c '.pr_full_skips' <<< "$plan")"
-            jq -r '(.physics_rids + .pr_physics_rids) | unique[] | "retained-\(.)=true"' <<< "$plan"
+            jq -r '(.native_test_rids + .pr_physics_rids) | unique[] | "retained-\(.)=true"' <<< "$plan"
             echo "retained-proof=$(jq -r '.pr_physics_rids | length > 0' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
           if [[ "$SCOPE_EVENT" == pull_request ]]; then
@@ -263,6 +265,7 @@ jobs:
           python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" \
             --include-candidate-gate --solutions obj/ci-product > "$plan"
           echo "test=$(jq -r '.test_roots | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
+          echo "world-data=$(jq -r '.world_data_tests | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
           for name in sql-catalog sql-accounts sql-server; do
             echo "$name=$(jq -r --arg name "$name" '.overlays | index($name) != null' "$plan")" >> "$GITHUB_OUTPUT"
           done
@@ -270,12 +273,14 @@ jobs:
             echo "$name=$(jq -r --arg name "KhaozEngine.$name.Tests" \
               '.test_roots | any(startswith($name + "/"))' "$plan")" >> "$GITHUB_OUTPUT"
           done
-      - name: Stage native physics for x64 tests
-        if: needs.scope.outputs.physics == 'true'
+      - name: Stage khaoz_native for x64 tests
+        if: needs.scope.outputs.native-test-stage == 'true'
         uses: ./.github/actions/physics-test-stage
         with:
           source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
           rid: linux-x64
+          enable-physics: ${{ needs.scope.outputs.physics }}
+          world-data: ${{ steps.plan.outputs.world-data }}
       - name: Build
         id: build
         if: needs.scope.outputs.build == 'true'

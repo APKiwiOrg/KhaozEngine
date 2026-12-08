@@ -56,7 +56,7 @@ def check_solution_destination_alias(scratch):
     assert projects(alias / 'product.slnx') == selected['build_roots']
 
 
-def check_physics_stage_routing(matcher, rules, scratch):
+def check_test_stage_routing(matcher, rules, scratch):
     for path in (
         'native/src/physics/shapes/shape_store.hpp',
         'native/src/abi/abi_version.cpp',
@@ -74,13 +74,21 @@ def check_physics_stage_routing(matcher, rules, scratch):
     water = plan(False, ['water-kernel'], plan_work)
     assert linux['physics_rids'] == ['linux-x64']
     assert water['physics_rids'] == ['linux-x64', 'osx-arm64']
-    assert plan(False, ['foundation'], plan_work)['physics_rids'] == []
+    foundation = plan(False, ['foundation'], plan_work)
+    assert foundation['physics_rids'] == foundation['native_test_rids'] == []
+    assert water['native_test_rids'] == water['physics_rids']
+    for segment in ('map-doc', 'compile-items-benchmark'):
+        world_data = plan(False, [segment], plan_work)
+        assert world_data['world_data_tests'] == world_data['build_roots']
+        assert world_data['physics_rids'] == []
+        assert world_data['native_test_rids'] == ['linux-x64']
+    assert plan(False, ['compile-map-doc-oracle-harness'], plan_work)['native_test_rids'] == ['linux-x64']
 
     fake = scratch / 'physics-resolver'
     fake.write_text(
         '#!/bin/sh\n'
         'case "$*" in\n'
-        '    "--host --rid linux-x64") ;;\n'
+        '    "--host --rid linux-x64"|"--host --rid linux-x64 --world-data") ;;\n'
         '    "--host --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
@@ -94,10 +102,11 @@ def check_physics_stage_routing(matcher, rules, scratch):
     (stage / 'inventory.json').touch()
     for rid, stage_plan, retained in (
         ('linux-x64', linux, 'yes'),
-        ('linux-x64', linux, 'no'),
-        ('win-x64', {**linux, 'physics_rids': [], 'pr_physics_rids': ['win-x64']}, 'yes'),
+        ('linux-x64', world_data, 'no'),
+        ('linux-x64', world_data, 'yes'),
+        ('win-x64', {**foundation, 'pr_physics_rids': ['win-x64']}, 'yes'),
     ):
-        destination = scratch / f'retained-{rid}-{retained}'
+        destination = scratch / f'retained-{rid}-{retained}-{len(stage_plan["world_data_tests"])}'
         result = subprocess.run(
             ['bash', 'scripts/ci-product-physics-stage.sh', str(destination)],
             input=json.dumps(stage_plan), text=True, capture_output=True, cwd=ROOT,
@@ -259,7 +268,7 @@ def check_resolver_checkout_history():
     consumers = re.compile(r'uses: \./[^\n]*physics-test-stage\b|scripts/(?:resolve-native-stage\.py|ci-product-physics-stage\.sh)\b')
     problems = []
     for name in ('ci', 'cross-platform-gpu', 'gpu-vulkan-sync', 'terrain-format', 'physics-rebase-perf',
-                 'tooling-validation', 'gpu-hosted-bench', 'product-ci'):
+                 'tooling-validation', 'gpu-hosted-bench', 'product-ci', 'foliage-conformance'):
         workflow = (ROOT / f'.github/workflows/{name}.yml').read_text().split('\njobs:\n', 1)[1]
         assert consumers.search(workflow), name
         for job, body in re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', workflow, re.M | re.S):
@@ -694,7 +703,7 @@ def main():
     assert not rules.error, rules.error
     if args.candidate_scope_only:
         with tempfile.TemporaryDirectory() as directory:
-            check_physics_stage_routing(matcher, rules, Path(directory))
+            check_test_stage_routing(matcher, rules, Path(directory))
             check_candidate_native_plans(matcher, rules, Path(directory))
         return
     manifest = json.loads((ROOT / '.github/ci-projects.json').read_text())
@@ -724,7 +733,7 @@ def main():
         check_gpu_scope(matcher, rules, manifest, set(canonical), scratch)
         check_native_call_sites(matcher, rules, manifest, scratch)
         check_registered_native_roots(scratch)
-        check_physics_stage_routing(matcher, rules, scratch)
+        check_test_stage_routing(matcher, rules, scratch)
         check_pr_physics_routes()
         check_physics_load_attestation(scratch)
         check_candidate_native_plans(matcher, rules, scratch)

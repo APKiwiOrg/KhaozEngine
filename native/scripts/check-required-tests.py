@@ -48,6 +48,7 @@ REQUIRED = {
     "managed": set(),
     "managed-worlddata": {
         "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
+        "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
     },
     "showcase-physics": {
         "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionConstructsAJoltWorld",

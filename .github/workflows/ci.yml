@@ -57,6 +57,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - uses: ./.github/actions/physics-test-stage
+        with:
+          world-data: 'true'
+          allow-host-build: 'true'
       - name: Verify architecture and build the headless water projects
         shell: bash
         run: |
@@ -242,9 +245,10 @@ jobs:
           stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only)
           echo "KHAOZ_NATIVE_STAGE=$stage" >> "$GITHUB_ENV"
       - uses: ./.github/actions/physics-test-stage
-        if: (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && env.REUSED_GATE != 'true'
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
           stage: ${{ env.KHAOZ_NATIVE_STAGE }}
+          enable-physics: ${{ env.REUSED_GATE != 'true' }}
       - name: Restore (full)
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: dotnet restore
@@ -390,6 +394,9 @@ jobs:
             -P 'KhaozEngine_CI_Catalog_41!' -C -b -Q "CREATE DATABASE [khaoz-catalog-test-ci]"
       - uses: ./.github/actions/physics-test-stage
         if: steps.affected.outputs.run == 'true'
+        with:
+          world-data: 'true'
+          allow-host-build: 'true'
       - name: Build the server tests
         if: steps.affected.outputs.run == 'true'
         run: |
@@ -587,6 +594,9 @@ jobs:
           done
       - uses: ./.github/actions/physics-test-stage
         if: steps.affected.outputs.run == 'true'
+        with:
+          world-data: 'true'
+          allow-host-build: 'true'
       - name: Build the server tests
         if: steps.affected.outputs.run == 'true'
         run: |

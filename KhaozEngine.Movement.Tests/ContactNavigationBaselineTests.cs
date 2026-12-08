@@ -28,15 +28,14 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
         { "multi-layer-row-bands", "d85b4cfe97c054cc7861df903986a3132d17293087bd91da0577b6d22e42a7d8" },
     };
 
-    public static IEnumerable<object[]> BackendBaselines =>
-        PhysicsBackendWorlds.WithBackends(Baselines.Select(row => row.ToArray()));
+    public static IEnumerable<object[]> BakeCases => Baselines.Select(row => row.ToArray());
 
     [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(BackendBaselines))]
-    public void SerialBakeMatchesNormalizedFullFileBaseline(string fixture, string sha256, bool candidate)
+    [MemberData(nameof(BakeCases))]
+    public void SerialBakeMatchesParallelAndReloadedBytes(string fixture, string sha256)
     {
-        BaselineBake first = BuildFixture(fixture, candidate: candidate);
-        BaselineBake second = BuildFixture(fixture, candidate ? new NavBakeExecution(3) : null, candidate);
+        BaselineBake first = BuildFixture(fixture);
+        BaselineBake second = BuildFixture(fixture, new NavBakeExecution(3));
         Assert.Equal(first.Bake.ProfileNames, second.Bake.ProfileNames);
         foreach (string name in first.Bake.ProfileNames)
             SameGraphBits(first.Bake.GetProfile(name), second.Bake.GetProfile(name));
@@ -44,23 +43,19 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
         Assert.Equal(firstFile, secondFile);
         AssertFixture(fixture, first);
         string actualHash = Convert.ToHexStringLower(SHA256.HashData(firstFile));
-        output.WriteLine($"{fixture} {(candidate ? PhysicsBackend.Jolt : PhysicsBackend.Bepu)}: {actualHash}");
-        if (!candidate) Assert.Equal(sha256, actualHash);
-        else
-        {
-            byte[] serialized = ContactBakeFile.Write(first.Bake);
-            GroundNavigationBake loaded = ContactBakeFile.Load(serialized, first.Expectation);
-            Assert.Equal(serialized, ContactBakeFile.Write(loaded));
-            foreach (string name in first.Bake.ProfileNames)
-                SameGraphBits(first.Bake.GetProfile(name), loaded.GetProfile(name));
-            AssertFixture(fixture, new(loaded, first.Expectation));
-        }
+        output.WriteLine($"{fixture} Jolt: {actualHash}. Recorded Bepu: {sha256}");
+        byte[] serialized = ContactBakeFile.Write(first.Bake);
+        GroundNavigationBake loaded = ContactBakeFile.Load(serialized, first.Expectation);
+        Assert.Equal(serialized, ContactBakeFile.Write(loaded));
+        foreach (string name in first.Bake.ProfileNames)
+            SameGraphBits(first.Bake.GetProfile(name), loaded.GetProfile(name));
+        AssertFixture(fixture, new(loaded, first.Expectation));
     }
 
     internal sealed record BaselineBake(GroundNavigationBake Bake, NavBakeExpectation Expectation);
 
     internal static BaselineBake BuildFixture(string fixture, NavBakeExecution? execution = null,
-        bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) => fixture switch
+        bool candidate = true) => fixture switch
     {
         "low-lip-bank" => LowLipBank(execution, candidate),
         "deck-over-ground" => DeckOverGround(execution, candidate),

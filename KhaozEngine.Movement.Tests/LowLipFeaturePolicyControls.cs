@@ -82,7 +82,7 @@ public class LowLipFeaturePolicyControls
     [Fact]
     public void TwoHundredFiftySeventhActualIncidentFaceRefusesBeforeAnyOutput()
     {
-        // The positive XZ determinants below prove Bepu's upward front convention for every fan triangle.
+        // The positive XZ determinants below prove upward front winding for every fan triangle.
         // The fan is a single exact flat disk. Adding the 257th incident triangle must refuse its source capture.
         var ring = new List<Vector3>(257);
         for (int i = 0; i < 64; i++)

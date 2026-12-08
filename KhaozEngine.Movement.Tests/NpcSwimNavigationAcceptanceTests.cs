@@ -8,7 +8,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Movement;
 
 /// <summary>A real duck baked aquatic over AquaticProfileTests' steep channel, steered by MoveToRange and stepped by
-/// NpcGroundMovement through the Bepu context with its medium and matching ground height.</summary>
+/// NpcGroundMovement through the movement context with its medium and matching ground height.</summary>
 public class NpcSwimNavigationAcceptanceTests
 {
     private const float Dt = 1f / 30f;

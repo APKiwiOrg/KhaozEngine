@@ -398,7 +398,7 @@ public class PhysicsNavCaptureTests
         return world;
     }
 
-    // Bepu refuses nonfinite origins, so this seam fixture represents an invalid provider.
+    // The fixture supplies a nonfinite origin to exercise provider validation.
     // No physics operation is legal before capture rejects its origin.
     private sealed class InvalidOriginWorld(Vector3 origin) : IPhysicsWorld
     {

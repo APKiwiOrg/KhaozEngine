@@ -14,31 +14,26 @@ namespace KhaozEngine.Tests.Movement;
 /// <summary>A nine-cell legacy bake pins query-view penetration behavior through canonical output bytes.</summary>
 public sealed class PenetrationNavigationBaselineTests(ITestOutputHelper output)
 {
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void ExcludedGroundAndEligibleWallKeepCanonicalBakeBytes(bool candidate)
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void ExcludedGroundAndEligibleWallKeepCanonicalBakeBytes()
     {
-        var baseline = Build(candidate);
+        var baseline = Build();
         AssertAdmissions(baseline.Bake.GetProfile("player"));
         byte[] normalized = ContactNavigationBaselineTests.NormalizeFile(baseline);
         string hash = Convert.ToHexStringLower(SHA256.HashData(normalized));
-        output.WriteLine($"{(candidate ? PhysicsBackend.Jolt : PhysicsBackend.Bepu)} canonical bake ({normalized.Length} bytes): {hash}");
-        if (!candidate)
-        {
-            Assert.Equal("8dc879897a4cdfed8602306ff7fc9d7c6d316988270a01de71ee5c55a523bc17", hash);
-            return;
-        }
+        const string historicalBepuHash = "8dc879897a4cdfed8602306ff7fc9d7c6d316988270a01de71ee5c55a523bc17";
+        output.WriteLine($"Jolt canonical bake ({normalized.Length} bytes): {hash}. Recorded Bepu: {historicalBepuHash}");
 
         byte[] file = ContactBakeFile.Write(baseline.Bake);
-        Assert.Equal(file, ContactBakeFile.Write(Build(candidate: true).Bake));
+        Assert.Equal(file, ContactBakeFile.Write(Build().Bake));
         GroundNavigationBake loaded = ContactBakeFile.Load(file, baseline.Expectation);
         Assert.Equal(file, ContactBakeFile.Write(loaded));
         AssertAdmissions(loaded.GetProfile("player"));
     }
 
-    private static ContactNavigationBaselineTests.BaselineBake Build(bool candidate)
+    private static ContactNavigationBaselineTests.BaselineBake Build()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle floor = world.AddStatic(new BoxShape(new Vector3(4f, 0.25f, 4f)),
             Pose.At(new Vector3(0f, -0.25f, 0f)));
         world.AddStatic(new BoxShape(new Vector3(0.05f, 1f, 2f)), Pose.At(new Vector3(0.5f, 1f, 0f)));

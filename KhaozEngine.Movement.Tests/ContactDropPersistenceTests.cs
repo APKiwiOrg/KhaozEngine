@@ -17,28 +17,25 @@ namespace KhaozEngine.Tests.Movement;
 
 public class ContactDropPersistenceTests(ITestOutputHelper output)
 {
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void FormatThreeFullFileMatchesGolden(bool candidate)
+    const string HistoricalBepuDropHash = "fb146348c01b5e09631228d72de835f47a4b5aab3406eaf1637f552b48287112";
+
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void FormatThreeFullFileMatchesParallelAndReloadedBakes()
     {
-        using var fixture = new ContactDropFixture(candidate: candidate);
+        using var fixture = new ContactDropFixture();
         var profile = ContactDropIdentityTests.Profile();
         var expected = new NavBakeExpectation(ContactDropFixture.Options, Sources(), [profile]);
         var bake = GroundNavigationBake.Create(fixture.Capture, Sources(), [profile]);
         byte[] normalized = ContactNavigationBaselineTests.NormalizeFile(new(bake, expected));
         string hash = Convert.ToHexStringLower(SHA256.HashData(normalized));
-        output.WriteLine($"{(candidate ? PhysicsBackend.Jolt : PhysicsBackend.Bepu)} drop bake: {hash}");
-        if (!candidate) Assert.Equal("fb146348c01b5e09631228d72de835f47a4b5aab3406eaf1637f552b48287112", hash);
-        else
-        {
-            byte[] file = Write(bake);
-            using var parallelFixture = new ContactDropFixture(candidate: true);
-            var parallel = GroundNavigationBake.Create(parallelFixture.Capture, expected.Sources, [profile], new NavBakeExecution(3));
-            var loaded = Load(file, expected);
-            Assert.Equal(file, Write(parallel));
-            Assert.Equal(file, Write(loaded));
-            Assert.Contains(loaded.GetProfile("player").Graph.Links, link => link.Kind == NavLinkKind.Drop);
-        }
+        output.WriteLine($"Jolt drop bake: {hash}. Recorded Bepu: {HistoricalBepuDropHash}");
+        byte[] file = Write(bake);
+        using var parallelFixture = new ContactDropFixture();
+        var parallel = GroundNavigationBake.Create(parallelFixture.Capture, expected.Sources, [profile], new NavBakeExecution(3));
+        var loaded = Load(file, expected);
+        Assert.Equal(file, Write(parallel));
+        Assert.Equal(file, Write(loaded));
+        Assert.Contains(loaded.GetProfile("player").Graph.Links, link => link.Kind == NavLinkKind.Drop);
     }
 
     [Fact]

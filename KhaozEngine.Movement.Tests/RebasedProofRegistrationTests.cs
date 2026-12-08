@@ -8,12 +8,11 @@ namespace KhaozEngine.Tests.Movement;
 
 public class RebasedProofRegistrationTests
 {
-    [Theory]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void TranslatedProofKeepsItsRegisteredOwner(bool candidate)
+    public void TranslatedProofKeepsItsRegisteredOwner()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var floor = world.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
         var body = world.AddDynamic(new SphereShape(0.5f), Pose.At(new(0, 5, 0)), new(1));
         world.AddConstraint(ConstraintDescription.BallSocketJoint(ConstraintAttachment.OnBody(body),

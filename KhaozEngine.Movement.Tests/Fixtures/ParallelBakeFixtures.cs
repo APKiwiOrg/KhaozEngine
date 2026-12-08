@@ -10,7 +10,7 @@ using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
-/// <summary>A borrowed movement view that forwards every query to a Bepu view and declares no concurrent reads.
+/// <summary>A borrowed movement view that forwards every query to the selected view and declares no concurrent reads.
 /// <see cref="Fault"/> sees each capsule query's local start position and displacement and may throw. It must be a
 /// pure function of those inputs so its failures do not depend on the schedule. A <paramref name="sourceWorld"/> names a
 /// forwarding world the view reports as its source instead of the inner view's.</summary>

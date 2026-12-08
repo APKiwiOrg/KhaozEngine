@@ -28,6 +28,7 @@ public class ContactDropPersistenceTests(ITestOutputHelper output)
         var bake = GroundNavigationBake.Create(fixture.Capture, Sources(), [profile]);
         byte[] normalized = ContactNavigationBaselineTests.NormalizeFile(new(bake, expected));
         string hash = Convert.ToHexStringLower(SHA256.HashData(normalized));
+        Assert.Equal(JoltNavigationBakePins.Drop, hash);
         output.WriteLine($"Jolt drop bake: {hash}. Recorded Bepu: {HistoricalBepuDropHash}");
         byte[] file = Write(bake);
         using var parallelFixture = new ContactDropFixture();

@@ -21,6 +21,7 @@ public sealed class PenetrationNavigationBaselineTests(ITestOutputHelper output)
         AssertAdmissions(baseline.Bake.GetProfile("player"));
         byte[] normalized = ContactNavigationBaselineTests.NormalizeFile(baseline);
         string hash = Convert.ToHexStringLower(SHA256.HashData(normalized));
+        Assert.Equal(JoltNavigationBakePins.Penetration, hash);
         const string historicalBepuHash = "8dc879897a4cdfed8602306ff7fc9d7c6d316988270a01de71ee5c55a523bc17";
         output.WriteLine($"Jolt canonical bake ({normalized.Length} bytes): {hash}. Recorded Bepu: {historicalBepuHash}");
 

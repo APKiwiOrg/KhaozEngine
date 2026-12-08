@@ -8,7 +8,6 @@ using static KhaozEngine.Tests.Movement.CornerFeatureOracle;
 
 namespace KhaozEngine.Tests.Movement;
 
-// Real installed Bepu geometry shared by correspondence and the separately proposed consumer tests.
 internal sealed class CornerFeatureControlScene : IDisposable
 {
     internal IPhysicsWorld World { get; }
@@ -133,7 +132,9 @@ internal sealed class CornerFeatureControlScene : IDisposable
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(fixture));
         }
-        World = triangles is null ? PhysicsBackendWorlds.CreateDefault(Vector3.Zero) : new BepuPhysicsWorld(Vector3.Zero);
+        World = fixture is "competing" or "ridge"
+            ? new BepuPhysicsWorld(Vector3.Zero)
+            : PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Install(shape, triangles, controls);
     }
 
@@ -142,7 +143,7 @@ internal sealed class CornerFeatureControlScene : IDisposable
     {
         Capsule = capsule;
         Candidate = candidate;
-        World = new BepuPhysicsWorld(Vector3.Zero);
+        World = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Install(Mesh(triangles), triangles, controls);
     }
 
@@ -159,7 +160,18 @@ internal sealed class CornerFeatureControlScene : IDisposable
             Assert.Same(World, Lease.SourceWorld);
             Assert.Same(World, View.SourceWorld);
             Assert.Equal(Vector3.Zero, Lease.Origin);
-            if (triangles is not null) AssertInstalledMesh((BepuPhysicsWorld)World, Pose.Identity, triangles);
+            if (triangles is not null && World is BepuPhysicsWorld bepu)
+                AssertInstalledMesh(bepu, Pose.Identity, triangles);
+            else if (triangles is not null)
+            {
+                Vector3 minimum = new(float.PositiveInfinity), maximum = new(float.NegativeInfinity);
+                foreach (var triangle in triangles)
+                {
+                    minimum = Vector3.Min(minimum, Vector3.Min(triangle.A, Vector3.Min(triangle.B, triangle.C)));
+                    maximum = Vector3.Max(maximum, Vector3.Max(triangle.A, Vector3.Max(triangle.B, triangle.C)));
+                }
+                AssertInstalledMesh(View, Lease, Target, triangles, minimum - Vector3.One, maximum + Vector3.One);
+            }
             Assert.NotEmpty(controls);
             foreach (RayControl control in controls)
             {

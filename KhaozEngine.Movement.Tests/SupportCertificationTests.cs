@@ -5,6 +5,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using static KhaozEngine.Tests.Movement.CornerFeatureOracle;
 using Xunit;
 
@@ -128,7 +129,9 @@ public class SupportCertificationTests
     {
         using var scene = new CornerFeatureControlScene("open");
         Neighborhood neighborhood = Query(scene);
-        Assert.Throws<InvalidOperationException>(() => Certify(scene, (IPhysicsSupportNeighborhood)scene.World, neighborhood));
+        var refusal = Assert.Throws<PhysicsEvidenceCurrentnessException>(() =>
+            Certify(scene, (IPhysicsSupportNeighborhood)scene.World, neighborhood));
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver, refusal.Reason);
     }
 
     [Fact]

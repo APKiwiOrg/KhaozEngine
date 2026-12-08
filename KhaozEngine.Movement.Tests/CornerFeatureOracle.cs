@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -55,7 +56,14 @@ internal static partial class CornerFeatureOracle
         Assert.Equal(normals.Length, result.Written);
         Assert.Equal(0, result.RequiredCapacity);
         features.AssertFeatureCurrent(result, lease);
-        Assert.Throws<InvalidOperationException>(() => ((IPhysicsCapsuleFeatures)world).AssertFeatureCurrent(result, lease));
+        if (world is JoltPhysicsWorld)
+        {
+            var refusal = Assert.Throws<PhysicsEvidenceCurrentnessException>(() =>
+                ((IPhysicsCapsuleFeatures)world).AssertFeatureCurrent(result, lease));
+            Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver, refusal.Reason);
+        }
+        else
+            Assert.Throws<InvalidOperationException>(() => ((IPhysicsCapsuleFeatures)world).AssertFeatureCurrent(result, lease));
         R error = Error(result.PositionErrorMetres, PositionCeiling);
         AssertVectorWithin(result.AxisPoint, axis, error, "axis");
         AssertVectorWithin(result.GeometryPoint, geometry, error, "geometry");

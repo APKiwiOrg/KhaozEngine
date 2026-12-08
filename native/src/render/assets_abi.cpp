@@ -67,7 +67,7 @@ khaoz_status create(khaoz_renderer_token renderer, khaoz_assets_kind kind, const
     if (output == nullptr)
         return output_required(renderer, refusal);
     *output = 0;
-    return with_assets({renderer, kind}, refusal, [&](asset_store& assets) {
+    return with_assets({renderer, static_cast<uint32_t>(kind)}, refusal, [&](asset_store& assets) {
         if (desc == nullptr || desc->size != sizeof(Desc))
             throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
                                 KHAOZ_ASSETS_REASON_DESCRIPTOR_SIZE,

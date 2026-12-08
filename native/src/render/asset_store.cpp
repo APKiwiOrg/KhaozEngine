@@ -46,7 +46,7 @@ template <class Entries> auto require_entry(Entries& entries, resource_token tok
         throw asset_failure{KHAOZ_ERROR_WRONG_KIND,
                             KHAOZ_ASSETS_REASON_KIND,
                             "The renderer asset token has the wrong kind",
-                            {kind, token}};
+                            {static_cast<uint64_t>(kind), token}};
     return require_live_entry(token, entries, kind);
 }
 
@@ -63,7 +63,7 @@ void require_field(bool valid, khaoz_assets_field field, uint64_t expected, uint
         throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
                             KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD,
                             "A renderer asset descriptor field is invalid",
-                            {expected, actual, field}};
+                            {expected, actual, static_cast<uint32_t>(field)}};
 }
 
 void require_stream(const void* data, uint32_t bytes, uint64_t required_bytes, khaoz_assets_field pointer_field,

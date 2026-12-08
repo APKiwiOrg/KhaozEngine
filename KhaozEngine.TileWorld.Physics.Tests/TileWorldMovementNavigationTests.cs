@@ -304,9 +304,9 @@ public class TileWorldMovementNavigationTests(ITestOutputHelper output)
         public GroundMoveContext Context { get; }
 
         public Scene(TileWorldDocument doc, Vector3 origin = default, bool afterRegistration = false,
-            Func<TileCollider, bool>? include = null, bool candidate = true)
+            Func<TileCollider, bool>? include = null)
         {
-            World = candidate ? PhysicsBackendWorlds.CreateDefault() : PhysicsBackendWorlds.Create(false);
+            World = PhysicsBackendWorlds.CreateDefault();
             TileColliderRegistration? registration = null;
             IPhysicsWorldQueryView? movementQueries = null;
             try

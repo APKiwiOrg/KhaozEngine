@@ -1,5 +1,7 @@
 using KhaozEngine.Tests.Physics;
+using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -127,7 +129,9 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
         var parallel = GroundNavigationBake.Create(capture, expectation.Sources, profiles, new(2));
         byte[] serialBytes = Bytes(bake);
         string recorded = terrain ? TerrainDropPin(world, mode, sha256) : sha256;
-        output.WriteLine($"Jolt {world} {mode} {drops}: {Convert.ToHexStringLower(SHA256.HashData(serialBytes))}. Recorded Bepu: {recorded}");
+        string hash = Convert.ToHexStringLower(SHA256.HashData(AtBaseVersion(bake, expectation, profiles[0].Name)));
+        Assert.Equal(JoltTileWaterBakePins.ByCase[(world, mode, drops)], hash);
+        output.WriteLine($"Jolt {world} {mode} {drops}: {hash}. Recorded Bepu: {recorded}");
         Assert.Equal(serialBytes, Bytes(parallel));
         using var stream = new MemoryStream(serialBytes);
         var loaded = GroundNavigationBake.Load(stream, expectation);
@@ -170,6 +174,46 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
         using var stream = new MemoryStream();
         bake.WriteTo(stream);
         return stream.ToArray();
+    }
+
+    static byte[] AtBaseVersion(GroundNavigationBake bake, NavBakeExpectation expectation, string profile)
+    {
+        using var stream = new MemoryStream();
+        bake.WriteTo(stream);
+        byte[] file = stream.ToArray();
+        const int header = GroundNavigationBake.HeaderLength;
+        int length = (int)BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(8));
+        byte[] current = NavBakeIdentity.Encode(expectation, NavBakeIdentity.CurrentEngineVersion);
+        Assert.Equal(current, file.AsSpan(header, length).ToArray());
+        byte[] payload = file.AsSpan(header + length).ToArray();
+        byte[] identity = NavBakeIdentity.Encode(expectation, BaseEngineVersion);
+        if (BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(4)) == NavBakeIdentity.TerrainFormatVersion)
+        {
+            bool versioned = BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(6)) == 1;
+            Assert.Equal(payload, RebindTerrainDigest(payload, current, profile, versioned));
+            payload = RebindTerrainDigest(payload, identity, profile, versioned);
+        }
+        byte[] normalized = [.. file.AsSpan(0, header), .. identity, .. payload];
+        BinaryPrimitives.WriteUInt32LittleEndian(normalized.AsSpan(8), (uint)identity.Length);
+        SHA256.HashData(payload, normalized.AsSpan(20, 32));
+        return normalized;
+    }
+
+    static byte[] RebindTerrainDigest(byte[] source, byte[] identity, string profile, bool versioned)
+    {
+        byte[] payload = [.. source];
+        int I32(int at) => BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(at));
+        int at = 24 + I32(0) * I32(4) + 12 * I32(20);
+        at += 4 + 12 * I32(at);
+        ReadOnlySpan<byte> evidence = payload.AsSpan(at + 4, I32(at));
+        at += 4 + evidence.Length;
+        ReadOnlySpan<byte> data = payload.AsSpan(at + 4, I32(at));
+        at += 4 + data.Length;
+        ReadOnlySpan<byte> facts = payload.AsSpan(at + 4, I32(at));
+        at += 4 + facts.Length;
+        Assert.Equal(payload.Length, at + 32);
+        TerrainWorkload.Digest(identity, evidence, profile, data, facts, versioned).CopyTo(payload.AsSpan(at));
+        return payload;
     }
 
     static MoveTuning Tuning(WaterTraversalMode mode) => new(2, 5, 0.75f, MathF.PI / 4, CapsuleRadius: 0.3f)

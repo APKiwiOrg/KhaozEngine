@@ -157,6 +157,12 @@ complete incidence cannot be proved, the query returns `Unresolved` without publ
 Bepu retains its source-order reduction policy. See the
 [finite mesh proof](design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md).
 
+Jolt's admitted evidence snapshot records three certified-sweep classes. They cover leaves that
+always refuse, leaves that require the general query domain, and leaves outside the stored
+coordinate limit. The query evaluates the general query domain once and applies its mobility and
+static exclusions to those classes. A selected unproved leaf can refuse a sweep even when the leaf
+is outside the query aperture. Each evidence publication rebuilds the summary before it is readable.
+
 For Jolt capsule contacts, endpoints strictly in front of a mesh face rule out an interior plane
 crossing. On a coplanar seam, a closest pair strictly inside both segments can provide a floor
 contact when the capsule axis lies parallel to the face. The represented axis and triangle placement

@@ -328,7 +328,8 @@ as a pixel request, as `AppWindow` does. If notifications interrupt the open-tim
 descriptor's extent stands in and acquisition stays gated until an owner boundary applies a stable
 host sample. That sample supplies the extent unless a pixel request arrived first. A sampled extent
 over the Metal texture limit refuses that boundary with `INVALID_ARGUMENT` and stays unlatched, so
-the next valid sample or a pixel request recovers.
+the next valid sample or a pixel request recovers. A refused boundary applies nothing, so a pending
+VSync request waits for the boundary that recovers.
 Pixel requests coalesce with live VSync requests. The owner applies them after scheduling the
 current frame's present. Restore, expose and nested notifications renew the host sequence even when
 the metrics are unchanged, so the next acquire waits for an owner boundary.

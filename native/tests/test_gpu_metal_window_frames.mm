@@ -576,8 +576,13 @@ TEST_SUITE("GpuMetalWindowFrames") {
                 REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
                 host.beforeScaleQuery = nil;
                 const auto opened = read_frame(window.owner);
+                bool vsync_toggled = false;
                 SUBCASE("The first stable sample is within the texture limit") {}
                 SUBCASE("The first stable sample exceeds the texture limit") {
+                    const khaoz_gpu_presentation_config vsync{
+                        sizeof(vsync), KHAOZ_GPU_DESCRIPTOR_VERSION, KHAOZ_GPU_PRESENTATION_FIELD_VSYNC, 0, 0, 0, 0};
+                    REQUIRE(khaoz_gpu_device_configure_presentation(window.owner, &vsync, nullptr) == KHAOZ_OK);
+                    vsync_toggled = true;
                     host.testScale = 2;
                     khaoz_gpu_refusal refusal{};
                     CHECK(khaoz_gpu_device_frame_boundary(window.owner, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
@@ -586,12 +591,16 @@ TEST_SUITE("GpuMetalWindowFrames") {
                     CHECK(refused.generation == opened.generation);
                     CHECK(refused.width == opened.width);
                     CHECK(layer.drawableSize.width == opened.width);
+                    CHECK(layer.displaySyncEnabled);
+                    CHECK((refused.flags & KHAOZ_GPU_PRESENTATION_VSYNC) != 0);
                     clear_and_submit(window.owner, opened.framebuffer);
                     CHECK(read_frame(window.owner).acquisitions == 0);
                     host.testScale = 1;
                 }
                 REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
                 const auto seeded = read_frame(window.owner);
+                CHECK(layer.displaySyncEnabled == !vsync_toggled);
+                CHECK(((seeded.flags & KHAOZ_GPU_PRESENTATION_VSYNC) != 0) == !vsync_toggled);
                 CHECK(seeded.presents == 0);
                 CHECK(seeded.width == 9000);
                 CHECK(seeded.height == 24);

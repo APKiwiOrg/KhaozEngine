@@ -7,11 +7,11 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class PhysicsWorldQueryTests
 {
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void Raycast_HitsAStaticBox(bool candidate)
+    public void Raycast_HitsAStaticBox()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(1f, 1f, 1f)), Pose.At(new Vector3(0f, 0f, 5f)));
         world.Step(1f / 60f);
 
@@ -21,11 +21,11 @@ public sealed class PhysicsWorldQueryTests
         Assert.True(Vector3.Dot(h.Normal, -Vector3.UnitZ) > 0.9f);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void SweepCapsule_StopsBeforeAWall(bool candidate)
+    public void SweepCapsule_StopsBeforeAWall()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(2f, 2f, 0.5f)), Pose.At(new Vector3(0f, 1f, 5f)));
         world.Step(1f / 60f);
 
@@ -43,20 +43,16 @@ public sealed class PhysicsWorldQueryTests
         c + new Vector3(h.X, h.Y, h.Z),  c + new Vector3(-h.X, h.Y, h.Z),
     });
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void SweepCapsule_AgainstACompoundOfConvexHulls_HitsWithoutThrowing(bool candidate)
+    public void SweepCapsule_AgainstACompoundOfConvexHulls_HitsWithoutThrowing()
     {
-        // A building collision proxy bakes a CompoundShape whose children are ConvexHullShapes. The Bepu factory
-        // must add them as FLAT convex leaves, not nested per-hull compounds: a compound-of-compounds makes the
-        // broadphase sweep's ComputeBounds throw ("This should only ever be called on convexes"). Two disjoint hull
-        // boxes; a sweep into each must register a hit (proving both leaves are flattened into the broadphase).
         var compound = new CompoundShape(new[]
         {
             new CompoundChild(BoxHull(new Vector3(0f, 1f, 5f), new Vector3(1f, 1f, 0.5f)), Pose.At(Vector3.Zero)),
             new CompoundChild(BoxHull(new Vector3(3f, 1f, 5f), new Vector3(1f, 1f, 0.5f)), Pose.At(Vector3.Zero)),
         });
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         StaticHandle owner = world.AddStatic(compound, Pose.Identity);
         world.Step(1f / 60f);
 
@@ -71,11 +67,11 @@ public sealed class PhysicsWorldQueryTests
         Assert.True(second.Distance > 0f && second.Distance < 5f);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void ComputePenetration_PushesOutOfAnOverlap(bool candidate)
+    public void ComputePenetration_PushesOutOfAnOverlap()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(1f, 1f, 1f)), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 
@@ -86,11 +82,11 @@ public sealed class PhysicsWorldQueryTests
         Assert.True(mtv.Length() > 0f);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void RemoveStatic_StopsHits(bool candidate)
+    public void RemoveStatic_StopsHits()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         StaticHandle h = world.AddStatic(new BoxShape(new Vector3(1f, 1f, 1f)), Pose.At(new Vector3(0f, 0f, 5f)));
         world.RemoveStatic(h);
         world.Step(1f / 60f);
@@ -103,9 +99,9 @@ public sealed class PhysicsWorldQueryTests
     /// must NOT be returned by AddTriangleMesh (the Mesh owns it; RecursivelyRemoveAndDispose returns it).
     /// Without the fix, pool corruption manifests within a few iterations as crashes or wrong raycast results.
     /// </summary>
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void TriangleMesh_AddRemoveStep_Repeatedly_NoCorruption(bool candidate)
+    public void TriangleMesh_AddRemoveStep_Repeatedly_NoCorruption()
     {
         // A flat quad (two triangles) forming a 2x2 m floor at z=5.
         // Vertices:
@@ -121,7 +117,7 @@ public sealed class PhysicsWorldQueryTests
         var indices = new[] { 0, 1, 2, 0, 2, 3 };
         var meshShape = new TriangleMeshShape(verts, indices);
 
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
 
         for (int iter = 0; iter < 50; iter++)
         {
@@ -149,7 +145,6 @@ public sealed class PhysicsWorldQueryTests
             Assert.Equal(meshHandle, rh.Body);
             Assert.Equal(meshHandle, sh.Body);
 
-            // Remove everything and step to let Bepu's broadphase flush.
             world.RemoveStatic(meshHandle);
             world.RemoveStatic(boxHandle);
             world.RemoveStatic(sphHandle);
@@ -169,9 +164,9 @@ public sealed class PhysicsWorldQueryTests
     /// The discarded first out-parameter is that centroid offset. We supply unit-cube points
     /// centered at the origin so the centroid is (0,0,0) and the static pose sets world position.
     /// </summary>
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void ConvexHull_BlocksAndIsHitByQueries(bool candidate)
+    public void ConvexHull_BlocksAndIsHitByQueries()
     {
         // 8 corners of a unit cube centered at origin in local space.
         // ConvexHullHelper.CreateShape recenters to the point centroid (which is the origin here).
@@ -189,7 +184,7 @@ public sealed class PhysicsWorldQueryTests
         };
         var hullShape = new ConvexHullShape(points);
 
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         // Place the hull centroid at z=5; nearest face is at z=4.5.
         world.AddStatic(hullShape, Pose.At(new Vector3(0f, 0f, 5f)));
         world.Step(1f / 60f);
@@ -208,16 +203,11 @@ public sealed class PhysicsWorldQueryTests
             $"expected sweep to contact hull, got distance={sh.Distance:F3}");
     }
 
-    // Issue #145 regression: RayHit.Body must be null for a hit on a dynamic body, never a fabricated static
-    // handle. The static is added FIRST (so it legitimately owns seam id 0, BepuPhysicsWorld's shared _nextId
-    // counter that AddStatic/AddDynamic both draw from) and placed well past the ray so it is never the actual
-    // hit. The dynamic is added second and placed to be hit with QueryFilter.DynamicsOnly. Before the #145 fix,
-    // Body was a non-nullable StaticHandle that defaulted to StaticHandle(0), silently aliasing this id-0 static.
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void Raycast_OnADynamicBody_ReportsNullBody(bool candidate)
+    public void Raycast_OnADynamicBody_ReportsNullBody()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new BoxShape(new Vector3(1f, 1f, 1f)), Pose.At(new Vector3(0f, 0f, 50f)));
         world.AddDynamic(new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)), Pose.At(new Vector3(0f, 0f, 5f)),
             DynamicBodyDescription.WithMass(1f));
@@ -230,11 +220,11 @@ public sealed class PhysicsWorldQueryTests
 
     // Sweep-path counterpart of Raycast_OnADynamicBody_ReportsNullBody: SweepHit.Body shares the same seam type
     // and the same ResolveSeamHandle plumbing, so the sweep path needs its own regression coverage.
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void SweepCapsule_OnADynamicBody_ReportsNullBody(bool candidate)
+    public void SweepCapsule_OnADynamicBody_ReportsNullBody()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new BoxShape(new Vector3(1f, 1f, 1f)), Pose.At(new Vector3(0f, 0f, 50f)));
         world.AddDynamic(new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)), Pose.At(new Vector3(0f, 0f, 5f)),
             DynamicBodyDescription.WithMass(1f));
@@ -246,15 +236,11 @@ public sealed class PhysicsWorldQueryTests
         Assert.Null(sh.Body);
     }
 
-    // Issue #143: ResolveSeamHandle must resolve the ACTUAL static that was hit via the new O(1) reverse index,
-    // not just whichever entry happens to be found first. Three statics sit off to the sides (ids 0-2), and the one
-    // on the ray is added LAST (id 3, never id 0), so a resolver that coincidentally always returned the first
-    // seam id it saw would fail this the same way it would fail the id-0 aliasing case above.
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void Raycast_OnANonFirstStatic_ReportsThatStaticsOwnHandle(bool candidate)
+    public void Raycast_OnANonFirstStatic_ReportsThatStaticsOwnHandle()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(1f, 1f, 1f)), Pose.At(new Vector3(20f, 0f, 0f)));
         world.AddStatic(new BoxShape(new Vector3(1f, 1f, 1f)), Pose.At(new Vector3(-20f, 0f, 0f)));
         world.AddStatic(new BoxShape(new Vector3(1f, 1f, 1f)), Pose.At(new Vector3(0f, 20f, 0f)));
@@ -266,18 +252,13 @@ public sealed class PhysicsWorldQueryTests
         Assert.Equal(onTheRay, rh.Body);
     }
 
-    // Issue #143: RemoveStatic must evict the reverse index by the BEPU handle value, not the seam id - the two
-    // diverge as soon as a dynamic body has drawn from the shared _nextId counter (forced here by adding a
-    // dynamic first), because Bepu allocates static and body handles from separate pools starting at 0. If
-    // RemoveStaticEntry keyed the reverse-removal by the wrong number, it would evict a DIFFERENT static's entry
-    // (toKeep's) instead of the one actually being removed, breaking toKeep's resolution after the fact.
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void Raycast_OnARemainingStatic_StaysResolvableAfterAnotherStaticIsRemoved(bool candidate)
+    public void Raycast_OnARemainingStatic_StaysResolvableAfterAnotherStaticIsRemoved()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddDynamic(new BoxShape(new Vector3(0.1f, 0.1f, 0.1f)), Pose.At(new Vector3(50f, 50f, 50f)),
-            DynamicBodyDescription.WithMass(1f)); // consumes seam id 0, shifting the statics below off Bepu's own id 0
+            DynamicBodyDescription.WithMass(1f));
         StaticHandle toRemove = world.AddStatic(new BoxShape(new Vector3(1f, 1f, 1f)), Pose.At(new Vector3(20f, 0f, 0f)));
         StaticHandle toKeep = world.AddStatic(new BoxShape(new Vector3(1f, 1f, 1f)), Pose.At(new Vector3(0f, 0f, 5f)));
         world.Step(1f / 60f);

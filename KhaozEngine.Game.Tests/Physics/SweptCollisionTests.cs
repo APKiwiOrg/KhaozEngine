@@ -47,11 +47,10 @@ public class SweptCollisionTests
         Assert.True(state.Position.Z < 1.65f, $"tunneled through the thin wall, z={state.Position.Z}");
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void ADescendingCapsuleSettlesOnThePropItTouches(bool candidate)
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void ADescendingCapsuleSettlesOnThePropItTouches()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         const float propTop = 1.5f;
         var tuning = Tuning with { CapsuleHalfHeight = 0.75f, CapsuleRadius = 0.375f };
         world.AddStatic(new BoxShape(new(2, propTop * 0.5f, 2)), Pose.At(new(0, propTop * 0.5f, 0)));
@@ -69,11 +68,10 @@ public class SweptCollisionTests
         Assert.Equal(0f, landed.VerticalVelocity);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void StartContactWithAKinematicTopPreservesForwardTravel(bool candidate)
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void StartContactWithAKinematicTopPreservesForwardTravel()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         const float propTop = 1.5f, dt = 1f / 60f;
         var tuning = Tuning with { CapsuleHalfHeight = 0.75f, CapsuleRadius = 0.375f };
         world.AddDynamic(new BoxShape(new(2, propTop * 0.5f, 2)), Pose.At(new(0, propTop * 0.5f, 0)),

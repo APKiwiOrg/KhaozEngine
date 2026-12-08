@@ -113,6 +113,8 @@ internal sealed class JoltWorldGate
     private int _readers;
     private bool _writer;
 
+    internal Action? QueuedReaderObserverForTests { get; set; }
+
     internal Interval EnterRead(bool explicitLease = false)
     {
         Holder holder = _holders.Value!;
@@ -123,8 +125,16 @@ internal sealed class JoltWorldGate
         {
             lock (_sync)
             {
-                while (_nextTicket != _servingTicket)
-                    Monitor.Wait(_sync);
+                if (_nextTicket != _servingTicket)
+                {
+                    // The observer only signals while the queue state is protected.
+                    QueuedReaderObserverForTests?.Invoke();
+                    do
+                    {
+                        Monitor.Wait(_sync);
+                    }
+                    while (_nextTicket != _servingTicket);
+                }
                 _readers++;
             }
         }

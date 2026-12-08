@@ -1,10 +1,8 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Geometry;
 using Xunit;
-using BepuSim = BepuPhysics.Simulation;
 
 namespace KhaozEngine.Tests.Physics;
 
@@ -59,14 +57,6 @@ public class CapsuleBoxSweepTests
     }
 
     [Fact]
-    public void UnsupportedShapeAndPoseNeverUseTheLegacySweep()
-    {
-        Refused(Query(new(-2, 3, 0), new(4, 0, 0), shape: new SphereShape(0.5f)));
-        Refused(Query(new(-2, 3, 0), new(4, 0, 0),
-            new Pose(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f))));
-    }
-
-    [Fact]
     public void WorkExhaustionDoesNotPublishAnIntermediatePrefix() =>
         Refused(Query(new(-2, 0, 0), new(4, 0, 0), maximumCells: 1));
 
@@ -92,28 +82,9 @@ public class CapsuleBoxSweepTests
     static void Refused(CapsuleSweepResult result) => Assert.Equal(default, result);
 
     static CapsuleSweepResult Query(Vector3 centre, Vector3 delta, Pose? pose = null,
-        PhysicsShape? shape = null, float error = 0.001f, int maximumCells = 256)
+        BoxShape? shape = null, float error = 0.001f, int maximumCells = 256)
     {
-        Pose sourcePose = pose ?? Pose.Identity;
-        PhysicsShape authored = shape ?? new BoxShape(new Vector3(0.5f));
-        if (authored is BoxShape box && sourcePose.Orientation == Quaternion.Identity)
-            return CapsuleBoxSweepProof.Sweep(sourcePose.Position, box.HalfExtents,
-                centre, 0.25f, 0.5f, delta, error, maximumCells);
-
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(authored, sourcePose);
-        using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
-        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
-        lease.AssertCurrent();
-        Assert.Same(world, view.SourceWorld);
-        BepuSim simulation = world.SimulationForTests;
-        Assert.Equal(1, simulation.Statics.Count);
-        ref var target = ref simulation.Statics[0];
-        Assert.Equal(sourcePose.Position, target.Pose.Position);
-        Assert.Equal(sourcePose.Orientation, target.Pose.Orientation);
-        CapsuleSweepResult result = CapsuleBoxSweep.Sweep(simulation.Shapes, target.Shape,
-            target.Pose, centre, 0.25f, 0.5f, delta, error, maximumCells);
-        lease.AssertCurrent();
-        return result;
+        return CapsuleBoxSweepProof.Sweep((pose ?? Pose.Identity).Position, shape?.HalfExtents ?? new Vector3(0.5f),
+            centre, 0.25f, 0.5f, delta, error, maximumCells);
     }
 }

@@ -7,18 +7,18 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class PhysicsWorldDeterminismTests
 {
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void HeadlessStepRepeatsRayAndSweepBitExactly(bool candidate)
+    public void HeadlessStepRepeatsRayAndSweepBitExactly()
     {
-        var first = RunOnce(candidate);
-        var repeated = RunOnce(candidate);
+        var first = RunOnce();
+        var repeated = RunOnce();
         Assert.Equal(first, repeated);
     }
 
-    static (int RayDistance, int SweepDistance) RunOnce(bool candidate)
+    static (int RayDistance, int SweepDistance) RunOnce()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle box = world.AddStatic(new BoxShape(Vector3.One), Pose.At(new(0, 0, 5)));
         world.Step(1f / 60f);
 

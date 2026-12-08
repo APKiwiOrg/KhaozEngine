@@ -31,8 +31,4 @@ internal static partial class CertifiedGeneralSweepFixture
 
     internal static void Mutate(BepuPhysicsWorld world, Action<BepuSim> mutation, int? changedStatic = null) =>
         world.MutateForTests(mutation, changedStatic);
-
-    internal static StaticHandle Install(BepuPhysicsWorld world, BoxShape shape, Pose pose,
-        Action<BepuSim, BepuPhysics.StaticHandle> beforePublication) =>
-        world.InstallForTests(shape, pose, beforePublication);
 }

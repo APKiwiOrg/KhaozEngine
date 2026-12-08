@@ -268,7 +268,7 @@ void device::close_window_frames() {
         observe_completion(submitted_.load());
     }
     try {
-        if (const auto* pending = wait_for_submitted({submitted_.load(), window_wait_ns}))
+        if (const auto* pending = wait_for_closing_submissions({submitted_.load(), window_wait_ns}))
             refuse_window_close_retry(VK_TIMEOUT, pending);
     } catch (const gpu::refusal_error& error) {
         if (error.details.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE)

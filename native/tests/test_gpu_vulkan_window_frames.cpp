@@ -398,26 +398,8 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         opened_window window(driver);
         const auto initial = window.snapshot();
         const auto chain = driver.acquired_chain;
-        if (driver.admission.moltenvk_timestamps) {
-            const khaoz_gpu_timestamp_pool_desc pool_desc{sizeof(pool_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 2};
-            khaoz_gpu_handle pool{};
-            REQUIRE(khaoz_gpu_timestamp_pool_create(window.token, &pool_desc, &pool, nullptr) == KHAOZ_OK);
-            const auto list = window.commands();
-            khaoz_gpu_timestamp_command_desc marker{sizeof(marker), KHAOZ_GPU_DESCRIPTOR_VERSION, pool,
-                                                    KHAOZ_GPU_TIMESTAMP_BEGIN, 2};
-            REQUIRE(khaoz_gpu_commands_timestamps(window.token, list, &marker, nullptr) == KHAOZ_OK);
-            marker.operation = KHAOZ_GPU_TIMESTAMP_WRITE;
-            for (uint32_t index = 0; index < 2; ++index) {
-                marker.value = index;
-                REQUIRE(khaoz_gpu_commands_timestamps(window.token, list, &marker, nullptr) == KHAOZ_OK);
-            }
-            marker.operation = KHAOZ_GPU_TIMESTAMP_END;
-            marker.value = 0;
-            REQUIRE(khaoz_gpu_commands_timestamps(window.token, list, &marker, nullptr) == KHAOZ_OK);
-            REQUIRE(khaoz_gpu_commands_end(window.token, list, nullptr) == KHAOZ_OK);
-            window.submit(list);
-            REQUIRE(khaoz_gpu_resource_destroy(window.token, pool, nullptr) == KHAOZ_OK);
-        }
+        if (driver.admission.moltenvk_timestamps)
+            window.submit_timestamps();
         window.submit(window.record_clear(initial.framebuffer));
         driver.hold_next_present = true;
         window.present();

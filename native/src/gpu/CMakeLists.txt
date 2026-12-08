@@ -55,6 +55,11 @@ if(BUILD_TESTING)
         TARGET khaoz_gpu_cold_owner_tests --case-sensitive=true
         --test-case=WindowStartupRevokesBothTokensUnderHostAllocationFailure)
     set_tests_properties(gpu.Abi.WindowStartupRevokesBothTokensUnderHostAllocationFailure PROPERTIES TIMEOUT 15)
+    khaoz_add_doctest(gpu.Abi.WindowCloseRetainsTheLeaseWhileCheckingTimestampFencesUnderAllocationFailure 1
+        TARGET khaoz_gpu_cold_owner_tests --case-sensitive=true
+        --test-case=WindowCloseRetainsTheLeaseWhileCheckingTimestampFencesUnderAllocationFailure)
+    set_tests_properties(gpu.Abi.WindowCloseRetainsTheLeaseWhileCheckingTimestampFencesUnderAllocationFailure
+        PROPERTIES TIMEOUT 15)
 
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp

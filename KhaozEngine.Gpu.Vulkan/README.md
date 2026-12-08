@@ -1933,11 +1933,13 @@ own list. The candidate materializes a pending clear before copying. A supersede
 `SwapchainNotBound`. Taps use the normal fenced staging path to read the copy.
 The candidate close drain waits for submitted commands up to the native window close budget.
 It leaves device ownership intact and can be tried again after a timeout. Device loss keeps its
-ordinary refusal. Definitive close retains all outstanding presentation ownership until the matching fences and graphics work
-complete. `VulkanResultRefusal.PresentationCloseInconclusive` leaves the device and host lease
-live for owner-thread retry. `GpuDeviceContext.Dispose` exposes that exception in the
+ordinary refusal. Definitive close retains all outstanding presentation ownership until the matching
+fences and graphics work complete. On MoltenVK close retires completed timestamp submissions
+without allocating a fence snapshot. `VulkanResultRefusal.PresentationCloseInconclusive` leaves
+the device and host lease live for owner-thread retry. `GpuDeviceContext.Dispose` exposes that exception in the
 `gpu.context.dispose.native` failure of `GpuDiagnosticFailureException`. A timeout waiting for an
-unused acquire reports `vkWaitSemaphores` and the `Timeout` result token. A post-drain registry
+unused acquire reports `vkWaitSemaphores` and the `Timeout` result token. A timestamp fence
+timeout reports `vkWaitForFences` with the same result token. A post-drain registry
 allocation failure reports `detach_device` with null `ResultCode` and `ResultToken`. `AppWindow` retains
 the window while close is pending and retries the candidate when the owner thread calls `Dispose()` again.
 

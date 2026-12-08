@@ -285,12 +285,18 @@ bool device::wait_for_timeline(timeline_wait request, gpu::wait_counter* counter
     return true;
 }
 
+uint64_t device::host_completion_budget::remaining() const noexcept {
+    if (timeout_ns == 0 || timeout_ns == std::numeric_limits<uint64_t>::max())
+        return timeout_ns;
+    const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(gpu::wait_counter::clock::now() - start);
+    return timeout_ns - std::min(timeout_ns, static_cast<uint64_t>(elapsed.count()));
+}
+
 const char* device::wait_for_submitted(timeline_wait request, gpu::wait_counter* counter) {
     if (!physical.moltenvk || window_frames_.framebuffer_token == 0)
         return wait_for_timeline(request, counter) ? nullptr : "vkWaitSemaphores";
 
-    using clock = gpu::wait_counter::clock;
-    const auto start = clock::now();
+    const host_completion_budget budget{request.timeout_ns, gpu::wait_counter::clock::now()};
     if (!wait_for_timeline(request, counter))
         return "vkWaitSemaphores";
 
@@ -310,15 +316,27 @@ const char* device::wait_for_submitted(timeline_wait request, gpu::wait_counter*
         }
     }
     for (const auto& work : host_pending) {
-        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now() - start).count();
-        const auto remaining = request.timeout_ns == forever
-                                   ? forever
-                                   : request.timeout_ns - std::min(request.timeout_ns, static_cast<uint64_t>(elapsed));
-        const auto result = work->wait_host_completion(remaining);
+        const auto result = work->wait_host_completion(budget.remaining());
         if (result == VK_TIMEOUT)
             return "vkWaitForFences";
         queue_check(result, {"vkWaitForFences", "Could not wait for host timestamp publication"});
     }
+    return nullptr;
+}
+
+const char* device::wait_for_closing_submissions(timeline_wait request) {
+    const host_completion_budget budget{request.timeout_ns, gpu::wait_counter::clock::now()};
+    if (!wait_for_timeline(request))
+        return "vkWaitSemaphores";
+    if (!physical.moltenvk)
+        return nullptr;
+
+    const auto result = retire_recordings(request.cutoff, gate_access::bounded, budget);
+    if (!result)
+        return "submission_retirement";
+    if (*result == VK_TIMEOUT)
+        return "vkWaitForFences";
+    queue_check(*result, {"vkWaitForFences", "Could not wait for host timestamp publication"});
     return nullptr;
 }
 
@@ -353,6 +371,11 @@ void device::release_completed(device_state_lock& lock, uint64_t cutoff, std::op
 }
 
 bool device::retire_recordings(uint64_t cutoff, gate_access access) noexcept {
+    return retire_recordings(cutoff, access, {}).has_value();
+}
+
+std::optional<VkResult> device::retire_recordings(uint64_t cutoff, gate_access access,
+                                                  host_completion_budget budget) noexcept {
     std::unique_lock retirement(retirement_mutex_, std::defer_lock);
     const auto admit = [&] {
         if (access == gate_access::bounded)
@@ -361,20 +384,21 @@ bool device::retire_recordings(uint64_t cutoff, gate_access access) noexcept {
         return true;
     };
     if (!admit())
-        return false;
+        return std::nullopt;
     while (!pending_.empty() && pending_.front().sequence <= cutoff) {
         if (pending_.front().work && pending_.front().work->has_host_completion()) {
             auto head = pending_.front().work;
             retirement.unlock();
-            if (head->wait_host_completion(0) != VK_SUCCESS)
-                return true;
+            const auto result = head->wait_host_completion(budget.remaining());
+            if (result != VK_SUCCESS)
+                return result;
             if (!admit())
-                return false;
+                return std::nullopt;
             if (pending_.empty() || pending_.front().work != head) {
                 retirement.unlock();
                 head.reset();
                 if (!admit())
-                    return false;
+                    return std::nullopt;
                 continue;
             }
         }
@@ -390,11 +414,11 @@ bool device::retire_recordings(uint64_t cutoff, gate_access access) noexcept {
             work->recycle_uploads();
         work.reset();
         if (last)
-            return true;
+            return VK_SUCCESS;
         if (!admit())
-            return false;
+            return std::nullopt;
     }
-    return true;
+    return VK_SUCCESS;
 }
 
 } // namespace khaoz::vulkan

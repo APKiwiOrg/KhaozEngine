@@ -367,14 +367,22 @@ class device final : public gpu::backend_device {
         uint64_t cutoff;
         uint64_t timeout_ns;
     };
+    struct host_completion_budget {
+        uint64_t timeout_ns{};
+        gpu::wait_counter::clock::time_point start{};
+        uint64_t remaining() const noexcept;
+    };
 
     bool wait_for_timeline(timeline_wait request, gpu::wait_counter* counter = nullptr);
     const char* wait_for_submitted(timeline_wait request, gpu::wait_counter* counter = nullptr);
+    const char* wait_for_closing_submissions(timeline_wait request);
     bool wait_and_release(timeline_wait request, gpu::wait_counter* counter = nullptr);
     void advance_uniform_frame();
     void query_completion(uint64_t cutoff);
     void observe_completion(uint64_t through) noexcept;
     bool retire_recordings(uint64_t cutoff, gate_access access = gate_access::blocking) noexcept;
+    std::optional<VkResult> retire_recordings(uint64_t cutoff, gate_access access,
+                                              host_completion_budget budget) noexcept;
     void publish_fault(VkResult result);
     VkResult fault() const;
     void report_driver_failure(const char* operation, VkResult result) noexcept;

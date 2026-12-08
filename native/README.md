@@ -299,9 +299,11 @@ probe. Timeout reports `WINDOW_CLOSE_INCONCLUSIVE`, and device loss keeps its or
 A host call in progress returns a retryable refusal without waiting for the host.
 
 Window close withdraws acquisition and waits for graphics and each outstanding present outside
-the device and queue gates. Inconclusive completion or a post-drain registry allocation failure
-returns `KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE`, retaining the device token, surface and host
-lease. A registry allocation failure reports `detach_device` in `driver_call` and zero in `driver_result`.
+the device and queue gates. On MoltenVK it waits for the exact timestamp submission fences by
+retiring completed recordings without allocating a fence snapshot. Inconclusive completion or a
+post-drain registry allocation failure returns `KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE`,
+retaining the device token, surface and host lease. A registry allocation failure reports
+`detach_device` in `driver_call` and zero in `driver_result`.
 Retry destroy on the owner thread and keep the host window alive until it succeeds. Windowed
 capability stays gated by profile qualification.
 

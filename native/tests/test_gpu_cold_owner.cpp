@@ -1,12 +1,13 @@
 #include <doctest/doctest.h>
 
 #include "gpu/presentation/windowed_api.hpp"
+#include "gpu_opened_window.hpp"
 #include "gpu_registry_test_access.hpp"
-#include "gpu_window_frame_driver.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <new>
+#include <string_view>
 
 namespace {
 thread_local bool reject_registry_allocation{};
@@ -123,4 +124,48 @@ TEST_CASE("WindowStartupRevokesBothTokensUnderHostAllocationFailure") {
     CHECK(driver.destroyed_chains == 1);
     if (device_status == KHAOZ_OK)
         CHECK(khaoz_gpu_device_destroy(startup.device, nullptr) == KHAOZ_OK);
+}
+
+TEST_CASE("WindowCloseRetainsTheLeaseWhileCheckingTimestampFencesUnderAllocationFailure") {
+    using namespace khaoz::gpu::test;
+
+    frame_driver driver;
+    driver.admission.moltenvk_timestamps = true;
+    opened_window window(driver);
+    driver.complete_on_submit = false;
+    window.submit_timestamps();
+    REQUIRE(driver.held_host_completion != VK_NULL_HANDLE);
+    SUBCASE("allocations allowed") {
+        driver.on_timeline_wait = [](uint64_t through) { frame_driver::active->completed = through; };
+    }
+    SUBCASE("allocations refused during the fence walk") {
+        driver.on_timeline_wait = [](uint64_t through) {
+            frame_driver::active->completed = through;
+            reject_host_allocation = true;
+        };
+    }
+
+    host_allocation_refused = false;
+    const auto token = window.token;
+    khaoz_gpu_refusal refusal{};
+    const auto status = window.close(&refusal);
+    reject_host_allocation = false;
+
+    CHECK(status == KHAOZ_ERROR_FAULTED);
+    CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+    CHECK(refusal.subject == token);
+    CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_XLIB);
+    CHECK(refusal.driver_result == VK_TIMEOUT);
+    CHECK(std::string_view{refusal.driver_call != nullptr ? refusal.driver_call : ""} == "vkWaitForFences");
+    CHECK_FALSE(host_allocation_refused);
+    const auto lifecycle = driver.admission.recorded_lifecycle();
+    CHECK(std::ranges::find(lifecycle, step::release) == lifecycle.end());
+    CHECK_FALSE(driver.unsafe_release);
+
+    if (status != KHAOZ_OK) {
+        driver.complete_host_submission();
+        REQUIRE(window.close() == KHAOZ_OK);
+        CHECK(driver.admission.recorded_lifecycle().back() == step::release);
+        CHECK_FALSE(driver.unsafe_release);
+    }
 }

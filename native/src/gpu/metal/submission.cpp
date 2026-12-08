@@ -33,17 +33,32 @@ std::shared_ptr<submission> device::next_submission() const {
     return std::make_shared<submission>(value + 1);
 }
 
-uint64_t device::completed_value() noexcept {
+uint64_t device::ready_value() const noexcept {
+    auto through = completed_;
     for (const auto& item : pending_) {
         if (!item->published || !item->completion->ready())
             break;
-        completed_ = item->value;
+        through = item->value;
     }
+    return through;
+}
+
+uint64_t device::completed_value() noexcept {
+    const std::lock_guard lock(readback_gate_);
+    completed_ = ready_value();
     return completed_;
 }
 
+bool device::fence_ready(const fence& completion) {
+    const std::lock_guard lock(readback_gate_);
+    const auto target = completion.target.load();
+    return target != 0 && target <= ready_value();
+}
+
 void device::retire_completed(submissions& retired) noexcept {
-    const auto through = completed_value();
+    const std::lock_guard lock(readback_gate_);
+    completed_ = ready_value();
+    const auto through = completed_;
     while (!pending_.empty() && pending_.front()->value <= through)
         retired.splice(retired.end(), pending_, pending_.begin());
 }
@@ -76,6 +91,7 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
         return;
     }
     auto item = next_submission();
+    submissions admitted{item};
     submissions prefix;
     if (list.work->split_prefix)
         prefix.push_back(item);
@@ -90,12 +106,15 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
                 gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FENCE_BUSY,
                             "The Metal completion fence appears twice", fence_ids[i]);
         }
-        for (const auto& use : list.work->uses)
-            require_gpu_access(use);
         retire_completed(retired);
-        pending_.push_back(item);
-        work = std::move(list.work);
-        item->uses = std::move(work->uses);
+        {
+            const std::lock_guard admission(readback_gate_);
+            for (const auto& use : list.work->uses)
+                require_gpu_access(use);
+            work = std::move(list.work);
+            item->uses = std::move(work->uses);
+            pending_.splice(pending_.end(), admitted);
+        }
         if (work->reservation) {
             auto& prefixes = work->reservation->prefixes;
             if (work->split_prefix)
@@ -111,7 +130,10 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
     if (!schedule(*work, item)) {
         {
             const std::lock_guard lock(state_);
-            pending_.pop_back();
+            {
+                const std::lock_guard admission(readback_gate_);
+                admitted.splice(admitted.end(), pending_, std::prev(pending_.end()));
+            }
             if (work->split_prefix)
                 work->reservation->prefixes.pop_back();
             if (work->tracks_segment)

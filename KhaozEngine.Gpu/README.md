@@ -383,8 +383,9 @@ What it owns today:
 - **`IGpuDevice.TryReadBuffer(staging, completion, offsetBytes, destination)`** - the NON-BLOCKING read, separate
   from `GpuReadback`. It copies bytes a recorded `CopyBuffer` wrote into a `GpuBufferUsage.Staging` buffer once the
   fence handed to that list's `Submit` reports completion, and answers `false` with the destination untouched
-  until then or while native access is busy. It never drains, flushes, submits or blocks on a lock. The caller
-  keeps the source, staging buffer and fence alive and does not reset the fence until a read succeeds. The default
+  until then or while native access is busy. It never drains, flushes, submits or waits for a submit lock.
+  Short metadata gates can protect native access. The caller keeps the source, staging buffer and fence alive
+  and does not reset the fence until a read succeeds. The default
   implementation throws `NotSupportedException`, and the three native backends implement it. See the consumer
   guide's "Reading a completed staging copy without waiting" for the refusals and the Direct3D 11 flush note.
 - **`GpuBufferReadbackRing`** - fixed staging slots over `TryReadBuffer`, allocated once by

@@ -118,9 +118,9 @@ std::shared_ptr<device> device_for(khaoz_gpu_handle owner) {
     return std::static_pointer_cast<device>(gpu::registry().get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
 }
 
-std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner) {
+std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner, gpu::pin_wait wait) {
     return std::static_pointer_cast<device>(
-        gpu::registry().try_get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
+        gpu::registry().try_get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE, wait));
 }
 
 std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list, bool retains_resources) {

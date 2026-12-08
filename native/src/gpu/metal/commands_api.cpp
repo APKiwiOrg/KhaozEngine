@@ -194,7 +194,7 @@ khaoz_status khaoz::metal::legacy::fence_signaled(khaoz_gpu_handle owner, khaoz_
     return with_probe(owner, refusal, [&] {
         auto& result = output(signaled);
         registry().inspect(owner, id, KHAOZ_GPU_KIND_FENCE);
-        const auto device = try_device_for(owner);
+        const auto device = try_device_for(owner, pin_wait::slot);
         if (!device)
             return;
         const device_activity::lease active(device->activity());
@@ -206,12 +206,9 @@ khaoz_status khaoz::metal::legacy::fence_signaled(khaoz_gpu_handle owner, khaoz_
         }
         if (!active)
             return;
-        const auto completion = registry().try_get<fence>(owner, id, KHAOZ_GPU_KIND_FENCE);
-        if (!completion)
-            return;
-        const std::unique_lock lock(device->state(), std::try_to_lock);
-        if (lock)
-            result = completion->target != 0 && completion->target <= device->completed_value() ? 1u : 0u;
+        const auto completion = registry().try_get<fence>(owner, id, KHAOZ_GPU_KIND_FENCE, pin_wait::slot);
+        if (completion)
+            result = device->fence_ready(*completion) ? 1u : 0u;
     });
 }
 

@@ -45,7 +45,8 @@ struct buffer {
     std::optional<mapping> map;
     uint64_t map_generation{};
 
-    std::atomic_bool copying{};
+    std::atomic_size_t readbacks{};
+    std::atomic_bool host_write{};
     std::vector<const byte_range*> texture_writes;
 };
 

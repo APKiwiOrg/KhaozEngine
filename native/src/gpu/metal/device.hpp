@@ -84,6 +84,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     device_activity& activity() noexcept { return activity_; }
     completion_route& route() const noexcept { return *completion_; }
     std::mutex& state() noexcept { return state_; }
+    std::mutex& readback_gate() noexcept { return readback_gate_; }
     uniform_upload& partial_uniform_upload() noexcept { return uniform_upload_; }
     completion_test_checkpoints& test_checkpoints() noexcept { return test_checkpoints_; }
     timestamp_test_checkpoints& timestamp_checkpoints() noexcept { return timestamp_checkpoints_; }
@@ -91,6 +92,8 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     uint32_t claim_segment(recording&);
     uint32_t current_segment() const noexcept { return current_segment_; }
     uint64_t completed_value() noexcept;
+    bool fence_ready(const fence& completion);
+    bool copy_completed_buffer(const buffer_use& use, const fence& completion, void* data);
     std::shared_ptr<submission> conflicting_work(const buffer_use& use) const noexcept;
     std::shared_ptr<submission> conflicting_write(const buffer_use& use) const noexcept;
     std::shared_ptr<submission> protected_prefix(const buffer_use& use) const noexcept;
@@ -151,6 +154,8 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     void service_frame_trace(const khaoz_gpu_trace_arm_desc* arm);
     void close_cocoa(khaoz_gpu_handle owner);
     void destroy_after_drain(khaoz_gpu_handle owner);
+    uint64_t ready_value() const noexcept;
+    std::shared_ptr<submission> conflicting_work_after(const buffer_use& use, uint64_t through) const noexcept;
     void retire_completed(submissions& retired) noexcept;
     void apply_patches(uint32_t segment, std::list<uniform_patch>& applied);
 
@@ -175,6 +180,8 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     completion_test_checkpoints test_checkpoints_;
     timestamp_test_checkpoints timestamp_checkpoints_;
     std::mutex state_;
+    // Probe admission shares queue and buffer metadata with state mutations, outside driver and host calls.
+    std::mutex readback_gate_;
     dispatch_semaphore_t submit_gate_{dispatch_semaphore_create(1)};
     std::condition_variable publication_changed_;
     submissions pending_;
@@ -190,6 +197,6 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
 };
 
 std::shared_ptr<device> device_for(khaoz_gpu_handle owner);
-std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner);
+std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner, gpu::pin_wait wait = gpu::pin_wait::immediate);
 
 } // namespace khaoz::metal

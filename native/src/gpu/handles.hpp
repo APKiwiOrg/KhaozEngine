@@ -50,9 +50,10 @@ class handles {
         return std::static_pointer_cast<T>(slots_.get(id));
     }
 
-    template <class T> std::shared_ptr<T> try_get(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) {
-        inspect(owner, id, kind);
-        return std::static_pointer_cast<T>(slots_.try_pin(id));
+    template <class T>
+    std::shared_ptr<T> try_get(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind,
+                               pin_wait wait = pin_wait::immediate) {
+        return try_get<T>(owner, id, kind, wait, [] {});
     }
 
     handle_record inspect(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) const {
@@ -167,6 +168,14 @@ class handles {
 
   private:
     friend class registry_test_access;
+
+    template <class T>
+    std::shared_ptr<T> try_get(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind, pin_wait wait,
+                               auto validated) {
+        inspect(owner, id, kind);
+        validated();
+        return std::static_pointer_cast<T>(slots_.pin(id, wait));
+    }
     khaoz_gpu_device_counters read_counters(khaoz_gpu_handle device, auto before_sample) const {
         const auto record = inspect(0, device, KHAOZ_GPU_KIND_DEVICE);
         if (!record.has(handle_flag::counters))

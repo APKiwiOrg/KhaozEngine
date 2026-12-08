@@ -34,9 +34,13 @@ device::setup_commit device::reserve_setup(submissions& retired) {
         return {};
     retire_completed(retired);
     auto item = next_submission();
-    pending_.push_back(item);
+    submissions admitted{item};
     auto work = std::move(setup_.work);
     item->uploads = std::move(work->uploads);
+    {
+        const std::lock_guard admission(readback_gate_);
+        pending_.splice(pending_.end(), admitted);
+    }
     setup_bytes_ = 0;
     return {std::move(item), std::move(work)};
 }

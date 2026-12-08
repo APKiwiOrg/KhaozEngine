@@ -25,6 +25,8 @@ enum class handle_flag : uint32_t {
     native_metal_device = 1u << 16u,
 };
 
+enum class pin_wait : uint8_t { immediate, slot };
+
 inline constexpr uint32_t map_mode_shift = 10;
 inline constexpr uint64_t map_mode_mask = 3u << map_mode_shift;
 
@@ -85,12 +87,16 @@ class handle_slots {
 
     std::shared_ptr<void> get(khaoz_gpu_handle id) const { return at(index_of(id)).value; }
 
-    std::shared_ptr<void> try_pin(khaoz_gpu_handle id) const {
+    std::shared_ptr<void> pin(khaoz_gpu_handle id, pin_wait wait) const {
         const auto* entry = find(id);
         if (entry == nullptr)
             return {};
-        const std::unique_lock lock(entry->value_gate, std::try_to_lock);
-        if (!lock || entry->token.load() != id)
+        std::unique_lock lock(entry->value_gate, std::defer_lock);
+        if (wait == pin_wait::slot)
+            lock.lock();
+        else if (!lock.try_lock())
+            return {};
+        if (entry->token.load() != id)
             return {};
         return entry->value;
     }

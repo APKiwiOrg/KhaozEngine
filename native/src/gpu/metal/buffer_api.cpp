@@ -32,10 +32,16 @@ void refuse_busy(const buffer_use& use, const submission& work) {
     throw refusal_error{KHAOZ_ERROR_FAULTED, details, "The Metal buffer window is still in use by the GPU"};
 }
 
-struct copy_lease {
+struct readback_lease {
     buffer& target;
 
-    ~copy_lease() { target.copying.store(false); }
+    ~readback_lease() { --target.readbacks; }
+};
+
+struct host_write_lease {
+    buffer& target;
+
+    ~host_write_lease() { target.host_write.store(false); }
 };
 
 } // namespace
@@ -85,15 +91,18 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
         {
             const std::lock_guard lock(device.state());
             registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
-            require_map_closed(map_mode(*target), {id, mode});
-            if (target->copying.load())
-                require_map_closed(read_mode, {id, mode});
             use.window.offset = uint64_t{target->stride} * device.current_segment();
+            std::shared_ptr<submission> busy;
             if (mode != read_mode) {
                 device.completed_value();
-                if (const auto work = device.conflicting_write(use))
-                    refuse_busy(use, *work);
+                busy = device.conflicting_write(use);
             }
+            const std::lock_guard admission(device.readback_gate());
+            require_map_closed(map_mode(*target), {id, mode});
+            if (target->readbacks.load() != 0)
+                require_map_closed(read_mode, {id, mode});
+            if (busy)
+                refuse_busy(use, *busy);
             reservation = ++target->map_generation;
             target->map = mapping{mode, use.window};
             registry().set_map(id, mode);
@@ -110,6 +119,7 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
         } catch (...) {
             const std::lock_guard lock(device.state());
             if (target->map && target->map_generation == reservation) {
+                const std::lock_guard admission(device.readback_gate());
                 target->map.reset();
                 registry().clear_map_if_live(id);
             }
@@ -130,7 +140,7 @@ khaoz_status khaoz::metal::legacy::buffer_try_read(khaoz_gpu_handle owner, khaoz
     return with_probe(owner, refusal, [&] {
         auto& result = output(completed);
         require_data(data, length);
-        const auto device = try_device_for(owner);
+        const auto device = try_device_for(owner, pin_wait::slot);
         if (device)
             device->route().require_live();
 
@@ -146,25 +156,10 @@ khaoz_status khaoz::metal::legacy::buffer_try_read(khaoz_gpu_handle owner, khaoz
         const device_activity::lease active(device->activity());
         if (!active)
             return;
-        const auto target = registry().try_get<buffer>(owner, id, KHAOZ_GPU_KIND_BUFFER);
-        const auto completion = registry().try_get<fence>(owner, fence_id, KHAOZ_GPU_KIND_FENCE);
-        if (!target || !completion)
-            return;
-        {
-            const std::unique_lock lock(device->state(), std::try_to_lock);
-            if (!lock)
-                return;
-            device->route().require_live();
-            require_map_closed(map_mode(*target), {id, read_mode});
-            const auto through = device->completed_value();
-            if (completion->target == 0 || completion->target > through ||
-                device->conflicting_work({id, target, {offset, length}}) || target->copying.exchange(true))
-                return;
-        }
-        const copy_lease lease{*target};
-        if (length != 0)
-            std::memcpy(data, target->contents + offset, length);
-        result = 1;
+        const auto target = registry().try_get<buffer>(owner, id, KHAOZ_GPU_KIND_BUFFER, pin_wait::slot);
+        const auto completion = registry().try_get<fence>(owner, fence_id, KHAOZ_GPU_KIND_FENCE, pin_wait::slot);
+        if (target && completion)
+            result = device->copy_completed_buffer({id, target, {offset, length}}, *completion, data) ? 1u : 0u;
     });
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)
@@ -180,9 +175,30 @@ bool uses_range(const submission& work, const buffer_use& use) noexcept {
 
 } // namespace
 
+bool device::copy_completed_buffer(const buffer_use& use, const fence& completion, void* data) {
+    {
+        const std::lock_guard admission(readback_gate_);
+        route().require_live();
+        require_map_closed(map_mode(*use.target), {use.id, read_mode});
+        const auto target = completion.target.load();
+        const auto through = ready_value();
+        if (target == 0 || target > through || conflicting_work_after(use, through) || use.target->host_write.load())
+            return false;
+        ++use.target->readbacks;
+    }
+    const readback_lease reading{*use.target};
+    if (use.window.length != 0)
+        std::memcpy(data, use.target->contents + use.window.offset, use.window.length);
+    return true;
+}
+
 std::shared_ptr<submission> device::conflicting_work(const buffer_use& use) const noexcept {
+    return conflicting_work_after(use, completed_);
+}
+
+std::shared_ptr<submission> device::conflicting_work_after(const buffer_use& use, uint64_t through) const noexcept {
     for (const auto& item : pending_ | std::views::reverse) {
-        if (item->value <= completed_)
+        if (item->value <= through)
             break;
         if (uses_range(*item, use))
             return item;
@@ -220,10 +236,16 @@ std::shared_ptr<submission> device::conflicting_write(const buffer_use& use) con
 void device::write(const buffer_use& use, const void* data) {
     const std::lock_guard lock(state_);
     route().require_live();
-    require_gpu_access(use);
     completed_value();
-    if (const auto work = conflicting_write(use))
-        refuse_busy(use, *work);
+    const auto busy = conflicting_write(use);
+    {
+        const std::lock_guard admission(readback_gate_);
+        require_gpu_access(use);
+        if (busy)
+            refuse_busy(use, *busy);
+        use.target->host_write.store(true);
+    }
+    const host_write_lease writing{*use.target};
     std::memcpy(use.target->contents + use.window.offset, data, use.window.length);
 }
 
@@ -306,8 +328,11 @@ void device::unmap_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
         return;
 
     const auto offset = target->map->window.offset;
-    target->map.reset();
-    gpu::registry().set_map(id, std::nullopt);
+    {
+        const std::lock_guard admission(readback_gate_);
+        target->map.reset();
+        gpu::registry().set_map(id, std::nullopt);
+    }
     if (target->stride != 0 && !route().lost())
         apply_patches(static_cast<uint32_t>(offset / target->stride), applied);
 }

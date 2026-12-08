@@ -13,6 +13,16 @@ class registry_test_access {
         return mutex_test_access::completes_with_gate_held(owner.mutex_, std::move(poll));
     }
 
+    template <class T>
+    static std::shared_ptr<T> try_get(handles& table, khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind,
+                                      auto validated) {
+        return table.try_get<T>(owner, id, kind, pin_wait::slot, std::move(validated));
+    }
+
+    static bool shares_slot(khaoz_gpu_handle first, khaoz_gpu_handle second) noexcept {
+        return handle_slots::index_of(first) == handle_slots::index_of(second);
+    }
+
     static khaoz_gpu_handle only_device(handles& owner) {
         std::lock_guard lock(owner.mutex_);
         khaoz_gpu_handle device{};

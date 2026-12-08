@@ -99,10 +99,20 @@ void require_signaled_with_registry_busy(const metal_fixture& fixture, khaoz_gpu
     CHECK(signaled == 1);
 }
 
+void require_signaled_with_state_busy(const metal_fixture& fixture, const std::shared_ptr<device>& candidate,
+                                      khaoz_gpu_handle fence) {
+    uint32_t signaled{};
+    const std::lock_guard held(candidate->state());
+    const auto status = std::async(std::launch::async, [&] {
+                            return khaoz_gpu_fence_signaled(fixture.owner, fence, &signaled, nullptr);
+                        }).get();
+    ok(status);
+    CHECK(signaled == 1);
+}
+
 } // namespace
 
 TEST_SUITE("GpuMetal") {
-    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2134
     TEST_CASE("MetalIdleReadbackSurvivesRegistryContention") {
         metal_fixture fixture;
         const auto commands = fixture.list();
@@ -128,9 +138,19 @@ TEST_SUITE("GpuMetal") {
         ok(status);
         REQUIRE(complete == 1);
         CHECK(bytes == payload);
+
+        complete = 0;
+        bytes = 0;
+        const std::lock_guard held(candidate->state());
+        status = std::async(std::launch::async, [&] {
+                     return khaoz_gpu_buffer_try_read(fixture.owner, staging, fence, 0, &bytes, sizeof(bytes),
+                                                      &complete, nullptr);
+                 }).get();
+        ok(status);
+        REQUIRE(complete == 1);
+        CHECK(bytes == payload);
     }
 
-    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2134
     TEST_CASE("MetalIdleUploadFenceSurvivesRegistryContention") {
         metal_fixture fixture;
         const auto commands = fixture.list();
@@ -155,9 +175,9 @@ TEST_SUITE("GpuMetal") {
         release_held_completion(fixture, gate);
         fixture.wait();
         require_signaled_with_registry_busy(fixture, fence);
+        require_signaled_with_state_busy(fixture, candidate, fence);
     }
 
-    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2134
     TEST_CASE("MetalCompletedFencePollSurvivesRegistryContentionWithoutAnIdleWait") {
         const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
         metal_fixture fixture;
@@ -173,6 +193,7 @@ TEST_SUITE("GpuMetal") {
         release_held_completion(fixture, gate);
         buffer->waitUntilCompleted();
         require_signaled_with_registry_busy(fixture, fence);
+        require_signaled_with_state_busy(fixture, candidate, fence);
     }
 
     TEST_CASE("MetalTimestampLossDuringClockSamplingSkipsTheCounterRead") {
@@ -387,13 +408,9 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_buffer_unmap(device.owner, staging, nullptr));
     }
 
-    TEST_CASE("MetalCompletionProbesDeclineAnOccupiedStateGate") {
+    TEST_CASE("MetalFiniteDrainDeclinesAnOccupiedStateGate") {
         metal_completion_fixture device;
         const auto candidate = device_for(device.owner);
-        const khaoz_gpu_buffer_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 4,
-                                         abi_u32(KHAOZ_GPU_BUFFER_STAGING)};
-        khaoz_gpu_handle staging{};
-        ok(khaoz_gpu_buffer_create(device.owner, &desc, &staging, nullptr));
         device.begin();
         device.end();
         device.submit();
@@ -401,27 +418,12 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_device_wait(device.owner, forever, &complete, nullptr));
         REQUIRE(complete == 1);
 
-        const std::lock_guard lock(candidate->state());
-        const auto observed = std::async(std::launch::async, [&] {
-                                  uint32_t signaled{1};
-                                  uint32_t ready{1};
-                                  uint32_t drained{1};
-                                  uint32_t bytes{0xa5a5a5a5};
-                                  const auto poll =
-                                      khaoz_gpu_fence_signaled(device.owner, device.fence, &signaled, nullptr);
-                                  const auto read = khaoz_gpu_buffer_try_read(device.owner, staging, device.fence, 0,
-                                                                              &bytes, sizeof(bytes), &ready, nullptr);
-                                  const auto wait = khaoz_gpu_device_wait(device.owner, 1'000'000, &drained, nullptr);
-                                  return std::array{static_cast<uint32_t>(poll),
-                                                    signaled,
-                                                    static_cast<uint32_t>(read),
-                                                    ready,
-                                                    static_cast<uint32_t>(wait),
-                                                    drained,
-                                                    bytes};
-                              }).get();
-        constexpr std::array<uint32_t, 7> expected{0, 0, 0, 0, 0, 0, 0xa5a5a5a5};
-        CHECK(observed == expected);
+        const std::lock_guard held(candidate->state());
+        const auto status = std::async(std::launch::async, [&] {
+                                return khaoz_gpu_device_wait(device.owner, 1'000'000, &complete, nullptr);
+                            }).get();
+        ok(status);
+        CHECK(complete == 0);
     }
 
     TEST_CASE("MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren") {
@@ -607,6 +609,7 @@ TEST_SUITE("GpuMetal") {
             const std::lock_guard lock(candidate->state());
             const auto predecessor = candidate->conflicting_work({staging, bytes, {0, 4}});
             REQUIRE(predecessor != nullptr);
+            const std::lock_guard admission(candidate->readback_gate());
             predecessor->completion = delayed;
         }
 

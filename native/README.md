@@ -504,9 +504,10 @@ requires separate native planes.
 
 Private image uploads accumulate in the device setup batch. A submission commits setup in front of
 its own work. A drain reserves one submitted prefix and its pending setup, then waits for their completion
-handlers to signal the receipts within the supplied budget. Fence polls and fenced buffer reads take
-nonblocking leases on the relevant handle slots and device state. The receipts remain observable while
-another device uses the registry. A setup receipt retains its image and upload buffer through completion. Healthy
+handlers to signal the receipts within the supplied budget. Fence polls and fenced buffer reads retain
+the relevant handles through their individual slot gates. A short Metal gate protects the completion prefix
+and staging reservations while the registry or general device state is busy. It holds only CPU metadata
+and releases before copying bytes. A setup receipt retains its image and upload buffer through completion. Healthy
 teardown waits for the submitted prefix and abandons setup after revoking the device's handles.
 Direct staging uploads write Shared memory. A mixed image and staging copy tracks only the accessed rows,
 so an update in the row gaps can proceed. Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
@@ -657,8 +658,8 @@ the submission that ended the batch. Keep the fence live and unreset through res
 both record headers. A short span is refused before polling. Pending and Invalid write no ticks
 and report zero period. Ready copies the ended batch only, with a zero first tick and positive finite
 nanoseconds per tick encoded as IEEE binary64 bits. Terminal data remains stable until the next
-begin. A busy registry can report Pending without waiting. A published device fault takes
-precedence over contention. Backends recheck loss after polling and before reading ticks. Metal rechecks
+begin. A busy device, timestamp pool or fence slot can report Pending without waiting, as can busy
+backend polling state. A published device fault takes precedence over contention. Backends recheck loss after polling and before reading ticks. Metal rechecks
 again after sampling the end clocks, before reading its counter buffer or making the batch terminal.
 Resolving retains the device through publication and pool release. Validation queued by a
 poll is delivered at a later blocking boundary.
@@ -821,9 +822,9 @@ attaches a fence to each timestamped submission and drains that fence alongside 
 timeline. It retains the recording and its query storage until the fence signals. Present fences
 remain with window close. Successful drains collect recordings through their captured timeline value. Driver submission and destruction run as CPU work outside the wait budget.
 Finite drains leave validation delivery for a blocking call. Fence polls and fenced buffer readback
-return not-ready if a required handle slot or device is busy. Buffer readback validates token generations,
-ownership, the staging window and device fault status before trying either lock. A busy buffer
-read leaves its destination untouched.
+return not-ready if a required handle slot or the device state gate is busy. Buffer readback validates
+token generations, ownership, the staging window and device fault status before trying to borrow the
+device, buffer and fence slots and enter device state. A busy buffer read leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Fence polls, fenced texture
 maps and buffer readback only observe completion. Ordinary maps recheck ownership after
 flushing setup, and a rejected staging lease is released outside the device lock.

@@ -23,7 +23,7 @@ target_sources(khaoz_native_physics_objects PRIVATE
 target_include_directories(khaoz_native_physics_objects PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
 
 if(MSVC)
-    set(checkpoint_fp_options "/FI${PROJECT_SOURCE_DIR}/src/physics/world/fp_environment.hpp")
+    set(checkpoint_fp_options "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
 else()
     set(checkpoint_fp_options -frounding-math)
 endif()
@@ -41,6 +41,6 @@ if(BUILD_TESTING)
         khaoz_native_objects Jolt khaoz_native_doctest khaoz_native_warnings Threads::Threads)
     target_compile_options(khaoz_native_physics_checkpoint_tests PRIVATE ${physics_precise_options})
     target_sources(khaoz_native_abi_layout_fixture PRIVATE "${PROJECT_SOURCE_DIR}/tests/checkpoint_layout_fixture.c")
-    khaoz_add_doctest(physics.Checkpoint 10 TARGET khaoz_native_physics_checkpoint_tests
+    khaoz_add_doctest(physics.Checkpoint 14 TARGET khaoz_native_physics_checkpoint_tests
         --case-sensitive=true --test-suite=physics_checkpoint)
 endif()

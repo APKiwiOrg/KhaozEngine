@@ -2,7 +2,7 @@
 
 #include "spring_joint_axes.hpp"
 
-#include "physics/world/fp_scope.hpp"
+#include "common/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/EmptyShape.h>
@@ -245,7 +245,7 @@ void drive_distance(ConstraintEntry& entry, float dt) {
 khaoz_status prepare_constraint(JPH::BodyInterface& bodies, JPH::Body* a, JPH::Body* b,
                                 const khaoz_constraint_desc& desc, ConstraintEntry& entry,
                                 khaoz_operation_error& error) {
-    const FpScope fp;
+    const fp::FpScope fp;
     if (!valid_constraint(desc))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (desc.kind > KHAOZ_CONSTRAINT_WELD)
@@ -309,7 +309,7 @@ void World::remove_body_constraints(khaoz_token body) {
 }
 
 void World::update_drives(float dt) {
-    const FpScope fp;
+    const fp::FpScope fp;
     constraints_.for_each([dt](const auto& item) {
         auto& entry = *item;
         if (entry.drive == KHAOZ_DRIVE_NONE)

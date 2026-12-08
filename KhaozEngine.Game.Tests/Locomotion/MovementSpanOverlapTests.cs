@@ -1,7 +1,7 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
 
@@ -56,7 +56,7 @@ public class MovementSpanOverlapTests
 
     static void AssertTrace(MovementCoverageSpan[] sourceSpans, MovementDomainContact[] sourceContacts, MovementAvailability expected)
     {
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = physics.CreateQueryViewExcludingStatics([]);
         var source = new EnvironmentAcquisitionFixture(view);
         source.OnCoverage = (in MovementMediumSweepQuery _, Span<MovementCoverageSpan> spans, Span<MovementDomainContact> contacts) =>

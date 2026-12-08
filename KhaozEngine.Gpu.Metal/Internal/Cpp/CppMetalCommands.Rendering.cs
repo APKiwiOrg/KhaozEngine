@@ -14,6 +14,14 @@ internal sealed unsafe partial class CppMetalCommands
     khaoz_gpu_scissor_desc? _scissor;
     bool _scissorEnabled;
     bool _scissorDirty;
+    bool _restoreScissorOnFramebufferBind;
+
+    void IGpuCommandListNativeRecording.AfterNativeRecording()
+    {
+        ResetRenderState();
+        // Rebinding the same native framebuffer and store actions preserves its scissor.
+        _restoreScissorOnFramebufferBind = true;
+    }
 
     void ResetRenderState()
     {
@@ -22,6 +30,7 @@ internal sealed unsafe partial class CppMetalCommands
         _scissor = null;
         _scissorEnabled = false;
         _scissorDirty = false;
+        _restoreScissorOnFramebufferBind = false;
     }
 
     public void SetFramebuffer(IGpuFramebuffer fb) => SetFramebufferWithStoreActions(fb, default);
@@ -45,7 +54,8 @@ internal sealed unsafe partial class CppMetalCommands
         if (_framebuffer != id || _stores != stores)
         {
             _scissor = null;
-            _scissorDirty = false;
+            _scissorDirty = _restoreScissorOnFramebufferBind;
+            _restoreScissorOnFramebufferBind = false;
             _framebuffer = id;
             _stores = stores;
         }

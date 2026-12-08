@@ -56,10 +56,10 @@ public sealed class CertifiedRigidSweepCorrespondenceTests
 
     [Trait("Category", "PhysicsParity")]
     [Theory]
-    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    [MemberData(nameof(CertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(CertifiedCapsuleSweepTests))]
     public void RotatedBoxRigidRootSubtractionCannotPublishClear(bool jolt)
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
         var handle = world.AddStatic(new BoxShape(new(2, 2, 1024)), new Pose(new(1024, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f)));
         Vector3 centre = new(-0.25001f, 0, 0), delta = new(0, 0.125f, 0);
         // The cyclic map sends local Z to world X. The near face is exactly world X = 0.
@@ -74,7 +74,7 @@ public sealed class CertifiedRigidSweepCorrespondenceTests
         }
 
         var capsule = new CapsuleShape(0.25f, 0f);
-        Refused(BepuCertifiedCapsuleSweepTests.Read(world, Pose.At(centre), delta, capsule));
+        Refused(CertifiedCapsuleSweepTests.Read(world, Pose.At(centre), delta, capsule));
         using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var queries = Assert.IsAssignableFrom<IPhysicsCapsuleGeometryQueries>(world);
         Refused(queries.SweepCapsuleCertified(new CapsuleQueryDimensions(0.25f, 0), Pose.At(centre), delta));

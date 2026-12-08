@@ -25,7 +25,7 @@ public partial class ContactLeasedQueryTests
     public void ShellContactProofIncludesTheMappedHeadUnderTheRoof()
     {
         using var geometry = FootSupportScenes.Floor(SceneVariant.Box);
-        geometry.World.AddStatic(new BoxShape(new(4, 0.1f, 4)), Pose.At(new(0, 1.6005f, 0)));
+        geometry.Physics.AddStatic(new BoxShape(new(4, 0.1f, 4)), Pose.At(new(0, 1.6005f, 0)));
         using var scene = new QueryScene(geometry);
         Span<CapsuleContact> contacts = stackalloc CapsuleContact[16];
         CapsuleContactResult proof = scene.Queries().QueryShellContacts(new(0.25f, 0.7f), new(0, 0.9f, 0), contacts);

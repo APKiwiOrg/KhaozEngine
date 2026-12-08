@@ -3,8 +3,11 @@ name: Terrain format portability
 on:
   push:
     branches: [main]
-  pull_request:
-    types: [opened, synchronize, reopened, unlabeled]
+  workflow_call:
+    inputs:
+      pr-stage-source:
+        type: string
+        required: true
   schedule:
     - cron: '34 18 * * 0'
   workflow_dispatch:
@@ -13,18 +16,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: >-
-    ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 &&
-        format('terrain-format-pr-{0}', github.event.pull_request.number) ||
-        format('terrain-format-{0}-{1}', github.event_name, github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 }}
+  group: ${{ format('terrain-format-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}
+  cancel-in-progress: false
 
 jobs:
   scope:
-    if: >-
-      github.event_name != 'pull_request' ||
-      (!contains(github.event.pull_request.labels.*.name, 'ci/product-only') &&
-       (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only'))
+    if: inputs.pr-stage-source == ''
     name: Scope
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -49,7 +46,7 @@ jobs:
 
   golden:
     needs: scope
-    if: needs.scope.outputs.selected == 'true'
+    if: ${{ !cancelled() && (inputs.pr-stage-source != '' || needs.scope.outputs.selected == 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -68,14 +65,18 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - uses: ./.github/actions/physics-test-stage
-        if: github.event_name != 'pull_request'
+        with:
+          source: ${{ inputs.pr-stage-source || 'hosted' }}
+          rid: ${{ inputs.pr-stage-source != '' && (matrix.os == 'macos-26' && 'osx-arm64' || matrix.os == 'windows-2025' && 'win-x64' || 'linux-x64') || '' }}
+          attest: ${{ inputs.pr-stage-source != '' }}
+          world-data: 'true'
+          allow-host-build: ${{ inputs.pr-stage-source == '' }}
       - name: Build
         shell: bash
         run: |
           mkdir -p local-feed
           dotnet build KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj -c Release
       - name: 'Test: native physics canary'
-        if: github.event_name != 'pull_request'
         shell: bash
         run: sh scripts/test-native-physics-stage.sh
 

@@ -3,7 +3,7 @@
 #include "khaoz/khaoz_native.h"
 #include "physics/world/world.hpp"
 
-#include "physics/world/fp_scope.hpp"
+#include "fp_test_environment.hpp"
 #include "physics/world/worker_pool.hpp"
 
 #include <Jolt/Core/FPFlushDenormals.h>
@@ -14,11 +14,9 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cfenv>
 #include <cstdint>
 #include <future>
-#include <limits>
 #include <memory>
 #include <new>
 #include <span>
@@ -26,6 +24,11 @@
 #include <utility>
 
 namespace {
+
+using khaoz::test::check_solver_fp;
+using khaoz::test::FpObservation;
+using khaoz::test::observe_fp;
+using khaoz::test::RestoreFpEnvironment;
 
 khaoz_world_desc descriptor(uint32_t mode = KHAOZ_WORKER_SINGLE) {
     return {sizeof(khaoz_world_desc), KHAOZ_NATIVE_ABI_VERSION, {0, -9.81f, 0}, 16, 64, 64, 1024 * 1024, mode};
@@ -115,49 +118,11 @@ using FlushSubnormals = JPH::FPControlWord<flush_mask, flush_mask>;
 using FlushSubnormals = JPH::FPFlushDenormals;
 #endif
 
-class RestoreFpEnvironment {
-  public:
-    RestoreFpEnvironment() { REQUIRE(std::fegetenv(&original_) == 0); }
-    ~RestoreFpEnvironment() { std::fesetenv(&original_); }
-
-    RestoreFpEnvironment(const RestoreFpEnvironment&) = delete;
-    RestoreFpEnvironment& operator=(const RestoreFpEnvironment&) = delete;
-
-  private:
-    std::fenv_t original_{};
-};
-
-struct FpObservation {
-    int rounding;
-    uint32_t midpoint;
-    uint32_t subnormal_output;
-    uint32_t subnormal_input;
-};
-
-FpObservation observe_fp() noexcept {
-    const volatile float one = 1.0f;
-    const volatile float half_ulp = 0x1p-24f;
-    const volatile float minimum_normal = std::numeric_limits<float>::min();
-    const volatile float near_half = 0x1.000002p-1f;
-    const volatile float minimum_subnormal = std::numeric_limits<float>::denorm_min();
-    const volatile float normal_scale = 0x1p23f;
-    return {std::fegetround(), std::bit_cast<uint32_t>(one + half_ulp),
-            std::bit_cast<uint32_t>(minimum_normal * near_half),
-            std::bit_cast<uint32_t>(minimum_subnormal * normal_scale)};
-}
-
 void check_caller_fp(const FpObservation& state) {
     CHECK(state.rounding == FE_UPWARD);
     CHECK(state.midpoint == 0x3f800001u);
     CHECK(state.subnormal_output == 0u);
     CHECK(state.subnormal_input == 0u);
-}
-
-void check_solver_fp(const FpObservation& state) {
-    CHECK(state.rounding == FE_TONEAREST);
-    CHECK(state.midpoint == 0x3f800000u);
-    CHECK(state.subnormal_output == 0x00400000u);
-    CHECK(state.subnormal_input == 0x00800000u);
 }
 
 class ThrowDuringJoltAllocation {

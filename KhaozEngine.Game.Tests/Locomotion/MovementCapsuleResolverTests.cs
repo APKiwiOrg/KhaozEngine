@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -189,7 +189,7 @@ public partial class MovementCapsuleResolverTests
 
     sealed class Scene : IDisposable
     {
-        public readonly BepuPhysicsWorld World = new(Vector3.Zero);
+        public readonly IPhysicsWorld World;
         public StaticHandle[] Excluded = [];
         public ResolverQueryView View = null!;
         public EnvironmentAcquisitionFixture Environment = null!;
@@ -200,6 +200,8 @@ public partial class MovementCapsuleResolverTests
         public bool WideBracket;
         public bool OmitImpactContacts;
         public bool EndlessConstraints;
+        public Scene(IPhysicsWorld? world = null) => World = world ?? PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+
         public StaticHandle WallX(float x = 2) => World.AddStatic(new BoxShape(new(0.03125f, 3, 8)), Pose.At(new(x, 0, 0)));
         public void WallZ() => World.AddStatic(new BoxShape(new(8, 3, 0.03125f)), Pose.At(new(0, 0, 2)));
         public void Floor() => World.AddStatic(new BoxShape(new(8, 0.125f, 8)), Pose.At(new(0, -0.125f, 0)));

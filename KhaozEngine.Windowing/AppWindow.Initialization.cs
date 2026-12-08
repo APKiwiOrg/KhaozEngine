@@ -33,7 +33,6 @@ public sealed partial class AppWindow
         {
             if (UseNativeProvider)
             {
-                _nativeOwner = Environment.CurrentManagedThreadId;
                 _nativeWindow = CreateNativeWindow(title, width, height);
                 RegisterNativeWindow(fit);
                 var metrics = ReadNativeMetrics();
@@ -62,7 +61,7 @@ public sealed partial class AppWindow
             if (UsesNativeWindow) RegisterNativeClipboard();
             else
             {
-                SilkWindow.FramebufferResize += s => _device.ResizeSwapchain((uint)s.X, (uint)s.Y);
+                WireSilkFramebufferResize();
                 _input = SilkWindow.CreateInput();
                 WireInput();
                 RegisterSilkClipboard();

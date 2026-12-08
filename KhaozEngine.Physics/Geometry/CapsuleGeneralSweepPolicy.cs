@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
@@ -25,13 +26,22 @@ internal static class CapsuleGeneralSweepPolicy
 /// <summary>One whole-query account. Primitive cells and features reset only at primitive admission.</summary>
 internal struct CapsuleSweepWork
 {
+    private readonly int? _descendantBudget;
     internal int Descendants, Cells, Features;
+    internal int AdmissionVisits;
     internal bool Exhausted;
+
+    internal CapsuleSweepWork(int descendantBudget)
+    {
+        if ((uint)descendantBudget > CapsuleGeneralSweepPolicy.MaximumDescendants)
+            throw new ArgumentOutOfRangeException(nameof(descendantBudget));
+        _descendantBudget = descendantBudget;
+    }
 
     internal bool Primitive()
     {
         Cells = Features = 0;
-        if (Exhausted || Descendants >= CapsuleGeneralSweepPolicy.MaximumDescendants)
+        if (Exhausted || Descendants >= (_descendantBudget ?? CapsuleGeneralSweepPolicy.MaximumDescendants))
         { Exhausted = true; return false; }
         Descendants++;
         return true;

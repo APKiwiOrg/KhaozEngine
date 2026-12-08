@@ -15,10 +15,12 @@ RID = "osx-arm64"
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    stage = commands.add_parser("stage")
-    stage.add_argument("library", type=Path)
-    stage.add_argument("qualification", type=Path)
-    stage.add_argument("--checkout", type=Path, default=Path.cwd())
+    for name in ("select", "stage"):
+        command = commands.add_parser(name)
+        command.add_argument("library", type=Path)
+        command.add_argument("qualification", type=Path)
+        if name == "stage":
+            command.add_argument("--checkout", type=Path, default=Path.cwd())
     filters = commands.add_parser("filter")
     filters.add_argument("selection")
     check = commands.add_parser("check")
@@ -37,9 +39,12 @@ def main():
         return 0
 
     qualified = json.loads(args.qualification.read_text()) if args.qualification else None
-    if args.command == "stage":
+    if args.command in ("select", "stage"):
         check_qualification(qualified, pack_source_identity(), args.library, RID)
-        stage_hosts(args.library, args.checkout, RID)
+        if args.command == "select":
+            print(args.library.resolve().parent)
+        else:
+            stage_hosts(args.library, args.checkout, RID)
         return 0
 
     if bool(args.qualification) != bool(args.library) or (args.provider == "candidate") != bool(args.qualification):

@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 
 namespace KhaozEngine.Tests.NetWorld.Fixtures;
@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.NetWorld.Fixtures;
 // Finite dry room and real solid floor. This is not a native producer or a second movement solver.
 internal sealed partial class ExplicitPlayerEnvironment : IMovementEnvironmentProvider, IDisposable
 {
-    public BepuPhysicsWorld Physics { get; } = new(Vector3.Zero);
+    public IPhysicsWorld Physics { get; } = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
     public IPhysicsWorldQueryView View { get; }
     public MovementEnvironmentContext Context { get; }
     public MovementQueryIdentity Identity { get; }

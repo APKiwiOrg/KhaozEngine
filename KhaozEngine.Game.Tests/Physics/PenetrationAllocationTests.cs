@@ -1,6 +1,5 @@
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -19,7 +18,7 @@ public class PenetrationAllocationTests
     [Fact]
     public void WarmedPenetrationAllocatesNothingPerCall()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Floor, FloorPose);
         world.AddStatic(Wall, WallPose);
         for (int i = 0; i < 3; i++)
@@ -34,7 +33,7 @@ public class PenetrationAllocationTests
     [Fact]
     public void WarmedViewPenetrationAllocatesNothingPerCall()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle floor = world.AddStatic(Floor, FloorPose);
         world.AddStatic(Wall, WallPose);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics(new[] { floor });
@@ -53,10 +52,10 @@ public class PenetrationAllocationTests
         var second = new BoxShape(new Vector3(0.5f, 1f, 0.5f));
         Pose secondPose = Pose.At(new Vector3(10.4f, 1f, 0f));
         Pose nearSecond = Pose.At(new Vector3(10f, 1f, 0f));
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Wall, WallPose);
         world.AddStatic(second, secondPose);
-        using var secondOnly = new BepuPhysicsWorld(Vector3.Zero);
+        using var secondOnly = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         secondOnly.AddStatic(second, secondPose);
 
         Assert.True(world.ComputePenetration(Capsule, CapsulePose, out Vector3 intoWall));

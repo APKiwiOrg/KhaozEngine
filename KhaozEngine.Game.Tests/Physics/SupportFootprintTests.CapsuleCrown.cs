@@ -22,11 +22,11 @@ public partial class SupportFootprintTests
     [InlineData(true, true)]
     public void CapsuleCrownAttainsTheGlobalHeightBeforeSideIsolation(bool aboutX, bool inverted)
     {
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate: false);
         float angle = inverted ? MathF.BitIncrement(MathF.PI / 2) : MathF.PI / 2;
         StaticHandle owner = InstallLyingLog(scene, true, 0.3f,
             Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, angle));
-        var part = Assert.Single(Proof.Installed(scene.World, owner));
+        var part = Assert.Single(scene.CurvedParts(owner));
         int highEnd = part.Axis.Y.Lower > R.Zero ? 1 : -1;
         Assert.True(highEnd > 0 ? part.Axis.Y.Lower > R.Zero : part.Axis.Y.Upper < R.Zero);
         B end = (B)new R(highEnd, 1) * (B)part.Half;
@@ -58,8 +58,8 @@ public partial class SupportFootprintTests
         Assert.Equal(maximum, roundedMaximum);
         Assert.Equal(0, work.Snapshot.RootCells);
         Assert.Equal(0, work.Snapshot.Refine);
-        using var lease = scene.World.AcquireQueryReadLease();
-        var capability = Capability(scene.World);
+        using var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
+        var capability = Capability(scene.Physics);
         SupportFootprintEquivalence.AssertMatchesReference(capability, lease, request);
         var members = new SupportFootprintMember[256];
         var result = capability.QuerySupportFootprint(lease, request, members, new ulong[1024]);
@@ -73,7 +73,7 @@ public partial class SupportFootprintTests
         ContainsCurvedVector(member.Second.Position, member.Second.PositionErrorMetres, exact.Witness);
         Assert.True(member.First.Position.Y + member.First.PositionErrorMetres < maximum.Lower);
         SupportSample sample = SupportFootprintEquivalence.AssertMatchesReference(() =>
-            FootSupport.Find(null, scene.World, lease, query));
+            FootSupport.Find(null, scene.Physics, lease, query));
         Assert.Equal(SupportStatus.Walkable, sample.Status);
         Assert.Equal(owner, sample.Static);
         Assert.Equal(0, sample.FeatureId);
@@ -167,15 +167,15 @@ public partial class SupportFootprintTests
         {
             var query = new FootSupportQuery(new(-0.7f, 0), 0.3f, 0.2f, 0.4f, 0.4f,
                 ContactFollowupTraversalTests.CosMaxSlope);
-            using (var clear = scene.World.AcquireQueryReadLease())
+            using (var clear = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
             {
-                var sample = FootSupport.Find(null, scene.World, clear, query);
+                var sample = FootSupport.Find(null, scene.Physics, clear, query);
                 Assert.Equal(SupportStatus.Walkable, sample.Status);
                 Assert.Equal(obstacle, sample.Static);
             }
             scene.Add("roof", new BoxShape(new(0.5f, 0.125f, 0.5f)), Pose.At(new(-0.7f, 0.75f, 0)));
-            using var lease = scene.World.AcquireQueryReadLease();
-            var capability = (IPhysicsSupportFootprint)scene.World;
+            using var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
+            var capability = (IPhysicsSupportFootprint)scene.Physics;
             var roofRequest = FootSupport.DescribeFootprint(query);
             var members = new SupportFootprintMember[256];
             SupportFootprintEquivalence.AssertMatchesReference(capability, lease, roofRequest);
@@ -185,7 +185,7 @@ public partial class SupportFootprintTests
             Assert.Equal(SupportProposalStatus.InvalidStart, result.FootVerdict.Status);
             Assert.Contains(members.Take(result.Members), m => m.Static == scene["floor"] && m.HasDiscMaximum);
             var independentRoofSample = SupportFootprintEquivalence.AssertMatchesReference(() =>
-                FootSupport.Find(null, scene.World, lease, query));
+                FootSupport.Find(null, scene.Physics, lease, query));
             Assert.Equal(SupportStatus.Refused, independentRoofSample.Status);
             Assert.Null(independentRoofSample.Static);
         }

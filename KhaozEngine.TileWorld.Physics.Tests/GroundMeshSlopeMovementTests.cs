@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -192,8 +192,8 @@ public class GroundMeshSlopeMovementTests(ITestOutputHelper output)
         public Scene(TileWorldColliders colliders, bool includeGround, ITestOutputHelper output)
         {
             Colliders = colliders;
-            BepuPhysicsWorld? groundOnly = includeGround ? new BepuPhysicsWorld() : null;
-            World = new DiagnosticWorld(new BepuPhysicsWorld(), groundOnly, output);
+            IPhysicsWorld? groundOnly = includeGround ? PhysicsBackendWorlds.CreateDefault() : null;
+            World = new DiagnosticWorld(PhysicsBackendWorlds.CreateDefault(), groundOnly, output);
             _registration = colliders.AddTo(World);
             for (int index = 0; index < colliders.Colliders.Count; index++)
             {
@@ -234,7 +234,7 @@ public class GroundMeshSlopeMovementTests(ITestOutputHelper output)
     }
 
     // Records complete and selected queries. Ground-only queries attribute the seam's unlabelled MTV.
-    class DiagnosticWorld(IPhysicsWorld inner, BepuPhysicsWorld? groundOnly, ITestOutputHelper output,
+    class DiagnosticWorld(IPhysicsWorld inner, IPhysicsWorld? groundOnly, ITestOutputHelper output,
         DiagnosticWorld? recorder = null) : IPhysicsWorld
     {
         const int WindowTicks = 8, QueriesPerTick = 64;
@@ -356,7 +356,7 @@ public class GroundMeshSlopeMovementTests(ITestOutputHelper output)
     sealed class DiagnosticQueryView : DiagnosticWorld, IPhysicsWorldQueryView
     {
         public DiagnosticQueryView(IPhysicsWorldQueryView inner, DiagnosticWorld source,
-            BepuPhysicsWorld? groundOnly, ITestOutputHelper output) : base(inner, groundOnly, output, source)
+            IPhysicsWorld? groundOnly, ITestOutputHelper output) : base(inner, groundOnly, output, source)
         {
             SourceWorld = source;
         }

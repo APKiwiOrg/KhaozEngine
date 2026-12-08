@@ -1,10 +1,14 @@
 #pragma once
 
 #include "khaoz/khaoz_dynamics.h"
+#include "physics/shapes/absolute_coordinate.hpp"
+#include "physics/shapes/box_face_bounds.hpp"
+#include "physics/shapes/mesh_ray_seams.hpp"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 
+#include <array>
 #include <cstring>
 #include <exception>
 #include <map>
@@ -55,6 +59,8 @@ struct AuthoredShape {
 };
 
 struct RepresentedGeometry {
+    BoxFaceBounds box_faces;
+    MeshRaySeams mesh_ray_seams;
     AuthoredShape source;
 
     std::vector<RepresentedLeaf> leaves;
@@ -80,6 +86,14 @@ struct PreparedShape {
     std::shared_ptr<const RepresentedGeometry> geometry;
 };
 
+struct InstallPlacement {
+    khaoz_pose pose;
+    khaoz_vec3 origin;
+    khaoz_vec3 center;
+    std::vector<float> errors;
+    std::array<AbsoluteCoordinate, 3> authored_absolute_position;
+};
+
 struct PlacedGeometry {
     std::shared_ptr<const RepresentedGeometry> geometry;
     JPH::RVec3 center;
@@ -89,6 +103,8 @@ struct PlacedGeometry {
     uint32_t mobility;
     uint32_t layer_mask;
     JPH::Vec3 shape_center_of_mass;
+    std::shared_ptr<const InstallPlacement> installation{};
+    khaoz_vec3 tick_solver_center{};
 };
 
 using BodyInstall = khaoz_body_install;
@@ -123,9 +139,15 @@ khaoz_token shape_token(khaoz_token body) noexcept;
 PreparedShape prepare_box(khaoz_vec3 half_extents);
 khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output,
                            khaoz_shape_refusal_reason* detail = nullptr);
+enum class BodyPoseSource : uint8_t { authored, checkpoint };
+
 UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install,
-                          const khaoz_rigid_motion* motion = nullptr);
-bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>* records, const PlacedGeometry& placed, uint64_t generation);
+                          const khaoz_rigid_motion* motion = nullptr, BodyPoseSource source = BodyPoseSource::authored);
+bool capture_leaf_bounds(std::vector<khaoz_leaf_evidence>* records, const PlacedGeometry& placed, uint64_t generation,
+                         khaoz_vec3 origin = {});
+float static_authored_drift(const PlacedGeometry& placed, uint32_t leaf, JPH::Vec3Arg center, khaoz_vec3 origin);
+khaoz_status copy_leaf_bounds(std::span<const khaoz_leaf_evidence> records, void* dst, uint32_t cap,
+                              khaoz_counts& counts);
 
 struct PartitionedHullCook {
     JPH::RefConst<JPH::Shape> shape;
@@ -136,10 +158,13 @@ struct PartitionedHullCook {
 
 PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, RepresentedGeometry& geometry);
 bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented, float& error);
+InstallPlacement certify_install_placement(const PreparedShape& shape, const BodyInstall& install,
+                                           const JPH::Body& body, khaoz_vec3 origin);
 bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points, RepresentedGeometry& geometry,
                 float& error);
 bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, std::span<const uint32_t> indices,
-                RepresentedGeometry& geometry, float& error);
+                std::vector<bool> expected, size_t count, RepresentedGeometry& geometry, float& error,
+                khaoz_shape_refusal_reason& refusal);
 
 template <class Record>
 khaoz_status copy_records(std::span<const Record> records, void* dst, uint32_t cap, khaoz_counts& counts) {

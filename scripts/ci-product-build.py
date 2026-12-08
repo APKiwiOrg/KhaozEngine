@@ -20,12 +20,12 @@ OVERLAYS = {
 }
 PHYSICS_BACKENDS = {f'KhaozEngine.Physics.{name}/KhaozEngine.Physics.{name}.csproj' for name in ('Bepu', 'Jolt')}
 PHYSICS_CANARY = 'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj'
-PHYSICS_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world')
+PHYSICS_ABI_SCOPE_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world', 'worldmath', 'worldstore')
 PHYSICS_RUNTIME_GLOBS = {
     'native/src/abi/**', 'native/src/physics/**', 'native/include/khaoz/khaoz_native.h',
-    *(f'native/include/khaoz/khaoz_{area}.h' for area in PHYSICS_AREAS),
-    *(f'native/exports/{area}.txt' for area in PHYSICS_AREAS),
-    *(f'native/managed/KhaozNative.{area.title()}.g.cs' for area in PHYSICS_AREAS),
+    *(f'native/include/khaoz/khaoz_{area}.h' for area in PHYSICS_ABI_SCOPE_AREAS),
+    *(f'native/exports/{area}.txt' for area in PHYSICS_ABI_SCOPE_AREAS),
+    *(f'native/managed/KhaozNative.{area.title()}.g.cs' for area in PHYSICS_ABI_SCOPE_AREAS),
 }
 
 
@@ -150,6 +150,14 @@ def git_lines(*arguments):
     return result.stdout.splitlines() if result.returncode == 0 else []
 
 
+def pull_request_paths(base):
+    if not re.fullmatch(r'[0-9a-f]{40}', base):
+        return None
+    result = subprocess.run(['git', 'diff', '--name-only', '--no-renames', '-z', base, 'HEAD'],
+                            cwd=ROOT, capture_output=True)
+    return [os.fsdecode(path) for path in result.stdout.split(b'\0') if path] if result.returncode == 0 else None
+
+
 def native_comparison_base(pull_request_base, event, reason):
     if event == 'push':
         # The pinned scope action exposes the selected passing commit as a seven-character abbreviation.
@@ -196,6 +204,7 @@ def main():
     parser.add_argument('--native-base', default='', help='Pull request base commit for native stage reuse')
     parser.add_argument('--scope-event', default='', help='Event passed to the pinned scope action')
     parser.add_argument('--scope-reason', default='', help='Reason emitted by the pinned scope action')
+    parser.add_argument('--pr-event-file', type=Path, help='Select the additional pull request calls')
     args = parser.parse_args()
 
     try:
@@ -235,6 +244,10 @@ def main():
         ))
         if args.include_candidate_gate and candidate_gate:
             build = sorted(set(build) | {candidate} | render_roots)
+        world_data_test_projects = runpy.run_path(str(ROOT / 'scripts/world_data_projects.py'))['test_projects']
+        world_data_tests = [project.relative_to(ROOT).as_posix()
+                            for project in world_data_test_projects(ROOT / root for root in build)]
+        native_test_rids = sorted(set(physics_rids) | ({'linux-x64'} if world_data_tests else set()))
         if args.include_candidate_gate and physics_rids:
             build = sorted(set(build) | {PHYSICS_CANARY})
         if args.solutions:
@@ -242,10 +255,22 @@ def main():
             write_solution(args.solutions / 'product.slnx', build)
             write_solution(args.solutions / 'tests.slnx', tests)
             write_solution(args.solutions / 'water.slnx', [*manifest['water-kernel']['roots'], PHYSICS_CANARY])
+        routes, reasons, pr_rids, ordinary, pr_full, pr_full_skips, pr_suites = {}, {}, [], True, False, (), []
+        if args.pr_event_file:
+            route_planner = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
+            routes, reasons, pr_rids, ordinary, pr_full, pr_suites = route_planner['plan_routes'](
+                full, selected, args.pr_event_file, pull_request_paths(args.native_base),
+            )
+            if pr_full:
+                pr_full_skips = route_planner['FULL_PR_NON_TEST_SKIPS']
         print(json.dumps({'build_roots': build, 'test_roots': tests,
                           'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
-                          'valid_rules': valid_rules, 'native': native_build, 'candidate': candidate_gate,
-                          'physics_rids': physics_rids}))
+                          'valid_rules': valid_rules, 'native': ordinary and native_build,
+                          'candidate': ordinary and candidate_gate, 'physics_rids': physics_rids if ordinary else [],
+                          'native_test_rids': native_test_rids if ordinary else [],
+                          'world_data_tests': world_data_tests if ordinary else [],
+                          'pr_routes': routes, 'pr_reasons': reasons, 'pr_physics_rids': pr_rids,
+                          'pr_full': pr_full, 'pr_full_skips': pr_full_skips, 'pr_tooling_suites': pr_suites}))
     except (KeyError, OSError, TypeError, ValueError, ET.ParseError) as error:
         parser.error(str(error))
 

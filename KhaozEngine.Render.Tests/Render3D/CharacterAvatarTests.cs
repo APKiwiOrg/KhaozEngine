@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Game;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Windowing;
 using Xunit;
@@ -118,7 +118,7 @@ namespace KhaozEngine.Tests.Render3D
             // A wall in front (forward = -Z at yaw 0). Walk W+D (forward-right diagonal) into it: the capsule cannot go
             // -Z but slides +X along the wall, so its VELOCITY becomes ~+X. Facing must hold on the diagonal INTENT,
             // not swing to the slid velocity - the collision-robust "no wall-spin" property.
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             world.AddStatic(new BoxShape(new Vector3(10f, 3f, 0.25f)), Pose.At(new Vector3(0f, 1.5f, -2f)));
             world.Step(Dt);
 

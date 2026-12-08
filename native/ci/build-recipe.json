@@ -48,6 +48,13 @@
         }
       },
       "build_tools": {
+        "clang-cl": {
+          "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang%2Bllvm-23.1.7-x86_64-pc-windows-msvc.tar.xz",
+          "sha256": "3e54d03209f260e806a303304766ce1c8451b931f846fbfb94938416c632eac0",
+          "bin": "clang+llvm-23.1.7-x86_64-pc-windows-msvc/bin",
+          "version": "23.1.7",
+          "builtins": "lib/clang/23/lib/windows/clang_rt.builtins-x86_64.lib"
+        },
         "cmake": {
           "url": "https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5-windows-x86_64.zip",
           "sha256": "326c826486d46a23cf9d5a1c9ee3a567d427bdd02c4a34071937a2a675cff004",

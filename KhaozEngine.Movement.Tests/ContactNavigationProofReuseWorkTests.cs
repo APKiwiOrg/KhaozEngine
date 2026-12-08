@@ -140,7 +140,7 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
     [InlineData(true)]
     public void FootprintOnlyPreservesTheOrderedLiveProviderTrace(bool physicsWins)
     {
-        using var fixture = new ContactNavigationReuseFixture(physicsWins);
+        using var fixture = new ContactNavigationReuseFixture(physicsWins, candidate: false);
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
         try
         {
@@ -191,7 +191,7 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
     // Share observations, never physics state or mutable reuse sessions. Each named configuration builds once.
     public sealed class Measurements
     {
-        internal readonly (ShellSweep Approach, ShellSweep Repeat) StairWall = ContactNavigationReuseWorkFixtures.StairWallSweeps();
+        internal readonly (ShellSweep Approach, ShellSweep Repeat) StairWall = ContactNavigationReuseWorkFixtures.StairWallSweeps(candidate: false);
         readonly ConcurrentDictionary<(string Fixture, int Degree), Lazy<Result[]>> _results = new();
         internal Result[] Get(string fixture, int degree) => _results.GetOrAdd((fixture, degree), key =>
             new(() => Measure(key.Fixture, key.Degree), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
@@ -207,7 +207,7 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
                 var priorWorkerObserver = WorkerDiagnostics.ExchangeFindObserver(observe);
                 try
                 {
-                    var bake = ContactNavigationReuseFixture.Build(fixture, mode, degree);
+                    var bake = ContactNavigationReuseFixture.Build(fixture, mode, degree, candidate: false);
                     SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
                     Assert.Equal(counts.Find, finds.Count);
                     results[(int)mode] = new(GroundNavigationBakeRoundTripTests.Write(bake.Bake), counts,

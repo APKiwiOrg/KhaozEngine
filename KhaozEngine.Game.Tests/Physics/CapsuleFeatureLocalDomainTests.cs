@@ -1,6 +1,7 @@
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -13,7 +14,8 @@ public class CapsuleFeatureLocalDomainTests
     public void LocalVertexAdmissionUsesTheClosedRangeDomain(float magnitude, CapsuleFeatureStatus expected,
         bool correspondenceResolved)
     {
-        Assert.True(BepuInstalledPose.TryCreate(new(Vector3.Zero, Quaternion.Identity), out var transform));
+        var basis = new RepresentedBasis(Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
+        Assert.True(InstalledPoseOperator.TryCreateRepresented(Pose.Identity, basis, out var transform));
         Vector3 vertex = new(magnitude, -magnitude, magnitude);
         Assert.Equal(correspondenceResolved, RepresentedGeometryTransforms.PosePoint(Pose.Identity, vertex).IsResolved);
         Assert.Equal(expected, CapsuleFeatureTopology.TransformVertex(vertex, Pose.Identity, transform, out _));
@@ -23,7 +25,8 @@ public class CapsuleFeatureLocalDomainTests
     public void AdmittedLocalVertexStillRefusesAnOutOfDomainWorldEnclosure()
     {
         var pose = Pose.At(Vector3.UnitX);
-        Assert.True(BepuInstalledPose.TryCreate(new(pose.Position, pose.Orientation), out var transform));
+        var basis = new RepresentedBasis(Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
+        Assert.True(InstalledPoseOperator.TryCreateRepresented(pose, basis, out var transform));
         Vector3 vertex = new(2048, 0, 0);
         Assert.True(RepresentedGeometryTransforms.PosePoint(pose, vertex).IsResolved);
         Assert.Equal(CapsuleFeatureStatus.Unsupported,

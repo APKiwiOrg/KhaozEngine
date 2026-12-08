@@ -14,6 +14,53 @@ public sealed class AllocSensitiveCollection;
 public sealed class JoltDependentQueryAllocationTests
 {
     [NativeTheory]
+    [Trait("Issue", "2086")]
+    [InlineData("feature", false)]
+    [InlineData("feature", true)]
+    [InlineData("neighborhood", false)]
+    [InlineData("neighborhood", true)]
+    public void WarmSupportEvidenceDoesNotAllocate(string query, bool mesh)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        PhysicsShape shape = mesh
+            ? new TriangleMeshShape([new(-2, 0, -2), new(0, 0, 2), new(2, 0, -2)], [0, 2, 1])
+            : new BoxShape(new(0.5f));
+        StaticHandle owner = world.AddStatic(shape, Pose.Identity);
+        using var view = world.CreateQueryViewExcludingStatics([]);
+        using var read = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
+        var feature = (IPhysicsCapsuleFeatures)view;
+        var neighborhood = (IPhysicsSupportNeighborhood)view;
+        var capsule = new CapsuleShape(0.25f, 0.5f);
+        Pose pose = Pose.At(new(0, mesh ? 0.5078125f : 1.0078125f, 0));
+        var faces = new CapsuleIncidentFace[16];
+        var elements = new SupportElement[16];
+        var joins = new ulong[elements.Length];
+        CapsuleFeatureStatus status = default;
+        int written = 0;
+
+        Read();
+        Assert.Equal(CapsuleFeatureStatus.Complete, status);
+        Assert.True(written > 0);
+        AllocationMeasurement.NoPerCallAllocation($"{query}, mesh {mesh}", Read);
+        Assert.Equal(CapsuleFeatureStatus.Complete, status);
+        Assert.True(written > 0);
+
+        void Read()
+        {
+            if (query == "feature")
+            {
+                var result = feature.QueryCapsuleFeature(read, owner, capsule, pose, 0.01f, faces);
+                (status, written) = (result.Status, result.Written);
+            }
+            else
+            {
+                var result = neighborhood.QuerySupportNeighborhood(read, capsule, pose, 0.01f, elements, joins);
+                (status, written) = (result.Status, result.Elements);
+            }
+        }
+    }
+
+    [NativeTheory]
     [Trait("Issue", "2031")]
     [InlineData(false, false)]
     [InlineData(true, false)]

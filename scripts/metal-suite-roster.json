@@ -743,6 +743,7 @@
     ]
   },
   "candidate_methods": [
+    "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind",
     "KhaozEngine.Tests.Gpu.TemporalVisibilityEquivalenceGpuTests.ProductionDecisionsMatchFrozenDOnEveryCase",
     "KhaozEngine.Tests.Gpu.TemporalVisibilityEquivalenceGpuTests.BinadeCasesTakeDsPathUnderPositiveJitterAndTheFastPathOtherwise",
     "KhaozEngine.Tests.Gpu.TemporalVisibilityGatherArithmeticGpuTests.EnabledGatherSubstitutionsMatchFrozenD",

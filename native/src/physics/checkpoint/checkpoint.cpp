@@ -1,6 +1,6 @@
 #include "checkpoint_archive.hpp"
 #include "checkpoint_build.hpp"
-#include "physics/world/fp_scope.hpp"
+#include "common/fp_scope.hpp"
 #include "physics/world/world.hpp"
 
 #include <string_view>
@@ -9,7 +9,7 @@ namespace khaoz::physics {
 namespace {
 
 constexpr uint32_t magic = 0x50434a4b;
-constexpr uint32_t schema = 4;
+constexpr uint32_t schema = 10;
 constexpr std::string_view build = KHAOZ_CHECKPOINT_BUILD " " __DATE__ " " __TIME__;
 constexpr size_t header_size = 3 * sizeof(uint32_t) + build.size() + sizeof(uint64_t);
 
@@ -29,7 +29,7 @@ khaoz_status World::read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& co
     if (!body_order_.matches(physics_.GetNumBodies()))
         return KHAOZ_ERROR_UNSUPPORTED;
 
-    const FpScope fp;
+    const fp::FpScope fp;
     CheckpointWriter payload;
     descriptor(payload, descriptor_);
     payload(identity_);
@@ -37,6 +37,7 @@ khaoz_status World::read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& co
     CheckpointRecorder state;
     physics_.SaveState(state);
     payload.blob(state.bytes());
+    save_tick(payload);
     if (payload.bytes().size() > UINT32_MAX - header_size)
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
 
@@ -91,7 +92,7 @@ khaoz_status World::restore_checkpoint(std::span<const uint8_t> bytes, khaoz_tok
     if (payload.size() != size || checkpoint_checksum(payload) != hash)
         return refuse(KHAOZ_CHECKPOINT_CORRUPT, KHAOZ_ERROR_INVALID_ARGUMENT);
 
-    const FpScope fp;
+    const fp::FpScope fp;
     try {
         CheckpointReader reader(payload);
         khaoz_world_desc desc{sizeof(khaoz_world_desc), KHAOZ_NATIVE_ABI_VERSION, {}, 0, 0, 0, 0, 0};
@@ -108,10 +109,20 @@ khaoz_status World::restore_checkpoint(std::span<const uint8_t> bytes, khaoz_tok
             return status;
 
         world->checkpoint_source_ = source;
-        world->restore_topology(reader);
+        std::vector<StaticCheckpointPose> statics;
+        world->restore_topology(reader, statics);
         CheckpointRecorder state(reader.blob());
-        if (!reader.empty() || !world->physics_.RestoreState(state) || !state.consumed() ||
-            !world->restored_spring_motors_match())
+        if (!world->physics_.RestoreState(state) || !state.consumed() || !world->restored_spring_motors_match())
+            throw InvalidCheckpoint{};
+        for (const auto& expected : statics) {
+            const JPH::BodyLockRead lock(world->physics_.GetBodyLockInterfaceNoLock(), expected.id);
+            if (!lock.SucceededAndIsInBroadPhase() || lock.GetBody().GetRotation() != expected.rotation ||
+                lock.GetBody().GetCenterOfMassPosition() != to_vec(expected.center) ||
+                lock.GetBody().GetPosition() != to_vec(expected.body_position))
+                throw InvalidCheckpoint{};
+        }
+        world->restore_tick(reader);
+        if (!reader.empty())
             throw InvalidCheckpoint{};
         register_world(std::move(world), token);
         return KHAOZ_OK;

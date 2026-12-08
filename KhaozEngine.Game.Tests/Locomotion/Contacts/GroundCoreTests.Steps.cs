@@ -24,7 +24,7 @@ public class GroundCoreStepTests
         MoveTuning? tuning = null, Func<float, float, float>? height = null,
         Func<float, float, Vector3>? normal = null, double? budget = null, bool stepInProgress = false) =>
         GroundCore.Step(feet, move, 1f / hz, tuning ?? Tuning, Settings,
-            DryQueries.For(height, normal, scene?.World, scene?.Lease, tuning ?? Tuning), climbBudget: budget,
+            DryQueries.For(height, normal, scene?.Physics, scene?.Lease, tuning ?? Tuning), climbBudget: budget,
             stepInProgress: stepInProgress);
 
     static float Hill(float x, float z) => 0.2f * MathF.Sin(x) * MathF.Cos(z);
@@ -265,7 +265,7 @@ public class GroundCoreStepTests
         using FootSupportScene scene = new FootSupportScene(SceneVariant.Box)
             .Flat("floor", -4, 6, -5, 5, 0).Flat("edge", 0, 1, -1, 1, 0.6f);
         var feet = new Vector3(0.1f, 0, 0);
-        Assert.True(scene.World.ComputePenetration(ShellGeometry.Shape(Tuning),
+        Assert.True(scene.Physics.ComputePenetration(ShellGeometry.Shape(Tuning),
             Pose.At(ShellGeometry.Centre(feet, Tuning)), out _));
         GroundStepResult result = Step(scene, feet, Vector2.Zero, hz, budget: 0);
         Assert.True(result.Rise > 0, $"Recovery must raise the feet: {result}");

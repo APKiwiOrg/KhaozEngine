@@ -1,6 +1,6 @@
 #include "checkpoint_archive.hpp"
+#include "common/fp_scope.hpp"
 #include "physics/dynamics/spring_joint_axes.hpp"
-#include "physics/world/fp_scope.hpp"
 #include "physics/world/world.hpp"
 
 #include <Jolt/Physics/Body/Body.inl>
@@ -49,6 +49,52 @@ PreparedShape restore_shape(CheckpointReader& in) {
     if (prepare_shape(source.description(), shape) != KHAOZ_OK)
         throw InvalidCheckpoint{};
     return shape;
+}
+
+void save_installation_evidence(CheckpointWriter& out, const InstallPlacement& installation) {
+    for (const auto coordinate : installation.authored_absolute_position)
+        out(coordinate.head, coordinate.tail);
+    out.count(installation.errors.size());
+    for (float drift : installation.errors)
+        out(drift);
+}
+
+struct RebuiltInstallation {
+    InstallPlacement placement;
+    JPH::Quat rotation;
+};
+
+RebuiltInstallation restore_installation(CheckpointReader& in, JPH::BodyInterface& solver, const PreparedShape& shape,
+                                         const BodyInstall& install, khaoz_vec3 origin,
+                                         const khaoz_rigid_motion* motion = nullptr) {
+    if (!finite(origin))
+        throw InvalidCheckpoint{};
+    const auto staged = stage_body(solver, shape, install, motion);
+    const auto authored_position = to_vec(install.pose.position);
+    auto frame = JPH::Vec3::sZero();
+    for (uint32_t axis = 0; axis < 3; ++axis) {
+        AbsoluteCoordinate absolute;
+        in(absolute.head, absolute.tail);
+        const double offset = (absolute.head - authored_position[axis]) + absolute.tail;
+        if (!std::isfinite(offset) || std::abs(offset) > std::numeric_limits<float>::max())
+            throw InvalidCheckpoint{};
+        frame.SetComponent(axis, float(offset));
+        if (AbsoluteCoordinate::sum(authored_position[axis], frame[axis]) != absolute)
+            throw InvalidCheckpoint{};
+    }
+    if (frame != to_vec(origin))
+        throw InvalidCheckpoint{};
+    const auto count = in.count(sizeof(float), shape.geometry->records.size());
+    auto placement = certify_install_placement(shape, install, *staged, from_vec(frame));
+    if (count != placement.errors.size())
+        throw InvalidCheckpoint{};
+    for (float certified : placement.errors) {
+        float archived;
+        in(archived);
+        if (archived != certified)
+            throw InvalidCheckpoint{};
+    }
+    return {std::move(placement), staged->GetRotation()};
 }
 
 template <class Table> void save_slots(CheckpointWriter& out, const Table& table) {
@@ -114,22 +160,39 @@ bool rigid_constraint_settings(std::span<const uint8_t> bytes, uint32_t kind) {
 void World::save_topology(CheckpointWriter& out) const {
     const auto& settings = physics_.GetPhysicsSettings();
     out(generation_, origin_, next_body_order_, settings.mTimeBeforeSleep, settings.mPointVelocitySleepThreshold);
+    out(tick_origin_, uint8_t(tick_rebase_.has_value()));
+    if (tick_rebase_)
+        out(*tick_rebase_);
     save_bodies(out);
     save_constraints(out);
-    save_tick(out);
 }
 
-void World::restore_topology(CheckpointReader& in) {
-    const FpScope fp;
+void World::restore_topology(CheckpointReader& in, std::vector<StaticCheckpointPose>& statics) {
+    const fp::FpScope fp;
     auto settings = physics_.GetPhysicsSettings();
-    in(generation_, origin_, next_body_order_, settings.mTimeBeforeSleep, settings.mPointVelocitySleepThreshold);
-    if (!finite(origin_) || !std::isfinite(settings.mTimeBeforeSleep) || settings.mTimeBeforeSleep <= 0 ||
+    khaoz_vec3 saved_origin;
+    in(generation_, saved_origin, next_body_order_, settings.mTimeBeforeSleep, settings.mPointVelocitySleepThreshold);
+    if (!finite(saved_origin) || !std::isfinite(settings.mTimeBeforeSleep) || settings.mTimeBeforeSleep <= 0 ||
         !std::isfinite(settings.mPointVelocitySleepThreshold) || settings.mPointVelocitySleepThreshold <= 0)
         throw InvalidCheckpoint{};
     physics_.SetPhysicsSettings(settings);
-    restore_bodies(in);
+    uint8_t has_rebase;
+    in(tick_origin_, has_rebase);
+    if (!finite(tick_origin_) || has_rebase > 1 || has_rebase > generation_)
+        throw InvalidCheckpoint{};
+    origin_ = tick_origin_;
+    if (has_rebase != 0) {
+        auto& frame = tick_rebase_.emplace();
+        in(frame);
+        const auto shift = to_vec(origin_) - to_vec(frame);
+        if (!finite(frame) || !finite(from_vec(shift)) || shift == JPH::Vec3::sZero())
+            throw InvalidCheckpoint{};
+        origin_ = frame;
+    }
+    if (to_vec(origin_) != to_vec(saved_origin))
+        throw InvalidCheckpoint{};
+    restore_bodies(in, statics);
     restore_constraints(in);
-    restore_tick(in);
 }
 
 void World::save_bodies(CheckpointWriter& out) const {
@@ -153,14 +216,11 @@ void World::save_bodies(CheckpointWriter& out) const {
                                          body.GetFriction(), body.GetRestitution(), entry->mass};
         out(token, entry->id.GetIndex(), entry->insertion_order, entry->sleep_threshold);
         body_install(out, install);
+        out(entry->installation->pose, entry->installation->origin, entry->installation->center);
         save_shape(out, entry->shape.geometry->source);
-        if (!entry->shape.geometry->partitions.empty()) {
-            const auto partition =
-                std::ranges::find(partitioned_bodies_, entry->logical_id, &PartitionedBody::logical_id);
-            if (partition == partitioned_bodies_.end())
-                throw std::logic_error("Missing partitioned body placement.");
-            out(partition->install_pose, from_vec(partition->install_center), from_quat(partition->install_rotation));
-        }
+        save_installation_evidence(out, *entry->installation);
+        if (body.IsStatic())
+            out(from_vec(body.GetCenterOfMassPosition()));
     }
 
     JPH::BodyIDVector active;
@@ -170,7 +230,7 @@ void World::save_bodies(CheckpointWriter& out) const {
         out(id.GetIndex());
 }
 
-void World::restore_bodies(CheckpointReader& in) {
+void World::restore_bodies(CheckpointReader& in, std::vector<StaticCheckpointPose>& statics) {
     const auto sequence = in.take(in.count(1, body_capacity_));
     body_order_.sequence.assign(sequence.begin(), sequence.end());
     body_order_.free.resize(in.count(4, sequence.size()));
@@ -207,28 +267,37 @@ void World::restore_bodies(CheckpointReader& in) {
         entry.logical_id = install.logical_id;
         entry.layer_mask = install.layer_mask;
         entry.mass = install.mass;
+        khaoz_vec3 install_origin, install_center;
+        auto original = install;
+        in(original.pose, install_origin, install_center);
         entry.shape = restore_shape(in);
         const khaoz_rigid_motion motion{{}, {}, entry.sleep_threshold};
-        auto body = stage_body(solver, entry.shape, install, &motion);
+        auto restored = restore_installation(in, solver, entry.shape, original, install_origin, &motion);
+        if (to_vec(install_center) != to_vec(restored.placement.center))
+            throw InvalidCheckpoint{};
+        if (install.mobility == KHAOZ_MOBILITY_STATIC) {
+            khaoz_vec3 center;
+            in(center);
+            if (!finite(center) || restored.rotation != to_quat(install.pose.orientation))
+                throw InvalidCheckpoint{};
+            statics.push_back({entry.id, install.pose.position, center, restored.rotation});
+        }
+        if (!entry.shape.geometry->partitions.empty())
+            partitioned_bodies_.push_back(
+                {entry.logical_id, original.pose, to_vec(restored.placement.center), restored.rotation});
+        entry.installation = std::make_shared<InstallPlacement>(std::move(restored.placement));
+        auto body = stage_body(solver, entry.shape, install, &motion, BodyPoseSource::checkpoint);
         if (!solver.AssignBodyID(body.get(), entry.id))
             throw InvalidCheckpoint{};
         solver.AddBody(body.release()->GetID(), JPH::EActivation::DontActivate);
+        maintain_broad_phase_after_add();
         const auto token = checkpoint_token(source);
         auto* slot = bodies_.restore_slot(token);
         if (!slot || !logical_ids_.emplace(entry.logical_id, token).second)
             throw InvalidCheckpoint{};
-        *slot = entry;
+        *slot = std::move(entry);
         checkpoint_bindings_.emplace(source, token);
         checkpoint_bindings_.emplace(shape_token(source), shape_token(token));
-        if (!entry.shape.geometry->partitions.empty()) {
-            khaoz_pose install_pose;
-            khaoz_pose solver_pose;
-            in(install_pose, solver_pose);
-            if (!valid_pose(install_pose) || !valid_pose(solver_pose))
-                throw InvalidCheckpoint{};
-            partitioned_bodies_.push_back(
-                {entry.logical_id, install_pose, to_vec(solver_pose.position), to_quat(solver_pose.orientation)});
-        }
     }
 
     // Recreate the vacant Jolt slots so the next ordinary allocation gets the same ID and sequence.
@@ -351,7 +420,7 @@ bool World::restored_spring_motors_match() const {
 
 void World::save_tick(CheckpointWriter& out) const {
     const auto& tick = completed_;
-    out(tick.id, tick.leaves.empty() ? generation_ : tick.leaves.front().generation);
+    out(tick.id, tick.leaves.empty() ? generation_ : tick.leaves.front().bounds.generation);
     out.count(tick.bodies.size());
     for (const auto& row : tick.bodies)
         body_record(out, row);
@@ -369,9 +438,14 @@ void World::save_tick(CheckpointWriter& out) const {
         const auto* live = find_body(placed.logical_id);
         const bool shared = live && live->shape.geometry == placed.geometry;
         out(placed.logical_id, placed.shape, from_vec(placed.center), from_quat(placed.rotation), placed.mobility,
-            placed.layer_mask, uint8_t(shared));
-        if (!shared)
+            placed.layer_mask, uint8_t(shared), placed.tick_solver_center);
+        if (!shared) {
             save_shape(out, placed.geometry->source);
+            if (placed.installation) {
+                out(placed.installation->origin, placed.installation->center, placed.installation->pose);
+                save_installation_evidence(out, *placed.installation);
+            }
+        }
     }
 }
 
@@ -397,17 +471,26 @@ void World::restore_tick(CheckpointReader& in) {
         tick.solve_order.emplace_back(name.begin(), name.end());
     }
     const auto placements = in.count(53, body_capacity_);
+    if (placements != tick.bodies.size())
+        throw InvalidCheckpoint{};
     tick.leaf_placements.reserve(placements);
     for (uint32_t row = 0; row < placements; ++row) {
         PlacedGeometry placed;
         khaoz_pose pose;
         uint8_t shared;
-        in(placed.logical_id, placed.shape, pose, placed.mobility, placed.layer_mask, shared);
-        if (!valid_pose(pose) || shared > 1 ||
+        in(placed.logical_id, placed.shape, pose, placed.mobility, placed.layer_mask, shared,
+           placed.tick_solver_center);
+        if (!valid_pose(pose) || shared > 1 || (shared != 0) != checkpoint_bindings_.contains(placed.shape) ||
             Token::check(placed.shape, HandleKind::shape, checkpoint_source_) != KHAOZ_OK)
             throw InvalidCheckpoint{};
-        placed.center = to_vec(pose.position);
-        placed.rotation = to_quat(pose.orientation);
+        placed.center = to_vec(placed.tick_solver_center);
+        if (tick_rebase_)
+            placed.center += to_vec(tick_origin_) - to_vec(*tick_rebase_);
+        const auto& body = tick.bodies[row];
+        placed.rotation = to_quat(body.pose.orientation);
+        if (placed.logical_id != body.logical_id || placed.center != to_vec(pose.position) ||
+            placed.rotation != to_quat(pose.orientation))
+            throw InvalidCheckpoint{};
         placed.shape = checkpoint_token(placed.shape);
         if (shared != 0) {
             const auto* live = find_body(placed.logical_id);
@@ -415,15 +498,38 @@ void World::restore_tick(CheckpointReader& in) {
                 throw InvalidCheckpoint{};
             placed.geometry = live->shape.geometry;
             placed.shape_center_of_mass = live->shape.solver->GetCenterOfMass();
+            const JPH::BodyLockRead lock(physics_.GetBodyLockInterfaceNoLock(), live->id);
+            if (!lock.SucceededAndIsInBroadPhase() || placed.mobility != mobility(lock.GetBody()))
+                throw InvalidCheckpoint{};
+            if (placed.mobility == KHAOZ_MOBILITY_STATIC) {
+                if (placed.rotation != lock.GetBody().GetRotation() ||
+                    placed.center != lock.GetBody().GetCenterOfMassPosition())
+                    throw InvalidCheckpoint{};
+                placed = live->place(lock.GetBody(), logical_ids_.at(placed.logical_id));
+            }
         } else {
             auto shape = restore_shape(in);
             placed.shape_center_of_mass = shape.solver->GetCenterOfMass();
+            if (placed.mobility == KHAOZ_MOBILITY_STATIC) {
+                BodyInstall install{placed.logical_id, {}, placed.mobility, placed.layer_mask, 0, 0, 0};
+                khaoz_vec3 install_origin, saved_center;
+                in(install_origin, saved_center, install.pose);
+                auto restored = restore_installation(in, physics_.GetBodyInterface(), shape, install, install_origin);
+                if (to_vec(saved_center) != to_vec(restored.placement.center) || placed.rotation != restored.rotation)
+                    throw InvalidCheckpoint{};
+                placed.rotation = restored.rotation;
+                placed.installation = std::make_shared<InstallPlacement>(std::move(restored.placement));
+            }
             placed.geometry = std::move(shape.geometry);
         }
-        if (!capture_leaf_bounds(&tick.leaves, placed, leaf_generation))
+        placed.tick_solver_center = from_vec(placed.center);
+        if (placed.center - placed.rotation * placed.shape_center_of_mass != to_vec(body.pose.position) ||
+            !capture_leaf_bounds(&tick.leaves, placed, leaf_generation, origin_))
             throw InvalidCheckpoint{};
         tick.leaf_placements.push_back(std::move(placed));
     }
+    tick_origin_ = origin_;
+    tick_rebase_.reset();
 }
 
 } // namespace khaoz::physics

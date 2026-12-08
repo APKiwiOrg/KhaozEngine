@@ -35,6 +35,13 @@ Subclass it and override `OnLoad` / `OnUpdate(dt)` / `OnDraw2D(batch)` / `OnResi
 `Quit()` to close. Construct with `GameAppOptions.For(title, w, h)` (set `DesignWidth/Height`,
 `ScaleMode`, `ClearColor` as needed).
 
+Call `GameApp.Dispose()` on the window's UI owner thread after `Run()` ends. It applies the
+[window disposal refusals](../KhaozEngine.Windowing/README.md#retrying-window-disposal) before releasing
+any resources. `OnDispose()` and each facade cleanup step run once, even if a step throws. The first
+saved error surfaces after the window is destroyed. An inconclusive GPU close or failed window
+destruction surfaces immediately. Retry `Dispose()` on the same thread to finish closing the window
+and release the single-instance lock.
+
 `GameAppOptions.RendererInitializesSwapchain` is an explicit opt-in, default false even for raw or
 default-constructed options. It forwards to `AppWindow` on both the default and a custom `WindowFactory` window.
 When enabled, the host skips its initial output bind and clear. The renderer must initialize the entire output

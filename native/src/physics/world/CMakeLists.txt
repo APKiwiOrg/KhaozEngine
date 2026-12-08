@@ -6,7 +6,7 @@ target_sources(khaoz_native_physics_objects PRIVATE
     ${world_fp_boundaries})
 
 if(MSVC)
-    set(world_fp_options "/FI${CMAKE_CURRENT_SOURCE_DIR}/fp_environment.hpp")
+    set(world_fp_options "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
 else()
     set(world_fp_options -frounding-math)
 endif()
@@ -16,7 +16,7 @@ set_property(SOURCE ${world_fp_boundaries} TARGET_DIRECTORY khaoz_native_physics
 
 if(BUILD_TESTING)
     set(world_tests "${PROJECT_SOURCE_DIR}/tests/test_physics_world.cpp")
-    add_library(khaoz_native_physics_world_tests OBJECT "${world_tests}")
+    add_library(khaoz_native_physics_world_tests OBJECT "${world_tests}" "${PROJECT_SOURCE_DIR}/tests/test_fp_scope.cpp")
     target_include_directories(khaoz_native_physics_world_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_physics_world_tests PRIVATE
@@ -36,6 +36,7 @@ if(BUILD_TESTING)
         khaoz_native_objects khaoz_native_warnings Jolt Threads::Threads)
     target_compile_options(khaoz_native_physics_allocation PRIVATE ${physics_precise_options})
     add_test(NAME physics.ScratchAdmission COMMAND khaoz_native_physics_allocation scratch)
+    add_test(NAME physics.DenseStaticQueryDoesNotAllocate COMMAND khaoz_native_physics_allocation dense-static-query)
     set(allocation_modes allocate reallocate aligned)
     if(UNIX)
         list(APPEND allocation_modes deferred-cancel)
@@ -56,5 +57,5 @@ if(BUILD_TESTING)
             "-DPROBE=$<TARGET_FILE:khaoz_native_physics_allocation_first_touch>" "-DMODE=first-touch"
             -P "${PROJECT_SOURCE_DIR}/tests/check_physics_allocation_failure.cmake")
     endif()
-    khaoz_add_doctest(physics.World 10 --case-sensitive=true --test-suite=physics_world)
+    khaoz_add_doctest(physics.World 11 --case-sensitive=true --test-suite=physics_world)
 endif()

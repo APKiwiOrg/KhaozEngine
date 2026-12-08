@@ -2,9 +2,11 @@
 // from the installed geometry, never from a stepper run. A plane-derived height is evaluated through the installed
 // float vertices in double.
 using System;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Locomotion.Contacts.FootSupportScenes;
@@ -19,7 +21,7 @@ public class FootSupportBoundaryTests
         new(new Vector2(x, z), feetY, 0.2f, 0.4f, 0.4f, CosMaxSlope);
 
     static SupportSample Find(FootSupportScene scene, FootSupportQuery query) =>
-        FootSupport.Find(null, null, scene.World, scene.Lease, query);
+        FootSupport.Find(null, null, scene.Physics, scene.Lease, query);
 
     static void AssertStatus(SupportStatus expected, SupportSample sample) =>
         Assert.True(sample.Status == expected, $"Expected {expected}, got {sample}");
@@ -52,7 +54,8 @@ public class FootSupportBoundaryTests
                 .. FootSupportScene.Quad(new(-eaveX, eaveY, -2), new(0, 0, -2), new(-eaveX, eaveY, 2), new(0, 0, 2)),
                 .. FootSupportScene.Quad(new(0, 0, -2), new(eaveX, eaveY, -2), new(0, 0, 2), new(eaveX, eaveY, 2)),
             ])
-            .Top("valley", new(0, 0, -2), new(0, 0, 2), new(-eaveX, eaveY, 2));
+            .Top("valley", new(0, 0, -2), new(0, 0, 2), new(-eaveX, eaveY, 2), mesh: "valley", triangle: 1)
+            .Top("valley-east", new(0, 0, -2), new(eaveX, eaveY, -2), new(0, 0, 2), mesh: "valley", triangle: 2);
     }
 
     [Theory]
@@ -160,7 +163,7 @@ public class FootSupportBoundaryTests
     public void ExcludedStaticNeverContributes(SceneVariant variant)
     {
         using FootSupportScene scene = Floor(variant, 0).Flat("box", -1, 1, -1, 1, 0.1f);
-        using IPhysicsWorldQueryView view = scene.World.CreateQueryViewExcludingStatics([scene["box"]]);
+        using IPhysicsWorldQueryView view = scene.Physics.CreateQueryViewExcludingStatics([scene["box"]]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         AssertWalkable(0, scene["floor"], FootSupport.Find(null, null, view, lease, Query(0)));
     }
@@ -171,7 +174,7 @@ public class FootSupportBoundaryTests
     public void DynamicBodyNeverContributes(SceneVariant variant)
     {
         using FootSupportScene scene = Floor(variant, 0);
-        scene.World.AddDynamic(new BoxShape(new Vector3(1, 0.05f, 1)), Pose.At(new Vector3(0, 0.05f, 0)),
+        scene.Physics.AddDynamic(new BoxShape(new Vector3(1, 0.05f, 1)), Pose.At(new Vector3(0, 0.05f, 0)),
             DynamicBodyDescription.WithMass(1));
         AssertWalkable(0, scene["floor"], Find(scene, Query(0)));
     }
@@ -183,7 +186,7 @@ public class FootSupportBoundaryTests
     {
         using FootSupportScene zero = Lip(variant);
         using FootSupportScene shifted = Lip(variant, new Vector3(256, 0, -256));
-        Assert.Equal(new Vector3(256, 0, -256), shifted.World.Origin);
+        Assert.Equal(new Vector3(256, 0, -256), shifted.Physics.Origin);
         SupportSample expected = Find(zero, Query(-0.1f));
         AssertStatus(SupportStatus.Walkable, expected);
         Assert.Equal(expected, Find(shifted, Query(-0.1f)));
@@ -235,7 +238,9 @@ public class FootSupportBoundaryTests
         SupportSample sample = Find(scene, Query(0));
         if (variant == SceneVariant.Mesh)
         {
-            AssertWalkable(0, scene["valley"], sample);
+            double westPlane = scene.TopHeightAt("valley", 0, 0);
+            double eastPlane = scene.TopHeightAt("valley-east", 0, 0);
+            AssertWalkable(Math.Max(westPlane, eastPlane), scene["valley"], sample);
             return;
         }
         double west = scene.TopHeightAt("west", 0, 0), east = scene.TopHeightAt("east", 0, 0);
@@ -261,7 +266,20 @@ public class FootSupportBoundaryTests
     {
         var centre = new Vector3(0, -0.25f, 0);
         using FootSupportScene scene = Sphere(variant, centre, 0.25f);
-        AssertWalkable((double)centre.Y + 0.25f, scene["sphere"], Find(scene, Query(0)));
+        var query = Query(0);
+        double expected = (double)centre.Y + 0.25f;
+        if (variant == SceneVariant.Mesh && scene.Physics is JoltPhysicsWorld)
+        {
+            var request = FootSupport.DescribeFootprint(query);
+            var members = scene.InstalledFaces("sphere").Select(face => SupportFootprintOracle.Polygon(face, request))
+                .OfType<FootprintOracleMember>().ToArray();
+            Assert.NotEmpty(members);
+            var oracle = SupportFootprintOracle.Select(members, request);
+            Assert.Equal(SupportStatus.Walkable, oracle.Status);
+            Assert.Equal(scene["sphere"], oracle.Static);
+            expected = oracle.Height;
+        }
+        AssertWalkable(expected, scene["sphere"], Find(scene, query));
     }
 
     // An upright capsule prop of radius 0.15 and length 0.3 centred at Y -0.3. Both probes meet its top, a tangent

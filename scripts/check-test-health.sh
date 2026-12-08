@@ -55,6 +55,10 @@ log=${TESTHEALTH_BUILD_LOG:-$tmp/build.log}
 if [ -z "${TESTHEALTH_BUILD_LOG:-}" ]; then
   : >"$log"
   if ! report_targets >"$tmp/targets"; then exit 2; fi
+  library=$(sh "$(dirname "$0")/resolve-release-test-stage.sh" KhaozEngine.slnx)
+  if [ -n "$library" ]; then
+    export KhaozNativeLibPath="$library" KhaozNativeLibraryOnly=true
+  fi
   while IFS= read -r target; do
     if ! dotnet build "$target" -c Release --no-incremental \
         -p:KhaozTestHealthMode=report -p:TreatWarningsAsErrors=false >>"$log" 2>&1 </dev/null; then

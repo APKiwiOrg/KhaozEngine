@@ -30,10 +30,10 @@ public partial class SupportFootprintTests
             fanOwner = scene.Install(fan, Pose.Identity);
             slopeOwner = scene.Install(slope, Pose.Identity);
         }
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         var members = MemberSentinels(256);
         var joins = Enumerable.Repeat(99UL, 1024).ToArray();
-        SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease,
+        SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease,
             Request(lower: -(double)0.4f), members, joins);
         if (count > 256)
         {
@@ -62,10 +62,10 @@ public partial class SupportFootprintTests
         using var scene = new SupportFootprintScene();
         StaticHandle floor = scene.Install(RelevanceFan(16, -0.40005f), Pose.Identity);
         StaticHandle slope = scene.Install(RelevanceSlope(-0.39998f, 0.01f), Pose.Identity);
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease,
+        SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease,
             Request(lower: -(double)0.4f), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         Assert.True(result.AxisVerdict.LowestLower >= -(double)0.4f);
@@ -80,11 +80,11 @@ public partial class SupportFootprintTests
     {
         using var scene = new SupportFootprintScene();
         scene.Install(RelevanceFan(300, -0.4005f), Pose.Identity);
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         var request = Request(lower: -(double)0.4f);
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        IPhysicsSupportFootprint capability = Capability(scene.World);
+        IPhysicsSupportFootprint capability = Capability(scene.Physics);
         Assert.Equal(CapsuleFeatureStatus.Complete, capability.QuerySupportFootprint(lease, request, members, joins).Status);
         SupportFootprintResult warm = default;
         long bytes = AllocationMeasurement.Measure(nameof(WarmBelowBandTraversalAllocatesNothing), () =>

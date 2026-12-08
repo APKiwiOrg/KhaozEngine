@@ -5,11 +5,15 @@ using KhaozEngine.Physics;
 namespace KhaozEngine.Physics.Geometry;
 
 internal readonly record struct CapsuleFeatureMeshCandidate(int FeatureId, CapsuleFeatureKind Kind,
-    FeaturePoint Axis, FeaturePoint Geometry, FeatureNumber SquaredDistance, int[] IncidentFaces);
+    FeaturePoint Axis, FeaturePoint Geometry, FeatureNumber SquaredDistance, int[] IncidentFaces)
+{
+    internal bool IsSegmentInteriorPair { get; init; }
+}
 
 /// <summary>Complete segment/finite-triangle minimum cases over the admitted mesh's disjoint
 /// face, edge and vertex strata. Internal coplanar seams retain raw incidence as one finite patch.</summary>
-internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence)
+internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence, ExactLengthArrays<int>? incidenceRows = null,
+    bool excludeFrontSideCrossings = false)
 {
     internal const int MaximumCandidates = 128;
     internal List<CapsuleFeatureMeshCandidate> Candidates { get; } = [];
@@ -17,9 +21,6 @@ internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence)
     FeaturePoint _lower, _upper, _direction;
     FeatureNumber _axisSquared, _bandRadius, _bandSquared;
     CapsuleFeatureStatus _status = CapsuleFeatureStatus.Complete;
-
-    internal CapsuleFeatureMeshClosest(CapsuleFeatureMesh mesh, FeaturePoint lower, FeaturePoint upper,
-        FeatureNumber bandRadius) : this(retainIncidence: true) => Reset(mesh, lower, upper, bandRadius);
 
     internal void Reset(CapsuleFeatureMesh mesh, FeaturePoint lower, FeaturePoint upper, FeatureNumber bandRadius)
     {
@@ -85,7 +86,7 @@ internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence)
         FeatureNumber u = _axisSquared.Multiply(f).Subtract(b.Multiply(d)).Divide(determinant);
         if (!Interior(t) || !Interior(u)) return;
         AdmitEdge(id, FeaturePoint.Add(_lower, FeaturePoint.Scale(_direction, t)),
-            FeaturePoint.Add(a, FeaturePoint.Scale(e, u)));
+            FeaturePoint.Add(a, FeaturePoint.Scale(e, u)), segmentInteriorPair: true);
     }
 
     void EdgeEndpoint(int id, FeaturePoint a, FeaturePoint e, FeatureNumber squared, FeaturePoint axis)
@@ -94,11 +95,12 @@ internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence)
         if (Interior(u)) AdmitEdge(id, axis, FeaturePoint.Add(a, FeaturePoint.Scale(e, u)));
     }
 
-    void AdmitEdge(int id, FeaturePoint axis, FeaturePoint geometry)
+    void AdmitEdge(int id, FeaturePoint axis, FeaturePoint geometry, bool segmentInteriorPair = false)
     {
         CapsuleFeatureMeshEdge edge = _mesh.Edges[id];
         ReadOnlySpan<int> incident = edge.SecondFace < 0 ? [edge.FirstFace] : [edge.FirstFace, edge.SecondFace];
-        Admit(_mesh.Faces.Length + id, edge.Kind, axis, geometry, incident);
+        Admit(_mesh.Faces.Length + id, edge.Kind, axis, geometry, incident,
+            segmentInteriorPair: segmentInteriorPair);
     }
 
     void Face(int id)
@@ -119,6 +121,8 @@ internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence)
         FaceEndpoint(id, origin, n, squared, _lower);
         if (!_lower.SameExact(_upper)) FaceEndpoint(id, origin, n, squared, _upper);
         if (_status != CapsuleFeatureStatus.Complete || _axisSquared.Sign == GeometrySign.Zero) return;
+        // Plane height is affine along the segment. Strictly front endpoints exclude an interior crossing.
+        if (excludeFrontSideCrossings && lowSide == GeometrySign.Positive && highSide == GeometrySign.Positive) return;
         FeatureNumber derivative = FeaturePoint.Dot(n, _direction);
         if (derivative.Sign == GeometrySign.Zero) return;
         if (derivative.Sign == GeometrySign.Unresolved) { _status = CapsuleFeatureStatus.Unresolved; return; }
@@ -143,7 +147,7 @@ internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence)
     }
 
     void Admit(int featureId, CapsuleFeatureKind kind, FeaturePoint axis, FeaturePoint geometry,
-        ReadOnlySpan<int> faces, int[]? ownedFaces = null)
+        ReadOnlySpan<int> faces, int[]? ownedFaces = null, bool segmentInteriorPair = false)
     {
         if (_status != CapsuleFeatureStatus.Complete) return;
         FeaturePoint delta = FeaturePoint.Subtract(axis, geometry);
@@ -172,7 +176,11 @@ internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence)
         if (!front || back || uncertain || squared.Sign != GeometrySign.Positive)
         { _status = CapsuleFeatureStatus.Unresolved; return; }
         if (Candidates.Count == MaximumCandidates) { _status = CapsuleFeatureStatus.CapacityExceeded; return; }
-        Candidates.Add(new(featureId, kind, axis, geometry, squared, retainIncidence ? ownedFaces ?? faces.ToArray() : []));
+        var incidence = retainIncidence ? ownedFaces ?? incidenceRows?.Copy(faces) ?? faces.ToArray() : [];
+        Candidates.Add(new(featureId, kind, axis, geometry, squared, incidence)
+        {
+            IsSegmentInteriorPair = segmentInteriorPair,
+        });
     }
 
     bool Clamp(FeatureNumber parameter, out FeatureNumber result)

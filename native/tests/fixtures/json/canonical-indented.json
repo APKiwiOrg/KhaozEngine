@@ -1,0 +1,18 @@
+{
+  "label\u003C": "tile \u002B \uD83D\uDE80",
+  "tiles": [
+    {
+      "tileX": -2,
+      "tileZ": 3,
+      "deltas": [
+        -0,
+        0.1,
+        1E+17
+      ],
+      "active": true,
+      "optional": null
+    },
+    {}
+  ],
+  "empty": []
+}

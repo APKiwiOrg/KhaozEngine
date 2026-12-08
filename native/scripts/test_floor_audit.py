@@ -107,6 +107,35 @@ class FloorAuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit_target_flags("win-x64", [row])
 
+    def test_worldmath_requires_the_pinned_static_precise_x64_compiler_invocation(self):
+        build = Path(__file__).resolve().parent
+        clang = (build / "llvm/bin/clang-cl.exe").resolve()
+        source = "third_party/core-math/src/binary32/sin/sinf.c"
+        output = "CMakeFiles/khaoz_core_math.dir/source files/sinf.c.obj"
+        baseline = ["/MT", "/clang:-std=gnu11", "/clang:-march=x86-64", "/clang:-fno-fast-math", "/clang:-ffp-contract=off"]
+        dependency_flags = ["-clang:-MD", f"-clang:-MT{output}", f"-clang:-MF{output}.d"]
+        row = {"file": source, "directory": str(build / "worldmath-core-math"), "output": output,
+               "arguments": [str(clang), *baseline, *dependency_flags, "/c", "--", source]}
+        self.assertEqual(audit_target_flags("win-x64", [row], worldmath_clang=clang), ["/arch:sse2"])
+        for flag in ("/MD", "/fp:fast", "/clang:-march=x86-64-v2", "/clang:-ffp-contract=fast",
+                     "-clang:-MP", "-clang:-MMD", "-clang:-std=c11", "-clang:-std=gnu17"):
+            rejected = {**row, "arguments": [*row["arguments"][:-2], flag, "--", source]}
+            with self.subTest(flag=flag), self.assertRaises(ValueError):
+                audit_target_flags("win-x64", [rejected], worldmath_clang=clang)
+        for index, wrong_flag in ((1, "-clang:-MTwrong.obj"), (2, "-clang:-MF../outside.d"),
+                                  (2, "-clang:-MF"), (0, "-clang:-MT" + output)):
+            wrong_dependencies = dependency_flags.copy()
+            wrong_dependencies[index] = wrong_flag
+            rejected = {**row, "arguments": [str(clang), *baseline, *wrong_dependencies, "/c", "--", source]}
+            with self.subTest(flag=wrong_flag), self.assertRaises(ValueError):
+                audit_target_flags("win-x64", [rejected], worldmath_clang=clang)
+        for tail in (["--", "different.c"], ["--", source, "/arch:AVX2"]):
+            rejected = {**row, "arguments": [*row["arguments"][:-2], *tail]}
+            with self.subTest(tail=tail), self.assertRaises(ValueError):
+                audit_target_flags("win-x64", [rejected], worldmath_clang=clang)
+        with self.assertRaises(ValueError):
+            audit_target_flags("win-x64", [row], worldmath_clang=build / "different/clang-cl.exe")
+
     def test_allows_no_elf_isa_note_or_the_baseline_x64_note(self):
         for rid, note in (("linux-x64", ""), ("linux-arm64", ""),
                           ("linux-x64", "Properties: x86 ISA needed: x86-64-baseline")):

@@ -1,0 +1,12 @@
+khaoz_worldmath_acos
+khaoz_worldmath_acosf
+khaoz_worldmath_cos
+khaoz_worldmath_cosf
+khaoz_worldmath_exp
+khaoz_worldmath_expf
+khaoz_worldmath_log2
+khaoz_worldmath_log2f
+khaoz_worldmath_pow
+khaoz_worldmath_powf
+khaoz_worldmath_sin
+khaoz_worldmath_sinf

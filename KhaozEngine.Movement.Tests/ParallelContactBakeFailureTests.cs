@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading;
+using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Movement.Fixtures;
@@ -317,17 +318,20 @@ public class ParallelContactBakeFailureTests
         MathF.Abs(position.X - cell.X) < 0.01f && MathF.Abs(position.Z - cell.Y) < 0.01f &&
         position.Y >= lowCentre && position.Y <= highCentre;
 
-    // A moving sweep that starts on the cell's column and heads along the direction. Moving sweeps carry the step-up
-    // shell, about 0.47 m above the resting feet for this tuning, so the band keeps the layer below and above apart.
+    // The available lift depends on the ceiling sweep. Include standing and partially lifted shells in the same layer.
     static Func<Vector3, Vector3, bool> MovingFrom(NavGrid grid, int x, int z, Vector2 direction)
     {
         Vector2 cell = grid.CellCenter(x, z);
         float resting = grid.RestingHeightAt(x, z)!.Value;
+        var tuning = SmallStairScene.StairTuning;
+        float standing = ShellGeometry.Centre(Vector3.UnitY * resting, tuning).Y;
+        float minimum = standing - ShellMotion.ContactSkin;
+        float maximum = standing + tuning.StepHeight + ShellMotion.ContactSkin;
         return (position, displacement) =>
         {
             var heading = new Vector2(displacement.X, displacement.Z);
             return MathF.Abs(position.X - cell.X) < 0.01f && MathF.Abs(position.Z - cell.Y) < 0.01f &&
-                position.Y - resting is > 0.35f and < 0.6f && heading.Length() > 0.005f &&
+                position.Y >= minimum && position.Y <= maximum && heading.Length() > 0.005f &&
                 Vector2.Dot(Vector2.Normalize(heading), direction) > 0.95f;
         };
     }

@@ -1,7 +1,7 @@
 #include "world.hpp"
 
 #include "abi/last_error.hpp"
-#include "fp_scope.hpp"
+#include "common/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/Body.h>
 
@@ -104,7 +104,7 @@ bool World::capture_bodies() {
     return true;
 }
 
-bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
+bool World::capture_leaves(std::vector<khaoz_leaf_evidence>& records, uint64_t generation,
                            std::vector<PlacedGeometry>* placements) const {
     records.clear();
     if (placements) {
@@ -120,7 +120,7 @@ bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t gen
         if (!lock.SucceededAndIsInBroadPhase())
             return false;
         auto placed = entry->place(lock.GetBody(), token);
-        if (!capture_leaf_bounds(&records, placed, generation))
+        if (!capture_leaf_bounds(&records, placed, generation, origin_))
             return false;
         if (placements)
             placements->push_back(std::move(placed));
@@ -129,7 +129,7 @@ bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t gen
         std::sort(placements->begin(), placements->end(),
                   [](const auto& a, const auto& b) { return a.logical_id < b.logical_id; });
     std::sort(records.begin(), records.end(), [](const auto& a, const auto& b) {
-        return std::tie(a.logical_id, a.leaf_id) < std::tie(b.logical_id, b.leaf_id);
+        return std::tie(a.bounds.logical_id, a.bounds.leaf_id) < std::tie(b.bounds.logical_id, b.bounds.leaf_id);
     });
     return true;
 }
@@ -138,7 +138,7 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
     pending = 0;
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
-    const FpScope fp;
+    const fp::FpScope fp;
     if (pending_.id != 0 || !std::isfinite(dt) || dt <= 0 || collision_steps == 0 ||
         collision_steps > uint32_t(std::numeric_limits<int>::max()) || completed_.id == UINT64_MAX)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -206,6 +206,8 @@ khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) 
     writer_ = 0;
     if (accept) {
         std::swap(completed_, pending_);
+        tick_origin_ = origin_;
+        tick_rebase_.reset();
         completed = completed_.id;
         ++generation_;
     } else {
@@ -218,18 +220,36 @@ khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) 
 
 khaoz_status World::read(uint64_t tick, RecordKind record_kind, void* dst, uint32_t cap, khaoz_counts& counts) const {
     counts = {};
-    if (record_kind == RecordKind::live_leaf_bounds) {
+    if (record_kind == RecordKind::rebase_leaf_evidence) {
+        if (!dst)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (tick != generation_)
+            return KHAOZ_ERROR_STALE_HANDLE;
+        khaoz_rebase_evidence request;
+        std::memcpy(&request, dst, sizeof(request));
+        std::vector<khaoz_leaf_evidence> leaves;
+        const auto status = preview_rebase_rows(request.origin, leaves);
+        return status == KHAOZ_OK
+                   ? copy_records(std::span<const khaoz_leaf_evidence>(leaves), request.rows, cap, counts)
+                   : status;
+    }
+    if (record_kind == RecordKind::live_leaf_bounds || record_kind == RecordKind::live_leaf_evidence ||
+        record_kind == RecordKind::live_origin) {
         if (faulted_)
             return KHAOZ_ERROR_FAULTED;
         if (pending_.id != 0)
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         if (tick != generation_)
             return KHAOZ_ERROR_STALE_HANDLE;
-        const FpScope fp;
-        std::vector<khaoz_leaf_bounds> leaves;
+        if (record_kind == RecordKind::live_origin)
+            return copy_records(std::span(&origin_, 1), dst, cap, counts);
+        const fp::FpScope fp;
+        std::vector<khaoz_leaf_evidence> leaves;
         if (!capture_leaves(leaves, generation_))
             return KHAOZ_ERROR_INTERNAL;
-        return copy_records(std::span<const khaoz_leaf_bounds>(leaves), dst, cap, counts);
+        return record_kind == RecordKind::live_leaf_bounds
+                   ? copy_leaf_bounds(leaves, dst, cap, counts)
+                   : copy_records(std::span<const khaoz_leaf_evidence>(leaves), dst, cap, counts);
     }
     const Tick* result;
     if (tick == completed_.id)
@@ -244,6 +264,8 @@ khaoz_status World::read(uint64_t tick, RecordKind record_kind, void* dst, uint3
     case RecordKind::contact:
         return copy_records(std::span(result->contacts), dst, cap, counts);
     case RecordKind::leaf_bounds:
+        return copy_leaf_bounds(result->leaves, dst, cap, counts);
+    case RecordKind::leaf_evidence:
         return copy_records(std::span(result->leaves), dst, cap, counts);
     default:
         return KHAOZ_ERROR_UNSUPPORTED;

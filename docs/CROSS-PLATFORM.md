@@ -521,7 +521,8 @@ a paid pilot.
 
 ## CI matrix (`.github/workflows/cross-platform-gpu.yml`)
 
-Pull requests and pushes to `main` run a hosted scope check. Changes to any canonical-solution
+Pull requests targeting `main` use Product CI Scope. Main pushes use the standalone hosted scope
+check. Changes to any canonical-solution
 test project that holds a device-gated test select the GPU matrix through that project's
 reference closure. The workflow also selects shared assets, project definitions, its build and
 shard scripts, and every full or unknown case. The Product CI tooling fixture derives the
@@ -536,8 +537,16 @@ why the matrix was selected or skipped. An off-scope change skips the matrix bef
 expands it, so no GPU runner starts. A new first attempt cancels the previous first attempt
 for the same pull request. A rerun uses its own group, and each main push has a distinct group.
 
+Product CI calls the PR matrix after Scope and any needed native build. The GPU jobs remain
+independent of ordinary Product CI test outcomes. They use the current run's RID parts when it
+builds them and verified retained parts when Scope finds them. Each leg attests the image loaded by
+its Jolt canary, including the producer attempt and upload digest. Standalone control jobs reuse
+retained stages and qualify a world-data library on the test runner when no stage is available.
+Candidate comparisons use the producer's verified library and record their own receipts.
+
 The Sunday 18:00 UTC schedule still runs all backends in full, including both Vulkan validation
-tiers. The matrix reports its own result independently of Product CI.
+tiers. The standalone workflow calls the Vulkan sync validation workflow when that tier is
+selected. PRs instantiate only the control matrix, which contributes to the Product CI verdict.
 
 ### Metal provider comparison
 
@@ -553,9 +562,11 @@ For the first textured checker, use `renderTestFilter=FullyQualifiedName~Golden3
 The candidate reports failures at the operations it still refuses.
 
 The stage job selects a successful same-repository Product CI producer and attempt for the same native
-inputs. Before candidate test processes start, CI stages its verified `osx-arm64` library in the host output.
-The receipt matches the loaded image's path, RID, ABI and digest to the qualified asset. It reconciles discovery
-with the TRX and checks independently declared oracle rows. Each Metal test host records diagnostics to
+inputs. CI uses its verified `osx-arm64` library for the managed build and the native physics canary.
+The candidate staging step places that same library in the test hosts' RID directories. No-build
+test runs use those staged copies. The receipt matches the loaded image's path, RID, ABI and digest
+to the qualified asset. It reconciles discovery with the TRX and checks independently declared
+oracle rows. Each Metal test host records diagnostics to
 a JSON Lines transcript. The receipt matches the host and each required live device to events written by
 that sink, including a native or Objective-C provider's device-open diagnostic for each observed device.
 Cases sharing a fixture's device each record its use and reference the same device-open diagnostic.

@@ -69,6 +69,8 @@ jobs:
           source: ${{ inputs.pr-stage-source || 'hosted' }}
           rid: ${{ inputs.pr-stage-source != '' && (matrix.os == 'macos-26' && 'osx-arm64' || matrix.os == 'windows-2025' && 'win-x64' || 'linux-x64') || '' }}
           attest: ${{ inputs.pr-stage-source != '' }}
+          world-data: 'true'
+          allow-host-build: ${{ inputs.pr-stage-source == '' }}
       - name: Build
         shell: bash
         run: |

@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 
+import hashlib
 import json
 import os
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -451,6 +454,65 @@ class ReceiptTests(unittest.TestCase):
         EVIDENCE["stage_hosts"](library, self.root)
         self.assertEqual([library.read_bytes()] * 2,
                          [path.read_bytes() for path in self.root.rglob(f"native/{library.name}")])
+
+
+class ProbeTests(unittest.TestCase):
+    def test_candidate_survives_probe_and_later_no_build_runs(self):
+        action = SCRIPTS.parent / ".github/actions/vulkan-suite-setup/action.yml"
+        body = action.read_text().split("    - name: Build and probe the Vulkan test host\n", 1)[1]
+        command = textwrap.dedent(body.split("      run: |\n", 1)[1])
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            candidate = root / "vulkan-suite-native/libkhaoz_native.so"
+            fallback = root / "host-build-stage/libkhaoz_native.so"
+            staged = root / "Probe/bin/Release/net10.0/runtimes/linux-x64/native/libkhaoz_native.so"
+            for library, contents in ((candidate, b"verified candidate"), (fallback, b"build source")):
+                library.parent.mkdir()
+                library.write_bytes(contents)
+            staged.parent.mkdir(parents=True)
+            (staged.parents[3] / "testhost.dll").touch()
+            (staged.parents[3] / "KhaozEngine.Gpu.Vulkan.dll").touch()
+            digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+
+            def write_executable(path, source):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("#!/bin/sh\n" + textwrap.dedent(source))
+                path.chmod(0o755)
+
+            write_executable(root / "bin/dotnet", """
+                set -eu
+                if [ "$1" = build ]; then exit 0; fi
+                test "$1" = test
+                case " $* " in *" --no-build "*) ;; *) exit 2 ;; esac
+                if [ -n "${KhaozNativeLibPath:-}" ]; then
+                    cp "$KhaozNativeLibPath/libkhaoz_native.so" "$FIXTURE_STAGED"
+                fi
+                cmp "$FIXTURE_CANDIDATE" "$FIXTURE_STAGED"
+                """)
+            write_executable(root / "bin/python3", """
+                if [ "$1" = scripts/vulkan-suite-evidence.py ] && [ "$2" = check ]; then exit 0; fi
+                exec "$FIXTURE_PYTHON" "$@"
+                """)
+            write_executable(root / "bin/c++", "exit 0\n")
+            write_executable(root / "bin/sha256sum", 'exec shasum -a 256 "$@"\n')
+            write_executable(root / "scripts/vulkan-suite-discover.sh", 'dotnet test --no-build --list-tests\n')
+            (root / "scripts/vulkan-suite-evidence.py").symlink_to(SCRIPTS / "vulkan-suite-evidence.py")
+
+            env_file = root / "github-env"
+            env = {**os.environ, "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                   "RUNNER_TEMP": str(root), "GITHUB_ENV": str(env_file),
+                   "KE_VULKAN_TEST_PROVIDER": "candidate", "KE_VULKAN_VALIDATION": "strict",
+                   "KE_VULKAN_SUITE_EVIDENCE": str(root / "observations"), "EXPECTED_DIGEST": digest,
+                   "KhaozNativeLibPath": str(fallback.parent), "FIXTURE_CANDIDATE": str(candidate),
+                   "FIXTURE_STAGED": str(staged), "FIXTURE_PYTHON": sys.executable}
+
+            probe = subprocess.run(["bash", "-c", command], cwd=root, env=env, text=True, capture_output=True)
+            self.assertEqual(probe.returncode, 0, probe.stdout + probe.stderr)
+            env.update(line.split("=", 1) for line in env_file.read_text().splitlines())
+            suite = subprocess.run(["dotnet", "test", "--no-build"], cwd=root, env=env)
+            self.assertEqual(suite.returncode, 0)
+            self.assertEqual(hashlib.sha256(staged.read_bytes()).hexdigest(), digest)
 
 
 class MatrixTests(unittest.TestCase):

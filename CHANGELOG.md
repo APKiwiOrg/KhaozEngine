@@ -214,6 +214,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Jolt certified capsule sweeps read an eligibility summary built once per published evidence snapshot instead of
   walking the whole static inventory twice per query, so their admission cost no longer grows with unrelated installed
   statics. Proof results and refusals are unchanged. [#2128](https://github.com/APKiwiOrg/KhaozEngine/issues/2128)
+- Jolt rays report the face they enter. A hit on a box, hull or cylinder edge takes the incident face most opposed to
+  the ray, instead of Jolt's point-only normal, which can name a face parallel to the ray. A hit within a packed mesh's
+  drift of a shared edge takes the incident triangle most opposed to the ray. Hit points and distances are unchanged,
+  and static evidence rays agree. [#2141](https://github.com/APKiwiOrg/KhaozEngine/issues/2141)
+  [#2142](https://github.com/APKiwiOrg/KhaozEngine/issues/2142)
 - `khaoz_physics_read` adds `KHAOZ_RECORD_LEAF_EVIDENCE`, `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE`,
   `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` and `KHAOZ_RECORD_LIVE_ORIGIN`. The leaf selectors return
   `khaoz_leaf_evidence` rows. Rebase preview takes a `khaoz_rebase_evidence` request with the target origin

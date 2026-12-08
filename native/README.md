@@ -930,6 +930,12 @@ Maintenance runs during installation and checkpoint reconstruction and leaves th
 and published geometry untouched.
 [The physics pipeline](../docs/PHYSICS-PIPELINE.md) describes upright capsule contact at box faces and
 when tangential sweeps continue past an initial touch.
+Positive-distance rays against box, stock hull and cylinder leaves select the entering face in leaf
+coordinates. At incident faces tied within binary32 rounding, the most opposed outward normal wins.
+Mesh rays check only the winning hit's shared edges against the leaf's current authored drift bound.
+The measurement is transverse to the ray, so packing can shift the seam without moving the returned
+point or distance. Near a shared edge, the incident triangle that most opposes the ray supplies both
+the normal and authored feature ID. Mesh adjacency is prepared when the shape is cooked.
 
 Positive-mass rigid bodies use convex collision shapes. Nonpositive mass selects a kinematic
 body that moves by velocity and appears in nonstatic queries, including when its shape is a mesh.
@@ -1160,8 +1166,11 @@ Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNa
 in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's
 `lib/<rid>` directory. The import copies the library beside the test assemblies and under
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
-Builds without the property need no native files. The Audio, BugReports.Client, Native, Physics.Jolt
-and Render test projects copy test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
+Test projects whose restored references reach Terrain, TileWorld or MapDoc require the
+`worlddata` domain of the host library. The build checks the actual exports before compiling,
+and a no-build run checks the copies in the test output. Other test projects can build without
+a stage. The Audio, BugReports.Client, Native, Physics.Jolt and Render test projects copy
+test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
 `KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
 The Render platform replays run on the child process's main thread. They load the test fixture
@@ -1181,21 +1190,25 @@ and macOS Metal candidate steps require a passing real-bundle renderer warm-up. 
 registration runs no managed tests. Each listed project must produce a passing, nonempty result
 with no skips. The loader suite additionally requires its named cases.
 
-Product CI stages verified host parts before building selected physics tests. Release CI, the
-main and scheduled or dispatched GPU and terrain lanes, and the rebase and navigation research
-lanes resolve retained Product CI artifacts. On pull requests targeting main, GPU, terrain and
-navigation use their RID part from the Product CI run or an attested retained part resolved by
-Scope. They set `KE_NATIVE_PHYSICS=1` and keep their normal filters. A narrow CI filter uses the
-`NativePhysicsStageCanary` trait to require one successful Jolt test before applying its regular
-filter. The PR receipt binds the producer run, attempt, job and upload digest to the RID, ABI,
-digest and path of the native image loaded in that canary's test host.
+Product CI stages verified host parts before building selected physics or world-data tests.
+Release CI uses verified Product CI artifacts for packaging. Standalone GPU, foliage, terrain and
+tooling test jobs can qualify an in-job host library when a retained stage is unavailable.
+Evidence runs that identify a specific GPU producer use its verified artifact.
+On pull requests targeting main, GPU, terrain and navigation use their RID part from the
+Product CI run or an attested retained part resolved by Scope. They set `KE_NATIVE_PHYSICS=1`
+and keep their normal filters. A narrow CI filter uses the `NativePhysicsStageCanary` trait to
+require one successful Jolt test before applying its regular filter. The PR receipt binds the
+producer run, attempt, job and upload digest to the RID, ABI, digest and path of the native image
+loaded in that canary's test host.
 
-For a local Release test build, `scripts/build-release-tests.sh` resolves an explicit
-`KHAOZ_NATIVE_STAGE`, a verified cache entry, or a matching hosted RID part. It can build a
-qualified local physics library when CMake, Ninja and a compiler are available. Those local
-receipts live under the host cache, separate from the shipping stage. If resolution fails, the
-wrapper prints the reason and builds the managed tests for Bepu. Set `KE_NATIVE_PHYSICS=1` in
-the test command after a successful stage resolution.
+For a local Release test build, `scripts/build-release-tests.sh` uses a supplied
+`KhaozNativeLibPath` first. Otherwise it resolves an explicit `KHAOZ_NATIVE_STAGE`, a verified
+cache entry, or a matching hosted RID part. With CMake, Ninja and a C++ compiler available, it
+can qualify a host library on a hosted miss. The physics-only and physics-plus-worlddata
+qualifiers have separate cache receipts. When a world-data suite is selected, the wrapper stops
+if it cannot provide the required stage. Other suites can fall back to Bepu. Set
+`KE_NATIVE_PHYSICS=1` in the test command to exercise native physics after a successful stage
+resolution.
 
 ## Verified staging and packaging
 

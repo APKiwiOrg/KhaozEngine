@@ -362,6 +362,7 @@ bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, 
         return false;
     std::sort(geometry.triangles.begin(), geometry.triangles.end(),
               [](const auto& a, const auto& b) { return a.feature_id < b.feature_id; });
+    geometry.mesh_ray_seams.prepare(geometry.triangles, points, indices);
     return true;
 }
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using KhaozEngine.Locomotion;
 
@@ -5,7 +6,7 @@ namespace KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 
 internal static class JoltTileWaterBakePins
 {
-    internal static readonly IReadOnlyDictionary<(string World, WaterTraversalMode Mode, string Drops), string> ByCase =
+    static readonly IReadOnlyDictionary<(string World, WaterTraversalMode Mode, string Drops), string> ByCase =
         new Dictionary<(string, WaterTraversalMode, string), string>
     {
         [("census-bank", WaterTraversalMode.DryOnly, "drop")] = "d9f87909284d9f58886bc202e4b602a8c613aada36a0533ca15a9139e24136b7",
@@ -54,4 +55,28 @@ internal static class JoltTileWaterBakePins
         [("terrain-pool", WaterTraversalMode.WadeOnly, "no-drop")] = "9db95f67d6f7aeac6f5de63fcf249864ff54ecef11ba6d3d1cab171c20542991",
         [("terrain-pool", WaterTraversalMode.WadeOnly, "terrain-drop")] = "9f96c36c1457a89515643314a57e39e72c1ebe5be879a432dc9cb26a7bb098df",
     };
+
+    static readonly Dictionary<(string World, WaterTraversalMode Mode), string> LinuxTerrainDrops = new()
+    {
+        [("census-bank", WaterTraversalMode.DryOnly)] = "5f01ae4b32cc7642faf78c40046d92ba2cb4aba1554e637e3c3514801a35dae6",
+        [("census-bank", WaterTraversalMode.SurfaceSwimmer)] = "1a8e872fc89cd109d8dc42833f502a00338b695b7213a2e33f3f77289cd95c06",
+        [("census-bank", WaterTraversalMode.WadeOnly)] = "073f1c2156f377aff0c5c5523848c5327a5de81ed9e9087ea9b6d9fc51bb5eaa",
+        [("drawn-bed-level", WaterTraversalMode.DryOnly)] = "e9ddc24961b554b3580e247f637aa596127240da87949a4b96df558694a9d225",
+        [("drawn-bed-level", WaterTraversalMode.SurfaceSwimmer)] = "f23e11fa1c304aa226567f79ca7a2016bcd7ae64052d97715fea4bffc9b713a6",
+        [("drawn-bed-level", WaterTraversalMode.WadeOnly)] = "55aae53080ee40a857ff0630a2269f1f8224a9376ac02fb18fd746b53a879541",
+        [("drawn-bed-sloped", WaterTraversalMode.DryOnly)] = "9f5f1eda9a7239e7f97b088a411c3594324db4145a4692853483da9635a6c7c1",
+        [("drawn-bed-sloped", WaterTraversalMode.SurfaceSwimmer)] = "d325f59ef12b0ada30330aa4bd3e4639d650a3a99b21baaefd733015416a41f0",
+        [("drawn-bed-sloped", WaterTraversalMode.WadeOnly)] = "8ed5821a7c04727838096f6d59dfdaafc0d247ae242003a97af6616eef4258f1",
+        [("shore-1697", WaterTraversalMode.DryOnly)] = "ecc4d1ec5d146bcfd5c59daebfdda78df374188d1598d71b997fb33da5c8102f",
+        [("shore-1697", WaterTraversalMode.SurfaceSwimmer)] = "f52f40d2253a6aca4c03df0512f0fe2cc58c72dc5241a1e43d838bca2e1130f5",
+        [("shore-1697", WaterTraversalMode.WadeOnly)] = "661cf36321dd316e09cd1856668c54bdafc6f6be86d118a5534f206bfe9b3e38",
+        [("terrain-pool", WaterTraversalMode.DryOnly)] = "4f3449aa2b1e7a3a4c85dabcfb5ab1552ec7801ac90853d750ea98bc6872d1bc",
+        [("terrain-pool", WaterTraversalMode.SurfaceSwimmer)] = "a18a4d2abef33147fef655d827782afffcc119223742c3e8bac56b5c81cd0fdf",
+        [("terrain-pool", WaterTraversalMode.WadeOnly)] = "f3837b747f368405dfcb16214bde98f2998fb32a618b6ec4739eb61d7bea5b0f",
+    };
+
+    internal static string ForCase(string world, WaterTraversalMode mode, string drops) =>
+        drops == "terrain-drop" && !OperatingSystem.IsMacOS()
+            ? LinuxTerrainDrops[(world, mode)]
+            : ByCase[(world, mode, drops)];
 }

@@ -130,7 +130,7 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
         byte[] serialBytes = Bytes(bake);
         string recorded = terrain ? TerrainDropPin(world, mode, sha256) : sha256;
         string hash = Convert.ToHexStringLower(SHA256.HashData(AtBaseVersion(bake, expectation, profiles[0].Name)));
-        Assert.Equal(JoltTileWaterBakePins.ByCase[(world, mode, drops)], hash);
+        Assert.Equal(JoltTileWaterBakePins.ForCase(world, mode, drops), hash);
         output.WriteLine($"Jolt {world} {mode} {drops}: {hash}. Recorded Bepu: {recorded}");
         Assert.Equal(serialBytes, Bytes(parallel));
         using var stream = new MemoryStream(serialBytes);

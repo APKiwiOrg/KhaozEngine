@@ -1,6 +1,6 @@
 #include "checkpoint_archive.hpp"
+#include "common/fp_scope.hpp"
 #include "physics/dynamics/spring_joint_axes.hpp"
-#include "physics/world/fp_scope.hpp"
 #include "physics/world/world.hpp"
 
 #include <Jolt/Physics/Body/Body.inl>
@@ -168,7 +168,7 @@ void World::save_topology(CheckpointWriter& out) const {
 }
 
 void World::restore_topology(CheckpointReader& in, std::vector<StaticCheckpointPose>& statics) {
-    const FpScope fp;
+    const fp::FpScope fp;
     auto settings = physics_.GetPhysicsSettings();
     khaoz_vec3 saved_origin;
     in(generation_, saved_origin, next_body_order_, settings.mTimeBeforeSleep, settings.mPointVelocitySleepThreshold);

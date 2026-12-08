@@ -1,4 +1,4 @@
-#include "physics/world/fp_scope.hpp"
+#include "common/fp_scope.hpp"
 #include "physics/world/world.hpp"
 #include "trace_fields.hpp"
 
@@ -267,7 +267,7 @@ khaoz_status World::read_trace_settings(uint8_t* dst, uint32_t cap, khaoz_counts
     if (pending_.id != 0)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
-    const FpScope fp;
+    const fp::FpScope fp;
     CheckpointWriter out;
     out(KHAOZ_TRACE_SCHEMA_VERSION);
     const TraceFields fields(out);

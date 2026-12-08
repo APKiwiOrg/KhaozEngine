@@ -23,7 +23,7 @@ target_sources(khaoz_native_physics_objects PRIVATE
 target_include_directories(khaoz_native_physics_objects PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
 
 if(MSVC)
-    set(checkpoint_fp_options "/FI${PROJECT_SOURCE_DIR}/src/physics/world/fp_environment.hpp")
+    set(checkpoint_fp_options "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
 else()
     set(checkpoint_fp_options -frounding-math)
 endif()

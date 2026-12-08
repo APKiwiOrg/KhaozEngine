@@ -1,6 +1,6 @@
 #include "physics/world/world.hpp"
 
-#include "physics/world/fp_scope.hpp"
+#include "common/fp_scope.hpp"
 
 namespace khaoz::physics {
 
@@ -22,7 +22,7 @@ khaoz_status World::read_dynamic(khaoz_token token, khaoz_body_record& record) c
     if (const auto status = bodies_.find(token, entry); status != KHAOZ_OK)
         return status;
 
-    const FpScope fp;
+    const fp::FpScope fp;
     const JPH::BodyLockRead lock(physics_.GetBodyLockInterface(), entry->id);
     if (!lock.SucceededAndIsInBroadPhase())
         return KHAOZ_ERROR_INTERNAL;
@@ -38,7 +38,7 @@ khaoz_status World::read_dynamic(khaoz_token token, khaoz_body_record& record) c
 }
 
 void World::prepare_rigid_response() {
-    const FpScope fp;
+    const fp::FpScope fp;
     incoming_bounces_.clear();
     const auto& locks = physics_.GetBodyLockInterfaceNoLock();
     for (const auto& [logical_id, token] : logical_ids_) {
@@ -58,7 +58,7 @@ void World::prepare_rigid_response() {
 }
 
 void World::finish_rigid_response() {
-    const FpScope fp;
+    const fp::FpScope fp;
     auto& bodies = physics_.GetBodyInterfaceNoLock();
     for (const auto& [id, incoming] : incoming_bounces_) {
         const float speed = incoming.Length();

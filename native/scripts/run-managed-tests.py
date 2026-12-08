@@ -12,7 +12,11 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[2]
 LOADER_PROJECT = "KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"
 SHOWCASE_PROJECT = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
-REQUIRED_SUITES = {LOADER_PROJECT: "loader", SHOWCASE_PROJECT: "showcase-physics"}
+REQUIRED_SUITES = {
+    LOADER_PROJECT: "loader",
+    SHOWCASE_PROJECT: "showcase-physics",
+    "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj": "managed-worlddata",
+}
 
 
 def managed_projects(root, *, physics=True):

@@ -1,0 +1,30 @@
+{"x":1,"X":2,"x":3,"I":4,"s":5,"\u0131":6,"\u017F":7,"\u212A":8,"":9,"a\u0000B":10,"A\u0000b":11}
+ordered	78	1
+ordered	58	2
+ordered	78	3
+ordered	49	4
+ordered	73	5
+ordered	C4B1	6
+ordered	C5BF	7
+ordered	E284AA	8
+ordered		9
+ordered	610042	10
+ordered	410062	11
+last	78	3
+exact	58	2
+exact	69	missing
+exact	C4B1	6
+exact		9
+exact	610042	10
+exact	610062	missing
+unique	78	duplicate
+unique	58	2
+unique	69	missing
+ignore-case	58	3
+ignore-case	69	4
+ignore-case	53	5
+ignore-case	6B	missing
+ignore-case	610062	11
+ignore-case-unique	58	duplicate
+ignore-case-unique	69	4
+ignore-case-unique	53	5

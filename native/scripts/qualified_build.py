@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from native_build_recipe import read_recipe, worldmath_llvm_identity
 from native_source import source_identity
 from native_stage import LIBRARIES, domain_set, sha256
 from ninja_qualification import COMPILE_EVIDENCE
@@ -18,6 +19,10 @@ def verify_build(build, rid, domains, source):
     if (sha256(build / COMPILE_EVIDENCE) != receipt["compile_database_sha256"]
             or sha256(build / LIBRARIES[rid]) != receipt["build_library_sha256"]):
         raise ValueError("Qualified compile database or library changed after the build")
+    if rid == "win-x64" and "worlddata" in domains:
+        target = read_recipe(build / "source/native")["shipping"][rid]
+        if receipt.get("worldmath_llvm") != worldmath_llvm_identity(rid, domains, target):
+            raise ValueError("Qualified Windows worlddata build lacks the recipe's LLVM provenance")
     return receipt
 
 

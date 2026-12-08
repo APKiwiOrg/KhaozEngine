@@ -313,9 +313,12 @@ sh scripts/build-release-tests.sh KhaozEngine.slnx
 KE_NATIVE_PHYSICS=1 dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
 ```
 
-The Release wrapper resolves the host native library before building. If it reports a staging
-refusal, omit `KE_NATIVE_PHYSICS` for the build's Bepu test run.
-Physics-only staging keeps the managed image comparator for ordinary source tests.
+The Release wrapper resolves the host native library before building. Test projects that reach
+Terrain, TileWorld or MapDoc through project references require the `worlddata` domain of
+`khaoz_native`. Use the wrapper or set `KhaozNativeLibPath` to a verified host library directory
+for a direct build. A qualified local fallback builds physics and world data for these tests.
+Other projects can still build on a staging refusal. Use their Bepu test route by omitting
+`KE_NATIVE_PHYSICS`. Library-only staging keeps the managed image comparator for ordinary source tests.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a
@@ -422,8 +425,8 @@ validation. Its dependency map selects Release build roots and the corresponding
 Server and water tests. The Linux job runs convention and doc-version guards even on a prose-only
 change. It shares its build with the selected tests. Both the Linux x64 and macOS ARM64 water legs run on
 full runs and changes that reach the water inputs. A change to ignored prose omits both legs. The
-ARM64 differential uses the osx-arm64 native stage. The Linux and ARM64 physics lanes use same-run
-native artifacts or parts verified by Scope, which schedules a native build when retained parts
+ARM64 differential uses the osx-arm64 native stage. Linux and ARM64 tests that need native physics
+or world data use same-run artifacts or parts verified by Scope, which schedules a native build when retained parts
 are unavailable. The script and hook fixtures run on full runs and
 changes that reach their inputs. `CI passed` reports the verdict. A label-free, full-scope PR
 validates all of its lanes and records the tested tree after the full audit passes. A main push

@@ -1,0 +1,17 @@
+# Archive SHA-256 3a288a305c8024837f79d958f7abd5ffd37cadd82a9e9af06f541213413e6de5
+81830875362f4d477637de58eecd6d458db108cc90c40904fca3694807b86de3  core-math/LICENSE
+3972539baab1247fd81c2bd1e5798dca9f915151633037af19a54c2baae951e2  core-math/src/binary32/acos/acosf.c
+3ea4c6d03d32e225a8fd31ee37eb785cefda0f8940c4e826352fc9103a275dcf  core-math/src/binary32/cos/cosf.c
+598f2e509a1296fa0e4a239e2499e7bb1753fee29a056ce92d7a930b96279e90  core-math/src/binary32/exp/expf.c
+683e0d031b9522740f0253aa89fab1405a6f0becd316f6a7edc526d546bed1e2  core-math/src/binary32/log2/log2f.c
+d70733d72a94ff9809f6e03bb512acf957f2d8773de170b85dce58889e160caa  core-math/src/binary32/pow/powf.c
+f27c4baa849b1d9982153c69719c912a3058bc9d86d7d01e7385e2aee56c4278  core-math/src/binary32/sin/sinf.c
+ecd6173837214367f0140c038c615a4f37d27795c0cc74e16bdaa59f7df8cff1  core-math/src/binary64/acos/acos.c
+972c2d35266ffa872d7e5da26fcd2a5aa22b885a01dca8febbfaf289288e75e1  core-math/src/binary64/cos/cos.c
+6a1ff15029530a30bd2ba2b650be618fb025a2bf725f3d6907f5866751ca7391  core-math/src/binary64/exp/exp.c
+924216bc130978639a83d9128c25b928da1e25b75470f343889dc348ad0582e2  core-math/src/binary64/log2/log2.c
+c62a9788d872c314c743a821602d6819e5c13113b70f6d4a5d0076695dc413ef  core-math/src/binary64/pow/dint.h
+dc504fcae068dfd0a85eaa2f5d2cfc9cadbc3a4e87fff0c5b78b44f2988b9122  core-math/src/binary64/pow/pow.c
+25780c20481d5e4f2a61ee9794eff18f3eeae403d6148e387e7270c2b70317c0  core-math/src/binary64/pow/pow.h
+32de9c10388056e2294339e3302c3695cdf4abc87ca790ad48917d9794bfb6e4  core-math/src/binary64/pow/qint.h
+336a684326c7ac4543fe2493938dc0c58c63f9f2a7d803610be97e1db781251c  core-math/src/binary64/sin/sin.c

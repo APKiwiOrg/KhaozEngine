@@ -22,7 +22,9 @@ The projects are found, never listed by hand: a hand-kept list is the kind of in
 next project. Every failure is reported before the script exits 1, so one run names every broken project.
 """
 import argparse
+import os
 import pathlib
+import runpy
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -55,11 +57,18 @@ def reached(projects, changed, affected):
 
 def build(root, projects, extra):
     failed = []
+    world_data_tests = set()
+    if projects and not os.environ.get('KhaozNativeLibPath'):
+        graph = runpy.run_path(str(ROOT / 'scripts/world_data_projects.py'))
+        world_data_tests = set(graph['test_projects']((root / project for project in projects), root))
     for project in projects:
         print(f'outside-solution build: {project}', flush=True)
         # The two projects that target Windows set EnableWindowsTargeting themselves, so the Linux runner
         # compiles them with no switch from here.
-        command = ['dotnet', 'build', project, '-c', 'Release', *extra]
+        if (root / project).resolve() in world_data_tests:
+            command = ['sh', 'scripts/build-release-tests.sh', project, *extra]
+        else:
+            command = ['dotnet', 'build', project, '-c', 'Release', *extra]
         if subprocess.run(command, cwd=root, check=False).returncode != 0:
             failed.append(project)
     return failed

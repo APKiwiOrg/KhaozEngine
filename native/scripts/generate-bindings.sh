@@ -32,6 +32,7 @@ while IFS=' ' read -r area _ || [ -n "$area" ]; do
         --library-path khaoz_native --config types=windows \
         --include 'khaoz_*' 'KHAOZ_*' --exclude 'KHAOZ_*_H' KHAOZ_CALL KHAOZ_API \
         --with-access-specifier '*=Internal' --with-type khaoz_status=int khaoz_status_code=int --with-callconv 'khaoz_*=Cdecl' \
+        --with-suppressgctransition 'khaoz_worldmath_*' \
         --generate macro-bindings "$@"
 
     if [ "$output_dir" != native/managed ]; then

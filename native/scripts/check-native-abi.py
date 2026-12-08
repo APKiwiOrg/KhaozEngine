@@ -5,9 +5,12 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+
+from native_binary_identity import check_binary_identity
 
 
 AREA_ENTRY = re.compile(r"([a-z][a-z0-9_]*) ([a-z][a-z0-9_]*)")
@@ -663,6 +666,19 @@ def tool_output(*command):
     return subprocess.run(command, check=True, capture_output=True, text=True, errors="replace").stdout
 
 
+def dumpbin_path():
+    if program := shutil.which("dumpbin"):
+        return program
+    if os.name == "nt":
+        installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+        pattern = str(PureWindowsPath("VC/Tools/MSVC/**/bin/Hostx64/x64/dumpbin.exe"))
+        paths = tool_output(installer, "-latest", "-products", "*", "-requires",
+                            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-find", pattern).splitlines()
+        if paths:
+            return paths[0]
+    return "dumpbin"
+
+
 def binary_exports(rid, library):
     if rid.startswith("osx-"):
         names = tool_output("nm", "-gUj", library).split()
@@ -671,7 +687,7 @@ def binary_exports(rid, library):
         lines = tool_output("nm", "-D", "--defined-only", "--format=posix", library).splitlines()
         return {line.split()[0] for line in lines if line.strip()}
 
-    output = tool_output("dumpbin", "/NOLOGO", "/EXPORTS", library)
+    output = tool_output(dumpbin_path(), "/NOLOGO", "/EXPORTS", library)
     table = re.split(r"(?m)^\s*ordinal\s+hint\s+RVA\s+name\s*$", output, maxsplit=1)
     if len(table) != 2:
         raise ValueError(f"could not read the PE export table: {library}")
@@ -702,7 +718,11 @@ def main():
     mode.add_argument("--list-domains", action="store_true", help="Print the optional build domains from areas.txt")
     mode.add_argument("--binary", nargs=2, metavar=("RID", "LIBRARY"))
     parser.add_argument("--domains", default="", help="CMake's semicolon-separated KHAOZ_NATIVE_DOMAINS for --binary")
+    parser.add_argument("--require-domains", action="store_true",
+                        help="Require the selected domains in the binary and allow exports from other domains")
     args = parser.parse_args()
+    if args.require_domains and (not args.binary or not args.domains):
+        parser.error("--require-domains needs --binary and --domains")
     if not args.binary and args.domains:
         parser.error("--domains requires --binary")
     try:
@@ -724,12 +744,15 @@ def main():
                 raise ValueError(f"unknown optional native domains: {', '.join(sorted(unknown))}")
             expected = set().union(*(exports[area] for area, domain in manifest.items()
                                      if domain == "core" or domain in domains))
-            compare(f"{rid} linked exports", expected, binary_exports(rid, library))
+            if args.require_domains:
+                check_binary_identity(rid, Path(library))
+            actual = binary_exports(rid, library)
+            compare(f"{rid} linked exports", expected, actual & expected if args.require_domains else actual)
             print(f"Verified {rid} linked exports.")
     except subprocess.CalledProcessError as error:
         print(f"check-native-abi: {error}: {error.stderr.strip()}", file=sys.stderr)
         return 1
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, KeyError) as error:
         print(f"check-native-abi: {error}", file=sys.stderr)
         return 1
     return 0

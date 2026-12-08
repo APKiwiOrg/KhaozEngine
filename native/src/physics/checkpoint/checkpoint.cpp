@@ -1,6 +1,6 @@
 #include "checkpoint_archive.hpp"
 #include "checkpoint_build.hpp"
-#include "physics/world/fp_scope.hpp"
+#include "common/fp_scope.hpp"
 #include "physics/world/world.hpp"
 
 #include <string_view>
@@ -29,7 +29,7 @@ khaoz_status World::read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& co
     if (!body_order_.matches(physics_.GetNumBodies()))
         return KHAOZ_ERROR_UNSUPPORTED;
 
-    const FpScope fp;
+    const fp::FpScope fp;
     CheckpointWriter payload;
     descriptor(payload, descriptor_);
     payload(identity_);
@@ -92,7 +92,7 @@ khaoz_status World::restore_checkpoint(std::span<const uint8_t> bytes, khaoz_tok
     if (payload.size() != size || checkpoint_checksum(payload) != hash)
         return refuse(KHAOZ_CHECKPOINT_CORRUPT, KHAOZ_ERROR_INVALID_ARGUMENT);
 
-    const FpScope fp;
+    const fp::FpScope fp;
     try {
         CheckpointReader reader(payload);
         khaoz_world_desc desc{sizeof(khaoz_world_desc), KHAOZ_NATIVE_ABI_VERSION, {}, 0, 0, 0, 0, 0};

@@ -125,6 +125,7 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
         khaoz_render_record_results results;
         khaoz_render_refusal refusal;
         int status = KhaozNative.khaoz_render_record(Token, list, framebuffer, &results, &refusal);
+        (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
         GC.KeepAlive(commands);
         GC.KeepAlive(target);
         GC.KeepAlive(this);

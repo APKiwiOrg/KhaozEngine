@@ -87,6 +87,7 @@ P1_FRAME_CASES = {
     P1_FRAME_CLASS + "NativeSnapshotReturnsTheSecondFrameByDefault(width: 32)",
     P1_FRAME_CLASS + "TemporalSizingUpscalesWithAaOff(preset: Performance)",
     "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.TemporalAaRefusesItsFirstRecord(preset: Performance)",
+    "KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests.ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)",
 } | {
     P1_FRAME_CLASS + f"OffscreenCasterStaysInUpload(frustumCulling: {enabled})"
     for enabled in ("True", "False")

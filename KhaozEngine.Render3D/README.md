@@ -35,7 +35,9 @@ Overlays, silhouettes, outlines, foliage and coverage require live meshes to con
 Prepare packs shader upload images for the native ABI's [packed image diagnostics](../native/README.md#render-domain).
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
-command list, framebuffer and submission.
+command list, framebuffer and submission. If managed draws follow on the same list, rebind the
+framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
+draw uses the rectangle set after that bind, or the full target if no rectangle was set.
 
 With the native renderer selected, `LoadTexture` mirrors RGBA8 textures using `TextureMipPolicy.Full`
 or `TextureMipPolicy.None`. The ordinary rigid `LoadMesh` overloads mirror untextured geometry

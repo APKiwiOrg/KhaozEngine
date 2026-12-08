@@ -405,9 +405,12 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         packed_image_alternate = alternate.replace(
             "NativeRendererFirstFrameTests.P1SceneMatchesManagedPixels",
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
-        for suite, expected_count in (("metal-native-renderer", 64), ("vulkan-native-renderer", 65)):
+        scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
+                           "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
+        for suite, expected_count in (("metal-native-renderer", 65), ("vulkan-native-renderer", 66)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
+                self.assertIn(scissor_handoff, cases)
                 self.assertEqual(len(cases), expected_count)
                 self.assertIn(default, cases)
                 self.assertIn(alternate, cases)
@@ -423,6 +426,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                     CHECK_RESULTS(results(suite, cases, skipped=alternate), suite)
                 with self.assertRaises(ValueError):
                     CHECK_RESULTS(results(suite, cases, skipped=packed_image_alternate), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, [name for name in cases if name != scissor_handoff]), suite)
 
     def test_managed_renderer_candidate_requires_the_bundle_program_case(self):
         suite = "managed-gpu-render-programs"

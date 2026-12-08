@@ -95,16 +95,10 @@ public static partial class CharacterMovement
     // handoff while the EWMA converges over the next ~tau. It only shifts the first run tick; every later tick is the
     // plain EWMA. Deterministic, and still updated ONLY on a run tick, so fall-purity is untouched.
     private const float ClimbSignalSeedFraction = 0.7f;
-    // Depenetration-to-clearance passes before each sweep: push the capsule out of any prop/wall overlap to a small
-    // positive clearance so the sweep starts provably outside and yields a REAL contact normal (Bepu reports a
-    // useless t=0 zero-normal from a touching start). A few passes clear an inner corner (two simultaneous contacts).
+    // Clear initial overlap so the sweep can recover an impact normal.
     private const int DepenIterations = 4;
 
-    /// <summary>Move the capsule from <paramref name="start"/> through <paramref name="full"/> by a substepped
-    /// swept collide-and-slide over <see cref="IPhysicsWorld.SweepCapsule"/>. The displacement is split into
-    /// substeps no longer than <see cref="SubstepFraction"/> * the capsule radius, so even a near-terminal fall or
-    /// fast jump never crosses a face. Deterministic (Bepu Sweep is deterministic single-threaded; the substep
-    /// count is a deterministic length).</summary>
+    /// <summary>Advances the capsule in bounded collide-and-slide substeps.</summary>
     private static Vector3 SweptMove(IPhysicsWorld world, CapsuleShape capsule, Vector3 start, Vector3 full,
         in MoveTuning t, bool grounded, bool restHold, Func<float, float, float> groundHeight, out bool steppedUp,
         out float steppedFloorY, out Vector2 achievedHorizontal)
@@ -282,14 +276,7 @@ public static partial class CharacterMovement
         return pos;
     }
 
-    /// <summary>True when a walkable floor sits within <see cref="FloorProbeReach"/> below the capsule's feet, found
-    /// by a fixed 5-ray downward fan (centre + ±0.7R on each footprint axis). RAYS, not a capsule sweep: a ray has no
-    /// radius, so it never starts tangent to a one-sided face and never returns the zero-normal degeneracy that
-    /// defeats a capsule sweep there - it cleanly answers "is there ground under me". Used ONLY as the gravity GATE
-    /// in the wall slide; the actual support height still comes from step 4's capsule sweep, so a thin tread that
-    /// falls between the rays is still stood on (step 4 clamps it - the gate only decides whether to let gravity
-    /// through this tick). Deterministic: a fixed ray order over the deterministic Bepu raycast, with a small slope
-    /// epsilon so a contact exactly at the slope limit cannot flip branches across runtimes.</summary>
+    /// <summary>Gates wall-slide gravity with a fixed ray fan below the capsule feet.</summary>
     private static bool WalkableFloorUnderFeet(IPhysicsWorld world, CapsuleShape capsule, Vector3 pos, in MoveTuning t)
     {
         float cosMaxSlope = MathF.Cos(t.MaxSlopeRadians);
@@ -300,15 +287,7 @@ public static partial class CharacterMovement
         {
             var origin = new Vector3(pos.X + fan[i].X, feetY, pos.Z + fan[i].Y);
             if (world.Raycast(origin, -Vector3.UnitY, FloorProbeReach, out RayHit hit) &&
-                // The floor must sit genuinely BELOW the feet. The ray origin is placed SkinWidth ABOVE the feet
-                // plane, so a real support surface lies at least SkinWidth down (distance >= SkinWidth). A hit
-                // CLOSER than that means the origin is embedded in the solid - the feet are inside / below the
-                // surface, not resting on top of it - which Bepu reports as a degenerate zero-distance up-normal
-                // hit. Counting that as floor was the paced step-up's embedded-riser false positive: on the capped
-                // (throttled) mount pose the feet sit inside a solid building-step riser, this fan returned true,
-                // the validated-cap discriminator kept the smooth stair cap for a single deep riser, and the mount
-                // was depenetrated back off the step every tick (buzz at flat height). Reject the embedded hit so
-                // that pose reads unsupported and the discriminator commits the probe's landed seat instead.
+                // The ray starts SkinWidth above the feet. An embedded hit cannot support the capsule.
                 hit.Distance >= SkinWidth &&
                 hit.Normal.Y >= cosMaxSlope - 1e-4f)
                 return true;
@@ -316,21 +295,7 @@ public static partial class CharacterMovement
         return false;
     }
 
-    /// <summary>Finds the highest WALKABLE tread top under the capsule footprint that sits in the step-climb band (from
-    /// the feet up to <see cref="MoveTuning.StepHeight"/> above them) and returns the capsule-centre Y that rests on it
-    /// (<paramref name="treadCentreY"/>). This is the MOUNT counterpart to <see cref="WalkableFloorUnderFeet"/>'s gravity
-    /// gate: where that answers "is there floor below my feet" for the wall slide, this answers "is there a tread I am
-    /// mounting AT or ABOVE my feet" for step 4's support floor. RAYS (radius-less) so a footprint STRADDLING a tread
-    /// shallower than the capsule diameter still finds the tread top through the clear air above it - exactly the contact
-    /// step 4's full-radius downward capsule sweep MISSES at a staircase base (the sweep grazes the vertical riser front
-    /// and returns a steep, off-footprint normal both of its guards reject). The origins sit a full StepHeight ABOVE the
-    /// feet, so at a PARTIAL mount - the paced feet still below the tread top - the ray starts in clear air above the
-    /// tread and drops onto it, never embedded in it. The reach spans only the band DOWN TO the feet plane, so the fan
-    /// never invents support in open air below the feet (a ledge walk-off finds no tread and falls) and never fights a
-    /// step-DOWN (a lower tread ahead is below the feet, out of the band - left to the downward sweep and gravity).
-    /// Deterministic: a fixed 5-ray fan over the deterministic Bepu raycast, keeping the highest hit. Follows the
-    /// one-sided-mesh-safe convention of <see cref="WalkableFloorUnderFeet"/> - a radius-less downward ray never hits the
-    /// zero-normal degeneracy a capsule sweep does, and reads a consumer +Y-wound tread top cleanly.</summary>
+    /// <summary>Finds the highest walkable tread between the feet and the step-height limit.</summary>
     private static bool WalkableTreadUnderFeet(IPhysicsWorld world, CapsuleShape capsule, Vector3 pos, in MoveTuning t,
         out float treadCentreY)
     {
@@ -399,32 +364,7 @@ public static partial class CharacterMovement
     // same-level deep tread a single riser seats onto (and the flat top of a run), which must NOT co-pace.
     private const float NextRiserMinRise = 0.02f;
 
-    /// <summary>True when a MOUNTABLE next stair riser - a steep face with a walkable tread on top, strictly higher and
-    /// within <see cref="MoveTuning.StepHeight"/> - sits within about one capsule radius directly ahead of
-    /// <paramref name="pos"/> along the horizontal travel direction <paramref name="dirXZ"/>. This is the "am I on a
-    /// CONTINUOUS run that KEEPS climbing" test the tangent co-pace gates on: a mountable riser ahead means the climb
-    /// keeps going (co-pace the horizontal so a runner glides up at the honest grade-limited speed); anything else -
-    /// a clear path (a single-riser seat onto a deep tread, or the top of the run) OR a steep face that is NOT a
-    /// climbable riser (a building's back WALL close behind the doorstep, or an overhang) - must NOT be throttled, so
-    /// the load-bearing forward seat clears its depenetration pushback and the mount completes.
-    ///
-    /// Two-stage. First a capsule SWEEP asks "is there a steep obstacle in FRONT" (a sweep, not a downward ray, so it
-    /// reads the same for an analytic-terrain approach as for a physics floor; a walkable RAMP ahead is not a riser and
-    /// reads clear). Then, crucially, a downward RAY fan just BEYOND that face verifies it is a RISER I will climb NEXT
-    /// and not a wall: a mountable riser has a walkable tread on top (free space above it), strictly higher than the
-    /// feet and within StepHeight, so a ray dropped from the top of the step-climb band lands on that tread through
-    /// clear air. A tall back WALL (or an overhang) is SOLID through that band, so the ray ORIGIN is embedded in it and
-    /// Bepu returns a zero-distance hit - rejected exactly like <see cref="WalkableFloorUnderFeet"/> rejects an
-    /// embedded feet-fan hit. RAYS (not the capsule sweep <see cref="TryStepUp"/> uses) are essential: a fast RUN races
-    /// its footprint embedded into the riser it is mounting, and a capsule sweep from that overlapping start degenerates
-    /// (t=0), which would disable the co-pace on exactly the ticks it must smooth. A ray dropped from clear air above
-    /// the next tread has no such degeneracy.
-    ///
-    /// This is the 10.68 regression fix: the original bare steep-face test fired on the tall wall a footprint behind a
-    /// compound doorstep and throttled the single-riser mount into a flat-height stall. The tread-on-top check leaves a
-    /// genuine stair (whose next riser IS a mountable, higher tread through clear air) co-pacing, so run-up-stairs
-    /// smoothness is untouched, while a wall/overhang/deep-tread reads false and the mount keeps its full seat.
-    /// Deterministic (fixed Bepu sweep + a fixed ray fan along fixed directions).</summary>
+    /// <summary>Checks for a steep forward face with a walkable tread above it before pacing the climb.</summary>
     private static bool NextRiserAhead(IPhysicsWorld world, CapsuleShape capsule, Vector3 pos, Vector2 dirXZ, in MoveTuning t)
     {
         float lenSq = dirXZ.LengthSquared();
@@ -451,8 +391,7 @@ public static partial class CharacterMovement
             Vector3 sample = pos + dir * (faceAhead + off);
             var origin = new Vector3(sample.X, originY, sample.Z);
             if (!world.Raycast(origin, -Vector3.UnitY, t.StepHeight + SkinWidth, out RayHit rh)) continue;
-            // Reject an embedded origin: distance < SkinWidth means the sample sits INSIDE a solid (the back wall), not
-            // on a tread with clear air above it. (Bepu reports a zero-distance up-normal hit from inside a body.)
+            // A hit inside the start clearance cannot be a tread.
             if (rh.Distance < SkinWidth) continue;
             if (rh.Normal.Y < cosMaxSlope - 1e-4f) continue;                     // not a walkable tread (a sloped face)
             float treadY = originY - rh.Distance;
@@ -508,20 +447,8 @@ public static partial class CharacterMovement
         return true;
     }
 
-    // Recovery sweep: pull back this many radii along -dir (a provably clear start, since a tangent capsule touches
-    // at the surface) and re-sweep this many radii forward to read the contact normal. The re-contact sits at
-    // t = RecoverBackRadii * radius; the forward range is wider because Bepu's mesh sweep does not report a hit that
-    // lands in the far portion of the swept range (empirically it must sit within ~half) - so it is swept to
-    // RecoverSweepRadii * radius (> 2x the contact distance) to be registered reliably.
     private const float RecoverBackRadii = 1f;
     private const float RecoverSweepRadii = 3f;
-    // Step-up down-sweep range, as a multiple of StepHeight (sibling to RecoverSweepRadii, same Bepu half-range
-    // rationale). TryStepUp raises the pose a full StepHeight then sweeps back DOWN to settle onto the ledge, so a
-    // SHORT step's tread sits up to StepHeight below - right at HALF of a bare StepHeight range, the far portion where
-    // Bepu's triangle-mesh sweep under-reports a hit (only solid convex risers, whose sweeps report reliably, mounted;
-    // the identical one-sided mesh tread was silently dropped). Doubling the range puts every in-band ledge in the near
-    // half so the mesh tread registers; the strictly-higher-than-pos.Y guard still rejects any step-DOWN the longer
-    // reach can now touch, so the ACCEPTED band is unchanged [pos.Y, pos.Y + StepHeight] - only Bepu's reliability improves.
     private const float StepDownSweepRangeSteps = 2f;
 
     private static bool HasSweepImpactNormal(in SweepHit hit) =>
@@ -627,9 +554,6 @@ public static partial class CharacterMovement
         float advanced = Vector3.Distance(new Vector3(fwd.X, 0f, fwd.Z), new Vector3(pos.X, 0f, pos.Z));
         if (advanced <= 1e-4f) return false;
 
-        // 3. Down to settle onto the ledge; must be a walkable slope strictly higher than pos. The down-sweep RANGE is
-        // StepDownSweepRangeSteps * StepHeight (2x, not 1x) to work around Bepu's mesh-sweep far-half under-report - see
-        // that const for the full rationale (a one-sided mesh tread sits in the far half of a bare StepHeight range).
         float cosMaxSlope = MathF.Cos(t.MaxSlopeRadians);
         float downRange = StepDownSweepRangeSteps * step + SkinWidth;
         if (world.SweepCapsule(capsule, Pose.At(fwd), -Vector3.UnitY, downRange, out SweepHit downHit) &&
@@ -713,12 +637,7 @@ public static partial class CharacterMovement
                 UnderFootprint(floorHit.Point, pos, capsule.Radius))
             {
                 float propCentreY = probeStart - floorHit.Distance; // capsule centre resting on the prop surface
-                // Accept only a surface the capsule rests ON / lands ON / mounts within a step - NOT a downward-
-                // facing overhang (eave / awning / soffit) the capsule is BELOW. Bepu's downward sweep registers a
-                // thin overhang quad from above with an up-pointing contact normal that passes the walkable-up guard,
-                // so without this height cap a capsule jumping up under an eave has its feet snapped onto it - the
-                // "float up onto the awning/roof" bug. A real floor/dome-top under the feet sits at or just above the
-                // capsule centre (the swept move stops the capsule there); an overhang sits well above it.
+                // An overhang sampled from above can produce a walkable normal outside the step band.
                 if (propCentreY > groundY && propCentreY <= pos.Y + t.StepHeight) groundY = propCentreY;
             }
         }

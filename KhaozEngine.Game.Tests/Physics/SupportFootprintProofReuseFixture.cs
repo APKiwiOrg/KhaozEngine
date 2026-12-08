@@ -20,9 +20,14 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
     internal SupportFootprintMember[] Members { get; } = new SupportFootprintMember[256];
     internal ulong[] Joins { get; } = new ulong[1024];
 
-    internal SupportFootprintProofReuseFixture(bool empty = false, bool candidate = false)
+    internal SupportFootprintProofReuseFixture(bool empty = false)
+        : this(new BepuPhysicsWorld(Vector3.Zero), empty)
     {
-        Physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+    }
+
+    internal SupportFootprintProofReuseFixture(IPhysicsWorld world, bool empty = false)
+    {
+        Physics = world;
         if (!empty) Physics.AddStatic(new BoxShape(new(1, 0.1f, 1)), Pose.At(new(0, -0.1f, 0)));
     }
 
@@ -97,61 +102,6 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
         byte[] payload = new byte[bits.Length * sizeof(long)];
         for (int i = 0; i < bits.Length; i++) BinaryPrimitives.WriteInt64LittleEndian(payload.AsSpan(i * sizeof(long)), bits[i]);
         return payload;
-    }
-
-    public static TheoryData<string> NearMisses()
-    {
-        var rows = new TheoryData<string> { "axis.x", "axis.z", "radius", "band.lower", "band.upper",
-            "slope", "contact-band.above", "contact-band.below", "axis.signed-zero", "filter.mobility",
-            "filter.dynamics", "filter.invalid-mobility", "filter.layers", "filter.cull", "joins" };
-        foreach (string proposal in new[] { "axis-proposal", "foot-proposal" })
-            foreach (string field in new[] { "radius", "length", "x", "y", "z", "qx", "qy", "qz", "qw", "distance" })
-                rows.Add(proposal + "." + field);
-        return rows;
-    }
-
-    internal static (SupportFootprintRequest Request, QueryFilter Filter, bool Certification) NearMiss(string component,
-        SupportFootprintRequest request)
-    {
-        switch (component)
-        {
-            case "axis.x": return (request with { Axis = request.Axis with { X = MathF.BitIncrement(request.Axis.X) } }, default, false);
-            case "axis.z": return (request with { Axis = request.Axis with { Y = MathF.BitIncrement(request.Axis.Y) } }, default, false);
-            case "axis.signed-zero": return (request with { Axis = new(-0.0f, request.Axis.Y) }, default, false);
-            case "radius": return (request with { Radius = MathF.BitIncrement(request.Radius) }, default, false);
-            case "band.lower": return (request with { BandLower = Math.BitIncrement(request.BandLower) }, default, false);
-            case "band.upper": return (request with { BandUpper = Math.BitIncrement(request.BandUpper) }, default, false);
-            case "slope": return (request with { CosMaxSlope = MathF.BitIncrement(request.CosMaxSlope) }, default, false);
-            case "contact-band.above": return (request with { ContactBand = MathF.BitIncrement(request.ContactBand) }, default, false);
-            case "contact-band.below": return (request with { ContactBand = MathF.BitDecrement(request.ContactBand) }, default, false);
-            case "filter.mobility": return (request, QueryFilter.StaticsOnly, false);
-            case "filter.dynamics": return (request, QueryFilter.DynamicsOnly, false);
-            case "filter.invalid-mobility": return (request, new((QueryMobility)(-1)), false);
-            case "filter.layers": return (request, new(Layers: 1), false);
-            case "filter.cull": return (request, new() { CullBackFaces = true }, false);
-            case "joins": return (request, default, true);
-        }
-        string[] parts = component.Split('.');
-        bool axis = parts[0] == "axis-proposal";
-        SupportFootprintProposal proposal = axis ? request.AxisProposal : request.FootProposal;
-        Vector3 position = proposal.Start.Position;
-        Quaternion rotation = proposal.Start.Orientation;
-        switch (parts[1])
-        {
-            case "radius": proposal = proposal with { Probe = new(MathF.BitIncrement(proposal.Probe.Radius), proposal.Probe.Length) }; break;
-            case "length": proposal = proposal with { Probe = new(proposal.Probe.Radius, MathF.BitIncrement(proposal.Probe.Length)) }; break;
-            case "x": position.X = MathF.BitIncrement(position.X); break;
-            case "y": position.Y = MathF.BitIncrement(position.Y); break;
-            case "z": position.Z = MathF.BitIncrement(position.Z); break;
-            case "qx": rotation.X = MathF.BitIncrement(rotation.X); break;
-            case "qy": rotation.Y = MathF.BitIncrement(rotation.Y); break;
-            case "qz": rotation.Z = MathF.BitIncrement(rotation.Z); break;
-            case "qw": rotation.W = MathF.BitIncrement(rotation.W); break;
-            case "distance": proposal = proposal with { Distance = MathF.BitIncrement(proposal.Distance) }; break;
-            default: throw new ArgumentException("Unknown key component.", nameof(component));
-        }
-        proposal = proposal with { Start = new(position, rotation) };
-        return (axis ? request with { AxisProposal = proposal } : request with { FootProposal = proposal }, default, false);
     }
 
     internal void FillSentinels()

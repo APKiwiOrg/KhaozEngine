@@ -89,6 +89,13 @@ void device_activity::leave_host(cocoa_host_operation operation) noexcept {
 }
 
 device_activity::close_result device_activity::close() noexcept {
+    const auto result = admit_close();
+    if (result == close_result::admitted)
+        static_cast<void>(wait_for_idle(DISPATCH_TIME_FOREVER));
+    return result;
+}
+
+device_activity::close_result device_activity::admit_close() noexcept {
     auto count = count_.load();
     do {
         if ((count & closed_bit) != 0)
@@ -97,10 +104,12 @@ device_activity::close_result device_activity::close() noexcept {
             return close_result::host_busy;
     } while (!count_.compare_exchange_weak(count, count | closed_bit));
 
-    if (count != 0)
-        static_cast<void>(idle_.wait(DISPATCH_TIME_FOREVER));
+    if (count == 0)
+        idle_.signal();
     return close_result::admitted;
 }
+
+bool device_activity::wait_for_idle(dispatch_time_t deadline) const noexcept { return idle_.wait(deadline); }
 
 void device_activity::cancel_close() noexcept {
     idle_.rearm();

@@ -151,15 +151,19 @@ cocoa_attachment::~cocoa_attachment() {
     }
 }
 
-const char* cocoa_attachment::rollback_operation() noexcept {
+const char* cocoa_attachment::rollback_operation(bool allow_replacement) noexcept {
     if (!installed_)
         return nullptr;
     @autoreleasepool {
         auto* view = (__bridge NSView*)view_;
         auto* layer = (__bridge CAMetalLayer*)layer_;
         auto* current = view.layer;
-        if (current != nil && current != layer)
-            return "setLayer:";
+        if (current != nil && current != layer) {
+            if (!allow_replacement)
+                return "setLayer:";
+            installed_ = false;
+            return nullptr;
+        }
         if (view.wantsLayer != wanted_layer_)
             view.wantsLayer = wanted_layer_;
         if (view.layer == layer)
@@ -180,6 +184,12 @@ void cocoa_attachment::restore_host() {
         refuse_layer("The Cocoa view did not restore its backing state", operation);
 }
 
+const char* cocoa_attachment::detach_for_close() noexcept {
+    const auto* operation = rollback_operation(true);
+    restore_checked_ = operation == nullptr;
+    return operation;
+}
+
 void require_cocoa_frame_count(uint32_t frames) {
     if (frames < 2 || frames > 3)
         gpu::refuse_window(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
@@ -191,9 +201,6 @@ khaoz_gpu_handle admit_cocoa_window(gpu::device_open_options options, std::uniqu
     require_cocoa_frame_count(options.frames_in_flight);
     cocoa_attachment attachment{std::move(lease)};
     attachment.restore_host();
-    if (!options.window_admission_only)
-        gpu::refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE,
-                           "The Metal candidate can admit the Cocoa host but cannot open a swapchain yet", cocoa);
     return 0;
 }
 

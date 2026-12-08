@@ -273,12 +273,14 @@ withdrawn_frame window_frames::withdraw() {
     return {std::move(drawable_), std::move(target_)};
 }
 
-void window_frames::describe_present(present_receipt& receipt) const {
+void window_frames::prepare_present(khaoz_gpu_handle owner, present_receipt& receipt) {
+    retirement_.prepare(owner);
     receipt.sequence = sequence();
     receipt.writer = writer_;
 }
 
 void window_frames::publish_present(std::shared_ptr<present_receipt> receipt) {
+    retirement_.publish(receipt);
     latest_present_ = std::move(receipt);
     ++snapshot_.presents;
 }

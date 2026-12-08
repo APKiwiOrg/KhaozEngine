@@ -19,13 +19,14 @@ class cocoa_attachment {
     void* layer() const noexcept { return layer_; }
     bool has_provider_layer() const noexcept { return view_ == nullptr; }
     void restore_host();
+    const char* detach_for_close() noexcept;
     void* content_view() const noexcept { return view_; }
     const gpu::window_lease& lease() const noexcept { return *lease_; }
 
   private:
     cocoa_attachment() = default;
 
-    const char* rollback_operation() noexcept;
+    const char* rollback_operation(bool allow_replacement = false) noexcept;
 
     std::unique_ptr<gpu::window_lease> lease_;
     void* view_{};

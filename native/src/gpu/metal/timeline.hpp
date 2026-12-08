@@ -53,6 +53,8 @@ class device_activity {
     };
 
     close_result close() noexcept;
+    close_result admit_close() noexcept;
+    bool wait_for_idle(dispatch_time_t deadline) const noexcept;
     void cancel_close() noexcept;
     bool enter() noexcept;
     void leave() noexcept;
@@ -84,7 +86,8 @@ class completion_route {
     void publish(int32_t code) noexcept;
     void stop() noexcept { enabled_.store(false); }
     bool enabled() const noexcept { return enabled_.load(); }
-    bool lost() const noexcept { return code_.load() != 0; }
+    int32_t fault() const noexcept { return code_.load(); }
+    bool lost() const noexcept { return fault() != 0; }
     void require_live() const;
 
   private:

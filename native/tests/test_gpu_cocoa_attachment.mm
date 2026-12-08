@@ -1,5 +1,7 @@
 #include "gpu/dispatch.hpp"
-#include "gpu/metal/cocoa_attachment.hpp"
+#include "gpu/metal/cocoa_frame_drawable.hpp"
+#include "gpu_registry_test_access.hpp"
+#include "metal_window_fixture.hpp"
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -41,6 +43,7 @@ struct cocoa_host {
     CALayer* released_with_layer{};
     bool released_with_wants_layer{};
     bool held{};
+    bool released_on_main{};
 };
 
 std::unique_ptr<window_lease> lease_for(cocoa_host& state) {
@@ -59,6 +62,7 @@ std::unique_ptr<window_lease> lease_for(cocoa_host& state) {
                              auto& state = *static_cast<cocoa_host*>(owner.context);
                              state.released_with_layer = state.view.layer;
                              state.released_with_wants_layer = state.view.wantsLayer;
+                             state.released_on_main = khaoz::metal::on_cocoa_main_thread();
                              state.held = false;
                          },
                      .cocoa =
@@ -196,6 +200,128 @@ TEST_SUITE("GpuCocoaAttachment") {
         }
     }
 
+    TEST_CASE("CocoaWindowedExportCreatesAndRecreatesADeviceOnTheSameHost") {
+        @autoreleasepool {
+            static_cast<void>([NSApplication sharedApplication]);
+            auto* window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 32, 24)
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:YES];
+            REQUIRE((window != nil));
+            window.releasedWhenClosed = NO;
+            auto* view = [NSView new];
+            window.contentView = view;
+            khaoz_gpu_device_windowed_desc request{};
+            request.size = sizeof(request);
+            request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+            request.width = 32;
+            request.height = 24;
+            request.window.size = sizeof(request.window);
+            request.window.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+            request.window.kind = KHAOZ_GPU_WINDOW_COCOA;
+            request.window.window = std::bit_cast<uintptr_t>((__bridge void*)window);
+            request.startup.size = sizeof(request.startup);
+            request.startup.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+            request.startup.legacy.size = sizeof(request.startup.legacy);
+            request.startup.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+            request.startup.backend = KHAOZ_GPU_BACKEND_METAL;
+            request.startup.frames_in_flight = 2;
+            khaoz_gpu_handle previous{};
+            for (unsigned attempt = 0; attempt < 2; ++attempt) {
+                khaoz_gpu_handle token{};
+                REQUIRE(khaoz_gpu_device_create_windowed(&request, &token, nullptr) == KHAOZ_OK);
+                CHECK(token != 0);
+                CHECK(token != previous);
+                CHECK((view.layer != nil));
+                khaoz_gpu_presentation_snapshot snapshot{};
+                snapshot.size = sizeof(snapshot);
+                snapshot.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+                REQUIRE(khaoz_gpu_device_read_presentation(token, &snapshot, nullptr) == KHAOZ_OK);
+                CHECK(snapshot.framebuffer != 0);
+                CHECK(snapshot.acquisitions == 0);
+                REQUIRE(khaoz_gpu_device_destroy(token, nullptr) == KHAOZ_OK);
+                CHECK((window.contentView == view));
+                CHECK((view.layer == nil));
+                CHECK_FALSE(view.wantsLayer);
+                previous = token;
+            }
+            [window close];
+        }
+    }
+
+    TEST_CASE("CocoaCloseRetriesMandatoryCleanupWithoutReleasingTheLease") {
+        @autoreleasepool {
+            auto* view = [AttachmentTestView new];
+            cocoa_host host{.view = view};
+            khaoz_gpu_device_desc settings{};
+            const auto open = [&] {
+                return khaoz::metal::open_cocoa_frame_device(settings, {.frames_in_flight = 2}, lease_for(host));
+            };
+            const auto token = open();
+            bool registry_failure = false;
+            bool device_loss = false;
+            bool replacement = false;
+            SUBCASE("the view refuses to detach") { view.declinesRollback = YES; }
+            SUBCASE("the host replaced the attachment") {
+                view.layer = [CALayer layer];
+                replacement = true;
+            }
+            SUBCASE("registry reservation fails before revocation") { registry_failure = true; }
+            SUBCASE("a device fault accompanies a detach refusal") {
+                device_loss = true;
+                view.declinesRollback = YES;
+            }
+            SUBCASE("an otherwise identical close succeeds") {}
+            auto* installed = view.layer;
+            if (registry_failure)
+                registry_test_access::fail_next_owned_reserve(registry());
+            if (device_loss)
+                khaoz_test_metal_fault_device(token, 7);
+            khaoz_gpu_refusal refusal{};
+            const auto close = khaoz_gpu_device_destroy(token, &refusal);
+            const bool retry = host.held;
+            if (registry_failure || view.declinesRollback) {
+                CHECK(close == KHAOZ_ERROR_FAULTED);
+                CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+                CHECK(refusal.subject == token);
+                CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_COCOA);
+                CHECK(refusal.driver_result == (device_loss ? 7 : 0));
+                if (refusal.driver_call != nullptr)
+                    CHECK(std::string_view{refusal.driver_call} == (registry_failure ? "detach_device" : "setLayer:"));
+                else
+                    CHECK(refusal.driver_call != nullptr);
+                CHECK(retry);
+                if (view.declinesRollback)
+                    CHECK((view.layer == installed));
+                if (retry) {
+                    khaoz_gpu_handle refused{};
+                    CHECK(khaoz_gpu_commands_create(token, &refused, nullptr) != KHAOZ_OK);
+                    CHECK(refused == 0);
+                }
+            } else {
+                CHECK(close == KHAOZ_OK);
+                CHECK_FALSE(retry);
+            }
+            view.declinesRollback = NO;
+            if (retry) {
+                const auto closed = khaoz_gpu_device_destroy(token, &refusal);
+                CHECK(closed == (device_loss ? KHAOZ_ERROR_FAULTED : KHAOZ_OK));
+                if (device_loss)
+                    CHECK(refusal.reason == KHAOZ_GPU_REASON_DEVICE_LOST);
+            }
+            CHECK_FALSE(host.held);
+            CHECK(host.released_on_main);
+            CHECK((view.layer == (replacement ? installed : nil)));
+            if (replacement) {
+                view.wantsLayer = NO;
+                view.layer = nil;
+            }
+            const auto recreated = open();
+            CHECK(recreated != token);
+            CHECK(khaoz_gpu_device_destroy(recreated, nullptr) == KHAOZ_OK);
+        }
+    }
+
     TEST_CASE("CocoaWindowedExportAdmitsLiveWindowsAndReportsTypedRefusals") {
         @autoreleasepool {
             static_cast<void>([NSApplication sharedApplication]);
@@ -234,14 +360,9 @@ TEST_SUITE("GpuCocoaAttachment") {
             CHECK((view.layer == nil));
             CHECK_FALSE(view.wantsLayer);
 
-            auto expected_status = KHAOZ_ERROR_INVALID_ARGUMENT;
+            constexpr auto expected_status = KHAOZ_ERROR_INVALID_ARGUMENT;
             auto expected_reason = KHAOZ_GPU_REASON_INVALID_ARGUMENT;
             std::string_view operation;
-            SUBCASE("ordinary creation still refuses presentation") {
-                request.flags = 0;
-                expected_status = KHAOZ_ERROR_UNSUPPORTED;
-                expected_reason = KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE;
-            }
             SUBCASE("a live object of the wrong class is an invalid handle") {
                 request.window.window = std::bit_cast<uintptr_t>((__bridge void*)view);
                 expected_reason = KHAOZ_GPU_REASON_WINDOW_HANDLES;

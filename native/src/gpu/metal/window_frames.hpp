@@ -2,7 +2,7 @@
 
 #include "cocoa_frame_drawable.hpp"
 #include "cocoa_window_metrics.hpp"
-#include "timeline.hpp"
+#include "window_retirement.hpp"
 
 #include <Metal/Metal.hpp>
 
@@ -17,21 +17,6 @@ struct withdrawn_frame {
     std::shared_ptr<const framebuffer> target;
 };
 
-struct render_receipt {
-    uint64_t value{};
-    std::shared_ptr<completion_signal> completion;
-};
-
-struct present_receipt {
-    uint64_t sequence{};
-    uint64_t drawable_id{};
-    render_receipt writer;
-    completion_signal buffer_completed;
-    std::atomic_uint64_t reported_drawable_id{};
-    std::atomic<double> presented_time{};
-    std::atomic_bool presented_callback{};
-};
-
 class window_frames {
   public:
     window_frames(std::unique_ptr<gpu::window_lease>, MTL::Device&, gpu::device_open_options, cocoa_frame_policy,
@@ -41,6 +26,8 @@ class window_frames {
     bool configuration_pending() const;
     void apply_configuration(device&);
     void restore_host() { attachment_.restore_host(); }
+    const char* detach_for_close() noexcept { return attachment_.detach_for_close(); }
+    const char* finish_retirement(dispatch_time_t deadline) const noexcept { return retirement_.wait(deadline); }
 
     khaoz_gpu_handle framebuffer_token() const noexcept { return snapshot_.framebuffer; }
     bool is_framebuffer(khaoz_gpu_handle id) const noexcept { return id == framebuffer_token(); }
@@ -57,7 +44,8 @@ class window_frames {
     void accept_writer(render_receipt writer) noexcept;
     void decorate_present_buffer(NS::SharedPtr<MTL::CommandBuffer>& commands) const;
     withdrawn_frame withdraw();
-    void describe_present(present_receipt&) const;
+    void prepare_present(khaoz_gpu_handle owner, present_receipt&);
+    void observe_retirement(MTL::Drawable&, MTL::CommandBuffer&, std::shared_ptr<present_receipt>);
     void publish_present(std::shared_ptr<present_receipt>);
 
   private:
@@ -86,6 +74,7 @@ class window_frames {
     bool available_{};
     bool requested_vsync_{};
     render_receipt writer_;
+    window_retirement retirement_;
     std::shared_ptr<present_receipt> latest_present_;
 };
 

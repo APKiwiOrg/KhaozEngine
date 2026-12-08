@@ -1,6 +1,7 @@
 #include "metal_window_fixture.hpp"
 
 #include "gpu/metal/api.hpp"
+#include "gpu_registry_test_access.hpp"
 
 #include <bit>
 
@@ -84,6 +85,12 @@ khaoz_status KHAOZ_CALL khaoz_test_metal_copy_drawable(khaoz_gpu_handle owner, k
         encoder->endEncoding();
         work.uses.push_back(use);
     });
+}
+
+void KHAOZ_CALL khaoz_test_metal_refuse_registry_detach() { registry_test_access::fail_next_owned_reserve(registry()); }
+
+void KHAOZ_CALL khaoz_test_metal_fault_device(khaoz_gpu_handle owner, int32_t code) {
+    device_for(owner)->route().publish(code);
 }
 
 // NOLINTEND(bugprone-easily-swappable-parameters)

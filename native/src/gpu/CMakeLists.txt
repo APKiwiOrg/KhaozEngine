@@ -154,6 +154,8 @@ if(BUILD_TESTING)
             MetalCocoaInvalidatedMetricsRetryAtTheNextFrameBoundary MetalRejectsAnActualDrawableTextureOfTheWrongSize
             MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer MetalCocoaCloseRefusesFromAPresentCallback
             MetalCocoaCloseRetiresTheLeaseWithNoHostCall MetalCocoaPresentCompletesBeforeTheNextFrameWriter
+            MetalCocoaCloseRetainsTheDeviceWhileTheUnpresentedWriterIsInFlight
+            MetalCocoaCloseRetiresTheMatchingDrawableAcrossResize
             MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer
             MetalCocoaCloseRefusesFromANotificationGetter MetalWorkerBindsTheBorrowedFramebufferDuringResize
             MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied)
@@ -166,7 +168,9 @@ if(BUILD_TESTING)
             --case-sensitive=true --test-suite=GpuWindowedContract --test-case=CocoaMetalAdmissionRequiresTheProcessMainThread)
         foreach(case CocoaCustodyPreservesHostMetalLayers CocoaCustodyRetiresOnlyItsAttachmentBeforeReturningTheHost
             CocoaCustodyCanRecreateAfterAnAttachmentRefusal CocoaAdmissionRequiresReversibleLayerAttachment
-            CocoaWindowedExportAdmitsLiveWindowsAndReportsTypedRefusals)
+            CocoaWindowedExportAdmitsLiveWindowsAndReportsTypedRefusals
+            CocoaWindowedExportCreatesAndRecreatesADeviceOnTheSameHost
+            CocoaCloseRetriesMandatoryCleanupWithoutReleasingTheLease)
             khaoz_add_doctest("gpu.Abi.${case}" 1
                 --case-sensitive=true --test-suite=GpuCocoaAttachment "--test-case=${case}")
         endforeach()

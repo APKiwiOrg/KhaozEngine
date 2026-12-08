@@ -248,7 +248,8 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION = 143,
     /* The device and window lease remain live. */
     /* subject is the device. actual_kind, driver_call and driver_result identify the close failure. */
-    /* After a registry allocation failure, driver_call is detach_device and driver_result is zero. */
+    /* A registry allocation failure reports detach_device. */
+    /* For Cocoa, driver_call identifies the pending cleanup and driver_result carries any latched Metal error. */
     KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE = 144,
     KHAOZ_GPU_REASON_SWAPCHAIN_NOT_COPYABLE = 145,
     /* subject is the command list that has not bound the currently acquired image. */
@@ -1024,6 +1025,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);
 /* Metal Cocoa destroy is refused during acquisition, layer updates, present or window metric sampling. */
 /* WINDOW_QUEUE_BUSY identifies the device and leaves its host lease active for an owner-thread retry. */
+/* Cocoa destroy closes admission before a bounded GPU drain and retires each matched drawable. */
+/* WINDOW_CLOSE_INCONCLUSIVE keeps the device and its Cocoa lease live for another AppKit main-thread destroy. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle device, const khaoz_gpu_buffer_desc* desc,
                                                           khaoz_gpu_handle* buffer, khaoz_gpu_refusal* refusal);

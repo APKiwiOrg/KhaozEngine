@@ -166,6 +166,31 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
         window_->apply_configuration(*this);
 }
 
+void window_frames::observe_retirement(MTL::Drawable& drawable, MTL::CommandBuffer& buffer,
+                                       std::shared_ptr<present_receipt> receipt) {
+    receipt->drawable_id = drawable.drawableID();
+    const auto observer = policy_.observe_retirement;
+    const auto retired = std::shared_ptr<std::atomic_bool>(receipt, &receipt->drawable_retired);
+    if (observer != nullptr)
+        observer(attachment_.layer(), buffer, retired);
+    else
+        observe_cocoa_drawable_release(drawable, retired);
+    // Metal copies a block's C++ captures, while a reference parameter would outlive its referent.
+    const auto report_presentation = [receipt = std::move(receipt),
+                                      observe_terminal = observer == nullptr](MTL::Drawable* reported) {
+        const auto callback_pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        const auto id = reported->drawableID();
+        receipt->reported_drawable_id.store(id, std::memory_order_relaxed);
+        receipt->presented_time.store(reported->presentedTime(), std::memory_order_relaxed);
+        receipt->presented_callback.store(true, std::memory_order_release);
+        if (observe_terminal && id == receipt->drawable_id)
+            receipt->drawable_retired.store(true);
+    };
+    drawable.addPresentedHandler(^(MTL::Drawable* reported) {
+      report_presentation(reported);
+    });
+}
+
 void device::schedule_window_present(khaoz_gpu_handle owner) {
     withdrawn_frame frame;
     auto present = open_recording(owner);
@@ -176,16 +201,10 @@ void device::schedule_window_present(khaoz_gpu_handle owner) {
     route->require_live();
     {
         const std::lock_guard lock(state_);
-        window_->describe_present(*receipt);
+        window_->prepare_present(owner, *receipt);
         frame = window_->withdraw();
     }
-    receipt->drawable_id = frame.drawable->drawableID();
-    frame.drawable->addPresentedHandler(^(MTL::Drawable* reported) {
-      const auto callback_pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-      receipt->reported_drawable_id.store(reported->drawableID(), std::memory_order_relaxed);
-      receipt->presented_time.store(reported->presentedTime(), std::memory_order_relaxed);
-      receipt->presented_callback.store(true, std::memory_order_release);
-    });
+    window_->observe_retirement(*frame.drawable.get(), *present->commands.get(), receipt);
     present->commands->presentDrawable(frame.drawable.get());
     present->commands->addCompletedHandler(^(MTL::CommandBuffer* finished) {
       if (route->enabled() && finished->status() == MTL::CommandBufferStatusError) {

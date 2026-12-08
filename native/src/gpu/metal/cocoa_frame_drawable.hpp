@@ -4,6 +4,7 @@
 
 #include <Metal/Metal.hpp>
 
+#include <atomic>
 #include <optional>
 
 namespace khaoz::metal {
@@ -13,6 +14,7 @@ struct cocoa_frame_policy {
     bool framebuffer_only{true};
     bool fixture_owns_extent{};
     NS::SharedPtr<MTL::CommandBuffer> (*decorate_present_buffer)(void*, MTL::CommandBuffer&){};
+    void (*observe_retirement)(void*, MTL::CommandBuffer&, const std::shared_ptr<std::atomic_bool>&){};
 };
 
 struct drawable_image {
@@ -27,6 +29,7 @@ void configure_cocoa_drawable_layer(void* layer, MTL::Device&, std::optional<gpu
                                     bool vsync, bool framebuffer_only);
 void update_cocoa_drawable_layer(void* layer, std::optional<gpu::drawable_pixels> extent, std::optional<bool> vsync);
 drawable_image next_cocoa_drawable(void* layer);
+void observe_cocoa_drawable_release(MTL::Drawable&, std::shared_ptr<std::atomic_bool>);
 
 khaoz_gpu_handle open_cocoa_frame_device(const khaoz_gpu_device_desc&, gpu::device_open_options,
                                          std::unique_ptr<gpu::window_lease>, cocoa_frame_policy = {});

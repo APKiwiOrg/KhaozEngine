@@ -137,6 +137,8 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
                 std::span<const std::shared_ptr<fence>> fences);
     void submit_prefix(recording&);
     void schedule_window_present(khaoz_gpu_handle owner);
+    void close_cocoa(khaoz_gpu_handle owner);
+    void destroy_after_drain(khaoz_gpu_handle owner);
     void retire_completed(submissions& retired) noexcept;
     void apply_patches(uint32_t segment, std::list<uniform_patch>& applied);
 
@@ -144,6 +146,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     device_activity activity_;
     std::unique_ptr<window_frames> window_;
     bool cocoa_owner_{};
+    bool cocoa_closing_{};
     khaoz_gpu_handle owner_{};
     uint32_t uniform_alignment_{16};
     NS::SharedPtr<MTL::Device> device_;

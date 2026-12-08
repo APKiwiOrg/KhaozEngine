@@ -13,6 +13,7 @@
 #include <future>
 #include <latch>
 #include <memory>
+#include <string_view>
 #include <thread>
 
 @interface UnavailableMetalLayer : CAMetalLayer
@@ -984,6 +985,104 @@ TEST_SUITE("GpuMetalWindowFrames") {
             CHECK(read_frame(window.owner).acquisitions == 1);
             REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
             CHECK(read_frame(window.owner).presents == 1);
+        }
+    }
+
+    TEST_CASE("MetalCocoaCloseRetainsTheDeviceWhileTheUnpresentedWriterIsInFlight") {
+        @autoreleasepool {
+            auto* layer = [CAMetalLayer layer];
+            const auto request = window_request(layer);
+            window_device window;
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto owner = window.owner;
+            const auto list = begin_frame(owner, read_frame(owner).framebuffer);
+            const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
+            REQUIRE(khaoz_gpu_commands_clear_color(owner, list, &clear, nullptr) == KHAOZ_OK);
+            void* event{};
+            REQUIRE(khaoz_test_metal_hold_commands(owner, list, &event, nullptr) == KHAOZ_OK);
+            std::unique_ptr<void, decltype(&khaoz_test_metal_release_commands)> gate(event,
+                                                                                     khaoz_test_metal_release_commands);
+            REQUIRE(khaoz_gpu_commands_end(owner, list, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr) == KHAOZ_OK);
+            khaoz_gpu_refusal refusal{};
+            const auto status = khaoz_gpu_device_destroy(owner, &refusal);
+            gate.reset();
+            if (status == KHAOZ_OK)
+                window.owner = 0;
+
+            REQUIRE(status == KHAOZ_ERROR_FAULTED);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+            CHECK(refusal.subject == owner);
+            CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_COCOA);
+            REQUIRE(refusal.driver_call != nullptr);
+            CHECK(std::string_view{refusal.driver_call} == "MTLCommandBuffer.renderCompletion");
+            CHECK(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_ERROR_STALE_HANDLE);
+            require_owner_close(window);
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            CHECK(window.owner != owner);
+            REQUIRE(read_frame(window.owner).framebuffer != 0);
+        }
+    }
+
+    TEST_CASE("MetalCocoaCloseRetiresTheMatchingDrawableAcrossResize") {
+        @autoreleasepool {
+            auto* layer = (__bridge_transfer CAMetalLayer*)khaoz_test_metal_new_layer();
+            void* const host = (__bridge void*)layer;
+            const auto request = window_request(layer);
+            window_device window;
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto owner = window.owner;
+            const auto framebuffer = read_frame(owner).framebuffer;
+            bool hold_present_buffer = false;
+            bool hold_drawable = false;
+            SUBCASE("the present buffer is still executing") { hold_present_buffer = true; }
+            SUBCASE("an earlier drawable is still outstanding") { hold_drawable = true; }
+            SUBCASE("both drawables retire") {}
+            std::shared_ptr<std::atomic_bool> first_retirement;
+            if (hold_drawable)
+                khaoz_test_metal_hold_drawable_retirement(host, first_retirement);
+            std::unique_ptr<void, decltype(&khaoz_test_metal_release_commands)> gate(
+                hold_present_buffer ? khaoz_test_metal_hold_present(host) : nullptr, khaoz_test_metal_release_commands);
+            clear_and_submit(owner, framebuffer);
+            request_extent(owner, {48, 32});
+            REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_test_metal_wait_writer(owner, nullptr) == KHAOZ_OK);
+            if (hold_drawable)
+                REQUIRE(first_retirement != nullptr);
+            if (hold_present_buffer)
+                REQUIRE(gate != nullptr);
+
+            if (!hold_present_buffer) {
+                REQUIRE(khaoz_test_metal_wait_present_buffer(owner));
+                clear_and_submit(owner, framebuffer);
+                REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
+                REQUIRE(khaoz_test_metal_wait_present_buffer(owner));
+                CHECK(read_frame(owner).presents == 2);
+            }
+
+            khaoz_gpu_refusal refusal{};
+            const auto status = khaoz_gpu_device_destroy(owner, &refusal);
+            if (status == KHAOZ_OK)
+                window.owner = 0;
+            gate.reset();
+            if (first_retirement)
+                first_retirement->store(true);
+
+            if (hold_present_buffer || hold_drawable) {
+                CHECK(status == KHAOZ_ERROR_FAULTED);
+                CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+                CHECK(refusal.subject == owner);
+                CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_COCOA);
+                if (refusal.driver_call != nullptr)
+                    CHECK(std::string_view{refusal.driver_call} ==
+                          (hold_present_buffer ? "MTLCommandBuffer.presentCompletion" : "CAMetalDrawable.retirement"));
+                else
+                    CHECK(refusal.driver_call != nullptr);
+                if (window.owner != 0)
+                    require_owner_close(window);
+            } else {
+                CHECK(status == KHAOZ_OK);
+            }
         }
     }
 

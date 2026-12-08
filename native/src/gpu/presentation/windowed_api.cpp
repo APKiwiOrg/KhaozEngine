@@ -2,7 +2,7 @@
 
 #include "gpu/dispatch.hpp"
 #if defined(__APPLE__)
-#include "gpu/metal/cocoa_attachment.hpp"
+#include "gpu/metal/cocoa_frame_drawable.hpp"
 #endif
 
 #include <utility>
@@ -29,8 +29,11 @@ khaoz_gpu_handle open_windowed_device(const khaoz_gpu_device_windowed_desc& requ
     const auto kind = lease->host().kind;
     const auto backend = request.startup.backend;
 #if defined(__APPLE__)
-    if (kind == KHAOZ_GPU_WINDOW_COCOA && backend == KHAOZ_GPU_BACKEND_METAL)
-        return metal::admit_cocoa_window(options, std::move(lease));
+    if (kind == KHAOZ_GPU_WINDOW_COCOA && backend == KHAOZ_GPU_BACKEND_METAL) {
+        if (options.window_admission_only)
+            return metal::admit_cocoa_window(options, std::move(lease));
+        return metal::open_cocoa_frame_device(request.startup.legacy, options, std::move(lease));
+    }
 #endif
     if (kind == KHAOZ_GPU_WINDOW_COCOA)
         refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE,

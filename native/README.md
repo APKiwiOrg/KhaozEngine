@@ -311,20 +311,29 @@ failure. Providers clean up unpublished work. Only success transfers the resourc
 The C++ Metal candidate admits Cocoa attachments on the AppKit main thread. A foreign caller
 supplies a live `NSWindow` and permits reversible attachment to its content view. An existing
 `CAMetalLayer` is retained. The candidate installs its own layer only when the view has no backing
-layer. It checks restoration of the layer and hosting state before returning the lease. A view
-that refuses installation or restoration, or has an incompatible backing layer, reports
-`KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`. The refusal identifies the failing Cocoa
-operation when a setter declines the change. A missing content view reports
+layer. A view that refuses installation or has an incompatible backing layer reports
+`KHAOZ_GPU_REASON_WINDOW_COCOA_LAYER_UNAVAILABLE`. Admission-only requests check that the view
+restores its previous hosting state before returning the lease. The refusal identifies the
+failing Cocoa operation when a setter declines the change. A missing content view reports
 `KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING`. The private target can also lend a provider-owned
 `CAMetalLayer`, which stays with the provider. Platform-owned windows must use their platform lease.
-An admission-only call returns a zero device token after returning the lease. A regular Cocoa
-Metal window request reports `KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE` after successful
-attachment admission.
-
-The internal Metal frame fixture opens a Cocoa device under the same lease. Opening
+An admission-only call returns a zero device token after returning the lease. An explicit Metal
+window request opens the candidate device through the same Cocoa lease. Opening
 configures the layer on main with the selected Metal device, linear BGRA8, a two- or three-drawable
 pool matching the frames in flight, and the requested display sync. Framebuffer-only is the default.
 A provider-owned layer keeps its own geometry.
+
+Cocoa destroy runs on AppKit main. A host call in progress returns `WINDOW_QUEUE_BUSY` so the
+owner can retry. After close admits, new GPU work stays blocked across retries. Close waits for
+accepted render buffers, each scheduled present buffer and the retirement of each matching drawable.
+A matching presented handler or release of that drawable retires its presentation. The handler's
+timestamp is display evidence only. An acquired drawable with no scheduled present can be discarded
+after its writers complete. Close uses a bounded GPU wait and returns `WINDOW_CLOSE_INCONCLUSIVE`
+while retirement or mandatory cleanup remains pending. The refusal identifies the device, Cocoa
+kind and outstanding operation, with any previously latched Metal error in `driver_result`.
+Retry on AppKit main with the host alive. Successful cleanup restores only an engine-installed
+layer still owned by the device and releases the view and lease on main. If there was a device
+fault, definitive teardown revokes the token before returning the original fault.
 
 The device owns one stable presentation framebuffer token. AppKit publishes the content view's backing
 pixels, scale and drawable availability on main. Every observed notification advances the acquisition
@@ -384,10 +393,8 @@ Bounded waits report incomplete while the queue is reserved. The sized Metal pre
 counts each present buffer committed for scheduling in `present_attempts`. Its synchronous `present_result`
 stays zero, and the Vulkan queue families and mode stay unavailable. A render receipt,
 present-buffer completion and the drawable's presented callback are distinct observations. A callback
-reports its actual drawable ID and time. A recorded frame sequence stops being submit-eligible at the boundary, including when
-the boundary discards an acquired image with no accepted writer. The fixture closes on
-the AppKit main thread after the queue work. Matching terminal retirement and recoverable close
-are required before ordinary windowed creation can return a device.
+reports its actual drawable ID and time. A recorded frame sequence stops being submit-eligible
+at the boundary, including when the boundary discards an acquired image with no accepted writer.
 
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
 Xlib/Xvfb and native Wayland through Weston nested under Xvfb on hosted Linux x64 and arm64. It checks pinned lavapipe and

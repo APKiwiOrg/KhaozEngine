@@ -13,6 +13,7 @@
 @property(nonatomic, strong) id<MTLSharedEvent> presentGate;
 @property(nonatomic, copy) void (^beforePresent)();
 @property(nonatomic) metal_test_drawable_binding scheduledPresent;
+@property(nonatomic) void* retirementTicket;
 @end
 
 @implementation MetalReceiptLayer
@@ -53,6 +54,19 @@ NS::SharedPtr<MTL::CommandBuffer> observe_present_buffer(void* host, MTL::Comman
     return NS::TransferPtr((__bridge_retained MTL::CommandBuffer*)proxy);
 }
 
+void observe_test_retirement(void* host, MTL::CommandBuffer& buffer, const std::shared_ptr<std::atomic_bool>& retired) {
+    auto* layer = (__bridge MetalReceiptLayer*)host;
+    if (layer.retirementTicket != nullptr) {
+        *static_cast<std::shared_ptr<std::atomic_bool>*>(layer.retirementTicket) = retired;
+        layer.retirementTicket = nullptr;
+        return;
+    }
+    const auto complete = [retired] { retired->store(true); };
+    buffer.addCompletedHandler(^(MTL::CommandBuffer*) {
+      complete();
+    });
+}
+
 template <bool attached, bool split, bool framebuffer_only>
 khaoz_gpu_handle create_window(const khaoz_gpu_device_windowed_desc& request, khaoz::gpu::device_open_options options,
                                std::unique_ptr<khaoz::gpu::window_lease> lease) {
@@ -64,8 +78,10 @@ khaoz_gpu_handle create_window(const khaoz_gpu_device_windowed_desc& request, kh
     if constexpr (!attached) {
         auto host = lease->host();
         __unsafe_unretained id object = (__bridge id)std::bit_cast<void*>(static_cast<uintptr_t>(host.window));
-        if (object_getClass(object) == [MetalReceiptLayer class])
+        if (object_getClass(object) == [MetalReceiptLayer class]) {
             policy.decorate_present_buffer = observe_present_buffer;
+            policy.observe_retirement = observe_test_retirement;
+        }
         host.cocoa = [](const window_host& owner) {
             return cocoa_window_target{cocoa_target_kind::metal_layer,
                                        std::bit_cast<void*>(static_cast<uintptr_t>(owner.window))};
@@ -82,6 +98,11 @@ void* KHAOZ_CALL khaoz_test_metal_new_layer() { return (__bridge_retained void*)
 void khaoz_test_metal_before_present(void* host, void (^callback)()) {
     auto* layer = (__bridge MetalReceiptLayer*)host;
     layer.beforePresent = callback;
+}
+
+void khaoz_test_metal_hold_drawable_retirement(void* host, std::shared_ptr<std::atomic_bool>& retirement) {
+    auto* layer = (__bridge MetalReceiptLayer*)host;
+    layer.retirementTicket = &retirement;
 }
 
 void* KHAOZ_CALL khaoz_test_metal_hold_present(void* host) {

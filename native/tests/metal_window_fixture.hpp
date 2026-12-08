@@ -2,6 +2,9 @@
 
 #include "khaoz/khaoz_gpu.h"
 
+#include <atomic>
+#include <memory>
+
 extern "C" KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_open_metal_layer(const khaoz_gpu_device_windowed_desc*,
                                                                          khaoz_gpu_handle*, khaoz_gpu_refusal*);
 
@@ -42,6 +45,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_copy_drawable(khaoz_gpu_handl
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_metal_hold_commands(khaoz_gpu_handle, khaoz_gpu_handle, void**,
                                                                  khaoz_gpu_refusal*);
 KHAOZ_API void KHAOZ_CALL khaoz_test_metal_release_commands(void*);
+KHAOZ_API void KHAOZ_CALL khaoz_test_metal_refuse_registry_detach();
+KHAOZ_API void KHAOZ_CALL khaoz_test_metal_fault_device(khaoz_gpu_handle owner, int32_t code);
 }
 
 #ifdef __OBJC__
@@ -57,3 +62,5 @@ struct metal_test_close_result {
 metal_test_close_result khaoz_test_metal_close_before_drawable(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                                const khaoz_gpu_color_clear_desc& clear);
 bool khaoz_test_metal_wait_present_buffer(khaoz_gpu_handle owner);
+
+void khaoz_test_metal_hold_drawable_retirement(void* layer, std::shared_ptr<std::atomic_bool>& retirement);

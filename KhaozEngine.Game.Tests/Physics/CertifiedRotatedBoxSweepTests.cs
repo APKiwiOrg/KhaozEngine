@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
@@ -108,5 +109,77 @@ internal static partial class CertifiedSweepExactOracle
             corners[2 * i + 1] = world + axis;
         }
         return Entry(corners, centre, radius, delta);
+    }
+
+    internal static V[] MapInstalledHullVertices(JoltPhysicsWorld world, in khaoz_leaf_bounds placement)
+    {
+        Pose pose = CertifiedSweepLifetimeTests.InstalledPose(placement.pose);
+        M basis = JoltRepresented(pose.Orientation);
+        V translation = V.From(pose.Position);
+        return Array.ConvertAll(world.CopyShapeVertices(placement.shape), vertex =>
+            basis.Apply(V.From(new Vector3(vertex.position.x, vertex.position.y, vertex.position.z))) + translation);
+    }
+
+    internal static V[] MapInstalledBoxCorners(Vector3 half, Pose pose)
+    {
+        M basis = JoltRepresented(pose.Orientation);
+        V translation = V.From(pose.Position);
+        var corners = new V[8];
+        for (int i = 0; i < corners.Length; i++)
+        {
+            V local = V.From(new Vector3((i & 1) == 0 ? -half.X : half.X,
+                (i & 2) == 0 ? -half.Y : half.Y, (i & 4) == 0 ? -half.Z : half.Z));
+            corners[i] = basis.Apply(local) + translation;
+        }
+        return corners;
+    }
+
+    internal static (double Lower, double Upper) SupportingFaceEntry(Vector3 centre, Vector3 displacement,
+        float radius, float cylinderLength, V[] hull, V[] face)
+    {
+        Assert.True(face.Length >= 3);
+        V anchor = face[0], start = V.From(centre), motion = V.From(displacement);
+        V normal = V.Cross(face[1] - anchor, face[2] - anchor);
+        if (V.Dot(start - anchor, normal) < R.Zero) normal *= new R(-1, 1);
+        R normalSquared = normal.LengthSquared;
+        Assert.True(normalSquared > R.Zero);
+        Assert.True(cylinderLength == 0 || normal.Y == R.Zero);
+        Assert.All(hull, point => Assert.True(V.Dot(point - anchor, normal) <= R.Zero));
+        Assert.All(face, point => Assert.Equal(R.Zero, V.Dot(point - anchor, normal)));
+
+        R separation = V.Dot(start - anchor, normal);
+        R approach = -V.Dot(motion, normal);
+        I magnitude = Root(normalSquared);
+        R capsuleRadius = R.From(radius);
+        Assert.True(approach > R.Zero);
+        R lower = (separation - capsuleRadius * magnitude.Upper) / approach;
+        R upper = (separation - capsuleRadius * magnitude.Lower) / approach;
+        Assert.True(lower > R.Zero && lower <= upper && upper <= R.One);
+        foreach (R endpoint in new[] { lower, upper })
+        {
+            V axis = start + motion * endpoint;
+            V projection = axis - normal * (V.Dot(axis - anchor, normal) / normalSquared);
+            int orientation = 0;
+            for (int i = 0; i < face.Length; i++)
+            {
+                V a = face[i], b = face[(i + 1) % face.Length];
+                int side = V.Dot(V.Cross(b - a, projection - a), normal).Numerator.Sign;
+                Assert.NotEqual(0, side);
+                if (orientation == 0) orientation = side;
+                Assert.Equal(orientation, side);
+            }
+        }
+
+        I length = Root(motion.LengthSquared);
+        return (Down(lower * length.Lower), Up(upper * length.Upper));
+    }
+
+    internal static void AssertSeparatedByPlane(V[] target, Vector3 centre, Vector3 delta, float radius, V axis)
+    {
+        Assert.NotEmpty(target);
+        Assert.Equal(R.One, axis.LengthSquared);
+        R travel = V.Dot(V.From(delta), axis);
+        R furthest = V.Dot(V.From(centre), axis) + (travel > R.Zero ? travel : R.Zero) + R.From(radius);
+        Assert.All(target, point => Assert.True(furthest < V.Dot(point, axis)));
     }
 }

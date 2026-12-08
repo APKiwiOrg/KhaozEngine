@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using BepuPhysics.Collidables;
 using KhaozEngine.Native.Interop;
@@ -8,6 +9,7 @@ using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Physics.Bepu;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
+using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 
 namespace KhaozEngine.Tests.Physics;
 
@@ -164,35 +166,54 @@ public sealed class CertifiedHullSweepTests
         var points = new Vector3[8];
         for (int i = 0; i < points.Length; i++)
             points[i] = new((i & 1) == 0 ? -0.5f : 0.5f, (i & 2) == 0 ? -0.25f : 0.25f, (i & 4) == 0 ? -0.125f : 0.125f);
-        using var identity = new BepuPhysicsWorld(Vector3.Zero);
+
+        using var identity = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle handle = identity.AddStatic(new ConvexHullShape(points), Pose.Identity);
-        var geometry = identity.InstalledSweepStaticsForTests[handle.Value]!;
-        Assert.Equal(6, geometry.FaceCount);
-        Assert.Equal(8, geometry.VertexCount);
-        Assert.Equal(12, geometry.Topology.EdgeCount);
-        Assert.Equal(6, geometry.Topology.SurfaceCount);
+        var leaf = Assert.Single(identity.CopyLiveLeafBounds());
+        Assert.Equal((ulong)handle.Value, leaf.logical_id);
+        var faces = identity.CopyShapeFaces(leaf.shape);
+        var vertices = identity.CopyShapeVertices(leaf.shape);
+        Assert.Equal(6, faces.Length);
+        var corners = new HashSet<Vector3>();
+        var edges = new HashSet<(uint, uint)>();
+        foreach (var face in faces)
+        {
+            Assert.Equal(4u, face.vertex_count);
+            for (uint i = 0; i < face.vertex_count; i++)
+            {
+                var current = vertices[face.first_vertex + i];
+                var next = vertices[face.first_vertex + (i + 1) % face.vertex_count];
+                corners.Add(new(current.position.x, current.position.y, current.position.z));
+                edges.Add((Math.Min(current.feature_id, next.feature_id), Math.Max(current.feature_id, next.feature_id)));
+            }
+        }
+        Assert.Equal(8, corners.Count);
+        Assert.True(corners.SetEquals(points));
+        Assert.Equal(12, edges.Count);
         HitContains(Read(identity, new(-2, 0, 0), new(4, 0, 0)), 1.25, 1.25);
         Clear(Read(identity, new(0.6875f, 0.4375f, 0), new(0, 0, 0.0625f), length: 0), 0.0625f);
-        using var tilted = new BepuPhysicsWorld(Vector3.Zero);
+
+        using var tilted = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var pose = new Pose(new(0.28660256f, 0.2f, 0), new(0, 0, 0.5f, 0.8660254f));
-        StaticHandle rotated = tilted.AddStatic(new ConvexHullShape(points), pose);
+        StaticHandle owner = tilted.AddStatic(new ConvexHullShape(points), pose);
+        var represented = Assert.Single(tilted.CopyLiveLeafBounds());
+        Assert.Equal((ulong)owner.Value, represented.logical_id);
+        Assert.Equal(0f, Assert.Single(tilted.CopyShapeLeaves(represented.shape)).convex_radius);
+        V[] mapped = CertifiedSweepExactOracle.MapInstalledHullVertices(tilted, represented);
+        Assert.Equal(8, mapped.Distinct().Count());
+        R minimumZ = mapped.Select(point => point.Z).Aggregate((a, b) => a < b ? a : b);
+        var polygons = tilted.CopyShapeFaces(represented.shape)
+            .Select(face => mapped.AsSpan(checked((int)face.first_vertex), checked((int)face.vertex_count)).ToArray());
+        var front = Assert.Single(polygons, polygon => polygon.All(point => point.Z == minimumZ));
+
+        Vector3 centre = pose.Position + Vector3.Transform(new Vector3(0.0625f, 0.03125f, -1), pose.Orientation);
+        Vector3 delta = new(0, 0, 2);
         foreach (float length in new[] { 0f, 0.6f })
         {
-            Vector3 centre = pose.Position + Vector3.Transform(new Vector3(0.0625f, 0.03125f, -1), pose.Orientation);
-            Vector3 delta = new(0, 0, 2);
-            var expected = CertifiedSweepExactOracle.HullEntry(tilted, rotated, centre, 0.0625f, length * 0.5f, delta);
-            using (IPhysicsQueryLease lease = tilted.AcquireQueryReadLease())
-            {
-                var installed = Static(tilted, rotated);
-                Sim(tilted).Statics.GetDescription(installed.Handle, out var description);
-                var captured = tilted.InstalledSweepStaticsForTests[rotated.Value]!;
-                Assert.True(CapsuleSweepGeometry.TryReadLeaf(Sim(tilted).Shapes, installed.Shape, description.Pose, captured, 0, out var leaf));
-                var work = new CapsuleSweepWork();
-                var scratch = new CapsuleSweepScratch();
-                var kernel = CapsuleConvexSweep.Sweep(leaf, centre, 0.0625f, length * 0.5f, delta, 0.001f, ref work, scratch);
-                Assert.True(kernel.IsComplete, $"length={length} features={work.Features} cells={work.Cells} exhausted={work.Exhausted} exact={scratch.Exact.IsResolved} numbers={scratch.Exact.Checkpoint}");
-            }
-            HitContains(Read(tilted, centre, delta, 0.0625f, length), expected.Lower, expected.Upper);
+            var entry = CertifiedSweepExactOracle.SupportingFaceEntry(centre, delta, 0.0625f, length, mapped, front);
+            Assert.Equal((0.8125, 0.8125), entry);
+            HitContains(Read(tilted, centre, delta, 0.0625f, length), entry.Lower, entry.Upper);
+            HitContains(Read(tilted, centre, delta, 0.0625f, length, useDimensions: true), entry.Lower, entry.Upper);
         }
     }
 
@@ -268,16 +289,20 @@ public sealed class CertifiedHullSweepTests
     [Fact]
     public void HullClosedPathAndTangentialMotionUseSharedContract()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(Tetrahedron(), Pose.Identity);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        StaticHandle owner = world.AddStatic(Tetrahedron(), Pose.Identity);
         foreach (Vector3 delta in new[] { Vector3.Zero, new Vector3(0, 0.125f, 0), new(-0.125f, 0, 0) })
         {
             HitContains(Read(world, new(-0.25f, 0.5f, 0.5f), delta, length: 0), 0, 0);
             HitContains(Read(world, new(-0.25f, 0.5f, 0.5f), delta, length: 0, filter: QueryFilter.All with { CullBackFaces = true }), 0, 0);
         }
-        // The source adds the 0.5 centroid after subtracting the query. That rounded
-        // sum loses this separated neighbor, so forward/source disagreement must refuse.
-        Refused(Read(world, new(MathF.BitDecrement(-0.25f), 0.5f, 0.5f), new(0, 0.125f, 0), length: 0));
+        var leaf = Assert.Single(world.CopyLiveLeafBounds());
+        Assert.Equal((ulong)owner.Value, leaf.logical_id);
+        Assert.Equal(0f, Assert.Single(world.CopyShapeLeaves(leaf.shape)).convex_radius);
+        Vector3 outside = new(MathF.BitDecrement(-0.25f), 0.5f, 0.5f), tangent = new(0, 0.125f, 0);
+        CertifiedSweepExactOracle.AssertSeparatedByPlane(CertifiedSweepExactOracle.MapInstalledHullVertices(world, leaf),
+            outside, tangent, 0.25f, V.UnitX);
+        Clear(Read(world, outside, tangent, length: 0), 0.125f);
         HitContains(Read(world, new(-1.25f, 0.5f, 0.5f), Vector3.UnitX, length: 0), 1, 1);
     }
 }

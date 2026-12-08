@@ -1,13 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
-using BepuPhysics.Collidables;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Physics.Bepu;
 using Xunit;
 using CompoundChild = KhaozEngine.Physics.CompoundChild;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
+using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 
 namespace KhaozEngine.Tests.Physics;
 
@@ -17,9 +19,6 @@ public sealed class CertifiedCompoundSweepTests
     internal static readonly BoxShape Box = new(new(0.5f, 0.25f, 0.125f));
     internal static CompoundChild[] Pair() => [new(Box, new(Vector3.Zero, Cyclic)),
         new(CertifiedHullSweepTests.Tetrahedron(), Pose.At(new(2, 0, 0)))];
-    internal static InstalledSweepGeometry Geometry(BepuPhysicsWorld world, StaticHandle handle) =>
-        world.InstalledSweepStaticsForTests[handle.Value]!;
-
     [Fact]
     [Trait("Category", "PhysicsParity")]
     public void CompoundDescendantsMatchSplitInstalledGeometry()
@@ -53,50 +52,14 @@ public sealed class CertifiedCompoundSweepTests
         HitContains(Read(world, start + new Vector3(100, 0, 0), delta), 1.75, 1.75);
     }
 
-    [Fact]
-    public void LegacyNonRigidNestedCompoundRefusesTheDualMapDisagreement()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        Pose parent = new(new(3, 2, -4), Cyclic);
-        Pose local = new(new(0.25f, 0.5f, -0.125f), new(0, 0, 0.5f, 0.8660254f));
-        var inner = new CompoundShape([new(Box, Pose.Identity),
-            new(CertifiedHullSweepTests.Tetrahedron(), Pose.At(new(10, 0, 0)))]);
-        var handle = world.AddStatic(new CompoundShape([new(inner, local)]), parent);
-        var root = Static(world, handle).Shape;
-        ref Compound installed = ref Sim(world).Shapes.GetShape<Compound>(root.Index);
-        Assert.Equal(2, installed.Children.Length);
-        Assert.Equal(local.Position, installed.Children[0].LocalPose.Position);
-        Assert.Equal(local.Orientation, installed.Children[0].LocalPose.Orientation);
-        // The installer composes the nested seam pose first, then adds the hull's native centroid once.
-        Pose hullLocal = local.Compose(Pose.At(new(10, 0, 0)));
-        Vector3 expectedHullOffset = hullLocal.Position + Vector3.Transform(new Vector3(0.5f), hullLocal.Orientation);
-        Assert.Equal(expectedHullOffset, installed.Children[1].LocalPose.Position);
-        Assert.Equal(hullLocal.Orientation, installed.Children[1].LocalPose.Orientation);
-        Pose boxWorld = parent.Compose(local);
-        Vector3 start = boxWorld.Position + new Vector3(-2, 0, 0), delta = new(4, 0, 0);
-        var oracle = CertifiedSweepExactOracle.BoxEntry(Box.HalfExtents, boxWorld, start, 0.25f, 0, delta);
-        var result = Read(world, start, delta, length: 0);
-        Assert.InRange(oracle.Lower, 1.624999, 1.625001);
-        Assert.InRange(oracle.Upper, 1.624999, 1.625001);
-        // The non-rigid map's enclosed tangent face reaches depth 48 without a witness.
-        // This is a leaf proof refusal, after composition and bounds have succeeded.
-        var geometry = Geometry(world, handle);
-        Assert.True(InstalledSweepBounds.TryCreate(geometry, new(parent.Position, parent.Orientation), out _, out _));
-        Assert.True(CapsuleSweepGeometry.TryReadLeaf(Sim(world).Shapes, root,
-            new(parent.Position, parent.Orientation), geometry, 0, out var leaf));
-        Assert.False(leaf.Map.IsExactlyRigid);
-        var work = new CapsuleSweepWork();
-        Refused(CapsuleGeneralSweep.SweepLeaf(leaf, new(0.25f, 0), start, delta, ref work, new CapsuleSweepScratch()));
-        Refused(result);
-        Assert.NotNull(Geometry(world, handle));
-    }
-
-    [Fact]
-    public void NestedSeamCompoundUsesActualFlattenedChildPoses()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NestedSeamCompoundUsesActualFlattenedChildPoses(bool rigid)
     {
         using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Pose parent = new(new(3, 2, -4), Cyclic);
-        Pose local = new(new(0.25f, 0.5f, -0.125f), Cyclic);
+        Pose local = new(new(0.25f, 0.5f, -0.125f), rigid ? Cyclic : new(0, 0, 0.5f, 0.8660254f));
         var inner = new CompoundShape([new(Box, Pose.Identity),
             new(CertifiedHullSweepTests.Tetrahedron(), Pose.At(new(10, 0, 0)))]);
         var handle = world.AddStatic(new CompoundShape([new(inner, local)]), parent);
@@ -118,8 +81,25 @@ public sealed class CertifiedCompoundSweepTests
         var oracle = CertifiedSweepExactOracle.RepresentedBoxEntry(Box.HalfExtents, boxWorld.Position,
             InstalledPoseOracle.JoltRepresented(boxWorld.Orientation), start, 0.25f, 0, delta);
         var result = Read(world, start, delta, length: 0);
-        Assert.True(oracle.Lower <= 1.5 && 1.5 <= oracle.Upper);
-        HitContains(result, 1.5, 1.5);
+        if (rigid)
+        {
+            Assert.True(oracle.Lower <= 1.5 && 1.5 <= oracle.Upper);
+            HitContains(result, 1.5, 1.5);
+        }
+        else
+        {
+            var nativeBox = Assert.Single(world.CopyShapeLeaves(leaves[0].shape), leaf => leaf.leaf_id == 0);
+            Vector3 nativeHalf = new(nativeBox.parameters.x, nativeBox.parameters.y, nativeBox.parameters.z);
+            Assert.Equal(Box.HalfExtents, nativeHalf);
+            Assert.Equal(0f, nativeBox.convex_radius);
+            V[] box = CertifiedSweepExactOracle.MapInstalledBoxCorners(nativeHalf, boxPose);
+            var entry = CertifiedSweepExactOracle.SupportingFaceEntry(start, delta, 0.25f, 0, box,
+                [box[0], box[1], box[3], box[2]]);
+            Assert.InRange(entry.Lower, 1.624999, 1.625001);
+            Assert.InRange(entry.Upper, 1.624999, 1.625001);
+            CertifiedSweepExactOracle.AssertSeparatedByPlane(CapturedHull(world, leaves[1]), start, delta, 0.25f, V.UnitZ);
+            HitContains(result, entry.Lower, entry.Upper);
+        }
 
         static Pose Compose(Pose first, Pose second) => new(
             first.Position + Vector3.Transform(second.Position, first.Orientation),
@@ -183,14 +163,62 @@ public sealed class CertifiedCompoundSweepTests
         }
     }
 
-    [Theory]
-    [InlineData("box")]
-    [InlineData("hull")]
-    public void LegacyCompoundChildrenRetainTheirLeafProofAndRigidCancellationRefusal(string family)
+    [Fact]
+    public void CompoundHullKeepsTheSplitEntryAndProvesTheSeparatedPathClear()
+    {
+        using var split = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var compound = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        var shape = CancellationShape("hull", 0.25f);
+        Pose child = Pose.Identity with { Orientation = Cyclic };
+        split.AddStatic(shape, child);
+        var initial = compound.AddStatic(new CompoundShape([new(shape, child),
+            new(Box, Pose.At(new(100, 0, 0)))]), Pose.Identity);
+        Vector3 start = new(-2, 0, 0), motion = new(4, 0, 0);
+        var expected = Read(split, start, motion, length: 0);
+        HitContains(expected, 1.5, 1.5);
+        SameBits(expected, Read(compound, start, motion, length: 0));
+        compound.RemoveStatic(initial);
+
+        var owner = compound.AddStatic(new CompoundShape([new(CancellationShape("hull", 1024), Pose.At(new(1024, 0, 0))),
+            new(Box, Pose.At(new(100, 0, 0)))]), Pose.Identity);
+        Vector3 outside = new(-0.25001f, 0, 0), tangent = new(0, 0, 0.125f);
+        AssertCompoundSeparatedByXPlane(compound, owner, outside, tangent);
+        Clear(Read(compound, outside, tangent, length: 0), 0.125f);
+    }
+
+    [Fact]
+    public void LegacyCompoundBoxRetainsItsLeafProofAndRigidCancellationRefusal()
     {
         using var split = new BepuPhysicsWorld(Vector3.Zero);
         using var compound = new BepuPhysicsWorld(Vector3.Zero);
-        AssertCompoundChildProofAndCancellation(split, compound, family);
+        AssertCompoundChildProofAndCancellation(split, compound, "box");
+    }
+
+    static V[] CapturedHull(JoltPhysicsWorld world, in khaoz_leaf_bounds leaf)
+    {
+        uint id = leaf.leaf_id;
+        var captured = CertifiedSweepExactOracle.MapInstalledHullVertices(world, leaf);
+        V[] selected = world.CopyShapeFaces(leaf.shape).Where(face => face.leaf_id == id)
+            .SelectMany(face => captured.AsSpan(checked((int)face.first_vertex), checked((int)face.vertex_count)).ToArray()).ToArray();
+        Assert.NotEmpty(selected);
+        return selected;
+    }
+
+    static void AssertCompoundSeparatedByXPlane(JoltPhysicsWorld world, StaticHandle owner, Vector3 start, Vector3 motion)
+    {
+        var rows = world.CopyLiveLeafBounds();
+        Assert.Equal(2, rows.Length);
+        Assert.All(rows, row => Assert.Equal((ulong)owner.Value, row.logical_id));
+        foreach (var row in rows)
+        {
+            var leaf = Assert.Single(world.CopyShapeLeaves(row.shape), leaf => leaf.leaf_id == row.leaf_id);
+            Assert.Equal(0f, leaf.convex_radius);
+            V[] vertices = leaf.kind == (uint)khaoz_shape_kind.KHAOZ_SHAPE_HULL
+                ? CapturedHull(world, row)
+                : CertifiedSweepExactOracle.MapInstalledBoxCorners(
+                    new(leaf.parameters.x, leaf.parameters.y, leaf.parameters.z), CertifiedSweepLifetimeTests.InstalledPose(row.pose));
+            CertifiedSweepExactOracle.AssertSeparatedByPlane(vertices, start, motion, 0.25f, V.UnitX);
+        }
     }
 
     [Theory]

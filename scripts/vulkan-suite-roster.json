@@ -433,7 +433,8 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
-        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument"
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument",
+        "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind"
       ]
     },
     {
@@ -811,7 +812,42 @@
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
         "KhaozEngine.Tests.Physics.AuthoredAddressInventoryTests.PartitionedHullMapsTheOuterBoundaryToTheAuthoredInventory",
-        "KhaozEngine.Tests.Physics.ClosedFootprintProposalTests.ADownwardProposalIncludesBothExactEndpoints"
+        "KhaozEngine.Tests.Physics.CapsuleMeshEdgeParityTests.ObliqueCapsuleAxisOnAnObliqueSeam",
+        "KhaozEngine.Tests.Physics.CapsuleMeshEdgeParityTests.ObliqueSeamHasOnlyFaceNormalContacts",
+        "KhaozEngine.Tests.Physics.ClosedFootprintProposalTests.ADownwardProposalIncludesBothExactEndpoints",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.ACompletedStaticEditHoldsReadersOutUntilMetadataPublication",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.AComposingFailureReleasesTheWriterWithoutRollingBackItsEdits",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.AcquisitionAlonePreservesBothGenerationsAndCapturesTheCompleteOwner",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.AnActiveReadRefusesAcquisitionBeforeEitherGenerationChanges",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.BorrowedViewsRetainReadCapabilitiesWithoutExposingMutation",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.ExpiredLeaseCannotCertifyOrReleaseAReplacementLease",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.FailedAcquisitionOnADisposedOwnerDoesNotLeakTheWriter",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.InvalidatedWriterRefusesUseButDisposalStillReleasesTheGate",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.NestedMutationAndExplicitReadLeasesAreRefusedWithoutShorteningTheWriter",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.ReadLeaseHoldsOutAWriterUntilRelease",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.StaticEditsInvalidateInstalledSupportAndCertifiedSweepEvidence",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.StaticEditsKeepTheirExactRevisionHooksInsideAndOutsideTheLease",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.UnrepresentableStaticLeavesEvidenceCurrentAndReleasesItsWriter",
+        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.WrongThreadCannotInspectOrReleaseTheWriter",
+        "KhaozEngine.Tests.Physics.JoltSurvivorPublicationTests.SelectedQueriesRefuseAnInvalidWarmPublicationAndRecover",
+        "KhaozEngine.Tests.Physics.JoltSurvivorScratchTests.SelectedCompoundSweepSurvivesReentryAndReturnsEveryLoanAfterAnException",
+        "KhaozEngine.Tests.Physics.SupportFootprintTests.ConcurrentJoltReadersShareOneWorldForm",
+        "KhaozEngine.Tests.Physics.SupportFootprintTests.InvertedCompoundUsesTheLocalBottomCapForItsCrest",
+        "KhaozEngine.Tests.Physics.SupportFootprintTests.JoltFootSupportFindRefusesAWorkLimitedFootprint",
+        "KhaozEngine.Tests.Physics.SupportFootprintTests.JoltUprightCapClosedTangencyPublishesTheFootWitness",
+        "KhaozEngine.Tests.Physics.SupportFootprintTests.ObservedJoltBuildPublishesFirstWins",
+        "KhaozEngine.Tests.Physics.SupportFootprintTests.SameGenerationChildPoseRekeysOnlyThatJoltWorldForm",
+        "KhaozEngine.Tests.Physics.SupportFootprintTests.SameGenerationRootPoseBitsRekeyTheJoltWorldForm"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.WorldData.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
+      "methods": [
+        "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
+        "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+        "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
+        "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip"
       ]
     },
     {
@@ -841,8 +877,13 @@
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.PngBudgetRefusalReportsRequiredPeak",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.ProbeAndDecodeDistinguishMalformedPixelsFromUnsupportedFormat",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.StaleAbiRefusesNativeSelectionAndLeavesManagedUsable",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_keeps_resources_until_the_window_drain_finishes",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_reports_the_terminal_drain_failure_after_the_window_closes",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_clipboard_registration_belongs_to_the_latest_live_owner",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_is_owner_bound_and_last_window_shuts_down_the_session",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_refuses_frame_callbacks_before_teardown",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_reports_gpu_close_outcome_and_retains_only_pending_windows",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_retries_the_drain_before_releasing_window_resources",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_fullscreen_reports_actual_mode_and_restores_geometry",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_loop_services_input_while_minimized_and_resizes_before_rendering_again",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Shipping_native_provider_refuses_presentation_on_the_offscreen_driver",

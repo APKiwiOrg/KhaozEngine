@@ -62,8 +62,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   path. The native presentation observation reports the selected queues and the most recent present call
   separately from any acquire or recreation that follows it.
 - Silk and SDL retain windows when GPU close is inconclusive and retry on the owner thread after `Run()`
-  returns. Closing an exclusive fullscreen Silk window minimizes it when GPU close remains pending.
+  returns. A backend with a bounded close drain checks submitted commands before window or game
+  teardown and retains all resources if the drain is inconclusive. Closing an exclusive fullscreen Silk
+  window minimizes it when GPU close remains pending.
   `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
+  It refuses cleanup during an active window disposal and reports terminal drain errors ahead of
+  later cleanup failures.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture
@@ -222,6 +226,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   drift of a shared edge takes the incident triangle most opposed to the ray. Hit points and distances are unchanged,
   and static evidence rays agree. [#2141](https://github.com/APKiwiOrg/KhaozEngine/issues/2141)
   [#2142](https://github.com/APKiwiOrg/KhaozEngine/issues/2142)
+- Jolt static evidence capture scales its geometry work allowance with the requested feature limit, up to the index
+  limit, so a full-world navigation descent capture completes (Grimhollow's Hollowmere has 280,860 static faces).
+  `PhysicsNavDescentEvidenceException` names its reason and status, and `ColumnX` and `ColumnZ` give the failing
+  column. [#2149](https://github.com/APKiwiOrg/KhaozEngine/issues/2149)
 - `khaoz_physics_read` adds `KHAOZ_RECORD_LEAF_EVIDENCE`, `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE`,
   `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` and `KHAOZ_RECORD_LIVE_ORIGIN`. The leaf selectors return
   `khaoz_leaf_evidence` rows. Rebase preview takes a `khaoz_rebase_evidence` request with the target origin

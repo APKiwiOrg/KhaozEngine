@@ -12,14 +12,17 @@ internal sealed class GameAppDisposal
 
     internal bool IsDisposed => _disposed;
 
-    internal void Dispose(Action validateWindow, Action closeWindow, Func<bool> windowClosed, IDisposable? instanceLock,
-        params Action[] releaseSteps)
+    internal void Dispose(Action validateWindow, Func<ExceptionDispatchInfo?> prepareWindow, Action closeWindow,
+        Func<bool> windowClosed, IDisposable? instanceLock, params Action[] releaseSteps)
     {
-        if (_disposed || _disposing) return;
+        if (_disposed) return;
         validateWindow();
+        if (_disposed || _disposing) return;
         _disposing = true;
         try
         {
+            var preparationFailure = prepareWindow();
+            _failure ??= preparationFailure;
             if (!_resourcesReleased)
             {
                 foreach (var step in releaseSteps) Release(step);

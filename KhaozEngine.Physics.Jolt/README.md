@@ -64,6 +64,9 @@ their mobility and static exclusions. Warm admission work depends on problem lea
 Static evidence reports mesh packing and placement drift in the current frame through
 `PhysicsEvidenceFace.AuthoredDriftMetres`. A rebase measures the translation from the installation
 frame. The static evidence tree widens each leaf by its drift, including bounds above 1 mm.
+Map-sized captures reserve geometry work from the caller's feature limit. The allowance is capped at
+seven work units per entry in the maximum 1,048,576-triangle index inventory. Leaf selection and index
+construction retain separate ceilings. Refusals during capture publish no faces.
 The world and its views return true for `IPhysicsStaticEvidence.MayDriftFromAuthored`. The feature overload of
 `RaycastStaticEvidence` supplies the selected authored mesh triangle within its installed leaf.
 Static ray evidence validates that hit against the installed inventory without collecting capsule sweep candidates.

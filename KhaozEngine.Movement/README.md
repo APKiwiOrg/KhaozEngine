@@ -1732,7 +1732,9 @@ ordinal, and encoding 5 also stores the separate canonical key. The dependency s
 when the capture retained it.
 `ContactTerrainProfileEvidence` associates admitted original layer/cell addresses with those raw sources, without
 looking up a layer by resting-height proximity. Missing capability, source identity, ambiguous raw support or
-capacity has a structured `PhysicsNavDescentEvidenceException` reason. No partial evidence is published.
+capacity has a structured `PhysicsNavDescentEvidenceException` reason and status. A refusal within column
+capture also reports zero-based `ColumnX` and `ColumnZ`. An inventory or other capture-wide refusal leaves
+both coordinates absent. No partial evidence is published.
 
 Capture uses inclusive projected bounds to narrow cell candidates and processes them in original face ordinal
 order. Boundary-only touches, vertical faces and zero-area projections remain candidates. The original exact

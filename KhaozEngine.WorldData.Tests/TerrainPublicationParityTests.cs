@@ -64,6 +64,7 @@ public sealed partial class TerrainParityTests
         }));
 
         Task? repair = null;
+        Task<float>? second = null;
         try
         {
             await routeChosen.Task.WaitAsync(watchdog);
@@ -77,7 +78,8 @@ public sealed partial class TerrainParityTests
 
             sample.Set();
             float firstHeight = await first.WaitAsync(watchdog);
-            Assert.Throws<NullReferenceException>(() => field.SampleHeight(0, 0));
+            second = Task.Run(() => field.SampleHeight(0, 0));
+            await Assert.ThrowsAsync<NullReferenceException>(() => second.WaitAsync(watchdog));
             Bits(2, firstHeight);
         }
         finally
@@ -87,6 +89,8 @@ public sealed partial class TerrainParityTests
             if (repair is not null)
                 await repair.WaitAsync(watchdog);
             await first.WaitAsync(watchdog);
+            if (second is not null)
+                await Task.WhenAny(second).WaitAsync(watchdog);
         }
 
         Bits(4, field.SampleHeight(0, 0));

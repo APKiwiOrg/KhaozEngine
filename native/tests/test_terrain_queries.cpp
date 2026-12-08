@@ -99,9 +99,11 @@ TEST_SUITE("terrain_queries") {
 
     TEST_CASE("LeasedQueriesRetainTheVersionAfterEditAndDocumentDestruction") {
         khaoz_worldstore_lease_info original{};
+        khaoz::test::RetainedLease retained;
         {
             const flat_terrain doc;
             REQUIRE(khaoz_worldstore_lease_current(doc.token, &original) == KHAOZ_OK);
+            retained.token = original.lease;
             khaoz_terrain_sculpt_tile tile{};
             tile.deltas[0] = 2;
             khaoz_terrain_sculpt_patch_desc patch{};
@@ -126,7 +128,7 @@ TEST_SUITE("terrain_queries") {
         REQUIRE(khaoz_terrain_sample_field_lease(original.lease, 0, 0, KHAOZ_TERRAIN_HEIGHT, &field) == KHAOZ_OK);
         REQUIRE(khaoz_terrain_ground_lease(original.lease, 0, 0, 0, KHAOZ_TERRAIN_GROUND_HEIGHT, &ground) == KHAOZ_OK);
         REQUIRE(khaoz_terrain_raycast_lease(original.lease, &ray, &hit) == KHAOZ_OK);
-        REQUIRE(khaoz_worldstore_release_lease(original.lease) == KHAOZ_OK);
+        REQUIRE(retained.release() == KHAOZ_OK);
 
         CHECK(field.height == 3);
         CHECK(ground.height == 3);

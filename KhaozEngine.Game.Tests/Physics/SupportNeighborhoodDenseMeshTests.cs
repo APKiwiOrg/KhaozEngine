@@ -3,15 +3,17 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using KhaozEngine.Tests.Native;
 using Xunit;
+using Xunit.Abstractions;
 using static KhaozEngine.Tests.Physics.SupportNeighborhoodTests;
 
 namespace KhaozEngine.Tests.Physics;
 
-public sealed class SupportNeighborhoodDenseMeshTests
+public sealed class SupportNeighborhoodDenseMeshTests(ITestOutputHelper output)
 {
     const float Band = 0.0001f;
     static readonly CapsuleShape AxisProbe = new(0.01f, 0.01f);
@@ -29,12 +31,18 @@ public sealed class SupportNeighborhoodDenseMeshTests
         var faces = JoltFootprintOracle.CapturePolyhedra(world, mesh, null).Select(captured => captured.Face).ToArray();
         Assert.Equal(20_001, faces.Length);
 
-        for (int sample = 0; sample < 6; sample++)
+        var candidates = new int[6];
+        for (int sample = 0; sample < candidates.Length; sample++)
         {
             CapsuleShape probe = sample % 2 == 0 ? AxisProbe : FootProbe;
             OracleFace face = faces[random.Next(20_000)];
             Pose pose = Against(random, face, probe, out double gap);
-            Query query = scene.Query(world, pose, probe: probe);
+            int collected = 0;
+            var prior = SupportNeighborhoodMeshCapture.ExchangeCandidateObserver(count => collected += count);
+            Query query;
+            try { query = scene.Query(world, pose, probe: probe); }
+            finally { SupportNeighborhoodMeshCapture.ExchangeCandidateObserver(prior); }
+            candidates[sample] = collected;
 
             Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
             (OracleVector lower, OracleVector upper) = Segment(pose);
@@ -42,6 +50,8 @@ public sealed class SupportNeighborhoodDenseMeshTests
             if (gap <= Band - SupportNeighborhoodOracle.Geometry)
                 Assert.True(SupportNeighborhoodOracle.IndexOf(query.Elements, face) >= 0);
         }
+        output.WriteLine($"Mesh candidates by probe: {string.Join(", ", candidates)}");
+        Assert.All(candidates, count => Assert.InRange(count, 1, 32));
     }
 
     [Fact, Trait("Category", "Native")]

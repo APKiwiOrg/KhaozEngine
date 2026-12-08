@@ -1,0 +1,416 @@
+#include "khaoz/khaoz_worldstore.h"
+#include "khaoz/worlddata/read.hpp"
+#include "worlddata/store/document.hpp"
+#include "worlddata/store/document_registry.hpp"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <concepts>
+#include <cstring>
+#include <exception>
+#include <latch>
+#include <memory>
+#include <thread>
+
+namespace {
+
+using namespace khaoz::worlddata;
+
+static_assert(std::movable<version_lease> && !std::copy_constructible<version_lease>);
+
+struct sample_block final : block {
+    int value = 0;
+};
+
+constexpr block_key center{1, 2, -3, 4, 5};
+constexpr block_key neighbour{1, 2, -2, 4, 5};
+constexpr block_key unrelated{1, 3, -8, 4, 5};
+constexpr product_key test_product{1, 1, -3, 4, 5};
+
+const sample_block& sample_at(const version& snapshot, block_key key) {
+    const auto* value = dynamic_cast<const sample_block*>(snapshot.find(key));
+    REQUIRE(value != nullptr);
+    return *value;
+}
+
+bool is_complete(const version& snapshot) {
+    const auto rows = snapshot.entries();
+    if (rows.size() != 2 || rows[0].key != center || rows[1].key != neighbour)
+        return false;
+    for (const auto& row : rows) {
+        if (row.generation != snapshot.generation() || row.value == nullptr ||
+            row.value->generation() != snapshot.generation() ||
+            static_cast<const sample_block&>(*row.value).value != static_cast<int>(snapshot.generation()))
+            return false;
+    }
+    return true;
+}
+
+TEST_SUITE("worldstore") {
+
+    TEST_CASE("PublishAssignsMonotonicGenerations") {
+        document doc;
+        const auto initial = doc.lease_current();
+        doc.draft<sample_block>(center, change_cause::edit).value = 8;
+        const auto first = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit).value = 9;
+        const auto second = doc.publish();
+
+        CHECK(initial->generation() < first->generation());
+        CHECK(first->generation() < second->generation());
+        CHECK(sample_at(*first, center).generation() == first->generation());
+        CHECK(sample_at(*second, center).generation() == second->generation());
+        CHECK(doc.lease_current()->generation() == second->generation());
+    }
+
+    TEST_CASE("UnchangedBlocksAreSharedBetweenVersions") {
+        document doc;
+        doc.draft<sample_block>(center, change_cause::edit).value = 7;
+        const auto first = doc.publish();
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 3;
+        const auto second = doc.publish();
+
+        const auto& original = sample_at(*first, center);
+        REQUIRE(second->find(center) == &original);
+        CHECK(second->find(center)->generation() == first->generation());
+    }
+
+    TEST_CASE("DraftCopiesOnFirstWriteOnly") {
+        document doc;
+        doc.draft<sample_block>(center, change_cause::edit).value = 4;
+        const auto original = doc.publish();
+
+        auto& draft = doc.draft<sample_block>(center, change_cause::edit);
+        CHECK(draft.value == 4);
+        CHECK(&draft != original->find(center));
+        draft.value = 12;
+        auto& same_draft = doc.draft<sample_block>(center, change_cause::edit);
+        CHECK(&same_draft == &draft);
+        CHECK(same_draft.value == 12);
+        const auto updated = doc.publish();
+        CHECK(sample_at(*original, center).value == 4);
+        CHECK(sample_at(*updated, center).value == 12);
+    }
+
+    TEST_CASE("DiffListsAddedChangedRemovedWithCause") {
+        document doc;
+        doc.draft<sample_block>(unrelated, change_cause::edit);
+        doc.draft<sample_block>(neighbour, change_cause::edit);
+        const auto from = doc.publish();
+
+        doc.remove(unrelated, change_cause::residency);
+        doc.draft<sample_block>(neighbour, change_cause::residency).value = 3;
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 5;
+        doc.draft<sample_block>(neighbour, change_cause::residency).value = 7;
+        doc.draft<sample_block>(center, change_cause::residency);
+        const auto changed = doc.publish();
+        const auto to = doc.publish();
+        const auto rows = diff(*from, *to);
+
+        REQUIRE(rows.size() == 3);
+        CHECK(rows[0].key == center);
+        CHECK(rows[0].kind == change_kind::added);
+        CHECK(rows[0].cause == change_cause::residency);
+        CHECK(rows[0].generation == changed->generation());
+        CHECK(rows[1].key == neighbour);
+        CHECK(rows[1].kind == change_kind::changed);
+        CHECK(rows[1].cause == change_cause::edit);
+        CHECK(rows[1].generation == changed->generation());
+        CHECK(rows[2].key == unrelated);
+        CHECK(rows[2].kind == change_kind::removed);
+        CHECK(rows[2].cause == change_cause::residency);
+        CHECK(rows[2].generation == changed->generation());
+    }
+
+    TEST_CASE("LeaseOutlivesDocumentDestroy") {
+        struct retained_block final : block {
+            std::shared_ptr<const int> value;
+        };
+        std::weak_ptr<const int> payload;
+        version_lease surviving;
+        {
+            document doc;
+            auto& draft = doc.draft<retained_block>(center, change_cause::edit);
+            draft.value = std::make_shared<const int>(19);
+            payload = draft.value;
+            surviving = doc.publish();
+        }
+
+        const auto* retained = dynamic_cast<const retained_block*>(surviving->find(center));
+        REQUIRE(retained != nullptr);
+        CHECK(*retained->value == 19);
+        CHECK_FALSE(payload.expired());
+        surviving = {};
+        CHECK(payload.expired());
+    }
+
+    TEST_CASE("ReaderLeasesDuringPublishSeeCompleteVersions") {
+        document doc;
+        auto publish = [&doc](int value) {
+            doc.draft<sample_block>(neighbour, change_cause::edit).value = value;
+            doc.draft<sample_block>(center, change_cause::edit).value = value;
+            doc.publish();
+        };
+        constexpr int last = 2'000;
+        publish(1);
+        const auto held = doc.lease_current();
+        REQUIRE(is_complete(*held));
+        std::latch start(2);
+        std::exception_ptr reader_error;
+        bool complete = true;
+        std::jthread reader([&](const std::stop_token& stop) {
+            start.arrive_and_wait();
+            try {
+                auto previous = held->generation();
+                do {
+                    const auto lease = doc.lease_current();
+                    const auto generation = lease->generation();
+                    if (generation < previous || generation > last || !is_complete(*lease) || held->generation() != 1 ||
+                        !is_complete(*held)) {
+                        complete = false;
+                        break;
+                    }
+                    previous = generation;
+                } while (!stop.stop_requested());
+            } catch (...) {
+                reader_error = std::current_exception();
+            }
+        });
+
+        start.arrive_and_wait();
+        for (int value = 2; value <= last; ++value)
+            publish(value);
+        reader.request_stop();
+        reader.join();
+        if (reader_error)
+            std::rethrow_exception(reader_error);
+
+        CHECK(complete);
+        const auto final = doc.lease_current();
+        CHECK(final->generation() == last);
+        CHECK(is_complete(*final));
+    }
+
+    TEST_CASE("ProductGenerationTracksNeighbourInputs") {
+        document doc;
+        constexpr std::array inputs{center, neighbour};
+        doc.draft<sample_block>(center, change_cause::edit);
+        const auto base = doc.publish();
+
+        doc.draft<sample_block>(neighbour, change_cause::residency);
+        const auto with_neighbour = doc.publish();
+        doc.draft<sample_block>(unrelated, change_cause::edit);
+        const auto with_unrelated = doc.publish();
+
+        CHECK(product_generation(inputs, *base) == base->generation());
+        CHECK(product_generation(inputs, *with_neighbour) == with_neighbour->generation());
+        CHECK(product_generation(inputs, *with_unrelated) == with_neighbour->generation());
+    }
+
+    TEST_CASE("ProductGenerationMovesWhenAnInputIsRemoved") {
+        document doc;
+        constexpr std::array inputs{center, neighbour};
+        doc.draft<sample_block>(neighbour, change_cause::edit);
+        const auto first = doc.publish();
+        doc.draft<sample_block>(center, change_cause::edit);
+        const auto second = doc.publish();
+        REQUIRE(sample_at(*second, neighbour).generation() == first->generation());
+
+        doc.remove(neighbour, change_cause::residency);
+        const auto removed = doc.publish();
+        CHECK(removed->find(neighbour) == nullptr);
+        REQUIRE(removed->entries().size() == 1);
+        CHECK(removed->entries().front().key == center);
+        CHECK(product_generation(inputs, *removed) == removed->generation());
+    }
+
+    TEST_CASE("ProductIsReusedWhenInputsUnchanged") {
+        document doc;
+        product_cache cache;
+        constexpr std::array inputs{center, neighbour};
+        const auto build = [](const version& snapshot) {
+            return std::make_shared<const int>(sample_at(snapshot, center).value +
+                                               sample_at(snapshot, neighbour).value);
+        };
+        doc.draft<sample_block>(center, change_cause::edit).value = 3;
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 4;
+        const auto base = doc.publish();
+        auto first = cache.get_or_build<int>(test_product, inputs, *base, build);
+        REQUIRE(first.get() != nullptr);
+        CHECK(*first == 7);
+
+        doc.draft<sample_block>(unrelated, change_cause::edit).value = 100;
+        const auto with_unrelated = doc.publish();
+        CHECK(cache.get_or_build<int>(test_product, inputs, *with_unrelated, build).get() == first.get());
+
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 8;
+        auto changed = doc.publish();
+        auto latest = cache.get_or_build<int>(test_product, inputs, *changed, build);
+        REQUIRE(latest.get() != nullptr);
+        CHECK(*latest == 11);
+        CHECK(cache.get_or_build<int>(test_product, inputs, *base, build).get() == first.get());
+        CHECK(cache.get_or_build<int>(test_product, inputs, *with_unrelated, build).get() == first.get());
+
+        const std::weak_ptr<const int> historical = first;
+        first.reset();
+        CHECK(historical.expired());
+
+        const std::weak_ptr<const int> newest = latest;
+        latest.reset();
+        auto rebuilt = cache.get_or_build<int>(test_product, inputs, *base, build);
+        REQUIRE(rebuilt.get() != nullptr);
+        CHECK(*rebuilt == 7);
+        CHECK(cache.get_or_build<int>(test_product, inputs, *with_unrelated, build).get() == rebuilt.get());
+        const std::weak_ptr<const int> rebuilt_history = rebuilt;
+        rebuilt.reset();
+        CHECK(rebuilt_history.expired());
+
+        changed = {};
+        doc.draft<sample_block>(center, change_cause::edit).value = 10;
+        doc.publish();
+        CHECK_FALSE(newest.expired());
+    }
+
+    TEST_CASE("ProductRetentionFollowsSnapshotsWhenInputListsChange") {
+        document doc;
+        product_cache cache;
+        constexpr std::array primary{center};
+        constexpr std::array fallback{neighbour};
+        const auto read_center = [](const version& snapshot) {
+            return std::make_shared<const int>(sample_at(snapshot, center).value);
+        };
+        const auto read_neighbour = [](const version& snapshot) {
+            return std::make_shared<const int>(sample_at(snapshot, neighbour).value);
+        };
+        doc.draft<sample_block>(neighbour, change_cause::edit).value = 3;
+        const auto v1 = doc.publish();
+        auto first = cache.get_or_build<int>(test_product, fallback, *v1, read_neighbour);
+        doc.draft<sample_block>(center, change_cause::edit).value = 7;
+        const auto v2 = doc.publish();
+        auto primary_value = cache.get_or_build<int>(test_product, primary, *v2, read_center);
+
+        const auto v3 = doc.publish();
+        CHECK(cache.get_or_build<int>(test_product, fallback, *v3, read_neighbour).get() == first.get());
+        const std::weak_ptr<const int> obsolete = primary_value;
+        primary_value.reset();
+        CHECK(obsolete.expired());
+        const std::weak_ptr<const int> current = first;
+        first.reset();
+        REQUIRE_FALSE(current.expired());
+
+        auto historical = cache.get_or_build<int>(test_product, primary, *v2, read_center);
+        CHECK(*historical == 7);
+        const std::weak_ptr<const int> rebuilt = historical;
+        historical.reset();
+        CHECK(rebuilt.expired());
+        CHECK_FALSE(current.expired());
+
+        const auto v4 = doc.publish();
+        auto newest = cache.get_or_build<int>(test_product, primary, *v4, read_center);
+        CHECK(*newest == 7);
+        const std::weak_ptr<const int> latest = newest;
+        newest.reset();
+        CHECK_FALSE(latest.expired());
+        CHECK(current.expired());
+
+        const auto v5 = doc.publish();
+        auto fresh_fallback = cache.get_or_build<int>(test_product, fallback, *v5, read_neighbour);
+        const std::weak_ptr<const int> fallback_latest = fresh_fallback;
+        fresh_fallback.reset();
+        const auto retained_fallback = fallback_latest.lock();
+        REQUIRE(retained_fallback.get() != nullptr);
+        CHECK(latest.expired());
+
+        constexpr std::array extended_fallback{neighbour, unrelated};
+        CHECK(cache.get_or_build<int>(test_product, extended_fallback, *v5, read_neighbour).get() !=
+              retained_fallback.get());
+    }
+
+    TEST_CASE("DestroyingCacheReleasesProductsWhileVersionsLive") {
+        document doc;
+        constexpr std::array inputs{center};
+        doc.draft<sample_block>(center, change_cause::edit).value = 7;
+        const auto snapshot = doc.publish();
+        std::weak_ptr<const int> cached;
+        {
+            product_cache cache;
+            const auto held = cache.get_or_build<int>(test_product, inputs, *snapshot, [](const version& source) {
+                return std::make_shared<const int>(sample_at(source, center).value);
+            });
+            REQUIRE(held.get() != nullptr);
+            cached = held;
+        }
+        CHECK(cached.expired());
+        const auto successor = doc.publish();
+        CHECK(product_generation(inputs, *successor) == product_generation(inputs, *snapshot));
+        CHECK(cached.expired());
+    }
+
+    TEST_CASE("LeaseOwningProductReleasesWithExternalOwners") {
+        struct leased_product {
+            version_lease snapshot;
+        };
+        std::weak_ptr<const leased_product> built_product;
+        {
+            document doc;
+            product_cache cache;
+            constexpr std::array inputs{center};
+            const auto snapshot = doc.lease_current();
+            const auto held = cache.get_or_build<leased_product>(test_product, inputs, *snapshot, [&](const version&) {
+                auto value = std::make_shared<const leased_product>(doc.lease_current());
+                built_product = value;
+                return value;
+            });
+            REQUIRE(held.get() != nullptr);
+            CHECK(held->snapshot.get() == snapshot.get());
+        }
+        CHECK(built_product.expired());
+    }
+
+    TEST_CASE("AbiChangesShortReadReportsRequiredCount") {
+        const khaoz_worldstore_document_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION};
+        khaoz_worldstore_token token{};
+        REQUIRE(khaoz_worldstore_create_document(&desc, &token) == KHAOZ_OK);
+        std::shared_ptr<document> doc;
+        REQUIRE(acquire_document(token, doc) == KHAOZ_OK);
+
+        khaoz_worldstore_lease_info from{};
+        REQUIRE(khaoz_worldstore_lease_current(token, &from) == KHAOZ_OK);
+        doc->draft<sample_block>(neighbour, change_cause::residency);
+        doc->draft<sample_block>(center, change_cause::edit);
+        const auto publication = doc->publish();
+        khaoz_worldstore_lease_info to{};
+        REQUIRE(khaoz_worldstore_lease_current(token, &to) == KHAOZ_OK);
+        CHECK(to.generation == publication->generation());
+        REQUIRE(khaoz_worldstore_destroy_document(token) == KHAOZ_OK);
+        doc.reset();
+
+        khaoz_worldstore_change row{};
+        std::memset(&row, 0xA5, sizeof(row));
+        std::array<unsigned char, sizeof(row)> sentinel{};
+        std::memcpy(sentinel.data(), &row, sizeof(row));
+        khaoz_worldstore_change_counts counts{};
+        CHECK(khaoz_worldstore_read_changes(from.lease, to.lease, &row, 1, &counts) ==
+              KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(counts.required == 2);
+        CHECK(counts.written == 0);
+        CHECK(std::memcmp(&row, sentinel.data(), sizeof(row)) == 0);
+
+        std::array<khaoz_worldstore_change, 2> rows{};
+        REQUIRE(khaoz_worldstore_read_changes(from.lease, to.lease, rows.data(), 2, &counts) == KHAOZ_OK);
+        CHECK(counts.required == 2);
+        CHECK(counts.written == 2);
+        CHECK(rows[0].key.x == center.x);
+        CHECK(rows[0].kind == KHAOZ_WORLDSTORE_ADDED);
+        CHECK(rows[0].cause == KHAOZ_WORLDSTORE_EDIT);
+        CHECK(rows[0].generation == to.generation);
+        CHECK(rows[1].key.x == neighbour.x);
+        CHECK(rows[1].cause == KHAOZ_WORLDSTORE_RESIDENCY);
+
+        CHECK(khaoz_worldstore_release_lease(to.lease) == KHAOZ_OK);
+        CHECK(khaoz_worldstore_release_lease(from.lease) == KHAOZ_OK);
+    }
+}
+
+} // namespace

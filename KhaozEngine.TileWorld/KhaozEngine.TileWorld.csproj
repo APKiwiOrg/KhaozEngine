@@ -14,6 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.TileWorld.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.WorldData.Tests" />
     <!-- The reach search is a KhaozEngine.TileWorld.Netcode entry point over THIS package's pathfinder, so the
          test that pins how many cells one interaction click floods has to read TilePathfinderScratch's counters
          from the netcode side. -->

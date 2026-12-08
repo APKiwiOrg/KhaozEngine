@@ -12,6 +12,33 @@ on:
       - 'native/KhaozEngine.Native.csproj'
       - 'native/managed/**'
       - 'build/StageNativeAssets.targets'
+      - '.github/actions/physics-test-stage/action.yml'
+      - 'build/WorldDataTestStage.targets'
+      - 'KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets'
+      - 'scripts/resolve-release-test-stage.sh'
+      - 'scripts/world_data_projects.py'
+      - 'scripts/resolve-native-stage.py'
+      - 'scripts/native_host_stage.py'
+      - 'scripts/build-native-host-windows.ps1'
+      - 'native/areas.txt'
+      - 'native/exports/**'
+      - 'native/CMakeLists.txt'
+      - 'native/CMakePresets.json'
+      - 'native/ci/build-recipe.json'
+      - 'native/scripts/build-qualified.py'
+      - 'native/scripts/check-native-abi.py'
+      - 'native/scripts/native_build_tools.py'
+      - 'native/scripts/native_build_recipe.py'
+      - 'native/scripts/native_binary_identity.py'
+      - 'native/scripts/native_source.py'
+      - 'native/scripts/native_stage.py'
+      - 'scripts/gpu_suite_stage.py'
+      - 'native/scripts/check-stage.py'
+      - 'native/scripts/compile_commands.py'
+      - 'native/scripts/native_archive.py'
+      - 'native/scripts/native_isa.py'
+      - 'native/scripts/native_notices.py'
+      - 'native/scripts/ninja_qualification.py'
       - 'tools/Coverage.Verify/**'
       - 'tools/Coverage.Verify.Tests/**'
       - 'build/FloatUlp.cs'
@@ -330,6 +357,9 @@ jobs:
     if: needs.select.outputs.items == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.items-matrix) }}
@@ -338,6 +368,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
+          filter: blob:none
           ref: ${{ matrix.ref }}
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
@@ -345,6 +377,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p local-feed
           sh scripts/build-release-tests.sh tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj
@@ -413,6 +447,9 @@ jobs:
             echo "Navigation native staging does not apply to this revision. Running its legacy navigation facts."
           fi
           echo "required=$stage" >> "$GITHUB_OUTPUT"
+          if [[ -f build/WorldDataTestStage.targets ]]; then
+            echo "world-data=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Check out navigation staging tooling
         if: steps.nav-physics.outputs.required == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -429,14 +466,19 @@ jobs:
         if: steps.nav-physics.outputs.required == 'true'
         with:
           checkout: ${{ github.workspace }}
+          world-data: ${{ steps.nav-physics.outputs.world-data == 'true' }}
+          allow-host-build: ${{ steps.nav-physics.outputs.world-data == 'true' }}
       - uses: ./.github/actions/physics-test-stage
         if: inputs.product-pr
         with:
           source: ${{ inputs.pr-stage-source }}
           rid: linux-x64
           attest: 'true'
+          world-data: 'true'
       - name: Build
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p local-feed
           sh scripts/build-release-tests.sh tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj

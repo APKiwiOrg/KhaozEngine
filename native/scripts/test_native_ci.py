@@ -20,12 +20,13 @@ from zipfile import ZipFile
 SCRIPTS = Path(__file__).resolve().parent
 WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
 SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
-CHECK_RESULTS = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))["check_results"]
+REQUIRED_TEST_GATE = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))
+CHECK_RESULTS = REQUIRED_TEST_GATE["check_results"]
 LOADER_NAMES = [
     "KhaozEngine.Tests.Native.NativeLoaderTests." + name for name in (
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
         "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport", "LastErrorIsThreadLocal", "LastErrorIsValidUtf8",
-        "GpuBindingsMatchNativeLayout",
+        "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout",
         "ChildResolvesStagedLibraryFromTestOutput", "NativeGateHonorsOptIn(value: null)",
         'NativeGateHonorsOptIn(value: "0")', 'NativeGateHonorsOptIn(value: "1")',
         'DeferredNativeTheoryReportsFailure(source: "empty", installed: True)',
@@ -243,21 +244,30 @@ class NativeCiTests(unittest.TestCase):
             declaration = native / "ci" / "required-ctest" / "gpu.txt"
             declaration.parent.mkdir(parents=True)
             declaration.write_text(f"{abi}\n{driver}\n", encoding="utf-8")
-            for suite, names, required in (
-                ("ctest", CTEST_NAMES + [abi], abi),
-                ("ctest-gpu-abi", [abi], abi),
-                ("ctest-gpu", [driver], driver),
+            render_abi = "render.Abi.Descriptors"
+            render_drivers = ["render.Device.Lifetime", "render.Device.Gfx"]
+            (declaration.parent / "render.txt").write_text(
+                "\n".join([render_abi, *render_drivers]) + "\n", encoding="utf-8")
+            for suite, domains, names, required in (
+                ("ctest", "gpu", CTEST_NAMES + [abi], abi),
+                ("ctest-gpu-abi", "", [abi], abi),
+                ("ctest-gpu", "", [driver], driver),
+                ("ctest-gpu", "gpu", [driver], driver),
+                *(("ctest-gpu", "gpu;render", [driver, *render_drivers], case) for case in render_drivers),
+                ("ctest", "gpu;render", CTEST_NAMES + [abi, render_abi], render_abi),
             ):
-                domains = "gpu" if suite == "ctest" else ""
-                with self.subTest(suite=suite):
+                with self.subTest(suite=suite, domains=domains):
                     self.assertEqual(CHECK_RESULTS(results("ctest", names), suite, domains, native), len(names))
                     for invalid in (["unrelated" if name == required else name for name in names], names + [required]):
                         with self.assertRaises(ValueError):
                             CHECK_RESULTS(results("ctest", invalid), suite, domains, native)
 
     def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
-        cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
-                 if line.startswith(("gpu.Device.", "gpu.Wait."))]
+        gpu_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
+                     if line.startswith(("gpu.Device.", "gpu.Wait."))]
+        render_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/render.txt").read_text().splitlines()
+                        if line.startswith("render.Device.")]
+        cases = [*gpu_cases, *render_cases]
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)
             fixture = temp / "ctest-fixture.py"
@@ -297,12 +307,14 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             env = {**os.environ, "PATH": f"{temp}{os.pathsep}{os.environ['PATH']}",
                    "NATIVE_TEST_PYTHON": sys.executable, "NATIVE_CTEST_FIXTURE": str(fixture),
                    "ASAN_OPTIONS": "detect_leaks=0", "UBSAN_OPTIONS": "halt_on_error=0"}
-            command = ["sh", str(SCRIPTS / "test-sanitized-gpu-driver.sh"), str(temp), str(temp / "driver.xml")]
-            for reported, expected in ((cases, 0), (cases[:-1], 1)):
-                with self.subTest(expected=expected):
+            command = ["sh", str(SCRIPTS / "test-sanitized-gpu-driver.sh"), str(temp), str(temp / "driver.xml"),
+                       "gpu;render"]
+            for missing in (None, gpu_cases[-1], *render_cases):
+                with self.subTest(missing=missing):
+                    reported = [case for case in cases if case != missing]
                     result = subprocess.run(command, env={**env, "NATIVE_DRIVER_CASES": json.dumps(reported)},
                                             capture_output=True, text=True)
-                    self.assertEqual(expected, result.returncode, result.stderr)
+                    self.assertEqual(int(missing is not None), result.returncode, result.stderr)
 
     def test_gpu_manifest_rejects_an_empty_abi_or_driver_group(self):
         abi = "gpu.Abi.DescriptorSize"
@@ -344,6 +356,91 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, names, skipped=names[1]), suite)
 
+    def test_managed_render_packet_requires_the_named_round_trip(self):
+        suite = "managed-gpu-render-packet"
+        case = "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare"
+        scene_cases = [
+            "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesThePacketAndRefusesUnportedRecording",
+            "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
+            "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
+        ]
+        names = [case, *scene_cases]
+        self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, ["unrelated passing case", *scene_cases]), suite)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, names, skipped=case), suite)
+
+    def test_sanitized_renderer_requires_all_four_paired_cases(self):
+        suite = "vulkan-paired-renderer"
+        prefix = "KhaozEngine.Tests.Gpu.NativeRendererParityTests."
+        cases = [
+            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentBackground: False)",
+            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentBackground: True)",
+            prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: False)",
+            prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: True)",
+        ]
+        self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, cases[1:]), suite)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, cases, skipped=cases[0]), suite)
+
+    def test_native_renderer_dispatch_requires_both_rows_of_an_alternate_scene(self):
+        alternate = ('KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
+                     '(name: "Golden_AtmosphereOffMatchesExistingScene", alternate: True)')
+        default = alternate.replace("alternate: True", "alternate: False")
+        for suite, expected_count in (("metal-native-renderer", 38), ("vulkan-native-renderer", 39)):
+            with self.subTest(suite=suite):
+                cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
+                self.assertEqual(len(cases), expected_count)
+                self.assertIn(default, cases)
+                self.assertIn(alternate, cases)
+                self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), expected_count)
+
+                without_alternate = [name for name in cases if name != alternate]
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, without_alternate + ["UnrelatedPassingFact"]), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, without_alternate + [default]), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, cases, skipped=alternate), suite)
+
+    def test_managed_renderer_candidate_requires_the_bundle_program_case(self):
+        suite = "managed-gpu-render-programs"
+        case = "KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms"
+        self.assertEqual(CHECK_RESULTS(results(suite, [case]), suite), 1)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, ["unrelated passing case"]), suite)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, [case], skipped=case), suite)
+
+    def test_worlddata_requires_both_math_cases_in_the_managed_run(self):
+        run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
+        project = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
+        abi = [
+            "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip",
+            "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
+        ]
+        math_cases = [
+            "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
+            "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+        ]
+
+        def write_report(args, **kwargs):
+            directory = Path(args[args.index("--results-directory") + 1])
+            directory.mkdir()
+            ET.ElementTree(results("managed", names)).write(directory / "native.trx")
+
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
+            root = Path(temp)
+            for missing in math_cases:
+                names = abi + [case for case in math_cases if case != missing]
+                with self.subTest(missing=missing), self.assertRaises(ValueError):
+                    run_managed([project], root, root)
+            names = abi + math_cases
+            run_managed([project], root, root)
+
     def test_showcase_registration_requires_physics_and_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
         project = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
@@ -355,15 +452,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, ["unrelated passing case"]), suite)
 
-    def test_registered_project_leaves_vulkan_fixture_cases_to_the_candidate_gate(self):
+    def test_registered_project_leaves_candidate_only_cases_to_the_candidate_gates(self):
         run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
 
         def vstest(args, **_):
             clauses = set(args[args.index("--filter") + 1].split("&"))
             report = results("managed", ["shipping library case"])
-            if "VulkanFixture!=Required" not in clauses:
-                report.find("Counters").set("total", "2")
-                ET.SubElement(report, "UnitTestResult", testName="Vulkan fixture case", outcome="Failed")
+            for required in ("VulkanFixture", "GpuCandidate"):
+                if f"{required}!=Required" not in clauses:
+                    count = report.find("Counters")
+                    count.set("total", str(int(count.attrib["total"]) + 1))
+                    ET.SubElement(report, "UnitTestResult", testName=f"{required} case", outcome="Failed")
             directory = Path(args[args.index("--results-directory") + 1])
             directory.mkdir()
             ET.ElementTree(report).write(directory / "native.trx")

@@ -22,10 +22,10 @@ namespace KhaozEngine.Tests.Gpu
             System.AppContext.BaseDirectory, "Assets", "Roboto-Regular.ttf");
 
         // Shared content for default HDR and opt-out rows. extraSetup runs after camera and mesh setup.
-        static byte[] CaptureScene3dScene(Action<Scene3D> extraSetup)
+        byte[] CaptureScene3dScene(Action<Scene3D> extraSetup)
         {
             MeshHandle floor = default, sphere = default, box = default;
-            return Render3DSnapshot.Capture(W, H,
+            return Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(6f, 0.1f));
@@ -60,8 +60,8 @@ namespace KhaozEngine.Tests.Gpu
         [GpuFact]
         public void Golden_AtmosphereOffMatchesExistingScene()
         {
-            byte[] defaults = CaptureScene3dScene(scene => Assert.False(scene.Post.Atmosphere.Enabled));
-            byte[] disabled = CaptureScene3dScene(scene => scene.Post.Atmosphere.Enabled = false);
+            byte[] defaults = CaptureAtmosphereOffScene(explicitlyDisabled: false);
+            byte[] disabled = CaptureAtmosphereOffScene(explicitlyDisabled: true);
             Assert.Equal(defaults, disabled);
             GoldenCompare.AssertOrUpdate("scene3d", disabled, W, H);
         }
@@ -86,7 +86,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle floor = default, box = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(6f, 0.1f));
@@ -123,7 +123,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle floor = default, box = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(8f, 0.1f));
@@ -201,7 +201,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle floor = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(20f, 0.1f));
@@ -253,7 +253,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle island = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(VoidDecalScene.W, VoidDecalScene.H,
+            byte[] rgba = Capture3D(VoidDecalScene.W, VoidDecalScene.H,
                 setup: scene => island = VoidDecalScene.Setup(scene),
                 drawFrame: scene => VoidDecalScene.Draw(scene, island, voidFallback: true),
                 frames: 2);
@@ -271,7 +271,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle floor = default, box = default, sphere = default, boxHi = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(8f, 0.1f));
@@ -319,7 +319,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle floor = default, box = default, tallBox = default, sphere = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(10f, 0.1f));
@@ -367,7 +367,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle floor = default, box = default, tallBox = default, sphere = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(10f, 0.1f));
@@ -471,7 +471,7 @@ namespace KhaozEngine.Tests.Gpu
             // Sun up and toward the camera front (dot with forward > 0): lands high in the sky, off to one side.
             var light = new Vector3(0.15f, -0.45f, 0.85f);   // travel dir; sun = -normalize(light), up + in front
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(14f, 0.1f));
@@ -549,7 +549,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle lakebed = default, shelf = default, beach = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     lakebed = scene.LoadMesh(MeshPrimitives.Tile(10f, 0.1f));
@@ -635,7 +635,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle terrain = default, box = default, sphere = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     // A large flat splat-terrain quad on the ground plane; vertex Color carries all-grass weights.
@@ -717,7 +717,7 @@ namespace KhaozEngine.Tests.Gpu
             Scene3D.TextureHandle tex = default;
             Vector3 fwd = default;   // the camera's (fixed iso) view direction; depth runs along it
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     box = scene.LoadMesh(MeshPrimitives.Box(1.4f));
@@ -753,7 +753,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Golden3D_AlphaOverlap()
         {
             Vector3 fwd = default;
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     scene.Post.Starfield = false;   // flat background so the composite reads cleanly
@@ -788,7 +788,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle floor = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(16f, 0.1f));
@@ -874,7 +874,7 @@ namespace KhaozEngine.Tests.Gpu
             Scene3D.TextureHandle atlas = default, mv = default;
             const int Cols = 4, Rows = 4, CellPx = 32;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(16f, 0.1f));
@@ -953,7 +953,7 @@ namespace KhaozEngine.Tests.Gpu
             MeshHandle floor = default;
             Scene3D.TextureHandle tex = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     // A colourful grid albedo on the floor gives the screen-space warp visible edges to bend at the
@@ -1011,7 +1011,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle box = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     box = scene.LoadMesh(MeshPrimitives.Box(1.2f));
@@ -1046,7 +1046,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle floor = default, sphere = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(10f, 0.1f));
@@ -1229,7 +1229,7 @@ namespace KhaozEngine.Tests.Gpu
 
             MeshHandle quad = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     // A flat XZ quad (normal +Y supplied), UVs mapping +X->+U, +Z->+V, built via MeshAssembler
@@ -1311,7 +1311,7 @@ namespace KhaozEngine.Tests.Gpu
 
             SkinnedMeshHandle handle = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     Scene3D.TextureHandle nrm = scene.LoadTexture(normalPx, TexN, TexN);
@@ -1364,49 +1364,6 @@ namespace KhaozEngine.Tests.Gpu
             GoldenCompare.AssertOrUpdate("gui_button_glow", rgba, W, H);
         }
 
-        // Bug A: outline-on and outline-off must render the SAME vertical orientation. Each fullscreen post pass
-        // flips vertically, so the parity of (quantize + outline + blit) used to leak through as an upside-down
-        // image when the optional passes toggled. Render a vertically asymmetric scene (a bright emissive sphere
-        // high in the world => near the TOP of the frame) both ways and assert the top third is brighter than the
-        // bottom third in BOTH (i.e. upright in both).
-        [GpuFact]
-        public void Golden3D_OutlineToggle_DoesNotFlip()
-        {
-            float TopMinusBottom(bool outline)
-            {
-                MeshHandle floor = default, sphere = default;
-                byte[] rgba = Render3DSnapshot.Capture(W, H,
-                    setup: scene =>
-                    {
-                        floor = scene.LoadMesh(MeshPrimitives.Tile(10f, 0.1f));
-                        sphere = scene.LoadMesh(MeshPrimitives.Sphere(0.8f));
-                        scene.Post.Outline = outline;
-                        scene.Post.Starfield = false;
-                        scene.Camera.Frame(new Vector3(0, 0.5f, 0), new Vector3(6f, 5f, 6f));
-                    },
-                    drawFrame: scene =>
-                    {
-                        scene.Draw(floor, Matrix4x4.Identity);
-                        scene.Draw(sphere, Matrix4x4.CreateTranslation(0, 3f, 0),
-                            new Color(1f, 0.1f, 0.1f, 1f), Material.Glowing(new Color(1f, 0.1f, 0.1f, 1f)));
-                    },
-                    frames: 2);
-                // "Redness" = R - G isolates the red sphere (high) from the white floor (~0) and dark bg (~0).
-                double top = 0, bot = 0; int nt = 0, nb = 0;
-                for (int y = 0; y < H; y++)
-                    for (int x = 0; x < W; x++)
-                    {
-                        int i = (y * W + x) * 4;
-                        double redness = (rgba[i] - rgba[i + 1]) / 255.0;
-                        if (y < H / 3) { top += redness; nt++; } else if (y >= 2 * H / 3) { bot += redness; nb++; }
-                    }
-                return (float)(top / nt - bot / nb);
-            }
-            // The bright red sphere sits high => the top third is redder than the bottom in BOTH configs (upright).
-            Assert.True(TopMinusBottom(true) > 0.02f, "outline-on is upside down");
-            Assert.True(TopMinusBottom(false) > 0.02f, "outline-off is upside down (Bug A)");
-        }
-
         // Honest guard for the Bug A parity landmine on the OUTLINE-OFF default path. Renders a vertically
         // asymmetric scene with BARE default settings (outline now off engine-wide => zero preceding post passes,
         // the even-parity flipV=1 blit branch). Asserts (a) the render has real structure (bright sphere vs dark
@@ -1416,7 +1373,7 @@ namespace KhaozEngine.Tests.Gpu
         public void DefaultPost_RendersUprightWithoutOutline()
         {
             MeshHandle floor = default, sphere = default;
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(10f, 0.1f));
@@ -1473,7 +1430,7 @@ namespace KhaozEngine.Tests.Gpu
                 HeightOffset = 1.2f,
                 AspectRatio = (float)W / H,
             };
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(14f, 0.1f));
@@ -1508,7 +1465,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle floor = default, sphere = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(8f, 0.1f));

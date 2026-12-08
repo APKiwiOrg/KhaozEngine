@@ -4,6 +4,7 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -354,6 +355,7 @@ public sealed class SkinnedPointShadowScene : IDisposable
             scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
         gd.Submit(_commands!);
         gd.WaitForIdle();
+        RendererSelection.RequireManagedForGoldenBake(scene.LastFrameRenderer);
         byte[] rgba = GpuReadback.ToRgba(gd, _target!, Width, Height);
         return new Shot(rgba, scene.LastShadowPassDiagnostics, scene.ResolvedPointShadows,
             scene.PointShadowBaseSlotForLight(lightIndex), scene.PointShadowTransientSlotForLight(lightIndex),

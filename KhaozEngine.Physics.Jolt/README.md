@@ -58,6 +58,8 @@ In certified sweeps, the general radius, half-length and query coordinate limits
 selected leaf requires the general proof.
 An identity-box-only selection retains its wider query domain after removal or exclusion of general
 leaves. Selected leaf coordinates still have to be within the stored coordinate limit.
+Each admitted evidence snapshot prepares its sweep eligibility once. Queries use that summary with
+their mobility and static exclusions. Warm admission work depends on problem leaves and exclusions.
 
 Static evidence reports mesh packing and placement drift in the current frame through
 `PhysicsEvidenceFace.AuthoredDriftMetres`. A rebase measures the translation from the installation
@@ -65,6 +67,10 @@ frame. The static evidence tree widens each leaf by its drift, including bounds 
 The world and its views return true for `IPhysicsStaticEvidence.MayDriftFromAuthored`. The feature overload of
 `RaycastStaticEvidence` supplies the selected authored mesh triangle within its installed leaf.
 Static ray evidence validates that hit against the installed inventory without collecting capsule sweep candidates.
+Ordinary and static evidence rays report the same entry normal at a box edge, stock hull edge or
+cylinder rim.
+At a packed mesh seam, both return the incident triangle that most opposes the ray when the shared
+edge is inside the leaf's drift bound across the ray. The solver's point and distance are preserved.
 
 Installation audits primitive placement against the exact normalized authored rotations, including compound
 leaves and cylinder recentering. A bound above 1 mm refuses with `PhysicsWorldFailureReason.ShapeGeometryAuditFailed`.

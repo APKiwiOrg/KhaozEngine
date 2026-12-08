@@ -20,12 +20,12 @@ OVERLAYS = {
 }
 PHYSICS_BACKENDS = {f'KhaozEngine.Physics.{name}/KhaozEngine.Physics.{name}.csproj' for name in ('Bepu', 'Jolt')}
 PHYSICS_CANARY = 'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj'
-PHYSICS_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world')
+PHYSICS_ABI_SCOPE_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world', 'worldmath', 'worldstore')
 PHYSICS_RUNTIME_GLOBS = {
     'native/src/abi/**', 'native/src/physics/**', 'native/include/khaoz/khaoz_native.h',
-    *(f'native/include/khaoz/khaoz_{area}.h' for area in PHYSICS_AREAS),
-    *(f'native/exports/{area}.txt' for area in PHYSICS_AREAS),
-    *(f'native/managed/KhaozNative.{area.title()}.g.cs' for area in PHYSICS_AREAS),
+    *(f'native/include/khaoz/khaoz_{area}.h' for area in PHYSICS_ABI_SCOPE_AREAS),
+    *(f'native/exports/{area}.txt' for area in PHYSICS_ABI_SCOPE_AREAS),
+    *(f'native/managed/KhaozNative.{area.title()}.g.cs' for area in PHYSICS_ABI_SCOPE_AREAS),
 }
 
 
@@ -244,6 +244,10 @@ def main():
         ))
         if args.include_candidate_gate and candidate_gate:
             build = sorted(set(build) | {candidate} | render_roots)
+        world_data_test_projects = runpy.run_path(str(ROOT / 'scripts/world_data_projects.py'))['test_projects']
+        world_data_tests = [project.relative_to(ROOT).as_posix()
+                            for project in world_data_test_projects(ROOT / root for root in build)]
+        native_test_rids = sorted(set(physics_rids) | ({'linux-x64'} if world_data_tests else set()))
         if args.include_candidate_gate and physics_rids:
             build = sorted(set(build) | {PHYSICS_CANARY})
         if args.solutions:
@@ -263,6 +267,8 @@ def main():
                           'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
                           'valid_rules': valid_rules, 'native': ordinary and native_build,
                           'candidate': ordinary and candidate_gate, 'physics_rids': physics_rids if ordinary else [],
+                          'native_test_rids': native_test_rids if ordinary else [],
+                          'world_data_tests': world_data_tests if ordinary else [],
                           'pr_routes': routes, 'pr_reasons': reasons, 'pr_physics_rids': pr_rids,
                           'pr_full': pr_full, 'pr_full_skips': pr_full_skips, 'pr_tooling_suites': pr_suites}))
     except (KeyError, OSError, TypeError, ValueError, ET.ParseError) as error:

@@ -78,6 +78,7 @@
   "tooling": {"role": "tooling", "roots": []},
   "water-kernel": {"role": "overlay", "roots": ["KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj", "KhaozEngine.TileWorld.Physics.FloatingPoint.Tests/KhaozEngine.TileWorld.Physics.FloatingPoint.Tests.csproj"]},
   "windowing": {"role": "test", "roots": ["KhaozEngine.Windowing.Tests/KhaozEngine.Windowing.Tests.csproj"]},
+  "world-data": {"role": "test", "roots": ["KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"]},
   "world-map": {"role": "test", "roots": ["KhaozEngine.WorldMap.Tests/KhaozEngine.WorldMap.Tests.csproj"]},
   "world-map-gui": {"role": "test", "roots": ["KhaozEngine.WorldMap.Gui.Tests/KhaozEngine.WorldMap.Gui.Tests.csproj"]}
 }

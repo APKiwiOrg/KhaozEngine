@@ -191,19 +191,22 @@ and unsupported RID smokes. Each build tests the linked C ABI and the managed lo
 native artifact. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 
-Linux product and macOS water tests that reach a physics backend use a verified part for their
-host RID. Native build jobs upload the current parts. On a selection that can reuse native inputs,
-Scope retains verified matching parts for the test jobs and schedules the native build on a lookup
-miss. Physics, ABI and core runtime inputs select physics-dependent segments even where the
-managed project reference graph has no direct edge to those inputs.
+Linux product builds stage a verified host part when they include a physics test or a test project
+that reaches Terrain, TileWorld or MapDoc. This covers outside-solution compile roots and GPU
+candidate build roots as well as selected test roots. The ARM64 water build receives its own
+host part. Native build jobs upload current parts. Scope reuses verified retained parts where
+possible and schedules a native build on a lookup miss. Only the physics selection enables the
+physics canary and backend. Physics, ABI and core runtime inputs select physics-dependent
+segments even where the managed project reference graph has no direct edge to those inputs.
 
-The render segment requires the Linux x64 native Vulkan candidate gate. This includes the scene
+The render segment requires the Linux x64 native Vulkan and macOS ARM64 Metal candidate gates. This includes the scene
 and shader proof tests, shader inputs and both GPU projects. A partial render selection can reuse a
 verified stage when its native inputs match the scope baseline, any Render.Tests changes are in
 `Gpu/`, and Render.Tests is the only selected native test or project. Changes to the image or
 windowing tests in Render.Tests trigger fresh native validation. Pushes use the last passing commit selected by the pinned scope action.
 Pull requests use the merge base of the checked-out tree and the PR base. The reuse path runs the
-current scene proof on both Vulkan providers. Full runs and explicit native selections build and
+current scene proof on both Vulkan providers and checks the native renderer packet and refusal on the Vulkan
+and Metal candidates. Both native renderer legs require passing TRX rows. Full runs and explicit native selections build and
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
 driver rosters and sanitizer tests. The additional candidate build roots are included when Product
@@ -265,9 +268,11 @@ See [Metal provider comparison](../CROSS-PLATFORM.md#metal-provider-comparison).
 Manual Vulkan runs can also select `control`, `candidate` or `both` with `vulkanImplementation`.
 The provider tag partitions the strict shards, sync subset and artifacts. Candidate rows stage
 a native library from a verified same-repository Product CI stage whose recipe and native
-inputs match the checkout. The resolver checks the completed run attempt and the producing
-jobs' logged artifact IDs and archive digests for every dispatch stage. The shard summary also
-requires a passing receipt, which reconciles discovery, execution and GPU host proofs. The receipt
+inputs match the checkout. Before no-build discovery and testing, the probe clears the MSBuild
+copy source so the probe and suite use the explicit RID copies. The resolver checks the completed
+run attempt and the producing jobs' logged artifact IDs and archive digests for every dispatch
+stage. The shard summary requires a passing receipt, which reconciles discovery, execution and
+GPU host proofs. The receipt
 joins each suite validation pump to its native instance, messenger and devices, checking the
 layer, sync feature, messenger mode, error and validation subscription and teardown. Deliberate
 support probes, pre-device creation refusals and validation fixtures have distinct audit purposes.

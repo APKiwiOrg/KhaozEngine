@@ -8,6 +8,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-07
 
+- `KhaozEngine.Native` adds the `worlddata` domain with the `worldstore` and `worldmath` ABI areas.
+  The renamed `check-native-fp-scope.py` and
+  `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
+  and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
 - **Breaking.** GPU factories accept compiled shader programs. Removed `CreateShadersFromSpirv`,
   `CreateComputeShaderFromSpirv`, `ShaderValidation.ValidatePair`, `ShaderValidation.ValidateCompute`,
   `KhaozEngineD3D11.ValidateShaderPair`, `KhaozEngineD3D11.ValidateComputeShader` and the runtime GLSL
@@ -38,17 +42,28 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The Metal package includes an internal headless C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
   bundles with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
+  An internal command-list hook restores managed scissor handling after native GPU recording on that list.
   Game and tool registration continues to select Objective-C Metal.
 - **Breaking.** Removed the unused `MetalCandidateOperationUnsupportedException` and its
   `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
+- Added the opt-in native 3D renderer foundation for the C++ Vulkan and Metal candidate devices.
+  Select it with `RendererKind` through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
+  or set `KE_RENDERER=native`. Render3D now references `KhaozEngine.Native` for the render ABI.
+  Native preparation validates and digests the frame packet. Recording currently raises
+  `NativeRendererException` with `NativeRendererRefusal.FeatureUnported` and
+  `NativeRendererFeature.FrameRecording`. `Scene3D.LastFrameRenderer` identifies the most recent
+  recording attempt, including a refusal.
 - Managed Vulkan disables swapchain clipping when capture is granted, so captures include defined pixels
   in obscured regions.
 - Managed Vulkan synchronizes the first use of acquired images and completes pending presents before releasing swapchain resources. [#2120](https://github.com/APKiwiOrg/KhaozEngine/issues/2120)
 - The hosted Vulkan window probe compares the managed and C++ providers through the same `AppWindow`
   path. The native presentation observation reports the selected queues and the most recent present call
   separately from any acquire or recreation that follows it.
+- Silk and SDL retain windows when GPU close is inconclusive and retry on the owner thread after `Run()`
+  returns. Closing an exclusive fullscreen Silk window minimizes it when GPU close remains pending.
+  `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture
@@ -77,10 +92,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 24 binaries for Linux x64 and arm64, macOS arm64
-  and Windows x64, with GPU, audio, image, platform and physics areas. Public GPU refusals identify unavailable
-  native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
-  results and validation sink reentry. [Native package](native/README.md)
+  The new `KhaozEngine.Native` package supplies ABI 26 binaries for Linux x64 and arm64, macOS arm64
+  and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
+  Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
+  invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
 - The public `khaoz_gpu_device_describe_v4` call reports the owning Vulkan or Metal backend and the
   v3 device capabilities in a sized record. [Native device description](native/README.md#gpu-domain)
 - Compute dispatches above a backend's workgroup count limit now report the rejected axis and count
@@ -199,6 +214,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The Jolt world maintains its broadphase while bodies install, so queries on a dense installation before the first
   simulation step no longer walk Jolt's unmaintained insertion tree. Navigation capture over a freshly installed
   world depends on this. [#2126](https://github.com/APKiwiOrg/KhaozEngine/issues/2126)
+- Jolt certified capsule sweeps read an eligibility summary built once per published evidence snapshot instead of
+  walking the whole static inventory twice per query, so their admission cost no longer grows with unrelated installed
+  statics. Proof results and refusals are unchanged. [#2128](https://github.com/APKiwiOrg/KhaozEngine/issues/2128)
+- Jolt rays report the face they enter. A hit on a box, hull or cylinder edge takes the incident face most opposed to
+  the ray, instead of Jolt's point-only normal, which can name a face parallel to the ray. A hit within a packed mesh's
+  drift of a shared edge takes the incident triangle most opposed to the ray. Hit points and distances are unchanged,
+  and static evidence rays agree. [#2141](https://github.com/APKiwiOrg/KhaozEngine/issues/2141)
+  [#2142](https://github.com/APKiwiOrg/KhaozEngine/issues/2142)
 - `khaoz_physics_read` adds `KHAOZ_RECORD_LEAF_EVIDENCE`, `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE`,
   `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` and `KHAOZ_RECORD_LIVE_ORIGIN`. The leaf selectors return
   `khaoz_leaf_evidence` rows. Rebase preview takes a `khaoz_rebase_evidence` request with the target origin

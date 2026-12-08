@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
 
@@ -9,6 +10,13 @@ internal readonly ref struct PhysicsProofInput(PhysicsEvidenceSnapshot? snapshot
     internal QueryFilter Filter => selection.Filter;
 
     internal bool Allows(in AdmittedColliderLeaf leaf) => selection.Allows(leaf);
+
+    internal bool AdmitsStoredSweepDomain(ref CapsuleSweepWork work) =>
+        snapshot?.SweepEligibility is { } eligibility && eligibility.AdmitsStoredDomain(selection, ref work);
+
+    internal bool AdmitsSweep(in CapsuleQueryDimensions capsule, Vector3 centre, Vector3 displacement,
+        ref CapsuleSweepWork work) =>
+        snapshot?.SweepEligibility is { } eligibility && eligibility.AdmitsSweep(selection, capsule, centre, displacement, ref work);
 
     internal PhysicsProofInput ForStaticTarget(StaticHandle target) =>
         new(snapshot, selection with { StaticTarget = target.Value });

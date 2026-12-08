@@ -12,7 +12,11 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[2]
 LOADER_PROJECT = "KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"
 SHOWCASE_PROJECT = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
-REQUIRED_SUITES = {LOADER_PROJECT: "loader", SHOWCASE_PROJECT: "showcase-physics"}
+REQUIRED_SUITES = {
+    LOADER_PROJECT: "loader",
+    SHOWCASE_PROJECT: "showcase-physics",
+    "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj": "managed-worlddata",
+}
 
 
 def managed_projects(root, *, physics=True):
@@ -44,7 +48,7 @@ def run_managed_tests(projects, library, fixtures):
         for index, project in enumerate(projects):
             results = Path(directory) / str(index)
             subprocess.run(
-                ["dotnet", "test", project, "-c", "Release", "--filter", "(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required",
+                ["dotnet", "test", project, "-c", "Release", "--filter", "(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required&GpuCandidate!=Required",
                  f"-p:KhaozNativeLibPath={library.resolve()}", f"-p:KhaozNativeFixturePath={fixtures.resolve()}",
                  "--logger", "trx;LogFileName=native.trx", "--results-directory", str(results)],
                 check=True, cwd=ROOT, env=environment,

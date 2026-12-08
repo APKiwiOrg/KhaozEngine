@@ -1,4 +1,5 @@
 #include "gpu/metal/api.hpp"
+#include "gpu_metal_draw_shader_fixture.hpp"
 #include "gpu_metal_event_gate.hpp"
 #include "gpu_metal_fixture.hpp"
 
@@ -10,16 +11,6 @@ using namespace khaoz::gpu;
 using namespace khaoz::gpu::test;
 
 namespace {
-
-constexpr std::string_view source = R"(
-#include <metal_stdlib>
-using namespace metal;
-vertex float4 triangle(uint id [[vertex_id]]) {
-    const float2 corners[] = { float2(-1, -1), float2(3, -1), float2(-1, 3) };
-    return float4(corners[id], 0, 1);
-}
-fragment float4 shade() { return float4(1, 0, 0, 1); }
-)";
 
 khaoz_gpu_shader_payload stage(khaoz_gpu_shader_stage kind, std::string_view entry, std::string_view msl) {
     auto payload = record<khaoz_gpu_shader_payload>();
@@ -34,8 +25,8 @@ khaoz_gpu_shader_payload stage(khaoz_gpu_shader_stage kind, std::string_view ent
 
 struct program_sources {
     std::string_view vertex_entry = "triangle";
-    std::string_view vertex_source = source;
-    std::string_view fragment_source = source;
+    std::string_view vertex_source = fullscreen_msl;
+    std::string_view fragment_source = fullscreen_msl;
     std::span<const khaoz_gpu_shader_binding_v2> bindings{};
 };
 

@@ -35,6 +35,12 @@ generation on an independent texture preserve the clear. Mip generation applies 
 base level before the blit. Preserving resolve stores the original samples for later draws.
 The device-owned point and linear samplers wrap on all axes.
 
+Recording through the native GPU ABI on the candidate's managed command list leaves the native
+framebuffer, store actions, scissor and other bindings in place. Before resuming managed draws,
+call `(list as IGpuCommandListNativeRecording)?.AfterNativeRecording()` and rebind the framebuffer
+with its intended store actions, the pipeline and the bindings the draws use. Set a managed scissor
+if needed. The first draw after the framebuffer bind applies that scissor or the full target.
+
 The coverage pass recorder reads pending clears and the count of clear-bearing encoders opened by
 the current recording. Both Metal providers expose this observation through the same internal seam.
 It attributes a clear to the scope that consumes it, including clears flushed during `End`.

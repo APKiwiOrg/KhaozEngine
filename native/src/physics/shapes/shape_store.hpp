@@ -3,6 +3,7 @@
 #include "khaoz/khaoz_dynamics.h"
 #include "physics/shapes/absolute_coordinate.hpp"
 #include "physics/shapes/box_face_bounds.hpp"
+#include "physics/shapes/mesh_ray_seams.hpp"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
@@ -59,6 +60,7 @@ struct AuthoredShape {
 
 struct RepresentedGeometry {
     BoxFaceBounds box_faces;
+    MeshRaySeams mesh_ray_seams;
     AuthoredShape source;
 
     std::vector<RepresentedLeaf> leaves;

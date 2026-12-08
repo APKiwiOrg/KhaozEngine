@@ -1,8 +1,9 @@
 """Read CMake compilation databases and tokenize compiler invocations."""
 
 import json
+import re
 import shlex
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
 
 def read_compile_commands(contents):
@@ -10,6 +11,16 @@ def read_compile_commands(contents):
     if not isinstance(entries, list) or not entries:
         raise ValueError("expected a nonempty compilation database")
     return entries
+
+
+def compile_source(entry):
+    return (Path(entry.get("directory", "")) / entry["file"]).resolve()
+
+
+def compile_target(entry):
+    output = entry.get("output", "").replace("\\", "/")
+    target = re.search(r"(?:^|/)CMakeFiles/([^/]+[.]dir)/", output)
+    return target[1] if target else None
 
 
 def is_msvc_driver(compiler):
@@ -52,7 +63,12 @@ def compiler_options(entry, rid):
     if not options or any(option.startswith("@") for option in options):
         raise ValueError(f"{source}: expected expanded compiler options")
     if "--" in options:
+        separator = options.index("--")
         if rid == "win-x64":
-            raise ValueError(f"{source}: unexpected option terminator for MSVC")
-        options = options[:options.index("--")]
+            directory = PureWindowsPath(entry.get("directory", ""))
+            clang_cl = PureWindowsPath(arguments[0]).stem.casefold() == "clang-cl"
+            if (not clang_cl or separator != len(options) - 2
+                    or directory / options[-1] != directory / source):
+                raise ValueError(f"{source}: unexpected option terminator for MSVC")
+        options = options[:separator]
     return options

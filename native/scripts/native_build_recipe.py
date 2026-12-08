@@ -28,6 +28,13 @@ def toolchain_mismatch(expected, recorded):
     return None
 
 
+def worldmath_llvm_identity(rid, domains, target):
+    if rid != "win-x64" or "worlddata" not in domains:
+        return None
+    specification = target["build_tools"]["clang-cl"]
+    return {"version": specification["version"], "archive_sha256": specification["sha256"]}
+
+
 def shipping_matrix(recipe):
     rows = []
     for rid, settings in recipe["shipping"].items():

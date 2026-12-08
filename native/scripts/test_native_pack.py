@@ -69,6 +69,10 @@ def fixture(stage, repo=ROOT, *, domains=None):
     entries = {}
     shipping = read_recipe(native)["shipping"]
     for rid, (name, symbol, isa, flags) in ASSETS.items():
+        toolchain = fixture_toolchain(shipping[rid], rid)
+        if rid == "win-x64" and "worlddata" in domains:
+            llvm = shipping[rid]["build_tools"]["clang-cl"]
+            toolchain["worldmath_llvm"] = {"version": llvm["version"], "archive_sha256": llvm["sha256"]}
         facts = {
             "dependencies": {"osx-arm64": ["/usr/lib/libc++.1.dylib"], "win-x64": ["kernel32.dll"]}.get(rid, ["libc.so.6"]),
             "isa": isa,
@@ -88,7 +92,7 @@ def fixture(stage, repo=ROOT, *, domains=None):
             "library": write_asset(stage, f"lib/{rid}/{name}", fixture_library(rid)),
             "symbols": symbols,
             "abi": abi, "domains": domains.copy(), "source": source.copy(), "runtime": facts, "notice_inputs": [],
-            "toolchain": {**fixture_toolchain(shipping[rid], rid), "target_flags": flags,
+            "toolchain": {**toolchain, "target_flags": flags,
                           "compile_database_sha256": "a" * 64, "build_library_sha256": "b" * 64},
         }
     return entries

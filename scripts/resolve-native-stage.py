@@ -521,7 +521,7 @@ def resolve_physics_stage(args, stage, *, retained):
     source = "retained" if retained else "current"
     print(f"native-stage: recorded {source} artifact unavailable on this retry, resolving by native tree.",
           file=sys.stderr)
-    path = resolve_host(args, None, hosted_stage, StageUnavailable)
+    path = resolve_host(args, None, hosted_stage, StageUnavailable, GitHubTransientFailure)
     receipt = args.physics_qualification
     proof = json.loads(receipt.read_text())
     proof["recovered_from"] = source
@@ -740,6 +740,8 @@ def main():
     parser.add_argument("--rid", help="Resolve this RID instead of detecting the host")
     parser.add_argument("--checkout", type=Path, help="Verify the stage against this checkout's committed native inputs")
     parser.add_argument("--same-run-stage", type=Path, help="Validate an artifact from this build commit")
+    parser.add_argument("--world-data", action="store_true", help="Require the worlddata domain for host tests")
+    parser.add_argument("--allow-ci-build", action="store_true", help="Qualify the current runner's library on a hosted miss")
     recorded = parser.add_mutually_exclusive_group()
     recorded.add_argument("--current-physics-stage", type=Path, help="Download this Product CI run's own stage")
     recorded.add_argument("--retained-physics-stage", type=Path, help="Download this Product CI run's retained stage")
@@ -754,7 +756,7 @@ def main():
     args = parser.parse_args()
     stage = args.current_physics_stage or args.retained_physics_stage
     if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.physics_qualification
-            or stage) and not args.host:
+            or args.allow_ci_build or args.world_data or stage) and not args.host:
         parser.error("Host options require --host")
     if args.physics_qualification and (not args.rid or args.checkout or args.same_run_stage):
         parser.error("Physics qualification requires the consumer checkout and its explicit RID")
@@ -774,7 +776,7 @@ def main():
             parser.error("A Product CI run requires a run ID, branch and single qualified GPU stage")
         gpu_product_run = (int(run_id), branch)
     explicit = os.environ.get("KHAOZ_NATIVE_STAGE")
-    if args.physics_qualification and (explicit or args.allow_local_build):
+    if args.physics_qualification and (explicit or args.allow_local_build or args.allow_ci_build):
         parser.error("Physics qualification requires a Product CI stage")
     if args.explicit_only and not explicit:
         print("native-stage: set KHAOZ_NATIVE_STAGE to a verified four-RID stage.", file=sys.stderr)
@@ -785,7 +787,8 @@ def main():
 
             try:
                 library = (resolve_physics_stage(args, stage, retained=args.retained_physics_stage is not None)
-                           if stage else resolve_host(args, explicit, hosted_stage, StageUnavailable))
+                           if stage else resolve_host(args, explicit, hosted_stage, StageUnavailable,
+                                                     GitHubTransientFailure))
                 print(library.as_posix())
             except HostStageRefusal as error:
                 if error.code == 22:

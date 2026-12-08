@@ -19,9 +19,58 @@ TEXTURED_GOLDEN_CASES = {
     "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh",
     "KhaozEngine.Tests.Gpu.GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders",
 }
+PAIRED_RENDERER_CASES = {
+    f"KhaozEngine.Tests.Gpu.NativeRendererParityTests.{method}({argument}: {value})"
+    for method, argument in (
+        ("ManagedCaptureControlReachesFullResolutionComparison", "differentBackground"),
+        ("PairedCaptureChecksTheRealPacketsBeforeRecordingNative", "changeNativeInput"),
+    )
+    for value in ("False", "True")
+}
+L0_NATIVE_RENDERER_SCENES = (
+    "DefaultPost_RendersUprightWithoutOutline",
+    "Golden_AtmosphereOffMatchesExistingScene",
+    "Golden3D_AlphaOverlap",
+    "Golden3D_Beam_DepthInterleaved",
+    "Golden3D_Bloom",
+    "Golden3D_Distortion",
+    "Golden3D_FilledOverlay",
+    "Golden3D_FixedAsymmetricScene",
+    "Golden3D_GroundDecals",
+    "Golden3D_HdrEmissiveBloom",
+    "Golden3D_HdrMsaa",
+    "Golden3D_HdrOff_MatchesLegacyChain",
+    "Golden3D_NormalRoughness",
+    "Golden3D_OutlineToggle_DoesNotFlip",
+    "Golden3D_ParticlesFlipbook",
+    "Golden3D_ParticlesModern",
+    "Golden3D_PerspectiveOutline",
+    "Golden3D_ShadowBlob",
+    "Golden3D_ShadowMap",
+    "Golden3D_SkinnedNormalRoughness",
+    "Golden3D_Sky",
+    "Golden3D_SkyWorldSun",
+    "Golden3D_SplatShadow",
+    "Golden3D_TelegraphGroundVoid",
+    "Golden3D_TelegraphModern",
+    "Golden3D_TexturedBillboard_DepthInterleaved",
+    "Golden3D_TexturedMesh",
+    "Golden3D_Water",
+)
+L0_NATIVE_RENDERER_ALTERNATES = {
+    "Golden_AtmosphereOffMatchesExistingScene",
+    "Golden3D_OutlineToggle_DoesNotFlip",
+}
+NATIVE_RENDERER_ROSTER_CASES = {
+    f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
+    f'(name: "{name}", alternate: {alternate})'
+    for name in L0_NATIVE_RENDERER_SCENES
+    for alternate in (("False", "True") if name in L0_NATIVE_RENDERER_ALTERNATES else ("False",))
+}
 REQUIRED = {
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
+    "vulkan-paired-renderer": PAIRED_RENDERER_CASES,
     "loader": {
         LOADER_CLASS + case for case in (
             "LoaderRefusesUninstalledLibrary",
@@ -29,7 +78,7 @@ REQUIRED = {
             "LoaderRefusesStaleAbi",
             "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport",
             "LastErrorIsThreadLocal",
-            "GpuBindingsMatchNativeLayout",
+            "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout",
             "LastErrorIsValidUtf8",
             "ChildResolvesStagedLibraryFromTestOutput",
             'NativeGateHonorsOptIn(value: "0")',
@@ -46,6 +95,10 @@ REQUIRED = {
         )
     },
     "managed": set(),
+    "managed-worlddata": {
+        "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
+        "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+    },
     "showcase-physics": {
         "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionConstructsAJoltWorld",
     },
@@ -381,29 +434,51 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage",
         "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
+    "managed-gpu-render-packet": {
+        "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesThePacketAndRefusesUnportedRecording",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
+    },
+    "managed-metal-render-packet": {
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesThePacketAndRefusesUnportedRecording",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmMetalBackHalfAllocatesNoManagedBytes",
+    },
+    "managed-gpu-render-programs": {
+        "KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms",
+    },
     "ctest-gpu-abi": set(),
     "ctest-gpu": set(),
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
 
 
-def domain_ctest_names(domains, native):
-    required = set()
-    for domain in domain_set(domains):
-        declaration = native / "ci" / "required-ctest" / f"{domain}.txt"
-        names = (line.strip() for line in declaration.read_text(encoding="utf-8").splitlines())
-        required.update(name for name in names if name and not name.startswith("#"))
-    return required
+NATIVE_RENDERER_DISPATCH_CASES = PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | REQUIRED["managed-gpu-render-programs"]
+REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
+REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 
 
-def gpu_ctest_groups(native):
-    names = domain_ctest_names("gpu", native)
-    abi = {name for name in names if name.startswith("gpu.Abi.")}
-    driver = {name for name in names if name.startswith(("gpu.Device.", "gpu.Wait."))}
+DRIVER_CTEST_PREFIXES = {
+    "gpu": ("gpu.Device.", "gpu.Wait."),
+    "render": ("render.Device.",),
+}
+
+
+def domain_ctest_names(domain, native):
+    declaration = native / "ci" / "required-ctest" / f"{domain}.txt"
+    names = (line.strip() for line in declaration.read_text(encoding="utf-8").splitlines())
+    return {name for name in names if name and not name.startswith("#")}
+
+
+def ctest_groups(domain, native):
+    names = domain_ctest_names(domain, native)
+    abi = {name for name in names if name.startswith(f"{domain}.Abi.")}
+    driver = {name for name in names if name.startswith(DRIVER_CTEST_PREFIXES[domain])}
     if not abi or not driver:
-        raise ValueError("GPU required CTest roster needs both ABI and driver cases")
+        raise ValueError(f"{domain} required CTest roster needs both ABI and driver cases")
     if len(abi) + len(driver) != len(names):
-        raise ValueError("GPU required CTest roster contains an unrecognised case group")
+        raise ValueError(f"{domain} required CTest roster contains an unrecognised case group")
     return abi, driver
 
 
@@ -444,16 +519,17 @@ def check_results(root, suite, domains="", native=NATIVE):
     if not results:
         raise ValueError("No native test cases executed")
 
-    required = REQUIRED[suite]
-    if suite == "ctest":
+    required = set(REQUIRED[suite])
+    if suite in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         selected = domain_set(domains)
-        required = required | domain_ctest_names(";".join(name for name in selected if name != "gpu"), native)
-        if "gpu" in selected:
-            abi, _ = gpu_ctest_groups(native)
-            required = required | abi
-    elif suite in ("ctest-gpu-abi", "ctest-gpu"):
-        abi, driver = gpu_ctest_groups(native)
-        required = abi if suite == "ctest-gpu-abi" else driver
+        if suite != "ctest" and "gpu" not in selected:
+            selected.append("gpu")
+        for domain in selected:
+            if domain in DRIVER_CTEST_PREFIXES:
+                abi, driver = ctest_groups(domain, native)
+                required.update(driver if suite == "ctest-gpu" else abi)
+            elif suite == "ctest":
+                required.update(domain_ctest_names(domain, native))
     counts = Counter(name for name, _ in results)
     missing = sorted(name for name in required if counts[name] != 1)
     failed = sorted(name for name, passed in results if not passed)
@@ -470,8 +546,8 @@ def main():
     parser.add_argument("--suite", choices=REQUIRED, required=True)
     parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
     args = parser.parse_args()
-    if args.domains and args.suite != "ctest":
-        parser.error("--domains requires the ctest suite")
+    if args.domains and args.suite not in ("ctest", "ctest-gpu"):
+        parser.error("--domains requires the ctest or ctest-gpu suite")
     try:
         count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:

@@ -3,8 +3,9 @@
 #include "physics/shapes/box_face_query.hpp"
 #include "physics/shapes/hull_partition_query.hpp"
 #include "physics/shapes/mesh_cast_clearance.hpp"
+#include "physics/shapes/ray_entry_normal.hpp"
 
-#include "physics/world/fp_scope.hpp"
+#include "common/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/Body.inl>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
@@ -212,6 +213,11 @@ class NearestHit {
         }
     }
 
+    void refine_mesh_ray(khaoz_vec3 origin) {
+        if (mesh_entry_)
+            mesh_entry_->shape.geometry->mesh_ray_seams.refine(*mesh_entry_, *mesh_body_, request_, origin, result);
+    }
+
     khaoz_query_result result{};
     bool valid = true;
 
@@ -253,6 +259,10 @@ class NearestHit {
         if (result.fields == 0 || key < best_ || (key == best_ && result_key(candidate) < result_key(result))) {
             result = candidate;
             best_ = key;
+            if (request_.kind == KHAOZ_QUERY_RAY) {
+                mesh_entry_ = feature.mesh ? &entry : nullptr;
+                mesh_body_ = &body;
+            }
         }
     }
 
@@ -260,6 +270,8 @@ class NearestHit {
     float half_height_;
     std::optional<BoxFaceProbe> box_probe_;
     float best_ = 0;
+    const BodyEntry* mesh_entry_ = nullptr;
+    const JPH::Body* mesh_body_ = nullptr;
 };
 
 template <class Collector, class FindBody> class QueryCollector : public Collector {
@@ -293,8 +305,8 @@ template <class FindBody> class RayCollector final : public QueryCollector<JPH::
         const bool has_normal =
             hit.mFraction > 0 || this->body_->GetShape()->GetLeafShape(hit.mSubShapeID2, remainder)->GetSubType() ==
                                      JPH::EShapeSubType::Mesh;
-        const auto normal =
-            has_normal ? this->body_->GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point) : JPH::Vec3::sZero();
+        const auto normal = has_normal ? ray_surface_normal(*this->body_, hit.mSubShapeID2, ray_, point, hit.mFraction)
+                                       : JPH::Vec3::sZero();
         this->record(hit.mSubShapeID2, hit.mFraction * range_, point, normal, has_normal);
     }
 
@@ -380,7 +392,7 @@ bool valid_query(const khaoz_query& query) {
 template <class FindBody>
 bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, const FindBody& lookup,
                SelectionFilter<FindBody>& selection, std::span<const PartitionedBody> partitioned_bodies,
-               uint64_t generation, khaoz_query_result& output) {
+               uint64_t generation, khaoz_vec3 world_origin, khaoz_query_result& output) {
     NearestHit nearest(request, generation);
     const auto origin = to_vec(request.pose.position);
     const auto direction = to_vec(request.direction);
@@ -404,6 +416,7 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
         selection.swept_bounds(JPH::AABox(origin, origin), direction * request.max_distance);
         RayCollector collector(nearest, lookup, ray, range);
         solver.CastRay(ray, JPH::RayCastSettings(), collector, {}, {}, selection);
+        nearest.refine_mesh_ray(world_origin);
     } else {
         JPH::SphereShape sphere(request.radius);
         std::optional<JPH::CapsuleShape> capsule;
@@ -463,7 +476,7 @@ khaoz_status World::query(const khaoz_selection& selection, std::span<const khao
     if (!dst)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
-    const FpScope fp;
+    const fp::FpScope fp;
     if (!std::all_of(requests.begin(), requests.end(), valid_query))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const auto lookup = [this](uint64_t logical_id) { return find_body(logical_id); };
@@ -474,7 +487,8 @@ khaoz_status World::query(const khaoz_selection& selection, std::span<const khao
         bulk.resize(requests.size());
     const auto output = bulk.empty() ? std::span(&immediate, 1) : std::span(bulk);
     for (size_t index = 0; index < requests.size(); ++index) {
-        if (!run_query(physics_, requests[index], lookup, filter, partitioned_bodies_, generation_, output[index]))
+        if (!run_query(physics_, requests[index], lookup, filter, partitioned_bodies_, generation_, origin_,
+                       output[index]))
             return KHAOZ_ERROR_INTERNAL;
     }
     return copy_records(std::span<const khaoz_query_result>(output), dst, cap, counts);

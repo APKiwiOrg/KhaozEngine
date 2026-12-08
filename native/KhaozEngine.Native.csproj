@@ -20,12 +20,15 @@
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Metal" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.WorldData.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
     <InternalsVisibleTo Include="PhysicsTrace" />
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Native" />
     <InternalsVisibleTo Include="NativeSmoke" />
     <InternalsVisibleTo Include="VulkanWindowSmoke" />
     <InternalsVisibleTo Include="KhaozEngine.Render2D" />
+    <InternalsVisibleTo Include="KhaozEngine.Render3D" />
+    <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Windowing" />
     <None Include="README.md" Pack="true" PackagePath="" />
     <None Include="buildTransitive/KhaozEngine.Native.targets" Pack="true" PackagePath="buildTransitive/" />

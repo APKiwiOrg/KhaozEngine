@@ -8,3 +8,4 @@ KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj physics
 KhaozEngine.Audio.Tests/KhaozEngine.Audio.Tests.csproj
 KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
 KhaozEngine.BugReports.Client.Tests/KhaozEngine.BugReports.Client.Tests.csproj
+KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj

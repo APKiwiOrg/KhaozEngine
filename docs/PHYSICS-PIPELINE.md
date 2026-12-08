@@ -66,6 +66,15 @@ otherwise accumulate at the root until the first simulation step. Bounded naviga
 query the world before it steps, so the native world periodically lets Jolt reorganize its spatial
 index without advancing simulation time or changing the published geometry.
 
+When a ray enters a box, stock hull or cylinder at positive distance, Jolt reports the entry normal.
+When several faces contain the hit within the ray's rounding, it chooses the outward normal that
+most opposes the ray. Static evidence rays use the same native result.
+
+For a packed mesh, Jolt checks the winning hit against the leaf's authored drift bound in the plane
+perpendicular to the ray. Near a shared edge, it uses the incident triangle whose outward normal
+most opposes the ray. It retains the solver's hit point and distance and reports the chosen
+triangle's authored identity.
+
 ### Jolt box faces
 
 For an upright capsule at the interior of a Jolt box face, the raw query answers from the ideal face
@@ -147,6 +156,12 @@ bounds. A shared edge is decided against the represented coordinates. If the clo
 complete incidence cannot be proved, the query returns `Unresolved` without publishing an owner.
 Bepu retains its source-order reduction policy. See the
 [finite mesh proof](design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md).
+
+Jolt's admitted evidence snapshot records three certified-sweep classes. They cover leaves that
+always refuse, leaves that require the general query domain, and leaves outside the stored
+coordinate limit. The query evaluates the general query domain once and applies its mobility and
+static exclusions to those classes. A selected unproved leaf can refuse a sweep even when the leaf
+is outside the query aperture. Each evidence publication rebuilds the summary before it is readable.
 
 For Jolt capsule contacts, endpoints strictly in front of a mesh face rule out an interior plane
 crossing. On a coplanar seam, a closest pair strictly inside both segments can provide a floor

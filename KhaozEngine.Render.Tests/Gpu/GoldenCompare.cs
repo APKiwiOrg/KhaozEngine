@@ -85,6 +85,11 @@ namespace KhaozEngine.Tests.Gpu
                 BakeRefusal(kind, Environment.GetEnvironmentVariable(FamilyOverrideEnvVar) == "1"));
         }
 
+        internal static void AssertAgainstFamily(string name, byte[] rgba, int w, int h,
+            KhaozEngine.Gpu.GpuBackendKind kind, string? goldenDir = null, string? evidenceDir = null)
+            => AssertOrUpdate(name, rgba, w, h, goldenDir ?? GoldenDir(kind), evidenceDir ?? EvidenceDir(),
+                GoldenBackendToken(kind), updateGoldens: false);
+
         /// <summary>The env var that lets a bake write into a golden family the running backend does not OWN.</summary>
         public const string FamilyOverrideEnvVar = "KE_GOLDEN_FAMILY_OVERRIDE";
 
@@ -276,7 +281,7 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <summary>Encode <paramref name="rgba"/> (w x h RGBA8) to <c>&lt;dir&gt;/&lt;name&gt;.&lt;backend&gt;.&lt;kind&gt;.png</c> and return the path.</summary>
-        static string WriteEvidence(string dir, string name, string backend, string kind, byte[] rgba, int w, int h)
+        internal static string WriteEvidence(string dir, string name, string backend, string kind, byte[] rgba, int w, int h)
         {
             Directory.CreateDirectory(dir);
             string p = Path.Combine(dir, $"{name}.{backend}.{kind}.png");
@@ -330,7 +335,7 @@ namespace KhaozEngine.Tests.Gpu
         /// <c>Gpu/goldens-evidence/</c> next to this source file (via <see cref="CallerFilePathAttribute"/>, the
         /// same working-dir-independent technique as <see cref="GoldenPath"/>). The default dir is gitignored.
         /// </summary>
-        static string EvidenceDir([CallerFilePath] string thisFile = "")
+        internal static string EvidenceDir([CallerFilePath] string thisFile = "")
         {
             string? env = Environment.GetEnvironmentVariable("KE_GOLDEN_EVIDENCE_DIR");
             if (!string.IsNullOrEmpty(env)) return env;

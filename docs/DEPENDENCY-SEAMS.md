@@ -119,6 +119,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 | Player identity | `KhaozEngine.Identity` (`IIdentityProvider`, `IIdentityValidator` + `IdentityValidation` - the three-outcome result of `ValidateDetailedAsync`, so a backend can report a provider outage instead of flattening it onto a refused credential, `ITokenCache` + `FileTokenCache`, `IBrowserLauncher`, `ILoopbackListener`, shared `Interactive.SystemBrowserLauncher` and `Interactive.HttpLoopbackListener` adapters, `IdentitySession` orchestrator, `SessionToken` HMAC, `SignInException` - the shared base a backend's own sign-in failure derives from, so a consumer catches one type across every provider, with its `SignInRefusal` reason, and the `/auth/exchange` wire DTOs `AuthExchangeRequest`, `AuthExchangeResponse` and `AuthExchangeStatuses` a client and an auth service share) | `KhaozEngine.Identity.Oidc` (`OidcClientProvider`, `OidcTokenValidator`, legacy adapter wrappers), `KhaozEngine.Identity.Discord` (`DiscordClientProvider`, `DiscordTokenValidator`) | Microsoft.IdentityModel.Protocols.OpenIdConnect + Microsoft.IdentityModel.JsonWebTokens (Oidc only). Discord backend has no third-party lib (plain HTTP token-introspection call) |
 | Sign-in exchange | `KhaozEngine.Identity.Exchange` (`AuthExchange`, the pure decision behind `/auth/exchange`: any `IIdentityValidator` keyed by provider id, any `IAccountStore`, a signing key of at least `SigningSecret.MinimumBytes`, and the fixed shape, provider deadline, find-or-create, admissible-subject, ban-then-whitelist and mint sequence. `AuthExchangeResult` with `AuthExchangeOutcome` and the log-only `AuthExchangeCause`, `AuthExchangeOptions`, `AuthAdmission.Decide`, and `IAuthExchangePolicy` + `SessionClaims`, the game's display name and token claims hooks, which cannot reorder the gate) | the game's own `IAuthExchangePolicy` (the reference consumer's character shell and v3 persistence key), or the defaults (the tile-grid MMO's provider-subject name fallback and v2). The HTTP handler is `KhaozEngine.Identity.Exchange.AspNetCore`, a separate package over the core (`MapAuthExchange`, `AddAuthExchangeHosting`, `TrustedProxyNetworks`, `AuthExchangeClientKey`), so the core stays testable with no web server | (no extra dep in the core. Engine edges to `Identity`, `Accounts` and `Netcode` only, and no HTTP type. The handler takes the `Microsoft.AspNetCore.App` shared framework through a `FrameworkReference` and no package) |
 | Windowing / input | `AppWindow` in `KhaozEngine.Windowing` reads raw input. Consumers read immutable `InputState` through `InputManager` and `Pointer`, and request rumble through `AppWindow.Rumble`. Both desktop providers expose no stock rumble motors | Silk.NET and GLFW by default. `KE_WINDOW_PROVIDER=native` selects the SDL3 candidate | Windowing uses the internal interop assembly in `KhaozEngine.Native` for the candidate |
+| Native frame packet | `KhaozEngine.Render3D` packs the view and rigid draws into a reusable pinned arena | The renderer validates and digests the packet at prepare | Render3D uses the generated layouts from `KhaozEngine.Native` for the [render ABI](../native/README.md#render-domain) |
 | glTF load | `KhaozEngine.Render3D` `GltfLoader` (returns engine `GltfMesh`/`AnimationClip`/`Skeleton`) | (containment, in loader) | SharpGLTF |
 | Visual image decode | `KhaozEngine.Render2D` `ImageRgba` and `ImageDecodeAdmission` | `RuntimeImageCodec` freezes the [codec selection](../KhaozEngine.Render2D/README.md#visual-image-decoding) at the first decode or codec-specific budget preflight. Native is the default on the four supported desktop RIDs | Render2D references the internal interop assembly in `KhaozEngine.Native` |
 | Font rasterization | `KhaozEngine.Render2D` `SpriteFont` (glyphs baked to an engine texture atlas) | (containment, in `SpriteFont`) | StbTrueTypeSharp |
@@ -1193,6 +1194,18 @@ The [MapDoc foliage handoff](../KhaozEngine.MapDoc/README.md#public-foliage-acce
 OA9, both-head/storage proofs, real wire acceptance and hosted foliage-conformance. R8a adds
 `MapWindowFoliageContext`, scoped completeness, native drawing and composite residency. R8b appearance,
 R9 input, R10 complete verbs and R11 actual import remain separate gates.
+
+### Native world data
+
+The selectable [`worlddata` domain](../native/README.md#world-data-domain) exposes document leases,
+changes and product stamps to other native domains through
+[`khaoz/worlddata/read.hpp`](../native/src/worlddata/include/khaoz/worlddata/read.hpp).
+The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h) and
+[`worldmath`](../native/include/khaoz/khaoz_worldmath.h) areas are its C ABI.
+CORE-MATH, yyjson and fast_float are vendored in the native build.
+See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
+[`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
+references MapDoc and TileWorld for their production JSON options in the managed fixture oracle.
 
 ### Optional native map rendering
 

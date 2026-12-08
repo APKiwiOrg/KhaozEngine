@@ -1,6 +1,6 @@
 #include "world.hpp"
 
-#include "fp_scope.hpp"
+#include "common/fp_scope.hpp"
 #include "physics/dynamics/rigid_speed.hpp"
 
 #include <algorithm>
@@ -468,7 +468,7 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
     if (generation_ == UINT64_MAX)
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
 
-    const FpScope fp;
+    const fp::FpScope fp;
     if (batch.operation_count == 1) {
         if (batch.operations[0].tag == KHAOZ_OP_SET_CONSTRAINT_TARGET)
             return apply_single_target(batch, error);

@@ -759,6 +759,7 @@
     "KhaozEngine.Tests.Gpu.TemporalLockReleaseProbeGpuTests.BarrierReleaseMatchesItsTwinWithPreciseReported",
     "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.VertexKeepsSeparateMultiplyAdd",
     "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.VertexMultiplyAddPreservesNegativeZero",
+    "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind",
     "KhaozEngine.Tests.Gpu.TemporalVisibilityEquivalenceGpuTests.ProductionDecisionsMatchFrozenDOnEveryCase",
     "KhaozEngine.Tests.Gpu.TemporalVisibilityEquivalenceGpuTests.BinadeCasesTakeDsPathUnderPositiveJitterAndTheFastPathOtherwise",
     "KhaozEngine.Tests.Gpu.TemporalVisibilityGatherArithmeticGpuTests.EnabledGatherSubstitutionsMatchFrozenD",

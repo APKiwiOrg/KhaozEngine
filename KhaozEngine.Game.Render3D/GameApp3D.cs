@@ -28,10 +28,34 @@ namespace KhaozEngine.Game
         /// shadow atlas at construction (resolution / cascade count / step-blend provisioning are construction-time
         /// knobs, issue #27): e.g. <c>base(options, new ShadowSettings { Mode = ShadowMode.ShadowMap, ShadowCascadeCount
         /// = 4 })</c>. All other shadow tuning stays runtime-mutable on <see cref="Scene"/>.Post.</summary>
-        protected GameApp3D(in GameAppOptions options, ShadowSettings? initialShadows = null) : base(options)
+        protected GameApp3D(in GameAppOptions options, ShadowSettings? initialShadows = null)
+            : base(ValidateRendererOption(options))
         {
-            _surface3D = new Render3DSurface(Window, initialShadows);
+            try
+            {
+                _surface3D = new Render3DSurface(Window, initialShadows, options.Renderer);
+            }
+            catch (NativeRendererException failure)
+            {
+                try
+                {
+                    DisposeHostResources();
+                }
+                catch (Exception rollbackFailure)
+                {
+                    failure.Data[nameof(DisposeHostResources)] = rollbackFailure;
+                }
+                throw;
+            }
             _drawWorld = OnDraw3D;
+        }
+
+        static GameAppOptions ValidateRendererOption(in GameAppOptions options)
+        {
+            if (options.Renderer is { } renderer && !Enum.IsDefined(renderer))
+                throw new ArgumentOutOfRangeException(nameof(GameAppOptions.Renderer), renderer,
+                    "Choose the managed or native renderer.");
+            return options;
         }
 
         /// <summary>The 3D surface bound to the window.</summary>

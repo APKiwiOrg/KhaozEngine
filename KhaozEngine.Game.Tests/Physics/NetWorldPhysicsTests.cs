@@ -64,7 +64,7 @@ public class NetWorldPhysicsTests
         Assert.Equal(expected, state.Position.Y, 1);
     }
 
-    // Two SEPARATE BepuPhysicsWorld instances with identical geometry must produce identical trajectories.
+    // Two separate physics worlds with identical geometry must produce identical trajectories.
     // This proves cross-instance determinism (the real deployment has independent server/client worlds).
     [Fact]
     public void TwoSimulators_OverSeparateWorlds_ProduceIdenticalTrajectories()

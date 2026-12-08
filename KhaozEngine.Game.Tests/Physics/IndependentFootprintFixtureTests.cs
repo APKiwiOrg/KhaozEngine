@@ -10,14 +10,14 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class IndependentFootprintFixtureTests
 {
-    public static IEnumerable<object[]> FixtureRows() => PhysicsBackendWorlds.WithBackends([[false], [true]]);
+    public static IEnumerable<object[]> FixtureRows() => [[false], [true]];
 
     [Theory, MemberData(nameof(FixtureRows)), Trait("Category", "PhysicsParity")]
-    public void AuthoredFixtureDerivesInstalledNeighborhoodAndSlopeBounds(bool curved, bool candidate)
+    public void AuthoredFixtureDerivesInstalledNeighborhoodAndSlopeBounds(bool curved)
     {
         PhysicsShape shape = curved ? new SphereShape(0.5f) : new BoxShape(new(0.5f));
         Pose pose = Pose.At(new(2, 0, -1));
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         scene.InstallFixture(shape, pose, Represented(Quaternion.Identity));
         var geometry = RepresentedSupportScene.FromGeometry(shape, pose, scene.Faces, scene.Curves);
         Assert.Null(geometry.Fault);
@@ -35,16 +35,16 @@ public sealed class IndependentFootprintFixtureTests
         SupportEquivalenceRepresentedOracle.AssertAnswer(question, scene.Physics, read, geometry);
     }
 
-    public static IEnumerable<object[]> CylinderRows() => PhysicsBackendWorlds.WithBackends([[false], [true]]);
+    public static IEnumerable<object[]> CylinderRows() => [[false], [true]];
 
     [Theory, MemberData(nameof(CylinderRows)), Trait("Category", "PhysicsParity")]
-    public void BaseAlignedCylinderFixtureKeepsBothCapPlanes(bool rotated, bool candidate)
+    public void BaseAlignedCylinderFixtureKeepsBothCapPlanes(bool rotated)
     {
         var basePoint = new Vector3(2, -1, 3);
         Vector3 axis = rotated ? Vector3.UnitZ : Vector3.UnitY;
         Quaternion rotation = rotated ? new(0.5f, 0.5f, 0.5f, 0.5f) : Quaternion.Identity;
         var cylinder = new CylinderShape(0.5f, 1);
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         StaticHandle owner = scene.InstallFixture(cylinder, new Pose(basePoint, rotation), Represented(rotation));
 
         var captured = new List<PhysicsEvidenceFace>();
@@ -78,16 +78,16 @@ public sealed class IndependentFootprintFixtureTests
         }
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    public void AuthoredFixtureRefusesCompoundBeforeInstallingAnyLeaf(bool candidate)
+    public void AuthoredFixtureRefusesCompoundBeforeInstallingAnyLeaf()
     {
         var box = new BoxShape(new(0.5f));
         var compound = new CompoundShape([
             new(box, Pose.Identity),
             new(new CylinderShape(0.25f, 1), Pose.At(new(3, 0, 0))),
         ]);
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         M basis = Represented(Quaternion.Identity);
         var origin = new Vector3(0, 2, 0);
 

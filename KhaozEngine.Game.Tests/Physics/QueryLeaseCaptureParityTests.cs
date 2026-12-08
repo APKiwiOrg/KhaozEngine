@@ -6,12 +6,11 @@ namespace KhaozEngine.Tests.Physics;
 
 public class QueryLeaseCaptureParityTests
 {
-    [Theory]
+    [Fact]
     [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void WorldAndViewLeasesBelongToTheirActiveCapture(bool candidate)
+    public void WorldAndViewLeasesBelongToTheirActiveCapture()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var worldLeases = (IPhysicsQueryLeaseSource)world;
         var viewLeases = (IPhysicsQueryLeaseSource)view;

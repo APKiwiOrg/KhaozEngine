@@ -9,10 +9,7 @@ namespace KhaozEngine.Tests.Physics;
 // down-facing or vertical triangle. Every vertex is exactly representable in binary32.
 public class SweepBackFaceCullingTests
 {
-    // The capsule's lower sphere starts at Y 0.605f - 0.005f = 0.4. The floor at Y 0 is met after 0.4 of travel
-    // and a surface at Y 0.1 after 0.3. Bepu's sweep converges to within 1e-5 of the shape size estimate over
-    // the speed, the capsule radius 0.2 at unit speed gives 2e-6. One binary32 ulp near 0.4 covers the input
-    // rounding of the start and the surface heights.
+    // The capsule reads the floor at 0.4 m and the elevated surface at 0.3 m.
     const float FloorT = 0.4f;
     const float UpperT = 0.3f;
     const float ConvergenceT = 1e-5f * 0.2f;
@@ -81,11 +78,10 @@ public class SweepBackFaceCullingTests
         AssertHitAt(hit, floor, FloorT);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void WithoutCullingBackFacesStillBlock(bool candidate)
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void WithoutCullingBackFacesStillBlock()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle floor = world.AddStatic(new TriangleMeshShape(Quad(0f, facesUp: true), Indices), Pose.Identity);
         StaticHandle ceiling = world.AddStatic(new TriangleMeshShape(Quad(0.1f, facesUp: false), Indices), Pose.Identity);
 

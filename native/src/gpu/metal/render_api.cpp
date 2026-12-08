@@ -52,7 +52,7 @@ khaoz_status khaoz::metal::legacy::commands_set_framebuffer(khaoz_gpu_handle own
     return with_render(owner, commands, refusal, [&](auto& device, auto& work) {
         const auto target = registry().get<framebuffer>(owner, id, KHAOZ_GPU_KIND_FRAMEBUFFER);
         const auto intent = stores == nullptr ? khaoz_gpu_attachment_store_desc{} : descriptor(stores);
-        work.render.pass.bind(work, device.presentation_target(work, id, target), intent);
+        device.bind_framebuffer(work, id, target, intent);
     });
 }
 

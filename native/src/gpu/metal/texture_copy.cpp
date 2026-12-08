@@ -33,6 +33,21 @@ void require_whole_shape(const copy_side& source, const copy_side& destination) 
         refuse_copy_shape(source, destination);
 }
 
+void require_swapchain_shape(const texture& source, const copy_side& destination) {
+    const auto& src = source.desc;
+    const auto& dst = destination.image.desc;
+    if (src.width == dst.width && src.height == dst.height && src.format == dst.format && dst.mip_levels == 1 &&
+        dst.sample_count == 1)
+        return;
+    khaoz_gpu_refusal details{};
+    details.reason = KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE;
+    details.subject = destination.id;
+    details.limit = src.width;
+    details.invalid_value = src.height;
+    details.actual_kind = src.format;
+    throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The destination must match the Metal drawable"};
+}
+
 void require_copy_region(const copy_side& side, const MTL::Size& extent) {
     const auto& image = side.image;
     if (side.plane.mip >= image.desc.mip_levels || side.plane.layer >= image.slices() ||
@@ -148,6 +163,25 @@ void record_copies(device& adapter, recording& work, std::span<const copy_job> j
 }
 
 } // namespace
+
+// The ABI fixes the order and kinds of the opaque handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status legacy::commands_copy_swapchain_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                   khaoz_gpu_handle destination, khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& adapter) {
+        const auto frame = adapter.copyable_frame(owner);
+        const auto& source = *frame.target->colors.front();
+        const auto list = list_for(owner, commands);
+        const auto target = texture_for(owner, destination);
+        const copy_side to{destination, *target, {}};
+        require_swapchain_shape(source, to);
+        auto& work = list->require_recording(commands);
+        frame.require_binding(work);
+        const copy_job job{{0, source, {}}, to, {source.desc.width, source.desc.height, 1}};
+        record_copies(adapter, work, std::span(&job, 1));
+        frame.retain_for_submit(work);
+    });
+}
 
 // The C ABI fixes the order of opaque handles and the copy descriptor.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)

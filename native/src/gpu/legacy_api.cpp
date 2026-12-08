@@ -332,6 +332,12 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
     return route<KHAOZ_LEGACY_BACKENDS(commands_copy_texture)>(owner, refusal, commands, source_id, target_id, region);
 }
 
+khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_swapchain_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                                khaoz_gpu_handle destination,
+                                                                khaoz_gpu_refusal* refusal) {
+    return route<KHAOZ_LEGACY_BACKENDS(commands_copy_swapchain_color)>(owner, refusal, commands, destination);
+}
+
 khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                   khaoz_gpu_handle fence_id, uint32_t mode,
                                                   khaoz_gpu_texture_mapping* mapping, khaoz_gpu_refusal* refusal) {

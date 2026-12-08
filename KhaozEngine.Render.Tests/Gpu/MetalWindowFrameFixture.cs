@@ -61,6 +61,16 @@ internal sealed unsafe class MetalWindowFrameFixture : IDisposable
 
     internal CAMetalLayer Layer => _layer;
 
+    internal void HoldDrawableForReuse()
+    {
+        var hold = (delegate* unmanaged[Cdecl]<nint, uint>)Export("khaoz_test_metal_hold_drawable_for_reuse");
+        Assert.Equal(1u, hold(_layer.Handle));
+    }
+
+    internal bool TraceActiveAtPresent()
+        => ((delegate* unmanaged[Cdecl]<nint, uint>)Export("khaoz_test_metal_trace_active_at_present"))(
+            _layer.Handle) != 0;
+
     internal (ulong Drawable, nuint Queue) RecordedDrawable(CppMetalDevice device, IGpuCommandList commands)
     {
         var read = (delegate* unmanaged[Cdecl]<ulong, ulong, DrawableBinding*, khaoz_gpu_refusal*, int>)

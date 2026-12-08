@@ -63,6 +63,7 @@ struct recording {
     std::shared_ptr<timestamp_recording> timestamps;
     std::shared_ptr<segment_reservation> reservation;
     std::shared_ptr<const framebuffer> window_target;
+    uint64_t swapchain_binding_sequence{};
     uint64_t frame_sequence{};
     uint64_t frame_drawable_id{};
     uint32_t segment{};

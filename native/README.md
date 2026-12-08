@@ -333,6 +333,21 @@ A provider-owned layer keeps its own geometry. Cocoa presentation takes exclusiv
 window and its attachment. A competing open reports `KHAOZ_GPU_REASON_WINDOW_COCOA_PRESENTATION_IN_USE`
 with the Cocoa kind and Metal backend. Custody remains held through an inconclusive close.
 
+Capture-source requests change the layer's `framebufferOnly` setting at the next AppKit-owner
+frame boundary, after the existing frame has been scheduled. A change to the applied policy advances
+the presentation generation. The presentation snapshot separately reports support, the requested
+policy and whether the acquired drawable's texture can be read. A recycled texture keeps its own
+usage. Reading the snapshot leaves drawable acquisition deferred. A swapchain copy records from
+the bound drawable into mip zero and layer zero of a matching texture, after materializing any pending
+clear. The submission orders the copy ahead of present and retains the Metal resources through completion.
+
+`khaoz_gpu_device_frame_boundary_trace` can arm a Metal queue trace with a UTF-8 path at a successful
+Cocoa frame boundary. It starts after that present and ends after the following present buffer
+completes. The trace includes command buffers created and committed between the boundaries, including
+split frame work. A successful boundary reports whether it consumed the arm. Metal must support writing
+the GPU trace destination. Run traces in a process launched with `MTL_CAPTURE_ENABLED=1`, separately
+from Metal API validation.
+
 Cocoa destroy runs on AppKit main. A host call in progress returns `WINDOW_QUEUE_BUSY` so the
 owner can retry. After close admits, new GPU work stays blocked across retries. Close waits for
 accepted render buffers, each scheduled present buffer and the retirement of each matching drawable.

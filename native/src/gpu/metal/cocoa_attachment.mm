@@ -69,24 +69,25 @@ void configure_cocoa_drawable_layer(void* handle, MTL::Device& adapter, std::opt
         auto* layer = (__bridge CAMetalLayer*)handle;
         layer.device = (__bridge id<MTLDevice>)&adapter;
         layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-        layer.framebufferOnly = framebuffer_only;
-        update_cocoa_drawable_layer(handle, extent, vsync);
+        update_cocoa_drawable_layer(handle, {extent, vsync, framebuffer_only});
         layer.maximumDrawableCount = count;
         layer.allowsNextDrawableTimeout = YES;
     }
 }
 
-void update_cocoa_drawable_layer(void* handle, std::optional<gpu::drawable_pixels> extent, std::optional<bool> vsync) {
+void update_cocoa_drawable_layer(void* handle, const cocoa_layer_update& update) {
     require_cocoa_main_thread();
     @autoreleasepool {
         auto* layer = (__bridge CAMetalLayer*)handle;
-        if (extent) {
+        if (const auto& extent = update.extent) {
             if (layer.contentsScale != extent->backing_scale)
                 layer.contentsScale = extent->backing_scale;
             layer.drawableSize = CGSizeMake(extent->width, extent->height);
         }
-        if (vsync)
-            layer.displaySyncEnabled = *vsync;
+        if (update.vsync)
+            layer.displaySyncEnabled = *update.vsync;
+        if (update.framebuffer_only)
+            layer.framebufferOnly = *update.framebuffer_only;
     }
 }
 

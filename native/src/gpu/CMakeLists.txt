@@ -163,7 +163,8 @@ if(BUILD_TESTING)
             MetalCocoaCloseRetiresTheMatchingDrawableAcrossResize
             MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer
             MetalCocoaCloseRefusesFromANotificationGetter MetalWorkerBindsTheBorrowedFramebufferDuringResize
-            MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied)
+            MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied
+            MetalCocoaCaptureRequestDuringPresentGatesTheNextAcquire MetalCocoaCaptureRefusesTheOrphanAndCopiesAfterRestore)
             khaoz_add_doctest("gpu.Metal.${case}" 1 --case-sensitive=true --test-suite=GpuMetalWindowFrames
                 "--test-case=${case}")
             set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 15)
@@ -188,7 +189,7 @@ if(BUILD_TESTING)
             --case-sensitive=true --test-suite=GpuAttachmentClearContract "--test-case=${case}")
     endforeach()
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
-        FrameBoundaryRejectsAResourceHandle)
+        FrameBoundaryRejectsAResourceHandle FrameBoundaryTraceRefusalPreservesTheArmOutput)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuFrameBoundary "--test-case=${case}")
     endforeach()

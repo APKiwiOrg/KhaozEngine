@@ -17,6 +17,15 @@ struct withdrawn_frame {
     std::shared_ptr<const framebuffer> target;
 };
 
+struct captured_frame {
+    std::shared_ptr<const framebuffer> target;
+    uint64_t sequence;
+    uint64_t drawable_id;
+
+    void require_binding(const recording&) const;
+    void retain_for_submit(recording&) const noexcept;
+};
+
 class window_frames {
   public:
     window_frames(std::unique_ptr<gpu::window_lease>, MTL::Device&, gpu::device_open_options, cocoa_frame_policy,
@@ -39,6 +48,7 @@ class window_frames {
     std::shared_ptr<const present_receipt> latest_present() const noexcept { return latest_present_; }
 
     std::shared_ptr<const framebuffer> bind_target(const recording&) const noexcept;
+    captured_frame require_copyable() const;
     void acquire(device&, recording&, khaoz_gpu_handle owner);
     void require_current(const recording&) const;
     void accept_writer(render_receipt writer) noexcept;
@@ -73,6 +83,7 @@ class window_frames {
     bool awaiting_host_{};
     bool available_{};
     bool requested_vsync_{};
+    bool framebuffer_only_{};
     render_receipt writer_;
     window_retirement retirement_;
     std::shared_ptr<present_receipt> latest_present_;

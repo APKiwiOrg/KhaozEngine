@@ -1352,6 +1352,101 @@ TEST_SUITE("GpuMetalWindowFrames") {
         }
     }
 
+    TEST_CASE("MetalCocoaCaptureRequestDuringPresentGatesTheNextAcquire") {
+        @autoreleasepool {
+            auto* layer = (__bridge_transfer CAMetalLayer*)khaoz_test_metal_new_layer();
+            const auto request = window_request(layer);
+            window_device window;
+            REQUIRE(khaoz_test_open_metal_layer(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto owner = window.owner;
+            const auto old = read_frame(owner);
+            const auto framebuffer = old.framebuffer;
+            clear_and_submit(owner, framebuffer);
+            const khaoz_gpu_presentation_config capture{
+                sizeof(capture), KHAOZ_GPU_DESCRIPTOR_VERSION, KHAOZ_GPU_PRESENTATION_FIELD_CAPTURE, 0, 0, 0, 1};
+            const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
+
+            __block writer_attempt next{};
+            khaoz_test_metal_before_present((__bridge void*)layer, ^{
+              REQUIRE(khaoz_gpu_device_configure_presentation(owner, &capture, nullptr) == KHAOZ_OK);
+              CHECK(layer.framebufferOnly);
+              next.list = begin_frame(owner, framebuffer);
+              next.status = khaoz_gpu_commands_clear_color(owner, next.list, &clear, &next.refusal);
+            });
+
+            REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
+            CHECK(next.status == KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(next.refusal.reason == KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE);
+            CHECK(next.refusal.subject == framebuffer);
+            auto updated = read_frame(owner);
+            CHECK((updated.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED) != 0);
+            CHECK((updated.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED) == 0);
+            CHECK(updated.acquisitions == old.acquisitions + 1);
+            CHECK(updated.generation > old.generation);
+            CHECK_FALSE(layer.framebufferOnly);
+
+            REQUIRE(khaoz_test_metal_wait_present_buffer(owner));
+            REQUIRE(khaoz_gpu_commands_clear_color(owner, next.list, &clear, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_end(owner, next.list, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_submit(owner, next.list, nullptr, 0, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
+        }
+    }
+
+    TEST_CASE("MetalCocoaCaptureRefusesTheOrphanAndCopiesAfterRestore") {
+        @autoreleasepool {
+            auto* host = observed_window(false);
+            const auto request = attached_request(host, false);
+            window_device window;
+            REQUIRE(khaoz_test_open_metal_window(&request, &window.owner, nullptr) == KHAOZ_OK);
+            const auto owner = window.owner;
+            const auto frame = read_frame(owner);
+            const khaoz_gpu_presentation_config capture{
+                sizeof(capture), KHAOZ_GPU_DESCRIPTOR_VERSION, KHAOZ_GPU_PRESENTATION_FIELD_CAPTURE, 0, 0, 0, 1};
+            REQUIRE(khaoz_gpu_device_configure_presentation(owner, &capture, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
+
+            khaoz_gpu_texture_desc desc{};
+            desc.size = sizeof(desc);
+            desc.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+            desc.width = frame.width;
+            desc.height = frame.height;
+            desc.mip_levels = desc.array_layers = desc.sample_count = 1;
+            desc.format = frame.format;
+            desc.usage = KHAOZ_GPU_TEXTURE_STAGING;
+            khaoz_gpu_handle target{};
+            REQUIRE(khaoz_gpu_texture_create(owner, &desc, &target, nullptr) == KHAOZ_OK);
+            const khaoz_gpu_color_clear_desc red{sizeof(red), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 0, 1};
+            const auto list = begin_frame(owner, frame.framebuffer);
+            REQUIRE(khaoz_gpu_commands_clear_color(owner, list, &red, nullptr) == KHAOZ_OK);
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_commands_copy_swapchain_color(owner, list, target, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_GPU_REASON_SWAPCHAIN_NOT_COPYABLE);
+            REQUIRE(khaoz_gpu_commands_end(owner, list, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr) == KHAOZ_OK);
+
+            host.drawableVisible = YES;
+            notify(host, NSWindowDidDeminiaturizeNotification);
+            REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_begin(owner, list, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_set_framebuffer(owner, list, frame.framebuffer, nullptr, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_clear_color(owner, list, &red, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_copy_swapchain_color(owner, list, target, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_commands_end(owner, list, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr) == KHAOZ_OK);
+            REQUIRE(khaoz_gpu_device_frame_boundary(owner, nullptr) == KHAOZ_OK);
+            khaoz_gpu_texture_mapping mapped{};
+            REQUIRE(khaoz_gpu_texture_try_map(owner, target, 0, KHAOZ_GPU_MAP_READ, &mapped, nullptr) == KHAOZ_OK);
+            const auto* pixel = static_cast<const uint8_t*>(mapped.data);
+            REQUIRE(pixel != nullptr);
+            CHECK(std::equal(pixel, pixel + 4, std::array<uint8_t, 4>{0, 0, 255, 255}.begin()));
+            REQUIRE(khaoz_gpu_texture_unmap(owner, target, nullptr) == KHAOZ_OK);
+            require_owner_close(window);
+            [host close];
+        }
+    }
+
     TEST_CASE("MetalCocoaClosePreventsAWaitingWriterFromEnteringTheLayer") {
         @autoreleasepool {
             auto* layer = [UnavailableMetalLayer layer];

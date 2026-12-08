@@ -56,7 +56,7 @@ gpu::drawable_pixels layer_extent(gpu::drawable_pixels pixels) {
 window_frames::window_frames(std::unique_ptr<gpu::window_lease> lease, MTL::Device& adapter,
                              gpu::device_open_options options, cocoa_frame_policy policy, device_activity& activity)
     : attachment_(std::move(lease)), metrics_(attachment_.content_view(), attachment_.lease().drawable(), activity),
-      policy_(policy), requested_vsync_(options.window_vsync) {
+      policy_(policy), requested_vsync_(options.window_vsync), framebuffer_only_(policy.framebuffer_only) {
     try {
         const auto opened = metrics_.snapshot();
         applied_host_ = opened.pixels;
@@ -76,8 +76,11 @@ window_frames::window_frames(std::unique_ptr<gpu::window_lease> lease, MTL::Devi
         snapshot_.format = KHAOZ_GPU_FORMAT_BGRA8_UNORM;
         snapshot_.sequence = 1;
         snapshot_.generation = 1;
+        snapshot_.flags = KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED;
+        if (!framebuffer_only_)
+            snapshot_.flags |= KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED;
         if (options.window_vsync)
-            snapshot_.flags = KHAOZ_GPU_PRESENTATION_VSYNC;
+            snapshot_.flags |= KHAOZ_GPU_PRESENTATION_VSYNC;
     } catch (...) {
         attachment_.restore_host();
         throw;
@@ -95,6 +98,11 @@ void window_frames::configure(const khaoz_gpu_presentation_config& config) {
     }
     if ((config.fields & KHAOZ_GPU_PRESENTATION_FIELD_VSYNC) != 0)
         requested_vsync_ = config.vsync != 0;
+    if ((config.fields & KHAOZ_GPU_PRESENTATION_FIELD_CAPTURE) != 0) {
+        snapshot_.flags &= ~gpu::abi_u32(KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED);
+        if (config.capture != 0)
+            snapshot_.flags |= KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED;
+    }
 }
 
 gpu::drawable_pixels window_frames::requested_pixels(gpu::drawable_pixels host) const noexcept {
@@ -114,7 +122,8 @@ bool window_frames::configuration_pending(cocoa_metrics_snapshot host) const noe
     const auto pixels = requested_pixels(host.pixels);
     return pixels.sequence != applied_host_.sequence || pixels.available != available_ ||
            std::max(1u, pixels.width) != snapshot_.width || std::max(1u, pixels.height) != snapshot_.height ||
-           requested_vsync_ != ((snapshot_.flags & KHAOZ_GPU_PRESENTATION_VSYNC) != 0);
+           requested_vsync_ != ((snapshot_.flags & KHAOZ_GPU_PRESENTATION_VSYNC) != 0) ||
+           framebuffer_only_ == ((snapshot_.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED) != 0);
 }
 
 void window_frames::apply_configuration(device& device) {
@@ -125,7 +134,7 @@ void window_frames::apply_configuration(device& device) {
     const bool settled = !published.dirty;
     bool resized{};
     bool rescaled{};
-    std::optional<bool> vsync;
+    cocoa_layer_update update{};
     {
         const std::lock_guard lock(device.state());
         host = settled ? published.pixels : applied_host_;
@@ -134,17 +143,21 @@ void window_frames::apply_configuration(device& device) {
             extent_ = {host.width, host.height};
         resized = pixels.width != snapshot_.width || pixels.height != snapshot_.height;
         rescaled = pixels.backing_scale != applied_host_.backing_scale;
+        if ((resized || rescaled) && owns_layer_extent())
+            update.extent = pixels;
         if (requested_vsync_ != ((snapshot_.flags & KHAOZ_GPU_PRESENTATION_VSYNC) != 0))
-            vsync = requested_vsync_;
-        if (!resized && !vsync && pixels.available == available_ && host.sequence == applied_host_.sequence &&
-            !(settled && awaiting_host_))
+            update.vsync = requested_vsync_;
+        const bool requested = (snapshot_.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED) != 0;
+        if (framebuffer_only_ == requested)
+            update.framebuffer_only = !requested;
+        if (!resized && !update.vsync && !update.framebuffer_only && pixels.available == available_ &&
+            host.sequence == applied_host_.sequence && !(settled && awaiting_host_))
             return;
     }
 
     auto metadata = resized ? frame_target(pixels, {}) : nullptr;
-    const auto geometry = (resized || rescaled) && owns_layer_extent() ? std::optional{pixels} : std::nullopt;
-    if (geometry || vsync)
-        update_cocoa_drawable_layer(attachment_.layer(), geometry, vsync);
+    if (update.extent || update.vsync || update.framebuffer_only)
+        update_cocoa_drawable_layer(attachment_.layer(), update);
 
     withdrawn_frame withdrawn;
     std::shared_ptr<const framebuffer> orphan;
@@ -160,17 +173,43 @@ void window_frames::apply_configuration(device& device) {
         orphan = std::move(orphan_);
         snapshot_.width = pixels.width;
         snapshot_.height = pixels.height;
-        ++snapshot_.generation;
     }
-    if (vsync) {
+    if (resized || update.framebuffer_only)
+        ++snapshot_.generation;
+    if (update.framebuffer_only)
+        framebuffer_only_ = *update.framebuffer_only;
+    if (update.vsync) {
         snapshot_.flags &= ~gpu::abi_u32(KHAOZ_GPU_PRESENTATION_VSYNC);
-        if (*vsync)
+        if (*update.vsync)
             snapshot_.flags |= KHAOZ_GPU_PRESENTATION_VSYNC;
     }
 }
 
 std::shared_ptr<const framebuffer> window_frames::bind_target(const recording& work) const noexcept {
     return work.window_target ? work.window_target : metadata_;
+}
+
+captured_frame window_frames::require_copyable() const {
+    if ((snapshot_.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED) == 0)
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_SWAPCHAIN_NOT_COPYABLE,
+                    "There is no copyable Metal drawable");
+    return {target_, sequence(), drawable_id_};
+}
+
+void captured_frame::require_binding(const recording& work) const {
+    const bool bound = work.frame_sequence == 0 ? work.swapchain_binding_sequence == sequence
+                                                : work.frame_sequence == sequence && work.window_target == target;
+    if (!bound)
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_SWAPCHAIN_NOT_BOUND,
+                    "The recording must bind the current Metal drawable", work.command_id);
+}
+
+void captured_frame::retain_for_submit(recording& work) const noexcept {
+    work.frame_sequence = sequence;
+    work.frame_drawable_id = drawable_id;
+    work.window_target = target;
+    if (work.render.pass.needs_drawable())
+        work.render.pass.attach_drawable(target);
 }
 
 void window_frames::require_current(const recording& work) const {
@@ -230,6 +269,7 @@ void window_frames::acquire(device& device, recording& work, khaoz_gpu_handle ow
 
     if (acquired.texture && acquired.texture->width() == pixels.width && acquired.texture->height() == pixels.height &&
         acquired.texture->pixelFormat() == MTL::PixelFormatBGRA8Unorm) {
+        const bool copyable = !acquired.texture->isFramebufferOnly();
         const auto id = acquired.drawable->drawableID();
         auto target = frame_target(pixels, std::make_shared<texture>(target_desc(pixels), std::move(acquired.texture)));
         const std::lock_guard lock(device.state());
@@ -240,6 +280,8 @@ void window_frames::acquire(device& device, recording& work, khaoz_gpu_handle ow
             fallback = std::move(orphan_);
             ++snapshot_.acquisitions;
             snapshot_.flags |= KHAOZ_GPU_PRESENTATION_DRAWABLE;
+            if (copyable)
+                snapshot_.flags |= KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED;
             bind_current(work);
             return;
         }
@@ -267,7 +309,8 @@ void window_frames::decorate_present_buffer(NS::SharedPtr<MTL::CommandBuffer>& c
 
 withdrawn_frame window_frames::withdraw() {
     ++snapshot_.sequence;
-    snapshot_.flags &= ~gpu::abi_u32(KHAOZ_GPU_PRESENTATION_DRAWABLE);
+    snapshot_.flags &=
+        ~(gpu::abi_u32(KHAOZ_GPU_PRESENTATION_DRAWABLE) | gpu::abi_u32(KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED));
     writer_ = {};
     drawable_id_ = 0;
     return {std::move(drawable_), std::move(target_)};

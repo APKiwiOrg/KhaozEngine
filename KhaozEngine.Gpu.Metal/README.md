@@ -382,6 +382,11 @@ An arm is consumed at a PRESENT boundary, which a windowed device reaches every 
 (https://github.com/APKiwiOrg/KhaozEngine/issues/581). A HEADLESS device consumes none, which is honest rather
 than unbuilt: it presents no frames, so there is no frame to capture.
 
+The Cocoa candidate fixture uses the same two present boundaries for `GpuFrameCapture.ArmNext`.
+Its native queue stays reserved through each trace transition so a later submit cannot enter the
+captured frame. The second boundary waits for the scheduled present buffer. Run trace checks apart
+from the API validation process.
+
 ## The timeline, and why a fence here is two fields (M-F1 to M-F5)
 
 One device-wide `MTLSharedEvent` owns submission completion. Every submission encodes
@@ -1180,6 +1185,12 @@ attachment, including a nil drawable's orphan target. `Present()` presents the c
 resize or vsync changes, publishes resized dimensions and services the capture boundary. It leaves the next
 frame unresolved. A present-only call acquires its own current drawable on demand before presenting it.
 This timing is an optimization candidate. It does not establish an FPS gain.
+
+The Cocoa C++ candidate exposes `IGpuSwapchainCapture` on its internal window device. A request
+changes which textures the layer can allocate at the next AppKit-owner present boundary. Copyability
+comes from the acquired texture itself, which can come from the earlier pool. Copy into a matching
+texture on the recording that bound the current frame. The copy follows the pending clear and completes
+with the submission fence. Its destination keeps the copied pixels across later swapchain resizes.
 
 **The layer configuration is the deleted Veldrid Metal backend's, field for field, with one exception.** `device`,
 `pixelFormat` (`BGRA8Unorm`, or its sRGB sibling if the seam ever grows a way to ask), `framebufferOnly = true`

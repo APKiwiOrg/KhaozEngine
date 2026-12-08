@@ -81,6 +81,8 @@ khaoz_status texture_update(khaoz_gpu_handle owner, khaoz_gpu_handle id, const k
 khaoz_status commands_copy_texture(khaoz_gpu_handle owner, khaoz_gpu_handle commands, khaoz_gpu_handle source_id,
                                    khaoz_gpu_handle target_id, const khaoz_gpu_texture_copy_desc* region,
                                    khaoz_gpu_refusal* refusal);
+khaoz_status commands_copy_swapchain_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                           khaoz_gpu_handle destination, khaoz_gpu_refusal* refusal);
 khaoz_status texture_try_map(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_handle fence_id, uint32_t mode,
                              khaoz_gpu_texture_mapping* mapping, khaoz_gpu_refusal* refusal);
 khaoz_status texture_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal);

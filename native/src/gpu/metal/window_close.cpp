@@ -90,6 +90,7 @@ void device::close_cocoa(khaoz_gpu_handle owner) {
             refuse_close(owner, "MTLCommandBuffer.renderCompletion", route().fault());
     if (const auto* operation = window_->finish_retirement(deadline))
         refuse_close(owner, operation, route().fault());
+    trace_.stop();
 
     if (window_->has_target())
         static_cast<void>(window_->withdraw());

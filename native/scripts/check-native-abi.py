@@ -509,6 +509,9 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(_Generic(&khaoz_gpu_device_drain_for_close, '
         'khaoz_status(KHAOZ_CALL *)(khaoz_gpu_handle, uint64_t, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-close-drain-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_frame_boundary_trace, '
+        'khaoz_status(KHAOZ_CALL *)(khaoz_gpu_handle, const char*, uint32_t*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-frame-boundary-trace-signature");',
         '_Static_assert(KHAOZ_GPU_WINDOW_VSYNC == 1, "gpu-window-vsync");',
         '_Static_assert(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE == 2, "gpu-window-drawable-available");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_KIND == 125, "gpu-reason-window-kind");',

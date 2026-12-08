@@ -426,6 +426,8 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaCloseRefusesFromANotificationGetter",
     "gpu.Metal.MetalWorkerBindsTheBorrowedFramebufferDuringResize",
     "gpu.Metal.MetalCocoaPendingResizeExcludesTheNextAcquireUntilApplied",
+    "gpu.Metal.MetalCocoaCaptureRequestDuringPresentGatesTheNextAcquire",
+    "gpu.Metal.MetalCocoaCaptureRefusesTheOrphanAndCopiesAfterRestore",
 }
 
 

@@ -61,4 +61,17 @@ TEST_SUITE("GpuFrameBoundary") {
         CHECK(fixture.refusal.expected_kind == abi_u32(KHAOZ_GPU_KIND_DEVICE));
         CHECK(fixture.refusal.actual_kind == abi_u32(KHAOZ_GPU_KIND_BUFFER));
     }
+
+    TEST_CASE("FrameBoundaryTraceRefusalPreservesTheArmOutput") {
+        frame_fixture fixture;
+        uint32_t consumed = UINT32_MAX;
+        CHECK(khaoz_gpu_device_frame_boundary_trace(fixture.owner, "trace.gputrace", &consumed, &fixture.refusal) ==
+              KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(fixture.refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
+        CHECK(fixture.refusal.subject == fixture.owner);
+        CHECK(consumed == UINT32_MAX);
+        CHECK(fixture.backend->advanced == 0);
+        REQUIRE(khaoz_gpu_device_frame_boundary(fixture.owner, &fixture.refusal) == KHAOZ_OK);
+        CHECK(fixture.backend->advanced == fixture.owner);
+    }
 }

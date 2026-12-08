@@ -60,13 +60,25 @@ void device::configure_presentation(khaoz_gpu_handle owner, const khaoz_gpu_pres
     window_->configure(config);
 }
 
-std::shared_ptr<const framebuffer> device::presentation_target(const recording& work, khaoz_gpu_handle token,
-                                                               std::shared_ptr<const framebuffer> requested) {
+void device::bind_framebuffer(recording& work, khaoz_gpu_handle token, std::shared_ptr<const framebuffer> requested,
+                              const khaoz_gpu_attachment_store_desc& stores) {
+    uint64_t binding_sequence{};
     if (window_ && window_->is_framebuffer(token)) {
         const std::lock_guard lock(state_);
-        return window_->bind_target(work);
+        requested = window_->bind_target(work);
+        binding_sequence = window_->sequence();
     }
-    return requested;
+    work.render.pass.bind(work, std::move(requested), stores);
+    if (binding_sequence != 0)
+        work.swapchain_binding_sequence = binding_sequence;
+}
+
+captured_frame device::copyable_frame(khaoz_gpu_handle owner) {
+    if (!cocoa_owner_)
+        gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
+                    "Metal swapchain capture requires a Cocoa window", owner);
+    const std::lock_guard lock(state_);
+    return window_->require_copyable();
 }
 
 void device::prepare_drawable_write(recording& work) {
@@ -114,10 +126,16 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
         backend_device::frame_boundary(owner);
         return;
     }
+    static_cast<void>(frame_boundary_trace(owner, nullptr));
+}
+
+bool device::frame_boundary_trace(khaoz_gpu_handle owner, const char* path) {
     const device_activity::lease active(activity_);
     require_call(owner);
     if (!active)
         gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
+    if (!cocoa_owner_)
+        gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Only Cocoa Metal can trace a frame", owner);
 
     std::optional<cocoa_host_call> host;
     const auto refuse_busy = [owner] {
@@ -164,6 +182,29 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
     }
     if (update && *update)
         window_->apply_configuration(*this);
+    return service_frame_trace(path);
+}
+
+bool device::service_frame_trace(const char* path) {
+    if (!trace_.active()) {
+        if (path != nullptr)
+            trace_.start(*queue_.get(), path);
+        return path != nullptr;
+    }
+    std::shared_ptr<const present_receipt> present;
+    std::shared_ptr<completion_signal> writer;
+    {
+        const std::lock_guard lock(state_);
+        present = window_->latest_present();
+        if (!pending_.empty())
+            writer = pending_.back()->completion;
+    }
+    if (writer)
+        static_cast<void>(writer->wait(DISPATCH_TIME_FOREVER));
+    if (present)
+        static_cast<void>(present->buffer_completed.wait(DISPATCH_TIME_FOREVER));
+    trace_.stop();
+    return false;
 }
 
 void window_frames::observe_retirement(MTL::Drawable& drawable, MTL::CommandBuffer& buffer,

@@ -43,6 +43,7 @@ decltype(vulkan::legacy::sampler_create) sampler_create;
 decltype(vulkan::legacy::texture_create) texture_create;
 decltype(vulkan::legacy::texture_update) texture_update;
 decltype(vulkan::legacy::commands_copy_texture) commands_copy_texture;
+decltype(vulkan::legacy::commands_copy_swapchain_color) commands_copy_swapchain_color;
 decltype(vulkan::legacy::texture_try_map) texture_try_map;
 decltype(vulkan::legacy::texture_unmap) texture_unmap;
 decltype(vulkan::legacy::commands_generate_mipmaps) commands_generate_mipmaps;

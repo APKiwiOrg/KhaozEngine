@@ -58,7 +58,7 @@ public sealed class MetalCandidateWindowFrameGpuTests
     [MetalWindowFixtureFact]
     public Task CloseDrainReportsOrdinaryDeviceLoss() => Run("close-drain-loss");
 
-    static Task Run(string scenario) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
+    internal static Task Run(string scenario) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
         new Dictionary<string, string?> { ["KE_METAL_FRAMES_IN_FLIGHT"] = "2" },
         MetalWindowFixtureFactAttribute.Fixture, "metal-window-frame", scenario);
 
@@ -87,7 +87,7 @@ public sealed class MetalCandidateWindowFrameGpuTests
                 byte[][] split = Render(host, split: true);
                 for (int i = 0; i < unsplit.Length; i++) Assert.Equal(unsplit[i], split[i]);
                 break;
-            default: throw new ArgumentException("Unknown Metal frame fixture scenario.", nameof(scenario));
+            default: MetalWindowCaptureGpuTests.RunScenario(host, scenario); break;
         }
         return 0;
     }

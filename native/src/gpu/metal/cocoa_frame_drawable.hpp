@@ -27,7 +27,12 @@ void require_cocoa_main_thread();
 void require_cocoa_frame_count(uint32_t frames);
 void configure_cocoa_drawable_layer(void* layer, MTL::Device&, std::optional<gpu::drawable_pixels>, uint32_t count,
                                     bool vsync, bool framebuffer_only);
-void update_cocoa_drawable_layer(void* layer, std::optional<gpu::drawable_pixels> extent, std::optional<bool> vsync);
+struct cocoa_layer_update {
+    std::optional<gpu::drawable_pixels> extent;
+    std::optional<bool> vsync;
+    std::optional<bool> framebuffer_only;
+};
+void update_cocoa_drawable_layer(void* layer, const cocoa_layer_update&);
 drawable_image next_cocoa_drawable(void* layer);
 void observe_cocoa_drawable_release(MTL::Drawable&, std::shared_ptr<std::atomic_bool>);
 

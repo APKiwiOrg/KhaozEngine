@@ -17,6 +17,7 @@ gpu.Abi.AttachmentClearStateRejectsTheWrongKind
 gpu.Abi.AttachmentClearStateRejectsAForeignRecording
 gpu.Abi.FrameBoundaryRejectsAStaleDevice
 gpu.Abi.FrameBoundaryRejectsAResourceHandle
+gpu.Abi.FrameBoundaryTraceRefusalPreservesTheArmOutput
 gpu.Abi.CapabilityDescriptionRoutesToTheOwner
 gpu.Abi.CapabilityDescriptionReportsDefaultBackendRefusal
 gpu.Abi.CapabilityDescriptionRejectsValidationReentry

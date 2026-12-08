@@ -8,7 +8,7 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_presentation_flag;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal sealed unsafe partial class CppMetalDevice
+internal unsafe partial class CppMetalDevice
 {
     CppMetalPresentationFramebuffer? _presentation;
     int _presentationOwnerThread;
@@ -44,8 +44,8 @@ internal sealed unsafe partial class CppMetalDevice
             ConfigurePresentation(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, nameof(ResizeSwapchain), w, h);
     }
 
-    void ConfigurePresentation(khaoz_gpu_presentation_field field, string operation,
-        uint width = 0, uint height = 0, bool vsync = false)
+    protected void ConfigurePresentation(khaoz_gpu_presentation_field field, string operation,
+        uint width = 0, uint height = 0, bool vsync = false, bool capture = false)
     {
         var request = new khaoz_gpu_presentation_config
         {
@@ -55,18 +55,13 @@ internal sealed unsafe partial class CppMetalDevice
             width = width,
             height = height,
             vsync = vsync ? 1u : 0u,
+            capture = capture ? 1u : 0u,
         };
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_device_configure_presentation(RequireHandle(), &request, &refusal), in refusal, operation);
     }
 
-    public void Present()
-    {
-        ulong device = RequireHandle();
-        if (_presentation is null) return;
-        khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_device_frame_boundary(device, &refusal), in refusal, nameof(Present));
-    }
+    public virtual void Present() => RequireLive();
 
     internal void InitializePresentation()
     {

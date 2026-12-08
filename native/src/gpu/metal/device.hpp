@@ -7,6 +7,7 @@
 #include "timeline.hpp"
 #include "uniform_upload.hpp"
 #include "window_frames.hpp"
+#include "window_trace.hpp"
 
 #include <condition_variable>
 #include <list>
@@ -35,12 +36,14 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     gpu::legacy_backend legacy_route() const noexcept override { return gpu::legacy_backend::metal_native; }
     void require_call(khaoz_gpu_handle owner) override;
     void frame_boundary(khaoz_gpu_handle owner) override;
+    bool frame_boundary_trace(khaoz_gpu_handle owner, const char* path);
     khaoz_gpu_presentation_snapshot read_presentation(khaoz_gpu_handle owner) override;
     void configure_presentation(khaoz_gpu_handle owner, const khaoz_gpu_presentation_config&) override;
     void prepare_window(std::unique_ptr<gpu::window_lease> lease, gpu::device_open_options, cocoa_frame_policy);
     khaoz_gpu_handle publish_window(const khaoz_gpu_device_desc& request);
-    std::shared_ptr<const framebuffer> presentation_target(const recording&, khaoz_gpu_handle,
-                                                           std::shared_ptr<const framebuffer>);
+    void bind_framebuffer(recording&, khaoz_gpu_handle, std::shared_ptr<const framebuffer>,
+                          const khaoz_gpu_attachment_store_desc&);
+    captured_frame copyable_frame(khaoz_gpu_handle owner);
     void prepare_drawable_write(recording&);
     std::shared_ptr<const present_receipt> latest_present();
     gpu::resolve_textures inspect_resolve(gpu::resolve_recording recording,
@@ -142,6 +145,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
                 std::span<const std::shared_ptr<fence>> fences);
     void submit_prefix(recording&);
     void schedule_window_present(khaoz_gpu_handle owner);
+    bool service_frame_trace(const char* path);
     void close_cocoa(khaoz_gpu_handle owner);
     void destroy_after_drain(khaoz_gpu_handle owner);
     void retire_completed(submissions& retired) noexcept;
@@ -156,6 +160,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     uint32_t uniform_alignment_{16};
     NS::SharedPtr<MTL::Device> device_;
     NS::SharedPtr<MTL::CommandQueue> queue_;
+    window_trace trace_;
     uniform_upload uniform_upload_;
     shader_cache programs_;
     std::shared_ptr<command_slots> slots_ = std::make_shared<command_slots>();

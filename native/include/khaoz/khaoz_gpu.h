@@ -1023,6 +1023,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle 
 /* Vulkan raw present and the Metal Cocoa boundary reserve queue admission and give the same refusal. */
 /* Bounded waits succeed with completed set to zero while the queue is reserved. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
+/* Cocoa Metal frame boundary with an optional null-terminated UTF-8 GPU trace path. */
+/* Writes arm_consumed on success. A live trace stops at the next successful boundary, including the legacy call. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary_trace(khaoz_gpu_handle device,
+                                                                        const char* output_path, uint32_t* arm_consumed,
+                                                                        khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);
 /* Waits only for submitted GPU commands before close, leaving the device open. */
@@ -1184,7 +1189,7 @@ enum khaoz_gpu_presentation_flag {
     KHAOZ_GPU_PRESENTATION_VSYNC = 1,
     KHAOZ_GPU_PRESENTATION_DRAWABLE = 2,
     KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED = 4,
-    /* The current drawable was created with transfer-source usage. */
+    /* The current drawable can be read as a copy source. */
     KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED = 8,
     KHAOZ_GPU_PRESENTATION_RECREATE_PENDING = 16,
     KHAOZ_GPU_PRESENTATION_SURFACE_LOST = 32,

@@ -9,7 +9,7 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal sealed unsafe partial class CppMetalDevice
+internal unsafe partial class CppMetalDevice
 {
     void IGpuCloseDrain.DrainForClose() => DrainForClose(ulong.MaxValue);
 

@@ -58,7 +58,7 @@ internal static unsafe class CppMetalWindowedDevice
             if (!fixture)
                 throw Unsupported(CandidateHeadlessOnly, host.Device.Window.Kind,
                     "The Metal candidate has not qualified Cocoa presentation.");
-            var device = new CppMetalDevice(token);
+            var device = new CppMetalWindowDevice(token);
             device.InitializePresentation();
             return new(device, null, null);
         }

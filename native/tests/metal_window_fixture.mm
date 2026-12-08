@@ -52,11 +52,21 @@
 @property(nonatomic) BOOL controlsPresentedHandler;
 @property(nonatomic) NSUInteger drawableSequence;
 @property(nonatomic, strong) ControlledMetalDrawable* observedDrawable;
+@property(nonatomic, strong) id<CAMetalDrawable> recycledDrawable;
+@property(nonatomic) BOOL traceActiveAtPresent;
 @end
 
 @implementation MetalReceiptLayer
+- (BOOL)holdDrawableForReuse {
+    self.recycledDrawable = [super nextDrawable];
+    return self.recycledDrawable != nil;
+}
+
 - (id<CAMetalDrawable>)nextDrawable {
-    auto drawable = [super nextDrawable];
+    auto drawable = self.recycledDrawable;
+    self.recycledDrawable = nil;
+    if (drawable == nil)
+        drawable = [super nextDrawable];
     if (drawable == nil || !self.controlsPresentedHandler)
         return drawable;
     auto* observed = [ControlledMetalDrawable new];
@@ -66,6 +76,16 @@
     return observed;
 }
 @end
+
+uint32_t KHAOZ_CALL khaoz_test_metal_hold_drawable_for_reuse(void* layer) {
+    @autoreleasepool {
+        return [(__bridge MetalReceiptLayer*)layer holdDrawableForReuse] ? 1u : 0u;
+    }
+}
+
+uint32_t KHAOZ_CALL khaoz_test_metal_trace_active_at_present(void* layer) {
+    return ((__bridge MetalReceiptLayer*)layer).traceActiveAtPresent ? 1u : 0u;
+}
 
 @interface MetalReceiptCommandBuffer : NSObject
 @property(nonatomic, strong) id<MTLCommandBuffer> commands;
@@ -81,6 +101,7 @@
     id<MTLDrawable> native = drawable;
     if (self.layer.controlsPresentedHandler)
         native = ((ControlledMetalDrawable*)drawable).nativeDrawable;
+    self.layer.traceActiveAtPresent = [MTLCaptureManager sharedCaptureManager].isCapturing;
     [self.commands presentDrawable:native];
     self.layer.scheduledPresent = metal_test_drawable_binding{
         drawable.drawableID, std::bit_cast<uintptr_t>((__bridge void*)self.commands.commandQueue)};

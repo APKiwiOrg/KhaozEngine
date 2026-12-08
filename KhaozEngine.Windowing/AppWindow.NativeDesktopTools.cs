@@ -15,8 +15,8 @@ public sealed partial class AppWindow
 
     unsafe NativeGestureFailure? ReadNativeGestureFailure()
     {
-        if (_nativeGestureFailure is null && !_nativeDisposing && !_nativeDisposed &&
-            Environment.CurrentManagedThreadId == _nativeOwner)
+        if (_nativeGestureFailure is null && !_disposing && !IsDisposed &&
+            Environment.CurrentManagedThreadId == _windowOwner)
         {
             khaoz_platform_gesture_status state;
             CheckNative(khaoz_platform_window_gesture_status(NativeWindow, &state), state.result, "read gesture status");

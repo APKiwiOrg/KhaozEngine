@@ -111,7 +111,8 @@ namespace KhaozEngine.Tests.Gpu
         internal Action? OnAcquireSwapchainFramebuffer { get; init; }
         public void ResizeSwapchain(uint w, uint h) => OnResizeSwapchain?.Invoke(w, h);
         public void Present() { }
-        public void Dispose() { }
+        internal Action? OnDispose { get; init; }
+        public void Dispose() => OnDispose?.Invoke();
     }
 
     /// <summary>Hands out the inert resource handles <see cref="FakeGpuDevice"/> is built on.</summary>

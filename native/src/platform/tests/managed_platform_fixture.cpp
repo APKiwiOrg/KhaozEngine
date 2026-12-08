@@ -93,6 +93,11 @@ KHAOZ_API SDL_WindowID KHAOZ_CALL ke_platform_fixture_window(const char* title) 
     return 0;
 }
 
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_visible(SDL_WindowID id) {
+    auto* window = SDL_GetWindowFromID(id);
+    return window != nullptr && (SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN) == 0;
+}
+
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_focus(SDL_WindowID id) {
     return SDL_SetKeyboardFocus(id == 0 ? nullptr : SDL_GetWindowFromID(id)) ? 1 : 0;
 }

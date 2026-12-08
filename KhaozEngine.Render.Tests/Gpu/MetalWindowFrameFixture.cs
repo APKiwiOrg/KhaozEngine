@@ -53,6 +53,12 @@ internal sealed unsafe class MetalWindowFrameFixture : IDisposable
             create(desc, token, error)).Device;
     }
 
+    internal void RefuseRegistryDetach()
+        => ((delegate* unmanaged[Cdecl]<void>)Export("khaoz_test_metal_refuse_registry_detach"))();
+
+    internal void Fault(CppMetalDevice device, int code)
+        => ((delegate* unmanaged[Cdecl]<ulong, int, void>)Export("khaoz_test_metal_fault_device"))(device.Identity, code);
+
     internal CAMetalLayer Layer => _layer;
 
     internal (ulong Drawable, nuint Queue) RecordedDrawable(CppMetalDevice device, IGpuCommandList commands)

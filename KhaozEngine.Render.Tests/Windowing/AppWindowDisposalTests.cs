@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Platform;
 using KhaozEngine.Tests.Gpu;
@@ -137,15 +139,23 @@ public sealed partial class AppWindowDisposalTests
         ThrowingConsumer Consumer() => new(Release, Query);
     }
 
-    [Fact]
-    public void ManagedTeardownFailureSurfacesAfterTheGpuCloseRetryCompletes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ManagedTeardownFailureSurfacesAfterTheGpuCloseRetryCompletes(bool metal)
     {
-        var pending = new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive, "Injected close result");
+        Exception pending = metal
+            ? new MetalPresentationException(MetalPresentationRefusal.QueueBusy, nameof(IDisposable.Dispose), "Injected close result")
+            : new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive, "Injected close result");
         var releaseFailure = new InvalidOperationException();
         bool canClose = false;
         bool hostAlive = true;
         using var inner = new SubmissionTestDevice(0) { AllowCommandList = true };
-        var device = new TeardownDevice(inner, () => { if (!canClose) throw pending; });
+        var device = new TeardownDevice(inner, () =>
+        {
+            Assert.Equal(!metal, GpuDeviceContext.LifecycleGateHeldForTests);
+            if (!canClose) throw pending;
+        }) { RequiresHostClose = metal };
         var context = new GpuDeviceContext(device, null, null,
             new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
         var commands = device.Factory.CreateCommandList();
@@ -200,8 +210,9 @@ public sealed partial class AppWindowDisposalTests
         }
     }
 
-    sealed class TeardownDevice(SubmissionTestDevice inner, Action dispose) : IGpuDevice
+    sealed class TeardownDevice(SubmissionTestDevice inner, Action dispose) : IGpuDevice, IGpuWindowHostClose
     {
+        public bool RequiresHostClose { get; init; }
         public GpuBackendKind Backend => inner.Backend;
         public GpuCapabilities Capabilities => inner.Capabilities;
         public IGpuResourceFactory Factory => inner.Factory;

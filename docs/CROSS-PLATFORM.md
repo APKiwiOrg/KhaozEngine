@@ -607,10 +607,11 @@ completes on the same queue. Run
 A fresh process enters the managed candidate on the
 AppKit main thread. For the fixture-owned layer, a command buffer proxy forwards the Metal present
 call and records the drawable and queue used for scheduling. Independent GPU gates distinguish the last writer's
-render completion from present-buffer completion. The rows also compare exact split and unsplit
+render completion from present-buffer completion. A separate retirement gate holds the exact
+drawable past both completions and lets a newer drawable retire across a resize. The rows also compare exact split and unsplit
 bytes, apply coalesced resize and VSync while an old present is in flight, and resize a real
-AppWindow. Its Cocoa extent keeps the open-time backing pixels until the test forwards the Silk
-framebuffer pixels as a resize request. These rows require
+AppWindow. Its Cocoa extent starts at the open-time backing pixels and updates when AppWindow
+forwards the Silk framebuffer resize. These rows require
 GPU work and layer readback. The window-system probe separately qualifies visible presentation.
 
 ### Metal Cocoa window-system probe
@@ -623,7 +624,10 @@ presentation timestamp. The probe pumps AppKit between a bounded number of frame
 records whether each drawable's handler returned a positive timestamp, returned zero, or
 had not run by the end of its observation window. The receipt records window visibility,
 screen and session state, layer geometry, the device class, the validation tier, and the
-last reached operation. It is a capability observation for the hosted profile.
+last reached operation. Hosted macos-26 has scheduled attached-layer frames with zero or absent
+presented timestamps. Its qualification covers acquisition, recording, scheduling and readback.
+Positive displayed presentation is checked on physical macOS.
+[Hosted probe run](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/47866428623)
 
 ### Vulkan window-system qualification
 

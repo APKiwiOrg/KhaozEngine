@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -11,7 +12,7 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_device_feature;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, IGpuDeviceDiagnosticConfiguration
+internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, IGpuDeviceDiagnosticConfiguration, IGpuWindowHostClose
 {
     readonly object _lifetime = new();
     ulong _handle;
@@ -121,6 +122,7 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
             {
                 lock (_lifetime)
                     _diagnostics = new(_diagnostics.SoftwareAdapter, LossDescription(in refusal));
+                if (_presentation is not null) Check(status, in refusal, nameof(Dispose));
             }
         }
         catch

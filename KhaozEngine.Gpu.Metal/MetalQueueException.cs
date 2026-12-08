@@ -18,10 +18,12 @@ public enum MetalQueueRefusal
 }
 
 /// <summary>A structured refusal from the native Metal queue.</summary>
-public sealed class MetalQueueException : InvalidOperationException
+public sealed class MetalQueueException : InvalidOperationException, IGpuCloseOutcome
 {
     internal MetalQueueException(MetalQueueRefusal reason, string command, string message) : base(message)
         => (Reason, Command) = (reason, command);
+
+    bool IGpuCloseOutcome.CloseInconclusive => false;
 
     /// <summary>The queue refusal.</summary>
     public MetalQueueRefusal Reason { get; }

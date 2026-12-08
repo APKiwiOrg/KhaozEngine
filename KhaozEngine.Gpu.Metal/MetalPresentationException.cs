@@ -9,10 +9,11 @@ internal enum MetalPresentationRefusal
     DeviceOwnedFramebuffer,
     QueueBusy,
     OwnerThreadRequired,
+    CloseInconclusive,
 }
 
 internal sealed class MetalPresentationException(MetalPresentationRefusal reason, string command, string message)
-    : InvalidOperationException(message)
+    : InvalidOperationException(message), IGpuCloseOutcome
 {
     public MetalPresentationRefusal Reason { get; } = reason;
     public string Command { get; } = command;
@@ -20,4 +21,9 @@ internal sealed class MetalPresentationException(MetalPresentationRefusal reason
     public ulong? SubjectHandle { get; init; }
     public ulong? RecordedSequence { get; init; }
     public ulong? CurrentSequence { get; init; }
+    public string? NativeOperation { get; init; }
+    public int? DeviceLossCode { get; init; }
+
+    bool IGpuCloseOutcome.CloseInconclusive => Command == nameof(IDisposable.Dispose)
+        && Reason is MetalPresentationRefusal.CloseInconclusive or MetalPresentationRefusal.QueueBusy;
 }

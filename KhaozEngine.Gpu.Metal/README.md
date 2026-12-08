@@ -98,20 +98,24 @@ capacity or driver error details.
 `SamplerBorderColor` carries the requested sampler description in `Sampler`.
 The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
 
-The C++ candidate checks Cocoa attachment admission on the AppKit main thread
-through the prepared window path. A missing host, wrong calling thread or unavailable layer
-reports its own `MetalBackendCreationRefusal`. After a successful attachment check,
-`CreateForWindow` reports `CandidateHeadlessOnly` while the candidate's close path is provisional.
-The internal window fixture exercises the candidate's stable borrowed framebuffer, lazy drawable
-acquisition, split recording and present through the ordinary managed command and device operations.
+The C++ candidate checks borrowed Cocoa attachment on the AppKit main thread through the
+prepared window path. A missing host, wrong calling thread or unavailable layer reports its own
+`MetalBackendCreationRefusal`. The public managed provider returns `CandidateHeadlessOnly`
+after admission while Cocoa presentation awaits qualification. The native candidate window
+fixture exercises a stable borrowed framebuffer, lazy acquisition and split recording through
+the ordinary command and device operations.
 Cocoa publishes backing pixels and availability on main. The owner applies queued resize and VSync
 requests at the present boundary. The swapchain extent starts at the host's backing pixels, and
 afterwards only `ResizeSwapchain` changes it, as in the control. A host scale or size change renews
 the drawable without resizing the swapchain. While a drawable is unavailable, the frame can still
 render into a private target and submit. Only the present is skipped.
-The fixture's typed presentation refusals carry the affected token when available. A stale
-frame includes the recorded and current sequences. Windowed disposal checks the AppKit owner
-thread before withdrawing the device handle.
+The typed presentation refusals carry the affected token when available. A stale frame includes
+the recorded and current sequences. Dispose the windowed context on AppKit main while its borrowed
+window remains alive. Close drains render work and the matching drawable retirements before
+returning the lease. If close is busy or inconclusive, `AppWindow` hides the window, keeps its
+context, and retries GPU close on the next owner-thread `Dispose`. A foreign host must likewise
+keep its window alive and retry on the owner thread. A definitive close reports any device fault
+after releasing the lease.
 Platform-owned AppWindow hosts require their own platform lease. See the
 [native window lease contract](../native/README.md) for attachment custody and frame receipts.
 

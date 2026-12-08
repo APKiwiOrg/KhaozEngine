@@ -77,13 +77,16 @@ public sealed partial class AppWindow
         try { _gpu?.Dispose(); }
         catch (GpuDiagnosticFailureException failure)
         {
+            bool surfaceFailure = _gpu?.Backend == GpuBackendKind.VulkanNative;
             foreach (var item in failure.Failures)
             {
-                if (item.Error is not IGpuCloseOutcome { CloseInconclusive: true }) continue;
+                if (item.Error is not IGpuCloseOutcome outcome) continue;
+                surfaceFailure = true;
+                if (!outcome.CloseInconclusive) continue;
                 HideWindowDuringClose();
                 ExceptionDispatchInfo.Throw(item.Error);
             }
-            if (_gpu?.Backend == GpuBackendKind.VulkanNative)
+            if (surfaceFailure)
                 _disposalFailure ??= ExceptionDispatchInfo.Capture(failure);
         }
         catch { }

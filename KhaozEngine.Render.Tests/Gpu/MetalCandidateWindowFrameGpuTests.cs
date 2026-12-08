@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
@@ -43,7 +44,10 @@ public sealed class MetalCandidateWindowFrameGpuTests
     public Task VsyncReenableAppliesAtTheOwnerBoundary() => Run("vsync-reenable");
 
     [MetalWindowFixtureFact]
-    public Task AppWindowResizeChangesTheExtentOnlyWhenForwarded() => Run("appwindow-resize");
+    public Task AppWindowResizeForwardsTheFramebufferExtent() => Run("appwindow-resize");
+
+    [MetalWindowFixtureFact]
+    public Task AppWindowRetainsTheHostUntilNativeCloseFinishes() => Run("appwindow-close");
 
     static Task Run(string scenario) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
         new Dictionary<string, string?> { ["KE_METAL_FRAMES_IN_FLIGHT"] = "2" },
@@ -65,6 +69,7 @@ public sealed class MetalCandidateWindowFrameGpuTests
             case "resize": VerifyResize(host); break;
             case "vsync-reenable": VerifyVsyncReenable(host); break;
             case "appwindow-resize": VerifyAppWindowResize(host); break;
+            case "appwindow-close": VerifyAppWindowClose(host); break;
             case "split":
                 byte[][] unsplit = Render(host, split: false);
                 byte[][] split = Render(host, split: true);
@@ -299,6 +304,12 @@ public sealed class MetalCandidateWindowFrameGpuTests
         silk.Initialize();
         nint cocoa = silk.Native?.Cocoa ?? throw new InvalidOperationException("No Cocoa window.");
         var startup = silk.FramebufferSize;
+        var request = new GpuWindowedDeviceRequest(new(GpuWindowKind.Cocoa, cocoa), (uint)startup.X,
+            (uint)startup.Y, SyncToVerticalBlank: true);
+        var provisional = Assert.Throws<MetalBackendCreationUnsupportedException>(
+            () => new CppMetalProvider().CreateForWindow(in request));
+        Assert.Equal(MetalBackendCreationRefusal.CandidateHeadlessOnly, provisional.Reason);
+        Assert.Equal(GpuWindowKind.Cocoa, provisional.WindowKind);
         using var device = host.OpenAttached(cocoa, (uint)startup.X, (uint)startup.Y);
         using var app = new AppWindow(silk, device);
         var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
@@ -314,18 +325,61 @@ public sealed class MetalCandidateWindowFrameGpuTests
         Assert.Equal(96, app.WindowWidth);
         Assert.Equal(72, app.WindowHeight);
         Assert.NotEqual(startup, pixels);
-        Assert.Equal((uint)startup.X, framebuffer.Width);
-        Assert.Equal((uint)startup.Y, framebuffer.Height);
-        Assert.Equal((double)startup.X, layer.DrawableSize().Width);
-
-        // This AppWindow constructor installs no FramebufferResize hook, so the test forwards the size itself.
-        device.ResizeSwapchain((uint)pixels.X, (uint)pixels.Y);
-        device.Present();
         Assert.Equal((uint)pixels.X, framebuffer.Width);
         Assert.Equal((uint)pixels.Y, framebuffer.Height);
         Assert.Equal((double)pixels.X, layer.DrawableSize().Width);
         Assert.Equal((double)pixels.Y, layer.DrawableSize().Height);
         Assert.Equal(0ul, device.ReadPresentation().acquisitions);
+    }
+
+    [SupportedOSPlatform("macos")]
+    static void VerifyAppWindowClose(MetalWindowFrameFixture fixture)
+    {
+        using var device = fixture.Open();
+        var silk = DispatchProxy.Create<IWindow, CloseHost>();
+        var host = (CloseHost)(object)silk;
+        var app = new AppWindow(silk, device);
+        const int deviceFailure = 7;
+        fixture.Fault(device, deviceFailure);
+        fixture.RefuseRegistryDetach();
+
+        var pending = Assert.Throws<MetalPresentationException>(app.Dispose);
+        Assert.Equal(MetalPresentationRefusal.CloseInconclusive, pending.Reason);
+        Assert.Equal(nameof(IDisposable.Dispose), pending.Command);
+        Assert.Equal(device.Identity, pending.SubjectHandle);
+        Assert.Equal(GpuWindowKind.Cocoa, pending.WindowKind);
+        Assert.Equal("detach_device", pending.NativeOperation);
+        Assert.Equal(deviceFailure, pending.DeviceLossCode);
+        Assert.True(host.Alive);
+        Assert.False(host.Visible);
+
+        var transport = Assert.Throws<GpuDiagnosticFailureException>(app.Dispose);
+        var closed = Assert.Single(transport.Failures);
+        Assert.Equal("gpu.context.dispose.native", closed.Stage);
+        var loss = Assert.IsType<MetalQueueException>(closed.Error);
+        Assert.Equal(MetalQueueRefusal.DeviceLost, loss.Reason);
+        Assert.Equal(deviceFailure, loss.DriverErrorCode);
+        Assert.False(host.Alive);
+        Assert.Equal(khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE, NativePresentationStatus(device.Identity));
+        app.Dispose();
+    }
+
+    public class CloseHost : DispatchProxy
+    {
+        internal bool Alive { get; private set; } = true;
+        internal bool Visible { get; private set; } = true;
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            switch (method?.Name)
+            {
+                case "add_FramebufferResize": return null;
+                case "get_WindowState": return WindowState.Normal;
+                case "set_IsVisible": Visible = (bool)args![0]!; return null;
+                case nameof(IDisposable.Dispose): Alive = false; return null;
+                default: throw new InvalidOperationException(method?.Name);
+            }
+        }
     }
 
     [SupportedOSPlatform("macos")]

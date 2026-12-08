@@ -46,6 +46,7 @@ internal static unsafe class CppMetalWindowedDevice
     {
         NativeGpuApi.Require();
         var request = BuildRequest(in host);
+        if (!fixture) request.flags |= (uint)KHAOZ_GPU_WINDOW_ADMISSION_ONLY;
         ulong token;
         khaoz_gpu_refusal refusal;
         int status = create(&request, &token, &refusal);
@@ -55,7 +56,8 @@ internal static unsafe class CppMetalWindowedDevice
         try
         {
             if (!fixture)
-                throw new InvalidOperationException("Cocoa admission returned success for a swapchain request.");
+                throw Unsupported(CandidateHeadlessOnly, host.Device.Window.Kind,
+                    "The Metal candidate has not qualified Cocoa presentation.");
             var device = new CppMetalDevice(token);
             device.InitializePresentation();
             return new(device, null, null);

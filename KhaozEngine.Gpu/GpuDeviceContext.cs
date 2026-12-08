@@ -15,7 +15,7 @@ namespace KhaozEngine.Gpu
     /// </para>
     /// </summary>
     /// <remarks>
-    /// Device creation and disposal are serialized process-wide behind a single static gate, on every backend.
+    /// The process-wide gate serializes device lifetime operations that share loader state.
     /// Concurrent device creation races the Vulkan loader's dispatch setup: on Mesa 25.2.8 lavapipe under
     /// full test-suite parallelism, two threads simultaneously inside <c>vkCreateDevice</c> /
     /// <c>vkGetDeviceQueue</c> made the loader see a just-created device as invalid and abort. Creation and
@@ -23,8 +23,7 @@ namespace KhaozEngine.Gpu
     /// </remarks>
     public sealed partial class GpuDeviceContext : IDisposable
     {
-        // Serializes device creation and disposal across every thread and every backend. See the class remarks
-        // for why: it closes the concurrent-device-creation race that aborts the Vulkan loader on lavapipe.
+        // Serializes device lifetime operations that can race the Vulkan loader's dispatch setup.
         static readonly object _lifecycleGate = new();
 
         static readonly ILogger log = Log.For<GpuDeviceContext>();
@@ -322,27 +321,37 @@ namespace KhaozEngine.Gpu
         public void Dispose()
         {
             if (!_ownsDevice) return;
-            lock (_lifecycleGate)
+            RunDeviceClose(GpuDevice, DisposeDevice);
+        }
+
+        static void RunDeviceClose(IGpuDevice device, Action close)
+        {
+            if (device is IGpuWindowHostClose { RequiresHostClose: true })
+                close();
+            else
+                lock (_lifecycleGate) close();
+        }
+
+        void DisposeDevice()
+        {
+            // Latch the device first so any later straggling drain from a
+            // resource wrapper disposed after this context no-ops instead of waiting on a dead device.
+            // Through IGpuDeviceLifecycle rather than a cast to any one implementation, which is what keeps
+            // this context free of every backend. A device with nothing to latch skips it.
+            var failures = System.Collections.Immutable.ImmutableArray.CreateBuilder<GpuDiagnosticFailure>();
+            void Release(string stage, Action release)
             {
-                // Latch the device first (still inside the gate) so any later straggling drain from a
-                // resource wrapper disposed after this context no-ops instead of waiting on a dead device.
-                // Through IGpuDeviceLifecycle rather than a cast to any one implementation, which is what keeps
-                // this context free of every backend. A device with nothing to latch skips it.
-                var failures = System.Collections.Immutable.ImmutableArray.CreateBuilder<GpuDiagnosticFailure>();
-                void Release(string stage, Action release)
+                try { release(); }
+                catch (Exception error)
                 {
-                    try { release(); }
-                    catch (Exception error)
-                    {
-                        if (error is GpuDiagnosticFailureException transport) failures.AddRange(transport.Failures);
-                        else failures.Add(new(stage, error));
-                    }
+                    if (error is GpuDiagnosticFailureException transport) failures.AddRange(transport.Failures);
+                    else failures.Add(new(stage, error));
                 }
-                Release("gpu.context.dispose.mark", () => (GpuDevice as IGpuDeviceLifecycle)?.MarkDeviceDisposed());
-                // Backend teardown retains its own drain and liveness prerequisites.
-                Release("gpu.context.dispose.native", GpuDevice.Dispose);
-                if (failures.Count != 0) throw new GpuDiagnosticFailureException(failures.ToImmutable());
             }
+            Release("gpu.context.dispose.mark", () => (GpuDevice as IGpuDeviceLifecycle)?.MarkDeviceDisposed());
+            // Backend teardown retains its own drain and liveness prerequisites.
+            Release("gpu.context.dispose.native", GpuDevice.Dispose);
+            if (failures.Count != 0) throw new GpuDiagnosticFailureException(failures.ToImmutable());
         }
     }
 }

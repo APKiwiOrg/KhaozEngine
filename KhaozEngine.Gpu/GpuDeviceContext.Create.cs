@@ -305,10 +305,7 @@ namespace KhaozEngine.Gpu
         {
             try
             {
-                lock (_lifecycleGate)
-                {
-                    device.Dispose();
-                }
+                RunDeviceClose(device, device.Dispose);
             }
             catch (Exception ex)
             {

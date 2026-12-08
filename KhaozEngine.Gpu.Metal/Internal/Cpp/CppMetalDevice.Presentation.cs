@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -12,6 +13,8 @@ internal sealed unsafe partial class CppMetalDevice
     CppMetalPresentationFramebuffer? _presentation;
     int _presentationOwnerThread;
     bool _presentationDisposing;
+
+    bool IGpuWindowHostClose.RequiresHostClose => _presentation is not null;
 
     public IGpuFramebuffer? SwapchainFramebuffer => _presentation;
 
@@ -69,7 +72,7 @@ internal sealed unsafe partial class CppMetalDevice
     {
         var snapshot = ReadPresentation();
         if (snapshot.framebuffer == 0)
-            throw new InvalidOperationException("The Metal window fixture did not publish a framebuffer.");
+            throw new InvalidOperationException("The Metal window device did not publish a framebuffer.");
         _syncToVerticalBlank = (snapshot.flags & (uint)KHAOZ_GPU_PRESENTATION_VSYNC) != 0;
         _presentationOwnerThread = Environment.CurrentManagedThreadId;
         _presentation = new(this, in snapshot);

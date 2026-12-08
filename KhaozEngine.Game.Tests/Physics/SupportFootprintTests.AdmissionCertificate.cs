@@ -3,7 +3,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
@@ -18,7 +18,7 @@ public partial class SupportFootprintTests
         using var counters = new WorldFormCounters();
         foreach (string name in new[] { "stairs box", "stairs hull", "hidden crate" })
         {
-            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name));
+            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name), useJolt: true);
             SupportQueryDiagnostics.Reset();
             SupportSample cold = scene.Find();
             long coldCertified = SupportQueryDiagnostics.Snapshot().AdmissionCertificates;
@@ -37,7 +37,7 @@ public partial class SupportFootprintTests
         // refuses or drops, or the reverse, changes a member, the member count or the status against the reference.
         foreach (SupportCostRow row in CostRows())
         {
-            using var scene = new WorldFormScene(row);
+            using var scene = new WorldFormScene(row, useJolt: true);
             scene.Checked($"{row.Name} cold", out _);
             scene.Checked($"{row.Name} warm", out _);
             scene.CheckedFootprint($"{row.Name} raw members");
@@ -51,7 +51,10 @@ public partial class SupportFootprintTests
     public void StairsFindCertifiesEveryAdmittedRiser()
     {
         using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "stairs box"));
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "stairs box"), useJolt: true);
+        var world = (JoltPhysicsWorld)scene.Physics;
+        var placed = world.InstalledStatics.Keys.Order()
+            .SelectMany(id => JoltBoxPolygons(world, new StaticHandle(id))).ToArray();
         using IPhysicsQueryLease lease = scene.AcquireLease();
         SupportSample cold = scene.Find(lease);
         SupportFootprintRequest request = FootSupport.DescribeFootprint(scene.Query);
@@ -60,23 +63,23 @@ public partial class SupportFootprintTests
         long passing = 0, riserExtrema = 0;
         int risers = 0;
         var polygon = new SupportPolygon();
-        foreach (StaticHandle owner in scene.Owners())
-            foreach (InstalledSupportWorldFace face in scene.Form(owner) is { } form
-                ? form.Leaves.ToArray().SelectMany(leaf => leaf.Faces.ToArray()) : [])
-            {
-                polygon.Bind(owner, face);
-                bool certified = AdmitsAsReference(polygon, request, $"owner {owner.Value} face {face.ElementId}",
-                    out _);
-                Admit(polygon, request, reference: true, out _, out SupportQueryCounts kernel);
-                Admit(polygon, request, reference: false, out _, out SupportQueryCounts optimized);
-                passing += optimized.PolygonOperands;
-                bool riser = face.Orientation == GeometrySign.Zero && optimized.PolygonOperands == 1;
-                Assert.True(riser == certified, $"owner {owner.Value} face {face.ElementId}: certified {certified}.");
-                if (!riser) continue;
-                risers++;
-                riserExtrema += kernel.Extrema;
-                Assert.Equal(0, optimized.Extrema);
-            }
+        foreach (SupportPolygon source in placed)
+        {
+            var owner = source.Static;
+            var face = new InstalledSupportWorldFace(source, []);
+            polygon.BindRepresented(owner, face);
+            bool certified = AdmitsAsReference(polygon, request, $"owner {owner.Value} face {face.ElementId}",
+                out _);
+            Admit(polygon, request, reference: true, out _, out SupportQueryCounts kernel);
+            Admit(polygon, request, reference: false, out _, out SupportQueryCounts optimized);
+            passing += optimized.PolygonOperands;
+            bool riser = face.Orientation == GeometrySign.Zero && optimized.PolygonOperands == 1;
+            Assert.Equal(riser, certified);
+            if (!riser) continue;
+            risers++;
+            riserExtrema += kernel.Extrema;
+            Assert.Equal(0, optimized.Extrema);
+        }
         Assert.Equal(4, risers);
         Assert.True(riserExtrema > 0);
 

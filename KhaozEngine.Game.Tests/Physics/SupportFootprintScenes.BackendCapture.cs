@@ -143,34 +143,4 @@ public partial class SupportFootprintTests
 
     internal static IReadOnlyDictionary<int, (BepuPhysics.StaticHandle Handle, BepuPhysics.Collidables.TypedIndex Shape)> HandlesOf(BepuPhysicsWorld world) =>
         world.StaticHandlesForTests;
-
-    static List<SupportPolygon> CapturedPolygons(SupportFootprintScene scene, SupportFootprintRequest request)
-    {
-        var simulation = scene.World.SimulationForTests;
-        var handles = scene.World.StaticHandlesForTests;
-        var polygons = new List<SupportPolygon>();
-        var pool = new SupportPolygonPool();
-        var scratch = new CapsuleFeatureCaptureScratch();
-        var leaves = new List<CapsuleFeaturePolyhedron>();
-        Assert.True(SupportFootprintBounds.TryCreate(request, out var bounds));
-        foreach (var (owner, installed) in handles)
-        {
-            simulation.Statics.GetDescription(installed.Handle, out StaticDescription description);
-            if (SupportNeighborhoodMesh.IsMesh(description.Shape))
-                Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodMesh.Polygons(simulation,
-                    description.Shape, description.Pose, new StaticHandle(owner), FeaturePoint.Exact(new Vector3(0, bounds.Minimum.Y, 0)),
-                    FeaturePoint.Exact(new Vector3(0, bounds.Maximum.Y, 0)),
-                    [bounds.Minimum.X, bounds.Minimum.Y, bounds.Minimum.Z],
-                    [bounds.Maximum.X, bounds.Maximum.Y, bounds.Maximum.Z], GeometryInterval.Exact(1), [], pool, polygons, exactZeroProducts: true));
-            else
-            {
-                scratch.Reset();
-                Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodPolyhedra.Capture(simulation,
-                    description.Shape, description.Pose, scratch, leaves));
-                foreach (var leaf in leaves) SupportPolygons.Polygons(new StaticHandle(owner), leaf, pool, polygons, footprint: true);
-            }
-        }
-        Assert.NotEmpty(polygons);
-        return polygons;
-    }
 }

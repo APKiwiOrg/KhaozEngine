@@ -3,7 +3,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
@@ -16,11 +16,13 @@ public partial class SupportFootprintTests
     public void RejectedPolygonsBeginNoOperands()
     {
         using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat box"));
+        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat box"), useJolt: true);
+        var world = (JoltPhysicsWorld)scene.Physics;
+        var owner = new StaticHandle(Assert.Single(world.InstalledStatics.Keys));
+        InstalledSupportWorldFace[] faces =
+            [.. JoltBoxPolygons(world, owner).Select(polygon => new InstalledSupportWorldFace(polygon, []))];
         using IPhysicsQueryLease lease = scene.AcquireLease();
         SupportSample cold = scene.Find(lease);
-        InstalledSupportWorldFace[] faces = [.. scene.Form(scene.Owners().Single())!.Leaves.ToArray()
-            .SelectMany(leaf => leaf.Faces.ToArray())];
         SupportFootprintRequest request = FootSupport.DescribeFootprint(scene.Query);
         Assert.True(SupportFootprintBounds.TryCreate(request, out SupportFootprintBounds bounds));
         Assert.True(SupportFootprintBounds.TryColumn(request, out double bottom, out double top));
@@ -50,7 +52,7 @@ public partial class SupportFootprintTests
         using var counters = new WorldFormCounters();
         foreach (string name in new[] { "stairs box", "hidden crate" })
         {
-            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name));
+            using var scene = new WorldFormScene(CostRows().Single(row => row.Name == name), useJolt: true);
             SupportQueryDiagnostics.Reset();
             SupportSample cold = scene.Find();
             long coldRejects = SupportQueryDiagnostics.Snapshot().PrefilterRejects;
@@ -69,7 +71,7 @@ public partial class SupportFootprintTests
         // Positive or Unresolved into Negative changes a mask or the result status against the reference.
         foreach (SupportCostRow row in CostRows())
         {
-            using var scene = new WorldFormScene(row);
+            using var scene = new WorldFormScene(row, useJolt: true);
             scene.Checked($"{row.Name} cold", out _);
             scene.Checked($"{row.Name} warm", out _);
             scene.CheckedFootprint($"{row.Name} raw members");

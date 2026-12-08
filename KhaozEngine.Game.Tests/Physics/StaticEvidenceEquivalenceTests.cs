@@ -78,6 +78,55 @@ public class StaticEvidenceEquivalenceTests
         }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(64)]
+    public void SelectedCaptureStopsAtTheExactAuthoredPrefixAfterRebase(int shift)
+    {
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        Vector3[] vertices = [new(1, 1, 1), new(2, 1, 1), new(1, 1, 2)];
+        var mesh = new TriangleMeshShape(vertices, [0, 1, 2]);
+        StaticHandle hidden = world.AddStatic(mesh, Pose.Identity);
+        Vector3 firstOffset = new(4, 0, 0), secondOffset = new(8, 0, 0);
+        StaticHandle first = world.AddStatic(mesh, Pose.At(firstOffset));
+        StaticHandle second = world.AddStatic(mesh, Pose.At(secondOffset));
+        using var view = world.CreateQueryViewExcludingStatics([hidden]);
+        var origin = new Vector3(shift, shift, -shift);
+        if (shift != 0) world.Rebase(origin);
+        using var lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
+        var evidence = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(view);
+        var expected = new[] { (first, firstOffset), (second, secondOffset) };
+        int visited = 0;
+        bool stop = true;
+
+        Assert.Equal(origin, lease.Origin);
+        Assert.Equal(PhysicsEvidenceStatus.CapacityExceeded,
+            evidence.CaptureStaticEvidence(lease, -origin, new Vector3(12) - origin, 8, Visit));
+        Assert.Equal(1, visited);
+
+        visited = 0;
+        stop = false;
+        Assert.Equal(PhysicsEvidenceStatus.Complete,
+            evidence.CaptureStaticEvidence(lease, -origin, new Vector3(12) - origin, 8, Visit));
+        Assert.Equal(expected.Length, visited);
+
+        bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+        {
+            Assert.InRange(visited, 0, expected.Length - 1);
+            var (owner, offset) = expected[visited++];
+            Assert.Equal(new PhysicsEvidenceFace(owner, 0, 0, PhysicsEvidenceKind.Triangle, default, 0, 0), face);
+            var a = Point(vertices[0] + offset - origin);
+            var b = Point(vertices[1] + offset - origin);
+            var c = Point(vertices[2] + offset - origin);
+            Assert.Equal(3, points.Length);
+            var actual = (points[0], points[1], points[2]);
+            Assert.True(actual == (a, b, c) || actual == (b, c, a) || actual == (c, a, b));
+            return !stop;
+        }
+
+        static PhysicsEvidencePoint Point(Vector3 v) => new(v.X, v.Y, v.Z);
+    }
+
     // Box corners are compression-grid endpoints, so every authored coordinate is exact on Jolt. Distinct corner
     // triples keep all 32 faces, because Jolt omits exact duplicates.
     static TriangleMeshShape EndpointMesh()

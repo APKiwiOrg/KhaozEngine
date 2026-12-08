@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
@@ -349,17 +350,57 @@ public sealed class InstalledShapeQueryTests
         using IPhysicsWorldQueryView view = ((IPhysicsWorld)world).CreateQueryViewExcludingStatics([old]);
         Vector3 start = 3 * Vector3.UnitY;
         Assert.False(view.Raycast(start, -Vector3.UnitY, 5, out _));
+        AssertCapture(null, Vector3.Zero);
         world.RemoveStatic(old);
+        AssertCapture(null, Vector3.Zero);
         StaticHandle replacement = world.AddStatic(box, Pose.Identity);
         Assert.NotEqual(old, replacement);
         Assert.True(view.Raycast(start, -Vector3.UnitY, 5, out RayHit hit));
         Assert.Equal(replacement, hit.Body);
+        AssertCapture(replacement, Vector3.Zero);
+        Vector3 origin = new(0, 0.5f, 0);
+        world.Rebase(origin);
+        AssertCapture(replacement, origin);
         view.Dispose();
-        Assert.True(world.Raycast(start, -Vector3.UnitY, 5, out _));
+        Assert.True(world.Raycast(start - origin, -Vector3.UnitY, 5, out _));
 
         using IPhysicsWorldQueryView active = ((IPhysicsWorld)world).CreateQueryViewExcludingStatics([]);
         world.Dispose();
         Assert.Same(world, active.SourceWorld);
         Assert.Throws<ObjectDisposedException>(() => active.Raycast(start, -Vector3.UnitY, 5, out _));
+
+        void AssertCapture(StaticHandle? expectedOwner, Vector3 expectedOrigin)
+        {
+            using var lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
+            Assert.Equal(expectedOrigin, lease.Origin);
+            var evidence = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(view);
+            var corners = new HashSet<PhysicsEvidencePoint>();
+            int faces = 0;
+            Assert.Equal(PhysicsEvidenceStatus.Complete,
+                evidence.CaptureStaticEvidence(lease, new(-2), new(2), 8, Visit));
+            Assert.Equal(expectedOwner.HasValue ? 6 : 0, faces);
+            if (expectedOwner.HasValue)
+            {
+                PhysicsEvidencePoint[] expected =
+                [
+                    new(-1, -1 - expectedOrigin.Y, -1), new(-1, -1 - expectedOrigin.Y, 1),
+                    new(1, -1 - expectedOrigin.Y, -1), new(1, -1 - expectedOrigin.Y, 1),
+                    new(-1, 1 - expectedOrigin.Y, -1), new(-1, 1 - expectedOrigin.Y, 1),
+                    new(1, 1 - expectedOrigin.Y, -1), new(1, 1 - expectedOrigin.Y, 1),
+                ];
+                Assert.Equal(expected, corners.OrderBy(p => p.Y).ThenBy(p => p.X).ThenBy(p => p.Z));
+            }
+
+            bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+            {
+                Assert.Equal(expectedOwner, face.Static);
+                Assert.Equal(0, face.Leaf);
+                Assert.Equal(PhysicsEvidenceKind.SolidPolygon, face.Kind);
+                Assert.Equal(4, points.Length);
+                foreach (var point in points) corners.Add(point);
+                faces++;
+                return true;
+            }
+        }
     }
 }

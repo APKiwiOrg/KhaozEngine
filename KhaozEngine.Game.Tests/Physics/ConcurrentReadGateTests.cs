@@ -139,50 +139,47 @@ public sealed class ConcurrentReadGateTests
     }
 
     [Fact]
-    public void RefusalsInsideTheGateLeaveNoReaderAndReturnTheirScratch()
+    public void RefusalAfterAQueuedViewDisposalLeavesNoReader()
     {
-        var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        world.AddStatic(Box, Pose.At(new Vector3(2f, 0f, 0f)));
+        using var view = world.CreateQueryViewExcludingStatics([]);
+        var source = (IPhysicsQueryLeaseSource)view;
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var readerQueued = new ManualResetEventSlim();
+        world.ObserveQueuedReaderForTests(readerQueued.Set);
+        BoundedThread holder = BoundedThread.Start(() =>
+        {
+            using var lease = world.AcquireQueryReadLease();
+            Assert.True(world.SweepCapsule(Capsule, Pose.Identity, Vector3.UnitX, 8f, out _));
+            held.Set();
+            BoundedThread.Await(release);
+        });
+        BoundedThread? disposer = null, racer = null;
+        Exception? coordinatorFailure = null;
         try
         {
-            world.AddStatic(Box, Pose.At(new Vector3(2f, 0f, 0f)));
-            QueryGate gate = Gate(world);
-            IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
-            var source = (IPhysicsQueryLeaseSource)view;
-            using var held = new ManualResetEventSlim();
-            using var release = new ManualResetEventSlim();
-            // A held lease keeps the view's disposal queued, so an acquisition that passed the view's first check
-            // waits behind it and is refused by the second check once admitted.
-            BoundedThread holder = BoundedThread.Start(() =>
-            {
-                using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-                Assert.True(world.SweepCapsule(Capsule, Pose.Identity, Vector3.UnitX, 8f, out _));
-                held.Set();
-                BoundedThread.Await(release);
-            });
-            BoundedThread? disposer = null, racer = null;
-            try
-            {
-                BoundedThread.Await(held);
-                disposer = BoundedThread.Start(view.Dispose);
-                BoundedThread.Until(() => gate.WaitingWriters == 1);
-                racer = BoundedThread.Start(() => Assert.Throws<ObjectDisposedException>(source.AcquireQueryReadLease));
-                BoundedThread.Until(() => gate.WaitingReaders == 1);
-            }
-            finally { release.Set(); }
-            holder.Join();
-            disposer!.Join();
-            racer!.Join();
-            Assert.Equal(0, gate.ActiveReaders);
-            Assert.NotEmpty(gate.ScratchPool.Constructed());
-            Assert.Equal(gate.ScratchPool.Constructed().Length, gate.ScratchPool.IdleCount);
-
-            world.Dispose();
-            Assert.Throws<ObjectDisposedException>(world.AcquireQueryReadLease);
-            Assert.Equal(0, gate.ActiveReaders);
-            // Disposal is a writer even on a disposed world, so a leaked reader interval would hold it out.
-            BoundedThread.Start(world.Dispose).Join();
+            BoundedThread.Await(held);
+            disposer = BoundedThread.Start(view.Dispose);
+            Assert.True(world.WaitForQueuedWriter(BoundedThread.Timeout));
+            racer = BoundedThread.Start(() => Assert.Throws<ObjectDisposedException>(source.AcquireQueryReadLease));
+            BoundedThread.Await(readerQueued);
         }
-        finally { world.Dispose(); }
+        catch (Exception error)
+        {
+            coordinatorFailure = error;
+        }
+        finally
+        {
+            release.Set();
+            try { BoundedThread.JoinAll(coordinatorFailure, holder, disposer, racer); }
+            finally { world.ObserveQueuedReaderForTests(null); }
+        }
+
+        BoundedThread.Start(world.Dispose).Join();
+        Assert.Throws<ObjectDisposedException>(world.AcquireQueryReadLease);
+        BoundedThread.Start(world.Dispose).Join();
     }
 
     [Theory]
@@ -245,10 +242,11 @@ public sealed class ConcurrentReadGateTests
     [Fact]
     public void AQueuedWriterAndANestedQueryInsideAnActiveReaderBothComplete()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Box, Pose.At(new Vector3(2f, 0f, 0f)));
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
-        QueryGate gate = Gate(world);
+        using var readerQueued = new ManualResetEventSlim();
+        world.ObserveQueuedReaderForTests(readerQueued.Set);
         using var held = new ManualResetEventSlim();
         using var queued = new ManualResetEventSlim();
         using var nested = new ManualResetEventSlim();
@@ -257,6 +255,7 @@ public sealed class ConcurrentReadGateTests
         StaticHandle written = default;
         RayHit late = default;
         BoundedThread? writer = null, newcomer = null;
+        Exception? coordinatorFailure = null;
         BoundedThread reader = BoundedThread.Start(() =>
         {
             using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
@@ -276,9 +275,9 @@ public sealed class ConcurrentReadGateTests
         {
             BoundedThread.Await(held);
             writer = BoundedThread.Start(() => written = world.AddStatic(Box, Pose.At(new Vector3(1f, 0f, 0f))));
-            BoundedThread.Until(() => gate.WaitingWriters == 1);
+            Assert.True(world.WaitForQueuedWriter(BoundedThread.Timeout));
             newcomer = BoundedThread.Start(() => Assert.True(world.Raycast(Vector3.Zero, Vector3.UnitX, 8f, out late)));
-            BoundedThread.Until(() => gate.WaitingReaders == 1);
+            BoundedThread.Await(readerQueued);
             queued.Set();
             BoundedThread.Await(nested);
             Assert.True(writer.IsAlive);
@@ -287,10 +286,17 @@ public sealed class ConcurrentReadGateTests
             Assert.Throws<InvalidOperationException>(shared!.AssertCurrent);
             Assert.Throws<InvalidOperationException>(shared.Dispose);
         }
-        finally { queued.Set(); release.Set(); }
-        reader.Join();
-        writer!.Join();
-        newcomer!.Join();
+        catch (Exception error)
+        {
+            coordinatorFailure = error;
+        }
+        finally
+        {
+            queued.Set();
+            release.Set();
+            try { BoundedThread.JoinAll(coordinatorFailure, reader, writer, newcomer); }
+            finally { world.ObserveQueuedReaderForTests(null); }
+        }
         // The new reader queued behind the writer, so it sees the writer's static.
         Assert.Equal(written, late.Body);
     }

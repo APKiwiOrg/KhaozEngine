@@ -5,7 +5,6 @@ using System.Numerics;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using CompoundChild = KhaozEngine.Physics.CompoundChild;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
@@ -187,11 +186,39 @@ public sealed class CertifiedCompoundSweepTests
     }
 
     [Fact]
-    public void LegacyCompoundBoxRetainsItsLeafProofAndRigidCancellationRefusal()
+    public void CompoundBoxContainsTheSplitEntryAndProvesTheSeparatedPathClear()
     {
-        using var split = new BepuPhysicsWorld(Vector3.Zero);
-        using var compound = new BepuPhysicsWorld(Vector3.Zero);
-        AssertCompoundChildProofAndCancellation(split, compound, "box");
+        using var split = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var compound = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        var shape = new BoxShape(new(0.25f));
+        Pose child = new(Vector3.Zero, Cyclic);
+        split.AddStatic(shape, child);
+        StaticHandle initial = compound.AddStatic(new CompoundShape([new(shape, child),
+            new(Box, Pose.At(new(100, 0, 0)))]), Pose.Identity);
+        Vector3 start = new(-2, 0, 0), motion = new(4, 0, 0);
+        AssertInstalledEntry(split);
+        AssertInstalledEntry(compound);
+        compound.RemoveStatic(initial);
+
+        var owner = compound.AddStatic(new CompoundShape([new(new BoxShape(new(1024)), Pose.At(new(1024, 0, 0))),
+            new(Box, Pose.At(new(100, 0, 0)))]), Pose.Identity);
+        Vector3 outside = new(-0.25001f, 0, 0), tangent = new(0, 0, 0.125f);
+        AssertCompoundSeparatedByXPlane(compound, owner, outside, tangent);
+        Clear(Read(compound, outside, tangent, length: 0), 0.125f);
+
+        void AssertInstalledEntry(JoltPhysicsWorld world)
+        {
+            var row = Assert.Single(world.CopyLiveLeafBounds(), leaf => leaf.leaf_id == 0);
+            var installed = Assert.Single(world.CopyShapeLeaves(row.shape), leaf => leaf.leaf_id == row.leaf_id);
+            var half = new Vector3(installed.parameters.x, installed.parameters.y, installed.parameters.z);
+            Assert.Equal(shape.HalfExtents, half);
+            Assert.Equal(0f, installed.convex_radius);
+            V[] corners = CertifiedSweepExactOracle.MapInstalledBoxCorners(half, CertifiedSweepLifetimeTests.InstalledPose(row.pose));
+            var entry = CertifiedSweepExactOracle.SupportingFaceEntry(start, motion, 0.25f, 0,
+                corners, [corners[0], corners[1], corners[3], corners[2]]);
+            Assert.Equal((1.5, 1.5), entry);
+            HitContains(Read(world, start, motion, length: 0), entry.Lower, entry.Upper);
+        }
     }
 
     static V[] CapturedHull(JoltPhysicsWorld world, in khaoz_leaf_bounds leaf)

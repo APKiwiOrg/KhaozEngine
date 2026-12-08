@@ -2,11 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using BepuPhysics.Collidables;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
 using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
@@ -77,44 +75,6 @@ public sealed class CertifiedHullSweepTests
         var dimensions = new CapsuleQueryDimensions(0.25f, 1);
         Clear(((IPhysicsCapsuleGeometryQueries)excluded).SweepCapsuleCertified(dimensions, Pose.At(start), delta, QueryFilter.StaticsOnly), 4);
         HitContains(((IPhysicsCapsuleGeometryQueries)included).SweepCapsuleCertified(dimensions, Pose.At(start), delta, QueryFilter.StaticsOnly), 1.75, 1.75);
-        lease.AssertCurrent();
-    }
-
-    [Fact]
-    public void HullUncertainTopologyAndLateUnresolvedLeafRefuseAtomically()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle early = world.AddStatic(new BoxShape(new(0.5f)), Pose.Identity);
-        StaticHandle handle = world.AddStatic(Tetrahedron(), Pose.Identity);
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        CapsuleSweepResult Query() => world.SweepCapsuleCertified(new CapsuleQueryDimensions(0.25f, 1), Pose.Identity, Vector3.UnitX);
-        HitContains(Query(), 0, 0);
-        var candidates = ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed()[0].SweepCandidates.Idle!;
-        Assert.Equal(2, candidates.Count);
-        Assert.Equal(Static(world, early).Handle.Value, candidates[0].StaticHandle.Value);
-        var native = Static(world, handle);
-        ref Compound compound = ref Sim(world).Shapes.GetShape<Compound>(native.Shape.Index);
-        ref ConvexHull hull = ref Sim(world).Shapes.GetShape<ConvexHull>(compound.Children[0].ShapeIndex.Index);
-        HullVertexIndex saved = hull.FaceVertexIndices[0];
-        hull.FaceVertexIndices[0] = new HullVertexIndex { BundleIndex = ushort.MaxValue, InnerIndex = ushort.MaxValue };
-        CapsuleSweepResult malformed = Query();
-        Assert.Equal(default(CapsuleSweepResult), malformed);
-        hull.FaceVertexIndices[0] = saved;
-        HitContains(Query(), 0, 0);
-        var captures = world.InstalledSweepStaticsForTests;
-        InstalledSweepGeometry geometry = captures[handle.Value]!;
-        Assert.True(geometry.TryPose(geometry.ParentPose, out var savedMap));
-        var uncertain = savedMap.WithXForTests(new FeaturePoint(FeatureNumber.Enclosed(GeometryInterval.Enclose(-1, 1)), FeatureNumber.Exact(0), FeatureNumber.Exact(0)));
-        geometry.PublishPose(geometry.ParentPose, geometry.LeafPose, uncertain);
-        Assert.Equal(default(CapsuleSweepResult), Query());
-        var overflowing = uncertain.WithXForTests(new FeaturePoint(FeatureNumber.Exact(double.Epsilon), FeatureNumber.Exact(0), FeatureNumber.Exact(0)));
-        geometry.PublishPose(geometry.ParentPose, geometry.LeafPose, overflowing);
-        Assert.Equal(default(CapsuleSweepResult), Query());
-        SweepExactWorkspace failed = ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed()[0].GeneralSweeps.Idle!.Exact;
-        Assert.False(failed.IsResolved);
-        Assert.InRange(failed.Checkpoint, 1, SweepExactWorkspace.MaximumNumbers - 1);
-        geometry.PublishPose(geometry.ParentPose, geometry.LeafPose, savedMap);
-        HitContains(Query(), 0, 0);
         lease.AssertCurrent();
     }
 
@@ -218,72 +178,34 @@ public sealed class CertifiedHullSweepTests
     }
 
     [Theory]
-    [InlineData(256, 257)]
-    public void HullInstalledCapBoundariesRefuseWithoutPublishingAPrefix(int cap, int over)
+    [InlineData(256, true)]
+    [InlineData(257, false)]
+    public void SharedHullFaceCapacityAdmitsOnlyTheClosedBoundary(int faceCount, bool admitted)
     {
-        WithFaceCapHull(false, (world, shape, hull) =>
+        int sides = faceCount - 1;
+        var points = new Vector3[faceCount];
+        var faces = new int[faceCount][];
+        var bottom = new int[sides];
+        for (int side = 0; side < sides; side++)
         {
-            Assert.Equal(cap, hull.FaceToVertexIndicesStart.Length);
-            Assert.True(CapsuleSweepGeometry.TryCaptureHull(Sim(world).Shapes, shape, out _));
-            Refused(Read(world, new(-10, 0, 0), new(20, 0, 0)));
-        });
-        WithFaceCapHull(true, (world, shape, hull) =>
-        {
-            Assert.Equal(over, hull.FaceToVertexIndicesStart.Length);
-            Assert.False(CapsuleSweepGeometry.TryCaptureHull(Sim(world).Shapes, shape, out _));
-            Refused(Read(world, new(-10, 0, 0), new(20, 0, 0)));
-        });
-    }
+            float angle = side * (2 * MathF.PI / sides);
+            points[side] = new(8 * MathF.Cos(angle), 0, 8 * MathF.Sin(angle));
+            bottom[side] = side;
+            faces[side] = [(side + 1) % sides, side, sides];
+        }
+        points[sides] = new(0, 1, 0);
+        faces[sides] = bottom;
+        var leaf = new InstalledColliderLeaf(1, 0, 1, Pose.Identity, new ConvexHullShape(points), default,
+            new(-10), new(10), 0, true) { HullFaces = faces };
 
-    static int ReferencedHullVertices(in ConvexHull hull)
-    {
-        var vertices = new HashSet<int>();
-        for (int i = 0; i < hull.FaceVertexIndices.Length; i++)
-            vertices.Add(hull.FaceVertexIndices[i].BundleIndex * Vector<float>.Count + hull.FaceVertexIndices[i].InnerIndex);
-        return vertices.Count;
-    }
-
-    internal static void WithFaceCapHull(bool over,
-        Action<BepuPhysicsWorld, TypedIndex, ConvexHull> inspect)
-    {
-        // A closed n-prism has n+2 faces, 2n vertices and 6n face indices.
-        // n=254 attains all three policy caps without malformed topology.
-        var points = new Vector3[508];
-        for (int i = 0; i < 254; i++)
+        Assert.Equal(admitted, PhysicsEvidenceSnapshot.TryCreate(1, [leaf], [leaf.Key], out var snapshot));
+        if (admitted)
         {
-            float angle = i * (2 * MathF.PI / 254);
-            float x = 8 * MathF.Cos(angle), z = 8 * MathF.Sin(angle);
-            points[i * 2] = new(x, -1, z);
-            points[i * 2 + 1] = new(x, 1, z);
+            Assert.NotNull(snapshot);
+            Assert.Equal(1, snapshot.Leaves.Length);
+            Assert.Equal(faceCount, Assert.IsType<SnapshotHullShape>(snapshot.Leaves[0].Represented).FaceCount);
         }
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle handle = world.AddStatic(new ConvexHullShape(points), Pose.Identity);
-        var shapes = Sim(world).Shapes;
-        TypedIndex root = Static(world, handle).Shape;
-        TypedIndex leaf = shapes.GetShape<Compound>(root.Index).Children[0].ShapeIndex;
-        ref ConvexHull hull = ref shapes.GetShape<ConvexHull>(leaf.Index);
-        ConvexHull saved = hull;
-        var pool = world.PoolForTests;
-        BepuUtilities.Memory.Buffer<int> starts = default;
-        try
-        {
-            Assert.Equal(256, saved.FaceToVertexIndicesStart.Length);
-            Assert.Equal(508, ReferencedHullVertices(saved));
-            Assert.Equal(1524, saved.FaceVertexIndices.Length);
-            if (over)
-            {
-                pool.Take<int>(257, out starts);
-                saved.FaceToVertexIndicesStart.CopyTo(0, starts, 0, 256);
-                starts[256] = 1524;
-                hull.FaceToVertexIndicesStart = starts.Slice(257);
-            }
-            inspect(world, root, hull);
-        }
-        finally
-        {
-            hull = saved;
-            if (starts.Allocated) pool.Return(ref starts);
-        }
+        else Assert.Null(snapshot);
     }
 
     [Fact]

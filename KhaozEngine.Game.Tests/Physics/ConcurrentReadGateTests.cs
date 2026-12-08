@@ -186,24 +186,46 @@ public sealed class ConcurrentReadGateTests
     [InlineData(false)]
     public void AnInterruptedWaitingWriterGivesUpItsTicketWithoutStrandingLaterIntervals(bool serving)
     {
-        var gate = new JoltWorldGate();
-        BoundedThread? interrupted = null, later = null;
-        using (serving ? gate.EnterRead() : gate.EnterWrite())
+        using var readerQueued = new ManualResetEventSlim();
+        var gate = new JoltWorldGate { QueuedReaderObserverForTests = readerQueued.Set };
+        BoundedThread? predecessor = null, interrupted = null, successor = null, queuedReader = null;
+        Exception? coordinatorFailure = null;
+        try
         {
-            // A read leaves the waiting ticket at the head. A held writer keeps that ticket queued behind it.
+            using var holder = gate.EnterRead();
+            if (!serving)
+            {
+                predecessor = BoundedThread.Start(() => gate.EnterWrite().Dispose());
+                Assert.True(gate.WaitForQueuedWriter(BoundedThread.Timeout));
+            }
+
             interrupted = BoundedThread.Start(() =>
-                Assert.Throws<ThreadInterruptedException>(() => gate.EnterWrite().Dispose()));
-            Assert.True(gate.WaitForQueuedWriter(BoundedThread.Timeout));
+            {
+                try { gate.EnterWrite().Dispose(); }
+                catch (ThreadInterruptedException) { return; }
+                Assert.Fail("The held read must keep this writer waiting until it is interrupted.");
+            });
+            interrupted.WaitUntilBlocked();
+            Assert.True(gate.WaitForQueuedWriter(TimeSpan.Zero));
+
+            successor = BoundedThread.Start(() => gate.EnterWrite().Dispose());
+            successor.WaitUntilBlocked();
+            queuedReader = BoundedThread.Start(() => gate.EnterRead().Dispose());
+            BoundedThread.Await(readerQueued);
+
             interrupted.Interrupt();
             interrupted.Join();
-            Assert.False(gate.WaitForQueuedWriter(TimeSpan.Zero));
-
-            later = BoundedThread.Start(() => gate.EnterWrite().Dispose());
-            Assert.True(gate.WaitForQueuedWriter(BoundedThread.Timeout));
-            Assert.True(later.IsAlive);
+            Assert.True(successor.IsAlive);
+        }
+        catch (Exception error)
+        {
+            coordinatorFailure = error;
+        }
+        finally
+        {
+            BoundedThread.JoinAll(coordinatorFailure, predecessor, interrupted, successor, queuedReader);
         }
 
-        later.Join();
         Assert.False(gate.WaitForQueuedWriter(TimeSpan.Zero));
         BoundedThread.Start(() => gate.EnterRead().Dispose()).Join();
         BoundedThread.Start(() => gate.EnterWrite().Dispose()).Join();

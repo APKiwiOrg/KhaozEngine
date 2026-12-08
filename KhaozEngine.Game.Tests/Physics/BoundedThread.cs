@@ -33,6 +33,8 @@ internal sealed class BoundedThread
 
     internal bool IsAlive => _thread.IsAlive;
 
+    internal void WaitUntilBlocked() => Until(() => (_thread.ThreadState & ThreadState.WaitSleepJoin) != 0);
+
     /// <summary>Interrupts the thread's current or next blocking wait.</summary>
     internal void Interrupt() => _thread.Interrupt();
 

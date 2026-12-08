@@ -16,7 +16,7 @@ compile-vulkan-window-smoke: KhaozEngine.Diagnostics/** KhaozEngine.Gpu.D3D11/**
 compile-native: native/**
 compile-native-smoke: KhaozEngine.Physics.Bepu/** KhaozEngine.Physics.Jolt/** KhaozEngine.Physics/** native/** native/smoke/**
 compile-native-tests: KhaozEngine.Native.Tests/** KhaozEngine.TestSupport.Native/** native/**
-compile-nav-capture-research: KhaozEngine.Collision/** KhaozEngine.Diagnostics/** KhaozEngine.Locomotion/** KhaozEngine.Movement/** KhaozEngine.Navigation/** KhaozEngine.Physics.Bepu/** KhaozEngine.Physics/** KhaozEngine.Primitives/** KhaozEngine.Terrain/** tools/NavCapture.Research.Tests/**
+compile-nav-capture-research: KhaozEngine.Collision/** KhaozEngine.Diagnostics/** KhaozEngine.Locomotion/** KhaozEngine.Movement/** KhaozEngine.Navigation/** KhaozEngine.Physics.Bepu/** KhaozEngine.Physics.Jolt/** KhaozEngine.Physics/** KhaozEngine.Primitives/** KhaozEngine.Terrain/** native/** tools/NavCapture.Research.Tests/**
 compile-physics-jolt-tests: KhaozEngine.Physics.Jolt.Tests/** KhaozEngine.Physics.Jolt/** KhaozEngine.Physics/** KhaozEngine.TestSupport.Native/** native/** tools/PhysicsTrace/**
 compile-physics-rebase-perf: KhaozEngine.Physics.Bepu/** KhaozEngine.Physics.Jolt/** KhaozEngine.Physics/** KhaozEngine.Primitives/** native/** tools/Physics.Rebase.Perf.Tests/**
 compile-physics-trace-tests: KhaozEngine.Physics.Jolt/** KhaozEngine.Physics/** native/** tools/PhysicsTrace.Tests/** tools/PhysicsTrace/**

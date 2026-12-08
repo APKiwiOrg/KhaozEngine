@@ -14,24 +14,25 @@ SCRIPT = ROOT / 'scripts/ci-prior-pr-verdict.py'
 HEAD = 'a' * 40
 OTHER_HEAD = 'b' * 40
 REPO = 'APKiwiOrg/KhaozEngine'
-WORKFLOW = '.github/workflows/product-ci.yml'
+WORKFLOW = 'product-ci.yml'
 CURRENT = 999
 PR = 2089
 
 
-def run(run_id, *, day=1, number=PR, head=HEAD, status='completed', attempt=1, conclusion='success'):
-    return dict(id=run_id, path=WORKFLOW, event='pull_request', run_attempt=attempt,
+def run(run_id, *, day=1, number=PR, head=HEAD, status='completed', attempt=1, conclusion='success',
+        workflow=WORKFLOW):
+    return dict(id=run_id, path=f'.github/workflows/{workflow}', event='pull_request', run_attempt=attempt,
                 created_at=f'2026-12-{day:02d}T00:00:00Z', head_sha=head, status=status, conclusion=conclusion,
                 pull_requests=[] if number is None else [dict(number=number)])
 
 
-def verdict(run_id, conclusion, *, attempt=1):
-    return dict(id=run_id + 100, name='CI passed', run_id=run_id, run_attempt=attempt,
+def verdict(run_id, conclusion, *, attempt=1, name='CI passed'):
+    return dict(id=run_id + 100, name=name, run_id=run_id, run_attempt=attempt,
                 head_sha=HEAD, status='completed', conclusion=conclusion)
 
 
 class PriorVerdictTests(unittest.TestCase):
-    def lookup(self, runs, jobs, *, unavailable=None, publishing_attempt=None, after_jobs=None):
+    def lookup(self, runs, jobs, *, unavailable=None, publishing_attempt=None, after_jobs=None, workflow=WORKFLOW):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             fake = home / 'gh'
@@ -60,7 +61,7 @@ print(json.dumps(pages))
 ''')
             fake.chmod(0o755)
             prefix = f'repos/{REPO}/actions'
-            listing = f'{prefix}/workflows/product-ci.yml/runs'
+            listing = f'{prefix}/workflows/{workflow}/runs'
             stages = {listing: [dict(total_count=len(runs), workflow_runs=runs)]}
             if after_jobs is not None:
                 stages[f'{listing}:after-jobs'] = [dict(total_count=len(after_jobs), workflow_runs=after_jobs)]
@@ -88,13 +89,19 @@ print(json.dumps(pages))
                                                  PR_HEAD=HEAD, NEEDS='{"tooling-pr":{"result":"success"}}'))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return json.loads(output.read_text().removeprefix('needs='))
-            return subprocess.run([sys.executable, '-B', str(SCRIPT), str(PR), HEAD, str(CURRENT)],
+            options = ['--workflow', workflow] if workflow != WORKFLOW else []
+            return subprocess.run([sys.executable, '-B', str(SCRIPT), str(PR), HEAD, str(CURRENT), *options],
                                   cwd=ROOT, env=env, capture_output=True, text=True, check=False)
 
     def test_same_pr_same_head_completed_verdict_passes(self):
-        for number in (PR, None):
-            with self.subTest(number=number):
-                result = self.lookup([run(10, number=number)], {(10, 1): [verdict(10, 'success')]})
+        for number, workflow, name in (
+                (PR, WORKFLOW, 'CI passed'),
+                (None, WORKFLOW, 'CI passed'),
+                (PR, 'foliage-conformance.yml', 'Foliage conformance passed'),
+                (PR, 'windows-console.yml', 'Windows console regression passed')):
+            with self.subTest(number=number, workflow=workflow):
+                result = self.lookup([run(10, number=number, workflow=workflow)],
+                                     {(10, 1): [verdict(10, 'success', name=name)]}, workflow=workflow)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f'https://github.com/{REPO}/actions/runs/10', result.stdout)
 

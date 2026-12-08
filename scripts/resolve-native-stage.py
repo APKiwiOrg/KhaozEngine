@@ -160,13 +160,15 @@ def trusted_run(run, native=NATIVE):
     if run["event"] in {"push", "schedule", "workflow_dispatch"}:
         return True
     head = run.get("headSha", "")
-    if run["event"] != "pull_request" or not re.fullmatch(r"[0-9a-f]{40}", head):
+    if run["event"] not in {"pull_request", "merge_group"} or not re.fullmatch(r"[0-9a-f]{40}", head):
         return False
 
     # A public pull request can change the workflow that produces its artifacts.
     git = git_command(native)
     if subprocess.run([*git, "merge-base", "--is-ancestor", head, "HEAD"], stderr=subprocess.DEVNULL).returncode == 0:
         return True
+    if run["event"] == "merge_group":
+        return False
     origin = subprocess.run([*git, "config", "--get", "remote.origin.url"], capture_output=True, text=True)
     if origin.stdout.strip().removesuffix(".git") not in {f"https://github.com/{REPO}", f"git@github.com:{REPO}"}:
         return False
@@ -479,8 +481,12 @@ def recorded_physics_stage(stage, rid, receipt, *, retained):
     attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
     run = github_object(f"actions/runs/{run_id}/attempts/{attempt}")
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    expected = {"id": run_id, "run_attempt": attempt, "head_sha": event["pull_request"]["head"]["sha"],
-                "path": f".github/workflows/{WORKFLOW}", "event": "pull_request"}
+    if event.get("action") == "checks_requested":
+        event_name, head = "merge_group", event["merge_group"]["head_sha"]
+    else:
+        event_name, head = "pull_request", event["pull_request"]["head"]["sha"]
+    expected = {"id": run_id, "run_attempt": attempt, "head_sha": head,
+                "path": f".github/workflows/{WORKFLOW}", "event": event_name}
     if not all(run.get(key) == value for key, value in expected.items()) or run["repository"]["full_name"] != REPO:
         raise ValueError("Native producer does not belong to the consuming Product CI run")
     name = "Scope" if retained else f"Build: native-{rid}"

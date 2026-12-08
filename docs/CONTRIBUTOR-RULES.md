@@ -300,6 +300,19 @@ id is `KhaozEngine.Sharding`, not `KhaozEngine.World`, because a World package s
 
 ## Build and CI
 
+Changes to main land through the GitHub merge queue. Require the GitHub Actions checks
+`CI passed`, `Foliage conformance passed` and `Windows console regression passed`.
+After review and the PR checks pass, use **Merge when ready** on GitHub or run:
+
+```sh
+gh pr merge <number>
+```
+
+The queue tests the combined changes at the current target branch tip. Lanes can enqueue without
+merging main into their branches to retest. If the queue ejects a PR, read the failed or timed-out
+merge group check in the PR timeline. Fix the failure or resolve the timeout, wait for any new PR
+checks, then enqueue again.
+
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
 normally while the [held validation lanes](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
 their PR jobs. M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches GPU
@@ -341,10 +354,10 @@ Canonical project selection uses actual file identity, never a basename match. O
 native engine shards never run or discover the tooling suite. `tooling-validation.yml` owns its free
 three-OS validation and the prerequisite gate for separately authorized renderer campaigns.
 Its `select` job is bounded at five minutes and watches the inputs of the free tooling suites
-on main pushes. For pull requests, Product CI Scope passes the selected suites to the callee and
+on main pushes. For pull requests and merge groups, Product CI Scope passes the selected suites to the callee and
 its result gate requires each caller-selected suite to succeed. A new commit on a pull request
 cancels older runs in its PR group.
-Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
+Merge groups use their own head SHA. Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
 group, so no later event can interrupt a renderer prerequisite and a retried older run cannot cancel
 the current commit's run. Before publishing a Product CI label-removal verdict, `CI passed` checks
 the newest completed run for the same pull request and head. That run and its latest attempt's
@@ -420,7 +433,7 @@ The default CI filter is `Category!=LiveSocket&Category!=Diagnostic`. LiveSocket
 network peer, and Diagnostic tests report on demand rather than gate. A `.testhealth-baseline` change
 forces a FULL selective CI run.
 
-`Product CI` handles main pushes, pull requests into main, the nightly schedule and manual
+`Product CI` handles main pushes, pull requests into main, merge groups, the nightly schedule and manual
 validation. Its dependency map selects Release build roots and the corresponding headless, live SQL
 Server and water tests. The Linux job runs convention and doc-version guards even on a prose-only
 change. It shares its build with the selected tests. Both the Linux x64 and macOS ARM64 water legs run on
@@ -428,15 +441,15 @@ full runs and changes that reach the water inputs. A change to ignored prose omi
 ARM64 differential uses the osx-arm64 native stage. Linux and ARM64 tests that need native physics
 or world data use same-run artifacts or parts verified by Scope, which schedules a native build when retained parts
 are unavailable. The script and hook fixtures run on full runs and
-changes that reach their inputs. `CI passed` reports the verdict. A label-free, full-scope PR
-validates all of its lanes and records the tested tree after the full audit passes. A main push
+changes that reach their inputs. `CI passed` reports the verdict. A full-scope merge group or
+full-scope PR without hold labels validates all of its lanes and records the tested tree after the full audit passes. A main push
 or nightly can reuse a compatible full pass on the exact tree. A manual Product CI run forces
 full validation.
 
 The hosted [native correctness workflows](CROSS-PLATFORM.md#other-native-correctness-workflows)
-use the same dependency scope on pull requests and main pushes. Scope explains a skip before
+use the same dependency scope on pull requests, merge groups and main pushes. Scope explains a skip before
 the test jobs get runners. Staggered Sunday runs check all native cases. Product CI includes the
-selected PR GPU, terrain and tooling jobs in its `CI passed` verdict.
+selected GPU, terrain and tooling jobs for PRs and merge groups in its `CI passed` verdict.
 
 The release workflow `ci` retains its manual and tag paths. A manual run restores, builds, tests
 and packs, executes the three SQL Server jobs and never publishes. A tag push reuses the hosted

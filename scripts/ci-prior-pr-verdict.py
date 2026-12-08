@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require the latest completed Product CI verdict for this pull request head."""
+"""Require the latest completed workflow verdict for this pull request head."""
 
 import argparse
 from datetime import datetime
@@ -10,7 +10,11 @@ import subprocess
 import sys
 from time import monotonic
 
-WORKFLOW = 'product-ci.yml'
+VERDICT_NAMES = {
+    'product-ci.yml': 'CI passed',
+    'foliage-conformance.yml': 'Foliage conformance passed',
+    'windows-console.yml': 'Windows console regression passed',
+}
 
 
 class UnfinishedRun(Exception):
@@ -41,9 +45,9 @@ def read_rows(endpoint, key, deadline):
     return rows
 
 
-def matches_pr_head(run, number, head, current_run):
+def matches_pr_head(run, number, head, current_run, workflow):
     if (run['id'] == current_run or run['head_sha'] != head or run['event'] != 'pull_request'
-            or run['path'] != f'.github/workflows/{WORKFLOW}'):
+            or run['path'] != f'.github/workflows/{workflow}'):
         return False
     pull_requests = run['pull_requests']
     if not isinstance(pull_requests, list) or not all(
@@ -53,9 +57,9 @@ def matches_pr_head(run, number, head, current_run):
     return not pull_requests or any(pr['number'] == number for pr in pull_requests)
 
 
-def latest_completed_run(listing, number, head, current_run, deadline):
+def latest_completed_run(listing, number, head, current_run, deadline, workflow):
     runs = read_rows(listing, 'workflow_runs', deadline)
-    matching = [run for run in runs if matches_pr_head(run, number, head, current_run)]
+    matching = [run for run in runs if matches_pr_head(run, number, head, current_run, workflow)]
     for run in matching:
         run_id = run['id']
         if type(run_id) is not int or run_id <= 0:
@@ -68,35 +72,36 @@ def latest_completed_run(listing, number, head, current_run, deadline):
     return latest
 
 
-def prior_verdict(repo, number, head, current_run):
+def prior_verdict(repo, number, head, current_run, workflow):
     deadline = monotonic() + 90
     prefix = f'repos/{repo}/actions'
     query = f'event=pull_request&head_sha={head}&per_page=100'
-    listing = f'{prefix}/workflows/{WORKFLOW}/runs?{query}'
-    latest = latest_completed_run(listing, number, head, current_run, deadline)
+    listing = f'{prefix}/workflows/{workflow}/runs?{query}'
+    verdict_name = VERDICT_NAMES[workflow]
+    latest = latest_completed_run(listing, number, head, current_run, deadline, workflow)
     if latest is None:
         return None
     run_id, attempt = latest['id'], latest['run_attempt']
     if latest['conclusion'] != 'success':
-        return run_id, attempt, f"The prior Product CI run concluded {latest['conclusion']}."
+        return run_id, attempt, f"The prior {workflow} run concluded {latest['conclusion']}."
     jobs = read_rows(f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs?per_page=100', 'jobs', deadline)
-    refreshed = latest_completed_run(listing, number, head, current_run, deadline)
+    refreshed = latest_completed_run(listing, number, head, current_run, deadline, workflow)
     if refreshed is None:
-        return run_id, attempt, 'The selected Product CI run disappeared from the matching run history.'
+        return run_id, attempt, 'The selected run disappeared from the matching run history.'
     if refreshed['id'] != run_id:
-        return run_id, attempt, f"Run {refreshed['id']} is now the newest matching Product CI run."
+        return run_id, attempt, f"Run {refreshed['id']} is now the newest matching run."
     if (refreshed['run_attempt'], refreshed['conclusion']) != (attempt, latest['conclusion']):
-        return run_id, attempt, 'The selected Product CI run changed attempt or conclusion during the verdict lookup.'
-    verdicts = [job for job in jobs if job['name'] == 'CI passed']
+        return run_id, attempt, 'The selected run changed attempt or conclusion during the verdict lookup.'
+    verdicts = [job for job in jobs if job['name'] == verdict_name]
     if len(verdicts) == 1:
         job, = verdicts
         if (job['run_id'], job['run_attempt'], job['head_sha']) != (run_id, attempt, head):
-            raise ValueError('CI passed job belongs to another run, attempt or head')
+            raise ValueError('Verdict job belongs to another run, attempt or head')
         if job['status'] == 'completed' and job['conclusion']:
             if job['conclusion'] == 'success':
                 return run_id, attempt, None
-            return run_id, attempt, f"The prior CI passed job concluded {job['conclusion']}."
-    return run_id, attempt, 'The prior attempt has no unique completed CI passed verdict.'
+            return run_id, attempt, f"The prior {verdict_name} job concluded {job['conclusion']}."
+    return run_id, attempt, f'The prior attempt has no unique completed {verdict_name} verdict.'
 
 
 def main():
@@ -104,22 +109,23 @@ def main():
     parser.add_argument('number', type=int)
     parser.add_argument('head')
     parser.add_argument('run', type=int)
+    parser.add_argument('--workflow', choices=tuple(VERDICT_NAMES), default='product-ci.yml')
     args = parser.parse_args()
     repo = os.environ.get('GITHUB_REPOSITORY', '')
     if (args.number <= 0 or args.run <= 0 or not re.fullmatch('[0-9a-f]{40}', args.head)
             or not re.fullmatch(r'[\w.-]+/[\w.-]+', repo, re.ASCII)):
         parser.error('Require a repository, pull request number, full head SHA and current run ID')
     try:
-        verdict = prior_verdict(repo, args.number, args.head, args.run)
+        verdict = prior_verdict(repo, args.number, args.head, args.run, args.workflow)
     except UnfinishedRun as error:
         url = f'https://github.com/{repo}/actions/runs/{error.run_id}'
-        print(f'::error title=Prior verdict::Product CI run {error.run_id} is unfinished. {url}', file=sys.stderr)
+        print(f'::error title=Prior verdict::Run {error.run_id} is unfinished. {url}', file=sys.stderr)
         return 4
     except (LookupError, OSError, TypeError, ValueError, subprocess.SubprocessError):
-        print('::error title=Prior verdict::Could not read a complete Product CI run and job history.', file=sys.stderr)
+        print('::error title=Prior verdict::Could not read a complete run and job history.', file=sys.stderr)
         return 3
     if verdict is None:
-        print(f'::error title=Prior verdict::PR {args.number} at {args.head} has no finished CI passed verdict.',
+        print(f'::error title=Prior verdict::PR {args.number} at {args.head} has no finished {VERDICT_NAMES[args.workflow]} verdict.',
               file=sys.stderr)
         return 1
     run_id, attempt, refusal = verdict
@@ -127,7 +133,7 @@ def main():
     if refusal:
         print(f'::error title=Prior verdict::{refusal} {url}', file=sys.stderr)
         return 2
-    print(f'Carried successful CI passed verdict from {url}.')
+    print(f'Carried successful {VERDICT_NAMES[args.workflow]} verdict from {url}.')
     return 0
 
 

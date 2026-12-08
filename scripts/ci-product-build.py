@@ -150,7 +150,7 @@ def git_lines(*arguments):
     return result.stdout.splitlines() if result.returncode == 0 else []
 
 
-def pull_request_paths(base):
+def changed_paths(base):
     if not re.fullmatch(r'[0-9a-f]{40}', base):
         return None
     result = subprocess.run(['git', 'diff', '--name-only', '--no-renames', '-z', base, 'HEAD'],
@@ -175,6 +175,8 @@ def native_comparison_base(pull_request_base, event, reason):
     if not re.fullmatch(r'[0-9a-f]{40}', pull_request_base):
         return None
     bases = git_lines('merge-base', '--all', pull_request_base, 'HEAD')
+    if event == 'merge_group':
+        return pull_request_base if bases == [pull_request_base] else None
     return bases[0] if len(bases) == 1 else None
 
 
@@ -201,10 +203,10 @@ def main():
     parser.add_argument('--solutions', type=Path, help='Write solutions into this directory')
     parser.add_argument('--include-candidate-gate', action='store_true',
                         help='Include extra build roots for the Product CI Vulkan candidate gate')
-    parser.add_argument('--native-base', default='', help='Pull request base commit for native stage reuse')
+    parser.add_argument('--native-base', default='', help='Pull request or merge group base for native stage reuse')
     parser.add_argument('--scope-event', default='', help='Event passed to the pinned scope action')
     parser.add_argument('--scope-reason', default='', help='Reason emitted by the pinned scope action')
-    parser.add_argument('--pr-event-file', type=Path, help='Select the additional pull request calls')
+    parser.add_argument('--pr-event-file', type=Path, help='Select the pull request or merge group calls')
     args = parser.parse_args()
 
     try:
@@ -259,7 +261,7 @@ def main():
         if args.pr_event_file:
             route_planner = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
             routes, reasons, pr_rids, ordinary, pr_full, pr_suites = route_planner['plan_routes'](
-                full, selected, args.pr_event_file, pull_request_paths(args.native_base),
+                full, selected, args.pr_event_file, changed_paths(args.native_base),
             )
             if pr_full:
                 pr_full_skips = route_planner['FULL_PR_NON_TEST_SKIPS']

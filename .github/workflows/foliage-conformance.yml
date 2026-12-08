@@ -13,6 +13,8 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, unlabeled]
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: '17 18 * * 0'
   workflow_dispatch:
@@ -24,6 +26,7 @@ concurrency:
   group: >-
     ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 &&
         format('foliage-conformance-pr-{0}', github.event.pull_request.number) ||
+        github.event_name == 'merge_group' && format('foliage-conformance-queue-{0}', github.event.merge_group.head_sha) ||
         format('foliage-conformance-{0}-{1}', github.event_name, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 }}
 
@@ -54,6 +57,7 @@ jobs:
         uses: ./.github/actions/native-ci-scope
         with:
           segments: '["map-doc", "render"]'
+          base-events: push schedule workflow_dispatch merge_group
 
   conformance:
     needs: scope
@@ -137,3 +141,43 @@ jobs:
           name: foliage-conformance-${{ matrix.runner }}
           path: TestResults/foliage-conformance/*.trx
           if-no-files-found: error
+
+  verdict:
+    name: Foliage conformance passed
+    needs: [scope, conformance]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check selected validation
+        if: needs.scope.result != 'skipped'
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          SELECTED: ${{ needs.scope.outputs.selected }}
+          TEST_RESULT: ${{ needs.conformance.result }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$SELECTED:$TEST_RESULT" in
+            true:success|false:skipped) ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.scope.result == 'skipped' && github.event.action == 'unlabeled' && !contains(github.event.pull_request.labels.*.name, 'ci/product-only')
+        with:
+          persist-credentials: false
+      - name: Check held or carried verdict
+        if: needs.scope.result == 'skipped'
+        env:
+          HELD: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci/product-only') }}
+          ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$HELD" != true ]]; then
+            test "$ACTION" = unlabeled
+            python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" --workflow foliage-conformance.yml
+          fi

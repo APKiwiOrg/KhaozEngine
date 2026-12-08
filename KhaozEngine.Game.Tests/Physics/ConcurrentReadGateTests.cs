@@ -190,49 +190,27 @@ public sealed class ConcurrentReadGateTests
     [InlineData(false)]
     public void AnInterruptedWaitingWriterGivesUpItsTicketWithoutStrandingLaterIntervals(bool serving)
     {
-        var gate = new QueryGate(new QueryScratchPool());
-        using var held = new ManualResetEventSlim();
-        using var release = new ManualResetEventSlim();
-        BoundedThread reader = BoundedThread.Start(() =>
+        var gate = new JoltWorldGate();
+        BoundedThread? interrupted = null, later = null;
+        using (serving ? gate.EnterRead() : gate.EnterWrite())
         {
-            QueryGate.Holder holder = gate.EnterRead();
-            held.Set();
-            try { BoundedThread.Await(release); }
-            finally { gate.ExitRead(holder); }
-        });
-        BoundedThread? first = null, second = null;
-        try
-        {
-            BoundedThread.Await(held);
-            // The first writer holds the serving ticket and the second the next one. Both wait for the reader.
-            first = BoundedThread.Start(() => Write(gate, interrupted: serving));
-            BoundedThread.Until(() => gate.WaitingWriters == 1);
-            second = BoundedThread.Start(() => Write(gate, interrupted: !serving));
-            BoundedThread.Until(() => gate.WaitingWriters == 2);
-            BoundedThread interrupted = serving ? first : second;
+            // A read leaves the waiting ticket at the head. A held writer keeps that ticket queued behind it.
+            interrupted = BoundedThread.Start(() =>
+                Assert.Throws<ThreadInterruptedException>(() => gate.EnterWrite().Dispose()));
+            Assert.True(gate.WaitForQueuedWriter(BoundedThread.Timeout));
             interrupted.Interrupt();
             interrupted.Join();
-            Assert.Equal(1, gate.WaitingWriters);
-            Assert.True((serving ? second : first).IsAlive);
-        }
-        finally { release.Set(); }
-        reader.Join();
-        first!.Join();
-        second!.Join();
-        Assert.Equal(0, gate.WaitingWriters);
-        BoundedThread.Start(() => gate.ExitRead(gate.EnterRead())).Join();
-        BoundedThread.Start(() => gate.ExitWrite(gate.EnterWrite())).Join();
-        Assert.Equal(0, gate.ActiveReaders);
-    }
+            Assert.False(gate.WaitForQueuedWriter(TimeSpan.Zero));
 
-    static void Write(QueryGate gate, bool interrupted)
-    {
-        if (interrupted)
-        {
-            Assert.Throws<ThreadInterruptedException>(() => gate.EnterWrite());
-            return;
+            later = BoundedThread.Start(() => gate.EnterWrite().Dispose());
+            Assert.True(gate.WaitForQueuedWriter(BoundedThread.Timeout));
+            Assert.True(later.IsAlive);
         }
-        gate.ExitWrite(gate.EnterWrite());
+
+        later.Join();
+        Assert.False(gate.WaitForQueuedWriter(TimeSpan.Zero));
+        BoundedThread.Start(() => gate.EnterRead().Dispose()).Join();
+        BoundedThread.Start(() => gate.EnterWrite().Dispose()).Join();
     }
 
     [Fact]

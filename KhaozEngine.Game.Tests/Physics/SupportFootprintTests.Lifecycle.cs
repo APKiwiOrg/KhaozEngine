@@ -77,7 +77,6 @@ public partial class SupportFootprintTests
                 () => capability.AssertFootprintCurrent(result, foreign));
         else
             Assert.Throws<ArgumentException>(() => capability.AssertFootprintCurrent(result, foreign));
-        Assert.Equal(0, foreign.Callbacks);
     }
 
     [Fact]

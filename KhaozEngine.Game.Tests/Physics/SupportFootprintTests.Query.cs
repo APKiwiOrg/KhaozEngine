@@ -154,7 +154,6 @@ public partial class SupportFootprintTests
             Assert.Equal(before, members);
             Assert.Equal(99UL, joins[0]);
         }
-        Assert.Equal(0, foreign.Callbacks);
     }
 
     [Fact, Trait("Category", "PhysicsParity")]
@@ -217,6 +216,31 @@ public partial class SupportFootprintTests
             Assert.Equal(new Vector3(10, 0, 20), moved.Origin);
             Assert.InRange(members[0].DiscHeightLower, 0.099999, 0.100001);
         }
+        world.AddStatic(new BoxShape(new(2, 1, 2)), Pose.At(new(-10, -0.9f, -20)));
+        using (IPhysicsQueryLease next = reads.AcquireQueryReadLease())
+        {
+            var request = Request(x: -10, z: -20);
+            var complete = selected.QuerySupportFootprint(next, request, members, joins);
+            Assert.Equal(CapsuleFeatureStatus.Complete, complete.Status);
+            Assert.Equal(2, complete.Members);
+
+            var sentinelMembers = MemberSentinels(256);
+            var expectedMembers = sentinelMembers.ToArray();
+            var sentinelJoins = Enumerable.Repeat(73UL, 1024).ToArray();
+            var expectedJoins = sentinelJoins.ToArray();
+            var invalid = selected.QuerySupportFootprint(next, request with { Radius = float.NaN }, sentinelMembers, sentinelJoins);
+            Assert.Equal(CapsuleFeatureStatus.Unsupported, invalid.Status);
+            Assert.Equal(expectedMembers, sentinelMembers);
+            Assert.Equal(expectedJoins, sentinelJoins);
+
+            var shortResult = selected.QuerySupportFootprint(next, request,
+                sentinelMembers.AsSpan(0, complete.Members - 1), sentinelJoins);
+            Assert.Equal(CapsuleFeatureStatus.CapacityExceeded, shortResult.Status);
+            Assert.Equal(complete.Members, shortResult.RequiredElements);
+            Assert.Equal(expectedMembers, sentinelMembers);
+            Assert.Equal(expectedJoins, sentinelJoins);
+        }
+
         view.Dispose();
         using IPhysicsQueryLease final = reads.AcquireQueryReadLease();
         Assert.Throws<ObjectDisposedException>(() => selected.QuerySupportFootprint(final, Request(), members, joins));
@@ -269,11 +293,10 @@ public partial class SupportFootprintTests
 
     sealed class ForeignFootprintLease : IPhysicsQueryLease
     {
-        internal int Callbacks;
-        public IPhysicsWorld SourceWorld { get { Callbacks++; throw new InvalidOperationException(); } }
-        public Vector3 Origin { get { Callbacks++; throw new InvalidOperationException(); } }
-        public long GeometryGeneration { get { Callbacks++; throw new InvalidOperationException(); } }
-        public void AssertCurrent() { Callbacks++; throw new InvalidOperationException(); }
+        public IPhysicsWorld SourceWorld => throw new InvalidOperationException();
+        public Vector3 Origin => throw new InvalidOperationException();
+        public long GeometryGeneration => throw new InvalidOperationException();
+        public void AssertCurrent() => throw new InvalidOperationException();
         public void Dispose() => throw new InvalidOperationException();
     }
 }

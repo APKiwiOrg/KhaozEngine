@@ -186,8 +186,8 @@ The Linux `Test: tooling` stage runs the script and hook fixtures on full runs a
 reach their inputs. Package wrappers and their shared policy scripts force a full run because the
 census proof exercises their refusal to pack a census build.
 
-Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
-and unsupported RID smokes. Each build tests the linked C ABI and the managed loader against its
+Native build runs cover the four hosted RIDs, native lint, the verified package, its supported
+and unsupported RID smokes and the Metal renderer program check on the macOS stage. Each build tests the linked C ABI and the managed loader against its
 native artifact. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 

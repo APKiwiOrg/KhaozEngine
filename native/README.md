@@ -1242,7 +1242,8 @@ It sets `KE_NATIVE_TESTS=1` and uses the filter
 When the job sets `KE_NATIVE_PHYSICS=1`, parity theories include Jolt and the Showcase project's
 staged Jolt selection must pass. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
-and macOS Metal candidate steps require a passing real-bundle renderer warm-up. An empty
+candidate step and the macOS `Test: native Metal renderer programs` job require a passing real-bundle
+renderer warm-up. An empty
 registration runs no managed tests. Each listed project must produce a passing, nonempty result
 with no skips. The loader suite additionally requires its named cases.
 
@@ -1358,6 +1359,9 @@ includes, formatting, clang-tidy, generated bindings, the sanitizer build and th
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header
 translation unit is excluded only for a vendor-only target, with the expected source and output
 paths and validated forwarding options.
+`Test: native Metal renderer programs` builds Render.Tests on macOS against the osx-arm64 stage and
+runs the real-bundle warm-up on the Metal candidate. It runs in its own job beside the other stage
+consumers because the macOS build job already spends most of its time limit on the managed native tests.
 These jobs contribute to `CI passed`.
 
 The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest

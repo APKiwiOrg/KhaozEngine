@@ -6,6 +6,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -532,6 +533,40 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             self.assertEqual(output.splitlines(),
                              ["install", "-y", "libgraphics-dev", "--preset", preset,
                               "-DKHAOZ_NATIVE_DOMAINS=gpu"])
+
+    @staticmethod
+    def workflow_jobs(workflow):
+        return re.findall(r"^  ([a-z0-9-]+):$", workflow.split("\njobs:\n", 1)[1], re.M)
+
+    def workflow_job(self, workflow, name):
+        self.assertIn(name, self.workflow_jobs(workflow))
+        body = workflow.split(f"\n  {name}:\n", 1)[1]
+        return re.split(r"\n  [a-z0-9-]+:\n", body, maxsplit=1)[0]
+
+    def test_every_product_job_rolls_up_into_ci_passed(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        jobs = self.workflow_jobs(workflow)
+        verdict = self.workflow_job(workflow, "ci-passed")
+        needs = re.search(r"^    needs: \[([^\]]*)\]$", verdict, re.M)[1].split(", ")
+        self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "ci-passed"))
+        unlabeled = re.search(r"'(scope [a-z0-9 -]+)'", verdict)[1].split()
+        self.assertEqual(sorted(unlabeled), sorted(needs))
+
+    def test_metal_renderer_programs_run_beside_the_build_on_its_macos_stage(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        build = self.workflow_job(workflow, "native-build")
+        metal = self.workflow_job(workflow, "native-metal-renderer")
+        check = "--suite managed-gpu-render-programs"
+        self.assertNotIn(check, build)
+        self.assertIn(check, metal)
+        self.assertIn("needs: [scope, native-build]", metal)
+        condition = re.compile(r"^    if: (.+)$", re.M)
+        self.assertEqual(condition.search(metal)[1], condition.search(build)[1])
+        self.assertIn("runs-on: macos-26", metal)
+        self.assertIn("name: khaoz-native-stage-osx-arm64", metal)
+        self.assertIn("KE_METAL_TEST_PROVIDER: candidate", metal)
+        skipped = re.search(r"&& '(native-build[a-z0-9 -]*)' \|\|", self.workflow_job(workflow, "ci-passed"))[1]
+        self.assertEqual(skipped.split(), ["native-build", "native-metal-renderer"])
 
 
 class NativeHandoffTests(unittest.TestCase):

@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
 
@@ -75,81 +76,179 @@ public sealed class CertifiedSweepLifetimeTests
     [Fact]
     public void RotatedBoxDimensionAndWarmQueryParity()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Box, new Pose(Vector3.Zero, Cyclic));
-        using (IPhysicsQueryLease lease = world.AcquireQueryReadLease())
+        using (var lease = world.AcquireQueryReadLease())
         {
             foreach ((float radius, float length) in new[] { (0.4f, 0.59999996f), (0.40000007f, 0.6000001f), (0.25f, 1f) })
             {
                 var shape = new CapsuleShape(radius, length);
                 var dimensions = new CapsuleQueryDimensions(radius, length);
-                Pose tangent = Pose.At(new(-0.125f - radius, 0, 0));
-                CapsuleSweepResult shapeResult = world.SweepCapsuleCertified(shape, Pose.At(Start), Delta);
-                HitContains(shapeResult, 2d - 0.125 - radius, 2d - 0.125 - radius);
-                SameBits(shapeResult, world.SweepCapsuleCertified(dimensions, Pose.At(Start), Delta));
+                Pose pose = Pose.At(Start), tangent = Pose.At(new(-0.125f - radius, 0, 0));
+                QueryFilter unsupported = new(QueryMobility.All, 1);
+                CapsuleSweepResult expected = world.SweepCapsuleCertified(shape, pose, Delta);
+                HitContains(expected, 2d - 0.125 - radius, 2d - 0.125 - radius);
+                SameBits(expected, world.SweepCapsuleCertified(dimensions, pose, Delta));
                 CapsuleSweepResult boundary = world.SweepCapsuleCertified(dimensions, tangent, Vector3.Zero);
                 Assert.True(boundary.IsComplete);
-                CapsuleSweepResult refused = world.SweepCapsuleCertified(dimensions, Pose.At(Start), Delta, new(QueryMobility.All, 1));
-                Refused(refused);
-                QueryScratch retained = ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed()[0];
-                CapsuleSweepScratch retainedGeneral = retained.GeneralSweeps.Idle!;
-                CapsuleSweepResult nested = NestedQuery(world, retained, dimensions, out CapsuleSweepScratch? retainedNested);
-                SameBits(shapeResult, nested);
-                Assert.NotNull(retainedNested);
-                Assert.NotSame(retainedGeneral, retainedNested);
-                CapsuleSweepResult measuredShape = default, measuredValue = default, measuredBoundary = default, measuredRefusal = default, measuredNested = default;
-                CapsuleSweepScratch? measuredNestedScratch = null;
-                int capacity = retained.SweepCandidates.Idle!.Capacity;
+                Refused(world.SweepCapsuleCertified(dimensions, pose, Delta, unsupported));
+
+                object? outer = null, inner = null;
+                bool insideOuter = false;
+                CapsuleSweepResult nested = default, reentrant = default;
+                Action<object, bool> observe = Observe;
+                ReadNested();
+                Assert.NotNull(outer);
+                Assert.NotNull(inner);
+                Assert.NotSame(outer, inner);
+                SameBits(expected, nested);
+                SameBits(expected, reentrant);
+                (object retainedOuter, object retainedInner) = (outer, inner);
+                CapsuleSweepResult measuredShape = default, measuredValue = default, measuredBoundary = default, measuredRefusal = default;
                 long bytes = AllocationMeasurement.Measure(nameof(RotatedBoxDimensionAndWarmQueryParity), () =>
                 {
-                    measuredShape = world.SweepCapsuleCertified(shape, Pose.At(Start), Delta);
-                    measuredValue = world.SweepCapsuleCertified(dimensions, Pose.At(Start), Delta);
+                    measuredShape = world.SweepCapsuleCertified(shape, pose, Delta);
+                    measuredValue = world.SweepCapsuleCertified(dimensions, pose, Delta);
                     measuredBoundary = world.SweepCapsuleCertified(dimensions, tangent, Vector3.Zero);
-                    measuredRefusal = world.SweepCapsuleCertified(dimensions, Pose.At(Start), Delta, new(QueryMobility.All, 1));
-                    measuredNested = NestedQuery(world, retained, dimensions, out measuredNestedScratch);
+                    measuredRefusal = world.SweepCapsuleCertified(dimensions, pose, Delta, unsupported);
+                    ReadNested();
                 });
                 Assert.Equal(0, bytes);
-                SameBits(shapeResult, measuredShape);
-                SameBits(shapeResult, measuredValue);
+                SameBits(expected, measuredShape);
+                SameBits(expected, measuredValue);
                 SameBits(boundary, measuredBoundary);
                 Refused(measuredRefusal);
-                SameBits(shapeResult, measuredNested);
-                Assert.Same(retainedNested, measuredNestedScratch);
-                Assert.Same(retainedGeneral, retained.GeneralSweeps.Idle);
-                Assert.Equal(capacity, retained.SweepCandidates.Idle!.Capacity);
+                SameBits(expected, nested);
+                SameBits(expected, reentrant);
+                Assert.Same(retainedOuter, outer);
+                Assert.Same(retainedInner, inner);
+
+                void ReadNested()
+                {
+                    world.ObserveSweepScratchForTests = observe;
+                    try { reentrant = world.SweepCapsuleCertified(dimensions, pose, Delta); }
+                    finally { world.ObserveSweepScratchForTests = null; }
+                }
+
+                void Observe(object loan, bool entering)
+                {
+                    if (!entering) return;
+                    if (insideOuter)
+                    {
+                        inner = loan;
+                        return;
+                    }
+                    outer = loan;
+                    insideOuter = true;
+                    try { nested = world.SweepCapsuleCertified(dimensions, pose, Delta); }
+                    finally { insideOuter = false; }
+                }
             }
-        }
-        using var barrier = new Barrier(2);
-        CapsuleSweepResult[] results = new CapsuleSweepResult[2];
-        BoundedThread StartReader(int index) => BoundedThread.Start(() =>
-        {
-            using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-            BoundedThread.Arrive(barrier);
-            results[index] = Query(world);
-            BoundedThread.Arrive(barrier);
             lease.AssertCurrent();
-        });
-        BoundedThread a = StartReader(0), b = StartReader(1);
-        a.Join(); b.Join();
-        HitContains(results[0], 1.625, 1.625);
-        SameBits(results[0], results[1]);
-        QueryScratch[] readers = ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed();
-        Assert.True(readers.Length >= 2);
-        Assert.NotSame(readers[0].GeneralSweeps.Idle, readers[1].GeneralSweeps.Idle);
+        }
+
+        AssertConcurrentSweepLoans(world, world => Query(world), 1.625);
     }
 
-    static CapsuleSweepResult NestedQuery(BepuPhysicsWorld world, QueryScratch scratch,
-        CapsuleQueryDimensions dimensions, out CapsuleSweepScratch? nested)
+    internal static void AssertConcurrentSweepLoans(JoltPhysicsWorld world, Func<JoltPhysicsWorld, CapsuleSweepResult> query, double entry)
     {
-        CapsuleSweepScratch outer = scratch.GeneralSweeps.Take()!;
+        using var barrier = new Barrier(2);
+        using var slot = new ThreadLocal<int>();
+        var loans = new object?[2];
+        var results = new CapsuleSweepResult[2];
+        world.ObserveSweepScratchForTests = (loan, entering) =>
+        {
+            if (!entering) return;
+            loans[slot.Value] = loan;
+            BoundedThread.Arrive(barrier);
+        };
         try
         {
-            CapsuleSweepResult result = world.SweepCapsuleCertified(dimensions, Pose.At(Start), Delta);
-            nested = scratch.GeneralSweeps.Idle;
-            return result;
+            BoundedThread a = Reader(0), b = Reader(1);
+            BoundedThread.JoinAll(null, a, b);
         }
-        finally { scratch.GeneralSweeps.Restore(outer); }
+        finally
+        {
+            world.ObserveSweepScratchForTests = null;
+        }
+        HitContains(results[0], entry, entry);
+        SameBits(results[0], results[1]);
+        Assert.NotNull(loans[0]);
+        Assert.NotNull(loans[1]);
+        Assert.NotSame(loans[0], loans[1]);
+
+        BoundedThread Reader(int index) => BoundedThread.Start(() =>
+        {
+            slot.Value = index;
+            using var lease = world.AcquireQueryReadLease();
+            results[index] = query(world);
+            lease.AssertCurrent();
+        });
     }
 
     static CapsuleSweepResult Query(object receiver) => ((IPhysicsCapsuleSweep)receiver).SweepCapsuleCertified(Capsule, Pose.At(Start), Delta);
+
+    internal static Pose InstalledPose(khaoz_pose pose) => new(
+        new(pose.position.x, pose.position.y, pose.position.z),
+        new(pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w));
+
+    internal static RepresentedBasis IndependentBasis(Quaternion orientation)
+    {
+        var basis = InstalledPoseOracle.JoltRepresented(orientation);
+        return new(basis.X.AsSingle(), basis.Y.AsSingle(), basis.Z.AsSingle());
+    }
+}
+
+internal sealed class JoltSweepPlacementFault
+{
+    internal ulong? LogicalId { get; set; }
+    internal uint Leaf { get; set; }
+    internal (ulong LogicalId, ulong Shape, ulong Generation)? StalePlacement { get; set; }
+    internal bool Observed { get; private set; }
+
+    internal unsafe JoltPhysicsWorld CreateWorld() =>
+        JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero }, Intercept);
+
+    internal void RequireRefusal(JoltPhysicsWorld world, ulong target, uint leaf, Func<CapsuleSweepResult> query)
+    {
+        Observed = false;
+        LogicalId = target;
+        Leaf = leaf;
+        try
+        {
+            world.InvalidateProofCaptureForTests();
+            CertifiedGeneralSweepFixture.Refused(query());
+            Assert.True(Observed);
+        }
+        finally
+        {
+            LogicalId = null;
+            StalePlacement = null;
+            world.InvalidateProofCaptureForTests();
+        }
+    }
+
+    private unsafe int Intercept(bool shape, uint kind, void* payload, int status, ref khaoz_counts counts)
+    {
+        if (LogicalId is not { } id || shape || kind != (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE ||
+            payload == null || status != 0) return status;
+        var rows = new Span<khaoz_leaf_evidence>(payload, checked((int)counts.written));
+        foreach (ref var evidence in rows)
+        {
+            ref var row = ref evidence.bounds;
+            if (row.logical_id != id || row.leaf_id != Leaf) continue;
+            if (StalePlacement is { } stale)
+            {
+                row.logical_id = stale.LogicalId;
+                row.shape = stale.Shape;
+                row.generation = stale.Generation;
+            }
+            else
+            {
+                row.minimum.x = row.maximum.x;
+            }
+            Observed = true;
+        }
+        return status;
+    }
 }

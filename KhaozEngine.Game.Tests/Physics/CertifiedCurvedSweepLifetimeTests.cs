@@ -1,11 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using BepuPhysics.Collidables;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -29,15 +28,12 @@ public sealed class CertifiedCurvedSweepLifetimeTests
     [InlineData("cylinder")]
     public void CurvedRefinementExhaustsAfterStartingWithoutAllocating(string family)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var handle = world.AddStatic(Shape(family, 0.25f), Centred(family, 1, Turn(1)));
         Vector3 start = new(-2, 0, 0), delta = new(4, 0, 0);
         HitContains(Read(world, start, delta, length: 0), 1.5, 1.5);
-        var entry = Static(world, handle);
-        var geometry = world.InstalledSweepStaticsForTests[handle.Value]!;
-        Sim(world).Statics.GetDescription(entry.Handle, out var installed);
-        Assert.True(CapsuleSweepGeometry.TryReadLeaf(Sim(world).Shapes, entry.Shape, installed.Pose, geometry, 0, out var leaf));
-        var scratch = new CapsuleSweepScratch();
+        var scratch = new CapsuleSweepProofScratch();
+        var leaf = ReadCurvedLeaf(world, handle, family, new Pose(Vector3.Zero, Turn(1)), scratch);
         var convex = (ConvexProof)CapsuleConvexSweep.ProveForTests;
         var cylinder = (CylinderProof)CapsuleCylinderSweep.ProveForTests;
         Assert.True(CapsuleCylinderFrame.TryCreate(leaf, start, delta, new(0.25f, 0), out var frame));
@@ -45,7 +41,6 @@ public sealed class CertifiedCurvedSweepLifetimeTests
         CapsuleSweepResult result = default;
         void Exhaust()
         {
-            // Enter the real refinement with one cell left in an already admitted primitive.
             work = new() { Descendants = 1, Cells = CapsuleGeneralSweepPolicy.MaximumCells - 1 };
             scratch.Exact.Reset();
             result = family == "cylinder"
@@ -71,28 +66,27 @@ public sealed class CertifiedCurvedSweepLifetimeTests
     [InlineData("cylinder")]
     public void CurvedLeafFramesReuseViewsAndWarmQueries(string family)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        var fault = new JoltSweepPlacementFault();
+        using var world = fault.CreateWorld();
         var handle = world.AddStatic(Shape(family, 0.25f), Centred(family, 1, Turn(1)));
         Vector3 start = new(-2, 0, 0), delta = new(4, 0, 0);
         HitContains(Read(world, start, delta, length: 0), 1.5, 1.5);
-        var captures = world.InstalledSweepStaticsForTests;
-        InstalledSweepGeometry previous = captures[handle.Value]!;
-        var old = Static(world, handle);
+        StaticHandle original = handle;
+        var previous = Assert.Single(world.CopyLiveLeafBounds());
         world.Rebase(new(16, 8, -16));
         world.Rebase(world.Origin);
         HitContains(Read(world, start - world.Origin, delta, length: 0), 1.5, 1.5);
         Clear(Read(world, start - world.Origin, delta, length: 0, exclusions: [handle]), 4);
         world.RemoveStatic(handle);
         handle = world.AddStatic(Shape(family, 0.5f), Centred(family, 1, Turn(1), -world.Origin));
-        var replacement = Static(world, handle);
-        Assert.Equal(old.Handle, replacement.Handle);
-        Assert.Equal(old.Shape, replacement.Shape);
-        Assert.NotSame(previous, captures[handle.Value]);
-        HitContains(Read(world, start - world.Origin, delta, length: 0), 1.25, 1.25);
-        InstalledSweepGeometry current = captures[handle.Value]!;
-        world.ReplaceStaticSweepCaptureForTests(handle, previous);
-        Refused(Read(world, start - world.Origin, delta, length: 0));
-        world.ReplaceStaticSweepCaptureForTests(handle, current);
+        Assert.NotEqual(original, handle);
+        var replacement = Assert.Single(world.CopyLiveLeafBounds());
+        Assert.NotEqual(previous.shape, replacement.shape);
+        Func<CapsuleSweepResult> query = () => Read(world, start - world.Origin, delta, length: 0);
+        HitContains(query(), 1.25, 1.25);
+        fault.StalePlacement = (previous.logical_id, previous.shape, previous.generation);
+        fault.RequireRefusal(world, (ulong)handle.Value, 0, query);
+        HitContains(query(), 1.25, 1.25);
 
         using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
         foreach ((float radius, float length) in new[] { (0.4f, 0.59999996f), (0.40000007f, 0.6000001f), (0.25f, 0f) })
@@ -128,28 +122,28 @@ public sealed class CertifiedCurvedSweepLifetimeTests
     [InlineData("cylinder")]
     public void CurvedLeafWorkCeilingRefusesAtomically(string family)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var handle = world.AddStatic(Shape(family, 0.25f), Centred(family, 1, Quaternion.Identity));
         HitContains(Read(world, Vector3.Zero, Vector3.Zero, length: 0), 0, 0);
-        var entry = Static(world, handle);
-        var geometry = world.InstalledSweepStaticsForTests[handle.Value]!;
-        Sim(world).Statics.GetDescription(entry.Handle, out var installed);
-        var work = new CapsuleSweepWork { Descendants = CapsuleGeneralSweepPolicy.MaximumDescendants };
-        var scratch = new CapsuleSweepScratch();
-        var shapes = Sim(world).Shapes;
-        Refused(CapsuleGeneralSweep.Sweep(shapes, entry.Shape, installed.Pose, geometry,
-            new(0.25f, 0), Vector3.Zero, Vector3.Zero, default, ref work, scratch));
+        var scratch = new CapsuleSweepProofScratch();
+        var leaf = ReadCurvedLeaf(world, handle, family, Pose.Identity, scratch);
+        CapsuleSweepWork work = default;
+        CapsuleSweepResult measured = default;
+
+        Exhaust();
+        Refused(measured);
         Assert.True(work.Exhausted);
         Assert.Equal(CapsuleGeneralSweepPolicy.MaximumDescendants, work.Descendants);
-        CapsuleSweepResult measured = default;
-        long bytes = AllocationMeasurement.Measure(nameof(CurvedLeafWorkCeilingRefusesAtomically), () =>
+        AllocationMeasurement.NoPerCallAllocation(nameof(CurvedLeafWorkCeilingRefusesAtomically), Exhaust);
+        Refused(measured);
+        Assert.True(work.Exhausted);
+        Assert.Equal(CapsuleGeneralSweepPolicy.MaximumDescendants, work.Descendants);
+
+        void Exhaust()
         {
             work = new() { Descendants = CapsuleGeneralSweepPolicy.MaximumDescendants };
-            measured = CapsuleGeneralSweep.Sweep(shapes, entry.Shape, installed.Pose, geometry,
-                new(0.25f, 0), Vector3.Zero, Vector3.Zero, default, ref work, scratch);
-        });
-        Assert.Equal(0, bytes);
-        Refused(measured);
+            measured = CapsuleLeafSweepProof.SweepLeaf(leaf, new(0.25f, 0), Vector3.Zero, Vector3.Zero, ref work, scratch);
+        }
     }
 
     [Theory, MemberData(nameof(CertifiedCurvedSweepTests.TangentFamilies), MemberType = typeof(CertifiedCurvedSweepTests))]
@@ -227,5 +221,28 @@ public sealed class CertifiedCurvedSweepLifetimeTests
             Assert.InRange(Math.Abs(feet.Y - oracle.Height), 0, 0.001);
             Assert.Equal(stopOnProp ? obstacle : scene["floor"], oracle.Static);
         }
+    }
+
+    static InstalledSweepLeaf ReadCurvedLeaf(JoltPhysicsWorld world, StaticHandle handle, string family, Pose expectedPose,
+        CapsuleSweepProofScratch scratch)
+    {
+        var row = Assert.Single(world.CopyLiveLeafBounds());
+        Assert.Equal((ulong)handle.Value, row.logical_id);
+        var installed = Assert.Single(world.CopyShapeLeaves(row.shape));
+        Assert.Equal(0.25f, installed.parameters.x);
+        Pose pose = CertifiedSweepLifetimeTests.InstalledPose(row.pose);
+        Assert.Equal(expectedPose, pose);
+        Assert.True(InstalledPoseOperator.TryCreateRepresented(pose,
+            CertifiedSweepLifetimeTests.IndependentBasis(pose.Orientation), out var map));
+        SupportCurvedShape kind = family switch
+        {
+            "sphere" => SupportCurvedShape.Sphere,
+            "capsule" => SupportCurvedShape.Capsule,
+            "cylinder" => SupportCurvedShape.Cylinder,
+            _ => throw new ArgumentOutOfRangeException(nameof(family)),
+        };
+        float half = family == "sphere" ? 0 : 0.5f;
+        if (family != "sphere") Assert.Equal(2 * half, installed.parameters.y);
+        return new InstalledSweepLeaf(scratch.PrepareCurved(kind, 0.25f, half), pose, map);
     }
 }

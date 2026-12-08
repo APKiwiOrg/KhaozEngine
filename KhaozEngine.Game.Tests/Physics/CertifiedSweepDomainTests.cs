@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
 
@@ -88,7 +88,7 @@ public sealed class CertifiedSweepDomainTests
     [Fact]
     public void ExistingViewSelectionTracksAddedRemovedAndReposedGeneralLeaves()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle excluded = world.AddStatic(new SphereShape(1), Pose.At(Vector3.Zero));
         using var view = world.CreateQueryViewExcludingStatics([excluded]);
         var dimensions = new CapsuleQueryDimensions(1001, 0);
@@ -102,20 +102,11 @@ public sealed class CertifiedSweepDomainTests
         Clear(ReadView(), 0.125f);
         StaticHandle box = world.AddStatic(new BoxShape(new(0.25f)), Pose.At(Vector3.Zero));
         Clear(ReadView(), 0.125f);
-        var native = Static(world, box).Handle;
-        Mutate(world, sim =>
-        {
-            sim.Statics.GetDescription(native, out var description);
-            description.Pose.Orientation = new(0.5f, 0.5f, 0.5f, 0.5f);
-            sim.Statics.ApplyDescription(native, description);
-        }, box.Value);
+        var bounds = new PhysicsAabb(new(-1), new(1));
+        Assert.True(world.ReplaceProofPlacementForTests(box, 0,
+            new Pose(Vector3.Zero, new(0.5f, 0.5f, 0.5f, 0.5f)), bounds));
         Refused(ReadView());
-        Mutate(world, sim =>
-        {
-            sim.Statics.GetDescription(native, out var description);
-            description.Pose.Orientation = Quaternion.Identity;
-            sim.Statics.ApplyDescription(native, description);
-        }, box.Value);
+        Assert.True(world.ReplaceProofPlacementForTests(box, 0, Pose.Identity, bounds));
         Clear(ReadView(), 0.125f);
     }
 }

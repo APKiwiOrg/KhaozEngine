@@ -53,14 +53,12 @@ public sealed class CertifiedCompoundSweepTests
         HitContains(Read(world, start + new Vector3(100, 0, 0), delta), 1.75, 1.75);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void NestedSeamCompoundUsesActualFlattenedChildPoses(bool rigid)
+    [Fact]
+    public void LegacyNonRigidNestedCompoundRefusesTheDualMapDisagreement()
     {
         using var world = new BepuPhysicsWorld(Vector3.Zero);
         Pose parent = new(new(3, 2, -4), Cyclic);
-        Pose local = new(new(0.25f, 0.5f, -0.125f), rigid ? Cyclic : new(0, 0, 0.5f, 0.8660254f));
+        Pose local = new(new(0.25f, 0.5f, -0.125f), new(0, 0, 0.5f, 0.8660254f));
         var inner = new CompoundShape([new(Box, Pose.Identity),
             new(CertifiedHullSweepTests.Tetrahedron(), Pose.At(new(10, 0, 0)))]);
         var handle = world.AddStatic(new CompoundShape([new(inner, local)]), parent);
@@ -78,29 +76,54 @@ public sealed class CertifiedCompoundSweepTests
         Vector3 start = boxWorld.Position + new Vector3(-2, 0, 0), delta = new(4, 0, 0);
         var oracle = CertifiedSweepExactOracle.BoxEntry(Box.HalfExtents, boxWorld, start, 0.25f, 0, delta);
         var result = Read(world, start, delta, length: 0);
-        if (rigid)
-        {
-            // Two cyclic rotations put the box's 0.25 m Y half extent on world X.
-            // The rational oracle's outward conversion may extend beyond this exact root.
-            Assert.True(oracle.Lower <= 1.5 && 1.5 <= oracle.Upper);
-            HitContains(result, 1.5, 1.5);
-        }
-        else
-        {
-            Assert.InRange(oracle.Lower, 1.624999, 1.625001);
-            Assert.InRange(oracle.Upper, 1.624999, 1.625001);
-            // The non-rigid map's enclosed tangent face reaches depth 48 without a witness.
-            // This is a leaf proof refusal, after composition and bounds have succeeded.
-            var geometry = Geometry(world, handle);
-            Assert.True(InstalledSweepBounds.TryCreate(geometry, new(parent.Position, parent.Orientation), out _, out _));
-            Assert.True(CapsuleSweepGeometry.TryReadLeaf(Sim(world).Shapes, root,
-                new(parent.Position, parent.Orientation), geometry, 0, out var leaf));
-            Assert.False(leaf.Map.IsExactlyRigid);
-            var work = new CapsuleSweepWork();
-            Refused(CapsuleGeneralSweep.SweepLeaf(leaf, new(0.25f, 0), start, delta, ref work, new CapsuleSweepScratch()));
-            Refused(result);
-        }
+        Assert.InRange(oracle.Lower, 1.624999, 1.625001);
+        Assert.InRange(oracle.Upper, 1.624999, 1.625001);
+        // The non-rigid map's enclosed tangent face reaches depth 48 without a witness.
+        // This is a leaf proof refusal, after composition and bounds have succeeded.
+        var geometry = Geometry(world, handle);
+        Assert.True(InstalledSweepBounds.TryCreate(geometry, new(parent.Position, parent.Orientation), out _, out _));
+        Assert.True(CapsuleSweepGeometry.TryReadLeaf(Sim(world).Shapes, root,
+            new(parent.Position, parent.Orientation), geometry, 0, out var leaf));
+        Assert.False(leaf.Map.IsExactlyRigid);
+        var work = new CapsuleSweepWork();
+        Refused(CapsuleGeneralSweep.SweepLeaf(leaf, new(0.25f, 0), start, delta, ref work, new CapsuleSweepScratch()));
+        Refused(result);
         Assert.NotNull(Geometry(world, handle));
+    }
+
+    [Fact]
+    public void NestedSeamCompoundUsesActualFlattenedChildPoses()
+    {
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        Pose parent = new(new(3, 2, -4), Cyclic);
+        Pose local = new(new(0.25f, 0.5f, -0.125f), Cyclic);
+        var inner = new CompoundShape([new(Box, Pose.Identity),
+            new(CertifiedHullSweepTests.Tetrahedron(), Pose.At(new(10, 0, 0)))]);
+        var handle = world.AddStatic(new CompoundShape([new(inner, local)]), parent);
+        Pose boxWorld = Compose(parent, local);
+        Pose hullLocal = Compose(local, Pose.At(new(10, 0, 0)));
+        Pose hullCentre = hullLocal with
+        {
+            Position = hullLocal.Position + Vector3.Transform(new Vector3(0.5f), hullLocal.Orientation),
+        };
+        Pose hullWorld = Compose(parent, hullCentre);
+        var leaves = world.CopyLiveLeafBounds();
+        Assert.Equal(2, leaves.Length);
+        Assert.All(leaves, leaf => Assert.Equal((ulong)handle.Value, leaf.logical_id));
+        var boxPose = CertifiedSweepLifetimeTests.InstalledPose(leaves[0].pose);
+        var hullPose = CertifiedSweepLifetimeTests.InstalledPose(leaves[1].pose);
+        Assert.Equal(boxWorld, boxPose);
+        Assert.Equal(hullWorld, hullPose);
+        Vector3 start = boxWorld.Position + new Vector3(-2, 0, 0), delta = new(4, 0, 0);
+        var oracle = CertifiedSweepExactOracle.RepresentedBoxEntry(Box.HalfExtents, boxWorld.Position,
+            InstalledPoseOracle.JoltRepresented(boxWorld.Orientation), start, 0.25f, 0, delta);
+        var result = Read(world, start, delta, length: 0);
+        Assert.True(oracle.Lower <= 1.5 && 1.5 <= oracle.Upper);
+        HitContains(result, 1.5, 1.5);
+
+        static Pose Compose(Pose first, Pose second) => new(
+            first.Position + Vector3.Transform(second.Position, first.Orientation),
+            Quaternion.Concatenate(second.Orientation, first.Orientation));
     }
 
     [Fact]
@@ -163,13 +186,26 @@ public sealed class CertifiedCompoundSweepTests
     [Theory]
     [InlineData("box")]
     [InlineData("hull")]
+    public void LegacyCompoundChildrenRetainTheirLeafProofAndRigidCancellationRefusal(string family)
+    {
+        using var split = new BepuPhysicsWorld(Vector3.Zero);
+        using var compound = new BepuPhysicsWorld(Vector3.Zero);
+        AssertCompoundChildProofAndCancellation(split, compound, family);
+    }
+
+    [Theory]
     [InlineData("sphere")]
     [InlineData("capsule")]
     [InlineData("cylinder")]
     public void CompoundChildrenRetainTheirLeafProofAndRigidCancellationRefusal(string family)
     {
-        using var split = new BepuPhysicsWorld(Vector3.Zero);
-        using var compound = new BepuPhysicsWorld(Vector3.Zero);
+        using var split = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var compound = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        AssertCompoundChildProofAndCancellation(split, compound, family);
+    }
+
+    static void AssertCompoundChildProofAndCancellation(IPhysicsWorld split, IPhysicsWorld compound, string family)
+    {
         var shape = CancellationShape(family, 0.25f);
         Pose child = CertifiedCurvedSweepTests.Centred(family, 1, Cyclic);
         split.AddStatic(shape, child);

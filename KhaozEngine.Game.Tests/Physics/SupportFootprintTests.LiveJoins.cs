@@ -171,7 +171,7 @@ public partial class SupportFootprintTests
         Assert.Equal(GeometrySign.Unresolved,
             SupportNeighborhoodJoins.Joined(floor, unresolved, request.ContactBand, new()));
 
-        using var installed = new SupportFootprintScene(candidate: false);
+        using var installed = new SupportFootprintScene();
         IPhysicsSupportFootprint features = Capability(installed.Physics);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)installed.Physics).AcquireQueryReadLease();
         (SupportPolygon, SupportFootprintMember)[] pair = [(floor, floorValue), (unresolved, wallValue)];

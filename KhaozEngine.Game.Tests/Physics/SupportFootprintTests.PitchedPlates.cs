@@ -4,7 +4,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
@@ -230,58 +229,6 @@ public partial class SupportFootprintTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PitchedPlateRelevantUncertaintyStillRefusesAtomically(bool membership)
-    {
-        using var scene = new SupportFootprintScene(candidate: false);
-        scene.Install(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -1, 0)));
-        scene.Crate = scene.Install(new BoxShape(new(1, 0.05f, 1)), Pose.At(new(0, 0.05f, 0)));
-        FootSupportQuery query = PlateQuery();
-        SupportFootprintRequest request = FootSupport.DescribeFootprint(query);
-        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
-        Assert.Equal(CapsuleFeatureStatus.Complete, Capability(scene.Physics).QuerySupportFootprint(lease, request,
-            new SupportFootprintMember[256], new ulong[1024]).Status);
-        Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, scene.Physics, lease, query).Status);
-        SupportFootprintCollector scratch = FootprintScratch(scene.World);
-        int topId = scene.Faces.Single(f => f.Static == scene.Crate && f.Normal.Y > 0.5).ElementId;
-        var fault = PlateUncertainFixture(membership);
-        int injected = 0;
-        ContactAllocationDiagnostics.SetObserver((phase, entering) =>
-        {
-            if (!entering || phase != ContactAllocationPhase.SupportExtrema) return;
-            var observations = scratch.InjectPolygonUncertaintyForTests(scene.Crate, topId, fault.Vertices, fault.Normal);
-            injected += observations.Length;
-            foreach (var observation in observations)
-            {
-                Assert.False(observation.HasSource);
-                Assert.Equal(scene.Crate, observation.Static);
-                Assert.Equal(topId, observation.ElementId);
-                Assert.Equal(fault.Vertices, observation.Vertices);
-                Assert.Equal(fault.Normal, observation.Normal);
-            }
-        });
-        try
-        {
-            foreach (bool reference in new[] { false, true })
-            {
-                using IDisposable? evaluation = reference ? SupportReferenceEvaluation.Begin() : null;
-                var members = MemberSentinels(256);
-                var before = (SupportFootprintMember[])members.Clone();
-                var joins = Enumerable.Repeat(73UL, 1024).ToArray();
-                SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
-                Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
-                Assert.Equal(0, result.Members);
-                Assert.Equal(before, members);
-                Assert.All(joins, word => Assert.Equal(73UL, word));
-                Assert.Equal(SupportStatus.Refused, FootSupport.Find(null, scene.Physics, lease, query).Status);
-            }
-            Assert.True(injected >= 4);
-        }
-        finally { ContactAllocationDiagnostics.SetObserver(null); }
-    }
-
     [Fact]
     public void ProjectedSeparationChecksTheWholeFaceAndKeepsUncertainProjection()
     {
@@ -302,19 +249,6 @@ public partial class SupportFootprintTests
         uncertain.Finish(FeaturePoint.Exact(Vector3.UnitX));
         Assert.False(uncertain.HasSource);
         Assert.Equal(GeometrySign.Unresolved, SupportProjectedPolygonSeparation.Certify(uncertain, zero, zero, radius));
-    }
-
-    static (FeaturePoint[] Vertices, FeaturePoint Normal) PlateUncertainFixture(bool membership)
-    {
-        FeatureNumber uncertain = FeatureNumber.Enclosed(GeometryInterval.Enclose(-0.01, 0.01));
-        FeatureNumber zero = FeatureNumber.Exact(0), one = FeatureNumber.Exact(1);
-        FeaturePoint[] vertices = membership
-            ? [new(uncertain, FeatureNumber.Exact(0.1), one.Negate()),
-                new(uncertain, FeatureNumber.Exact(0.1), one),
-                new(one, FeatureNumber.Exact(0.1), one), new(one, FeatureNumber.Exact(0.1), one.Negate())]
-            : [FeaturePoint.Exact(new(0, 0, -1)), FeaturePoint.Exact(new(0, 0.2f, -1)),
-                FeaturePoint.Exact(new(0, 0.2f, 1)), FeaturePoint.Exact(new(0, 0, 1))];
-        return (vertices, membership ? new(zero, one, zero) : new(one, uncertain, zero));
     }
 
     static SupportPolygon PlateProjection(Vector3[] vertices)

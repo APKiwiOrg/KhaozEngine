@@ -133,11 +133,6 @@ internal static partial class SupportFootprintScenes
 
 public partial class SupportFootprintTests
 {
-    // The idle footprint collector of the world's only query scratch. Every operation restores its collector
-    // before returning, so this holds between queries even while a lease is open.
-    internal static SupportFootprintCollector FootprintScratch(BepuPhysicsWorld world) =>
-        Assert.Single(ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed()).Footprints.Idle!;
-
     internal static BepuPhysics.Simulation SimulationOf(BepuPhysicsWorld world) =>
         world.SimulationForTests;
 

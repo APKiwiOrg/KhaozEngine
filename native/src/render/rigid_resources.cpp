@@ -76,7 +76,7 @@ void rigid_resources::initialize() {
     sampler(8, {point});
     image(9, {1, 1, r32_float, sampled}, std::as_bytes(std::span{no_shadow}));
     image(10, {1, 1, r32_float, sampled}, std::as_bytes(std::span{no_shadow}));
-    const auto atmosphere = buffer(11, no_atmosphere.size(), gfx::buffer_usage::uniform);
+    const auto atmosphere = buffer(11, static_cast<uint32_t>(no_atmosphere.size()), gfx::buffer_usage::uniform);
     gpu_.upload_buffer(atmosphere, 0, no_atmosphere);
     image(12, {192, 108, rgba16_float, render_target | sampled});
     sampler(13, {linear, wrap});
@@ -85,7 +85,7 @@ void rigid_resources::initialize() {
     image(16, {1, 1, rgba16_float, sampled}, std::as_bytes(std::span{no_caustics}));
     sampler(17, {linear});
     image(20, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{white}));
-    const auto material = buffer(22, no_emissive.size(), gfx::buffer_usage::uniform);
+    const auto material = buffer(22, static_cast<uint32_t>(no_emissive.size()), gfx::buffer_usage::uniform);
     gpu_.upload_buffer(material, 0, no_emissive);
 }
 

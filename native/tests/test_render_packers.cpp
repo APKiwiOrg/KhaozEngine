@@ -216,7 +216,7 @@ TEST_SUITE("RenderPackers") {
         frame.view.render_origin[0] = 16'777'216.0F;
         frame.view.render_origin[2] = 0.0F;
         frame.rigid = std::as_bytes(std::span{rigid});
-        frame.results.rigid_instance_count = rigid.size();
+        frame.results.rigid_instance_count = static_cast<uint32_t>(rigid.size());
         prepared_frame prepared{};
         frame.pack(prepared, KHAOZ_GPU_BACKEND_METAL,
                    {.resolve = [](const void*, uint64_t mesh_key) noexcept { return mesh_key == 42 ? 0.375F : 0.0F; }});

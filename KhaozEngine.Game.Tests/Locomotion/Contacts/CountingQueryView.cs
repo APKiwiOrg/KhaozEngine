@@ -22,6 +22,8 @@ internal sealed class CountingQueryView(IPhysicsWorldQueryView inner)
     int _sweeps, _penetrations, _raycasts, _features;
     internal Action<Pose, Vector3, CapsuleSweepResult>? CertifiedSweepObserver;
     internal Action<SupportFootprintRequest, SupportFootprintResult>? FootprintObserver;
+    internal delegate void ObserveFootprintMembers(ReadOnlySpan<SupportFootprintMember> members);
+    internal ObserveFootprintMembers? FootprintMembersObserver;
 
     internal QueryCounts Counts => new(_sweeps, _penetrations, _raycasts, _features);
 
@@ -111,6 +113,7 @@ internal sealed class CountingQueryView(IPhysicsWorldQueryView inner)
         _features++;
         var result = ((IPhysicsSupportFootprint)inner).QuerySupportFootprint(lease, request, members, joins, filter);
         FootprintObserver?.Invoke(request, result);
+        FootprintMembersObserver?.Invoke(members[..result.Members]);
         return result;
     }
 

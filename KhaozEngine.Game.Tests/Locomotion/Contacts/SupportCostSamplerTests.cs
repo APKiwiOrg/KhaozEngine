@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using System.Runtime;
+using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Physics;
 using Xunit;
@@ -28,20 +29,25 @@ public sealed class SupportCostSamplerTests
         { Explicit = operation.StartsWith("Explicit", System.StringComparison.Ordinal) };
         int invocations = 0, beforeWarm = 0;
         bool allInvocationsIsolated = true;
+        var phases = new SupportCostAttributionTests.PhaseRecorder(false);
+        bool warm = false;
         SupportQueryDiagnostics.Enable(true);
         ContactAllocationDiagnostics.SetObserver((phase, entering) =>
         {
             if (phase == ContactAllocationPhase.Route && entering)
             {
                 invocations++;
+                warm = beforeWarm > 0;
                 allInvocationsIsolated &= GCSettings.LatencyMode == GCLatencyMode.NoGCRegion;
             }
+            if (warm) phases.Observe(phase, entering);
+            if (phase == ContactAllocationPhase.Route && !entering) warm = false;
         });
         try
         {
             var samples = new SupportCostSampler(false)
             {
-                BeforeWarm = () => beforeWarm = invocations,
+                BeforeWarm = () => { beforeWarm = invocations; phases.Reset(); },
                 IsolateAllocations = true
             }.Measure(row, operation);
             Assert.Equal(2, beforeWarm);
@@ -64,6 +70,13 @@ public sealed class SupportCostSamplerTests
                 Assert.Single(whole.ColdSupportReads);
                 Assert.True(whole.GeometryMatchesOracle);
                 Assert.Equal(0, whole.WarmBytes);
+                Assert.Equal(0, phases.Depth);
+                Assert.Equal(whole.WarmBytes, phases.Bytes.Sum());
+                Assert.Equal(1, Assert.Single(phases.Rows(), phase =>
+                    phase.Phase == nameof(ContactAllocationPhase.SupportColumnSetup)).Calls);
+                Assert.Contains(phases.Rows(), phase => phase.Phase == nameof(ContactAllocationPhase.RepresentedSourceWalk));
+                Assert.Contains(phases.Rows(), phase => phase.Phase == nameof(ContactAllocationPhase.SupportExtrema));
+                Assert.Contains(phases.Rows(), phase => phase.Phase == nameof(ContactAllocationPhase.SupportJoins));
             }
         }
         finally
@@ -74,6 +87,30 @@ public sealed class SupportCostSamplerTests
             SupportQueryDiagnostics.Enable(false);
             SupportQueryDiagnostics.Reset();
         }
+    }
+
+    [Fact, Trait("Category", "PhysicsParity")]
+    public void ThinDeckFindRetainsTheUndersideAndSupportsOnlyTheTop()
+    {
+        var row = SupportGateCostScenes.ThinDeck;
+        using var scene = SupportGateCostScenes.Build(row);
+        var top = Assert.Single(scene.Faces, face => face.Normal.Y > 0);
+        var underside = Assert.Single(scene.Faces, face => face.Normal.Y < 0);
+        using var selected = scene.Physics.CreateQueryViewExcludingStatics([]);
+        using var view = new CountingQueryView(selected);
+        using var lease = view.AcquireQueryReadLease();
+        SupportFootprintMember[] members = [];
+        view.FootprintMembersObserver = captured => members = captured.ToArray();
+
+        var support = FootSupport.Find(null, null, view, lease, row.Query);
+
+        Assert.Equal(SupportStatus.Walkable, support.Status);
+        Assert.Equal(top.Static, support.Static);
+        Assert.Equal(top.ElementId, support.FeatureId);
+        Assert.Equal(0, support.Height);
+        Assert.Equal(2, members.Length);
+        Assert.Contains(members, member => member.Static == top.Static && member.ElementId == top.ElementId && member.Normal.Y > 0);
+        Assert.Contains(members, member => member.Static == underside.Static && member.ElementId == underside.ElementId && member.Normal.Y < 0);
     }
 
     [Fact]

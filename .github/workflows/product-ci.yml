@@ -42,7 +42,6 @@ jobs:
       segments: ${{ steps.scope.outputs.segments }}
       reason: ${{ steps.plan.outputs.reason }}
       reuse: ${{ steps.plan.outputs.reuse }}
-      change-gate: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
       build: ${{ steps.plan.outputs.build }}
       water: ${{ steps.plan.outputs.water }}
       physics: ${{ steps.plan.outputs.physics }}
@@ -1329,15 +1328,16 @@ jobs:
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-lint native-pack native-smoke native-smoke-unsupported' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64 native-gpu-osx-arm64' || '',
-                (needs.scope.outputs.change-gate == 'true' && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
-                (needs.scope.outputs.change-gate == 'true' && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
-                (needs.scope.outputs.change-gate == 'true' && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
+                ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
+                ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
+                ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
           allow-skipped-always: >-
-            ${{ needs.scope.outputs.change-gate != 'true' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
+            ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
                 needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
           full: >-
             ${{ needs.scope.outputs.reuse == 'true' && 'false' ||
-                needs.scope.outputs.change-gate == 'true' && (needs.scope.outputs.pr-full || 'false') || needs.scope.outputs.full }}
+                (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (needs.scope.outputs.pr-full || 'false') ||
+                needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
           scope-reason: >-
             ${{ needs.scope.outputs.reason || (github.event.action == 'unlabeled' && needs.scope.result == 'skipped' &&

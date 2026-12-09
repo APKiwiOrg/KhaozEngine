@@ -1,4 +1,5 @@
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
@@ -85,6 +86,53 @@ public sealed class NativeRendererOutputTests(ITestOutputHelper output)
         }, output, compareGolden: false, frames: 2,
             verifyFrame: scene => Assert.Equal(samples, scene.RenderTargetSampleCount));
         RequireNoErrors(device as CppGpuDevice);
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData(4)]
+    public void MsaaClearOnlyFrameReplacesThePreviousBackground(int samples)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var device = gpu.GpuDevice;
+        RequireValidation(device as CppGpuDevice);
+        const int width = 64, height = 48;
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(width, height,
+            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
+        using var commands = device.Factory.CreateCommandList();
+        scene.Post.UseSmoothPreset();
+        scene.Post.Background = BackgroundMode.Solid;
+        scene.Post.RenderScale = RenderScale.MatchViewport;
+        scene.Post.Hdr.Enabled = true;
+        scene.Post.Hdr.Operator = TonemapOperator.Clamp;
+        scene.Post.Hdr.Exposure = 1;
+        scene.Post.Hdr.ChromaPreservation = 0;
+        scene.Post.Quality.AntiAliasing = AntiAliasing.Msaa(samples);
+        scene.Camera.Frame(Vector3.Zero, new Vector3(4, 3, 4));
+        var mesh = scene.LoadMesh(MeshPrimitives.Box());
+
+        scene.Post.BackgroundColor = new Color(1, 0, 0, 1);
+        scene.Begin();
+        scene.Draw(mesh, Matrix4x4.Identity);
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, RecordCorner());
+
+        scene.Post.BackgroundColor = new Color(0, 1, 0, 1);
+        scene.Begin();
+        var clearOnly = RecordCorner();
+        RequireNoErrors(device as CppGpuDevice);
+        Assert.Equal(new byte[] { 0, 255, 0, 255 }, clearOnly);
+
+        byte[] RecordCorner()
+        {
+            scene.PrepareFrame(width, height);
+            using (GpuRecording.Open(device, commands, nameof(MsaaClearOnlyFrameReplacesThePreviousBackground)))
+                scene.RenderInternal(commands, width, height, target);
+            device.Submit(commands);
+            Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
+            Assert.Equal(samples, scene.RenderTargetSampleCount);
+            return GpuReadback.ToRgba(device, texture, width, height)[..4];
+        }
     }
 
     static void RequireValidation(CppGpuDevice? device)

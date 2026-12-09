@@ -14,7 +14,10 @@ frame_targets::frame_targets(gfx::device gpu, frame_target_key key, uint64_t gen
         if (desc.sample_count > 1)
             resolved_.at(index(kind)) = gpu_.create_texture(layout_.describe_resolved(kind));
     }
-    for (const auto kind : {depth, ping_a, ping_b})
+    const auto raster_depth = layout_.describe(depth);
+    images_.at(index(depth)) = gpu_.create_texture(raster_depth);
+    raster_sample_count_ = raster_depth.sample_count;
+    for (const auto kind : {ping_a, ping_b})
         images_.at(index(kind)) = gpu_.create_texture(layout_.describe(kind));
 }
 

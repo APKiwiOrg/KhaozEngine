@@ -157,10 +157,10 @@ public sealed class NativeFramePacketTests
         [
             (KHAOZ_RENDER_BLOCK_FRAME_VIEW, 160, 1, 344),
             (KHAOZ_RENDER_BLOCK_POST_SETTINGS, 504, 1, 152),
-            (KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, 656, 1, 8),
-            (KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, 664, 1, 8),
-            (KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, 672, 1, 176),
-            (KHAOZ_RENDER_BLOCK_DISPLAY_LINES, 848, 2, 28),
+            (KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, 656, 1, 16),
+            (KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, 672, 1, 8),
+            (KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, 680, 1, 176),
+            (KHAOZ_RENDER_BLOCK_DISPLAY_LINES, 856, 2, 28),
         ];
 
         Assert.Equal(expected.Length, blocks.Length);

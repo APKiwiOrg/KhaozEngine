@@ -553,6 +553,11 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_DISPLAY_LINES = 8,
 }
 
+internal enum khaoz_render_diagnostic_kind
+{
+    KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4,
+}
+
 internal partial struct khaoz_render_prepare_results
 {
     [NativeTypeName("uint64_t")]

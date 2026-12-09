@@ -795,7 +795,8 @@ Feature id 1 is reserved.
 
 Native recording clears the opaque color, normal, depth color and depth-stencil attachments, then
 draws rigid instances. MSAA resolves raster depth color and normals before the optional far-depth
-starfield, then resolves scene color after the last scene color writer. Hardware depth stays
+starfield, then resolves scene color after the last scene color writer. Each resolve allows its
+multisampled color source to be discarded after the last use. Hardware depth stays
 multisampled. HDR runs tonemap into ping A and optional post edges into ping B. LDR skips tonemap
 and reads scene color directly for optional edges into ping A. The final color source generates
 mips when requested, then blits to the host framebuffer. Display lines blend over the blit.
@@ -813,7 +814,8 @@ use identity clip correction, with Vulkan's negative-height viewport matching Me
 creating thread. A null destination and zero capacity query the size. A known kind with no payload
 in that record has size zero. Before any successful record the call reports `FRAME_NOT_RECORDED`.
 After recording it refuses unknown kinds, and a short destination reports the requested kind and
-the required and supplied byte counts.
+the required and supplied byte counts. The scene raster sample count is one little-endian
+`uint32_t` from the target generation used by the last successful record.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live

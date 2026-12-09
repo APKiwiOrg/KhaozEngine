@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
@@ -21,10 +22,22 @@ internal sealed class NativeSceneRenderer : IDisposable
     }
 
     (int Width, int Height) _viewport;
-    int _preparedSamples = 1;
+    bool _hasRecordedFrame;
 
     internal ulong? LastPacketDigest { get; private set; }
-    internal int LastRecordedSampleCount { get; private set; } = 1;
+
+    internal int LastRecordedSampleCount
+    {
+        get
+        {
+            if (!_hasRecordedFrame) return 1;
+            Span<byte> count = stackalloc byte[sizeof(uint)];
+            const uint kind = (uint)khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES;
+            if (_renderer.CopyRecordedDiagnostics(kind, count) != count.Length)
+                throw new InvalidOperationException("The native renderer did not return the scene raster sample count.");
+            return checked((int)BinaryPrimitives.ReadUInt32LittleEndian(count));
+        }
+    }
 
     internal void RegisterPrograms() => _renderer.RegisterPrograms();
 
@@ -37,7 +50,6 @@ internal sealed class NativeSceneRenderer : IDisposable
         var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines, out _);
         LastPacketDigest = _renderer.Prepare(packet);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
-        _preparedSamples = (int)settings.Quality.sample_count;
     }
 
     internal void RequirePreparedViewport(bool prepared, int width, int height)
@@ -50,7 +62,7 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target)
     {
         var result = _renderer.Record(commands, target);
-        if (result.Status == 0) LastRecordedSampleCount = _preparedSamples;
+        _hasRecordedFrame |= result.Status == 0;
         return result;
     }
 

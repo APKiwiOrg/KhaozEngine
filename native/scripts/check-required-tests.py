@@ -100,6 +100,7 @@ P1_RIGID_ROW_CASES = {
 }
 P4_OUTPUT_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererOutputTests."
 P4_OUTPUT_CASES = {
+    P4_OUTPUT_CLASS + 'MsaaClearOnlyFrameReplacesThePreviousBackground(samples: 4)',
     P4_OUTPUT_CLASS + 'OutputRouteMatchesManagedPixels(fixture: "Golden3D_HdrOff_MatchesLegacyChain", '
     'label: "scene3d_hdr_off", samples: 1)',
     P4_OUTPUT_CLASS + 'OutputRouteMatchesManagedPixels(fixture: "Golden3D_HdrMsaa", label: "scene3d_hdr_msaa", samples: 4)',

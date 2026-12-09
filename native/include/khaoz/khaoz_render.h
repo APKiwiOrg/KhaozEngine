@@ -296,6 +296,11 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_DISPLAY_LINES = 8
 };
 
+enum khaoz_render_diagnostic_kind {
+    /* One uint32_t with the allocated scene raster attachment sample count. */
+    KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4
+};
+
 typedef struct khaoz_render_prepare_results {
     uint64_t packet_digest;
     uint32_t block_count;

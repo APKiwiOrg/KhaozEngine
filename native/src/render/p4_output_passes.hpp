@@ -8,11 +8,12 @@ inline constexpr recording_target ms_scene_color{std::string_view{"scene.msaa.co
 inline constexpr recording_target ms_scene_normal{std::string_view{"scene.msaa.normal"}};
 inline constexpr recording_target ms_scene_depth_color{std::string_view{"scene.msaa.depth-color"}};
 
-enum class scene_resolve_stage : uint8_t { blob_depth, depth_normal, color };
+enum class scene_resolve_stage : uint8_t { depth_normal, color };
 
 class p4_scene_resolve final : public recording_pass {
   public:
-    explicit p4_scene_resolve(scene_resolve_stage stage);
+    explicit p4_scene_resolve(scene_resolve_stage stage)
+        : recording_pass(recording_slot::after_opaque), stage_(stage) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context&) override {}

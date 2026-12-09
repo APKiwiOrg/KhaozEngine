@@ -17,8 +17,6 @@ struct recorded_diagnostic_reader {
     std::span<const std::byte> (*read)(const recorded_frame_diagnostics&) noexcept;
 };
 
-inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diagnostics_readers{};
-
 struct recorded_diagnostics_copy {
     void* destination{};
     uint32_t capacity{};
@@ -28,6 +26,7 @@ struct recorded_diagnostics_copy {
 
 struct recorded_frame_diagnostics {
     bool recorded{};
+    uint32_t scene_raster_samples{};
 
     void publish(uint32_t kind, std::span<const std::byte> bytes);
     [[nodiscard]] std::span<const std::byte> payload(uint32_t kind) const noexcept;
@@ -36,6 +35,13 @@ struct recorded_frame_diagnostics {
 
   private:
     std::map<uint32_t, std::vector<std::byte>> payloads_;
+};
+
+inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diagnostics_readers{
+    {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
+     [](const recorded_frame_diagnostics& diagnostics) noexcept {
+         return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.scene_raster_samples, 1})};
+     }},
 };
 
 } // namespace khaoz::render

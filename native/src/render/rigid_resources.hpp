@@ -10,7 +10,7 @@ namespace khaoz::render {
 class rigid_resources {
   public:
     static constexpr uint32_t frame_uniform_bytes = 1536;
-    static constexpr uint32_t binding_count = rigid_binding_owners.size();
+    static constexpr uint32_t binding_count = static_cast<uint32_t>(rigid_binding_owners.size());
 
     rigid_resources(gfx::device gpu, resource_registry& resources);
     void initialize();

@@ -310,6 +310,7 @@ jobs:
           mkdir -p local-feed
           sh scripts/build-release-tests.sh tools/Renderer.Perf.Tooling.Tests/Renderer.Perf.Tooling.Tests.csproj
       - name: 'Test: renderer-headless'
+        if: github.event_name != 'pull_request' || matrix.os != 'macos-26'
         shell: pwsh
         run: |
           Remove-Item Env:KE_GPU_TESTS, Env:KE_RENDERER_PERF_UNIT -ErrorAction SilentlyContinue

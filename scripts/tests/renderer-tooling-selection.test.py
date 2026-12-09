@@ -48,6 +48,16 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(len(direct), 3)
             self.assertTrue(all(row['controls_required'] for row in direct))
 
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
+    def test_only_the_macos_pull_request_headless_step_is_skipped(self):
+        workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
+        for step in ('headless', 'fft', 'controls'):
+            with self.subTest(step=step):
+                block = workflow.split(f"      - name: 'Test: renderer-{step}'\n", 1)[1].split('\n      - ', 1)[0]
+                conditions = re.findall(r'^        if: (.+)$', block, re.M)
+                self.assertEqual(conditions, ["github.event_name != 'pull_request' || matrix.os != 'macos-26'"]
+                                 if step == 'headless' else [])
+
     def test_renderer_control_gate_respects_checked_out_authorization_capability(self):
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
         block = workflow.split("      - name: 'Test: renderer-controls'\n", 1)[1].split('\n      - ', 1)[0]

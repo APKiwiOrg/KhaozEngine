@@ -113,13 +113,15 @@ package and stays one.
 
 ## Decision 4: project dependency scope
 
-Product CI runs on main pushes, pull requests targeting main, the nightly schedule at 03:17 UTC and
-manual dispatch. A new pull request commit cancels the previous run and its reusable jobs. Pushes,
-label removals and retries have separate concurrency groups. The pull request checks out GitHub's
-test merge commit.
+Product CI runs on main pushes, pull requests targeting main, merge groups, the nightly schedule at
+03:17 UTC and manual dispatch. A new pull request commit cancels the previous run and its reusable
+jobs. Merge-group runs use the synthetic head SHA as their concurrency key. Pushes, label removals
+and retries have separate concurrency groups. A pull request checks out GitHub's test merge commit.
 
 Scope compares a pull request with its base and a main push with the last passing run of this workflow
-on an ancestor. It considers both paths of a rename. The rules in `.github/ci-scope.txt` follow the
+on an ancestor. For `merge_group.checks_requested`, it compares `base_sha` directly with `head_sha`
+from the merge group payload. The diff includes all queued changes in the synthetic head. It
+considers both paths of a rename. The rules in `.github/ci-scope.txt` follow the
 transitive `ProjectReference` directories and preserve path case. A project graph change, linked
 source, shared build input, missing or malformed rules, or an unknown path requests a full run.
 Project-file changes also run the architecture tests that inspect the solution and project XML (#212).
@@ -127,10 +129,12 @@ The build helper checks the segment inventory and rules against the actual graph
 conditional references. A valid rule set with a stale project mapping fails the check. Files known
 to be prose may skip compilation and still run whole-tree convention guards.
 
-Native correctness uses the same scope rules on pull requests and main pushes. GPU selects
+Native correctness uses the same scope rules on pull requests, merge groups and main pushes. GPU selects
 the dependency closures of canonical-solution test projects with device-gated tests. Foliage
 selects `map-doc` and `render`, terrain selects `tile-world-physics`, and Windows console selects
-its two probe compile roots. Every full scope selects all four workflows. Shared assets,
+its two probe compile roots. Every full scope selects all four workflows. Foliage and Windows
+console publish their own required verdicts. Each verdict requires Scope and every selected test
+to pass. Shared assets,
 the GPU build scripts, the Windows console smoke script and the shader build tool are full overrides. The tool
 reaches shader-owning projects through a build-only reference in a targets file, which the scope graph does not
 read, and a tool change can change every embedded bundle.
@@ -143,8 +147,9 @@ last passing ancestor. For GPU, only a passing push or schedule can be the compa
 since a dispatch can test a narrower scope. The Scope summary explains a skip before the test
 jobs get runners. Weekly full and manual paths run independently of Product CI.
 
-On pull requests targeting main, Product CI calls the scoped GPU, terrain and tooling workflows
-after Scope and any required native build. Scope selects the tooling suites from its NUL-delimited
+On pull requests targeting main and on merge groups, Product CI calls the scoped GPU, terrain and
+tooling workflows after Scope and any required native build. Merge groups use the same call routing
+with the queue diff and without pull request hold labels. Scope selects the tooling suites from its NUL-delimited
 diff. Each selected suite must pass and upload its TRX evidence. Renderer requires a passing FFT
 fact in addition to its headless test run. Items and navigation require their named facts to pass
 without skips. Coverage requires a nonempty inventory and passing tests, including CLI process
@@ -152,8 +157,8 @@ tests, without skips. Physics Trace requires at least one executed test in its T
 named `tooling-physics-trace-<sha>` because the native trace comparison in the same run downloads
 every `physics-trace-*` archive. Retries can
 replace evidence from previous attempts. Navigation consumes the physics stage. The other suites
-can still validate if the stage build fails. Pull requests targeting other branches omit these jobs.
-The primary matrices and test filters match the standalone pull request paths they replaced.
+can still validate if the stage build fails. The primary matrices and test filters match the
+standalone pull request paths they replaced.
 Every selected lane contributes to `CI passed`.
 
 Scope resolves the Linux x64, macOS ARM64 and Windows x64 parts needed by the calls. If the run
@@ -207,31 +212,39 @@ and shader proof tests, shader inputs and both GPU projects. A partial render se
 verified stage when its native inputs match the scope baseline, any Render.Tests changes are in
 `Gpu/`, and Render.Tests is the only selected native test or project. Changes to the image or
 windowing tests in Render.Tests trigger fresh native validation. Pushes use the last passing commit selected by the pinned scope action.
-Pull requests use the merge base of the checked-out tree and the PR base. The reuse path runs the
-current scene proof on both Vulkan providers and checks the native renderer packet and refusal on the Vulkan
-and Metal candidates. Both native renderer legs require passing TRX rows. Full runs and explicit native selections build and
+Pull requests use the merge base of the checked-out tree and the PR base. Merge groups use the
+queue's base commit. The reuse path runs the current scene proof on both Vulkan providers and
+checks the native renderer packet and refusal on the Vulkan and Metal candidates. Both native
+renderer legs require passing TRX rows. Full runs and explicit native selections build and
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
 driver rosters and sanitizer tests. The additional candidate build roots are included when Product
 CI requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 
-The last job, `CI passed`, waits on every job and writes the run summary. A full-scope PR without
-a skip label selects all PR validation lanes and tooling suites and gives a full verdict. The GPU
-workflow calls the standalone Vulkan sync test through a separate workflow, so the PR instantiates
-no sync test job. The full audit exempts only the exact skipped setup, summary and call-wrapper
+The last job, `CI passed`, waits on every job and writes the run summary. A full-scope merge group
+or PR without a skip label selects all change validation lanes and tooling suites and gives a full
+verdict. Standalone GPU runs own Vulkan sync validation. The full audit exempts only the exact skipped setup, summary and call-wrapper
 names. Held, label-removal and partial runs receive scoped verdicts.
 
 A passing full run records its tested tree. A main push or nightly can reuse a trusted, unexpired
-full pass for the same tree, including a pass from a PR's test merge commit. A recent conflicting
-full failure or inconclusive lookup blocks reuse. A reuse or scoped run creates no new full-pass
-marker. Manual Product CI dispatch always runs the full suite.
+full pass for the same tree from Product CI, including a PR test merge or a merge group. Scope
+still checks package declarations and the project inventory, then the work below Scope skips and
+`CI passed` reports the reused verdict. A recent conflicting full failure or inconclusive lookup
+blocks reuse. Scoped runs create no full-pass marker. Product CI, foliage and Windows console can
+use their own passing merge-group run at the exact push SHA when the queue's base is also the
+workflow's last passing branch baseline. The empty diff selects no test segments. If the bases
+differ, Scope compares the push with its last passing branch baseline to include any intervening
+untested changes. Product CI still runs the Linux convention checks when it has no full-pass marker
+to reuse and the diff is empty. GPU, terrain and tooling keep their separate push selection rules.
+Manual Product CI dispatch always runs the full suite.
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.
 The release test lane takes the host part from the full stage used for packing. A fresh hosted
 lookup binds the archives to the producing Product CI attempt's logged artifact IDs and digests.
 Before requesting producer evidence, hosted lookups filter by the consumer's committed native
-tree. Push, schedule and dispatch runs package their head, so that tree must match. A pull request
+tree. Push, schedule, dispatch and merge-group runs package their head, so that tree must match.
+A merge-group producer is eligible once its head is an ancestor of the consuming checkout. A pull request
 run packages GitHub's merge into main. Its head tree, a recent local merge with that head as a
 parent, or the predicted merge with main's first-parent tip at run creation can qualify it as a
 candidate. The prediction compares native tree IDs at the head, base and merge base. If one side
@@ -336,28 +349,32 @@ workflow or repository, API error, pagination gap, malformed responses, report-o
 ## Held pull requests
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Their PR runs
-skip Product CI's GPU, terrain, navigation and other tooling calls, as well as the standalone
-foliage and Windows console workflows. The ordinary Product CI jobs run normally.
+skip Product CI's GPU, terrain, navigation and other tooling calls. The standalone foliage and
+Windows console workflows skip Scope and tests. All three workflows still publish their verdict
+jobs, `CI passed`, `Foliage conformance passed` and `Windows console regression passed`.
+The ordinary Product CI jobs run normally.
 
 M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cross-platform-gpu`
-separately. This label skips only Product CI's GPU call. A dispatch or scheduled run keeps
-its usual coverage. Landing and milestone gates carry neither label and run every leg.
+separately. This label skips only Product CI's GPU call. Merge groups, dispatches and scheduled runs
+use their usual coverage. Landing and milestone gates carry neither label and run every selected leg.
 
 GitHub attaches labels given at PR creation after the `opened` event, so that first run still starts
 every workflow. Label a new held PR before pushing the commit that should skip, or reopen it once
 labelled.
 
-Removing a skip label lets the lanes it guards run against the current PR diff, subject to normal
-scope and any remaining skip label. Adding a label starts no run. Label removals use separate
-concurrency groups. After the released lanes finish, `CI passed` looks up the newest completed
-Product CI run for the same pull request and head SHA on every attempt. Its latest attempt must
-have one completed, successful `CI passed` job and the run must have succeeded. When GitHub returns
-an empty pull request association list for a fork, the lookup matches by head SHA. An association
-without a positive integer pull request number refuses the carry. After reading
-the job, `CI passed` refreshes the list and requires the same newest run, attempt and conclusion.
-Both reads exclude the current run and refuse an unfinished match, naming it in the failure.
-Removing an unrelated label starts only `CI passed`, which performs the same lookup. Like other
-pull request checks, a carried verdict is not re-tested when the base branch moves.
+Adding a label starts no run. Each label removal starts all three verdict paths in separate
+concurrency groups. Product CI runs the calls released by a removed skip label against the current
+PR diff, subject to scope and any remaining hold. Its verdict combines those results with the
+latest successful Product CI verdict for the same PR and head SHA. An unrelated removal carries
+that prior Product CI verdict without releasing any calls. Product CI matches by head SHA when
+GitHub omits the PR association for a fork.
+
+Removing `ci/product-only` lets foliage and Windows console evaluate Scope and run any selected
+tests. While the label remains, both publish held verdicts. After any other label removal on an
+unheld PR, each may carry its newest successful verdict only if the source attempt ran Scope and
+checked out the exact synthetic merge for the same PR number, head and base. Missing evidence
+or a changed base makes the workflow evaluate Scope and any selected tests again. Both lookups
+refresh the run history before using a prior verdict and reject incomplete or changed evidence.
 
 ## As implemented
 

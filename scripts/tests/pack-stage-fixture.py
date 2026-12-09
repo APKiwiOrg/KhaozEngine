@@ -32,6 +32,7 @@ def copy_validation(repo):
     resolver = ROOT / "scripts/resolve-native-stage.py"
     if resolver.exists():
         shutil.copy2(resolver, repo / "scripts")
+        shutil.copy2(ROOT / "scripts/github_checkout_log.py", repo / "scripts")
         shutil.copy2(ROOT / "scripts/gpu_suite_stage.py", repo / "scripts")
 
 

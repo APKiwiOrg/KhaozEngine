@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define KHAOZ_NATIVE_ABI_VERSION 26u
+#define KHAOZ_NATIVE_ABI_VERSION 27u
 
 typedef int32_t khaoz_status;
 enum khaoz_status_code {

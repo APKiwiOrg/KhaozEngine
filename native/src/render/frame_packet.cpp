@@ -1,5 +1,7 @@
 #include "frame_packet.hpp"
+#include "frame_packet_blocks.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -111,21 +113,6 @@ constexpr uint32_t alignment = KHAOZ_RENDER_PACKET_ALIGNMENT;
 constexpr uint64_t header_bytes = sizeof(khaoz_render_packet_header);
 constexpr uint64_t block_bytes = sizeof(khaoz_render_packet_block);
 
-struct block_shape {
-    uint32_t kind;
-    uint32_t stride;
-    bool singleton{};
-};
-
-constexpr std::array block_shapes{
-    block_shape{KHAOZ_RENDER_BLOCK_FRAME_VIEW, sizeof(khaoz_render_frame_view), true},
-    block_shape{KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, sizeof(khaoz_render_rigid_instance)},
-    block_shape{KHAOZ_RENDER_BLOCK_POST_SETTINGS, sizeof(khaoz_render_post_settings), true},
-    block_shape{KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, sizeof(khaoz_render_quality_settings), true},
-    block_shape{KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, sizeof(khaoz_render_required_features), true},
-    block_shape{KHAOZ_RENDER_BLOCK_DISPLAY_LINES, sizeof(khaoz_render_line_vertex)},
-};
-
 struct block_range {
     uint32_t index{no_block};
     khaoz_render_packet_block block{};
@@ -159,8 +146,10 @@ struct packet_bounds {
     uint32_t size;
 };
 
-bool validate_block(const block_range& candidate, const packet_bounds& bounds,
-                    std::array<block_range, block_shapes.size()>& ranges, khaoz_render_refusal& refusal) noexcept {
+using block_ranges = std::array<block_range, frame_packet_blocks.size()>;
+
+bool validate_block(const block_range& candidate, const packet_bounds& bounds, std::size_t slot,
+                    const block_ranges& ranges, khaoz_render_refusal& refusal) noexcept {
     const auto& block = candidate.block;
     auto fail = [&](packet_expectation details) {
         details.index = candidate.index;
@@ -168,44 +157,33 @@ bool validate_block(const block_range& candidate, const packet_bounds& bounds,
         return invalid(refusal, details);
     };
 
-    for (std::size_t slot = 0; slot < block_shapes.size(); ++slot) {
-        const auto& shape = block_shapes[slot];
-        if (block.kind != shape.kind)
-            continue;
-
-        auto& range = ranges[slot];
-        if (range.index != no_block)
+    const auto& shape = frame_packet_blocks[slot];
+    const auto& range = ranges[slot];
+    if (range.index != no_block)
+        return fail(
+            {.reason = KHAOZ_RENDER_REASON_BLOCK_DUPLICATE, .expected = range.index, .actual = candidate.index});
+    if (block.stride != shape.stride)
+        return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_STRIDE, .expected = shape.stride, .actual = block.stride});
+    const auto payload_bytes = uint64_t{block.count} * block.stride;
+    if (block.size != payload_bytes)
+        return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_SIZE, .expected = payload_bytes, .actual = block.size});
+    const auto bounded_count = std::clamp(block.count, shape.min_count, shape.max_count);
+    const auto expected_count = bounded_count - bounded_count % shape.count_multiple;
+    if (block.count != expected_count)
+        return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .expected = expected_count, .actual = block.count});
+    if (block.offset % shape.alignment != 0)
+        return fail(
+            {.reason = KHAOZ_RENDER_REASON_BLOCK_ALIGNMENT, .expected = shape.alignment, .actual = block.offset});
+    if (block.offset < bounds.table_end)
+        return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_BOUNDS, .expected = bounds.table_end, .actual = block.offset});
+    if (candidate.end() > bounds.size)
+        return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_BOUNDS, .expected = bounds.size, .actual = candidate.end()});
+    for (const auto& previous : ranges) {
+        if (candidate.overlaps(previous))
             return fail(
-                {.reason = KHAOZ_RENDER_REASON_BLOCK_DUPLICATE, .expected = range.index, .actual = candidate.index});
-        if (block.stride != shape.stride)
-            return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_STRIDE, .expected = shape.stride, .actual = block.stride});
-        const auto payload_bytes = uint64_t{block.count} * block.stride;
-        if (block.size != payload_bytes)
-            return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_SIZE, .expected = payload_bytes, .actual = block.size});
-        if (shape.singleton && block.count != 1)
-            return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .expected = 1, .actual = block.count});
-        if (block.kind == KHAOZ_RENDER_BLOCK_DISPLAY_LINES && block.count % 2 != 0)
-            return fail(
-                {.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .expected = block.count - 1, .actual = block.count});
-        if (block.offset % alignment != 0)
-            return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_ALIGNMENT, .expected = alignment, .actual = block.offset});
-        if (block.offset < bounds.table_end)
-            return fail(
-                {.reason = KHAOZ_RENDER_REASON_BLOCK_BOUNDS, .expected = bounds.table_end, .actual = block.offset});
-        if (candidate.end() > bounds.size)
-            return fail(
-                {.reason = KHAOZ_RENDER_REASON_BLOCK_BOUNDS, .expected = bounds.size, .actual = candidate.end()});
-        for (const auto& previous : ranges) {
-            if (candidate.overlaps(previous))
-                return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_OVERLAP,
-                             .expected = previous.index,
-                             .actual = candidate.index});
-        }
-        range = candidate;
-        return true;
+                {.reason = KHAOZ_RENDER_REASON_BLOCK_OVERLAP, .expected = previous.index, .actual = candidate.index});
     }
-
-    return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND, .expected = 0, .actual = block.kind});
+    return true;
 }
 
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
@@ -214,20 +192,10 @@ uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
     return hash;
 }
 
-uint64_t hash_block(uint64_t hash, const uint8_t* bytes, const khaoz_render_packet_block& block) noexcept {
-    const std::array prefix{block.kind, block.size};
+uint64_t hash_block(uint64_t hash, khaoz_render_block_kind kind, std::span<const std::byte> bytes) noexcept {
+    const std::array prefix{static_cast<uint32_t>(kind), static_cast<uint32_t>(bytes.size())};
     hash = hash_bytes(hash, std::as_bytes(std::span{prefix}));
-    return hash_bytes(hash, std::as_bytes(std::span{bytes + block.offset, block.size}));
-}
-
-std::span<const std::byte> payload(const uint8_t* bytes, const block_range& range) noexcept {
-    return std::as_bytes(std::span{bytes + range.block.offset, range.block.size});
-}
-
-template <class T> void read_optional(T& record, const uint8_t* bytes, const block_range& range) noexcept {
-    record = {};
-    if (range.index != no_block)
-        std::memcpy(&record, bytes + range.block.offset, sizeof(record));
+    return hash_bytes(hash, bytes);
 }
 
 } // namespace
@@ -262,36 +230,45 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
                        {.reason = KHAOZ_RENDER_REASON_PACKET_TABLE_BOUNDS, .expected = table_end, .actual = size});
 
     const auto* bytes = static_cast<const uint8_t*>(packet);
-    std::array<block_range, block_shapes.size()> ranges{};
+    block_ranges ranges{};
+    std::array<std::size_t, frame_packet_blocks.size()> table_order{};
     for (uint32_t i = 0; i < header.block_count; ++i) {
         block_range candidate{.index = i};
         std::memcpy(&candidate.block, bytes + header_bytes + uint64_t{i} * block_bytes, sizeof(candidate.block));
-        if (!validate_block(candidate, {.table_end = table_end, .size = size}, ranges, refusal))
+        const auto kind = candidate.block.kind;
+        const auto shape = std::ranges::find(frame_packet_blocks, kind,
+                                             [](const auto& row) { return static_cast<uint32_t>(row.kind); });
+        if (shape == frame_packet_blocks.end())
+            return invalid(refusal,
+                           {.reason = KHAOZ_RENDER_REASON_BLOCK_KIND, .actual = kind, .index = i, .kind = kind});
+        const auto slot = static_cast<std::size_t>(shape - frame_packet_blocks.begin());
+        if (!validate_block(candidate, {.table_end = table_end, .size = size}, slot, ranges, refusal))
             return false;
+        ranges[slot] = candidate;
+        table_order[i] = slot;
     }
 
-    const auto& [view, rigid, post, quality, features, lines] = ranges;
-    if (view.index == no_block)
-        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_BLOCK_MISSING,
-                                 .expected = 1,
-                                 .actual = 0,
-                                 .kind = KHAOZ_RENDER_BLOCK_FRAME_VIEW});
+    for (std::size_t slot = 0; slot < frame_packet_blocks.size(); ++slot) {
+        const auto& shape = frame_packet_blocks[slot];
+        if (shape.required && ranges[slot].index == no_block)
+            return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_BLOCK_MISSING,
+                                     .expected = shape.min_count,
+                                     .kind = static_cast<uint32_t>(shape.kind)});
+    }
 
-    read_optional(frame.view, bytes, view);
-    read_optional(frame.post, bytes, post);
-    read_optional(frame.quality, bytes, quality);
-    khaoz_render_required_features required{};
-    read_optional(required, bytes, features);
-    frame.required_features = required.bits;
-    frame.rigid = payload(bytes, rigid);
-    frame.lines = payload(bytes, lines);
+    frame = {};
     uint64_t digest = UINT64_C(14695981039346656037);
-    for (uint32_t i = 0; i < header.block_count; ++i) {
-        khaoz_render_packet_block block{};
-        std::memcpy(&block, bytes + header_bytes + uint64_t{i} * block_bytes, sizeof(block));
-        digest = hash_block(digest, bytes, block);
+    for (auto slot : std::span{table_order}.first(header.block_count)) {
+        const auto& shape = frame_packet_blocks[slot];
+        const auto& block = ranges[slot].block;
+        const auto payload = std::as_bytes(std::span{bytes + block.offset, block.size});
+        shape.payload.read(frame, payload);
+        digest = hash_block(digest, shape.kind, payload);
     }
-    frame.results = {digest, header.block_count, rigid.block.count};
+    frame.results.rigid_instance_count =
+        static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));
+    frame.results.packet_digest = digest;
+    frame.results.block_count = header.block_count;
     return true;
 }
 
@@ -310,23 +287,6 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
-}
-
-uint32_t prepared_frame::first_unported_feature() const noexcept {
-    uint64_t features = required_features;
-    const auto require = [&](khaoz_render_feature feature, bool enabled) {
-        if (enabled)
-            features |= UINT64_C(1) << (static_cast<uint32_t>(feature) - 1U);
-    };
-    require(KHAOZ_RENDER_FEATURE_SKY, post.background == KHAOZ_RENDER_BACKGROUND_SKY);
-    require(KHAOZ_RENDER_FEATURE_ATMOSPHERE, post.background == KHAOZ_RENDER_BACKGROUND_ATMOSPHERE);
-    require(KHAOZ_RENDER_FEATURE_LDR, (post.flags & KHAOZ_RENDER_POST_HDR) == 0);
-    require(KHAOZ_RENDER_FEATURE_COLOR_GRADE, post.grade_strength != 0.0F);
-    require(KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT, post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL);
-    require(KHAOZ_RENDER_FEATURE_SUPERSAMPLING,
-            quality.render_scale == KHAOZ_RENDER_SCALE_MATCH_VIEWPORT &&
-                (view.internal_width > view.display_width || view.internal_height > view.display_height));
-    return features == 0 ? 0 : static_cast<uint32_t>(std::countr_zero(features) + 1);
 }
 
 } // namespace khaoz::render

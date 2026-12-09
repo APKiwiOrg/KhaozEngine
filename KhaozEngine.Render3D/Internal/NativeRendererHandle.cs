@@ -6,30 +6,33 @@ using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Render3D.Internal;
 
-internal sealed unsafe class NativeRendererHandle : SafeHandle
+internal sealed unsafe partial class NativeRendererHandle : SafeHandle
 {
     readonly Thread _owner = Thread.CurrentThread;
     readonly IGpuDevice _device;
     readonly ulong _deviceToken;
+    readonly NativeHostOutput _output;
 
-    private NativeRendererHandle(IGpuDevice device, ulong deviceToken) : base(IntPtr.Zero, ownsHandle: true)
+    private NativeRendererHandle(IGpuDevice device, ulong deviceToken, GpuOutputDescription output)
+        : base(IntPtr.Zero, ownsHandle: true)
     {
         _device = device;
         _deviceToken = deviceToken;
+        _output = new(output);
     }
 
     public override bool IsInvalid => handle == IntPtr.Zero;
-    ulong Token => unchecked((ulong)handle);
+    internal ulong Token => unchecked((ulong)handle);
     internal GpuBackendKind Backend => _device.Backend;
 
-    internal static NativeRendererHandle Create(IGpuDevice device)
+    internal static NativeRendererHandle Create(IGpuDevice device, GpuOutputDescription output)
     {
         if (device is not INativeGpuToken gpu)
             throw new NativeRendererException(NativeRendererRefusal.ProviderNotNative,
                 "Native scene rendering requires a C++ candidate GPU provider.") { Backend = device.Backend };
 
         var backend = NativeBundlePrograms.DeclaredBackend(device.Backend);
-        var owner = new NativeRendererHandle(device, gpu.NativeToken);
+        var owner = new NativeRendererHandle(device, gpu.NativeToken, output);
         var desc = new khaoz_render_renderer_desc
         {
             size = (uint)sizeof(khaoz_render_renderer_desc),
@@ -37,6 +40,7 @@ internal sealed unsafe class NativeRendererHandle : SafeHandle
             device = owner._deviceToken,
             backend = (uint)backend,
         };
+        owner._output.Declare(ref desc);
         try
         {
             ulong token;
@@ -92,14 +96,36 @@ internal sealed unsafe class NativeRendererHandle : SafeHandle
         return results.packet_digest;
     }
 
+    internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination)
+    {
+        ObjectDisposedException.ThrowIf(IsClosed, this);
+        uint size;
+        khaoz_render_refusal refusal;
+        int status;
+        fixed (byte* bytes = destination)
+            status = KhaozNative.khaoz_render_copy_packed_image(Token, bytes, (uint)destination.Length, &size, (uint)kind, &refusal);
+        GC.KeepAlive(this);
+        new NativeRenderFailure(status, refusal, Backend).ThrowIfFailed();
+        return checked((int)size);
+    }
+
     internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target)
     {
         ObjectDisposedException.ThrowIf(IsClosed, this);
         ulong list = BorrowToken(commands, nameof(commands));
         ulong framebuffer = BorrowToken(target, nameof(target));
+        if (_output.Compare(target.Outputs) is { } mismatch)
+            throw new NativeRendererException(NativeRendererRefusal.HostTargetMismatch,
+                "The host framebuffer does not match the native renderer's output description.")
+            {
+                Backend = Backend, DeviceToken = _deviceToken, RendererToken = Token, HostTargetToken = framebuffer,
+                HostCommandListToken = list, HostTargetField = mismatch.Field, HostColorAttachment = mismatch.ColorAttachment,
+                Expected = mismatch.Expected, Actual = mismatch.Actual,
+            };
         khaoz_render_record_results results;
         khaoz_render_refusal refusal;
         int status = KhaozNative.khaoz_render_record(Token, list, framebuffer, &results, &refusal);
+        (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
         GC.KeepAlive(commands);
         GC.KeepAlive(target);
         GC.KeepAlive(this);

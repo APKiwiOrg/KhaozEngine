@@ -33,6 +33,7 @@ public sealed partial class Scene3D
         ApplyPendingShadowLayout();
         ApplyPendingPointShadowLayout();
         ApplyMaterialAnisotropy();
+        _nativeRenderer?.Assets.ApplyAnisotropy(_model.MaterialAnisotropy, _retired);
         if (submission is null) _retired.BeginFrame();
         LatchRenderOrigin();
         BeginFrameView();   // one frame index per Begin (Scene3D.FrameView.cs)

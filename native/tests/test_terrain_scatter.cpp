@@ -100,17 +100,17 @@ TEST_SUITE("terrain_scatter") {
         desc.has_max_height = 1;
         desc.max_height = 3;
         desc.biomes = biomes.data();
-        desc.biome_count = biomes.size();
+        desc.biome_count = static_cast<uint32_t>(biomes.size());
         desc.kinds = kinds.data();
-        desc.kind_count = kinds.size();
+        desc.kind_count = static_cast<uint32_t>(kinds.size());
         desc.points = points.data();
-        desc.point_count = points.size();
+        desc.point_count = static_cast<uint32_t>(points.size());
         desc.areas = areas.data();
-        desc.area_count = areas.size();
+        desc.area_count = static_cast<uint32_t>(areas.size());
         desc.exclusions = exclusions.data();
-        desc.exclusion_count = exclusions.size();
+        desc.exclusion_count = static_cast<uint32_t>(exclusions.size());
         desc.overrides = overrides.data();
-        desc.override_count = overrides.size();
+        desc.override_count = static_cast<uint32_t>(overrides.size());
 
         constexpr std::array expected{
             placement_row{1, 1, {0xc00225a3u, 0x40400000u, 0xbff5e142u, 0x3fac532cu, 0x3fc9ca62u}},
@@ -137,20 +137,23 @@ TEST_SUITE("terrain_scatter") {
         untouched_rows.fill(untouched);
         check_placements(placements, untouched_rows);
 
-        REQUIRE(khaoz_terrain_scatter(lease.token, &desc, placements.data(), placements.size(), &counts) == KHAOZ_OK);
+        REQUIRE(khaoz_terrain_scatter(lease.token, &desc, placements.data(), static_cast<uint32_t>(placements.size()),
+                                      &counts) == KHAOZ_OK);
         CHECK(counts.required == expected.size());
         CHECK(counts.written == expected.size());
         check_placements(placements, expected);
 
         desc.max_x = 0;
-        REQUIRE(khaoz_terrain_scatter(lease.token, &desc, placements.data(), placements.size(), &counts) == KHAOZ_OK);
+        REQUIRE(khaoz_terrain_scatter(lease.token, &desc, placements.data(), static_cast<uint32_t>(placements.size()),
+                                      &counts) == KHAOZ_OK);
         REQUIRE(counts.written == 2);
         const std::array left{expected[0], expected[2]};
         check_placements(std::span{placements}.first(counts.written), left);
 
         desc.min_x = 0;
         desc.max_x = 4;
-        REQUIRE(khaoz_terrain_scatter(lease.token, &desc, placements.data(), placements.size(), &counts) == KHAOZ_OK);
+        REQUIRE(khaoz_terrain_scatter(lease.token, &desc, placements.data(), static_cast<uint32_t>(placements.size()),
+                                      &counts) == KHAOZ_OK);
         REQUIRE(counts.written == 3);
         const std::array right{expected[1], expected[3], expected[4]};
         check_placements(std::span{placements}.first(counts.written), right);
@@ -211,7 +214,8 @@ TEST_SUITE("terrain_scatter") {
         boundary.area_count = 1;
         boundary.overrides = &density_override;
         boundary.override_count = 1;
-        CHECK(khaoz_terrain_scatter(lease.token, &boundary, placements.data(), placements.size(), &counts) == KHAOZ_OK);
+        CHECK(khaoz_terrain_scatter(lease.token, &boundary, placements.data(), static_cast<uint32_t>(placements.size()),
+                                    &counts) == KHAOZ_OK);
         CHECK(counts.required == 0);
         CHECK(counts.written == 0);
     }
@@ -239,11 +243,11 @@ TEST_SUITE("terrain_scatter") {
         desc.max_height = 3;
         desc.has_max_height = 1;
         desc.hosts = hosts.data();
-        desc.host_count = hosts.size();
+        desc.host_count = static_cast<uint32_t>(hosts.size());
         desc.host_ids = host_ids.data();
-        desc.host_id_count = host_ids.size();
+        desc.host_id_count = static_cast<uint32_t>(host_ids.size());
         desc.kinds = kinds.data();
-        desc.kind_count = kinds.size();
+        desc.kind_count = static_cast<uint32_t>(kinds.size());
 
         constexpr std::array expected{
             placement_row{0, 1, {0xbf33c2bbu, 0x40400000u, 0x3f551bbfu, 0x3fb31587u, 0x40be0f6bu}},
@@ -258,8 +262,8 @@ TEST_SUITE("terrain_scatter") {
         const khaoz::test::RestoreFpEnvironment restore;
         khaoz::test::set_upward_with_flush();
         const int caller_exceptions = khaoz::test::seed_fp_exceptions();
-        REQUIRE(khaoz_terrain_scatter_companions(lease.token, &desc, placements.data(), placements.size(), &counts) ==
-                KHAOZ_OK);
+        REQUIRE(khaoz_terrain_scatter_companions(lease.token, &desc, placements.data(),
+                                                 static_cast<uint32_t>(placements.size()), &counts) == KHAOZ_OK);
         CHECK(counts.required == expected.size());
         CHECK(counts.written == expected.size());
         check_placements(placements, expected);
@@ -309,8 +313,15 @@ TEST_SUITE("terrain_scatter") {
         CHECK(std::bit_cast<uint32_t>(candidate.world_z) == 0x412ba648u);
 
         constexpr std::array weights{1.0f, 3.0f, 2.0f};
-        const khaoz_terrain_cover_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION, 0.75f,          1.5f, 0.375f,
-                                            6.0f,         weights.data(),           weights.size(), 0};
+        const khaoz_terrain_cover_desc desc{sizeof(desc),
+                                            KHAOZ_NATIVE_ABI_VERSION,
+                                            0.75f,
+                                            1.5f,
+                                            0.375f,
+                                            6.0f,
+                                            weights.data(),
+                                            static_cast<uint32_t>(weights.size()),
+                                            0};
         khaoz_terrain_cover_surface surface{0, {}, 3, 0, {2, 3, -4}};
         khaoz_terrain_cover_decision decision{};
         REQUIRE(khaoz_terrain_cover_decide(&desc, &candidate, &surface, &decision) == KHAOZ_OK);

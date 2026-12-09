@@ -23,6 +23,7 @@ enum class operation : uint8_t {
     upload_texture,
     begin,
     end,
+    require_recording,
     set_framebuffer,
     clear_color,
     clear_depth,
@@ -43,7 +44,8 @@ enum class operation : uint8_t {
     wait_device,
     frame_boundary,
     map_texture,
-    unmap_texture
+    unmap_texture,
+    describe_device
 };
 
 class error final : public std::exception {

@@ -1,10 +1,12 @@
 using System;
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Native;
 using Xunit;
 using static KhaozEngine.Native.Interop.khaoz_render_rigid_flags;
@@ -34,6 +36,9 @@ public sealed class NativeFramePacketTests
                 version = KhaozNative.KHAOZ_RENDER_DESCRIPTOR_VERSION,
                 device = device,
                 backend = (uint)khaoz_gpu_backend.KHAOZ_GPU_BACKEND_VULKAN,
+                host_color_count = 1,
+                host_depth_format = KhaozNative.KHAOZ_RENDER_NO_DEPTH,
+                host_sample_count = 1,
             };
             ulong renderer;
             Assert.Equal((int)KHAOZ_OK, KhaozNative.khaoz_render_renderer_create(&rendererDesc, &renderer, null));
@@ -65,11 +70,11 @@ public sealed class NativeFramePacketTests
                         KhaozNative.khaoz_render_prepare(renderer, bytes, (uint)packet.Length, &results, &refusal));
                 }
                 Assert.Equal(digest, results.packet_digest);
-                Assert.Equal(2u, results.block_count);
+                Assert.Equal(6u, results.block_count);
                 Assert.Equal(2u, results.rigid_instance_count);
 
                 var blocks = MemoryMarshal.Cast<byte, khaoz_render_packet_block>(
-                    packet.Slice(sizeof(khaoz_render_packet_header), 2 * sizeof(khaoz_render_packet_block)));
+                    packet.Slice(sizeof(khaoz_render_packet_header), 6 * sizeof(khaoz_render_packet_block)));
                 var packedView = MemoryMarshal.Read<khaoz_render_frame_view>(packet[(int)blocks[0].offset..]);
                 Assert.Equal(view.AbsoluteViewProjection.M41, packedView.absolute_view_projection[12]);
                 Assert.Equal(view.RenderOrigin.X, packedView.render_origin[0]);
@@ -81,12 +86,12 @@ public sealed class NativeFramePacketTests
                 Assert.Equal(1u, packedView.camera_cut);
                 Assert.Equal(output.EffectTimeSeconds, packedView.effect_time_seconds);
 
-                var instances = MemoryMarshal.Cast<byte, khaoz_render_rigid_instance>(packet[(int)blocks[1].offset..]);
+                var instances = MemoryMarshal.Cast<byte, khaoz_render_rigid_instance>(packet.Slice((int)blocks[4].offset, (int)blocks[4].size));
                 uint commonFlags = (uint)(KHAOZ_RENDER_RIGID_CASTS_SHADOWS | KHAOZ_RENDER_RIGID_SHADOW_ONLY |
                     KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW | KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS);
                 Assert.Equal(commonFlags, instances[0].flags);
                 Assert.Equal(commonFlags | (uint)KHAOZ_RENDER_RIGID_ANCHORED, instances[1].flags);
-                Assert.Equal(draws[1].MeshToken, instances[1].mesh_token);
+                Assert.Equal(draws[1].MeshKey, instances[1].mesh_key);
                 Assert.Equal(draws[1].Anchor!.Value.X, instances[1].anchor_x);
                 Assert.Equal(rigid.World.M41, instances[1].transform[12]);
                 Assert.Equal(rigid.Motion.Value, instances[1].motion_key);
@@ -111,19 +116,56 @@ public sealed class NativeFramePacketTests
     }
 
     [Fact]
+    public unsafe void WriterDigestIncludesEachBlockKindAndSize()
+    {
+        var writer = new NativeFramePacketWriter();
+        var view = MakeView();
+        var output = new NativeFrameViewInputs(0, 0, 640, 360, 1280, 720, Vector3.Zero, false, 0);
+        var packet = writer.Write(in view, in output, [], out ulong actual);
+        var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
+        var blocks = MemoryMarshal.Cast<byte, khaoz_render_packet_block>(packet.Slice(
+            (int)header.header_size, (int)header.block_count * sizeof(khaoz_render_packet_block)));
+        Span<byte> prefix = stackalloc byte[8];
+        ulong expected = 14695981039346656037UL;
+
+        foreach (var block in blocks)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(prefix, block.kind);
+            BinaryPrimitives.WriteUInt32LittleEndian(prefix[4..], block.size);
+            foreach (byte value in prefix)
+                expected = unchecked((expected ^ value) * 1099511628211UL);
+            foreach (byte value in packet.Slice((int)block.offset, (int)block.size))
+                expected = unchecked((expected ^ value) * 1099511628211UL);
+        }
+
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
     public void WarmWriterAllocatesNoManagedBytes()
     {
         var writer = new NativeFramePacketWriter();
         var view = MakeView();
         var output = new NativeFrameViewInputs(0, 0, 640, 360, 1280, 720, Vector3.Zero, false, 0);
         var draws = new NativeRigidDraw[32];
+        var post = new PixelPostProcessSettings { CelBands = 4, Outline = true };
+        var settings = new NativeFrameSettings(post);
+        var features = new NativeFrameFeatures();
+        features.Add(NativeRendererFeature.Dissolve);
+        LineRenderer.LineVertex[] lines =
+            [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One)];
 
-        writer.Write(in view, in output, draws, out ulong populatedDigest);
-        writer.Write(in view, in output, [], out ulong emptyDigest);
+        writer.Write(in view, in output, draws, out ulong populatedDigest, in settings, features, lines);
+        writer.Write(in view, in output, [], out ulong emptyDigest, in settings);
         long before = GC.GetAllocatedBytesForCurrentThread();
         ulong digest = 0;
         for (int i = 0; i < 16; i++)
-            writer.Write(in view, in output, draws.AsSpan(0, i % 2 == 0 ? 0 : draws.Length), out digest);
+        {
+            if ((i & 1) == 0)
+                writer.Write(in view, in output, [], out digest, in settings);
+            else
+                writer.Write(in view, in output, draws, out digest, in settings, features, lines);
+        }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0, allocated);

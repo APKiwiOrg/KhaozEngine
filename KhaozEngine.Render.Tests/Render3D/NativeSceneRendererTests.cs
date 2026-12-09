@@ -16,20 +16,20 @@ namespace KhaozEngine.Tests.Render3D;
 [Collection("GraphicsBackendGlobalState")]
 [Trait("NativeRendererGpu", "Required")]
 [Trait("GpuCandidate", "Required")]
-public sealed class NativeSceneRendererTests
+public sealed partial class NativeSceneRendererTests
 {
     const int Width = 64;
     const int Height = 48;
 
     [NativeFact]
-    public void VulkanFramePreparesThePacketAndRefusesUnportedRecording()
+    public void VulkanFramePreparesAndRecordsAnAnchoredPacket()
     {
         using var device = Assert.IsType<CppGpuDevice>(KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device);
         AssertFrame(device);
     }
 
     [MetalCandidateFact]
-    public void MetalFramePreparesThePacketAndRefusesUnportedRecording()
+    public void MetalFramePreparesAndRecordsAnAnchoredPacket()
     {
         using var device = Assert.IsType<CppMetalDevice>(new CppMetalProvider().CreateHeadless().Device);
         AssertFrame(device);
@@ -58,10 +58,7 @@ public sealed class NativeSceneRendererTests
         scene.Begin();
         scene.PrepareFrame(Width, Height);
 
-        ulong renderer;
-        using (GpuRecording.Open(device, commands, nameof(AssertSceneProgram)))
-            renderer = Assert.Throws<NativeRendererException>(
-                () => scene.RenderInternal(commands, Width, Height, target)).RendererToken;
+        ulong renderer = scene.NativeRendererTokenForTests;
 
         ReadOnlySpan<byte> id = "model.rigid"u8;
         fixed (byte* name = id)
@@ -116,19 +113,16 @@ public sealed class NativeSceneRendererTests
         FrameView view = scene.CurrentFrameView;
         var inputs = new NativeFrameViewInputs(0, 0, Width, Height, Width, Height, scene.Camera.Eye, true, 2.5f);
         var writer = new NativeFramePacketWriter();
-        ulong meshToken = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
-        writer.Write(in view, in inputs, [new(meshToken, draw, anchor)], out ulong digest);
+        ulong meshKey = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
+        var settings = new NativeFrameSettings(scene.Post);
+        writer.Write(in view, in inputs, [new(meshKey, draw, anchor, MainPassCulled: true)], out ulong digest, in settings);
         Assert.Equal(digest, scene.LastNativePacketDigest);
         Assert.Null(scene.LastFrameRenderer);
 
         using (GpuRecording.Open(device, commands, nameof(AssertFrame)))
         {
-            var refusal = Assert.Throws<NativeRendererException>(() => scene.RenderInternal(commands, Width, Height, target));
-            Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
-            Assert.Equal(NativeRendererFeature.FrameRecording, refusal.Feature);
-            Assert.Equal(device.Backend, refusal.Backend);
-            Assert.NotEqual(0ul, refusal.DeviceToken);
-            Assert.NotEqual(0ul, refusal.RendererToken);
+            Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out var frame));
+            Assert.Equal(3u, frame.RecordResults.recorded_draw_count);
         }
 
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
@@ -145,7 +139,7 @@ public sealed class NativeSceneRendererTests
         scene.Draw(mesh, Matrix4x4.Identity);
         scene.PrepareFrame(Width, Height);
         using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
-            Assert.False(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
+            Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
 
         scene.Begin();
         scene.Draw(mesh, Matrix4x4.Identity);
@@ -154,18 +148,14 @@ public sealed class NativeSceneRendererTests
         long prepareBytes = GC.GetAllocatedBytesForCurrentThread() - before;
         long recordBytes;
         bool recorded;
-        NativeRenderFailure failure;
         using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
         {
             before = GC.GetAllocatedBytesForCurrentThread();
-            recorded = scene.TryRecordNativeFrame(commands, Width, Height, target, out failure);
+            recorded = scene.TryRecordNativeFrame(commands, Width, Height, target, out _);
             recordBytes = GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        Assert.False(recorded);
-        var refusal = failure.ToException();
-        Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
-        Assert.Equal(NativeRendererFeature.FrameRecording, refusal.Feature);
+        Assert.True(recorded);
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
         Assert.Equal(0L, prepareBytes);
         Assert.Equal(0L, recordBytes);

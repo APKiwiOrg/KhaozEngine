@@ -9,7 +9,8 @@ using khaoz::gpu::test::ok;
 namespace {
 
 khaoz_render_renderer_desc request(khaoz_gpu_handle device = 0) {
-    return {sizeof(khaoz_render_renderer_desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device, KHAOZ_GPU_BACKEND_VULKAN};
+    return {sizeof(khaoz_render_renderer_desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device, KHAOZ_GPU_BACKEND_VULKAN, 1,
+            {KHAOZ_GPU_FORMAT_RGBA8_UNORM},     KHAOZ_RENDER_NO_DEPTH,           1};
 }
 
 khaoz_renderer_token create_renderer(khaoz_gpu_handle device) {

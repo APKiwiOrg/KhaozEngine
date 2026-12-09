@@ -1,0 +1,131 @@
+#include "frame_packers.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace khaoz::render {
+
+namespace {
+
+std::array<float, 16> project_for_backend(const float (&view_projection)[16], khaoz_gpu_backend backend) noexcept {
+    std::array<float, 16> result{};
+    switch (backend) {
+    // Vulkan uses the same clip Y as Metal through its negative-height viewport.
+    case KHAOZ_GPU_BACKEND_VULKAN:
+    case KHAOZ_GPU_BACKEND_METAL:
+        std::ranges::copy(view_projection, result.begin());
+        break;
+    }
+    return result;
+}
+
+std::array<float, 384> pack_model(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post,
+                                  const std::array<float, 16>& projection) noexcept {
+    std::array<float, 384> model{};
+    std::ranges::copy(projection, model.begin());
+    std::ranges::copy(post.key_direction, model.begin() + 16);
+    std::ranges::copy(post.key_color, model.begin() + 20);
+    std::ranges::copy(post.ambient_color, model.begin() + 24);
+    model[28] = static_cast<float>(post.cel_bands);
+    std::ranges::copy(post.fill_direction, model.begin() + 32);
+    std::ranges::copy(post.fill_color, model.begin() + 36);
+    for (std::size_t axis = 0; axis < 3; ++axis)
+        model[40 + axis] = view.camera_position[axis] - view.render_origin[axis];
+    model[43] = 1.0F;
+    std::ranges::copy(view.render_origin, model.begin() + 248);
+    for (std::size_t light = 0; light < 16; ++light) {
+        model[252 + light * 4] = -1.0F;
+        model[255 + light * 4] = -1.0F;
+    }
+    model[331] = -1.0F;
+    return model;
+}
+
+} // namespace
+
+void packed_frame_images::pack_uniforms(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post,
+                                        khaoz_gpu_backend backend) noexcept {
+    display_view_projection = project_for_backend(view.view_projection, backend);
+    model = pack_model(view, post, display_view_projection);
+
+    const auto width = static_cast<float>(view.internal_width);
+    const auto height = static_cast<float>(view.internal_height);
+    const float texel_x = 1.0F / width;
+    const float texel_y = 1.0F / height;
+    has_tone = (post.flags & KHAOZ_RENDER_POST_HDR) != 0;
+    const bool outline = (post.flags & KHAOZ_RENDER_POST_OUTLINE) != 0;
+    const bool transparent = (post.flags & KHAOZ_RENDER_POST_TRANSPARENT) != 0;
+    const auto writes_before_edge = static_cast<uint32_t>(has_tone);
+    const auto writes_before_final = writes_before_edge + static_cast<uint32_t>(outline);
+
+    tone = {post.exposure <= 0.0F ? 0.0F : post.exposure, static_cast<float>(post.tone_operator),
+            std::clamp(post.chroma_preservation, 0.0F, 1.0F), post.grade_strength};
+
+    const bool perspective = std::abs(view.projection[11]) > 1e-6F;
+    const bool distance_fade = perspective && (post.flags & KHAOZ_RENDER_POST_DISTANCE_FADE) != 0;
+    const float near = perspective ? view.projection[14] / view.projection[10] : 0.0F;
+    const float far = perspective ? view.projection[14] / (view.projection[10] + 1.0F) : 0.0F;
+    edge = {post.outline_color[0],
+            post.outline_color[1],
+            post.outline_color[2],
+            post.outline_color[3],
+            texel_x,
+            texel_y,
+            static_cast<float>(perspective),
+            static_cast<float>(distance_fade),
+            post.outline_depth_threshold,
+            post.outline_normal_threshold,
+            near,
+            far,
+            post.outline_fade_start,
+            post.outline_fade_end,
+            static_cast<float>(writes_before_edge & 1U),
+            0.0F};
+    final = {static_cast<float>(transparent), static_cast<float>((writes_before_final & 1U) == 0), 0.0F, 0.0F};
+    has_starfield = post.background == KHAOZ_RENDER_BACKGROUND_STARFIELD;
+    starfield = {post.clear_color[0],
+                 post.clear_color[1],
+                 post.clear_color[2],
+                 0.0F,
+                 width > 0.0F ? texel_x : 0.0F,
+                 height > 0.0F ? texel_y : 0.0F,
+                 0.0F,
+                 0.0F};
+}
+
+bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept {
+    bytes = {};
+    switch (kind) {
+    case KHAOZ_RENDER_IMAGE_MODEL_FRAME:
+        bytes = std::as_bytes(std::span{model});
+        return true;
+    case KHAOZ_RENDER_IMAGE_RIGID_INSTANCES:
+        bytes = std::as_bytes(std::span{rigid.images});
+        return true;
+    case KHAOZ_RENDER_IMAGE_TONE:
+        if (has_tone)
+            bytes = std::as_bytes(std::span{tone});
+        return true;
+    case KHAOZ_RENDER_IMAGE_EDGE:
+        bytes = std::as_bytes(std::span{edge});
+        return true;
+    case KHAOZ_RENDER_IMAGE_FINAL:
+        bytes = std::as_bytes(std::span{final});
+        return true;
+    case KHAOZ_RENDER_IMAGE_STARFIELD:
+        if (has_starfield)
+            bytes = std::as_bytes(std::span{starfield});
+        return true;
+    case KHAOZ_RENDER_IMAGE_DISPLAY_VIEW_PROJECTION:
+        if (!display_lines.empty())
+            bytes = std::as_bytes(std::span{display_view_projection});
+        return true;
+    case KHAOZ_RENDER_IMAGE_DISPLAY_LINES:
+        bytes = std::as_bytes(std::span{display_lines});
+        return true;
+    default:
+        return false;
+    }
+}
+
+} // namespace khaoz::render

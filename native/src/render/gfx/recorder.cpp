@@ -11,6 +11,10 @@ void recorder::begin() const { checked(operation::begin, khaoz_gpu_commands_begi
 
 void recorder::end() const { checked(operation::end, khaoz_gpu_commands_end, device_.id(), commands_.id()); }
 
+void recorder::require_recording() const {
+    checked(operation::require_recording, khaoz_gpu_commands_require_recording, device_.id(), commands_.id());
+}
+
 void recorder::set_framebuffer(framebuffer_handle framebuffer, const attachment_stores& stores) const {
     const khaoz_gpu_attachment_store_desc wire{sizeof(wire), KHAOZ_GPU_DESCRIPTOR_VERSION, stores.discard_colors,
                                                stores.discard_depth, stores.discard_stencil};

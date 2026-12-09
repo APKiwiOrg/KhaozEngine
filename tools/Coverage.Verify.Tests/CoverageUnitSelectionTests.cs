@@ -40,7 +40,10 @@ public sealed class CoverageUnitSelectionTests
         Assert.Matches(@"device\.Diagnostics\.SoftwareAdapter != false \|\| GpuFactAttribute\.IsVirtualisedAdapter", gate);
         Assert.Matches(@"device\.Capabilities\.SupportsCompute && device\.Capabilities\.SupportsTimestamps && device\.Capabilities\.SupportsCompletionFences", gate);
         string matrixWorkflow = Checkout(".github/workflows/cross-platform-gpu.yml", crlf);
-        Assert.Contains("Category!=Diagnostic", matrixWorkflow);
+        Assert.Contains("KE_TEST_FILTER: ${{ matrix.testFilter }}", matrixWorkflow);
+        string matrixPlanner = Checkout("scripts/gpu-test-shards.py", crlf);
+        Assert.Matches(@"(?m)^FULL_FILTER = ""[^""\r\n]*&Category!=Diagnostic""\r?$", matrixPlanner);
+        Assert.Matches(@"(?m)^GOLDEN_FILTER = ""[^""\r\n]*&Category!=Diagnostic""\r?$", matrixPlanner);
         string syncWorkflow = Checkout(".github/workflows/gpu-vulkan-sync.yml", crlf);
         Assert.Matches(@"(?m)^[ \t]*filter='[^'\r\n]*FullyQualifiedName~Compute[^'\r\n]*&Category!=Diagnostic'\r?$", syncWorkflow);
         string hosted = Checkout(".github/workflows/gpu-hosted-bench.yml", crlf);

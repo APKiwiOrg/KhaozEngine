@@ -1,5 +1,8 @@
 using System;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D;
@@ -17,6 +20,13 @@ public sealed partial class Scene3D
 
     internal void EnableManagedFrameDigestCapture() => _managedFramePacket ??= new();
 
+    internal ReadOnlySpan<byte> LastManagedFramePacket =>
+        _managedFramePacket is { } packet ? packet.Packet : default;
+
+    internal int CopyNativePackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
+        (_nativeRenderer ?? throw new InvalidOperationException("Select the native renderer first."))
+        .CopyPackedImage(kind, destination);
+
     NativeFrameViewInputs FramePacketInputs(int width, int height) =>
         new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds);
 
@@ -25,7 +35,10 @@ public sealed partial class Scene3D
         if (_managedFramePacket is not { } packet) return;
 
         var inputs = FramePacketInputs(width, height);
-        packet.Write(in _currentFrameView, in inputs, _instances.Items, _slots, out ulong digest);
+        var settings = new NativeFrameSettings(Post);
+        var features = CaptureNativeFrameFeatures(width, height);
+        packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
+            features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest);
         LastManagedPacketDigest = digest;
     }
 
@@ -57,7 +70,10 @@ public sealed partial class Scene3D
         Camera.AspectRatio = (float)width / height;
         LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
         var inputs = FramePacketInputs(width, height);
-        native.Prepare(in _currentFrameView, in inputs, _instances.Items, _slots);
+        var settings = new NativeFrameSettings(Post);
+        var features = CaptureNativeFrameFeatures(width, height);
+        native.Prepare(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
+            features, CollectionsMarshal.AsSpan(_lineVerts));
         _cameraCutRequested = false;
         _framePrepared = true;
     }
@@ -68,8 +84,33 @@ public sealed partial class Scene3D
         NativeSceneRenderer native = _nativeRenderer ?? throw new InvalidOperationException("Select the native renderer first.");
         native.RequireOwnerThread();
         native.RequirePreparedViewport(_framePrepared, width, height);
-        failure = native.Record(commands, target);
         LastFrameRenderer = RendererKind.Native;
-        return failure.Status == 0;
+        failure = native.Record(commands, target);
+        if (failure.Status != 0) return false;
+        PublishNativeFrameStats(failure.RecordResults);
+        return true;
+    }
+
+    void PublishNativeFrameStats(in khaoz_render_record_results result)
+    {
+        _frameStats = new RenderFrameStats
+        {
+            DrawCalls = (int)result.scene_draw_count,
+            Instances = (int)result.drawn_rigid_instance_count,
+            Triangles = (long)result.rigid_triangle_count,
+        };
+        _frameStats.AddInstanceUpload(result.rigid_instance_upload_bytes);
+        _drawnInstances = (int)result.visible_rigid_instance_count;
+        _culledInstances = (int)result.culled_rigid_instance_count;
+        _shadowOnlyInstances = (int)result.shadow_only_rigid_instance_count;
+        _drawnSkinnedInstances = 0;
+        _culledSkinnedInstances = 0;
+        LastFoliageStats = new(_foliagePatchTests, 0, 0, 0, 0);
+        _shadowPassSkippedLastFrame = false;
+        _lastShadowPassDiagnostics = default;
+        _shadowCasterCandidateCount = 0;
+        PointShadowedLights = 0;
+        PointLightClusters = _model.PointLightClusterDiagnostics(0);
+        WaterVolumeClusters = default;
     }
 }

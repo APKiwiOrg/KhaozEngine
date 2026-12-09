@@ -11,6 +11,9 @@ namespace KhaozEngine.Render3D;
 /// preparation is latched per frame.</summary>
 internal static class Render3DSnapshotRunner
 {
+    [field: ThreadStatic]
+    internal static Action<RendererKind?>? FrameRecorded { get; set; }
+
     internal static void Validate(int width, int height, int frames, int warmupFrames)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
@@ -24,9 +27,9 @@ internal static class Render3DSnapshotRunner
 
     internal static void Capture(int width, int height, Action<Scene3D> setup,
         Action<Scene3D, int> drawFrame, int frames, Action<int, Render3DCapture> onFrame,
-        int firstReadbackFrame, ShadowSettings? shadows)
+        int firstReadbackFrame, ShadowSettings? shadows, RendererKind? selection = null)
     {
-        RendererKind renderer = RendererSelection.Resolve(null);
+        RendererKind renderer = RendererSelection.Resolve(selection);
         RendererSelection.RequireManagedForGoldenBake(renderer);
 
         // A headless host has no AppWindow to register the native backend. Keep providers already seated by
@@ -56,6 +59,7 @@ internal static class Render3DSnapshotRunner
                 using (GpuRecording.Open(gd, commands, "Render3DSnapshot.Capture"))
                     scene.RenderInternal(commands, width, height, framebuffer);
                 gd.Submit(commands);
+                FrameRecorded?.Invoke(scene.LastFrameRenderer);
                 if (frame < firstReadbackFrame) continue;
                 byte[] rgba = GpuReadback.ToRgba(gd, target, width, height);
                 onFrame(frame, new Render3DCapture(rgba, width, height, gd.Backend));

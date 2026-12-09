@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace KhaozEngine.Gpu.Internal
@@ -48,18 +49,22 @@ namespace KhaozEngine.Gpu.Internal
         readonly IGpuCommandList _cl;
         // Signaled fences handed back by the pool. Reset and reused, so a streaming session allocates a couple of
         // device fences total rather than one per drained frame.
-        readonly Stack<IGpuFence> _free = new();
+        readonly Stack<IGpuFence> _free;
 
         /// <summary>Build a barrier on <paramref name="gd"/>, or null when the device cannot signal a fence on GPU
         /// completion (see <see cref="GpuCapabilities.SupportsCompletionFences"/>). Null is the whole fallback
         /// mechanism: the pool takes it and keeps draining on a frame count, which is the behaviour every backend
         /// had before fences existed here.</summary>
-        public static IRetireBarrier? TryCreate(IGpuDevice gd)
-            => gd.Capabilities.SupportsCompletionFences ? new GpuRetireBarrier(gd) : null;
+        public static IRetireBarrier? TryCreate(IGpuDevice gd, int maxSealedBatches)
+            => gd.Capabilities.SupportsCompletionFences ? new GpuRetireBarrier(gd, maxSealedBatches) : null;
 
-        GpuRetireBarrier(IGpuDevice gd)
+        GpuRetireBarrier(IGpuDevice gd, int maxSealedBatches)
         {
             _gd = gd;
+            int supportedCap = GpuRetireQueue.DefaultMaxSealedBatches
+                + GpuRetireQueue.MaximumFramesInFlight - GpuRetireQueue.DefaultFramesInFlight;
+            // The retirement valve can release the entire outstanding prefix plus the batch that tripped it.
+            _free = new(Math.Clamp(maxSealedBatches, 1, supportedCap) + 1);
             // One command list for the whole scene lifetime, re-Begun per sealed batch. What makes that safe is
             // submission ORDER, not any claim about how a backend recycles command buffers: the fence handed to a
             // submission signals when that submission completes, and everything submitted before it has completed

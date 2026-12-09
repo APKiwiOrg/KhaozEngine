@@ -48,6 +48,7 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>Every fence handed to a fenced submit, in submit order.</summary>
         internal List<IGpuFence> SubmittedFences { get; } = new();
         internal int SubmitCalls { get; private set; }
+        internal bool CompleteFencedSubmits { get; set; }
 
         /// <summary>Whole-texture copies recorded on every list this factory handed out.</summary>
         internal int CopyTextureCalls
@@ -97,12 +98,22 @@ namespace KhaozEngine.Tests.Gpu
         public bool SyncToVerticalBlank { get; set; }
 
         public void Submit(IGpuCommandList cl) => SubmitCalls++;
-        public void Submit(IGpuCommandList cl, IGpuFence fence) { SubmitCalls++; SubmittedFences.Add(fence); }
+        public void Submit(IGpuCommandList cl, IGpuFence fence)
+        {
+            SubmitCalls++;
+            RecordFence(fence);
+        }
         public void Submit(IGpuCommandList cl, ReadOnlySpan<IGpuFence> completions)
         {
             GpuCompletionFences.Validate(completions);
             Submit(cl);
-            foreach (var completion in completions) SubmittedFences.Add(completion);
+            foreach (var completion in completions) RecordFence(completion);
+        }
+
+        void RecordFence(IGpuFence fence)
+        {
+            SubmittedFences.Add(fence);
+            if (CompleteFencedSubmits) ((ManualFence)fence).Signal();
         }
         public void WaitForIdle() => WaitForIdleCalls++;
 

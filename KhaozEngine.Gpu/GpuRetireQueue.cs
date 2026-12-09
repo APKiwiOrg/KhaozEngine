@@ -211,7 +211,7 @@ namespace KhaozEngine.Gpu
             int maxSealedBatches = DefaultMaxSealedBatches)
         {
             ArgumentNullException.ThrowIfNull(device);
-            return new GpuRetireQueue(device.WaitForIdle, GpuRetireBarrier.TryCreate(device),
+            return new GpuRetireQueue(device.WaitForIdle, GpuRetireBarrier.TryCreate(device, maxSealedBatches),
                 GpuRetireFallback.DrainDevice, frameDelay, device, maxSealedBatches);
         }
 

@@ -22,10 +22,14 @@ public sealed class NativeMapAllocationTests
     [Fact]
     public void WarmDrawSubmission_AllocateZeroWithoutDevice() => MeasureView(false, true);
 
-    static void MeasureView(bool gpu, bool drawSubmission = false)
+    [Fact]
+    public void WarmDrawSubmission_RecyclesACompletedFenceWithoutAllocating()
+        => MeasureView(false, true, new ReadbackRingFakeDevice { CompleteFencedSubmits = true });
+
+    static void MeasureView(bool gpu, bool drawSubmission = false, ReadbackRingFakeDevice? held = null)
     {
         using var context = gpu ? GpuDeviceContext.CreateHeadless() : null;
-        using var host = new NativeUploadTestScene(context?.GpuDevice);
+        using var host = new NativeUploadTestScene(context?.GpuDevice ?? held);
         using var fixture = NativePresentationFixtures.Create();
         using var lodFixture = NativePresentationFixtures.Create(cluster: true);
         var realization = NativeOriginRealizationFixtures.Create(); using var originFixture = realization.Scene;
@@ -90,8 +94,10 @@ public sealed class NativeMapAllocationTests
             var tally = new CommandTallyGpuCommandList(commands);
             int nativeDraws = 0, indexedDraws = 0;
             host.Scene.FrustumCulling = false;
+            ManualFence? completion = null;
             void DrawSubmit()
             {
+                completion?.Signal();
                 nativeDraws = 0; indexedDraws = 0;
                 for (int i = 0; i < 4; i++)
                 {
@@ -104,8 +110,16 @@ public sealed class NativeMapAllocationTests
                     indexedDraws += tally.Tally[GpuCommandKind.DrawIndexed];
                 }
             }
+            int submittedBeforeHold = held?.SubmittedFences.Count ?? 0;
+            if (held is not null) held.CompleteFencedSubmits = false;
             DrawSubmit(); DrawSubmit();
-            host.Device.WaitForIdle();
+            if (held is not null)
+            {
+                completion = held.SubmittedFences.Skip(submittedBeforeHold).Cast<ManualFence>()
+                    .FirstOrDefault(fence => !fence.Signaled);
+                Assert.NotNull(completion);
+                Assert.True(host.Scene.RetiredResourceCount > 0);
+            }
             long beforeSubmissions = host.Device.Submissions;
             long warmedGpuDrawSubmissionAllocatedBytes = AllocationMeasurement.Measure("native prepared render and GPU submission", DrawSubmit);
             Assert.Equal(4, host.Device.Submissions - beforeSubmissions);

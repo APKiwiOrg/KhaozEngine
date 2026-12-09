@@ -175,6 +175,8 @@ def native_comparison_base(pull_request_base, event, reason):
     if not re.fullmatch(r'[0-9a-f]{40}', pull_request_base):
         return None
     bases = git_lines('merge-base', '--all', pull_request_base, 'HEAD')
+    if event == 'merge_group':
+        return pull_request_base if bases == [pull_request_base] else None
     return bases[0] if len(bases) == 1 else None
 
 
@@ -201,10 +203,10 @@ def main():
     parser.add_argument('--solutions', type=Path, help='Write solutions into this directory')
     parser.add_argument('--include-candidate-gate', action='store_true',
                         help='Include extra build roots for the Product CI Vulkan candidate gate')
-    parser.add_argument('--native-base', default='', help='Pull request base commit for native stage reuse')
+    parser.add_argument('--native-base', default='', help='Pull request or merge group base for native stage reuse')
     parser.add_argument('--scope-event', default='', help='Event passed to the pinned scope action')
     parser.add_argument('--scope-reason', default='', help='Reason emitted by the pinned scope action')
-    parser.add_argument('--pr-event-file', type=Path, help='Select the additional pull request calls')
+    parser.add_argument('--pr-event-file', type=Path, help='Select the pull request or merge group calls')
     args = parser.parse_args()
 
     try:

@@ -674,15 +674,19 @@ in separate processes on the same runner. Both providers must have clean validat
 discovery and TRX census and passing required rows. The rest shard also requires the provider probes
 and candidate contracts. Each case must match the control outcome, including the approved skip
 reason or the failure type and assertion details. The failure details include failing golden cells
-with evidence paths excluded. The paired receipt lists any matched failures. A candidate-only
-failure, skip or missing row rejects qualification. The committed Vulkan grids are the Linux x64
+with evidence paths excluded. A roster entry can approve a provider-specific skip by assembly,
+method and reason when the other provider passes. Required rows must pass on both providers.
+The paired receipt lists matched failures and approved provider skips. A candidate-only failure,
+unapproved skip or missing row rejects qualification. The committed Vulkan grids are the Linux x64
 reference contract.
 
 The reference job on each hosted Vulkan platform records the managed control's outcomes and writes
 a complete grid set into scratch. Both suites use the frozen grids from that platform. The reference
 keeps the actual bake receipt even when a non-required assertion fails. Each shard verifies the
 grid inventory, source tree, driver profile, manifest SHA-256 and bake receipt SHA-256 before
-comparison and again when writing the paired receipt.
+comparison and again when writing the paired receipt. For Vulkan tests, `KE_VULKAN_GOLDEN_REFERENCE`
+points to the grid directory. The reference job sets `KE_VULKAN_GOLDEN_RECORD=1` with that directory
+to write the scratch grids. The paired suite uses the directory for comparison with recording disabled.
 
 The ARM64 headless job installs the pinned Vulkan runtime packages. If the Ubuntu snapshot
 cannot serve them, the installer tries the same versions from Ubuntu's signed ports archive.

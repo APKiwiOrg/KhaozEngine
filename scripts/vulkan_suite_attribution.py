@@ -49,6 +49,11 @@ def classify(rows, rules, shared_helpers=()):
     return refusals, unattributed, failures
 
 
+def skip_approvals(rows, providers):
+    return {(row["assembly"], method, row["reason"]) for row in rows
+            if row.get("assembly") and row.get("provider") in providers for method in row["methods"]}
+
+
 def case_outcomes(rows):
     outcomes = []
     for row in rows:

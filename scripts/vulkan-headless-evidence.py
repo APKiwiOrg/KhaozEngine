@@ -9,10 +9,12 @@ from pathlib import Path
 import subprocess
 
 from gpu_suite_stage import sha256
+from vulkan_suite_attribution import skip_approvals
 from vulkan_suite_results import discoveries
 
 RENDER = Path("KhaozEngine.Render.Tests/Gpu")
 GRID_PATTERN = "*.vulkan-native.txt"
+ROSTER = Path(__file__).with_name("vulkan-suite-roster.json")
 
 
 def read(path):
@@ -111,15 +113,31 @@ def indexed_cases(receipt, discovery):
     return {tuple(row["case"]): row for row in cases}
 
 
-def matched_failures(control, candidate, discovery):
+def provider_skip(key, control, candidate, approvals):
+    for provider, skipped, other in (("control", control, candidate), ("candidate", candidate, control)):
+        if (skipped["outcome"] == "NotExecuted" and other["outcome"] == "Passed"
+                and (*key[:2], skipped.get("message")) in approvals[provider]):
+            return {"provider": provider, **skipped}
+    return None
+
+
+def match_cases(control, candidate, discovery, approvals):
     first = indexed_cases(control, discovery)
     second = indexed_cases(candidate, discovery)
-    differences = [key for key in first if first[key] != second[key]]
+    failures, skips, differences = [], [], []
+    for key in sorted(first):
+        if first[key] == second[key]:
+            if first[key]["outcome"] == "Failed":
+                failures.append(first[key])
+        elif skip := provider_skip(key, first[key], second[key], approvals):
+            skips.append(skip)
+        else:
+            differences.append(key)
     if differences:
-        for key in sorted(differences):
+        for key in differences:
             print(f"Vulkan parity difference {key}: control={first[key]}, candidate={second[key]}")
         raise ValueError(f"Vulkan outcomes differ on {len(differences)} discovered cases")
-    return [first[key] for key in sorted(first) if first[key]["outcome"] == "Failed"]
+    return failures, skips
 
 
 def pair(results, scope, frozen):
@@ -136,7 +154,9 @@ def pair(results, scope, frozen):
                                       for provider in ("control", "candidate"))
     if not control_cases or control_cases != candidate_cases:
         raise ValueError("Vulkan provider receipts disagree on the discovered cases")
-    failures = matched_failures(control, candidate, control_cases)
+    roster = read(ROSTER)
+    approvals = {provider: skip_approvals(roster["skips"], {provider}) for provider in ("control", "candidate")}
+    failures, skips = match_cases(control, candidate, control_cases, approvals)
     frozen_digest = None
     if frozen:
         root, frozen_digest, suite_digest = frozen
@@ -146,7 +166,7 @@ def pair(results, scope, frozen):
     write(results / "pair.json", {"scope": scope, "validation": validation, "tree": candidate["tree"],
                                   "native_inputs": candidate["native_inputs"], "device": device,
                                   "profile": candidate["profile"], "cases": sum(control_cases.values()),
-                                  "matched_failures": failures,
+                                  "matched_failures": failures, "approved_provider_skips": skips,
                                   "outcomes": {row["provider"]: row["outcomes"] for row in (control, candidate)},
                                   "native_sha256": candidate["native_sha256"], "reference_sha256": frozen_digest})
 
@@ -161,11 +181,13 @@ def summarize(results, scopes):
             raise ValueError(f"Vulkan paired scopes disagree on {key}")
     summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
     with summary.open("a", encoding="utf-8") as stream:
-        print("\n| Scope | Matched cases | Matched failures | Control | Candidate |\n| --- | ---: | ---: | --- | --- |", file=stream)
+        print("\n| Scope | Qualified cases | Matched failures | Provider skips | Control | Candidate |\n"
+              "| --- | ---: | ---: | ---: | --- | --- |", file=stream)
         for row in sorted(receipts, key=lambda entry: entry["scope"]):
             outcomes = row["outcomes"]
             print(f"| {row['scope']} | {row['cases']} | {len(row['matched_failures'])} | "
-                  f"{outcomes['control']} | {outcomes['candidate']} |", file=stream)
+                  f"{len(row['approved_provider_skips'])} | {outcomes['control']} | {outcomes['candidate']} |",
+                  file=stream)
 
 
 def main():

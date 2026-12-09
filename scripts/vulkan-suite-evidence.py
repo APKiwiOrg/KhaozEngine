@@ -14,7 +14,7 @@ from gpu_suite_stage import check_qualification, stage_hosts as stage_gpu_hosts
 from native_source import pack_source_identity
 from vulkan_suite_findings import validation_findings
 from vulkan_suite_lifecycle import SUITE, check_lifecycle
-from vulkan_suite_attribution import case_outcomes, classify
+from vulkan_suite_attribution import case_outcomes, classify, skip_approvals
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 PROVIDERS = {
@@ -133,9 +133,7 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
 
     if any(not row.get("assembly") for row in roster["skips"]):
         problems.append("SKIP_APPROVAL_ASSEMBLY_MISSING")
-    allowed = {(row["assembly"], method, row["reason"]) for row in roster["skips"] if row.get("assembly")
-               and row.get("provider", provider) == provider
-               for method in row["methods"]}
+    allowed = skip_approvals(roster["skips"], {None, provider})
     skipped = [{key: row[key] for key in ("assembly", "test", "method", "reason")}
                for row in rows if row["outcome"] == "NotExecuted"]
     unexpected = [row for row in skipped if (row["assembly"], row["method"], row["reason"]) not in allowed]

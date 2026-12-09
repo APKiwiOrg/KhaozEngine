@@ -1,12 +1,24 @@
 #include <doctest/doctest.h>
 
-#include "gpu/handles.hpp"
+#include "gpu/presentation/windowed_api.hpp"
+#include "gpu_registry_test_access.hpp"
+#include "gpu_window_frame_driver.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <new>
 
 namespace {
 thread_local bool reject_registry_allocation{};
+thread_local bool reject_host_allocation{};
+thread_local bool host_allocation_refused{};
+
+struct startup_tokens {
+    khaoz_gpu_handle device{};
+    khaoz_gpu_handle framebuffer{};
+};
+
+thread_local startup_tokens startup;
 
 khaoz_status with_registry_allocation_refused(auto call) {
     reject_registry_allocation = true;
@@ -18,6 +30,10 @@ khaoz_status with_registry_allocation_refused(auto call) {
 } // namespace
 
 void* operator new(std::size_t size) {
+    if (reject_host_allocation) {
+        host_allocation_refused = true;
+        throw std::bad_alloc{};
+    }
     if (reject_registry_allocation && size == sizeof(khaoz::gpu::handles))
         throw std::bad_alloc{};
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): This executable replaces scalar allocation for the cold ABI test.
@@ -51,4 +67,60 @@ TEST_CASE("ColdLegacyCallsPreserveAdmissionBeforeRegistryAllocation") {
     CHECK(poll == KHAOZ_ERROR_OUT_OF_MEMORY);
     CHECK(refusal.reason == 0);
     CHECK(signaled == 0);
+}
+
+TEST_CASE("WindowStartupRevokesBothTokensUnderHostAllocationFailure") {
+    using namespace khaoz::gpu;
+    using namespace khaoz::gpu::test;
+    using namespace khaoz::vulkan;
+
+    frame_driver driver;
+    driver.on_acquire = [] {
+        startup.device = registry_test_access::only_device(registry());
+        khaoz_gpu_presentation_snapshot snapshot{};
+        snapshot.size = sizeof(snapshot);
+        snapshot.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        REQUIRE(khaoz_gpu_device_read_presentation(startup.device, &snapshot, nullptr) == KHAOZ_OK);
+        startup.framebuffer = snapshot.framebuffer;
+        REQUIRE(startup.framebuffer != 0);
+        reject_host_allocation = true;
+    };
+
+    const auto open = [](const khaoz_gpu_device_windowed_desc& request, device_open_options options,
+                         std::unique_ptr<window_lease>) {
+        return open_windowed_gpu_device(request.startup.legacy, options, window_driver::lease(), window_driver::loader);
+    };
+    khaoz_gpu_device_windowed_desc request{};
+    request.size = sizeof(request);
+    request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    request.width = 320;
+    request.height = 240;
+    request.flags = KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE;
+    request.window = {sizeof(request.window), KHAOZ_GPU_DESCRIPTOR_VERSION, KHAOZ_GPU_WINDOW_XLIB, 0, 1, 2};
+    request.startup.size = sizeof(request.startup);
+    request.startup.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    request.startup.legacy = driver.admission.request();
+    request.startup.legacy.size = sizeof(request.startup.legacy);
+    request.startup.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    khaoz_gpu_handle published = 1;
+    khaoz_gpu_refusal refusal{};
+    const auto status = create_windowed_device(&request, &published, &refusal, open);
+    reject_host_allocation = false;
+
+    CHECK(host_allocation_refused);
+    CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
+    CHECK(published == 0);
+    khaoz_gpu_device_info description{};
+    const auto device_status = khaoz_gpu_device_describe(startup.device, &description, &refusal);
+    CHECK(device_status == KHAOZ_ERROR_STALE_HANDLE);
+    const auto framebuffer_status = call(&refusal, [&] {
+        static_cast<void>(registry().inspect(startup.device, startup.framebuffer, KHAOZ_GPU_KIND_FRAMEBUFFER));
+    });
+    CHECK(framebuffer_status == KHAOZ_ERROR_STALE_HANDLE);
+    const auto lifecycle = driver.admission.recorded_lifecycle();
+    CHECK(std::ranges::count(lifecycle, step::destroy_surface) == 1);
+    CHECK(std::ranges::count(lifecycle, step::release) == 1);
+    CHECK(driver.destroyed_chains == 1);
+    if (device_status == KHAOZ_OK)
+        CHECK(khaoz_gpu_device_destroy(startup.device, nullptr) == KHAOZ_OK);
 }

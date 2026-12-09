@@ -74,7 +74,7 @@ namespace KhaozEngine.Game
         ISingleInstanceLock? _singleInstanceLock;
         Thread? _singleInstanceListener;
         volatile bool _foregroundRequested;
-        volatile bool _disposed;
+        readonly GameAppDisposal _disposal = new();
 
         protected GameApp(in GameAppOptions options)
         {
@@ -506,20 +506,13 @@ namespace KhaozEngine.Game
         /// frame thread.</summary>
         public bool RemoveOverlay(IGameOverlay overlay) => _overlays.Remove(overlay);
 
-        /// <summary>
-        /// Background-thread body for the single-instance guard's foreground-request listener (started from
-        /// the ctor only when <see cref="GameAppOptions.SingleInstance"/> is set). Polls
-        /// <see cref="ISingleInstanceLock.WaitForForegroundRequest"/> in short chunks so it notices
-        /// <see cref="_disposed"/> promptly rather than blocking on one long wait; only flips the flag that
-        /// <see cref="Run"/> checks on the main thread each frame - it never touches <see cref="_window"/>
-        /// itself (GLFW is not thread-safe for that).
-        /// </summary>
+        /// <summary>Signals the window thread when a second launch asks to come to the foreground.</summary>
         void ListenForForegroundRequests()
         {
             ISingleInstanceLock? instanceLock = _singleInstanceLock;
             if (instanceLock is null) return;
 
-            while (!_disposed)
+            while (!_disposal.IsDisposed)
             {
                 if (instanceLock.WaitForForegroundRequest(TimeSpan.FromSeconds(1)))
                 {
@@ -684,22 +677,20 @@ namespace KhaozEngine.Game
         /// <summary>Dispose a subclass's own resources (e.g. a 3D surface) before the 2D surface + window tear down.</summary>
         protected virtual void OnDispose() { }
 
-        public void Dispose()
+        public void Dispose() => DisposeApp(OnDispose);
+
+        /// <summary>Release the base app resources without calling into a derived app that failed to construct.</summary>
+        protected void DisposeHostResources() => DisposeApp(static () => { });
+
+        void DisposeApp(Action derivedRelease)
         {
-            OnDispose();
-            _hudFont?.Dispose();
-            _hudWhite?.Dispose();
-            _surface2D.Dispose();
-            _window.Dispose();
-
-            // Stop the foreground-request listener (it notices within its 1s poll chunk, IsBackground so it
-            // never blocks process exit either way) and release the single-instance key promptly so a fresh
-            // launch right after this one (e.g. AppRelaunch.Restart) does not need to wait out the
-            // predecessor-wait timeout to acquire it.
-            _disposed = true;
-            _singleInstanceLock?.Dispose();
-
-            GC.SuppressFinalize(this);
+            try
+            {
+                _disposal.Dispose(_window.ValidateDisposal, _window.PrepareForDisposal, _window.Dispose,
+                    () => _window.IsDisposed, _singleInstanceLock,
+                    derivedRelease, () => _hudFont?.Dispose(), () => _hudWhite?.Dispose(), _surface2D.Dispose);
+            }
+            finally { if (_disposal.IsDisposed) GC.SuppressFinalize(this); }
         }
     }
 }

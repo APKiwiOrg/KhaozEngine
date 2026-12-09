@@ -11,6 +11,7 @@ internal readonly struct AdmittedColliderLeaf(in InstalledColliderLeaf source, P
     internal Pose Pose { get; } = source.Pose;
     internal PhysicsAabb Bounds { get; } = source.Bounds;
     internal float ErrorMetres { get; } = source.ErrorMetres;
+    internal float AuthoredDriftMetres { get; init; } = source.AuthoredDriftMetres;
     internal bool Certified { get; } = source.Certified;
     internal RepresentedBasis? Basis { get; } = source.Basis;
     internal InstalledPoseOperator? ExactMap { get; } = source.ExactMap;

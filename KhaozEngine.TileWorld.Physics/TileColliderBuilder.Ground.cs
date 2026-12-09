@@ -37,7 +37,8 @@ static partial class TileColliderBuilder
             Vector3 origin = TileWorldSpace.ToWorld(region.OriginX, 0f, region.OriginZ, document.TileSize);
             into.Add(new TileCollider(TileColliderKind.Ground, new TriangleMeshShape(mesh.Positions, indices),
                                       Pose.At(origin)));
-            provenance?.Add(TileColliderProvenance.Capture(FormattableString.Invariant($"ground/{region.Rx}/{region.Rz}/0"), into[^1]));
+            provenance?.Add(TileColliderProvenance.Capture(FormattableString.Invariant($"ground/{region.Rx}/{region.Rz}/0"), into[^1])
+                with { GroundRegion = region });
         }
     }
 

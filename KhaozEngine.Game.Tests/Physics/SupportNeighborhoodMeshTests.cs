@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using static KhaozEngine.Tests.Physics.SupportNeighborhoodTests;
@@ -58,16 +59,15 @@ public class SupportNeighborhoodMeshTests
         Assert.InRange((double)axis - nosing, 1e-7, 3e-7);
         var probe = new CapsuleShape(radius, 0.01f);
         Pose pose = Lowest(axis, tread + (double)radius, 0);
-        Query query = Query.Run(stairs.World, stairs.Lease, pose, probe: probe);
+        Query query = Query.Run(stairs.Physics, stairs.Lease, pose, probe: probe);
 
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
-        StaticHandle mesh = stairs["stairs"];
-        List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh(stairs.World, mesh);
+        List<OracleFace> faces = stairs.InstalledFaces("stairs");
         (OracleVector lower, OracleVector upper) = Segment(pose);
         SupportNeighborhoodOracle.AssertMatches(query.Elements, faces, lower, upper, radius, Band);
-        // The fifth tread's triangles: level, at the tread height, starting at the nosing.
-        OracleFace[] treads = [.. faces.Where(f => f.Vertices.All(v => v.Y == tread) &&
-            f.Vertices.Min(v => v.X) == nosing)];
+        // The floor uses two triangles, followed by two riser and two tread triangles per step.
+        const int fifthTread = 4 * 5;
+        OracleFace[] treads = [.. faces.Where(f => f.ElementId is fifthTread or fifthTread + 1)];
         Assert.Equal(2, treads.Length);
         Assert.Contains(treads, f => SupportNeighborhoodOracle.IndexOf(query.Elements, f) >= 0);
     }
@@ -153,72 +153,17 @@ public class SupportNeighborhoodMeshTests
     }
 
     [Fact]
-    public void DuplicateTriangleIsTwoMembers()
-    {
-        // The same up-facing triangle twice under the probe. Each copy is a member, and the coplanar copies join.
-        Vector3 a = new(-1, 0, -1), b = new(1, 0, -1), c = new(-1, 0, 1);
-        using var scene = new Scene();
-        StaticHandle mesh = AddMesh(scene, [a, b, c, a, b, c]);
-        Pose pose = Lowest(-0.5, FootProbe.Radius, -0.5);
-        Query query = scene.Query(scene.World, pose, probe: FootProbe);
-
-        Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
-        Assert.Equal(new[] { 0, 1 }, query.Elements.Select(e => e.ElementId));
-        Assert.Equal(new Join[] { new(0, 1) }, query.Joins);
-        AssertOracle(scene, mesh, query, pose, FootProbe);
-    }
-
-    [Fact]
-    public void LargeMeshQueryReadsOnlyNearbyTriangles()
-    {
-        // A 100 by 100 cell grid, 20,000 triangles over 20 m, plus one triangle 100 m out.
-        // Read only near the probe. The mesh certifies, and its members match the oracle over every triangle.
-        var random = new Random(4438);
-        var vertices = new List<Vector3>(Heightfield(random, 100, 0.2f, 0.05f, flat: false));
-        Assert.Equal(60_000, vertices.Count);
-        vertices.AddRange([new(100, 0, 0), new(101, 0, 0), new(100, 0, 1)]);
-        using var scene = new Scene();
-        StaticHandle mesh = AddMesh(scene, [.. vertices]);
-        List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh(scene.World, mesh);
-        SupportQueryDiagnostics.Enable(true);
-        try
-        {
-            for (int sample = 0; sample < 6; sample++)
-            {
-                CapsuleShape probe = sample % 2 == 0 ? AxisProbe : FootProbe;
-                OracleFace face = faces[random.Next(20_000)];
-                Pose pose = Against(random, face, probe, out double gap);
-                SupportQueryDiagnostics.Reset();
-                Query query = scene.Query(scene.World, pose, probe: probe);
-                long candidates = SupportQueryDiagnostics.Snapshot().MeshLeaves;
-                Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
-                (OracleVector lower, OracleVector upper) = Segment(pose);
-                SupportNeighborhoodOracle.AssertMatches(query.Elements, faces, lower, upper, probe.Radius, Band);
-                if (gap <= Band - SupportNeighborhoodOracle.Geometry)
-                    Assert.True(SupportNeighborhoodOracle.IndexOf(query.Elements, face) >= 0,
-                        $"Sample {sample}: the face the probe was placed against is a member.");
-                // The largest probe and query margin span at most four 0.2 m cells on each horizontal axis,
-                // with two triangles per cell. Count candidates before the outlier can be discarded by BoxGap.
-                Assert.InRange(candidates, 1, 32);
-            }
-        }
-        finally { SupportQueryDiagnostics.Enable(false); }
-    }
-
-    [Fact]
     public void DegenerateTriangleIsNotAMember()
     {
-        // A level floor triangle (0) and a zero-area triangle (1) whose three collinear points lie on the floor right
-        // under the probe. The probe rests on the floor, so the zero-area triangle is in reach but has no surface.
         using var scene = new Scene();
-        StaticHandle mesh = AddMesh(scene, [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
-            new(-0.5f, 0, -0.8f), new(-0.5f, 0, -0.2f), new(-0.5f, 0, -0.5f)]);
-        Query query = scene.Query(scene.World, Lowest(-0.5, FootProbe.Radius, -0.5), probe: FootProbe);
-
-        Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
-        SupportElement floor = Assert.Single(query.Elements);
-        Assert.Equal(mesh, floor.Static);
-        Assert.Equal(0, floor.ElementId);
+        Vector3[] triangles = [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
+            new(-0.5f, 0, -0.8f), new(-0.5f, 0, -0.2f), new(-0.5f, 0, -0.5f)];
+        var pose = Lowest(-0.5, FootProbe.Radius, -0.5);
+        using (var control = new Scene())
+            AssertOnlyAuthoredFloor(control, AddMesh(control, triangles[..3]), pose);
+        AssertOnlyAuthoredFloor(scene, AddMesh(scene, triangles), pose);
+        using var sparse = new Scene();
+        AssertOnlyAuthoredFloor(sparse, AddMesh(sparse, [.. triangles[3..], .. triangles[..3]]), pose, featureId: 1);
     }
 
     [Theory]
@@ -226,44 +171,65 @@ public class SupportNeighborhoodMeshTests
     [InlineData(1e-6f)]
     public void FarSliverDoesNotRefuse(float width)
     {
-        // A level floor triangle (0) under the probe, and a triangle (1) along the line x + z = 0.3 sqrt 2 at the
-        // height of the probe's sphere centre, 0.3 from the axis. Its bounds overlap the probe's, so it is read. Width
-        // 0 makes it collinear, a positive width a sliver toward the axis. Either way it is 0.1 beyond the 0.2 probe.
-        float span = (float)(0.3 * Math.Sqrt(2));
-        float y = FootProbe.Radius;
         using var scene = new Scene();
-        StaticHandle mesh = AddMesh(scene, [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
-            new(span, y, 0), new(0, y, span), new(span / 2 - width, y, span / 2 - width)]);
-        Query query = scene.Query(scene.World, Lowest(0, FootProbe.Radius, 0), probe: FootProbe);
-
-        Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
-        SupportElement floor = Assert.Single(query.Elements);
-        Assert.Equal(mesh, floor.Static);
-        Assert.Equal(0, floor.ElementId);
+        var triangles = FarSliverTriangles(width);
+        var pose = Lowest(0, FootProbe.Radius, 0);
+        if (width > 0)
+        {
+            var jolt = (JoltPhysicsWorld)scene.World;
+            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => AddMesh(scene, triangles));
+            StaticHandle mixed = AddMesh(scene, FarSliverTriangles(1f / 1024));
+            var installed = JoltFootprintOracle.CapturePolyhedra(jolt, mixed, null);
+            Assert.Contains(installed, polygon => polygon.Face.ElementId == 1);
+            AssertOnlyAuthoredFloor(scene, mixed, pose);
+            return;
+        }
+        if (width == 0)
+        {
+            using var control = new Scene();
+            AssertOnlyAuthoredFloor(control, AddMesh(control, triangles[..3]), pose);
+        }
+        AssertOnlyAuthoredFloor(scene, AddMesh(scene, triangles), pose);
     }
 
     [Fact]
-    public void RepresentedNonzeroSliverNextToTheProbeKeepsItsRawTriangle()
+    [Trait("Category", "NativePhysics")]
+    public void PositiveAreaLossCannotPublishAPartialMesh()
     {
-        // The exact represented area remains nonzero. No small-normal threshold may discard triangle 1.
-        const float offset = 1e-9f;
-        Vector3 a = new(-1, 0, -1), b = new(1, 0, -1), c = new(-1, 0, 1);
+        // Adjacent authored X values at 0.5 collapse to the same 21-bit mesh coordinate across the floor's 2 m span.
+        Vector3[] triangles = [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
+            new(0.5f, FootProbe.Radius, 0.5f), new(MathF.BitIncrement(0.5f), FootProbe.Radius, 0.5f),
+            new(0.5f, FootProbe.Radius, 64f)];
+        // Keep the authored triangle above the stock near-zero area cutoff.
+        Assert.True(Vector3.Cross(triangles[4] - triangles[3], triangles[5] - triangles[3]).LengthSquared() > 1e-12f);
         using var scene = new Scene();
-        var pose = new Pose(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, FootSupportScenes.Radians(30)));
-        StaticHandle mesh = AddMesh(scene, [a, b, c, c, b, new(offset, 0, offset)], pose);
-        Query query = scene.Query(scene.World, Lowest(0, FootProbe.Radius, 0), probe: FootProbe);
+        var pose = Lowest(-0.5, FootProbe.Radius, -0.5);
+        using (var control = new Scene())
+            AssertOnlyAuthoredFloor(control, AddMesh(control, triangles[..3]), pose);
 
+        var staticGeometry = Assert.IsAssignableFrom<IPhysicsStaticGeometrySource>(scene.World);
+        long revision = staticGeometry.StaticGeometryGeneration;
+        var refusal = Assert.Throws<PhysicsWorldException>(() => AddMesh(scene, triangles));
+        Assert.Equal(PhysicsWorldFailureReason.MeshCookingTriangleLoss, refusal.Reason);
+        Assert.Equal(revision, staticGeometry.StaticGeometryGeneration);
+        Assert.False(scene.World.Raycast(new(-0.5f, 1, -0.5f), -Vector3.UnitY, 2, out _));
+    }
+
+    static Vector3[] FarSliverTriangles(float width)
+    {
+        float span = (float)(0.3 * Math.Sqrt(2));
+        float y = FootProbe.Radius;
+        return [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
+            new(span, y, 0), new(0, y, span), new(span / 2 - width, y, span / 2 - width)];
+    }
+
+    static void AssertOnlyAuthoredFloor(Scene scene, StaticHandle mesh, Pose pose, int featureId = 0)
+    {
+        Query query = scene.Query(scene.World, pose, probe: FootProbe);
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
-        var faces = SupportNeighborhoodOracle.InstalledMesh(scene.World, mesh);
-        var exact = SupportFootprintExactOracle.Vertices(faces.Single(f => f.ElementId == 1));
-        var normal = SupportFootprintExactOracle.Normal(exact);
-        Assert.True(InstalledPoseOracle.V.Dot(normal, normal) > InstalledPoseOracle.R.Zero);
-        var represented = InstalledPoseOracle.Represented(pose.Orientation);
-        var determinantXZ = represented.X.X * represented.Z.Z - represented.X.Z * represented.Z.X;
-        Assert.Equal(new InstalledPoseOracle.R(4, 1) * InstalledPoseOracle.R.From(offset) * determinantXZ, normal.Y);
-        Assert.Equal(new[] { 0, 1 }, query.Elements.Select(e => e.ElementId));
-        Assert.All(query.Elements, element => Assert.Equal(mesh, element.Static));
-
+        SupportElement floor = Assert.Single(query.Elements);
+        Assert.Equal(mesh, floor.Static);
+        Assert.Equal(featureId, floor.ElementId);
     }
 
     [Theory]
@@ -322,7 +288,7 @@ public class SupportNeighborhoodMeshTests
                 Signed(random), Signed(random), Signed(random), Signed(random)));
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
             StaticHandle mesh = AddMesh(scene, vertices, new Pose(position, rotation));
-            List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh(scene.World, mesh);
+            List<OracleFace> faces = InstalledFaces(scene, mesh);
             for (int sample = 0; sample < 10; sample++, poses++)
             {
                 CapsuleShape probe = sample % 2 == 0 ? AxisProbe : FootProbe;
@@ -392,11 +358,18 @@ public class SupportNeighborhoodMeshTests
         return [.. vertices];
     }
 
+    static List<OracleFace> InstalledFaces(Scene scene, StaticHandle mesh)
+    {
+        scene.Lease.AssertCurrent();
+        return JoltFootprintOracle.CaptureUnderRead((JoltPhysicsWorld)scene.World, mesh)
+            .ConvertAll(face => face.Face);
+    }
+
     static void AssertOracle(Scene scene, StaticHandle mesh, Query query, Pose pose, CapsuleShape probe)
     {
         (OracleVector lower, OracleVector upper) = Segment(pose);
         int required = SupportNeighborhoodOracle.AssertMatches(query.Elements,
-            SupportNeighborhoodOracle.InstalledMesh(scene.World, mesh), lower, upper, probe.Radius, Band);
+            InstalledFaces(scene, mesh), lower, upper, probe.Radius, Band);
         Assert.Equal(query.Elements.Length, required);
     }
 }

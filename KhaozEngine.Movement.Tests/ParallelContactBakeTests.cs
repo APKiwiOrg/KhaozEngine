@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Movement.ContactNavigationBaselineTests;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
@@ -16,12 +16,10 @@ namespace KhaozEngine.Tests.Movement;
 
 public class ParallelContactBakeTests
 {
-    public static TheoryData<string> Fixtures => new(Hashes.Keys);
+    public static IEnumerable<object[]> Fixtures => ContactNavigationBaselineTests.Baselines
+        .Select(row => new object[] { row[0] });
 
-    static Dictionary<string, string> Hashes => ContactNavigationBaselineTests.Baselines
-        .ToDictionary(row => (string)row[0], row => (string)row[1]);
-
-    [Theory]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(Fixtures))]
     public void EveryDegreeMatchesTheSerialBaseline(string fixture)
     {
@@ -30,7 +28,7 @@ public class ParallelContactBakeTests
             AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(degree)));
     }
 
-    [Fact]
+    [Fact, Trait("Category", "NativePhysics")]
     public void DegreeAboveTheRowCountMatchesTheBaseline()
     {
         const string fixture = "multi-layer-row-bands";
@@ -45,7 +43,8 @@ public class ParallelContactBakeTests
         foreach (string name in serial.Bake.ProfileNames)
             SameGraphBits(serial.Bake.GetProfile(name), parallel.Bake.GetProfile(name));
         AssertFixture(fixture, parallel);
-        Assert.Equal(Hashes[fixture], Convert.ToHexStringLower(SHA256.HashData(NormalizeFile(parallel))));
+        byte[] bytes = NormalizeFile(parallel);
+        Assert.Equal(NormalizeFile(serial), bytes);
     }
 
     [Fact]
@@ -75,9 +74,7 @@ public class ParallelContactBakeTests
 
             int workers = serial.Space.Layers[0].Height;
             Assert.Equal(workers, workerRecorders.Count(recorder => recorder is not null));
-            // Every proof counts the same. Each extra worker adds one first pin. The workers bind the world forms
-            // the serial build published, since no static changed between the builds.
-            Assert.True(serialCounts.WorldFormBuilds > 0);
+            Assert.Equal(0, serialCounts.WorldFormBuilds);
             Assert.Equal(0, parallelCounts.WorldFormBuilds);
             Assert.Equal(serialCounts with { PhysicsLeases = 0, MovementLeases = 0, ProducerPins = 0, WorldFormBuilds = 0 },
                 parallelCounts with { PhysicsLeases = 0, MovementLeases = 0, ProducerPins = 0 });

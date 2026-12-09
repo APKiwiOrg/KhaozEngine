@@ -92,10 +92,6 @@ internal sealed class SupportPolygon
         }
     }
 
-    /// <summary>Element ids of the later faces of this face's world form leaf that share a captured edge with it and
-    /// whose meeting the form certified. Empty for a polygon that no world form face describes.</summary>
-    internal ReadOnlySpan<int> TopologyMeetings => _face is null ? [] : _face.TopologyMeetings;
-
     internal SupportPolygon(SupportFootprintSourcePredicates? sourcePredicates = null) => _sourcePredicates = sourcePredicates;
 
     /// <summary>Starts a polygon of <paramref name="count"/> vertices, growing the reused storage when needed.</summary>
@@ -216,10 +212,6 @@ internal sealed class SupportPolygon
         return value.HasValue;
     }
 
-    /// <summary>Takes the certified topology meetings of <paramref name="face"/>, a world form face snapshotted from
-    /// this finished polygon.</summary>
-    internal void AttachTopology(InstalledSupportWorldFace face) => _face = face;
-
     // Per-query operands and every derived polygon fact describe the geometry they were taken from.
     void ClearDerived()
     {
@@ -262,7 +254,10 @@ internal sealed class SupportPolygonPool
 {
     readonly List<SupportPolygon> _polygons = [];
     readonly SupportFootprintSourcePredicates _sourcePredicates = new();
+    SupportPolygon? _probe;
     int _used;
+
+    internal SupportPolygon Probe => _probe ??= new(_sourcePredicates);
 
     internal int RetainedCount => _polygons.Count;
     internal int RentedCount => _used;

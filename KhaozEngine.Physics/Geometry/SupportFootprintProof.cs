@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using KhaozEngine.Physics;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
 
@@ -81,6 +82,13 @@ internal partial class SupportFootprintProof
     /// <summary>Lets CurvedWork verify that admission retained a member before injecting a refusal.</summary>
     internal int MemberCountForTests => _count;
     internal int MemberCount => _count;
+    private int[]? _uncachedFaceIndices;
+    internal Span<int> UncachedFaceIndices(int capacity)
+    {
+        if (_uncachedFaceIndices is null || _uncachedFaceIndices.Length < capacity)
+            _uncachedFaceIndices = new int[capacity];
+        return _uncachedFaceIndices.AsSpan(0, capacity);
+    }
 
     /// <summary>Lets CurvedWork verify the below-band pass used by its late-refusal regression.</summary>
     internal bool BelowBandPassForTests => _belowBandPass;
@@ -247,7 +255,7 @@ internal partial class SupportFootprintProof
     internal CapsuleFeatureStatus CollectSource(StaticHandle owner)
     {
         CapsuleFeatureStatus polygons = CollectPolygons();
-        return polygons != CapsuleFeatureStatus.Complete ? polygons : CollectCurves(owner);
+        return polygons != CapsuleFeatureStatus.Complete ? polygons : CollectCurves(owner, CollectionsMarshal.AsSpan(Curves));
     }
 
     internal SupportFootprintResult Refused(CapsuleFeatureStatus status) =>
@@ -316,14 +324,11 @@ internal partial class SupportFootprintProof
                     SupportQueryDiagnostics.Record(SupportQueryCounter.JoinsPruned);
                     continue;
                 }
-                // The reference proves every meeting geometrically.
-                bool topology = !SupportReferenceEvaluation.Active && SupportNeighborhoodJoins.TopologyMeets(a, b);
                 GeometrySign joined = SupportNeighborhoodJoins.Joined(a, b, _request.ContactBand, Kernel,
-                    _incidence, first, second, topology);
+                    _incidence, first, second);
                 if (joined == GeometrySign.Unresolved) return Refused(CapsuleFeatureStatus.Unsupported);
                 if (joined != GeometrySign.Positive) continue;
-                SupportQueryDiagnostics.Record(
-                    topology ? SupportQueryCounter.TopologyJoins : SupportQueryCounter.JoinsProved);
+                SupportQueryDiagnostics.Record(SupportQueryCounter.JoinsProved);
                 matrix[first * stride + second / 64] |= 1UL << (second % 64);
                 matrix[second * stride + first / 64] |= 1UL << (first % 64);
             }

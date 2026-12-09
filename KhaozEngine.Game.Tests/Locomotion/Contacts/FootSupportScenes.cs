@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics;
+using Xunit;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 using V = KhaozEngine.Tests.Physics.InstalledPoseOracle.V;
 
@@ -12,28 +13,28 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 /// <summary>How a scene installs each slab: a solid box, or the two-triangle mesh of that box's top face.</summary>
 public enum SceneVariant { Box, Mesh }
 
-/// <summary>Real installed Bepu statics for the foot support suite. Every slab is named so a test can assert
-/// which static supports the body.</summary>
+/// <summary>Named installed statics for the foot support suite.</summary>
 internal sealed class FootSupportScene : IDisposable
 {
     readonly SceneVariant _variant;
     readonly Dictionary<string, StaticHandle> _statics = [];
     readonly Dictionary<string, V[]> _tops = [];
+    readonly Dictionary<string, (string Static, int Triangle)> _tessellatedTops = [];
     readonly Dictionary<string, Pose> _poses = [];
     readonly Dictionary<string, Func<List<OracleFace>>> _faces = [];
     IPhysicsQueryLease? _lease;
 
     /// <summary>A scene whose world is expressed against <paramref name="origin"/> before any static is added, so
     /// every builder still works in the local frame.</summary>
-    internal FootSupportScene(SceneVariant variant, Vector3 origin = default, bool candidate = false)
+    internal FootSupportScene(SceneVariant variant, Vector3 origin = default)
     {
         _variant = variant;
-        Physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        Physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         if (origin != Vector3.Zero) Physics.Rebase(origin);
     }
 
     internal IPhysicsWorld Physics { get; }
-    internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
+    JoltPhysicsWorld World => (JoltPhysicsWorld)Physics;
 
     /// <summary>The scene's read lease, acquired on first use and released with the scene.</summary>
     internal IPhysicsQueryLease Lease => _lease ??= ((IPhysicsQueryLeaseSource)Physics).AcquireQueryReadLease();
@@ -58,10 +59,9 @@ internal sealed class FootSupportScene : IDisposable
             var half = new Vector3(halfLength, thickness / 2, halfWidth);
             StaticHandle box = Physics.AddStatic(new BoxShape(half), new Pose(centre, tilt));
             _statics.Add(name, box);
-            _faces.Add(name, () => SupportNeighborhoodOracle.Box(box, half, new Pose(centre, tilt)));
+            _faces.Add(name, () => JoltFaces(World, box));
             // Support uses the represented binary32 matrix, followed by exact affine arithmetic.
-            var matrix = Physics is BepuPhysicsWorld ? InstalledPoseOracle.Represented(tilt) :
-                InstalledPoseOracle.JoltRepresented(tilt);
+            var matrix = InstalledPoseOracle.JoltRepresented(tilt);
             V BoxCorner(float x, float z) => matrix.Apply(V.From(new Vector3(x * half.X, half.Y, z * half.Z))) +
                 V.From(centre);
             _tops.Add(name, [BoxCorner(1, -1), BoxCorner(1, 1), BoxCorner(-1, 1)]);
@@ -70,25 +70,29 @@ internal sealed class FootSupportScene : IDisposable
         Vector3 Corner(float x, float z) => top + Vector3.Transform(new Vector3(x, 0, z), tilt);
         Vector3[] quad = Quad(Corner(-halfLength, -halfWidth), Corner(halfLength, -halfWidth),
             Corner(-halfLength, halfWidth), Corner(halfLength, halfWidth));
-        _tops.Add(name, [V.From(quad[3]), V.From(quad[4]), V.From(quad[5])]);
-        return Mesh(name, quad);
+        return Mesh(name, quad).Top(name, quad[3], quad[4], quad[5], mesh: name, triangle: 1);
     }
 
-    /// <summary>The installed represented top plane at (x, z), evaluated rationally before binary64 publication.
-    /// For a mesh that is the high X triangle of its quad.</summary>
+    /// <summary>Evaluates the named represented plane at the given axis with exact arithmetic.</summary>
     internal double TopHeightAt(string name, double x, double z)
     {
+        if (_tessellatedTops.Remove(name, out var source))
+        {
+            OracleFace face = Assert.Single(InstalledFaces(source.Static), face => face.ElementId == source.Triangle);
+            _tops[name] = SupportFootprintExactOracle.Vertices(face);
+        }
         V[] p = _tops[name];
         V normal = V.Cross(p[1] - p[0], p[2] - p[0]);
         return SupportFootprintExactOracle.AsDouble(p[0].Y -
             (normal.X * (R.From(x) - p[0].X) + normal.Z * (R.From(z) - p[0].Z)) / normal.Y);
     }
 
-    /// <summary>Records the plane through three installed float vertices as the top of <paramref name="name"/>,
-    /// for a static whose builder does not record one.</summary>
-    internal FootSupportScene Top(string name, Vector3 p0, Vector3 p1, Vector3 p2)
+    /// <summary>Names a plane from fixture vertices and the optional installed mesh triangle that supplies it.</summary>
+    internal FootSupportScene Top(string name, Vector3 p0, Vector3 p1, Vector3 p2, string? mesh = null, int triangle = 0)
     {
         _tops.Add(name, [V.From(p0), V.From(p1), V.From(p2)]);
+        if (mesh is not null)
+            _tessellatedTops.Add(name, (mesh, triangle));
         return this;
     }
 
@@ -123,7 +127,7 @@ internal sealed class FootSupportScene : IDisposable
         for (int i = 0; i < indices.Length; i++) indices[i] = i;
         StaticHandle mesh = Physics.AddStatic(new TriangleMeshShape(vertices, indices), Pose.Identity);
         _statics.Add(name, mesh);
-        _faces.Add(name, () => SupportNeighborhoodOracle.InstalledMesh(World, mesh));
+        _faces.Add(name, () => JoltFaces(World, mesh));
         return this;
     }
 
@@ -131,7 +135,7 @@ internal sealed class FootSupportScene : IDisposable
     {
         StaticHandle hull = Physics.AddStatic(new ConvexHullShape(points), Pose.Identity);
         _statics.Add(name, hull);
-        _faces.Add(name, () => SupportNeighborhoodOracle.InstalledHull(World, hull));
+        _faces.Add(name, () => JoltFaces(World, hull));
         return this;
     }
 
@@ -140,10 +144,36 @@ internal sealed class FootSupportScene : IDisposable
     /// static.</summary>
     internal List<OracleFace> InstalledFaces(string name) => _faces[name]();
 
+    internal float InstallationDrift(StaticHandle handle)
+    {
+        var jolt = Assert.IsType<JoltPhysicsWorld>(Physics);
+        return Assert.Single(jolt.CopyShapeLeaves(jolt.InstalledStatics[handle.Value].shape)).max_vertex_error;
+    }
+
+    internal FootSupportScene CaptureFacesBeforeQueries()
+    {
+        foreach (string name in new List<string>(_faces.Keys))
+        {
+            List<OracleFace> faces = InstalledFaces(name);
+            _faces[name] = () => faces;
+        }
+        return this;
+    }
+
+    List<OracleFace> JoltFaces(JoltPhysicsWorld world, StaticHandle owner)
+    {
+        using var read = _lease is null ? world.AcquireQueryReadLease() : null;
+        var faces = JoltFootprintOracle.CaptureUnderRead(world, owner);
+        return faces.ConvertAll(face => face.Face);
+    }
+
     /// <summary>Any shape installed at <paramref name="pose"/>. The pose is kept for <see cref="PoseOf"/>.</summary>
     internal FootSupportScene Add(string name, PhysicsShape shape, Pose pose)
     {
-        _statics.Add(name, Physics.AddStatic(shape, pose));
+        StaticHandle handle = Physics.AddStatic(shape, pose);
+        _statics.Add(name, handle);
+        if (shape is BoxShape)
+            _faces.Add(name, () => JoltFaces(World, handle));
         _poses.Add(name, pose);
         return this;
     }
@@ -221,7 +251,8 @@ internal static class FootSupportScenes
         float eaveX = 2 * MathF.Cos(angle), eaveY = 0.5f - 2 * MathF.Sin(angle);
         Vector3 Point(float x, float y, float z) => new(x, y, z);
         var scene = new FootSupportScene(variant)
-            .Top("roof", Point(0, 0.5f, -2), Point(0, 0.5f, 2), Point(-eaveX, eaveY, 2));
+            .Top("roof", Point(0, 0.5f, -2), Point(0, 0.5f, 2), Point(-eaveX, eaveY, 2),
+                mesh: variant == SceneVariant.Mesh ? "roof" : null, triangle: 1);
         if (variant == SceneVariant.Mesh)
             return scene.Mesh("roof", [
                 .. FootSupportScene.Quad(Point(-eaveX, eaveY, -2), Point(0, 0.5f, -2), Point(-eaveX, eaveY, 2),
@@ -302,13 +333,13 @@ internal static class FootSupportScenes
     /// first tread alone and moves every later riser along by the difference. The box variant stacks solid boxes on
     /// Y 0, so every nosing belongs to one static. The mesh variant is one static of tread and riser quads.</summary>
     internal static FootSupportScene Stairs(SceneVariant variant, float tread, float riser, int risers,
-        float halfWidth = 1, float? firstTread = null, bool candidate = false)
+        float halfWidth = 1, float? firstTread = null)
     {
         float RiserX(int k) => k == 1 ? 0 : (firstTread ?? tread) + tread * (k - 2);
         float landingEnd = RiserX(risers) + 2;
         if (variant == SceneVariant.Box)
         {
-            var boxes = new FootSupportScene(variant, candidate: candidate).Flat("floor", -4, 0, -5, 5, 0);
+            var boxes = new FootSupportScene(variant).Flat("floor", -4, 0, -5, 5, 0);
             for (int k = 1; k <= risers; k++)
                 boxes.Flat($"step{k}", RiserX(k), landingEnd, -halfWidth, halfWidth, riser * k);
             return boxes;
@@ -325,16 +356,24 @@ internal static class FootSupportScenes
             vertices.AddRange(FootSupportScene.Quad(new(x0, y1, -halfWidth), new(x1, y1, -halfWidth),
                 new(x0, y1, halfWidth), new(x1, y1, halfWidth)));
         }
-        return new FootSupportScene(variant, candidate: candidate).Mesh("stairs", [.. vertices]);
+        var mesh = new FootSupportScene(variant).Mesh("stairs", [.. vertices]);
+        for (int k = 1; k <= risers; k++)
+        {
+            int treadTriangle = 4 * k;
+            int vertex = 3 * treadTriangle;
+            mesh.Top($"step{k}", vertices[vertex], vertices[vertex + 1], vertices[vertex + 2],
+                mesh: "stairs", triangle: treadTriangle);
+        }
+        return mesh;
     }
 
     /// <summary>Ascending +X from x 0, with a floor before the first riser and a landing after the last.</summary>
-    internal static FootSupportScene Staircase(SceneVariant variant, int steps, float riser, float tread, bool candidate = false) =>
-        Stairs(variant, tread, riser, steps, candidate: candidate);
+    internal static FootSupportScene Staircase(SceneVariant variant, int steps, float riser, float tread) =>
+        Stairs(variant, tread, riser, steps);
 
     /// <summary>A single riser at x 0 between a level floor and a level landing.</summary>
-    internal static FootSupportScene Doorstep(SceneVariant variant, float height, bool candidate = false) =>
-        Staircase(variant, 1, height, 0.3f, candidate);
+    internal static FootSupportScene Doorstep(SceneVariant variant, float height) =>
+        Staircase(variant, 1, height, 0.3f);
 
     /// <summary>One mesh triangle "incline" through the origin rising to +X by <paramref name="degrees"/>, covering
     /// x in [-10.5, 10.5] along z 0. Its recorded top is the plane through its installed vertices.</summary>
@@ -342,7 +381,7 @@ internal static class FootSupportScenes
     {
         float grade = MathF.Tan(Radians(degrees));
         Vector3 a = new(-14, -14 * grade, -4), b = new(14, 14 * grade, -4), c = new(0, 0, 12);
-        return new FootSupportScene(SceneVariant.Mesh).Mesh("incline", [a, b, c]).Top("incline", a, b, c);
+        return new FootSupportScene(SceneVariant.Mesh).Mesh("incline", [a, b, c]).Top("incline", a, b, c, mesh: "incline");
     }
 
     /// <summary>A wall whose face stands at x <paramref name="x"/>, facing -X, from Y 0 to
@@ -393,13 +432,6 @@ internal static class FootSupportScenes
         return new FootSupportScene(SceneVariant.Box)
             .Add("cylinder", new CylinderShape(radius, length), new Pose(basePoint, lean));
     }
-
-    /// <summary>A cylinder "log" lying along X with its middle at <paramref name="centre"/>: rotated 90 degrees about
-    /// Z, so its base, half a length along +X from the middle, carries the pose.</summary>
-    internal static FootSupportScene LyingLog(Vector3 centre, float radius, float length) =>
-        new FootSupportScene(SceneVariant.Box).Add("log", new CylinderShape(radius, length),
-            new Pose(centre + new Vector3(length / 2, 0, 0),
-                Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2)));
 
     /// <summary>A walkable "plateau" at Y 0 over x in [-2, 0] and a separate static "face" falling at 70 degrees from
     /// the plateau's edge at x 0 to Y -1. The box variant's face is a wedge hull whose back is the vertical plane x 0.
@@ -562,7 +594,7 @@ internal static class FootSupportScenes
 
 /// <summary>An <see cref="IPhysicsWorld"/> decorator that hides every optional capability of its inner world.
 /// The scene owns the inner world, so disposing the decorator does nothing.</summary>
-internal sealed class FeaturelessWorld(IPhysicsWorld inner) : IPhysicsWorld
+internal class FeaturelessWorld(IPhysicsWorld inner) : IPhysicsWorld
 {
     public StaticHandle AddStatic(PhysicsShape shape, Pose pose, PhysicsMaterial? material = null) =>
         inner.AddStatic(shape, pose, material);

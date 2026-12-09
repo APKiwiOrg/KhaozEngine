@@ -1,25 +1,15 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Game;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Game;
 
-// The signal-driven glide's EQUILIBRIUM: with ClimbRate stamped from the sim's own SMOOTHED APPLIED RISE (the EWMA in
-// CharacterMovement step 4b) instead of commanded-forward * grade, the render-glide feed-forward/damp equilibrium sits
-// ON the true feet at BOTH walk and run, so there is no persistent half-riser hover mid-climb and no one-frame snap when
-// the signal disengages at the crest. These drive the REAL Bepu + CharacterMovement climb (30 Hz) through the real
-// animator, both tick-aligned (render == sim) and inter-tick-lerped to 120 fps, and pin the absolute hover / crest that
-// StairGlideRealisticStreamTests' bob/judder metrics could not see (a CONSTANT offset adds no bob and no judder). GPU-free.
-//
-// Pre-fix (commanded * grade signal) baselines, same fixtures - all RED against the bars below:
-//   walk mid-climb sustained hover ~151 mm, run ~101 mm (the signal overstates the co-paced achieved rise);
-//   walk crest single-frame render drop ~52 mm (the hover collapses in one frame when the signal cuts to 0).
 public class StairGlideEquilibriumTests
 {
     const float Riser = 0.30f, Tread = 0.40f;   // grade 0.75, the consumer TestStaircase scale
@@ -61,7 +51,7 @@ public class StairGlideEquilibriumTests
         MoveTuning tuning = Tuning();
         float speed = run ? Run : Walk;
         float dt = 1f / 30f, halfH = tuning.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world, riser, tread);
         world.Step(dt);
         float Ground(float x, float z) => 0f;

@@ -45,16 +45,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly Semaphore _timeline;
         readonly VulkanDeviceLossLatch _loss;
         readonly IDeviceLiveness _liveness;
+        readonly IDeviceLiveness _ownership;
 
-        /// <param name="vk">The instance's loaded API.</param>
-        /// <param name="device">The device that owns every pool made here and outlives them all.</param>
-        /// <param name="queue">The device's ONE graphics queue (V-N5), which every submission goes through.</param>
-        /// <param name="queueFamily">The family that queue came from, which pools are created against.</param>
-        /// <param name="timeline">The device's ONE timeline semaphore, signalled by every submission.</param>
-        /// <param name="loss">The device's loss latch, which every result here is checked against.</param>
-        /// <param name="liveness">The device's liveness token, which gates the destroy.</param>
         internal VulkanCommandApi(Vk vk, Device device, Queue queue, uint queueFamily, Semaphore timeline,
-            VulkanDeviceLossLatch loss, IDeviceLiveness liveness)
+            VulkanDeviceLossLatch loss, IDeviceLiveness liveness, IDeviceLiveness? ownership = null)
         {
             ArgumentNullException.ThrowIfNull(vk);
             ArgumentNullException.ThrowIfNull(loss);
@@ -67,6 +61,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _timeline = timeline;
             _loss = loss;
             _liveness = liveness;
+            _ownership = ownership ?? liveness;
         }
 
         /// <inheritdoc/>
@@ -192,11 +187,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 signalCount = 2;
             }
 
-            // THE WAIT IS THE ACQUIRE SEMAPHORE AT COLOR_ATTACHMENT_OUTPUT (V-W3), and that stage is the decision
-            // rather than a detail: everything before the colour write may run before the image is available, so
-            // waiting at TOP_OF_PIPE would serialise the whole frame behind the presentation engine for no reason.
             Semaphore wait = new(frame.Wait);
-            PipelineStageFlags waitStage = PipelineStageFlags.ColorAttachmentOutputBit;
+            PipelineStageFlags waitStage = frame.WaitStage;
 
             var values = new TimelineSemaphoreSubmitInfo(
                 sType: StructureType.TimelineSemaphoreSubmitInfo,
@@ -228,7 +220,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public void DestroyPool(ulong pool)
         {
-            if (_liveness.IsDead) return;
+            if (_ownership.IsDead) return;
 
             _vk.DestroyCommandPool(_device, new CommandPool(pool), null);
         }

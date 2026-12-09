@@ -7,6 +7,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
@@ -27,52 +28,30 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
         _ => 8,
     };
 
-    [Theory]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(Matrix))]
-    public void EveryPinnedFileAndDegreeMatchesUnchangedSerialBytes(string fixture, string hash, int degree)
+    public void SourceAndDirectionOrderDoNotChangeBakeBytes(string fixture, string historicalHash, int degree)
     {
-        var reference = ContactNavigationReuseFixture.Build(fixture, ContactNavigationReuseMode.Off, 1);
-        byte[] serialActualFile = GroundNavigationBakeRoundTripTests.Write(reference.Bake);
-        int totalRows = reference.Bake.GetProfile(fixture == "mixed-legacy-contact" ? "z-contact" : "player")
-            .Space.Layers.Sum(grid => grid.Height);
-        Assert.Equal(Rows(fixture), totalRows);
-        Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(ContactNavigationBaselineTests.NormalizeFile(reference))));
-        foreach (ContactNavigationReuseMode mode in Enum.GetValues<ContactNavigationReuseMode>())
+        InPinnedScene(fixture, (context, options, profiles) =>
         {
-            var candidate = ContactNavigationReuseFixture.Build(fixture, mode, degree);
-            Assert.Equal(serialActualFile, GroundNavigationBakeRoundTripTests.Write(candidate.Bake));
-            Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(ContactNavigationBaselineTests.NormalizeFile(candidate))));
-            foreach (string name in reference.Bake.ProfileNames)
-                SameGraphBits(reference.Bake.GetProfile(name), candidate.Bake.GetProfile(name));
-            ContactNavigationBaselineTests.AssertFixture(fixture, candidate);
-            output.WriteLine($"{fixture} mode={mode} degree={degree} rows={totalRows} hash={hash}");
-        }
-    }
-
-    [Theory]
-    [MemberData(nameof(Matrix))]
-    public void SourceAndDirectionOrderDoNotChangeBakeBytes(string fixture, string hash, int degree)
-    {
-        foreach (ContactNavigationReuseMode mode in Enum.GetValues<ContactNavigationReuseMode>())
-            InPinnedScene(fixture, (context, options, profiles) =>
+            using var hooks = ContactNavigationBuildHooks.Install(ContactNavigationReuseFixture.Hooks(ContactNavigationReuseMode.Off));
+            var execution = new NavBakeExecution(degree);
+            using var capture = PhysicsNavBake.Capture(context, options, _ => 0);
+            var expected = new NavBakeExpectation(options, ContactBakeFile.Sources(), profiles);
+            var bake = GroundNavigationBake.Create(capture, expected.Sources, profiles, execution);
+            byte[] canonical = GroundNavigationBakeRoundTripTests.Write(bake);
+            ContactNavigationBaselineTests.AssertFixture(fixture, new(bake, expected));
+            Assert.Equal(JoltNavigationBakePins.Contact[fixture],
+                Convert.ToHexStringLower(SHA256.HashData(ContactNavigationBaselineTests.NormalizeFile(new(bake, expected)))));
+            foreach (var order in new[] { (true, false), (false, true), (true, true) })
             {
-                using var hooks = ContactNavigationBuildHooks.Install(ContactNavigationReuseFixture.Hooks(mode));
-                var execution = new NavBakeExecution(degree) { UseStableContactHoldReuse = mode == ContactNavigationReuseMode.Combined };
-                using var capture = PhysicsNavBake.Capture(context, options, _ => 0);
-                var expected = new NavBakeExpectation(options, ContactBakeFile.Sources(), profiles);
-                var bake = GroundNavigationBake.Create(capture, expected.Sources, profiles, execution);
-                byte[] canonical = GroundNavigationBakeRoundTripTests.Write(bake);
-                Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(
-                    ContactNavigationBaselineTests.NormalizeFile(new(bake, expected)))));
-                foreach (var order in new[] { (true, false), (false, true), (true, true) })
-                {
-                    ContactNavigationReuseFixture.ProveInOrder(capture, context, bake, order.Item1, order.Item2,
-                        ContactNavigationReusePolicy.Capture(execution));
-                    Assert.Equal(canonical, GroundNavigationBakeRoundTripTests.Write(bake));
-                    ContactNavigationReuseFixture.Released();
-                    output.WriteLine($"{fixture} mode={mode} degree={degree} reverseSources={order.Item1} reverseDirections={order.Item2}");
-                }
-            });
+                ContactNavigationReuseFixture.ProveInOrder(capture, context, bake, order.Item1, order.Item2,
+                    ContactNavigationReusePolicy.Capture(execution));
+                Assert.Equal(canonical, GroundNavigationBakeRoundTripTests.Write(bake));
+                ContactNavigationReuseFixture.Released();
+            }
+            output.WriteLine($"Recorded Bepu hash {historicalHash}");
+        });
     }
 
     // Independent reconstruction retains every original operand. Its first file must still match the original pin.
@@ -80,8 +59,9 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
     {
         if (fixture is "low-lip-bank" or "wade-only-pool" or "mixed-legacy-contact")
         {
-            using var world = fixture == "low-lip-bank" ? LowLipTraversalTests.LipWorld() :
-                fixture == "wade-only-pool" ? SwimTraversalProbeTests.PoolWorld() : GroundTraversalProbeTests.FlatWorld();
+            IPhysicsWorld backend = PhysicsBackendWorlds.CreateDefault();
+            using var world = fixture == "low-lip-bank" ? LowLipTraversalTests.LipWorld(backend) :
+                fixture == "wade-only-pool" ? SwimTraversalProbeTests.PoolWorld(backend) : GroundTraversalProbeTests.FlatWorld(backend);
             IMovementWaterField? water = fixture == "wade-only-pool" ? MovementWaterField.Level("world", 0, -4) :
                 fixture == "mixed-legacy-contact" ? MovementWaterField.Level("world", 0.1f, -4) : null;
             using var context = Context(world, fixture == "wade-only-pool" ? ContactNavigationWaterTests.PoolHeight : null,

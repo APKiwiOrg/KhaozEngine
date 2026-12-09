@@ -23,7 +23,7 @@ namespace KhaozEngine.Tests.Gpu
     /// covered, and the test that uses it says so.
     /// </para>
     /// </summary>
-    internal sealed class FakeGpuDevice : IGpuDevice
+    internal class FakeGpuDevice : IGpuDevice
     {
         readonly FakeGpuResourceFactory _factory;
 
@@ -45,7 +45,7 @@ namespace KhaozEngine.Tests.Gpu
         public GpuBackendKind Backend { get; }
         public GpuCapabilities Capabilities { get; }
         public IGpuResourceFactory Factory => _factory;
-        public IGpuFramebuffer? SwapchainFramebuffer
+        public virtual IGpuFramebuffer? SwapchainFramebuffer
         {
             get
             {
@@ -111,7 +111,8 @@ namespace KhaozEngine.Tests.Gpu
         internal Action? OnAcquireSwapchainFramebuffer { get; init; }
         public void ResizeSwapchain(uint w, uint h) => OnResizeSwapchain?.Invoke(w, h);
         public void Present() { }
-        public void Dispose() { }
+        internal Action? OnDispose { get; init; }
+        public void Dispose() => OnDispose?.Invoke();
     }
 
     /// <summary>Hands out the inert resource handles <see cref="FakeGpuDevice"/> is built on.</summary>

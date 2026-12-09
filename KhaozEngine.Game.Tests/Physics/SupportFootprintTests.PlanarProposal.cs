@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -50,8 +49,8 @@ public partial class SupportFootprintTests
         Assert.False(SupportPlanarProposal.Lowest(polygon, proposal, true, out _));
         proposal = proposal with { Start = new Pose(new(0, 1, 0), Quaternion.Identity) };
         Assert.False(SupportPlanarProposal.Lowest(polygon, proposal, false, out _));
-        Assert.True(BepuInstalledPose.TryCreateSupport(new BepuPhysics.RigidPose(Vector3.Zero,
-            Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f)), out var map));
+        var map = SupportFootprintSourceFixture.Map(new Pose(Vector3.Zero,
+            Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f)));
         polygon.BeginSource(map);
         Assert.False(SupportPlanarProposal.Lowest(polygon, proposal, true, out _));
     }
@@ -93,7 +92,7 @@ public partial class SupportFootprintTests
     static SupportPolygon PlanarSource(Vector3[] vertices)
     {
         SupportPolygon polygon = Polygon(vertices, out _);
-        Assert.True(BepuInstalledPose.TryCreateSupport(new BepuPhysics.RigidPose(Vector3.Zero, Quaternion.Identity), out var map));
+        var map = SupportFootprintSourceFixture.Map(Pose.Identity);
         polygon.BeginSource(map);
         // Polygon normalizes the winding to upward before storing it.
         for (int i = 0; i < polygon.Vertices.Length; i++)

@@ -29,7 +29,7 @@ internal static class ContactTerrainRouteReplay
             return lease;
         }
         using var terrain = new ContactTerrainDropProof(capture.Options, binding, frame, Acquire, navigation.Footprint,
-            navigation.MaxDropMetres, true, evidence, sources, navigation.Terrain.SlopeCos);
+            navigation.MaxDropMetres, true, evidence, sources, navigation.Terrain.SlopeCos, context.MovementRegistration);
         return terrain.TryEdge(navigation.Space, link);
     }
 }

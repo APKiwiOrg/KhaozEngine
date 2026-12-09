@@ -10,6 +10,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDeviceDiagnosticConfi
     GpuEffectiveDiagnosticConfiguration? _diagnosticConfiguration;
     internal VulkanPipelineCacheIdentity? DiagnosticAdapterIdentity { get; private set; }
     internal VulkanValidationMode DiagnosticValidationRequest { get; private set; }
+    internal (string Call, int ResultCode)? ObservedDeviceLoss => _loss.PublishedLoss;
     internal VulkanValidationPump? EnabledValidationPump =>
         Instance.ValidationConfiguration.EnabledLayers.Contains(VulkanValidation.LayerName)
             ? Instance.Messenger?.Pump : null;

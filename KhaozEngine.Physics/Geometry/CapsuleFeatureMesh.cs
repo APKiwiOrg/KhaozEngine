@@ -174,7 +174,7 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
         int[] face = Faces[id];
         FeaturePoint ab = EdgeDirection(face[0], face[1]);
         FeaturePoint ac = EdgeDirection(face[0], face[2]);
-        // Bepu 2.4 Triangle.RayTest defines the front as Cross(ac, ab).
+        // The engine mesh front is Cross(ac, ab).
         Normals[id] = FeaturePoint.Cross(ac, ab);
         return FeaturePoint.Dot(Normals[id], Normals[id]).Sign == GeometrySign.Positive;
     }
@@ -307,9 +307,14 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
         return boundary ? GeometrySign.Zero : GeometrySign.Positive;
     }
 
-    internal CapsuleFeatureStatus ProveIncidence(FeaturePoint witness, int[] expected)
+    internal CapsuleFeatureStatus ProveIncidence(FeaturePoint witness, int[] expected, HashSet<int>? scratch = null)
     {
-        var known = new HashSet<int>(expected);
+        var known = scratch ?? new HashSet<int>(expected);
+        if (scratch is not null)
+        {
+            known.Clear();
+            foreach (int id in expected) known.Add(id);
+        }
         for (int id = 0; id < Faces.Length; id++)
         {
             if (known.Contains(id)) continue; // This candidate's construction proves its own strata.

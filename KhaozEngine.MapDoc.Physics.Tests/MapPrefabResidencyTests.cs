@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
@@ -6,7 +7,7 @@ using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Physics;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.MapDoc.Prefabs;
 using Xunit;
@@ -169,7 +170,7 @@ public class MapPrefabResidencyTests
         var world = MapWorldBuilder.Build(f.Document, f.Assets, NativeWorldFixtures.Options());
         var box = world.Placements.Single().ColliderBounds!.Value;
         var origin = new Vector3(x, y, z);
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         physics.Rebase(origin);
         using var registration = MapPhysicsRegistration.Register(world, physics);
         // Independent calculation of the API's documented frame-local origin, followed by a real backend ray.
@@ -219,7 +220,7 @@ public class MapPrefabResidencyTests
     {
         var world = NativeWorldFixtures.BuildNestedCompound(levels);
         var bounds = world.Placements.Single().ColliderBounds!.Value;
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         physics.Rebase(new(originX, 0, 0));
         using var registration = MapPhysicsRegistration.Register(world, physics);
         Assert.True(physics.Raycast(new(65 - originX, 0, 0), -Vector3.UnitX, 2, out var hit));
@@ -235,34 +236,86 @@ public class MapPrefabResidencyTests
         Assert.Contains(MapNavTiling.Partition(world, Grids, Nav), t => t.Coord.X == 1);
     }
 
-    [Theory]
-    [InlineData(false, true, 0, 0, 0)]
-    [InlineData(true, true, 0, 0, 0)]
-    [InlineData(true, true, 926800, 0, 64)]
-    [InlineData(true, true, -1000000, 1000000, -1000000)]
-    [InlineData(false, false, 0, 0, 0)]
-    public void FinalRotationCancellation_ContainsInstalledLeafAcrossZ64(bool orientedChild, bool preciseYaw, float x, float y, float z)
+    [Theory, Trait("Category", "NativePhysics")]
+    [InlineData(0, 0)]
+    [InlineData(926800, 64)]
+    public void ExtremeRotationCancellationRefusesInstallationAtomically(int originX, int originZ)
     {
-        var world = NativeWorldFixtures.BuildRotationCancellation(orientedChild, preciseYaw);
-        var origin = new Vector3(x, y, z);
-        using var physics = new BepuPhysicsWorld();
+        var world = NativeWorldFixtures.BuildRotationCancellation(true, true, extremeOffset: true);
+        using var physics = PhysicsBackendWorlds.CreateDefault();
+        physics.Rebase(new(originX, 0, originZ));
+        long generation;
+        using (var before = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease())
+            generation = before.GeometryGeneration;
+
+        var refusal = Assert.Throws<PhysicsWorldException>(() => MapPhysicsRegistration.Register(world, physics));
+
+        Assert.Equal(PhysicsWorldFailureReason.ShapeGeometryAuditFailed, refusal.Reason);
+        using var read = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
+        Assert.Equal(generation, read.GeometryGeneration);
+        var captured = new System.Collections.Generic.List<StaticHandle>();
+        var evidence = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(physics);
+        Assert.Equal(PhysicsEvidenceStatus.Complete, evidence.CaptureStaticEvidence(read, new(-1_000_000),
+            new(1_000_000), 8, Visit));
+        Assert.Empty(captured);
+
+        bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+        {
+            captured.Add(face.Static);
+            return true;
+        }
+    }
+
+    [Theory, Trait("Category", "NativePhysics")]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void RotationCancellationBoundsContainTheInstalledJoltLeafAcrossZ64(bool orientedChild, bool preciseYaw)
+    {
+        var world = NativeWorldFixtures.BuildRotationCancellation(orientedChild, preciseYaw, extremeOffset: false);
+        using var physics = PhysicsBackendWorlds.CreateDefault();
+        var origin = new Vector3(1448, 0, 64);
         physics.Rebase(origin);
         using var registration = MapPhysicsRegistration.Register(world, physics);
-        var installed = NativeWorldFixtures.InstalledBox(physics);
-        Assert.True(registration.TryOwner(registration.Handles.Single(), out var owner));
+        var handle = Assert.Single(registration.Handles);
+        Assert.True(registration.TryOwner(handle, out var owner));
         Assert.Equal("rotation-cancellation", owner.OwnerId);
-        Assert.Equal(926819.375, (double)x + installed.Centre.X);
-        double expectedZ = preciseYaw ? 64 : 63.84375;
-        Assert.Equal(expectedZ, (double)z + installed.Centre.Z);
-        Assert.Equal(expectedZ, (double)z + installed.WideCentre.Z);
+        using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
+        var vertices = new System.Collections.Generic.HashSet<PhysicsEvidencePoint>();
+        var evidence = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(physics);
+        Assert.Equal(PhysicsEvidenceStatus.Complete, evidence.CaptureStaticEvidence(lease, new(-2), new(2), 12, Visit));
+        Assert.Equal(8, vertices.Count);
+
         var bounds = world.Placements.Single().ColliderBounds!.Value;
-        Assert.True(bounds.MinZ <= 64 && bounds.MaxZ > 64, $"installed leaf centre Z 64, bounds [{bounds.MinZ:R}, {bounds.MaxZ:R}]");
-        Assert.True(bounds.MinZ <= (double)z + installed.Centre.Z && bounds.MaxZ >= (double)z + installed.Centre.Z);
-        Assert.True(bounds.MinX <= 926819.375 && bounds.MaxX >= 926819.375);
-        Assert.True(bounds.MinX <= (double)x + installed.Min.X && bounds.MaxX >= (double)x + installed.Max.X);
-        Assert.True(bounds.MinY <= (double)y + installed.Min.Y && bounds.MaxY >= (double)y + installed.Max.Y);
-        Assert.True(bounds.MinZ <= (double)z + installed.Min.Z && bounds.MaxZ >= (double)z + installed.Max.Z);
+        Assert.All(vertices, vertex =>
+        {
+            Assert.InRange(vertex.X + origin.X, bounds.MinX, bounds.MaxX);
+            Assert.InRange(vertex.Y + origin.Y, bounds.MinY, bounds.MaxY);
+            Assert.InRange(vertex.Z + origin.Z, bounds.MinZ, bounds.MaxZ);
+        });
+        Assert.True(vertices.Min(vertex => vertex.Z) < 0 && vertices.Max(vertex => vertex.Z) > 0);
+        Assert.Contains(MapResidencyOwnership.Build(world, Grids).Single().Membership, tile => tile.Z == 1);
+
+        bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+        {
+            Assert.Equal(handle, face.Static);
+            Assert.Equal(PhysicsEvidenceKind.SolidPolygon, face.Kind);
+            foreach (var point in points) vertices.Add(point);
+            return true;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ExtremeRotationCancellationBoundsNameTheZ64TileWithoutPhysics(bool orientedChild, bool preciseYaw)
+    {
+        var world = NativeWorldFixtures.BuildRotationCancellation(orientedChild, preciseYaw, extremeOffset: true);
+        var bounds = world.Placements.Single().ColliderBounds!.Value;
+        Assert.True(bounds.MinZ <= 64 && bounds.MaxZ > 64);
+        Assert.InRange(926819.375, bounds.MinX, bounds.MaxX);
         Assert.True(world.Bounds.MaxZ > 64);
-        Assert.Contains(MapResidencyOwnership.Build(world, Grids).Single().Membership, t => t.Z == 1);
+        Assert.Contains(MapResidencyOwnership.Build(world, Grids).Single().Membership, tile => tile.Z == 1);
     }
 }

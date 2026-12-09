@@ -8,12 +8,14 @@
     <RootNamespace>KhaozEngine.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../test-shared/StaticMutationLeaseChecks.cs" Link="Fixtures/StaticMutationLeaseChecks.cs" />
+    <Compile Include="../test-shared/LeaseTestThread.cs" Link="Fixtures/LeaseTestThread.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
-    <!-- Physics/BepuDeterminismGateTests.cs asserts directly against BepuPhysics types. -->
-    <PackageReference Include="BepuPhysics" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../KhaozEngine.Server.Tests/NetWorld/Fixtures/ObservedPhysicsWorld.cs" Link="Game/Fixtures/ContactLifecyclePhysics.cs" />
@@ -47,6 +49,10 @@
     <None Include="Locomotion/Contacts/Fixtures/support-equivalence.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Locomotion/Contacts/Fixtures/support-jolt-exact-ids.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Locomotion/Contacts/Fixtures/support-bepu-refusal-ids.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Locomotion/Contacts/Fixtures/bepu-cutover-movement.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Locomotion/Contacts/Fixtures/bepu-cutover-stair-boundaries.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Locomotion/Contacts/Fixtures/bepu-cutover-support.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Locomotion/Contacts/Fixtures/bepu-cutover-historical-anchors.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Physics/Fixtures/cylinder-admission-before.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Physics/Fixtures/cylinder-admission-interior-before.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Locomotion/Contacts/Fixtures/grimhollow-stairs-collision.json" CopyToOutputDirectory="PreserveNewest" />
@@ -70,7 +76,6 @@
     <ProjectReference Include="../KhaozEngine.Netcode/KhaozEngine.Netcode.csproj" />
     <ProjectReference Include="../KhaozEngine.Objectives/KhaozEngine.Objectives.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
-    <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
     <ProjectReference Include="../KhaozEngine.Primitives/KhaozEngine.Primitives.csproj" />

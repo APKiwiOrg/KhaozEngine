@@ -1,33 +1,13 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
 
-// LIP-CONTACT SHORT-RISER MOUNT. A SHORT step (effective riser well under StepHeight 0.4) on flat analytic ground is
-// contacted by the capsule's rounded BOTTOM CAP over the tread edge, so the sweep reports an up-TILTED lip normal
-// (measured here: normal.Y ~0.25 at riser 0.30 climbing to ~0.75 at riser 0.10, with normal.Z ~0.9) instead of a flat
-// vertical wall face. On main this dead-stalls the mount two ways:
-//   1. The step-up eligibility precheck was |normal.Y| < 0.5, so at effective risers <= ~0.18 (normal.Y >= 0.5) the
-//      step-up was rejected outright and the capsule slid along the lip forever.
-//   2. Even when the precheck passed, TryStepUp raised the capsule a full StepHeight then swept back DOWN to find the
-//      tread - and for a one-sided TRIANGLE-mesh step the tread sat in the far half of that StepHeight range, where
-//      Bepu's mesh sweep under-reports the hit, so the down-sweep found nothing and the mount was refused. A SOLID
-//      convex box tread reports its sweep reliably and mounted; the identical one-sided riser (the shape real
-//      buildings/curbs bake to) stalled. This is the engine-side reproduction of the consumer's staircase-corner
-//      stall on rolling terrain.
-// The fix (CharacterMovement): widen the step-up precheck to "not walkable, not a ceiling" (TryStepUp self-validates),
-// and widen TryStepUp's down-sweep range to ~2x StepHeight so a short mesh tread lands in the sweep's near half.
-//
-// These drive CharacterMovement.Step against real Bepu geometry (a solid box and a one-sided triangle-mesh step) with
-// the shipped consumer tuning (walk 3 / run 6, radius 0.4, half-height 0.9, StepHeight 0.4, MaxStepClimbSpeed 3.5),
-// parametrized over riser height (0.15..0.30, all below StepHeight), approach angle (0/15/30 deg), walk/run, and dt
-// 1/30 + 1/60. Pre-fix (main) the mesh cases at riser <= 0.22 and the box cases at riser <= 0.18 are RED (never mount);
-// the fix makes every case mount.
 public class LipContactShortRiserTests
 {
     static MoveTuning Consumer => MoveTuning.Default with { WalkSpeed = 3f, RunSpeed = 6f };
@@ -101,7 +81,7 @@ public class LipContactShortRiserTests
     public void ShortRiser_Mounts(bool mesh, float h, float angleDeg, float dt, bool run)
     {
         var t = Consumer;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         if (mesh) world.AddStatic(Mesh(h), Pose.At(Vector3.Zero)); else AddBox(world, h);
         world.Step(dt);
 
@@ -121,7 +101,7 @@ public class LipContactShortRiserTests
         var t = Consumer;
         float halfH = t.CapsuleHalfHeight;
         const float h = 0.20f;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(Mesh(h), Pose.At(Vector3.Zero));
         world.Step(1f / 30f);
 
@@ -150,7 +130,7 @@ public class LipContactShortRiserTests
         var t = Consumer;
         float halfH = t.CapsuleHalfHeight;
         const float h = 0.20f;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(Mesh(h), Pose.At(Vector3.Zero));
         world.Step(1f / 30f);
 
@@ -172,10 +152,6 @@ public class LipContactShortRiserTests
             $"a tick rose {maxUp:F4} m, over the {maxRise:F4} m/tick climb budget (MaxStepClimbSpeed {t.MaxStepClimbSpeed}): the lip mount is not paced.");
     }
 
-    // Convex-box staircase mirroring the consumer's placed staircase (TestStaircase): column n spans local Z
-    // [n*tread, (n+1)*tread] and Y [-burial, (n+1)*riser], buried so its riser fronts and tread tops line up, climbing
-    // toward -Z so yaw-0 forward walks INTO it. Solid boxes (their sweeps report reliably, so any step-3 miss is the
-    // straddle geometry, not a Bepu mesh under-report) on flat analytic ground, exactly like ConsumerStairBaseMountTests.
     static void AddBoxStairs(IPhysicsWorld world, float riser, float tread, int steps = 12, float halfW = 1.0f, float burial = 1.5f)
     {
         for (int n = 0; n < steps; n++)
@@ -213,7 +189,7 @@ public class LipContactShortRiserTests
         const float riser = 0.25f, tread = 0.35f;   // tread 0.35 < 0.8 diameter (the straddle); riser < StepHeight 0.4
         var t = Consumer;
         float halfH = t.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddBoxStairs(world, riser, tread);
         world.Step(1f / 30f);
 

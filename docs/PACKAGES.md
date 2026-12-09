@@ -74,7 +74,7 @@ What draws, plays and lays out a frame, plus the game loop and headless screensh
 | Package | What it gives you | Depends on | Carried by |
 |---|---|---|---|
 | [KhaozEngine.Render2D](../KhaozEngine.Render2D/README.md) | Sprites, fonts, visual RGBA8 decoding with a native desktop default, text layout, cameras, primitives and offscreen capture. | Windowing, Gpu, Primitives, Imaging, Native | Game2D, Game3D |
-| [KhaozEngine.Render3D](../KhaozEngine.Render3D/README.md) | Mesh rendering, animation, materials, lighting, shadows, cameras, water, visual effects and skinned GLB loading from paths or bytes. | Windowing, Gpu, Render2D, Collision, Physics, Primitives, Diagnostics | Game3D |
+| [KhaozEngine.Render3D](../KhaozEngine.Render3D/README.md) | Mesh rendering, animation, materials, lighting, shadows, cameras, water, visual effects and skinned GLB loading from paths or bytes. | Windowing, Gpu, Render2D, Collision, Physics, Primitives, Diagnostics, Native | Game3D |
 | [KhaozEngine.Render3D.Ecs](../KhaozEngine.Render3D.Ecs/README.md) | Components and a scene binder for drawing entities with 3D transforms, meshes and materials. | Ecs, Render3D | Game3D |
 | [KhaozEngine.Gui](../KhaozEngine.Gui/README.md) | Immediate-mode controls, retained widgets, screen stacks, menus, notifications and editor tools. | App, Windowing, Render2D, Updates, Diagnostics, Netcode | Game2D, Game3D |
 | [KhaozEngine.Audio](../KhaozEngine.Audio/README.md) | Streaming music, positional effects, protected loops, volume buses and output-device recovery. Defaults to native output on supported desktop RIDs and OpenAL elsewhere. | Diagnostics, Primitives, Native | Game2D, Game3D |
@@ -99,7 +99,7 @@ Terrain, tile worlds, native maps, navigation, physics and character movement.
 | [KhaozEngine.Terrain.Render3D](../KhaozEngine.Terrain.Render3D/README.md) | Terrain meshes, material blending, streamed chunks, vegetation and distant prop clusters. | Terrain, Render3D, MapDoc | Game3D |
 | [KhaozEngine.TileWorld](../KhaozEngine.TileWorld/README.md) | Tile-based worlds with stacked planes, terrain heights, objects, markers, collision, pathfinding, prefabs and optional foliage. | Primitives, Serialization, Content | Every umbrella |
 | [KhaozEngine.TileWorld.Editing](../KhaozEngine.TileWorld.Editing/README.md) | Reversible tile-world edits with undo, redo, gesture coalescing, heightmap import and collision updates. | TileWorld, Imaging | Every umbrella |
-| [KhaozEngine.TileWorld.Physics](../KhaozEngine.TileWorld.Physics/README.md) | Static tile-world colliders, ground sampling and water sampling for character movement. | TileWorld, Physics, Locomotion | Opt-in |
+| [KhaozEngine.TileWorld.Physics](../KhaozEngine.TileWorld.Physics/README.md) | Static tile-world colliders, ground and water sampling, and authored terrain provenance. | TileWorld, Physics, Locomotion | Opt-in |
 | [KhaozEngine.TileWorld.Render3D](../KhaozEngine.TileWorld.Render3D/README.md) | Renders tile-world ground, water, props, roofs and foliage with streaming, picking and screenshot capture. | TileWorld, Render3D, Render2D, Terrain.Render3D, Attachments.Render3D | Game3D |
 | [KhaozEngine.TileWorld.WorldMap](../KhaozEngine.TileWorld.WorldMap/README.md) | Tile-world terrain, water, footprints and markers exposed as a north-up world map source. | WorldMap, TileWorld | Opt-in |
 | [KhaozEngine.WorldMap](../KhaozEngine.WorldMap/README.md) | Stylized world map images, contours, symbols, feature anchors and chunk caching for authored worlds. | Primitives | Opt-in |
@@ -111,8 +111,7 @@ Terrain, tile worlds, native maps, navigation, physics and character movement.
 | [KhaozEngine.Navigation](../KhaozEngine.Navigation/README.md) | Clearance-aware navigation grids, layered paths and NPC steering for deterministic world movement. | Primitives, Collision, Terrain | Every umbrella |
 | [KhaozEngine.Dungeon](../KhaozEngine.Dungeon/README.md) | Deterministic multi-level dungeons with rooms, corridors, stairs, ceilings, map output and navigation. | Primitives, MapDoc, Physics, Navigation | Every umbrella |
 | [KhaozEngine.Collision](../KhaozEngine.Collision/README.md) | Provides deterministic collision queries, spatial broadphase, static-world push-out, and walkable prop surfaces. | None | Every umbrella |
-| [KhaozEngine.Physics](../KhaozEngine.Physics/README.md) | Defines headless 3D physics, rigid bodies, joints, collision queries, baked shapes, and support-query measurements. | None | Every umbrella |
-| [KhaozEngine.Physics.Bepu](../KhaozEngine.Physics.Bepu/README.md) | Runs deterministic 3D physics through Bepu with rigid bodies, joints, powered drives, and collision queries. | Physics (+ BepuPhysics) | Opt-in |
+| [KhaozEngine.Physics](../KhaozEngine.Physics/README.md) | Defines headless 3D physics, rigid bodies, joints, collision queries, baked shapes, and static evidence. | None | Every umbrella |
 | [KhaozEngine.Physics.Jolt](../KhaozEngine.Physics.Jolt/README.md) | Headless Jolt rigid bodies and collision queries through the shared native runtime. | Physics, Native | Opt-in |
 | [KhaozEngine.Locomotion](../KhaozEngine.Locomotion/README.md) | Shared character movement for local control, server simulation and prediction, including collision, jumping, slopes, wading and swimming. | Primitives, Physics | Every umbrella |
 | [KhaozEngine.Movement](../KhaozEngine.Movement/README.md) | Body-aware reach, absolute ground movement, physics-backed navigation profiles, exact range steering and committed ground pursuit. | Locomotion, Navigation, Physics | Opt-in |
@@ -215,7 +214,7 @@ Windows x64. The updater and SFX tools are managed-only.
 A package stays out of every umbrella when most projects taking that umbrella would not want it. Reference it
 directly.
 
-- **Backends and providers.** `Physics.Bepu`, the `.Sqlite` and `.SqlServer` stores for Catalog, WorldStore,
+- **Backends and providers.** `Physics.Jolt`, the `.Sqlite` and `.SqlServer` stores for Catalog, WorldStore,
   Accounts and Commerce, `Catalog.AzureBlob`, `BugReports.Relay.Azure`, `Identity.Oidc`, `Identity.Discord`
   and `Social.Discord`. The host picks its backend. Most of these seams ship in an umbrella, but `Accounts`,
   `Commerce` and `BugReports.Relay` are opt-in themselves, so their providers need the seam referenced too.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
@@ -13,15 +14,15 @@ public sealed partial class CapturedStairExplicitSweepTests
     public static IEnumerable<object[]> LifetimeFaults()
     {
         foreach (string fault in new[] { "remove", "reuse", "registration", "expired", "disposed", "scope" })
-            foreach (object[] row in PhysicsBackendWorlds.WithBackends([[false, fault], [true, fault]]))
-                yield return row;
+            foreach (bool compound in new[] { false, true })
+                yield return [compound, fault];
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(LifetimeFaults))]
-    public void CapturedStairRegistrationAndLeaseFailuresHoldAtomically(bool compound, string fault, bool candidate)
+    public void CapturedStairRegistrationAndLeaseFailuresHoldAtomically(bool compound, string fault)
     {
-        using var fixture = Fixture(compound, candidate: candidate);
+        using var fixture = Fixture(compound);
         fixture.RecordBindings = true;
         var input = fixture.StateAtFeet(new(0, 0.5f, -0.25f));
         var capture = new TickCapture(fixture);
@@ -32,21 +33,15 @@ public sealed partial class CapturedStairExplicitSweepTests
 
         if (fault is "remove" or "reuse")
         {
-            var oldNative = candidate ? default : CertifiedGeneralSweepFixture.Static(fixture.Scene.World, selected);
             long generation = fixture.StaticGeneration;
             fixture.World.RemoveStatic(selected);
             if (fault == "reuse")
             {
-                using var data = CapturedStairSweepFixture.ReadCapture();
-                var part = data.RootElement.GetProperty("parts")[3];
-                var points = new Vector3[8];
-                for (int i = 0; i < points.Length; i++) points[i] = CapturedStairSweepFixture.Point(part.GetProperty("points")[i]);
-                StaticHandle replacement = fixture.World.AddStatic(new ConvexHullShape(points), Pose.Identity);
-                if (!candidate)
-                {
-                    var reused = CertifiedGeneralSweepFixture.Static(fixture.Scene.World, replacement);
-                    Assert.Equal(oldNative.Handle.Value, reused.Handle.Value);
-                }
+                var tread = fixture.ReplacementTread();
+                var corners = CapturedStairSweepFixture.TopCorners(tread);
+                Vector3 top = (corners[0] + corners[2]) * 0.5f;
+                StaticHandle replacement = fixture.World.AddStatic(tread, Pose.Identity);
+                AssertReplacementTop(fixture, selected, replacement, top);
                 Assert.NotEqual(selected, replacement);
             }
             Assert.True(fixture.StaticGeneration > generation);
@@ -84,6 +79,18 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Equal(input, fixture.StateAtFeet(new(0, 0.5f, -0.25f)));
     }
 
+    static void AssertReplacementTop(CapturedStairSweepFixture fixture, StaticHandle removed,
+        StaticHandle replacement, Vector3 center)
+    {
+        var others = fixture.StairHandles.Append(fixture.Approach).Append(fixture.Landing)
+            .Where(handle => handle != removed).ToArray();
+        using var selected = fixture.World.CreateQueryViewExcludingStatics(others);
+        Assert.True(selected.Raycast(center + Vector3.UnitY, -Vector3.UnitY, 2, out var hit, QueryFilter.StaticsOnly));
+        Assert.Equal(replacement, hit.Body);
+        Assert.InRange(Vector3.Distance(hit.Point, center), 0, 0.00025f);
+        Assert.InRange(Vector3.Distance(hit.Normal, Vector3.UnitY), 0, 0.00001f);
+    }
+
     static void AssertHeld(FramedMovementState input, MovementStepResult result)
     {
         Assert.Equal(MovementStepOutcome.EnvironmentUnresolved, result.Outcome);
@@ -92,9 +99,10 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Null(result.State.Selection);
     }
 
-    [Theory]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Issue", "2086")]
     public void CapturedStairWarmAcquisitionRetainsOnlyNamedTokenBytes(bool compound)
     {
         var tokens = ContactLifetimeAllocationTests.Inventory();
@@ -115,7 +123,6 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Equal(measured, checkedResult);
         Assert.True(fixture.Producer.Disposed);
         Assert.True(capture.Counts.GroundSubsteps > 0);
-        Assert.Equal(ceiling, bytes);
 
         fixture.RecordBindings = false;
         var acquired = fixture.Producer.Acquire();
@@ -129,8 +136,8 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Equal(borrowedCold, borrowedPrime);
         Assert.Equal(borrowedPrime, borrowed);
         Assert.Equal(measured, borrowed);
-        Assert.Equal(0, borrowedBytes);
         output.WriteLine($"Compound {compound}. Movement/release {tokens.Movement} B, physics {tokens.Physics} B, " +
             $"producer pin {tokens.Pin} B, acquired {bytes} B, borrowed {borrowedBytes} B.");
+        Assert.Equal((ceiling, 0L), (bytes, borrowedBytes));
     }
 }

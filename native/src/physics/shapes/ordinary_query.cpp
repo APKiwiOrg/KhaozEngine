@@ -1,10 +1,14 @@
 #include "physics/world/world.hpp"
 
+#include "physics/shapes/box_face_query.hpp"
 #include "physics/shapes/hull_partition_query.hpp"
+#include "physics/shapes/mesh_cast_clearance.hpp"
+#include "physics/shapes/ray_entry_normal.hpp"
 
 #include "common/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/Body.inl>
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
@@ -84,6 +88,11 @@ struct QueryIdentity {
     JPH::Vec3 front;
 };
 
+uint32_t box_feature(JPH::Vec3Arg local_normal) {
+    const auto axis = uint32_t(local_normal.Abs().GetHighestComponentIndex());
+    return 2 * axis + (local_normal[axis] < 0 ? 1u : 0u);
+}
+
 QueryIdentity identity(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, JPH::Vec3Arg normal) {
     uint32_t leaf_id = 0;
     const auto& geometry = *entry.shape.geometry;
@@ -116,10 +125,29 @@ QueryIdentity identity(const BodyEntry& entry, const JPH::Body& body, JPH::SubSh
             }
         }
     } else if (leaf.solver->GetSubType() == JPH::EShapeSubType::Box) {
-        const auto axis = uint32_t(local_normal.Abs().GetHighestComponentIndex());
-        feature = 2 * axis + (local_normal[axis] < 0 ? 1u : 0u);
+        feature = box_feature(local_normal);
     }
     return {leaf_id, feature, false, JPH::Vec3::sZero()};
+}
+
+bool separates_from_triangle(const khaoz_query& request, const BodyEntry& entry, const JPH::Body& body,
+                             const QueryIdentity& feature, JPH::Vec3Arg reported_normal, float half_height) {
+    const auto& geometry = *entry.shape.geometry;
+    const auto& leaf = geometry.leaves[feature.leaf];
+    if (geometry.leaves.size() != 1 || body.GetRotation() != JPH::Quat::sIdentity() ||
+        leaf.rotation != JPH::Quat::sIdentity() || leaf.position_com != JPH::Vec3::sZero() ||
+        to_quat(request.pose.orientation) != JPH::Quat::sIdentity())
+        return false;
+
+    const auto& triangles = geometry.triangles;
+    const auto triangle = feature.feature < triangles.size() && triangles[feature.feature].feature_id == feature.feature
+                              ? triangles.begin() + feature.feature
+                              : std::lower_bound(
+                                    triangles.begin(), triangles.end(), feature.feature,
+                                    [](const auto& row, uint32_t id) { return row.feature_id < id; });
+    return triangle != triangles.end() && triangle->feature_id == feature.feature &&
+           mesh_cast_has_clearance(request, *triangle, JPH::DVec3(body.GetCenterOfMassPosition()), reported_normal,
+                                   half_height);
 }
 
 auto result_key(const khaoz_query_result& hit) {
@@ -134,13 +162,45 @@ auto result_key(const khaoz_query_result& hit) {
 
 class NearestHit {
   public:
-    NearestHit(const khaoz_query& request, uint64_t generation) : request_(request) { result.generation = generation; }
+    NearestHit(const khaoz_query& request, uint64_t generation)
+        : request_(request), half_height_(request.kind == KHAOZ_QUERY_RAY ? 0.0f : 0.5f * request.length),
+          box_probe_(BoxFaceProbe::make(request, half_height_)) {
+        result.generation = generation;
+    }
+
+    float half_height() const { return half_height_; }
+    const std::optional<BoxFaceProbe>& box_probe() const { return box_probe_; }
 
     void add(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, float distance,
              JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
         const auto feature = identity(entry, body, subshape, normal);
+        if (classifies_box_face(entry, body, feature.leaf))
+            return;
+        if (feature.mesh && distance == 0 && has_normal && request_.max_distance > 0 &&
+            request_.kind == KHAOZ_QUERY_CAPSULE_SWEEP &&
+            separates_from_triangle(request_, entry, body, feature, normal, half_height_))
+            return;
         if (!entry.shape.geometry->partitions.contains(feature.leaf))
             accept(entry, body, feature, distance, witness, normal, has_normal);
+    }
+
+    void add_box_faces(const BodyEntry& entry, const JPH::Body& body) {
+        if (!box_probe_)
+            return;
+        const auto& probe = *box_probe_;
+        const auto frame = entry.shape.geometry->box_faces.frame(body);
+        if (!frame)
+            return;
+        const auto& leaves = entry.shape.geometry->leaves;
+        for (uint32_t id = 0; id < leaves.size(); ++id) {
+            const auto& leaf = leaves[id];
+            const auto hit = probe.classify(*frame, leaf);
+            if (hit.status == BoxFaceStatus::hit) {
+                const auto rotation = body.GetRotation() * leaf.rotation;
+                const auto face = box_feature(rotation.InverseRotate(hit.normal));
+                accept(entry, body, {id, face, false, JPH::Vec3::sZero()}, hit.distance, hit.point, hit.normal, true);
+            }
+        }
     }
 
     void add_partitions(const BodyEntry& entry, const JPH::Body& body, const PartitionedBody& installed) {
@@ -153,10 +213,24 @@ class NearestHit {
         }
     }
 
+    void refine_mesh_ray(khaoz_vec3 origin) {
+        if (mesh_entry_)
+            mesh_entry_->shape.geometry->mesh_ray_seams.refine(*mesh_entry_, *mesh_body_, request_, origin, result);
+    }
+
     khaoz_query_result result{};
     bool valid = true;
 
   private:
+    // Outside the domain every leaf of the body keeps the Jolt result here and in face discovery.
+    bool classifies_box_face(const BodyEntry& entry, const JPH::Body& body, uint32_t leaf) const {
+        if (!box_probe_)
+            return false;
+        const auto& geometry = *entry.shape.geometry;
+        const auto frame = geometry.box_faces.frame(body);
+        return frame && box_probe_->classify(*frame, geometry.leaves[leaf]).status != BoxFaceStatus::unclassified;
+    }
+
     void accept(const BodyEntry& entry, const JPH::Body& body, const QueryIdentity& feature, float distance,
                 JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
         if (!std::isfinite(distance) || !finite(from_vec(witness)) || (has_normal && !normal.IsNormalized())) {
@@ -185,11 +259,19 @@ class NearestHit {
         if (result.fields == 0 || key < best_ || (key == best_ && result_key(candidate) < result_key(result))) {
             result = candidate;
             best_ = key;
+            if (request_.kind == KHAOZ_QUERY_RAY) {
+                mesh_entry_ = feature.mesh ? &entry : nullptr;
+                mesh_body_ = &body;
+            }
         }
     }
 
     const khaoz_query& request_;
+    float half_height_;
+    std::optional<BoxFaceProbe> box_probe_;
     float best_ = 0;
+    const BodyEntry* mesh_entry_ = nullptr;
+    const JPH::Body* mesh_body_ = nullptr;
 };
 
 template <class Collector, class FindBody> class QueryCollector : public Collector {
@@ -208,7 +290,6 @@ template <class Collector, class FindBody> class QueryCollector : public Collect
 
     const JPH::Body* body_ = nullptr;
 
-  private:
     NearestHit& nearest_;
     const FindBody& find_body_;
 };
@@ -224,8 +305,8 @@ template <class FindBody> class RayCollector final : public QueryCollector<JPH::
         const bool has_normal =
             hit.mFraction > 0 || this->body_->GetShape()->GetLeafShape(hit.mSubShapeID2, remainder)->GetSubType() ==
                                      JPH::EShapeSubType::Mesh;
-        const auto normal =
-            has_normal ? this->body_->GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point) : JPH::Vec3::sZero();
+        const auto normal = has_normal ? ray_surface_normal(*this->body_, hit.mSubShapeID2, ray_, point, hit.mFraction)
+                                       : JPH::Vec3::sZero();
         this->record(hit.mSubShapeID2, hit.mFraction * range_, point, normal, has_normal);
     }
 
@@ -270,6 +351,29 @@ template <class FindBody> class OverlapCollector final : public QueryCollector<J
     bool penetration_;
 };
 
+template <class FindBody> class BoxFaceCollector final : public JPH::CollideShapeBodyCollector {
+  public:
+    BoxFaceCollector(NearestHit& nearest, const JPH::BodyLockInterface& locks, const FindBody& lookup,
+                     const SelectionFilter<FindBody>& selection)
+        : nearest_(nearest), locks_(locks), lookup_(lookup), selection_(selection) {}
+
+    void AddHit(const JPH::BodyID& id) override {
+        const JPH::BodyLockRead lock(locks_, id);
+        if (!lock.SucceededAndIsInBroadPhase())
+            return;
+        const auto& body = lock.GetBody();
+        const auto* entry = lookup_(body.GetUserData());
+        if (entry && selection_.allows(body, *entry))
+            nearest_.add_box_faces(*entry, body);
+    }
+
+  private:
+    NearestHit& nearest_;
+    const JPH::BodyLockInterface& locks_;
+    const FindBody& lookup_;
+    const SelectionFilter<FindBody>& selection_;
+};
+
 bool valid_query(const khaoz_query& query) {
     if ((query.flags & ~uint32_t(KHAOZ_QUERY_CULL_BACK_FACES)) != 0 || !finite(query.pose.position))
         return false;
@@ -288,7 +392,7 @@ bool valid_query(const khaoz_query& query) {
 template <class FindBody>
 bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, const FindBody& lookup,
                SelectionFilter<FindBody>& selection, std::span<const PartitionedBody> partitioned_bodies,
-               uint64_t generation, khaoz_query_result& output) {
+               uint64_t generation, khaoz_vec3 world_origin, khaoz_query_result& output) {
     NearestHit nearest(request, generation);
     const auto origin = to_vec(request.pose.position);
     const auto direction = to_vec(request.direction);
@@ -312,11 +416,12 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
         selection.swept_bounds(JPH::AABox(origin, origin), direction * request.max_distance);
         RayCollector collector(nearest, lookup, ray, range);
         solver.CastRay(ray, JPH::RayCastSettings(), collector, {}, {}, selection);
+        nearest.refine_mesh_ray(world_origin);
     } else {
         JPH::SphereShape sphere(request.radius);
         std::optional<JPH::CapsuleShape> capsule;
         if (request.length > 0)
-            capsule.emplace(0.5f * request.length, request.radius);
+            capsule.emplace(nearest.half_height(), request.radius);
         const JPH::Shape* shape = capsule ? static_cast<const JPH::Shape*>(&*capsule) : &sphere;
         const auto transform =
             JPH::RMat44::sRotationTranslation(to_quat(request.pose.orientation).Normalized(), origin);
@@ -342,6 +447,10 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
                                                                    direction * request.max_distance);
             SweepCollector collector(nearest, lookup, origin, request.max_distance);
             solver.CastShape(cast, settings, origin, collector, {}, {}, selection);
+        }
+        if (const auto& probe = nearest.box_probe()) {
+            BoxFaceCollector boxes(nearest, physics.GetBodyLockInterface(), lookup, selection);
+            physics.GetBroadPhaseQuery().CollideAABox(probe->search_bounds(), boxes);
         }
     }
     output = nearest.result;
@@ -378,7 +487,8 @@ khaoz_status World::query(const khaoz_selection& selection, std::span<const khao
         bulk.resize(requests.size());
     const auto output = bulk.empty() ? std::span(&immediate, 1) : std::span(bulk);
     for (size_t index = 0; index < requests.size(); ++index) {
-        if (!run_query(physics_, requests[index], lookup, filter, partitioned_bodies_, generation_, output[index]))
+        if (!run_query(physics_, requests[index], lookup, filter, partitioned_bodies_, generation_, origin_,
+                       output[index]))
             return KHAOZ_ERROR_INTERNAL;
     }
     return copy_records(std::span<const khaoz_query_result>(output), dst, cap, counts);

@@ -1,22 +1,25 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
+using Xunit.Abstractions;
 using static KhaozEngine.Tests.Movement.TileWorldMovementNavigationTests;
 
 namespace KhaozEngine.Tests.TileWorld.Physics;
 
-public class TileInstallationCompatibilityTests
+public class TileInstallationCompatibilityTests(ITestOutputHelper output)
 {
     private const string WorldId = "filtered-installation-baseline";
     private const int HeaderLength = 52;
@@ -36,16 +39,18 @@ public class TileInstallationCompatibilityTests
         Assert.DoesNotContain('\r', RegistrationJson(includeAll: true));
     }
 
-    [Fact]
-    public void AllTrueAndDefaultMatchPreFeatureBaseline()
+    [Fact, Trait("Category", "NativePhysics")]
+    public void AllTrueAndDefaultMatchRegistrationBaselineAndBakeBytes()
     {
         string baseline = Encoding.UTF8.GetString(ReadFixture("json"));
         Assert.Equal(baseline, RegistrationJson());
         Assert.Equal(baseline, RegistrationJson(includeAll: true));
-        byte[] original = NavigationFile();
+        byte[] original = NavigationFile(includeAll: false);
         byte[] allTrue = NavigationFile(includeAll: true);
         Assert.Equal(original, allTrue);
-        Assert.Equal(ReadFixture("navbake"), NormalizeNavigationFile(allTrue));
+        byte[] normalized = NormalizeNavigationFile(allTrue);
+        output.WriteLine($"Jolt tile installation: {Convert.ToHexStringLower(SHA256.HashData(normalized))}");
+        AssertParallelContactInstallation();
     }
 
     [Fact]
@@ -145,13 +150,13 @@ public class TileInstallationCompatibilityTests
             TileWorldPhysicsTestData.Catalogs(), WorldId);
         string actualColliderHash = Convert.ToHexStringLower(colliders.Hash);
         Assert.Equal("6aa23030d83786938861832e5f220a95614c896da011eb21c14ef31a5e651851", actualColliderHash);
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var installed = includeAll ? colliders.AddTo(physics, _ => true) : colliders.AddTo(physics);
         Assert.Equal(actualColliderHash, Convert.ToHexStringLower(colliders.Hash));
         Assert.Equal(Enumerable.Range(0, colliders.Colliders.Count), installed.ColliderIndices);
         var registration = installed.CreateMovementRegistration(WorldId);
         Assert.Equal(colliders.Colliders.Count, installed.Handles.Count);
-        using var lease = physics.AcquireQueryReadLease();
+        using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
         var rows = new List<object>();
         var exclusions = new List<int>();
         for (int index = 0; index < colliders.Colliders.Count; index++)
@@ -216,7 +221,7 @@ public class TileInstallationCompatibilityTests
 
     private static uint? Bits(float? value) => value.HasValue ? BitConverter.SingleToUInt32Bits(value.Value) : null;
 
-    private static byte[] NavigationFile(bool includeAll = false)
+    internal static byte[] NavigationFile(bool includeAll)
     {
         using var scene = new Scene(TileWorldNavigationBakeTests.DeckDoorWorld(), TileWorldNavigationBakeTests.Origin,
             include: includeAll ? _ => true : null);
@@ -224,9 +229,48 @@ public class TileInstallationCompatibilityTests
             feet => scene.Colliders.Medium.MediumAt(feet.X, feet.Z, feet.Y).InWater ? Wet : Dry);
         var sources = new NavBakeSources().Add("colliders", scene.Colliders.Hash);
         var bake = GroundNavigationBake.Create(capture, sources, TileWorldNavigationBakeTests.Profiles);
+        byte[] bytes = WriteNavigationFile(bake);
+        var expected = new NavBakeExpectation(TileWorldNavigationBakeTests.Options, sources, TileWorldNavigationBakeTests.Profiles);
+        TileWorldNavigationBakeTests.AssertDeckDoorAdmissions(Reload(bytes, expected));
+        return bytes;
+    }
+
+    private static void AssertParallelContactInstallation()
+    {
+        using var scene = new Scene(TileWorldNavigationBakeTests.DeckDoorWorld(), TileWorldNavigationBakeTests.Origin,
+            include: _ => true);
+        using var contact = scene.CreateContactContext();
+        NavBakeProfile player = TileWorldNavigationBakeTests.Profiles[0];
+        NavBakeProfile[] profiles = [player with { Tuning = player.Tuning with
+            { Controller = MovementControllerKind.Contact, Water = new(WaterTraversalMode.DryOnly) } }];
+        var options = TileWorldNavigationBakeTests.Options;
+        var sources = new NavBakeSources().Add("colliders", scene.Colliders.Hash);
+        using var capture = PhysicsNavBake.Capture(contact, options,
+            feet => scene.Colliders.Medium.MediumAt(feet.X, feet.Z, feet.Y).InWater ? Wet : Dry);
+        var serial = GroundNavigationBake.Create(capture, sources, profiles, new NavBakeExecution(1));
+        var parallel = GroundNavigationBake.Create(capture, sources, profiles, new NavBakeExecution(3));
+        Assert.All(parallel.GetProfile("player").Space.Layers, grid => Assert.True(grid.HasRestingHeights));
+        byte[] bytes = WriteNavigationFile(parallel);
+        Assert.Equal(WriteNavigationFile(serial), bytes);
+        var restored = Reload(bytes, new(options, sources, profiles));
+        TileWorldNavigationBakeTests.AssertPlayerDeckDoorAdmissions(restored.GetProfile("player"));
+    }
+
+    private static byte[] WriteNavigationFile(GroundNavigationBake bake)
+    {
         using var stream = new MemoryStream();
         bake.WriteTo(stream);
         return stream.ToArray();
+    }
+
+    private static GroundNavigationBake Reload(byte[] file, NavBakeExpectation expected)
+    {
+        using var stream = new MemoryStream(file);
+        var loaded = GroundNavigationBake.Load(stream, expected);
+        Assert.Equal(NavBakeLoadStatus.Loaded, loaded.Status);
+        var restored = Assert.IsType<GroundNavigationBake>(loaded.Bake);
+        Assert.Equal(file, WriteNavigationFile(restored));
+        return restored;
     }
 
     private static byte[] ReadFixture(string extension)

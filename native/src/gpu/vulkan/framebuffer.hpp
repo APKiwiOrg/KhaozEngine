@@ -8,12 +8,17 @@
 namespace khaoz::vulkan {
 
 class texture;
+struct presentation_frame;
 
 struct framebuffer {
     std::vector<std::shared_ptr<const texture>> colors;
     std::shared_ptr<const texture> depth;
     VkExtent2D extent{};
     uint32_t sample_count{};
+    std::shared_ptr<const presentation_frame> presentation;
+
+    size_t color_count() const noexcept { return presentation != nullptr ? 1 : colors.size(); }
+    uint32_t color_format(size_t index) const noexcept;
 };
 
 struct attachment_stores {

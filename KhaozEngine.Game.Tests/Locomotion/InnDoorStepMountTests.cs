@@ -1,21 +1,13 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.IO;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
 
-// Regression for the paced step-up's embedded-riser mount stall on a REAL baked building-entrance proxy (the
-// The reference consumer inn door step: a solid convex box in front of the hall wall, scaled 1.5 like the game places it). At
-// the shipped default walk speed the capsule buzzed at flat height and never climbed the ~0.32 m step: on the
-// paced step-up's capped (throttled) pose the feet sit embedded inside the solid riser box, so the support feel-fan's
-// downward ray STARTS inside the solid and Bepu returns a zero-distance up-normal "floor" hit. That false "supported"
-// reading made the validated-cap discriminator KEEP the smooth stair cap for what is really a single deep riser, so
-// the mount was depenetrated back off the step every tick. The one-sided-mesh SingleRiserMountTests cannot catch this
-// (no solid below the tread to embed the feet); a solid convex proxy is required, so this drives the real inn proxy.
 public class InnDoorStepMountTests
 {
     const float Dt = 1f / 60f;
@@ -35,7 +27,7 @@ public class InnDoorStepMountTests
     static float[] DriveY(int ticks)
     {
         var t = Tuning;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(InnProxy(), Pose.At(Vector3.Zero));
         world.Step(Dt);
         float Ground(float x, float z) => 0f;

@@ -177,7 +177,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (22), fixed-width status type, Cdecl
+[`khaoz_core.h`](include/khaoz/khaoz_core.h) defines the library-wide ABI version (26), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -220,6 +220,120 @@ The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa sof
 The sized `khaoz_gpu_device_describe_v2` record reports the adapter's
 `maxPerStageDescriptorStorageBuffers` for fragment layouts. Initialize its size and version
 before calling. The legacy describe entry keeps its original output layout.
+
+`khaoz_gpu_device_create_windowed` validates its descriptor, borrowed-window record, and nested startup
+options before handing the request to a backend. It takes framebuffer pixels, initial VSync, and a separate
+drawable-availability flag. Reserved fields must be zero. The window record carries an HWND and its HINSTANCE,
+an Xlib Display and XID, a Wayland display and surface, a Cocoa window, or a checked platform window token.
+The Cocoa and checked-platform-token routes return typed unavailable results. On Win32 and Linux the
+foreign Vulkan route creates a surface from a private instance and admits a device against that surface.
+It requires the two instance WSI extensions, Vulkan's existing device requirements, `VK_KHR_swapchain`,
+a presenting queue, a color format the engine can express, and a present mode. It prefers a graphics
+and compute family that also presents, even when that family comes later. Otherwise it opens separate
+graphics and present queues. Timestamp limits come from the selected graphics family.
+Adapter selection sees each adapter's structured surface rejection before ranking. The callback
+takes precedence over the name filter. A decline with an admitted adapter and a set of mixed
+surface failures have separate reasons. The mixed refusal carries a mask of the surface failures.
+With `KHAOZ_GPU_WINDOW_ADMISSION_ONLY`, successful admission returns zero in the device output and
+releases its unpublished device and lease. Admission submits no work.
+
+The internal frame route opens a swapchain on an available foreign window. It uses a fixed surface
+extent or clamps the requested pixels to the surface bounds, and prefers linear BGRA8 in the
+sRGB nonlinear color space. It requests color attachment and transfer destination usage. A capture
+request adds transfer source usage on the next generation if the surface supports it.
+A generation owns its swapchain, image views and synchronization, and borrows the swapchain images.
+If initial acquisition fails, startup revokes its reserved framebuffer and device tokens without allocating,
+then releases the generation, surface and host lease outside the registry lock.
+`khaoz_gpu_device_read_presentation` reports the borrowed device-owned framebuffer, extent, color
+format, applied VSync, drawable, recovery and capture flags, generation and publication sequence,
+acquire, writer and present counts, and the last recovery result. The capture flags separately report
+the latest request, the most recently queried surface support, and whether the acquired image is
+copyable. An orphan is uncopyable. Headless and admission-only devices have no presentation
+framebuffer. `khaoz_gpu_device_configure_presentation` publishes extent, VSync and capture intent
+independently for the owner thread to apply at the next frame boundary.
+
+Set the snapshot size and version before reading. The v2 record starts with the original snapshot
+and uses the enclosing size. It adds the actual queue families, driver UUID, driver ID, Vulkan API
+version, active present mode, and the count and last result of real present calls. The older
+recovery result can change separately when the device acquires or recreates. An absent queue
+family or present mode reports `UINT32_MAX`. A refusal preserves the caller's output.
+
+`khaoz_gpu_commands_copy_swapchain_color` copies the acquired image bound by that recording.
+The list and destination belong to the same device. The destination matches the image's extent
+and color format and has one mip and one sample. The copy ends rendering and applies any pending
+clear first. Sealing restores the image's present layout. A list that bound a superseded image
+cannot copy the new acquire. The existing submission fence and fenced staging map deliver the
+bytes, including when the frame's swapchain generation has been replaced.
+
+Binding that framebuffer retains an acquired image and its generation or the renderable orphan with
+the recording. Binding while neither exists and submitting a recording after its acquired image was
+superseded give typed refusals. The first actual image writer waits on acquisition. Additional writers keep the same
+frame until the boundary, which signals its present semaphore after the last writer's graphics
+receipt. Split families use concurrent image sharing. The window owner presents on the presenting
+queue and acquires the next image. A boundary with no image writer keeps its current acquire.
+Graphics timelines track acquire semaphore reuse, recording retirement and abandoned acquisition
+waits. The frame route requires KHR or EXT swapchain maintenance with its matching instance
+dependencies and device feature. A render-finished semaphore belongs to its image. The matching
+present fence gates reuse and generation retirement alongside all graphics use and recording
+references. A fence poll error preserves the remaining retirements for a retry. Out-of-date and
+surface-lost presents still enqueue their waits. An out-of-memory
+enqueue rejection keeps the graphics signal available for retry.
+
+An out-of-date acquire allows one recreate and reacquire at a boundary. Suboptimal acquire keeps
+the drawable for its frame. Out-of-date and suboptimal presents request recreation. Either a zero
+surface extent or an explicit unavailable drawable suspends swapchain use and exposes a one-pixel
+render target with the same format. If the host still reports an available drawable while Vulkan
+reports zero extent, each next boundary checks the surface once. It can restore at the previous size
+without a new host notification. The latest extent and VSync request wins. Passing an old
+swapchain to Vulkan retires it even on failure, and a retry omits that handle. An incompatible
+replacement format stays on the orphan path until the stable format returns. Surface loss leaves
+orphan rendering available and ends WSI for that device. Device loss latches and allows terminal
+cleanup, including the instance surface.
+
+Window close withdraws acquisition and waits for graphics and each outstanding present outside
+the device and queue gates. Inconclusive completion or a post-drain registry allocation failure
+returns `KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE`, retaining the device token, surface and host
+lease. A registry allocation failure reports `detach_device` in `driver_call` and zero in `driver_result`.
+Retry destroy on the owner thread and keep the host window alive until it succeeds. Windowed
+capability stays gated by profile qualification.
+
+The private window lease belongs to the window owner thread. The GPU holds it until the instance surface and
+its dependent GPU resources have been released. A borrowed host keeps its own window alive. A window provider
+can defer destruction through the paired private retain and release hooks. Its published snapshot carries pixel
+extent, drawable availability, and a sequence that advances on expose, restore, and pixel-size changes.
+A same-size restore can advance the sequence. A hidden Wayland host stays unavailable through its first
+show/configure. The surface operations use the GPU instance's loader and allocator, with a provider destroy
+hook or the instance's destroy command. The lease rolls back a published hold or destroyable surface on
+failure. Providers clean up unpublished work. Only success transfers the resource into its GPU owner.
+
+The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
+Xlib/Xvfb and native Wayland through Weston nested under Xvfb on hosted Linux x64 and arm64. It checks pinned lavapipe and
+SwiftShader profiles on hosted Windows. Select `vulkan-window-system-probe` in the `legs` input to `cross-platform-gpu.yml`.
+Probe dispatches use an independent concurrency group. Linux installs from a fixed Ubuntu snapshot and
+checks the loader, lavapipe, validation layer and manifest digests for its architecture.
+The x64 runner uses the snapshot's `amd64v3` index and reinstalls the pinned Vulkan runtime packages to
+replace any same-version packages on the image.
+Each session runs the standalone WSI probe and the engine frame probe in separate processes.
+The standalone probe records the selected WSI extension, adapter and queues, acquire/present results,
+matching completion and validation sink evidence. The engine probe calls the windowed native export
+and records the selected adapter, actual surface support results, queue indices, format and mode
+counts, shader-free clears and presents across resize and restore, a minimize transition when the
+session reports one, clean close, frame counters and validation status. It verifies two known
+colors from fenced staging before present, including the sampled-image route used by frame taps,
+and proves that refusing the old staging extent after resize leaves its pixels intact. It reports
+row pitch and channel bytes separately from present progress and matching completion at close.
+The probe keeps its window
+and validation sink alive for one owner-thread close retry. If retry fails, the process exits before
+unwinding its SDL host. Weston does a round-trip resize because xdg-shell leaves unminimize to the compositor. The deterministic fixtures cover
+zero extent and same-size restore. The hosted Windows job temporarily registers one verified ICD
+manifest at a time and the pinned Khronos validation manifest in the 64-bit registry because
+the elevated loader ignores path overrides. The loader witness uses a headless instance and
+device, so it can prove the manifest, loaded driver DLL and active validation layer even when WSI
+discovery refuses. The same session then runs the [matched AppWindow comparison](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification).
+Profile qualification requires both native probes and the application comparison against the verified Product CI RID
+part. The Windows profiles also require the loader witness under the same registration. Every pinned profile must qualify.
+The artifacts include both provider receipts and the expected run record. Replay with `compare_receipts.py` and pass the
+profile, window kind, managed receipt, candidate receipt and expected run record in that order.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or
@@ -537,7 +651,7 @@ updates against earlier reads. Recorded uploads target the current segment. Publ
 copies use the supplied offsets in the underlying allocation. Shader writes are visible to a later
 staging copy. Recordings retain geometry buffers, pipelines, sets and attachments through submission completion.
 Eligible color textures support recorded mipmap generation. Depth uploads and copies use the depth
-aspect, and multisampled color attachments support explicit resolve. Windowed presentation remains unavailable.
+aspect, and multisampled color attachments support explicit resolve.
 
 Compute recording holds a per-list lock and releases the device mutex before entering Vulkan.
 The same list lock orders other commands that touch the recording.
@@ -648,6 +762,107 @@ managed golden. Candidate allocation stacks there include managed runtime frames
 those frames could mask native leaks. The golden's Vulkan validation checks for leaked Vulkan
 objects at destruction. Host-memory paths reached only through the managed host have no leak check.
 
+## Render domain
+
+The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) supports multiple
+renderers on one live GPU device. The creating thread owns registration, lookup, prepare, record
+and destroy. It can destroy a renderer after device teardown. Renderer operations that require a
+live device report loss as unavailable with the renderer and device identifiers.
+
+Prepare borrows a version 1 frame packet and checks every block's bounds, size, stride and count
+before reading any payload. The required frame view separates internal target and display sizes.
+The rigid stream carries a caller mesh key, an absolute transform or an integer anchor and local
+transform, and separate early-cull and main-pass cull decisions. The key carries the scene slot and
+generation. A stale key keeps its instance row and skips its draws. An early-culled row is omitted
+from the upload, while its mesh retains its first-seen run position. A main-pass culled row keeps its
+upload slot and breaks the visible draw span. Display lines carry pairs of 28-byte render-relative vertices and use the
+view's unjittered matrix. The post and quality blocks carry lighting, background, tone, edge and
+blit settings. Their producer revisions advance when the corresponding payload bytes change.
+The fixed-width feature set uses bit `n - 1` for feature id `n`.
+
+Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
+record count and an FNV-1a digest of the blocks in table order. For each block, the digest hashes
+the 32-bit little-endian kind and byte size followed by the payload. Offsets, gaps and revisions
+are excluded. Prepare packs the first-frame upload layouts, even when the packet
+requires a feature outside that renderer's support. Record combines declared feature bits with the
+features implied by the packet settings and refuses the lowest unsupported id before recording
+any GPU commands. A raw caller must declare requirements the packet settings cannot express.
+Feature id 1 is reserved.
+
+Native recording clears the opaque color, normal, depth color and depth-stencil attachments, then
+draws rigid instances and the optional far-depth starfield. It tonemaps HDR color into ping A and
+runs optional post edges into ping B before blitting to the host framebuffer. Display lines blend
+over the blit. GPU recordings retain the internal resources they use until completion, including
+when a size change replaces their targets and sets.
+
+`khaoz_render_copy_packed_image` is a diagnostic on the creating thread. It copies one CPU image
+from the last successful prepare. Pass a null destination and zero capacity to query its size.
+An inactive image has size zero. A short destination returns the capacity refusal, the image
+kind and required and supplied byte counts. The diagnostics layouts follow the shaders.
+The model, instance and post images reuse capacity across frames. Both candidate GPU backends
+use identity clip correction, with Vulkan's negative-height viewport matching Metal's clip Y.
+
+The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
+Use the host's recording thread and keep its borrowed device, command and target tokens live
+through their use. The renderer registry owns resources created for it and checks generation,
+owner and kind on lookup. Retirement revokes the tokens immediately and retains the GPU resources
+until their dedicated final-use fence signals. Prepare probes the fence without blocking. Destroy
+drains submitted work before releasing remaining owned resources. Use checked reset at explicit
+retirement boundaries. Move assignment also checks release before
+transferring ownership and preserves both wrappers' tokens if release refuses. The noexcept
+destructor makes a best-effort release.
+Validation sinks must return before calling the render ABI. Nested GPU refusals retain their
+operation, status and structured fields independently of the thread-local diagnostic.
+
+The renderer creation descriptor declares the GPU backend and the ordered color formats, optional
+depth format and sample count of the host framebuffer. The blit and line pipelines use that output
+description. Raw ABI callers supply a matching framebuffer token. The backend detects an output
+mismatch at the first draw to the host target. The managed facade compares its framebuffer's output
+description to the declaration before recording the frame.
+
+Render3D registers typed program records that match the declared backend's shader format. A format mismatch,
+malformed record or duplicate key leaves the entire table unregistered. The renderer copies
+the records by program id and variant and creates the shader objects on first lookup. Eager
+registration attempts every record and reports a token, GPU creation refusal or host allocation
+refusal for each row. A host allocation refusal leaves that program available for a later retry.
+Shader entry points name the compiled payload's entry. Render3D passes `main` for Slang SPIR-V and
+adds the binary32 float-controls declaration to precise stages. It keeps the compiled MSL entry
+names and passes the stage precision options to Metal.
+
+Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
+The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
+A device drain waits on submitted work and returns the GPU ABI's completion result. A fence-specific
+blocking wait requires GPU ABI support.
+The explicit frame-boundary operation follows GPU ABI support, which currently covers Vulkan.
+RGBA readback takes the source description from the caller. Submit writes to the single-level,
+single-sample RGBA8 source before calling it between recordings. The helper copies to a staging
+texture and returns packed top-left-origin rows.
+
+The `assets` ABI area mirrors P1 textures, materials and meshes into the renderer. RGBA8 textures
+accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
+on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex
+stream, the 12-byte outline-normal stream, the original GPU index width and their material token.
+
+The default `model.rigid` registration supplies the set 0 layout through its reflected bindings.
+An incompatible binding kind refuses material creation with `KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT`.
+Each material binds its albedo or the white default alongside the shared renderer buffers and
+placeholder textures. Real albedo maps use the clamped anisotropic wrap sampler where supported.
+Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
+and returns a token for their previous sets and sampler. The host releases that token after the
+last submission that uses it completes.
+
+Frame packets identify resources by caller keys that are independent of the selected renderer.
+Mesh keys encode the scene slot and generation. Native mesh creation registers the key and
+returns a separate token for asset ownership. A duplicate live key refuses creation. Unpublishing
+a mesh makes its key stale for frame lookup and preserves its GPU resources for earlier submissions.
+An unknown or stale key resolves to an absent mesh. The recorder skips its draw while preserving the packet row.
+
+Texture, material and mesh tokens are scoped to their renderer and generation. The host proves
+completion before release, then releases meshes before their materials, and materials before their
+textures. Destroying the renderer drains the device before freeing renderer resources. The P1
+cascade placeholder is a 1x1 sampled R32Float render target. With cascade strength zero, the shader
+returns before sampling it. The shadow phase supplies the full atlas when it enables cascades.
+
 ## Audio and image domains
 
 ### Device-free audio mixer
@@ -719,6 +934,8 @@ build. Physics entry points and workers use round-to-nearest and preserve subnor
 The shared FP guard holds exceptions and restores the caller's environment before returning.
 The ABI exposes only engine records and opaque tokens.
 The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.
+The `physics.ShapeStorage` CTest checks that removal releases owned mesh and compound storage.
+It verifies that reinstall restores a single live owner.
 
 World creation accepts a scratch arena from 1 byte through 256 MiB. A size outside that range
 returns `KHAOZ_ERROR_INVALID_ARGUMENT`. Failure to allocate the initial arena returns
@@ -737,11 +954,26 @@ result buffer untouched. The preparing thread can inspect a pending tick before 
 A completed tick retains its body and contact records until the next successful publication,
 and a short read returns the required count while leaving the destination untouched.
 
+`khaoz_physics_read` exposes the following evidence selectors. The existing body,
+contact and leaf-bound selectors keep their layouts.
+
+| Selector | Read key and buffer |
+| --- | --- |
+| `KHAOZ_RECORD_LEAF_EVIDENCE` (5) | Tick ID and a `khaoz_leaf_evidence` buffer. A pending tick is readable by its preparing thread. |
+| `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE` (6) | Live geometry generation and a `khaoz_leaf_evidence` buffer. |
+| `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` (7) | Live geometry generation and a `khaoz_rebase_evidence` request containing the target origin and row buffer. Previews the translated rows without changing the world. |
+| `KHAOZ_RECORD_LIVE_ORIGIN` (8) | Live geometry generation and a one-row `khaoz_vec3` buffer. |
+
+`cap` counts output rows, including for a rebase preview. Selectors 6 and 8 require a live world between
+prepared ticks. A `khaoz_leaf_evidence` row adds `authored_drift` in metres to `khaoz_leaf_bounds`.
+The drift bounds the static leaf in the row's frame. Infinity means no finite bound can be published.
+
 Static shapes cover boxes, spheres, capsules, base-aligned cylinders and hulls, one-sided triangle
 meshes and flattened convex compounds. Installation copies represented geometry, including authored
-leaf and feature identities, and refuses a geometry audit whose error exceeds 1 mm. Hull correspondence
+leaf and feature identities. Cooking audits shape-local correspondences within 1 mm. Hull correspondence
 bounds distance to the represented solid and includes leaf pose drift. Exact vertex matches add zero
-error. Other witnesses bound roundoff from the operations used to measure distance. Static installs
+error. Other witnesses bound roundoff from the operations used to measure distance. The primitive
+installation audit also covers the body's world placement and refuses drift above 1 mm. Static installs
 and ordered box adds validate publishable leaf bounds before assigning a body ID. Shape tokens and
 live and retained leaf bounds describe the installed representation. Rays, capsule sweeps and static
 penetration queries address a stable world generation. They filter by mobility, layer and excluded
@@ -749,6 +981,17 @@ static IDs before comparing distance or penetration depth. Ordinary capsule swee
 side of a mesh by default and report the contact normal toward the capsule. Explicit back-face
 culling tests the authored front normal against the sweep direction. Equal results prefer stable logical body,
 authored leaf and feature IDs, followed by witness and normal ordering.
+The native world bounds pending individual insertions with incremental broadphase maintenance.
+Maintenance runs during installation and checkpoint reconstruction and leaves the simulation clock
+and published geometry untouched.
+[The physics pipeline](../docs/PHYSICS-PIPELINE.md) describes upright capsule contact at box faces and
+when tangential sweeps continue past an initial touch.
+Positive-distance rays against box, stock hull and cylinder leaves select the entering face in leaf
+coordinates. At incident faces tied within binary32 rounding, the most opposed outward normal wins.
+Mesh rays check only the winning hit's shared edges against the leaf's current authored drift bound.
+The measurement is transverse to the ray, so packing can shift the seam without moving the returned
+point or distance. Near a shared edge, the incident triangle that most opposes the ray supplies both
+the normal and authored feature ID. Mesh adjacency is prepared when the shape is cooked.
 
 Positive-mass rigid bodies use convex collision shapes. Nonpositive mass selects a kinematic
 body that moves by velocity and appears in nonstatic queries, including when its shape is a mesh.
@@ -779,8 +1022,9 @@ the translated body and contact rows in its reusable pending buffers as part of 
 A warmed rebase allocates no managed memory.
 
 `KhaozEngine.Physics.Jolt` is the opt-in managed adapter package. Its explicit factory checks the
-runtime ABI and the world, shapes, dynamics and checkpoint exports before constructing a world. A refusal carries its reason,
-the RID and the ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
+runtime ABI and the world, shapes, dynamics and checkpoint exports, then probes all four evidence selectors on
+the empty world. A failed selector probe reports `MissingEvidenceRecords` even with a matching ABI. A refusal
+carries its reason, RID and ABI values. A Jolt read lease belongs to its acquiring
 thread, admits concurrent readers and keeps the owner alive until it releases. A selected query view retains
 the exact source world, copies the requested logical static exclusions and rejects mutations. Removing
 an excluded static leaves a later replacement visible to the view.
@@ -794,12 +1038,32 @@ Before publication, the adapter verifies complete identity and placement against
 conservative outward bounds. The owner and exact selected view authenticate the read, including when another
 world or view has the same generation. A lease acquired through a Jolt view authenticates that view for
 proof queries. An owner-issued lease can authenticate its views. Contact samples retain the admitted snapshot
-and selection that produced them. Contact proof scratch is private to each reader. Mesh contacts retain the source
-topology decision for the life of the installed shape. Admitted meshes update vertices and normals in place and
-recheck the placement when the mesh moves. Readers of the same placement share the validated capture. The sweep
-coordinate limits apply to every selected leaf. Candidate pruning uses the engine's bounds index with a closed aperture.
-A prepared step or rebase stages the matching evidence before publishing the new generation. Footprint reads
-materialize support forms for selected placements on demand, so a warmed rebase can republish validated
+and selection that produced them. Certified sweeps, contacts, features, neighborhoods and footprints
+borrow private scratch from the owning world for the duration of the query. Static evidence also stages
+its complete payload in borrowed scratch before visiting any faces. Each reader thread retains
+one workspace per nesting depth, up to four per query family. Deeper calls use temporary storage.
+Nested and simultaneous calls have separate loans. When a sweep first needs general
+geometry, its workspace provisions the topology and exact predicate buffers it uses. Footprint proposal
+checks reuse a box topology in their workspace, updating the extents and vertices for each box. When the
+source faces exceed the footprint workspace's member limit or have no cached world form, the proof
+visits validated faces using one temporary polygon and retains storage only for admitted members.
+Axis-aligned contact faces keep their exact plane coordinate when projecting a witness.
+Mesh contacts retain the source topology decision for the life of the installed shape. Admitted meshes
+update vertices and normals in place and recheck the placement when the mesh moves. Contact and feature
+readers of the same placement share the validated capture. The stored coordinate limit applies to
+every selected sweep leaf. The general query limits apply when the selection contains general-family
+leaves. A selection of only identity boxes uses the identity-box query domain. The prepared bounds
+index checks unproved registrations against the selection within a separate examination ceiling.
+Its closed aperture prunes before leaf filtering. Node
+visits and intersecting leaf callbacks are capped independently of the 4,096 selected candidates. Inventory
+scans, including unbounded queries, refuse when they exceed their scan budget.
+A prepared step or rebase stages the matching evidence before publishing the new generation. A live
+generation mismatch makes represented evidence unavailable. Shape geometry records carry the
+primitive installation audit or the hull and mesh shape-local audit. Leaf evidence records pair each
+placement with its current-frame authored drift. The bound for a static hull or mesh includes
+world-pose drift and can exceed 1 mm at a far installation origin. All static bounds account for
+changes in represented translation from the original installation frame. Footprint reads materialize
+support forms for selected placements on demand, so a warmed rebase can republish validated
 bounds without rebuilding every static's support geometry.
 The transient footprint read keeps its acquisition token alongside the public result. Continuity evidence
 retains both so a later lease over the same generation cannot authenticate an earlier read.
@@ -809,11 +1073,54 @@ addresses are available to internal grading queries through a parallel output, w
 capsule-feature address. Public records and locomotion continue to use represented feature identities.
 [Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification)
 
+Jolt publishes the original authored triangle index for each retained mesh face. Exact zero-area faces and
+same-winding duplicates are omitted before packing. Installation reports `MeshCookingTriangleLoss` if no
+faces remain or a remaining face fails Jolt's degeneracy check before or after packing. The check uses the
+binary32 edge cross product and rejects squared length at most 1e-12. Installation also refuses if packing
+loses a face's identity or winding.
+
+Raw queries operate at the scale of the decoded triangle. Let `N` be its edge cross product and
+`h = |N| / longest edge` its smallest altitude.
+
+- A ray with a positive range can miss the interior when Jolt's binary32 determinant, about
+  `range * abs(dot(unit direction, N))`, falls below 1e-12. At normal incidence this is the range
+  times the cross length. Shorter rays and grazing angles reduce it. An admitted face has `|N|`
+  above 1e-6, so a ray clears the limit whenever its range times the cosine of its angle to `N`
+  exceeds 1e-6. A zero-range ray is tested with a unit direction and reports only a hit at its start.
+- A moving sphere can pass the plane and still get only an edge or vertex hit. Jolt skips the
+  plane test for cross length below 1e-6 or normal sweep displacement at most 1e-6. On a skinny
+  face its barycentric test can also reject the interior when the binary32 Gram determinant of its
+  chosen edges is at most 1e-6 times their squared lengths multiplied together.
+- Sphere overlaps, sphere contacts and casts starting within one radius of the plane use a
+  closest-point test. Below squared cross length 1e-10 it searches the perimeter. Even above that
+  threshold, binary32 region tests can classify an interior point on a skinny face as an edge or
+  vertex. A radius small compared with `h` can reach the face while missing every edge. For a
+  closest point restricted to the nearest perimeter, the geometric distance overestimate is at
+  most the inradius, which is less than `h`. A perimeter contact can also change the normal.
+
+Certified support footprints and capsule geometry proofs use the represented triangles directly and
+do not depend on raw face-interior hits. Static ray evidence (`RaycastStaticEvidence`) runs the
+ordinary ray query, so it and the descent column bindings built from it inherit the ray limit above.
+
+The primitive installation audit uses the exact rotations of the normalized authored body and leaf
+quaternions. It encloses displacement to both the published pose and Jolt's composed collision transform,
+including the centre shift for base-authored cylinders. The bound covers the float residue against
+ideal box face planes for every authored quarter turn.
+
 ### Checkpoint area
 
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
-the completed tick and Jolt solver state. This solver state is specific to the build that wrote it.
+the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and
+exact absolute coordinates. Restore recovers the installation frame from these inputs, recooks each
+shape and stages its original pose. It checks the saved frame, represented centre and installation audit.
+After Jolt restores the solver state, each live static must match its recertified rotation and saved
+current pose and centre. A shared completed static must also match that final solver transform.
+Each accepted rebase folds the previous shift into the completed solver centres in binary32 order.
+The checkpoint keeps their common frame and at most one pending shift, including for removed statics.
+A new completed tick clears the shift. Restore checks the resulting frame, centre and body pose before
+publishing evidence. The managed adapter reads one `khaoz_vec3` through `KHAOZ_RECORD_LIVE_ORIGIN`
+at the restored live generation and verifies the envelope origin against it.
 Restore accepts only trusted snapshots the engine emitted. Keep restore outside untrusted network,
 content and save ingestion. Build and schema checks establish compatibility, and the unkeyed checksum
 detects corruption. The host establishes checkpoint provenance separately.
@@ -1020,10 +1327,9 @@ Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNa
 in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's
 `lib/<rid>` directory. The import copies the library beside the test assemblies and under
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
-Test projects whose restored references reach Terrain, TileWorld or MapDoc require the
-`worlddata` domain of the host library. The build checks the actual exports before compiling,
-and a no-build run checks the copies in the test output. Other test projects can build without
-a stage. The Audio, BugReports.Client, Native, Physics.Jolt and Render test projects copy
+Physics test projects require the host library with the `physics` domain. Test projects whose
+restored references reach Terrain, TileWorld or MapDoc also require `worlddata`. The build checks
+the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio, BugReports.Client, Native, Physics.Jolt and Render test projects copy
 test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
 `KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
@@ -1033,30 +1339,34 @@ refusal also runs against the staged shipping library. The capture replay uses S
 dummy driver, which supports relative mouse mode.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Add `physics` after a path to select it only when the job stages the physics domain.
+project path per line. Every listed project runs against the job's staged shipping library.
 Each native RID job runs its selected projects against the staged shipping library.
-It sets `KE_NATIVE_TESTS=1` and uses the filter `(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required`.
-When the job sets `KE_NATIVE_PHYSICS=1`, parity theories include Jolt and the Showcase project's
-staged Jolt selection must pass. The Linux Vulkan candidate
-gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. An empty
+It sets `KE_NATIVE_TESTS=1` and uses the filter
+`(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
+The staged Jolt canary must pass. The Linux Vulkan candidate
+gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
+candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle
+renderer warm-up. An empty
 registration runs no managed tests. Each listed project must produce a passing, nonempty result
 with no skips. The loader suite additionally requires its named cases.
 
-Product CI stages same-run or retained parts before building selected physics or world-data tests.
-Release CI uses verified Product CI artifacts. GPU, foliage, terrain and tooling jobs can qualify
-a library for their own runner when a matching retained stage is unavailable. Fork PRs use the same
-host build. The stage requirement is independent of the physics setting. GPU, terrain and
-navigation PRs retain their Bepu defaults. A narrow physics CI filter uses
-`NativePhysicsStageCanary` to require one successful Jolt test before its regular filter.
+Product CI stages verified host parts before building selected physics or world-data tests.
+Release CI uses verified Product CI artifacts for packaging. Standalone GPU, foliage, terrain and
+tooling test jobs can qualify an in-job host library when a retained stage is unavailable.
+Evidence runs that identify a specific GPU producer use its verified artifact.
+On pull requests targeting main, GPU, terrain and navigation use their RID part from the
+Product CI run or an attested retained part resolved by Scope. They keep their normal filters. A narrow CI filter uses the `NativePhysicsStageCanary` trait to
+require one successful Jolt test before applying its regular filter. The PR receipt binds the
+producer run, attempt, job and upload digest to the RID, ABI, digest and path of the native image
+loaded in that canary's test host.
 
 For a local Release test build, `scripts/build-release-tests.sh` uses a supplied
 `KhaozNativeLibPath` first. Otherwise it resolves an explicit `KHAOZ_NATIVE_STAGE`, a verified
 cache entry, or a matching hosted RID part. With CMake, Ninja and a C++ compiler available, it
 can qualify a host library on a hosted miss. The physics-only and physics-plus-worlddata
-qualifiers have separate cache receipts. When a world-data suite is selected, the wrapper stops
-if it cannot provide the required stage. Other suites can fall back to Bepu. Set
-`KE_NATIVE_PHYSICS=1` in the test command to exercise native physics after a successful stage
-resolution.
+qualifiers have separate cache receipts. The wrapper stops if it cannot provide the required
+stage for a physics or world-data suite. Shared physics fixtures always construct a Jolt world.
+Missing or incompatible native physics fails through the typed loader refusal.
 
 ## Verified staging and packaging
 
@@ -1099,9 +1409,8 @@ and one notices file. The package's transitive build target copies the notices f
 published directory that contains its native assets. This includes the publish root for a
 RID-specific publish and the `runtimes/<rid>/native` directories for a portable publish.
 Keep symbols in the stage artifact. Pack verification uses an isolated feed outside the checkout.
-Product CI packs the physics seam and both backends alongside the native package for package-consumer
-smokes. JIT runs the Bepu world first and adds Jolt with `KE_NATIVE_PHYSICS=1`. NativeAOT smokes
-and the published physics probe use Jolt. The default Bepu probe configuration is compile-only in CI.
+Product CI packs the physics seam and Jolt adapter alongside the native package for
+package-consumer smokes. The JIT and NativeAOT smokes and the source physics AOT probe all use Jolt.
 The ordered physics recipe restores at tick 32 on each packaged RID. The gate compares the per-tick
 digest receipts.
 The off-by-default `physics-determinism-trials` manual input runs six replays per RID on the same
@@ -1110,7 +1419,8 @@ package, with two uninterrupted runs and one restore in each worker mode.
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
-a cache miss from matching artifacts on a successful Product CI run. A pull request run counts only
+a cache miss from matching artifacts on a successful Product CI run.
+A pull request run counts only
 when its head repository is this repository, because a fork's pull request runs the fork's workflow
 and its logged checkout and uploads cannot be trusted. If the stage is unavailable,
 dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and
@@ -1124,6 +1434,12 @@ Each selected optional domain declares its required CTest results in `ci/require
 The required GPU roster is independent of CTest registration. Both ABI and driver groups
 must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
+When `render` is selected, driver-free jobs require `render.Abi.Descriptors`, and the staged and
+sanitized Vulkan driver jobs require `render.Device.Lifetime`, `render.Device.FramePacket`,
+`render.Device.Loss` and `render.Device.Gfx`. The managed GPU candidate job also requires the Render3D
+packet digest round trip against the staged native library with the regular Vulkan loader.
+The macOS native suite also runs the graphics fixture on Metal as `render.Metal.Gfx`.
+Its isolated process requires an API validation device and treats validation errors as fatal through teardown.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory
@@ -1143,6 +1459,9 @@ includes, formatting, clang-tidy, generated bindings, the sanitizer build and th
 The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header
 translation unit is excluded only for a vendor-only target, with the expected source and output
 paths and validated forwarding options.
+`Test: native Metal renderer programs` runs the real-bundle warm-up on the Metal candidate inside
+`Test: native-gpu-osx-arm64`, on the Linux-built Render.Tests staged against the current osx-arm64 stage.
+It runs only when the native build ran, so the Metal job adds no macOS build of its own.
 These jobs contribute to `CI passed`.
 
 The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest

@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Security.Cryptography;
@@ -7,6 +8,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
@@ -26,11 +28,14 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
         { "multi-layer-row-bands", "d85b4cfe97c054cc7861df903986a3132d17293087bd91da0577b6d22e42a7d8" },
     };
 
-    [Theory]
-    [MemberData(nameof(Baselines))]
-    public void SerialBakeMatchesNormalizedFullFileBaseline(string fixture, string sha256)
+    public static IEnumerable<object[]> BakeCases => Baselines.Select(row => row.ToArray());
+
+    [Theory, Trait("Category", "NativePhysics")]
+    [MemberData(nameof(BakeCases))]
+    public void SerialBakeMatchesParallelAndReloadedBytes(string fixture, string sha256)
     {
-        BaselineBake first = BuildFixture(fixture), second = BuildFixture(fixture);
+        BaselineBake first = BuildFixture(fixture);
+        BaselineBake second = BuildFixture(fixture, new NavBakeExecution(3));
         Assert.Equal(first.Bake.ProfileNames, second.Bake.ProfileNames);
         foreach (string name in first.Bake.ProfileNames)
             SameGraphBits(first.Bake.GetProfile(name), second.Bake.GetProfile(name));
@@ -38,8 +43,14 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
         Assert.Equal(firstFile, secondFile);
         AssertFixture(fixture, first);
         string actualHash = Convert.ToHexStringLower(SHA256.HashData(firstFile));
-        output.WriteLine($"{fixture}: {actualHash}");
-        Assert.Equal(sha256, actualHash);
+        Assert.Equal(JoltNavigationBakePins.Contact[fixture], actualHash);
+        output.WriteLine($"{fixture} Jolt: {actualHash}. Recorded Bepu: {sha256}");
+        byte[] serialized = ContactBakeFile.Write(first.Bake);
+        GroundNavigationBake loaded = ContactBakeFile.Load(serialized, first.Expectation);
+        Assert.Equal(serialized, ContactBakeFile.Write(loaded));
+        foreach (string name in first.Bake.ProfileNames)
+            SameGraphBits(first.Bake.GetProfile(name), loaded.GetProfile(name));
+        AssertFixture(fixture, new(loaded, first.Expectation));
     }
 
     internal sealed record BaselineBake(GroundNavigationBake Bake, NavBakeExpectation Expectation);
@@ -79,7 +90,7 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
 
     static BaselineBake LowLipBank(NavBakeExecution? execution)
     {
-        using var world = LowLipTraversalTests.LipWorld();
+        using var world = LowLipTraversalTests.LipWorld(PhysicsBackendWorlds.CreateDefault());
         using var context = Context(world);
         return Bake(context, Options, execution, new NavBakeProfile("player", Tuning with { CapsuleRadius = 0.3f }, default));
     }
@@ -97,7 +108,7 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
 
     static BaselineBake WadeOnlyPool(NavBakeExecution? execution)
     {
-        using var world = SwimTraversalProbeTests.PoolWorld();
+        using var world = SwimTraversalProbeTests.PoolWorld(PhysicsBackendWorlds.CreateDefault());
         using var context = Context(world, ContactNavigationWaterTests.PoolHeight, MovementWaterField.Level("world", 0, -4));
         return Bake(context, ContactNavigationWaterTests.PoolOptions, execution,
             new NavBakeProfile("player", Tuning with { Water = new(WaterTraversalMode.WadeOnly) }, default));
@@ -117,7 +128,7 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
 
     static BaselineBake MixedLegacyContact(NavBakeExecution? execution)
     {
-        using var world = GroundTraversalProbeTests.FlatWorld();
+        using var world = GroundTraversalProbeTests.FlatWorld(PhysicsBackendWorlds.CreateDefault());
         var water = MovementWaterField.Level("world", 0.1f, -4);
         using var context = Context(world, water: water, medium: (_, _, _) => new MovementMedium(0.1f, true, 1));
         return Bake(context, Options with { SampleWater = true }, execution,

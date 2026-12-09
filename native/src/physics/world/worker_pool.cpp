@@ -75,6 +75,18 @@ WorldRuntime& runtime() {
     return runtime;
 }
 
+void World::maintain_broad_phase_after_add() {
+    constexpr uint32_t additions_per_maintenance = 32;
+    if (++additions_since_broad_phase_maintenance_ < additions_per_maintenance)
+        return;
+
+    // Jolt inserts individual bodies at the root. A zero-time update maintains one dirty layer without stepping.
+    auto& jobs = runtime_.jobs(KHAOZ_WORKER_SINGLE);
+    for (JPH::uint layer = 0; layer < layers_.GetNumBroadPhaseLayers(); ++layer)
+        physics_.Update(0.0f, 1, &scratch_, &jobs);
+    additions_since_broad_phase_maintenance_ = 0;
+}
+
 khaoz_status World::update(float dt, uint32_t collision_steps) {
     const std::lock_guard admission(runtime_.step_admission);
     const fp::FpScope fp;

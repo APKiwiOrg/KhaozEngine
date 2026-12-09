@@ -132,25 +132,8 @@ local, hosted, paid or stress invocation follows automatically from passing head
 
 ## Hosted physics rebase diagnostic
 
-The separate `physics-rebase-perf.yml` CPU lane runs on `main` every Monday at 04:37 UTC and on
-`workflow_dispatch` against the ref it is started on. It checks out its event's own commit, so the summary
-always describes the commit the run names. It uses only GitHub-hosted `ubuntu-24.04`, follows the isolated
-hosted bench pattern, and is outside the solution, push/PR workflows and merge/release gates. It needs no
-GPU or paid runner. Dispatch it with `gh workflow run physics-rebase-perf.yml --ref <branch>`.
-
-`tools/Physics.Rebase.Perf.Tests` shares the warmed resident fixture with the deterministic Game.Tests guards:
-25 terrain meshes, 2,000 prop statics and 200 dynamics. It retains five interleaved samples, each one step
-followed by two round-trip rebases, and takes the median of the five per-sample rebase/step ratios.
-Each rebase duration is half the pair's duration. The fact writes every paired sample and the median ratio
-to the job summary before asserting. A median above 3x fails that job and retains its TRX artifact.
-Exactly 3x passes. A missing, skipped or unmatched measurement also fails. There are no retries or extra samples.
-
-Ordinary Game.Tests keep zero managed allocation, structurally bounded engine refit call counts and the
-prohibition on `Statics.ApplyDescription`, whose overlap activation wakes sleepers. Identical final tree
-state and zero managed allocation cannot expose extra native tree visits within Bepu. Timing covers that
-remaining class without turning scheduler noise into a merge failure again ([#1512](https://github.com/APKiwiOrg/KhaozEngine/issues/1512)).
-The perf project refuses accidental execution outside its dedicated GitHub workflow. Local verification
-builds it and tests only the pure summary/verdict logic, never the timing workload.
+The [physics pipeline](PHYSICS-PIPELINE.md#hosted-physics-rebase-diagnostic) defines the hosted Jolt
+timing method and acceptance bound.
 
 ## Evidence and authorization
 

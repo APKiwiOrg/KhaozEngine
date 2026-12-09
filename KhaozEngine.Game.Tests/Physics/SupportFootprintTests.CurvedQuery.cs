@@ -3,6 +3,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Locomotion.Contacts;
+using KhaozEngine.Tests.Native;
 using Xunit;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
@@ -52,8 +53,8 @@ public partial class SupportFootprintTests
     {
         using var scene = new SupportFootprintScene();
         (PhysicsShape shape, Pose pose, SupportFootprintRequest request) = CurvedQueryRow(stratum);
-        StaticHandle owner = scene.Install(shape, pose);
-        Proof.InstalledPart[] parts = Proof.Installed(scene.World, owner).ToArray();
+        StaticHandle owner = scene.InstallCurvedFixture(shape, pose);
+        Proof.InstalledPart[] parts = scene.CurvedParts(owner).ToArray();
         FootprintOracleMember[] expected = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))
             .OfType<FootprintOracleMember>().OrderBy(p => p.ElementId).ToArray();
         Assert.NotEmpty(expected);
@@ -62,20 +63,20 @@ public partial class SupportFootprintTests
             Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 3);
             StaticHandle wedge = scene.Install(new BoxShape(new(0.1f, 0.1f, 0.3f)),
                 new(new Vector3(0.2f, 0.25f, 0) + Vector3.Transform(new Vector3(0, -0.1f, 0), tilt), tilt));
-            Assert.True(scene.World.SweepCapsule(request.FootProposal.Probe, request.FootProposal.Start,
+            Assert.True(scene.Physics.SweepCapsule(request.FootProposal.Probe, request.FootProposal.Start,
                 -Vector3.UnitY, request.FootProposal.Distance, out SweepHit hit));
             Assert.Equal(wedge, hit.Body);
         }
 
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+        SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
         var coldMembers = (SupportFootprintMember[])members.Clone();
         var coldJoins = (ulong[])joins.Clone();
         SupportFootprintResult warm = default;
         long allocated = AllocationMeasurement.Measure($"{nameof(CurvedFootprintMatchesAllProvedPoseStrata)} {stratum}", () =>
-            warm = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins));
+            warm = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins));
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         SupportFootprintMember[] actual = coldMembers.Take(result.Members).Where(m => m.Static == owner).ToArray();
         Assert.Equal(expected.Length, actual.Length);
@@ -83,26 +84,17 @@ public partial class SupportFootprintTests
         {
             SupportFootprintMember member = actual[i];
             FootprintOracleMember reference = expected[i];
-            var exact = SupportFootprintClosedFormOracle.Measure(parts.Single(p => p.Tangent.ElementId == member.ElementId), request);
+            var part = parts.Single(p => p.Tangent.ElementId == member.ElementId);
             Assert.Equal(reference.Static, member.Static);
             Assert.Equal(reference.ElementId, member.ElementId);
             Assert.Equal(SupportElementKind.Tangent, member.Kind);
             Assert.Equal(reference.HasDiscMaximum, member.HasDiscMaximum);
-            Assert.Equal(exact.Witnesses.Count, member.WitnessCount);
             Assert.InRange(member.WitnessCount, 0, 2);
-            if (exact.Maximum is { } maximum)
-                ContainsCurvedBounds(member.DiscHeightLower, member.DiscHeightUpper, maximum);
-            for (int role = 0; role < member.WitnessCount; role++)
-            {
-                SupportFootprintWitness witness = role == 0 ? member.First : member.Second;
-                var attained = exact.Witnesses[role];
-                Assert.Equal(attained.Role, witness.Role);
-                ContainsCurvedVector(witness.Position, witness.PositionErrorMetres, attained.Position);
-                ContainsCurvedVector(witness.Normal, witness.NormalError, attained.Normal);
-                Assert.True(R.From(witness.UpwardLower) <= attained.Normal.Y.Lower);
-                if (attained.Contribution is { } contribution)
-                    ContainsCurvedContribution(witness, request, contribution);
-            }
+            bool tilted = part.Half != R.Zero && (part.Axis.Y.Lower != R.Zero || part.Axis.Y.Upper != R.Zero) &&
+                (part.Axis.X.Lower != R.Zero || part.Axis.X.Upper != R.Zero ||
+                    part.Axis.Z.Lower != R.Zero || part.Axis.Z.Upper != R.Zero);
+            if (tilted) CheckTiltedMember(member, reference, part, request);
+            else CheckClosedFormMember(member, part, request);
             int index = Array.FindIndex(coldMembers, 0, result.Members,
                 m => m.Static == member.Static && m.ElementId == member.ElementId);
             for (int j = 0; j < result.Members; j++)
@@ -131,11 +123,11 @@ public partial class SupportFootprintTests
         using var scene = new SupportFootprintScene();
         for (int i = 0; i < count; i++)
             scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         SupportFootprintMember[] members = MemberSentinels(256), before = (SupportFootprintMember[])members.Clone();
         ulong[] joins = Enumerable.Repeat(0xDEADBEEFUL, 1024).ToArray(), beforeJoins = (ulong[])joins.Clone();
         var request = Request();
-        SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+        SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
         if (count == 256)
         {
             Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
@@ -152,7 +144,7 @@ public partial class SupportFootprintTests
             Assert.All(joins, word => Assert.Equal(0UL, word));
             SupportFootprintResult warm = default;
             long bytes = AllocationMeasurement.Measure(nameof(CurvedRawCapacityUsesTwoSlots), () =>
-                warm = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins));
+                warm = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins));
             Assert.Equal(CapsuleFeatureStatus.Complete, warm.Status);
             Assert.Equal(512, warm.Witnesses);
             Assert.Equal(0, bytes);
@@ -168,9 +160,29 @@ public partial class SupportFootprintTests
         }
     }
 
+    static void CheckClosedFormMember(SupportFootprintMember member, Proof.InstalledPart part, SupportFootprintRequest request)
+    {
+        var exact = SupportFootprintClosedFormOracle.Measure(part, request);
+        Assert.Equal(exact.Witnesses.Count, member.WitnessCount);
+        if (exact.Maximum is { } maximum)
+            ContainsCurvedBounds(member.DiscHeightLower, member.DiscHeightUpper, maximum);
+        for (int role = 0; role < member.WitnessCount; role++)
+        {
+            SupportFootprintWitness witness = role == 0 ? member.First : member.Second;
+            var attained = exact.Witnesses[role];
+            Assert.Equal(attained.Role, witness.Role);
+            ContainsCurvedVector(witness.Position, witness.PositionErrorMetres, attained.Position);
+            ContainsCurvedVector(witness.Normal, witness.NormalError, attained.Normal);
+            Assert.True(R.From(witness.UpwardLower) <= attained.Normal.Y.Lower);
+            if (attained.Contribution is { } contribution)
+                ContainsCurvedContribution(witness, request, contribution);
+        }
+    }
+
     static void ContainsCurvedBounds(double lower, double upper, B reference)
     {
-        Assert.True(R.From(lower) <= reference.Lower && R.From(upper) >= reference.Upper);
+        Assert.True(R.From(lower) <= reference.Lower && R.From(upper) >= reference.Upper,
+            $"Certified [{lower:R}, {upper:R}], independent [{reference.Lower}, {reference.Upper}].");
     }
 
     static void ContainsCurvedVector(Vector3 value, float error, P reference)
@@ -193,6 +205,45 @@ public partial class SupportFootprintTests
         var contribution = new B(py.Lower < plane.Lower ? py.Lower : plane.Lower,
             py.Upper < plane.Upper ? py.Upper : plane.Upper);
         Assert.True(contribution.Lower <= reference.Lower && contribution.Upper >= reference.Upper);
+    }
+
+    public static TheoryData<float, SupportProposalStatus, bool> JoltUprightCapPositions => new()
+    {
+        { MathF.BitDecrement(0.5f), SupportProposalStatus.InvalidStart, true },
+        { 0.5f, SupportProposalStatus.Miss, true },
+        { MathF.BitIncrement(0.5f), SupportProposalStatus.Miss, false },
+    };
+
+    [Theory, Trait("Category", "Native"), MemberData(nameof(JoltUprightCapPositions))]
+    [Trait("Category", "NativePhysics")]
+    [Trait("Issue", "2097")]
+    public void JoltUprightCapClosedTangencyPublishesTheFootWitness(float x, SupportProposalStatus footVerdict,
+        bool hasCapWitness)
+    {
+        using var scene = new SupportFootprintScene();
+        var fixture = CurvedQueryRow("cylinder-cap-tangent");
+        var owner = scene.Physics.AddStatic(fixture.Shape, fixture.Pose);
+        var request = Request(x: x, radius: fixture.Request.Radius, cosine: fixture.Request.CosMaxSlope);
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
+        var members = new SupportFootprintMember[256];
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, new ulong[1024]);
+
+        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        Assert.Equal(footVerdict, result.FootVerdict.Status);
+        var caps = members.Take(result.Members).Where(member => member.Static == owner && member.ElementId == 1);
+        if (!hasCapWitness)
+        {
+            Assert.DoesNotContain(caps, cap => cap.HasDiscMaximum || cap.WitnessCount != 0);
+            return;
+        }
+        var cap = Assert.Single(caps);
+        Assert.True(cap.HasDiscMaximum);
+        Assert.InRange(.75, cap.DiscHeightLower, cap.DiscHeightUpper);
+        Assert.Equal(1, cap.WitnessCount);
+        Assert.Equal(SupportWitnessRole.Footprint, cap.First.Role);
+        Assert.Equal(new Vector3(.25f, .75f, 0), cap.First.Position);
+        Assert.Equal(Vector3.UnitY, cap.First.Normal);
+        Assert.Equal(1, cap.First.UpwardLower);
     }
 
     static (PhysicsShape Shape, Pose Pose, SupportFootprintRequest Request) CurvedQueryRow(string row)

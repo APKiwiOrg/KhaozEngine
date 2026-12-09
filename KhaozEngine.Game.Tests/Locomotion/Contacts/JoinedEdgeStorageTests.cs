@@ -122,13 +122,13 @@ public sealed class JoinedEdgeStorageTests
     }
 
     static SupportSample Read(FootSupportScene scene, SupportRequestMemo? memo, in FootSupportQuery query) =>
-        FootSupport.Find(null, scene.World, scene.Lease, query, null, memo);
+        FootSupport.Find(null, scene.Physics, scene.Lease, query, null, memo);
 
     static void AssertOverflow(FootSupportScene scene, in FootSupportQuery query, in SupportSample sample)
     {
         Assert.True(sample.Continuity.IsEmpty);
         Assert.Equal(SupportStatus.Walkable, sample.Status);
-        Assert.Equal(FootSupport.Find(null, scene.World, scene.Lease, query), sample);
+        Assert.Equal(FootSupport.Find(null, scene.Physics, scene.Lease, query), sample);
         Assert.Equal(0, sample.Joined.Count);
     }
 }

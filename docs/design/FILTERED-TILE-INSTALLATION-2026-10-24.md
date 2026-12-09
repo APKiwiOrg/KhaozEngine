@@ -130,7 +130,7 @@ snapshot. Editing a retained callback closure or continuing to edit a builder ca
 and the accepted static revision under the complete source's exclusive writer, then advances it once per nonempty batch.
 
 A lease from another physical source is Invalid even when world ids and integer handle values match.
-A raw static-geometry mutation makes the registration Unresolved. Bepu's existing static-generation
+A raw static-geometry mutation makes the registration Unresolved. Jolt's static-generation
 authentication intentionally survives simulation ticks and origin rebases. Sources without a separate static
 generation retain the existing stricter read-generation rule. Do not replace these rules with equality against
 an installation-time geometry generation or silently refresh an old registration.

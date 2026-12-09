@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.Gpu
     /// <c>_log.Warn</c> and <c>_log.Error</c> in the pump was a no-op on every leg. The <c>strict</c> tier was
     /// unaffected, because its latch and its throw are counters rather than log calls, but WARNING-severity
     /// messages never fail anything by design, which makes the artifact the only place they are ever read. The
-    /// <c>gpu-vulkan-sync</c> tier exists to surface exactly those, and it was surfacing them into a no-op.
+    /// <c>gpu-vulkan-sync.yml</c> tier exists to surface exactly those, and it was surfacing them into a no-op.
     /// </para>
     /// <para>
     /// CONFIGURED EXACTLY ONCE PER PROCESS, AND NEVER FROM A TEST. This is a hard rule for this assembly and the
@@ -76,7 +76,7 @@ namespace KhaozEngine.Tests.Gpu
     /// </para>
     /// <para>
     /// It covers BOTH tiers because both run this assembly. The matrix leg's <c>strict</c> run and the
-    /// <c>gpu-vulkan-sync</c> job's <c>sync</c> run are two <c>dotnet test</c> invocations over the same
+    /// <c>gpu-vulkan-sync.yml</c> run are two <c>dotnet test</c> invocations over the same
     /// solution, differing in filter and in the value of the lever, so there is no second entry point to treat
     /// separately.
     /// </para>
@@ -124,7 +124,7 @@ namespace KhaozEngine.Tests.Gpu
         /// <para>
         /// A LOG WITH NO VALIDATION LINES IN IT IS AMBIGUOUS, and this is the line that resolves it. Zero
         /// validation messages is what a genuinely clean sweep looks like AND what a log looks like when its
-        /// producer is gone, which is the property the <c>gpu-vulkan-sync</c> gate step already prints a count
+        /// producer is gone, which is the property the <c>gpu-vulkan-sync.yml</c> gate step already prints a count
         /// for. This says the sink existed on the run being read, so the two are tellable apart from the artifact
         /// alone rather than from a reader's memory of which release wired it up.
         /// </para>

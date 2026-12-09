@@ -3,7 +3,11 @@
 
 #include "common/fp_scope.hpp"
 #include "physics/dynamics/rigid_speed.hpp"
+#include "physics/shapes/hull_contact_frame.hpp"
 
+#include <Jolt/Core/ByteBuffer.h>
+
+#include <Jolt/AABBTree/TriangleCodec/TriangleCodecIndexed8BitPackSOA4Flags.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -14,8 +18,11 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 
+#include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
+#include <unordered_set>
 
 namespace khaoz::physics {
 namespace {
@@ -26,6 +33,35 @@ bool valid_range(uint32_t total, uint32_t first, uint32_t count) { return first 
 
 bool valid_bounds(const JPH::AABox& bounds) {
     return bounds.IsValid() && finite(from_vec(bounds.mMin)) && finite(from_vec(bounds.mMax));
+}
+
+using MeshTriangleKey = std::array<std::array<uint32_t, 3>, 3>;
+
+struct MeshTriangleHash {
+    size_t operator()(const MeshTriangleKey& key) const { return size_t(JPH::HashBytes(key.data(), sizeof(key))); }
+};
+
+MeshTriangleKey mesh_triangle_key(khaoz_vec3 a, khaoz_vec3 b, khaoz_vec3 c) {
+    const auto bits = [](float value) { return value == 0 ? 0u : std::bit_cast<uint32_t>(value); };
+    const auto point = [bits](khaoz_vec3 p) { return std::array{bits(p.x), bits(p.y), bits(p.z)}; };
+    MeshTriangleKey key{point(a), point(b), point(c)};
+    std::rotate(key.begin(), std::min_element(key.begin(), key.end()), key.end());
+    return key;
+}
+
+bool mesh_triangle_has_area(khaoz_vec3 a, khaoz_vec3 b, khaoz_vec3 c) {
+    const std::array ab{double(b.x) - a.x, double(b.y) - a.y, double(b.z) - a.z};
+    const std::array ac{double(c.x) - a.x, double(c.y) - a.y, double(c.z) - a.z};
+    for (size_t axis = 0; axis < 3; ++axis) {
+        const auto i = (axis + 1) % 3;
+        const auto j = (axis + 2) % 3;
+        const double left = ab[i] * ac[j], right = ab[j] * ac[i];
+        if (std::abs(left - right) > (4 * std::numeric_limits<double>::epsilon()) * (std::abs(left) + std::abs(right)))
+            return true;
+    }
+    const auto origin = exact(to_vec(a));
+    const auto normal = cross(exact(to_vec(b)) - origin, exact(to_vec(c)) - origin);
+    return normal.x.sign() != 0 || normal.y.sign() != 0 || normal.z.sign() != 0;
 }
 
 JPH::RefConst<JPH::Shape> cook_mesh(std::span<const khaoz_vec3> points, std::span<const uint32_t> indices,
@@ -42,12 +78,29 @@ JPH::RefConst<JPH::Shape> cook_mesh(std::span<const khaoz_vec3> points, std::spa
     settings.mTriangleVertices.reserve(points.size());
     for (const auto point : points)
         settings.mTriangleVertices.emplace_back(point.x, point.y, point.z);
-    settings.mIndexedTriangles.reserve(indices.size() / 3);
-    for (size_t i = 0; i < indices.size(); i += 3)
-        settings.mIndexedTriangles.emplace_back(indices[i], indices[i + 2], indices[i + 1], 0, uint32_t(i / 3));
-
-    settings.Sanitize();
-    if (settings.mIndexedTriangles.size() != indices.size() / 3) {
+    const size_t count = indices.size() / 3;
+    settings.mIndexedTriangles.reserve(count);
+    std::unordered_set<MeshTriangleKey, MeshTriangleHash> unique;
+    unique.reserve(count);
+    std::vector<bool> expected(count);
+    for (size_t id = 0; id < count; ++id) {
+        const auto ia = indices[3 * id], ib = indices[3 * id + 1], ic = indices[3 * id + 2];
+        const auto a = points[ia], b = points[ib], c = points[ic];
+        if (!mesh_triangle_has_area(a, b, c) || !unique.insert(mesh_triangle_key(a, b, c)).second)
+            continue;
+        settings.mIndexedTriangles.emplace_back(ia, ic, ib, 0, uint32_t(id));
+        expected[id] = true;
+    }
+    if (settings.mIndexedTriangles.empty()) {
+        refusal = KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS;
+        return {};
+    }
+    const JPH::TriangleCodecIndexed8BitPackSOA4Flags::ValidationContext packed(settings.mIndexedTriangles,
+                                                                               settings.mTriangleVertices);
+    if (std::any_of(settings.mIndexedTriangles.begin(), settings.mIndexedTriangles.end(),
+                    [&settings, &packed](const auto& triangle) {
+                        return triangle.IsDegenerate(settings.mTriangleVertices) || packed.IsDegenerate(triangle);
+                    })) {
         refusal = KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS;
         return {};
     }
@@ -57,10 +110,12 @@ JPH::RefConst<JPH::Shape> cook_mesh(std::span<const khaoz_vec3> points, std::spa
         return {};
     }
     const auto* mesh = static_cast<const JPH::MeshShape*>(result.Get().GetPtr());
-    if (mesh->GetCenterOfMass() != JPH::Vec3::sZero() || !audit_mesh(*mesh, points, indices, geometry, max_error)) {
-        refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
+    refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
+    if (mesh->GetCenterOfMass() != JPH::Vec3::sZero() ||
+        !audit_mesh(*mesh, points, indices, std::move(expected), settings.mIndexedTriangles.size(), geometry, max_error,
+                    refusal))
         return {};
-    }
+    refusal = KHAOZ_SHAPE_REFUSAL_NONE;
     return mesh;
 }
 
@@ -319,7 +374,7 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
             for (uint32_t i = 0; i < manifest.feature_count; ++i)
                 manifest.vertex_entries += hull.GetNumVerticesInFace(i);
         } else if (mesh) {
-            manifest.feature_count = leaf.index_count / 3;
+            manifest.feature_count = uint32_t(geometry->triangles.size());
         } else if (row.kind == KHAOZ_SHAPE_BOX) {
             manifest.feature_count = 6;
         } else if (row.kind == KHAOZ_SHAPE_CYLINDER) {
@@ -340,6 +395,7 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
             refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
             return KHAOZ_ERROR_UNSUPPORTED;
         }
+        geometry->box_faces.include(leaf);
         row.pose = represented;
     }
     geometry->source.leaves.assign(desc.leaves, desc.leaves + desc.leaf_count);
@@ -354,7 +410,7 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
 void UnassignedBodyDeleter::operator()(JPH::Body* body) const noexcept { bodies->DestroyBodyWithoutID(body); }
 
 UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install,
-                          const khaoz_rigid_motion* initial) {
+                          const khaoz_rigid_motion* initial, BodyPoseSource source) {
     const fp::FpScope fp;
     const auto motion = motion_type(install.mobility);
     if (!valid_body_install(install))
@@ -364,8 +420,9 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
             .status = KHAOZ_ERROR_UNSUPPORTED, .reason = static_cast<uint32_t>(KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE)}};
 
     const auto layer = motion == JPH::EMotionType::Static ? static_layer : moving_layer;
-    JPH::BodyCreationSettings settings(shape.solver.GetPtr(), to_vec(install.pose.position),
-                                       to_quat(install.pose.orientation).Normalized(), motion, layer);
+    const auto orientation = to_quat(install.pose.orientation);
+    const auto rotation = source == BodyPoseSource::authored ? orientation.Normalized() : orientation;
+    JPH::BodyCreationSettings settings(shape.solver.GetPtr(), to_vec(install.pose.position), rotation, motion, layer);
     settings.mFriction = install.friction;
     settings.mRestitution = install.restitution;
     settings.mUserData = install.logical_id;
@@ -443,6 +500,7 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
 
     auto& solver = physics_.GetBodyInterface();
     auto staged = stage_body(solver, shape, install, initial);
+    auto placement = std::make_shared<InstallPlacement>(certify_install_placement(shape, install, *staged, origin_));
     bodies_.reserve_new_slots(slots.new_slots());
     logical_ids_.reserve(logical_ids_.size() + 1);
     const bool partitioned = !shape.geometry->partitions.empty();
@@ -459,12 +517,13 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
         const auto* body = staged.release();
         const auto id = body->GetID();
         body_order_.added(id);
-        const auto token =
-            bodies_.insert({id, install.logical_id, shape, install.layer_mask,
-                            initial ? initial->sleep_threshold : -1.0f, install.mass, next_body_order_++});
+        const auto token = bodies_.insert({id, install.logical_id, shape, install.layer_mask,
+                                           initial ? initial->sleep_threshold : -1.0f, install.mass, next_body_order_++,
+                                           std::move(placement)});
         if (token != reserved)
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
         solver.AddBody(id, initial ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+        maintain_broad_phase_after_add();
         if (partitioned)
             partitioned_bodies_.push_back(
                 {install.logical_id, install.pose, body->GetCenterOfMassPosition(), body->GetRotation()});

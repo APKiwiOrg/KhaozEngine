@@ -6,15 +6,11 @@ using System.Threading.Tasks;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
-/// <summary>A borrowed movement view that forwards every query to a Bepu view and declares no concurrent reads.
-/// <see cref="Fault"/> sees each capsule query's local start position and displacement and may throw. It must be a
-/// pure function of those inputs so its failures do not depend on the schedule. A <paramref name="sourceWorld"/> names a
-/// forwarding world the view reports as its source instead of the inner view's.</summary>
+/// <summary>Forwards a borrowed query view while disabling concurrent reads for scheduled fault tests.</summary>
 internal class ForwardingQueryView(IPhysicsWorldQueryView inner, IPhysicsWorld? sourceWorld = null)
     : PhysicsForwarder(inner), IPhysicsWorldQueryView,
     IPhysicsQueryLeaseSource, IPhysicsCapsuleGeometryQueries, IPhysicsCapsuleFeatures, IPhysicsSupportNeighborhood,
@@ -135,18 +131,18 @@ internal sealed class SmallStairScene : IDisposable
             Box(world, builder, "left", new(-4, 0, -2), new(0, 0.1875f, 2));
             Box(world, builder, "right", new(0, 0.34375f, -2), new(4, 0.375f, 2));
         });
-        _inner = _scene.Physics.CreateQueryViewExcludingStatics(_scene.Registration.ExcludedStatics.ToArray());
+        _inner = _scene.World.CreateQueryViewExcludingStatics(_scene.Registration.ExcludedStatics.ToArray());
         View = concurrentView ? new ConcurrentForwardingQueryView(_inner) { Fault = fault }
             : new ForwardingQueryView(_inner) { Fault = fault };
         Context = new GroundMoveContext((x, z) =>
         {
             Interlocked.Increment(ref _heightReads);
             return _scene.Height(x, z);
-        }, _scene.Normal, _scene.Physics, null, null, View, water,
+        }, _scene.Normal, _scene.World, null, null, View, water,
             _scene.Registration, MovementBoundary.Rectangle(-20, -20, 20, 20));
     }
 
-    internal BepuPhysicsWorld Physics => _scene.Physics;
+    internal IPhysicsWorld Physics => _scene.World;
     internal ForwardingQueryView View { get; }
     internal GroundMoveContext Context { get; }
 

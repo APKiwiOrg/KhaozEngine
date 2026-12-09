@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
@@ -7,7 +8,6 @@ using KhaozEngine.MapDoc.Physics;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Support;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using Xunit;
 
@@ -21,7 +21,7 @@ public class MapPhysicalRelationsTests
     public void StackedCave_LineOfSightAndClearanceKeepLevelsDistinct()
     {
         var f = NativeWorldFixtures.StackedCave();
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(NativeWorldFixtures.BuildStackedCave(), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -35,7 +35,7 @@ public class MapPhysicalRelationsTests
     public void Doorway_JambBlocksWithItsOwner_OpeningIsClear_OutsideIsUnknown()
     {
         var f = NativeWorldFixtures.Doorway(0.371f, 1.137f);
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(MapWorldBuilder.Build(f.Document, f.Assets, NativeWorldFixtures.Options()), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -52,8 +52,8 @@ public class MapPhysicalRelationsTests
     public void CaveFloorCeilingSupportAndPick_AgreeOnBothHeads()
     {
         var f = NativeWorldFixtures.StackedCave();
-        using var clientPhysics = new BepuPhysicsWorld();
-        using var serverPhysics = new BepuPhysicsWorld();
+        using var clientPhysics = PhysicsBackendWorlds.CreateDefault();
+        using var serverPhysics = PhysicsBackendWorlds.CreateDefault();
         using var client = MapPhysicsRegistration.Register(NativeWorldFixtures.BuildStackedCave(), clientPhysics);
         using var server = MapPhysicsRegistration.Register(NativeWorldFixtures.BuildStackedCave(), serverPhysics);
         using var cl = ((IPhysicsQueryLeaseSource)clientPhysics).AcquireQueryReadLease();
@@ -75,7 +75,7 @@ public class MapPhysicalRelationsTests
     public void FarRegion_RelationsHoldAfterAWholeMetreRebase()
     {
         var f = NativeWorldFixtures.StackedCaveAt(30_000f, -30_000f);
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         physics.Rebase(new Vector3(30_000f, 0f, -30_000f));
         using var reg = MapPhysicsRegistration.Register(f.Build(), physics);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -99,7 +99,7 @@ public class MapPhysicalRelationsTests
     [Fact]
     public void DisposedRegistration_RefusesBothRelations()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         reg.Dispose();
@@ -112,7 +112,7 @@ public class MapPhysicalRelationsTests
     [Fact]
     public void PathStartingInToleratedContact_MayLeaveTheWall()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -123,7 +123,7 @@ public class MapPhysicalRelationsTests
     [Fact]
     public void PathStartingInToleratedContact_MayLeaveTheWallAfterAZeroLengthStep()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -134,7 +134,7 @@ public class MapPhysicalRelationsTests
     [Fact]
     public void WallSlideInToleratedContact_IsClearHoweverThePathIsSplit()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -145,7 +145,7 @@ public class MapPhysicalRelationsTests
     [Fact]
     public void PathStartingInToleratedContact_MayNotEnterTheWall()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -156,7 +156,7 @@ public class MapPhysicalRelationsTests
     [Fact]
     public void PenetrationDeeperThanTolerance_BlocksAtTheStart()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -167,7 +167,7 @@ public class MapPhysicalRelationsTests
     [Fact]
     public void PathEndingDeeperThanTolerance_IsBlockedHoweverItIsSplit()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -185,7 +185,7 @@ public class MapPhysicalRelationsTests
     [Fact]
     public void MiddlePointDeeperThanTolerance_BlocksAtTheDistanceTravelledToIt()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -199,7 +199,7 @@ public class MapPhysicalRelationsTests
     [Fact]
     public void ClearancePathOutsideOneTo64Points_Throws()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -210,22 +210,21 @@ public class MapPhysicalRelationsTests
     [Fact]
     public void ForeignAndStaleLeases_Throw()
     {
-        using var physics = new BepuPhysicsWorld();
-        using var other = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
+        using var other = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         using (var foreign = ((IPhysicsQueryLeaseSource)other).AcquireQueryReadLease())
             Assert.Throws<ArgumentException>(() => r.LineOfSight(foreign, At(0f, 1f, 2f), At(0f, 1f, -2f)));
         var stale = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
         stale.Dispose();
-        Assert.Equal(nameof(IPhysicsQueryLease),
-            Assert.Throws<ObjectDisposedException>(() => r.LineOfSight(stale, At(0f, 1f, 2f), At(0f, 1f, -2f))).ObjectName);
+        Assert.Throws<ObjectDisposedException>(() => r.LineOfSight(stale, At(0f, 1f, 2f), At(0f, 1f, -2f)));
     }
 
     [Fact]
     public void OutOfBoundsIntermediateClearancePoint_IsUnknown()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
@@ -236,7 +235,7 @@ public class MapPhysicalRelationsTests
     [Fact]
     public void LineOfSightHitWithinToleranceOfTheEnd_IsUnknown()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var reg = MapPhysicsRegistration.Register(Wall(), physics);
         var r = new MapPhysicalRelations(reg);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();

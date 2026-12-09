@@ -1,10 +1,11 @@
 // Real installed support neighborhoods feed the certification. Wider enclosures below remain truthful supersets
 // of actual output, so they must widen the certified interval or drop the member, never narrow it or invent support.
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using static KhaozEngine.Tests.Movement.CornerFeatureOracle;
 using Xunit;
 
@@ -128,7 +129,9 @@ public class SupportCertificationTests
     {
         using var scene = new CornerFeatureControlScene("open");
         Neighborhood neighborhood = Query(scene);
-        Assert.Throws<InvalidOperationException>(() => Certify(scene, scene.World, neighborhood));
+        var refusal = Assert.Throws<PhysicsEvidenceCurrentnessException>(() =>
+            Certify(scene, (IPhysicsSupportNeighborhood)scene.World, neighborhood));
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver, refusal.Reason);
     }
 
     [Fact]
@@ -199,20 +202,21 @@ public class SupportCertificationTests
     [Fact]
     public void SteepFaceInteriorIsSteepNotRefused()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         // Rotating 60 degrees about Z tilts the top face normal to (-sin 60, cos 60, 0).
         Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 3f);
         StaticHandle box = world.AddStatic(new BoxShape(new Vector3(2, 0.5f, 2)), new Pose(Vector3.Zero, tilt));
         var capsule = new CapsuleShape(0.25f, 0.5f);
         Vector3 top = Vector3.Transform(new Vector3(0, 0.5f, 0), tilt);
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Assert.True(world.SweepCapsule(capsule, Pose.At(new Vector3(top.X, 3, top.Z)), -Vector3.UnitY, 5,
             out SweepHit hit, QueryFilter.StaticsOnly));
         Assert.Equal(box, hit.Body);
         Pose settled = Pose.At(new Vector3(top.X, 3 - hit.Distance, top.Z));
-        Neighborhood neighborhood = Query(world, lease, capsule, settled);
+        var neighborhoods = (IPhysicsSupportNeighborhood)world;
+        Neighborhood neighborhood = Query(neighborhoods, lease, capsule, settled);
         var contributions = new SupportContribution[Capacity];
-        int count = SupportCertification.CertifyNeighborhood(world, lease, neighborhood.Result,
+        int count = SupportCertification.CertifyNeighborhood(neighborhoods, lease, neighborhood.Result,
             neighborhood.Elements, neighborhood.Joins, Axis(settled), CosMaxSlope, contributions);
         Assert.Equal(neighborhood.Result.Elements, count);
         SupportContribution contribution = Assert.Single(contributions[..count],

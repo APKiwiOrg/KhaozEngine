@@ -187,6 +187,13 @@ internal static class SupportGateCostScenes
         return scene;
     }
 
+    internal static SupportFootprintScene AuthoredFlat(string kind)
+    {
+        var scene = new SupportFootprintScene();
+        Flat(scene, kind, -4, 4, 0);
+        return scene;
+    }
+
     static void Flat(SupportFootprintScene scene, string kind, float x0, float x1, float y)
     {
         PhysicsShape shape;
@@ -210,7 +217,7 @@ internal static class SupportGateCostScenes
             else shape = new BoxShape(half);
             pose = Pose.At(new((x0 + x1) / 2, y - 1, 0));
         }
-        scene.Install(shape, pose);
+        SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, pose);
     }
 
     internal static FootprintOracleSupport Expected(SupportFootprintScene scene, SupportCostRow row, bool guarded) =>

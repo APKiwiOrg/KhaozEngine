@@ -107,9 +107,11 @@ khaoz_status khaoz::vulkan::legacy::commands_set_framebuffer(khaoz_gpu_handle ow
                                                              const khaoz_gpu_attachment_store_desc* stores,
                                                              khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
-    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
+    return with_commands({owner, commands}, refusal, [&](auto& device, auto&) {
         const auto work = require_recording(owner, commands);
-        const auto target = registry().get<framebuffer>(owner, id, KHAOZ_GPU_KIND_FRAMEBUFFER);
+        const auto target = device.resolve_framebuffer(id);
+        if (target->presentation != nullptr)
+            device.require_current_frame(*work, commands);
         attachment_stores actions{};
         if (stores != nullptr) {
             const auto& request = descriptor(stores);

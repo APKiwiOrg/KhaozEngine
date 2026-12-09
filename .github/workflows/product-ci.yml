@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, unlabeled]
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -15,14 +18,19 @@ on:
         default: false
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('product-ci-pr-{0}', github.event.pull_request.number) || format('product-ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 &&
+        format('product-ci-pr-{0}', github.event.pull_request.number) ||
+        github.event_name == 'merge_group' && format('product-ci-queue-{0}', github.event.merge_group.head_sha) ||
+        format('product-ci-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 }}
 
 permissions:
   contents: read
 
 jobs:
   scope:
+    if: github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch'
     name: Scope
     runs-on: ubuntu-26.04
     timeout-minutes: 11
@@ -43,49 +51,81 @@ jobs:
       native-domains: ${{ steps.native-domains.outputs.domains }}
       native-matrix: ${{ steps.native-recipe.outputs.matrix }}
       native-llvm: ${{ steps.native-recipe.outputs.llvm }}
+      pr-gpu: ${{ steps.plan.outputs.pr-gpu }}
+      pr-terrain: ${{ steps.plan.outputs.pr-terrain }}
+      pr-nav: ${{ steps.plan.outputs.pr-nav }}
+      pr-tooling: ${{ steps.plan.outputs.pr-tooling }}
+      pr-tooling-suites: ${{ steps.plan.outputs.pr-tooling-suites }}
+      pr-full: ${{ steps.plan.outputs.pr-full }}
+      pr-full-skips: ${{ steps.plan.outputs.pr-full-skips }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.merge_group.head_sha }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
       - name: 'Test: shader package declarations'
         run: python3 -B scripts/check-shader-package-graph.py
       - id: scope
-        uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@b1bed5d207afb9174432e91af30548f2c1e12143
+        uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@7bc449e39fa54008b237ba5f2018ba494e4f4045
+        with:
+          base-events: push merge_group
       - id: tested
         if: >-
           (github.event_name == 'push' || github.event_name == 'schedule') &&
           !startsWith(steps.scope.outputs.reason, 'Full run: the last full run') &&
           !startsWith(steps.scope.outputs.reason, 'Full run: the last passing run could not be read') &&
           !startsWith(steps.scope.outputs.reason, 'Full run: cannot tell which workflow')
-        uses: APKiwiOrg/ci-workflows/.github/actions/ci-tested-tree@b1bed5d207afb9174432e91af30548f2c1e12143
+        uses: APKiwiOrg/ci-workflows/.github/actions/ci-tested-tree@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
           workflow: .github/workflows/product-ci.yml
+      - name: Check landing coverage of the reused tree
+        id: landing-marker
+        if: github.event_name == 'push' && steps.tested.outputs.reuse == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_RUN: ${{ steps.tested.outputs.run-url }}
+        run: |
+          run_id=${TESTED_RUN##*/}
+          if [[ "$run_id" =~ ^[0-9]+$ ]] &&
+            event=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .event) &&
+            [[ "$event" == push || "$event" == merge_group ]]; then
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Resolve build and test roots
         id: plan
         env:
           FULL: ${{ steps.scope.outputs.full }}
           SEGMENTS: ${{ steps.scope.outputs.segments }}
           SCOPE_REASON: ${{ steps.scope.outputs.reason }}
-          TESTED: ${{ steps.tested.outputs.reuse }}
+          TESTED: ${{ github.event_name == 'push' && (steps.landing-marker.outputs.reuse || 'false') || steps.tested.outputs.reuse }}
           TESTED_RUN: ${{ steps.tested.outputs.run-url }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
           SCOPE_EVENT: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
           XDG_CACHE_HOME: ${{ runner.temp }}/scope-native-cache
         run: |
+          pr_args=()
+          if [[ "$SCOPE_EVENT" == pull_request || "$SCOPE_EVENT" == merge_group ]]; then
+            pr_args=(--pr-event-file "$GITHUB_EVENT_PATH")
+          fi
           plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
-            --native-base "$PR_BASE" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON")
+            --native-base "$BASE_SHA" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON" \
+            --tested-tree "${TESTED:-false}" "${pr_args[@]}")
           echo "$SCOPE_REASON"
-          if [[ "$TESTED" != true || $(jq -r '.valid_rules' <<< "$plan") != true ]]; then
+          if [[ $(jq -r '.reuse' <<< "$plan") != true ]]; then
             plan=$(bash scripts/ci-product-physics-stage.sh "$RUNNER_TEMP/physics-retained" <<< "$plan")
           fi
           jq . <<< "$plan"
           {
-            if [[ "$TESTED" == true ]] && jq -e .valid_rules <<< "$plan" > /dev/null; then
+            if jq -e .reuse <<< "$plan" > /dev/null; then
               echo "reuse=true"
-              echo "reason=$SCOPE_REASON. Reused full pass at $TESTED_RUN."
+              if [[ "$TESTED" == true ]]; then
+                echo "reason=$SCOPE_REASON. Reused full pass at $TESTED_RUN."
+              else
+                echo "reason=$SCOPE_REASON. The passing landing run already tested this commit."
+              fi
             else
               echo "reuse=false"
               counts=$(jq -r '"\(.build_roots | length) build roots, \(.test_roots | length) test roots, \(.outside_roots | length) outside roots"' <<< "$plan")
@@ -101,21 +141,50 @@ jobs:
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
             echo "physics=$(jq -r '.physics_rids | length > 0' <<< "$plan")"
             echo "native-test-stage=$(jq -r '.native_test_rids | length > 0' <<< "$plan")"
+            jq -r '.pr_routes | to_entries[] | "pr-\(.key)=\(.value)"' <<< "$plan"
+            echo "pr-tooling-suites=$(jq -c '.pr_tooling_suites' <<< "$plan")"
+            echo "pr-full=$(jq -r '.pr_full' <<< "$plan")"
+            echo "pr-full-skips=$(jq -c '.pr_full_skips' <<< "$plan")"
+            jq -r '(.native_test_rids + .pr_physics_rids + (if .candidate then ["linux-x64", "osx-arm64"] else [] end)) | unique[] | "retained-\(.)=true"' <<< "$plan"
+            echo "retained-proof=$(jq -r '.pr_physics_rids | length > 0' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
+          if [[ "$SCOPE_EVENT" == pull_request || "$SCOPE_EVENT" == merge_group || "$SCOPE_EVENT" == push ]]; then
+            printf '\n### Change validation\n\n' >> "$GITHUB_STEP_SUMMARY"
+            jq -r '.pr_reasons | to_entries[] | "- \(.key): \(.value)"' \
+              <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.native-test-stage == 'true'
+        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-linux-x64 == 'true'
         with:
           name: physics-retained-stage-linux-x64
           path: ${{ runner.temp }}/physics-retained/linux-x64
           if-no-files-found: error
           retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.water == 'true'
+        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-osx-arm64 == 'true'
         with:
           name: physics-retained-stage-osx-arm64
           path: ${{ runner.temp }}/physics-retained/osx-arm64
           if-no-files-found: error
           retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-win-x64 == 'true'
+        with:
+          name: physics-retained-stage-win-x64
+          path: ${{ runner.temp }}/physics-retained/win-x64
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-proof == 'true'
+        with:
+          name: physics-retained-stage-qualification
+          path: ${{ runner.temp }}/physics-retained/qualification
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: ${{ github.run_attempt > 1 }}
       - id: native-domains
         name: Resolve native build domains
         if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'true'
@@ -135,7 +204,7 @@ jobs:
     name: Linux x64 product
     needs: [scope, native-build]
     if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+      ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
           (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 75
@@ -166,7 +235,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: APKiwiOrg/ci-workflows
-          ref: ae32b9aaede81946fdc88a02876d75e70861c728
+          ref: 7bc449e39fa54008b237ba5f2018ba494e4f4045
           path: obj/ci-workflows
           persist-credentials: false
           sparse-checkout: |
@@ -183,6 +252,7 @@ jobs:
           sh scripts/tests/check-fp-control-tests.test.sh
           sh scripts/tests/check-agent-instructions.test.sh
           sh scripts/tests/ci-prior-gate.test.sh
+          python3 -B scripts/tests/ci-prior-pr-verdict.test.py
           sh scripts/tests/build-release-tests.test.sh
           python3 scripts/tests/renderer-tooling-selection.test.py
           python3 scripts/tests/outside-solution-projects.test.py
@@ -219,6 +289,7 @@ jobs:
           python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" \
             --include-candidate-gate --solutions obj/ci-product > "$plan"
           echo "test=$(jq -r '.test_roots | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
+          echo "world-data=$(jq -r '.world_data_tests | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
           for name in sql-catalog sql-accounts sql-server; do
             echo "$name=$(jq -r --arg name "$name" '.overlays | index($name) != null' "$plan")" >> "$GITHUB_OUTPUT"
           done
@@ -232,7 +303,7 @@ jobs:
         with:
           source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
           rid: linux-x64
-          enable-physics: ${{ needs.scope.outputs.physics }}
+          world-data: ${{ steps.plan.outputs.world-data }}
       - name: Build
         id: build
         if: needs.scope.outputs.build == 'true'
@@ -318,7 +389,7 @@ jobs:
     name: macOS ARM64 water
     needs: [scope, native-build]
     if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+      ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
           needs.scope.outputs.water == 'true' &&
           (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: macos-26
@@ -375,7 +446,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.native-matrix) }}
@@ -384,7 +455,23 @@ jobs:
       DOMAINS: ${{ needs.scope.outputs.native-domains }}
       PRESET: ${{ matrix.preset }}
       RID: ${{ matrix.rid }}
+      DESKTOP_PACKAGES: xvfb xauth weston libwayland-egl1
     steps:
+      - name: Start fetching desktop test packages
+        if: runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;')
+        shell: bash
+        run: |
+          # The mirror can stall or crawl, so apt retries on short timeouts and downloads while the build runs
+          # (https://github.com/APKiwiOrg/KhaozEngine/issues/1537).
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "10";' 'APT::Install-Recommends "false";' |
+            sudo tee /etc/apt/apt.conf.d/99-desktop-tests > /dev/null
+          read -ra packages <<< "$DESKTOP_PACKAGES"
+          exec 9> "$RUNNER_TEMP/desktop-packages.lock"
+          flock 9
+          {
+            sudo apt-get update && sudo apt-get install -y --download-only "${packages[@]}" &&
+              touch "$RUNNER_TEMP/desktop-packages.fetched"
+          } > "$RUNNER_TEMP/desktop-packages.log" 2>&1 < /dev/null &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -452,10 +539,13 @@ jobs:
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
       - name: Test X11 and Wayland in separate desktop sessions
         if: runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;')
+        timeout-minutes: 10
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth weston libwayland-egl1
+          flock "$RUNNER_TEMP/desktop-packages.lock" cat "$RUNNER_TEMP/desktop-packages.log"
+          [[ -e "$RUNNER_TEMP/desktop-packages.fetched" ]] || sudo apt-get update
+          read -ra packages <<< "$DESKTOP_PACKAGES"
+          sudo apt-get install -y "${packages[@]}"
           python3 -B native/scripts/test-platform-linux.py "$BUILD_DIR/khaoz_native_tests"
       - name: Build and test macOS
         if: runner.os == 'macOS'
@@ -473,7 +563,7 @@ jobs:
           python3 -B "$build/source/native/scripts/check-native-build-flags.py" "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
             --test-compile-commands "$build/compile_commands.json"
           (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -LE gpu-driver -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
-          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" "--rid=$RID"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -R '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest-cocoa.xml")
             KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/khaoz_native_tests" \
@@ -538,8 +628,9 @@ jobs:
         shell: bash
         run: |
           tar -C "$BUILD_DIR" -cf "$RUNNER_TEMP/gpu-native.tar" \
-            khaoz_native_gpu_tests khaoz_native_tests libkhaoz_gpu_wait_fixture.so gpu-ctest/CTestTestfile.cmake \
-            libkhaoz_gpu_partial_fixture.so libkhaoz_native_stale_abi_fixture.so
+            khaoz_native_gpu_tests khaoz_native_tests khaoz_render_frame_storage_tests \
+            libkhaoz_gpu_wait_fixture.so gpu-ctest/CTestTestfile.cmake \
+            libkhaoz_gpu_partial_fixture.so libkhaoz_gpu_window_fixture.so libkhaoz_native_stale_abi_fixture.so
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: matrix.rid == 'linux-x64'
         with:
@@ -561,8 +652,6 @@ jobs:
           sh "$snapshot/scripts/refresh-third-party.sh" --check
       - name: 'Test: managed native'
         shell: bash
-        env:
-          KE_NATIVE_PHYSICS: ${{ contains(format(';{0};', env.DOMAINS), ';physics;') && '1' || '0' }}
         run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -570,11 +659,59 @@ jobs:
           path: ${{ runner.temp }}/native-stage
           if-no-files-found: error
           retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
+
+  gpu-pr:
+    name: GPU
+    needs: [scope, native-build]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-gpu == 'true' &&
+      (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
+    uses: ./.github/workflows/cross-platform-gpu.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      pr-stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+
+  terrain-pr:
+    name: Terrain format
+    needs: [scope, native-build]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-terrain == 'true' &&
+      (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
+    uses: ./.github/workflows/terrain-format.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      pr-stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+      skip-macos: ${{ needs.scope.outputs.pr-gpu == 'true' }}
+
+  tooling-pr:
+    name: Tooling validation
+    needs: [scope, native-build]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+      (needs.scope.outputs.pr-nav == 'true' || needs.scope.outputs.pr-tooling == 'true')
+    uses: ./.github/workflows/tooling-validation.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      suite: renderer
+      ref: ${{ github.event.merge_group.head_sha || github.sha }}
+      trusted-ref: ${{ github.event.merge_group.head_sha || github.sha }}
+      product-pr: true
+      product-pr-suites: ${{ needs.scope.outputs.pr-tooling-suites }}
+      pr-stage-source: >-
+        ${{ needs.scope.outputs.native == 'false' && 'retained' ||
+            needs.native-build.result == 'success' && 'current' || 'unavailable' }}
 
   native-pack:
     name: 'Package: native'
     needs: [scope, native-build]
-    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    if: github.event.action != 'unlabeled' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
@@ -606,7 +743,6 @@ jobs:
           python3 -B native/scripts/check-native-package.py "$output/feed/KhaozEngine.Native.$version.nupkg" "$stage" "$version" \
             --receipt "$output/receipt.json" | tee -a "$GITHUB_STEP_SUMMARY"
           dotnet pack KhaozEngine.Physics -c Release -o "$KHAOZENGINE_FEED"
-          dotnet pack KhaozEngine.Physics.Bepu -c Release -o "$KHAOZENGINE_FEED"
           dotnet pack KhaozEngine.Physics.Jolt -c Release -o "$KHAOZENGINE_FEED"
           python3 -B scripts/check-shader-package-graph.py --packed-output "$KHAOZENGINE_FEED"
           cp "$stage/inventory.json" "$output/"
@@ -639,7 +775,6 @@ jobs:
     env:
       RID: ${{ matrix.rid }}
       KHAOZ_NATIVE_VERSION: ${{ needs.native-pack.outputs.version }}
-      KE_NATIVE_PHYSICS: ${{ contains(format(';{0};', needs.scope.outputs.native-domains), ';physics;') && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -677,7 +812,7 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -w /src \
             -v "$RUNNER_TEMP/native-package/feed:/feed:ro" -v "$RUNNER_TEMP/native-jit:/out" \
             -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
-            -e KHAOZ_NATIVE_VERSION -e KE_NATIVE_PHYSICS "$SDK_IMAGE" \
+            -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" \
             sh native/smoke/run.sh "$RID" jit /out --headless-linux /lib /usr/lib /usr/local/lib
       - name: 'Test: native package JIT and NativeAOT on hosted runtime'
         shell: bash
@@ -698,7 +833,6 @@ jobs:
           NUGET_PACKAGES="$out/aot-cache" sh native/smoke/run.sh "$RID" aot "$out/aot"
 
       - name: 'Test: packaged physics NativeAOT'
-        if: env.KE_NATIVE_PHYSICS == '1'
         shell: bash
         run: |
           out="$RUNNER_TEMP/physics-aot"
@@ -709,7 +843,7 @@ jobs:
           fi
           export KHAOZ_NATIVE_FEED="$feed" NUGET_PACKAGES="$out/cache"
           dotnet publish KhaozEngine.Physics.AotProbe -c Release -r "$RID" -o "$out/app" \
-            -p:KhaozPhysicsJoltAot=true -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" -p:RestoreConfigFile="$PWD/native/smoke/nuget.config" \
+            -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" -p:RestoreConfigFile="$PWD/native/smoke/nuget.config" \
             --artifacts-path "$out/build"
           mkdir -p "$out/working"
           cd "$out/working"
@@ -717,7 +851,6 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then executable="$executable.exe"; fi
           "$out/app/$executable"
       - name: 'Test: packaged physics trace'
-        if: env.KE_NATIVE_PHYSICS == '1'
         shell: bash
         env:
           TRACE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.physics-determinism-trials && 'repeat' || 'restore' }}
@@ -730,13 +863,12 @@ jobs:
           fi
           KHAOZ_NATIVE_FEED="$feed" bash native/smoke/run-physics-trace.sh "$TRACE_MODE" "$out"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: env.KE_NATIVE_PHYSICS == '1'
         with:
           name: physics-trace-${{ matrix.rid }}
           path: ${{ runner.temp }}/physics-trace/${{ matrix.rid }}.hashes
           if-no-files-found: error
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: env.KE_NATIVE_PHYSICS == '1' && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.physics-determinism-trials
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.physics-determinism-trials }}
         with:
           name: physics-trials-${{ matrix.rid }}
           path: ${{ runner.temp }}/physics-trace/*.json
@@ -838,6 +970,8 @@ jobs:
         run: sh native/scripts/ci-install-lavapipe.sh
       - name: 'Test: native GPU CTest'
         if: needs.scope.outputs.native == 'true'
+        env:
+          DOMAINS: ${{ needs.scope.outputs.native-domains }}
         run: |
           native="$RUNNER_TEMP/gpu-native"
           mkdir -p "$native"
@@ -845,7 +979,7 @@ jobs:
           mv "$native/gpu-ctest/CTestTestfile.cmake" "$native"
           export LD_LIBRARY_PATH="$KHAOZ_GPU_STAGE/lib/linux-x64"
           ctest --test-dir "$native" --timeout 300 --no-tests=error --output-on-failure --output-junit "$native/ctest.xml"
-          python3 -B native/scripts/check-required-tests.py "$native/ctest.xml" --suite ctest-gpu
+          python3 -B native/scripts/check-required-tests.py "$native/ctest.xml" --suite ctest-gpu "--domains=$DOMAINS"
       - name: 'Test: managed GPU candidate'
         if: needs.scope.outputs.native == 'true'
         run: |
@@ -858,6 +992,7 @@ jobs:
             -property:RuntimeIdentifier=linux-x64 -property:KhaozNativeLibPath="$KHAOZ_GPU_STAGE/lib/linux-x64"
           tests="$managed/KhaozEngine.Gpu.Vulkan.Tests.dll"
           export KE_GPU_PARTIAL_NATIVE_LIBRARY="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_partial_fixture.so"
+          export KE_GPU_WINDOW_FIXTURE_LIBRARY="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_window_fixture.so"
           export KE_GPU_STALE_NATIVE_LIBRARY="$RUNNER_TEMP/gpu-native/libkhaoz_native_stale_abi_fixture.so"
           dotnet vstest "$tests" '/TestCaseFilter:Category=Native&VulkanFixture!=Required' \
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=managed.trx'
@@ -888,6 +1023,27 @@ jobs:
             "/TestCaseFilter:$scene|$boundary" \
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-preflight.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-preflight.trx" --suite managed-gpu-render
+
+      - name: 'Test: managed native render packet'
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          packet='FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare'
+          env -u KHAOZ_NATIVE_VULKAN_LOADER dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            "/TestCaseFilter:($packet|FullyQualifiedName~NativeSceneRendererTests.Vulkan|FullyQualifiedName~NativeSceneRendererTests.WarmVulkan)&GpuCandidate=Required" \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-packet.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-packet.trx" --suite managed-gpu-render-packet
+
+      - name: 'Test: native Vulkan renderer programs'
+        env:
+          KE_VULKAN_TEST_PROVIDER: candidate
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          case_filter='FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms'
+          dotnet vstest "$render/KhaozEngine.Render.Tests.dll" "/TestCaseFilter:$case_filter" \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-programs-vulkan.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-programs-vulkan.trx" --suite managed-gpu-render-programs
 
       - name: 'Test: textured Vulkan golden on the control and candidate'
         env:
@@ -928,7 +1084,7 @@ jobs:
         if: needs.scope.outputs.native == 'true'
         run: |
           sh native/scripts/test-sanitized-gpu-driver.sh "$PWD/native/out/build/$SANITIZER_PRESET" \
-            "$RUNNER_TEMP/gpu-results/sanitized-gpu-driver.xml"
+            "$RUNNER_TEMP/gpu-results/sanitized-gpu-driver.xml" "$SANITIZER_DOMAINS"
       - name: 'Test: textured Vulkan golden with ASan and UBSan'
         if: needs.scope.outputs.native == 'true'
         env:
@@ -956,20 +1112,98 @@ jobs:
             '/Logger:trx;LogFileName=textured-sanitized.trx' '/Logger:console;verbosity=detailed'
           python3 -B native/scripts/check-required-tests.py "$results/textured-sanitized.trx" \
             --suite vulkan-textured-candidate
+      - name: 'Test: paired Vulkan renderer with ASan and UBSan'
+        if: needs.scope.outputs.native == 'true'
+        env:
+          KE_GRAPHICS_BACKEND: vulkan-native
+          KE_VULKAN_VALIDATION: strict
+          KE_NATIVE_RENDER_TESTS: '1'
+          KE_VULKAN_TEST_PROVIDER: candidate
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          cmp "$PWD/native/out/build/$SANITIZER_PRESET/libkhaoz_native.so" \
+            "$render/runtimes/linux-x64/native/libkhaoz_native.so"
+          asan="$("$CC" -print-file-name=libclang_rt.asan-x86_64.so)"
+          test -f "$asan"
+          LD_PRELOAD="$asan" ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
+            KE_GOLDEN_EVIDENCE_DIR="$results/paired-evidence" dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName~NativeRendererParityTests' \
+            "/ResultsDirectory:$results" \
+            '/Logger:trx;LogFileName=paired-sanitized.trx' '/Logger:console;verbosity=detailed'
+          python3 -B native/scripts/check-required-tests.py "$results/paired-sanitized.trx" \
+            --suite vulkan-paired-renderer
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
           name: vulkan-textured-results
           path: |
             ${{ runner.temp }}/gpu-results/textured-*.trx
+            ${{ runner.temp }}/gpu-results/paired-sanitized.trx
+            ${{ runner.temp }}/gpu-results/paired-evidence/
             ${{ runner.temp }}/gpu-results/sanitized-gpu-driver.xml
           if-no-files-found: ignore
           retention-days: 7
 
+  native-gpu-osx-arm64:
+    name: 'Test: native-gpu-osx-arm64'
+    needs: [scope, linux, native-build]
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.linux.result == 'success' &&
+          needs.scope.outputs.reuse == 'false' && needs.scope.outputs.candidate == 'true' &&
+          (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
+    runs-on: macos-26
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 15
+    env:
+      KE_NATIVE_TESTS: '1'
+      KE_GPU_TESTS: '1'
+      KE_GRAPHICS_BACKEND: metal-native
+      KE_METAL_TEST_PROVIDER: candidate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-gpu-managed
+          path: ${{ runner.temp }}/gpu-artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.scope.outputs.native == 'true' && 'khaoz-native-stage-osx-arm64' || 'physics-retained-stage-osx-arm64' }}
+          path: ${{ runner.temp }}/native-stage
+      - name: 'Test: managed native render packet on Metal'
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          mkdir -p "$render" "$results"
+          tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-render.tar" -C "$render"
+          project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          dotnet msbuild "$project" -target:StageNativeAssets -property:TargetDir="$render/" \
+            -property:RuntimeIdentifier=osx-arm64 -property:KhaozNativeLibPath="$RUNNER_TEMP/native-stage/lib/osx-arm64" \
+            -property:StageImageCodecAbiFixture=false
+          dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:(FullyQualifiedName~NativeSceneRendererTests.Metal|FullyQualifiedName~NativeSceneRendererTests.WarmMetal)&GpuCandidate=Required' \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-packet.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-packet.trx" --suite managed-metal-render-packet
+      - name: 'Test: native Metal renderer programs'
+        if: needs.scope.outputs.native == 'true'
+        run: |
+          results="$RUNNER_TEMP/gpu-results"
+          dotnet vstest "$RUNNER_TEMP/gpu-render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms' \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-programs-metal.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-programs-metal.trx" --suite managed-gpu-render-programs
+
   native-lint:
     name: 'Test: native-lint'
     needs: scope
-    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    if: github.event.action != 'unlabeled' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -1079,7 +1313,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64]
+    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1099,15 +1333,42 @@ jobs:
       - name: Compare packaged physics traces across RIDs
         if: needs.native-smoke.result == 'success' && contains(format(';{0};', needs.scope.outputs.native-domains), ';physics;')
         run: python3 -B native/scripts/check-physics-traces.py compare "$RUNNER_TEMP/physics-traces"
-      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@b1bed5d207afb9174432e91af30548f2c1e12143
+      - name: Evaluate carried verdict
+        id: carried-verdict
+        if: github.event.action == 'unlabeled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          result=success
+          python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" || result=failure
+          verdict=$(jq -c --arg result "$result" '.["prior-verdict"] = {result: $result}' <<< "$NEEDS")
+          echo "needs=$verdict" >> "$GITHUB_OUTPUT"
+      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
-          needs: ${{ toJSON(needs) }}
+          needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}
           allow-skipped: >-
-            ${{ needs.scope.result == 'success' && format('{0} {1} {2} {3}',
-                needs.scope.outputs.reuse == 'true' && 'linux' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false') && 'water-arm64' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-lint native-pack native-smoke native-smoke-unsupported' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64' || '') || '' }}
-          full: ${{ needs.scope.result == 'success' && needs.scope.outputs.reuse == 'true' && 'false' || needs.scope.outputs.full }}
+            ${{ (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
+                'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 native-gpu-osx-arm64 gpu-pr terrain-pr tooling-pr' ||
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
+                (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-lint native-pack native-smoke native-smoke-unsupported' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64 native-gpu-osx-arm64' || '',
+                (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
+                (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
+                (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
+          allow-skipped-always: >-
+            ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
+                needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
+          full: >-
+            ${{ needs.scope.outputs.reuse == 'true' && 'false' ||
+                contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && (needs.scope.outputs.pr-full || 'false') ||
+                needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
-          scope-reason: ${{ needs.scope.outputs.reason }}
+          scope-reason: >-
+            ${{ needs.scope.outputs.reason || (github.event.action == 'unlabeled' && needs.scope.result == 'skipped' &&
+                'Label removal did not release any validation lanes.') || '' }}

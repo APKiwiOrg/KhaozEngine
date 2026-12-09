@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Locomotion.Contacts.FootSupportScenes;
 
@@ -20,7 +19,6 @@ public partial class ContactControllerTests
                     yield return [row[0], row[1], row[2], degrees, up];
     }
 
-    public static IEnumerable<object[]> SlopeEdgeBackendRows() => PhysicsBackendWorlds.WithBackends(SlopeEdgeRows());
 
     // A slab ramp over x 0 to 2. Uphill walks over its top edge onto a floor 0.1 m below it. Downhill walks off its
     // low end onto a floor 0.1 m below it. Past the top edge the ramp's support is the edge's level height, so the
@@ -30,13 +28,13 @@ public partial class ContactControllerTests
     // r * grade - drop. Whether a ground or signal sample lands on that short plateau depends on the sample grid,
     // so the uphill sum is the drop alone or that step less the drop. Off the low end the switch point between
     // samples is unknown, so a drop may read short (#1354) but never with the wrong sign.
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(SlopeEdgeBackendRows))]
-    public void SlopeEdgesReportDiscBoundaryStepsAndAuthoredDrop(SceneVariant variant, int hz, bool run, float degrees, bool up, bool candidate)
+    [Theory, Trait("Category", "NativePhysics")]
+    [MemberData(nameof(SlopeEdgeRows))]
+    public void SlopeEdgesReportDiscBoundaryStepsAndAuthoredDrop(SceneVariant variant, int hz, bool run, float degrees, bool up)
     {
         // 14 degrees is the reviewer's 0.5 m rise over 2 m.
         float rise = degrees == 30f ? 2 * MathF.Tan(Radians(30)) : 0.5f;
-        var scene = new FootSupportScene(variant, candidate: candidate).Slab("ramp", new Vector3(1, rise / 2, 0), MathF.Atan2(rise, 2),
+        var scene = new FootSupportScene(variant).Slab("ramp", new Vector3(1, rise / 2, 0), MathF.Atan2(rise, 2),
             MathF.Sqrt(4 + rise * rise) / 2, 2);
         if (up) scene.Flat("low", 2, 6, -2, 2, rise - EdgeDrop);
         else scene.Flat("low", -4, 0, -2, 2, -EdgeDrop);

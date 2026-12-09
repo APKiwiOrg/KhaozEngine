@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.Windowing/KhaozEngine.Windowing.csproj" />
     <ProjectReference Include="../KhaozEngine.Gpu/KhaozEngine.Gpu.csproj" />
+    <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
     <!-- Primitives.Color is the canonical RGBA type across the public 3D color API (Scene3D, Material, Palette). -->
     <ProjectReference Include="../KhaozEngine.Primitives/KhaozEngine.Primitives.csproj" />
     <ProjectReference Include="../KhaozEngine.Diagnostics/KhaozEngine.Diagnostics.csproj" />
@@ -28,7 +29,6 @@
     <ProjectReference Include="../KhaozEngine.Render2D/KhaozEngine.Render2D.csproj" />
     <!-- AssetEntry.Collider carries an optional static-collision footprint (ColliderShape). -->
     <ProjectReference Include="../KhaozEngine.Collision/KhaozEngine.Collision.csproj" />
-    <!-- PropCollisionBake/PropCollisionLoader use the physics shape seam (no Bepu dependency). -->
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
   </ItemGroup>
   <ItemGroup>

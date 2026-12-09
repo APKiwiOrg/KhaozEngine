@@ -3,9 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
-using BepuStaticHandle = global::BepuPhysics.StaticHandle;
 using SeamStaticHandle = KhaozEngine.Physics.StaticHandle;
 
 namespace KhaozEngine.Tests.Physics;
@@ -15,12 +13,11 @@ public class PhysicsQueryViewLifecycleTests
     static readonly BoxShape UnitBox = new(new Vector3(0.5f));
     static readonly CapsuleShape Capsule = new(0.3f, 0.9f);
 
-    [Theory]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void InputSnapshotSurvivesArrayMutation(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void InputSnapshotSurvivesArrayMutation()
     {
-        using IPhysicsWorld owner = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         SeamStaticHandle near = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
         SeamStaticHandle far = owner.AddStatic(UnitBox, Pose.At(new Vector3(5f, 0f, 0f)));
         SeamStaticHandle[] requested = { near, near };
@@ -38,21 +35,17 @@ public class PhysicsQueryViewLifecycleTests
         Assert.Equal(near, complete.Body);
     }
 
-    [Theory]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void RemovedExcludedHandleDoesNotExcludeReplacement(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void RemovedExcludedHandleDoesNotExcludeReplacement()
     {
-        using IPhysicsWorld owner = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         SeamStaticHandle excluded = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
-        BepuStaticHandle? backendHandle = owner is BepuPhysicsWorld bepu ? BackendHandle(bepu, excluded) : null;
         using IPhysicsWorldQueryView view = owner.CreateQueryViewExcludingStatics(new[] { excluded });
         owner.RemoveStatic(excluded);
         SeamStaticHandle replacement = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
 
         Assert.NotEqual(excluded, replacement);
-        if (owner is BepuPhysicsWorld replacementOwner)
-            Assert.Equal(backendHandle, BackendHandle(replacementOwner, replacement));
         Assert.True(view.Raycast(Vector3.Zero, Vector3.UnitX, 8f, out RayHit ray));
         Assert.Equal(replacement, ray.Body);
         Assert.True(view.SweepCapsule(Capsule, Pose.Identity, Vector3.UnitX, 8f, out SweepHit sweep));
@@ -60,12 +53,11 @@ public class PhysicsQueryViewLifecycleTests
         Assert.True(view.ComputePenetration(Capsule, Pose.At(new Vector3(2f, 0f, 0f)), out _));
     }
 
-    [Theory]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void EmptySelectionReturnsViewWithOwnerQueryParity(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void EmptySelectionReturnsViewWithOwnerQueryParity()
     {
-        using IPhysicsWorld owner = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
         using IPhysicsWorldQueryView view = owner.CreateQueryViewExcludingStatics(Array.Empty<SeamStaticHandle>());
 
@@ -84,12 +76,11 @@ public class PhysicsQueryViewLifecycleTests
         Assert.Equal(expectedMtv, actualMtv);
     }
 
-    [Theory]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void MissingOrStaleStaticIsRejected(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void MissingOrStaleStaticIsRejected()
     {
-        using IPhysicsWorld owner = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         SeamStaticHandle live = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
         ArgumentException missing = Assert.Throws<ArgumentException>(() =>
             owner.CreateQueryViewExcludingStatics(new[] { live, new SeamStaticHandle(int.MaxValue) }));
@@ -115,10 +106,11 @@ public class PhysicsQueryViewLifecycleTests
     }
 
     [Fact]
+    [Trait("Category", "NativePhysics")]
     public void ViewMutationsCannotTouchOwner()
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
-        using IPhysicsWorld reference = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using IPhysicsWorld reference = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var scene = AddMutationScene(owner);
         var control = AddMutationScene(reference);
         using IPhysicsWorldQueryView view = owner.CreateQueryViewExcludingStatics(Array.Empty<SeamStaticHandle>());
@@ -143,10 +135,11 @@ public class PhysicsQueryViewLifecycleTests
     }
 
     [Fact]
+    [Trait("Category", "NativePhysics")]
     public void ViewDisposalLeavesOwnerUsable()
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
-        using IPhysicsWorld reference = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using IPhysicsWorld reference = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var scene = AddMutationScene(owner);
         var control = AddMutationScene(reference);
         IPhysicsWorldQueryView view = owner.CreateQueryViewExcludingStatics(new[] { scene.Solid });
@@ -173,9 +166,10 @@ public class PhysicsQueryViewLifecycleTests
     }
 
     [Fact]
+    [Trait("Category", "NativePhysics")]
     public void DisposedViewRejectsOperationalCalls()
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var scene = AddMutationScene(owner);
         IPhysicsWorldQueryView view = owner.CreateQueryViewExcludingStatics(Array.Empty<SeamStaticHandle>());
         OwnerState before = CaptureOwner(owner, scene.Moving, scene.JointBody);
@@ -197,9 +191,10 @@ public class PhysicsQueryViewLifecycleTests
     }
 
     [Fact]
+    [Trait("Category", "NativePhysics")]
     public void ViewReadsOwnerOriginAfterRebase()
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3 firstOrigin = new(128f, 0f, -128f);
         owner.Rebase(firstOrigin);
         SeamStaticHandle near = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
@@ -279,16 +274,11 @@ public class PhysicsQueryViewLifecycleTests
         Assert.True(owner.Raycast(Vector3.Zero, Vector3.UnitX, 8f, out RayHit ray));
         owner.GetDynamicVelocity(moving, out Vector3 linear, out Vector3 angular);
         return new OwnerState(ray, owner.GetDynamicPose(moving), owner.GetDynamicPose(jointBody), linear, angular,
-            owner.IsAwake(moving), owner.Origin, ((BepuPhysicsWorld)owner).RegistrationCountsForTests.Statics,
-            ((BepuPhysicsWorld)owner).RegistrationCountsForTests.Dynamics,
-            ((BepuPhysicsWorld)owner).RegistrationCountsForTests.Constraints);
+            owner.IsAwake(moving), owner.Origin);
     }
 
-    static BepuStaticHandle BackendHandle(BepuPhysicsWorld owner, SeamStaticHandle seam) =>
-        new(Assert.Single(owner.ReverseStaticHandlesForTests, pair => pair.Value == seam.Value).Key);
-
     readonly record struct OwnerState(RayHit Ray, Pose MovingPose, Pose JointPose, Vector3 Linear, Vector3 Angular,
-        bool Awake, Vector3 Origin, int StaticCount, int DynamicCount, int ConstraintCount);
+        bool Awake, Vector3 Origin);
 
     sealed class UnsupportedWorld : IPhysicsWorld
     {

@@ -16,8 +16,9 @@ internal static class CapsuleFeatureGeometryQuery
         return Publish(evaluation, receiver, lease, destination, out authoredFeature, authored);
     }
 
-    internal static CapsuleFeatureEvaluation Evaluate(CapsuleFeaturePolyhedron[] leaves, StaticHandle target,
-        CapsuleShape capsule, Pose pose, float maximumSeparationMetres, int faceCapacity, AuthoredSupportOutput authored)
+    internal static CapsuleFeatureEvaluation Evaluate(ReadOnlySpan<CapsuleFeaturePolyhedron> leaves, StaticHandle target,
+        CapsuleShape capsule, Pose pose, float maximumSeparationMetres, int faceCapacity, AuthoredSupportOutput authored,
+        CapsuleFeatureWorkspace? workspace = null)
     {
         FeaturePoint center = FeaturePoint.Exact(pose.Position);
         FeatureNumber half = FeatureNumber.Exact(capsule.Length).Multiply(FeatureNumber.Exact(0.5));
@@ -27,7 +28,8 @@ internal static class CapsuleFeatureGeometryQuery
             return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unresolved);
         FeatureNumber radius = FeatureNumber.Exact(capsule.Radius);
         FeatureNumber band = FeatureNumber.Exact(maximumSeparationMetres);
-        var closest = new CapsuleFeaturePolyhedraClosest(lower, upper, radius.Add(band));
+        var closest = workspace?.Polyhedra ?? new CapsuleFeaturePolyhedraClosest(retainIncidence: true);
+        closest.Reset(lower, upper, radius.Add(band));
         foreach (CapsuleFeaturePolyhedron leaf in leaves)
         {
             CapsuleFeatureStatus status = closest.Enumerate(leaf);
@@ -72,7 +74,7 @@ internal static class CapsuleFeatureGeometryQuery
             selected.SquaredDistance, selected.IncidentFaces, selected.Leaf.Normals,
             CapsuleFeatureTopology.MaximumFaces, target, radius, faceCapacity, authored,
             selected.Leaf.AuthoredFaces.Span, selected.Leaf.AuthoredTopology, selected.Leaf.AuthoredId(selected.FeatureId),
-            selected.Leaf.AuthoredHullUnresolved);
+            selected.Leaf.AuthoredHullUnresolved, workspace);
     }
 
     internal static CapsuleFeatureResult Publish(int leafId, int featureId, CapsuleFeatureKind kind,
@@ -105,7 +107,8 @@ internal static class CapsuleFeatureGeometryQuery
         FeaturePoint axisPoint, FeaturePoint geometryPoint, FeatureNumber squaredDistance, int[] incidentFaces,
         FeaturePoint[] normals, int faceIdStride, StaticHandle target, FeatureNumber radius, int faceCapacity,
         AuthoredSupportOutput authored, ReadOnlySpan<int> authoredFaces = default,
-        AuthoredHullAddresses? authoredTopology = null, int? selectedAddress = null, bool incidentUnproved = false)
+        AuthoredHullAddresses? authoredTopology = null, int? selectedAddress = null, bool incidentUnproved = false,
+        CapsuleFeatureWorkspace? workspace = null)
     {
         if (!axisPoint.Within(2048) || !geometryPoint.Within(2048))
             return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unsupported);
@@ -126,10 +129,10 @@ internal static class CapsuleFeatureGeometryQuery
         if (!separation.IsResolved || !width.IsResolved || !WithinCeiling(width.Upper, 10000))
             return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unresolved);
         int required = incidentFaces.Length;
-        if (required is < 1 or > 256)
+        if (required is < 1 or > CapsuleFeatureMesh.MaximumIncidentFaces)
             return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.CapacityExceeded, required);
-        var scratch = new CapsuleIncidentFace[required];
-        Span<int> addresses = stackalloc int[required];
+        var scratch = workspace?.Faces ?? new CapsuleIncidentFace[required];
+        Span<int> addresses = workspace is null ? stackalloc int[required] : workspace.Addresses.AsSpan(0, required);
         for (int i = 0; i < required; i++)
         {
             int id = incidentFaces[i];
@@ -142,12 +145,12 @@ internal static class CapsuleFeatureGeometryQuery
             addresses[i] = authoredTopology is not null ? SupportPolygons.ElementId(leafId, authoredTopology.Feature(id)) :
                 incidentUnproved ? -1 : slot;
         }
-        if (!authoredFaces.IsEmpty) scratch.AsSpan().Sort(addresses, FaceOrder.Instance);
+        if (!authoredFaces.IsEmpty) scratch.AsSpan(0, required).Sort(addresses, FaceOrder.Instance);
         if (faceCapacity < required || !authored.Fits(required))
             return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.CapacityExceeded, required);
         var payload = CapsuleFeatureResult.Unstamped(target, leafId, featureId, kind, axis.Value, geometry.Value,
             normal.Value, separation.Lower, separation.Upper, Math.Max(axis.Error, geometry.Error), normal.Error, required);
-        return new(payload, scratch, authored.Requested ? addresses.ToArray() : null, selectedAddress ?? featureId);
+        return new(payload, scratch, authored.Requested ? workspace?.Addresses ?? addresses.ToArray() : null, selectedAddress ?? featureId);
     }
 
     sealed class FaceOrder : System.Collections.Generic.IComparer<CapsuleIncidentFace>

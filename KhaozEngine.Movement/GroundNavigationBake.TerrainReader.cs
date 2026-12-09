@@ -8,14 +8,14 @@ namespace KhaozEngine.Movement;
 
 public sealed partial class GroundNavigationBake
 {
-    static string? DecodeTerrain(ReadOnlySpan<byte> payload, LoadPlan plan, ReadOnlySpan<byte> identity,
+    static string? DecodeTerrain(ReadOnlySpan<byte> payload, LoadPlan plan, ReadOnlySpan<byte> identity, bool versioned,
         out Vector3 origin, out PhysicsNavColumns? columns, out GroundNavigation[]? profiles, out PhysicsNavDescentEvidence? evidence)
     {
         profiles = null; evidence = null;
         var reader = new NavBakeReader(payload);
         if (DecodeColumns(ref reader, plan, out origin, out columns) is { } problem) return problem;
         if (!reader.TryReadInt32(out int length) || !reader.TryReadBytes(length, out var geometry)) return "Terrain evidence is truncated.";
-        evidence = TerrainEvidenceDecoder.Decode(geometry, plan.Options, columns!);
+        evidence = TerrainEvidenceDecoder.Decode(geometry, plan.Options, columns!, versioned);
         var result = new GroundNavigation[plan.Profiles.Length];
         var scratch = new LayerScratch(new bool[plan.Cells], new bool[plan.Cells], new float[plan.Cells], new byte[plan.Cells], new float[plan.Cells]);
         for (int i = 0; i < result.Length; i++)
@@ -23,7 +23,7 @@ public sealed partial class GroundNavigationBake
             if (!reader.TryReadInt32(out int bytes) || !reader.TryReadBytes(bytes, out var data) ||
                 !reader.TryReadInt32(out int factBytes) || !reader.TryReadBytes(factBytes, out var facts) ||
                 !reader.TryReadBytes(32, out var digest)) return "Terrain profile is truncated.";
-            if (!TerrainWorkload.Digest(identity, geometry, plan.Profiles[i].Name, data, facts).AsSpan().SequenceEqual(digest))
+            if (!TerrainWorkload.Digest(identity, geometry, plan.Profiles[i].Name, data, facts, versioned).AsSpan().SequenceEqual(digest))
                 return "The frozen terrain workload does not match.";
             if (DecodeTerrainProfile(data, facts, plan, plan.Profiles[i], columns!, scratch, evidence, out var navigation) is { } failed) return failed;
             result[i] = navigation!;

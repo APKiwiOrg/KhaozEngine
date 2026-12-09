@@ -6,10 +6,10 @@ using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
 using KhaozEngine.MapDoc;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.MapDoc.Prefabs;
+using KhaozEngine.Tests.Physics;
 using System.Linq;
 using System.Numerics;
 using System;
@@ -29,7 +29,7 @@ public class MapPrefabWaterWorldTests
     public void FreeDoorway_ProvesPhysicalClearanceOnly(float scale)
     {
         var world = PrefabPhysicsFixtures.Build(PrefabFixtures.Transformed(0.371f, scale, new(10.25f, 5, -3.125f)));
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var registration = MapPhysicsRegistration.Register(world, physics);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
         var relation = new MapPhysicalRelations(registration);
@@ -61,7 +61,7 @@ public class MapPrefabWaterWorldTests
         var options = new MapNavTileOptions(1, "prefab", "physical-clearance-only");
         Assert.Equal(MapNavTiling.Partition(world, grids, options).Select(t => (t.Coord, t.GeometryDigest)),
             MapNavTiling.Partition(reloaded, grids, options).Select(t => (t.Coord, t.GeometryDigest)));
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         physics.Rebase(new(30000, -450, -30000));
         using var registration = MapPhysicsRegistration.Register(reloaded, physics);
         var pose = reloaded.Document.EffectiveResources!.Transforms["Surface:a/floor"];

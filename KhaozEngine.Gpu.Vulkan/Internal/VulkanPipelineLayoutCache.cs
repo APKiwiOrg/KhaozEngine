@@ -184,12 +184,13 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         /// <summary>Destroy every shared handle. Called ONCE, from the device's teardown window, and returns how
         /// many were destroyed.</summary>
-        internal int DestroyAll()
+        internal int DestroyAll(VulkanCloseSequence? close = null)
         {
             lock (_gate)
             {
-                int destroyed = _byContent.Count;
-                foreach (ulong handle in _byContent.Values) _api.DestroyPipelineLayout(handle);
+                int destroyed = 0;
+                foreach (ulong handle in _byContent.Values)
+                    if (VulkanCloseSequence.Release(close, "vkDestroyPipelineLayout", _api.DestroyPipelineLayout, handle)) destroyed++;
                 _byContent.Clear();
                 return destroyed;
             }

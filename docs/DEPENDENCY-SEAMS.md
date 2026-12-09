@@ -57,17 +57,14 @@ are history and are kept: the numbers they pin are still the numbers the goldens
 Changing a documented edge therefore means changing the matching expectation in these tests, so the graph and
 this doc cannot silently drift apart.
 
-The internal `PhysicsFloatingPointControls` reader lives in Physics, the existing common dependency of
-Physics.Bepu and TileWorld.Physics. It reads native arithmetic controls through BCL interop without a
-third-party package, public API or project edge. TileWorld.Physics's internal compatibility facade
-forwards to this single implementation. Both numeric caches can therefore key controls without a
-backend depending on the tile adapter or changing the caller's arithmetic environment.
+The internal `PhysicsFloatingPointControls` reader in Physics uses BCL interop.
+TileWorld.Physics forwards to it so exact water reuse can key the caller's arithmetic controls
+without changing the arithmetic environment or adding a dependency.
 
 The internal `KhaozEngine.Physics.Geometry` namespace holds backend-neutral proof routines for
 certified capsule queries, support neighborhoods, support footprints and static geometry evidence.
-Physics.Bepu and Physics.Jolt use them through their references to Physics. Physics retains zero
-project references. Physics.Bepu owns the managed BepuPhysics binding. Physics.Jolt references
-`KhaozEngine.Physics` and `KhaozEngine.Native`. The native package dependency supplies the RID
+Physics.Jolt uses them through its reference to Physics, which has zero project references.
+The opt-in adapter also references `KhaozEngine.Native`. The native package dependency supplies the RID
 asset with Jolt linked inside the physics domain. Only engine-owned records and tokens cross that ABI.
 
 ## Every seam in the engine
@@ -75,8 +72,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 | Area | Seam (dependency-free) | Backend(s) | Third-party library |
 |---|---|---|---|
 | GPU / rendering | `KhaozEngine.Gpu` (`GpuDeviceContext` + `GpuInterfaces`, `GpuBackendSelector`, `GpuBackendProviders` / `IGpuBackendProvider`, and `GpuRecording`, the mandatory open-recording gate described below). It builds NO device of its own since 18.0.0 | THREE engine-owned native backends, all of which ship outside the seam and all of which are carried by the `Game2D` / `Game3D` umbrellas since 18.0.0: `KhaozEngine.Gpu.D3D11` (`KhaozEngineD3D11.Register()`), `KhaozEngine.Gpu.Vulkan` (`KhaozEngineVulkan.Register()`) and `KhaozEngine.Gpu.Metal` (`KhaozEngineMetal.Register()`), plus any other registered out-of-package provider. `KhaozEngine.Windowing.GpuBackends` registers the running platform's one, and `AppWindow` calls it at boot | The runtime consumes [build-time shader bundles](SHADERS.md). The GPU seam uses Vortice.Direct3D11 for its driver-threading probe. Vortice.Direct3D11 + Vortice.D3DCompiler in the D3D11 backend and Silk.NET.Vulkan (+ its KHR and EXT extension packages) in the Vulkan one. The Metal backend declares NO third-party binding at all: its Objective-C interop is engine-owned `libobjc` and `Metal.framework` P/Invoke. |
-| 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`, value-type shapes/poses/queries, and since the floating-origin release also the default-method `Origin` / `CanRebase` / `Rebase(newOrigin)`, so an existing implementer keeps compiling and correctly reports that it cannot rebase - the seam learns a plain `Vector3`, never a frame type, and keeps its zero project references) | `KhaozEngine.Physics.Bepu` (`BepuPhysicsWorld`, which overrides all three: bulk direct pose writes plus broadphase refits over every allocated body set and the statics, so sleeping bodies, contacts and constraints all survive a shift) | BepuPhysics v2 |
-| Native 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`) | Opt-in `KhaozEngine.Physics.Jolt` references `KhaozEngine.Native` for the [native physics domain](../native/README.md#physics-domain) and its RID assets | Jolt, statically linked into the native runtime |
+| 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`, value-type shapes, poses and queries, and the default-method `Origin`, `CanRebase` and `Rebase` for optional floating-origin support) | Opt-in `KhaozEngine.Physics.Jolt` (`JoltPhysicsWorld`) references `KhaozEngine.Native` for the [native physics domain](../native/README.md#physics-domain) and its RID assets | Jolt, statically linked into the native runtime |
 | Netcode transport | `KhaozEngine.Netcode` (`INetTransport` incl. the default-method `Stats` -> `NetTransportStats`, `LoopbackTransport`). `Send` BORROWS its payload span for the call only, so an implementation that needs the bytes afterwards copies them, which is what lets `NetServer.Broadcast` frame once and hand the same span to every peer. `Disconnect(id, reason)` is implemented by both in-tree transports rather than left to its reason-dropping default | `KhaozEngine.Netcode.LiteNetLib` (fills `Stats` via `EnableStatistics`, passes the span to `NetPeer.Send`, which copies) | LiteNetLib |
 | Persistence | `KhaozEngine.WorldStore` (`IWorldStore`, `InMemoryWorldStore`) | `WorldStore.Sqlite`, `WorldStore.SqlServer`. The SQLite one also references `KhaozEngine.Sqlite` for `SqliteStoreConnection`, the shared unpooled open/gate/dispose lifecycle, and `SqliteSchemaWidening`, which reads declared tables, columns and optional indexes before acquiring and rechecking under a write lock. Schema DDL stays in the store | Microsoft.Data.Sqlite / SqlClient |
 | Durable mutation journal | `KhaozEngine.WorldStore.Journal` (`IMutationJournalStore`, `IMutationJournalMaintenance`, additive `IMutationJournalAgeMaintenance` and `IMutationJournalStreamListing`, immutable values, canonical fingerprints, checked recovery, `InMemoryMutationJournalStore`, and bounded `MutationJournalExecutor`) | `WorldStore.Sqlite.SqliteMutationJournalStore`, `WorldStore.SqlServer.SqlServerMutationJournalStore`. Games own event meanings, reducers, live-state application, projection codecs, and admin authorization | Microsoft.Data.Sqlite / SqlClient only in the provider packages |
@@ -119,6 +115,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 | Player identity | `KhaozEngine.Identity` (`IIdentityProvider`, `IIdentityValidator` + `IdentityValidation` - the three-outcome result of `ValidateDetailedAsync`, so a backend can report a provider outage instead of flattening it onto a refused credential, `ITokenCache` + `FileTokenCache`, `IBrowserLauncher`, `ILoopbackListener`, shared `Interactive.SystemBrowserLauncher` and `Interactive.HttpLoopbackListener` adapters, `IdentitySession` orchestrator, `SessionToken` HMAC, `SignInException` - the shared base a backend's own sign-in failure derives from, so a consumer catches one type across every provider, with its `SignInRefusal` reason, and the `/auth/exchange` wire DTOs `AuthExchangeRequest`, `AuthExchangeResponse` and `AuthExchangeStatuses` a client and an auth service share) | `KhaozEngine.Identity.Oidc` (`OidcClientProvider`, `OidcTokenValidator`, legacy adapter wrappers), `KhaozEngine.Identity.Discord` (`DiscordClientProvider`, `DiscordTokenValidator`) | Microsoft.IdentityModel.Protocols.OpenIdConnect + Microsoft.IdentityModel.JsonWebTokens (Oidc only). Discord backend has no third-party lib (plain HTTP token-introspection call) |
 | Sign-in exchange | `KhaozEngine.Identity.Exchange` (`AuthExchange`, the pure decision behind `/auth/exchange`: any `IIdentityValidator` keyed by provider id, any `IAccountStore`, a signing key of at least `SigningSecret.MinimumBytes`, and the fixed shape, provider deadline, find-or-create, admissible-subject, ban-then-whitelist and mint sequence. `AuthExchangeResult` with `AuthExchangeOutcome` and the log-only `AuthExchangeCause`, `AuthExchangeOptions`, `AuthAdmission.Decide`, and `IAuthExchangePolicy` + `SessionClaims`, the game's display name and token claims hooks, which cannot reorder the gate) | the game's own `IAuthExchangePolicy` (the reference consumer's character shell and v3 persistence key), or the defaults (the tile-grid MMO's provider-subject name fallback and v2). The HTTP handler is `KhaozEngine.Identity.Exchange.AspNetCore`, a separate package over the core (`MapAuthExchange`, `AddAuthExchangeHosting`, `TrustedProxyNetworks`, `AuthExchangeClientKey`), so the core stays testable with no web server | (no extra dep in the core. Engine edges to `Identity`, `Accounts` and `Netcode` only, and no HTTP type. The handler takes the `Microsoft.AspNetCore.App` shared framework through a `FrameworkReference` and no package) |
 | Windowing / input | `AppWindow` in `KhaozEngine.Windowing` reads raw input. Consumers read immutable `InputState` through `InputManager` and `Pointer`, and request rumble through `AppWindow.Rumble`. Both desktop providers expose no stock rumble motors | Silk.NET and GLFW by default. `KE_WINDOW_PROVIDER=native` selects the SDL3 candidate | Windowing uses the internal interop assembly in `KhaozEngine.Native` for the candidate |
+| Native frame packet | `KhaozEngine.Render3D` writes the view, settings, features and draw streams into a reusable pinned arena | The renderer validates and digests the packet and packs shader upload images at prepare | Render3D uses the generated layouts from `KhaozEngine.Native` for the [render ABI](../native/README.md#render-domain) |
 | glTF load | `KhaozEngine.Render3D` `GltfLoader` (returns engine `GltfMesh`/`AnimationClip`/`Skeleton`) | (containment, in loader) | SharpGLTF |
 | Visual image decode | `KhaozEngine.Render2D` `ImageRgba` and `ImageDecodeAdmission` | `RuntimeImageCodec` freezes the [codec selection](../KhaozEngine.Render2D/README.md#visual-image-decoding) at the first decode or codec-specific budget preflight. Native is the default on the four supported desktop RIDs | Render2D references the internal interop assembly in `KhaozEngine.Native` |
 | Font rasterization | `KhaozEngine.Render2D` `SpriteFont` (glyphs baked to an engine texture atlas) | (containment, in `SpriteFont`) | StbTrueTypeSharp |
@@ -756,8 +753,8 @@ KhaozEngine.Movement -> KhaozEngine.Physics
 
 These forward edges compose the existing seams without adding a reverse edge to Navigation or Physics.
 Movement has no direct Primitives reference and carries no backend, input, rendering, ECS, NetWorld or
-TileWorld dependency. The caller chooses any physics backend. The nonpackable Movement test project
-references Movement, both physics adapters and TestSupport.Native for headless backend parity.
+TileWorld dependency. The caller composes the physics world. The nonpackable Movement test project
+references Movement, the Jolt adapter and TestSupport.Native to run headless against the native library.
 
 `MovementBody`, `ReachTarget` and `ReachGeometry` provide pure numeric 3D capsule, yawed-box and point
 reach. Capsule half-height includes its radius. Box yaw follows a physics pose about +Y. Distance and
@@ -816,11 +813,10 @@ Contact proof reuse adds the optional public `IPhysicsSupportFootprintReuseSourc
 `IPhysicsSupportFootprintReuseSession` in Physics. Locomotion's internal `MovementQueryLease`
 bridge discovers the exact selected receiver and authenticates its current producer pin before
 borrowing its physics lease. Movement groups same-layer edges by immutable profile and original
-raw-source identity. Bepu owns bounded exact payload storage and fresh current-lease publication,
-so neither Movement nor Locomotion gains a backend reference. The stable serial assertion is
+raw-source identity. The engine's Jolt backend uses the ordinary footprint path. The optional
+seam keeps backend references out of Movement and Locomotion. The stable serial assertion is
 `NavBakeExecution.UseStableContactHoldReuse`, default false. Parallel providers already assert
-stability. No old result, selection or arena evidence crosses intervals. The
-[consumer contract](USING-KHAOZENGINE.md#exact-completed-footprint-reuse) owns lifetime and key details.
+stability. No old result, selection or arena evidence crosses intervals.
 
 `GroundNavigationBake` writes one capture's columns and named profiles as a versioned `KENB` file and loads them
 without physics, rebuilding layer grids through `NavGrid.FromBlockedSurfaces`. Hashing uses the base library's
@@ -1073,7 +1069,7 @@ KhaozEngine.TileWorld.Physics -> KhaozEngine.Locomotion   (MovementMedium, certi
 ```
 
 Three forward edges and no backend: the caller picks the `IPhysicsWorld`, and only the test project references
-`Physics.Bepu`. The `Locomotion` edge carries `MovementMedium`, `IMovementWaterField` and captured ordinary
+`Physics.Jolt`. The `Locomotion` edge carries `MovementMedium`, `IMovementWaterField` and captured ordinary
 registration/extent values. Water column candidates are indexed by their actual rounded bounds. The height and normal delegates are plain
 `Func` types, so the floor sampler would need no reference by itself. `KhaozEngine.TileWorld` grants it
 `InternalsVisibleTo` for `TileObjectPlacement.PlanarBasis` and `AnchorPlanar`, so an object's box uses the
@@ -1121,7 +1117,7 @@ KhaozEngine.MapDoc.Physics -> KhaozEngine.Locomotion  (the contact shell that ph
 Four forward edges and no backend: the caller picks the `IPhysicsWorld`. It references no renderer, no GPU, no
 TileWorld and no game. `Collider` and `Selection` resources carry `PropCollisionFormat` version 1 bytes, read
 through the existing `Physics` seam, so the package adds no format and no third-party package. The nonpackable test
-project references `MapDoc.Physics`, `Physics.Bepu` for proofs against the shipped backend, `Sharding`
+project references `MapDoc.Physics`, `Physics.Jolt` for proofs against the shipped backend, `Sharding`
 for grid equivalence, and `MapDoc.Render3D` for collider and selection parity against prepared presentation geometry.
 The presentation reference is test-only. The physics package retains its four render-free production edges. `ArchitectureTests.MapDocPhysics.cs` pins both project-reference sets, the absence of any
 package reference and the package's absence from every umbrella closure, and `MapDoc.Physics` is on the
@@ -2392,7 +2388,7 @@ To swap or add a backend for a seam that already has the separate-package split:
 2. Implement the seam interface (`IPhysicsWorld`, `INetTransport`, `IWorldStore`, ...). Keep it the **only**
    assembly that references the library.
 3. Leave it out of the umbrella metapackages (`Foundation`/`Game2D`/`Game3D`/`Server`) unless it is
-   non-optional, so it stays opt-in like `Physics.Bepu` / `WorldStore.Sqlite`. A GPU backend is the exception
+   non-optional, so it stays opt-in like `Physics.Jolt` / `WorldStore.Sqlite`. A GPU backend is the exception
    since `18.0.0`: `KhaozEngine.Gpu` builds no device of its own, so `Game2D` and `Game3D` carry all three
    native backends and `ArchitectureTests.NativeGpuBackends_AreCarriedByEveryUmbrellaThatCarriesGpu` asserts
    it.
@@ -2406,7 +2402,7 @@ To swap or add a backend for a seam that already has the separate-package split:
 | Seam | Contract | Backend |
 |---|---|---|
 | GPU | `../KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuInterfaces.cs`, `GpuBackendSelector.cs`, `GpuBackendProviders.cs` | `../KhaozEngine.Gpu.Metal/`, `../KhaozEngine.Gpu.D3D11/`, `../KhaozEngine.Gpu.Vulkan/`, registered through `../KhaozEngine.Windowing/GpuBackends.cs` |
-| Physics | `../KhaozEngine.Physics/IPhysicsWorld.cs` | `../KhaozEngine.Physics.Bepu/BepuPhysicsWorld.cs`, `../KhaozEngine.Physics.Jolt/JoltPhysicsWorld.cs` |
+| Physics | `../KhaozEngine.Physics/IPhysicsWorld.cs` | `../KhaozEngine.Physics.Jolt/JoltPhysicsWorld.cs` |
 | Netcode | `../KhaozEngine.Netcode/` (`INetTransport`, `LoopbackTransport`) | `../KhaozEngine.Netcode.LiteNetLib/` |
 | Connect-time gate | `../KhaozEngine.Netcode/IConnectionAuthenticator.cs`, `HandshakeToken.cs` | `../KhaozEngine.Netcode/ConnectionGate.cs` (the three decorators + `Wrap` / `BuildToken`), forwarded from `../KhaozEngine.NetWorld/ProtocolHandshake.cs` and `VersionCheckingAuthenticator.cs` |
 | Persistence | `../KhaozEngine.WorldStore/IWorldStore.cs`, `InMemoryWorldStore.cs` | `../KhaozEngine.WorldStore.Sqlite/`, `../KhaozEngine.WorldStore.SqlServer/` |
@@ -2415,8 +2411,8 @@ To swap or add a backend for a seam that already has the separate-package split:
 | Persistence enumeration | `../KhaozEngine.WorldStore/IEnumerableWorldStore.cs` | `InMemoryWorldStore.cs`, `SqliteWorldStore.cs`, `SqlServerWorldStore.cs` |
 | Player persistence core | `../KhaozEngine.WorldStore/IPersistenceHost.cs`, `PersistenceBinding.cs`, `PersistenceCoreConfig.cs`, `PositionHintCache.cs` | `StatePersistence.cs` (+ `.Load.cs` / `.Save.cs`), bound by `../KhaozEngine.NetWorld/WorldPersistence.cs` and `../KhaozEngine.TileWorld.Netcode/TileWorldPersistence.cs` |
 | Tile-world movement | `../KhaozEngine.TileWorld.Netcode/TileMoveState.cs`, `TileRoute.cs`, `TileCommand.cs`, `TileStepTicks.cs`, `TileMoveOptions.cs`, `TileActorTraversalProfile.cs`, `ITileTargets.cs`, `ITileGroundHeight.cs`, `TileProtocol*.cs`, `TileServerReason.cs`, `TileCells.cs` | `TileMoveSimulator.cs`, `TileReach.cs`, `TileActionQueue.cs`, `TileMovementSystem.cs`, `TileActorTraversalRegistry.cs`, `TileDocumentTargets.cs`, `TileDocumentGroundHeight.cs`, `TileWorldServer*.cs`, `TileWorldClient*.cs`, `TilePresenter.cs`, `TileDrawPriority.cs`, `TileDrawPriority.Footprints.cs`, `TileWorldPersistence.cs`, `TilePlayerRecord.cs`, plus `../KhaozEngine.TileWorld/TileCollisionBaker.cs` for alternate ground topology baking |
-| Tile world physics | `../KhaozEngine.TileWorld.Physics/TileWorldColliders.cs`, `TileColliderRegistration.cs`, `TileColliderOptions.cs`, registered through `../KhaozEngine.Physics/IPhysicsWorld.cs` | any `IPhysicsWorld`, `../KhaozEngine.Physics.Bepu/BepuPhysicsWorld.cs` in its tests |
-| Map document physics | `../KhaozEngine.MapDoc.Physics/MapAssetShapes.cs`, reading `../KhaozEngine.Physics/PropCollisionFormat.cs` resources from `../KhaozEngine.MapDoc/Assets/MapAssetClosure.cs` | any `IPhysicsWorld`, `../KhaozEngine.Physics.Bepu/BepuPhysicsWorld.cs` in its tests |
+| Tile world physics | `../KhaozEngine.TileWorld.Physics/TileWorldColliders.cs`, `TileColliderRegistration.cs`, `TileColliderOptions.cs`, registered through `../KhaozEngine.Physics/IPhysicsWorld.cs` | any `IPhysicsWorld`, `../KhaozEngine.Physics.Jolt/JoltPhysicsWorld.cs` in its tests |
+| Map document physics | `../KhaozEngine.MapDoc.Physics/MapAssetShapes.cs`, reading `../KhaozEngine.Physics/PropCollisionFormat.cs` resources from `../KhaozEngine.MapDoc/Assets/MapAssetClosure.cs` | any `IPhysicsWorld`, `../KhaozEngine.Physics.Jolt/JoltPhysicsWorld.cs` in its tests |
 | Server ban list | `../KhaozEngine.Netcode/IBanStore.cs`, `InMemoryBanStore.cs` (forwarded from `../KhaozEngine.NetWorld/TypeForwards.cs`) | `../KhaozEngine.NetWorld/WorldStoreBanStore.cs`, `../KhaozEngine.Accounts/AccountBanStore.cs` |
 | Admin HTTP endpoint | `../KhaozEngine.Netcode/IAdminControllable.cs` (seam, forwarded from `../KhaozEngine.NetWorld/TypeForwards.cs`) | `../KhaozEngine.Server.Admin/` (Kestrel, ASP.NET Core), over `ServerAdmin` and any head: `WorldServer`, `ShardedWorldServer`, `../KhaozEngine.TileWorld.Netcode/TileWorldServer.Admin.cs` |
 | Audio | `../KhaozEngine.Audio/IMusicBackend.cs`, `ISfxBackend.cs`, `ISfxLoopBackend.cs`, `SfxLoop.cs`, `SfxLoopPool.cs`, `Null*Backend.cs` | `../KhaozEngine.Audio/OpenAl*Backend.cs` and the native adapters through the audio ABI |

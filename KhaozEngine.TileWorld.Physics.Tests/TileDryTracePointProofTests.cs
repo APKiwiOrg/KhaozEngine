@@ -1,7 +1,8 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using KhaozEngine.Tests.Locomotion.Contacts;
@@ -56,12 +57,12 @@ public class TileDryTracePointProofTests
         var colliders = TileWorldColliders.Build(document, TileWorldPhysicsTestData.Catalogs(), "world");
         Assert.True(colliders.Medium.HasColumns);
         Assert.IsAssignableFrom<IMovementDryTracePointProof>(colliders.Medium);
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var installed = colliders.AddTo(world);
         var builder = installed.CreateMovementRegistrationBuilder("world",
             new(new(-20, -4, -20), new(20, 6, 20), -2, 2));
         OrdinaryMovementRegistration registration;
-        using (var lease = world.AcquireQueryReadLease()) registration = builder.Build(lease);
+        using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease()) registration = builder.Build(lease);
         GroundMoveContext Context(IMovementWaterField? water) => new(colliders.MovementGroundHeight,
             colliders.MovementGroundNormal, world, null, null, null, water, registration,
             MovementBoundary.Rectangle(0, -3, 5, 0));

@@ -183,20 +183,17 @@ published support cannot depend on it. A pinned test covers that case. Join coun
 certification change that reads another pair would see a missing join, which equivalence rows over every cost
 scene catch.
 
-**Ruling SC-11. Planar fast paths certify on exact coordinates.** Bepu installs a hull with its centre about
-3e-8 m off the authored origin, so the flat hull's top face fails the binary32 orientation check in
-`SupportPlanarProposal.Inside` and never takes a planar fast path. The fast paths and the join incidence
-certificate use exact-expansion orientation on the double coordinates instead. The fast path stays a sufficient
-certificate, so the kernel still decides every case it does not certify. Installed hull geometry is not moved.
-Equivalence rows as SC-6. Cost if wrong: a certificate that accepts a face the kernel would refuse, which the rows
-catch.
+**Ruling SC-11. Planar fast paths certify on exact represented coordinates.**
+The fast path and join incidence certificate use exact-expansion orientation of the represented
+double coordinates. Translating an authored hull during installation can change the encoded
+coordinates even when its intended top plane is flat. Unsettled fast paths still use the full
+kernel without moving the installed hull.
 
-**Ruling SC-12. Mesh statics get a bounded world form and a coplanar-neighbour certificate.** SC-4 deferred mesh
-caching for a bounded-storage design. Mesh triangles a query touches are captured into a per-static world form,
-built by the existing arithmetic, published first-wins, checked against exact pose bits as SC-4, and bounded by an
-explicit per-static and global capacity with eviction that never changes a result. A horizontal polygon whose plane
-the probe meets outside its interior is certified by an exact 2D disc-to-polygon distance, otherwise the kernel
-runs. Cost if wrong: unbounded memory on large terrain meshes, which the capacity test pins.
+**Ruling SC-12. Bound mesh support capture.** Jolt can use a represented triangle bounds index
+to crop members and proposals before constructing polygons, including meshes beyond the footprint's
+source cache capacity. Cold leaves that cache represented support publish it once per placement.
+The index and budgets bound this work without changing the surface or joins.
+[Evidence and certification](../PHYSICS-PIPELINE.md#evidence-and-certification)
 
 **Ruling SC-13. A tick skips look-ahead once ascent is decided.** `GroundSignals.Resolve` takes three
 look-ahead Finds per dry tick, 46 to 49 percent of the stairs and seat ticks, but its outcome is already forced

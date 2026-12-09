@@ -354,13 +354,16 @@ namespace KhaozEngine.Tests.Gpu
 
         /// <summary>A DRIVER WITH NOTHING TO PERSIST WRITES NOTHING, so an empty answer from
         /// <c>vkGetPipelineCacheData</c> leaves no file rather than an unreadable one.</summary>
-        [Fact]
-        public void ADriverWithNothingToPersist_WritesNothing()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void EmptyOrUnreadableCacheDataWritesNothing(bool readFails)
         {
             using var directory = new TempCacheDirectory();
             var file = new VulkanPipelineCacheFile(directory.Path, Identity());
 
-            var cache = new VulkanPipelineCache(new FakeVulkanPipelineApi(), file);
+            var api = new FakeVulkanPipelineApi { CacheReadFailure = readFails ? new OutOfMemoryException() : null };
+            var cache = new VulkanPipelineCache(api, file);
 
             Assert.False(cache.Persist());
             Assert.False(File.Exists(file.Path));

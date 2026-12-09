@@ -2,7 +2,6 @@ using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
@@ -17,7 +16,7 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
     {
         const int triangles = 4096;
         TriangleMeshShape shape = SparseMesh(triangles);
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle warm = default, installed = default;
         CapsuleSweepResult warmed = default, first = default;
         void Warm()
@@ -36,18 +35,17 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
         HitContains(first, 1.25, 1.25);
         SameBits(first, Sweep(world));
         Assert.True(installed.Value > warm.Value);
-        // At f23e19ec0, unswept/swept measured 5606.725/5606.725 B/triangle.
-        // Compact capture measured 105.740/153.734 B/triangle on arm64 .NET 10.
-        // Raw triangles, proved nodes and traversal order need 104 B/triangle, with
-        // 48 more for lazy bounds. Budgets leave 24/40 B for fixed bookkeeping and runtimes.
-        Assert.True(unswept < 128, $"Unswept mesh allocated {unswept:F3} B/triangle, budget 128.");
-        Assert.True(swept < 192, $"Swept mesh allocated {swept:F3} B/triangle, budget 192.");
+        // ABI 25 ARM64 capture from 1b2bae9904f42936d16af71f5289e6970a93a2c6 with capture patch SHA-256
+        // 35a3d9a8c870d90d357a8da34956f4a1a3f955758d2269684a77cc1733534dde.
+        Assert.True(unswept < 640, $"Unswept mesh allocated {unswept:F3} B/triangle, budget 640.");
+        Assert.True(swept < 768, $"Swept mesh allocated {swept:F3} B/triangle, budget 768.");
     }
 
     [Fact]
+    [Trait("Category", "NativePhysics")]
     public async Task ConcurrentFirstSweepsPublishTheSameCompleteResult()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(SparseMesh(2048), Pose.Identity);
         using var ready = new Barrier(3);
         Task<CapsuleSweepResult> a = Task.Run(ReadTogether);
@@ -59,7 +57,7 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
 
         CapsuleSweepResult ReadTogether()
         {
-            using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+            using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             ready.SignalAndWait();
             CapsuleSweepResult result = Sweep(world);
             lease.AssertCurrent();
@@ -67,25 +65,7 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
-    public void FirstSweepRefusesChangedInstalledTriangleAndNode()
-    {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle handle = world.AddStatic(CertifiedMeshSweepTests.Quad(), Pose.Identity);
-        var entry = Static(world, handle);
-        ref var mesh = ref Sim(world).Shapes.GetShape<BepuPhysics.Collidables.Mesh>(entry.Shape.Index);
-        var triangle = mesh.Triangles[0];
-        mesh.Triangles[0].A.Y = 0.125f;
-        Refused(Sweep(world));
-        mesh.Triangles[0] = triangle;
-        var node = mesh.Tree.Nodes[0];
-        mesh.Tree.Nodes[0].A.Min.Y = 0.125f;
-        Refused(Sweep(world));
-        mesh.Tree.Nodes[0] = node;
-        HitContains(Sweep(world), 1.25, 1.25);
-    }
-
-    static CapsuleSweepResult Sweep(BepuPhysicsWorld world) => world.SweepCapsuleCertified(
+    static CapsuleSweepResult Sweep(IPhysicsWorld world) => ((IPhysicsCapsuleGeometryQueries)world).SweepCapsuleCertified(
         new CapsuleQueryDimensions(0.25f, 1), Pose.At(new(-0.5f, 2, -0.25f)), new(0, -4, 0));
 
     static TriangleMeshShape SparseMesh(int count)

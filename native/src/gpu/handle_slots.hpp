@@ -7,7 +7,9 @@
 #include <atomic>
 #include <limits>
 #include <memory>
+#include <new>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace khaoz::gpu {
@@ -97,6 +99,8 @@ class handle_slots {
         size_t count{};
         for (uint32_t index = 0; index < extent_; ++index)
             count += owned(at(index), owner);
+        if (std::exchange(fail_next_owned_reserve_, false))
+            throw std::bad_alloc{};
         children.reserve(count);
         for (uint32_t index = 0; index < extent_; ++index) {
             if (owned(at(index), owner))
@@ -106,6 +110,8 @@ class handle_slots {
     }
 
   private:
+    friend class registry_test_access;
+
     static constexpr uint64_t prefix = 0x4700000000000000ULL;
     static constexpr uint64_t prefix_mask = 0xff00000000000000ULL;
     static constexpr uint32_t index_bits = 24;
@@ -172,6 +178,7 @@ class handle_slots {
     // Published pages remain addressable while probes use their slots without the registry lock.
     std::array<std::atomic<page*>, capacity / page_size> pages_{};
     uint32_t extent_{};
+    bool fail_next_owned_reserve_{};
     uint32_t free_{no_free_index};
 };
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -14,7 +15,6 @@ internal sealed class CapsuleFeatureCaptureScratch
     readonly List<CapsuleFeaturePolyhedron> _leaves = [];
     int _leavesUsed;
 
-    internal List<Vector3> HullVertices { get; } = [];
     internal Dictionary<int, int> HullIds { get; } = [];
     internal HashSet<Vector3> Positions { get; } = [];
     internal HashSet<int> FaceVertices { get; } = [];
@@ -73,6 +73,13 @@ internal sealed class ExactLengthArrays<T>
         if (used == arrays.Count) arrays.Add(new T[length]);
         _used[length] = used + 1;
         return arrays[used];
+    }
+
+    internal T[] Copy(ReadOnlySpan<T> source)
+    {
+        var array = Rent(source.Length);
+        source.CopyTo(array);
+        return array;
     }
 
     internal void Reset()

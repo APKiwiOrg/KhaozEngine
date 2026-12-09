@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
 
@@ -17,7 +17,7 @@ public class MovementEnvironmentQueryTests
     [Fact]
     public void KnownWetSampleKeepsIntervalAndNominalSurfaceSeparate()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view)
         {
@@ -36,7 +36,7 @@ public class MovementEnvironmentQueryTests
     [Fact]
     public void DefaultSampleStaysUnresolvedInsteadOfBecomingKnownDry()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view);
         using var lease = Acquire(environment);
@@ -47,7 +47,7 @@ public class MovementEnvironmentQueryTests
     [Fact]
     public void BodyOutsideCertifiedScopeIsRefusedBeforeProviderAccess()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view);
         using var lease = Acquire(environment);
@@ -59,7 +59,7 @@ public class MovementEnvironmentQueryTests
     [Fact]
     public void DefaultBodyIsInvalidBeforeProviderAccess()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view);
         using var lease = Acquire(environment);
@@ -70,7 +70,7 @@ public class MovementEnvironmentQueryTests
     [Fact]
     public void KnownSampleFromAnotherWorldIsRefused()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view)
         {
@@ -84,7 +84,7 @@ public class MovementEnvironmentQueryTests
     [Fact]
     public void PinBecomingStaleDuringSampleCannotPublishItsKnownResult()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view)
         {
@@ -98,7 +98,7 @@ public class MovementEnvironmentQueryTests
     [Fact]
     public void DisposedLeaseCannotSampleOrCallTheProvider()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view);
         using var lease = Acquire(environment);
@@ -112,7 +112,7 @@ public class MovementEnvironmentQueryTests
     [InlineData(true)]
     public void AnotherThreadCannotValidateOrDisposeTheLease(bool dispose)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view);
         using var lease = Acquire(environment);
@@ -138,7 +138,7 @@ public class MovementEnvironmentQueryTests
     [Fact]
     public void DisposedLeaseCannotValidateAgain()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view);
         using var lease = Acquire(environment);
@@ -149,7 +149,7 @@ public class MovementEnvironmentQueryTests
     [Fact]
     public void NestedContextAcquisitionDoesNotPrepareOrInvalidateItsFirstLease()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view);
         int preparations = 0;
@@ -166,7 +166,7 @@ public class MovementEnvironmentQueryTests
     [Fact]
     public void LocalIdentityIgnoresSourceValueEqualityAndValueHashing()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var raw = world.CreateQueryViewExcludingStatics([]);
         var sourceA = new EquatablePhysicsView(raw);
         var sourceB = new EquatablePhysicsView(raw);

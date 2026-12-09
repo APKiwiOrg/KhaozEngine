@@ -1,0 +1,350 @@
+#include "asset_store.hpp"
+
+#include "asset_failure.hpp"
+#include "gfx/recorder.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <bit>
+#include <cmath>
+
+namespace khaoz::render {
+namespace {
+
+constexpr auto asset_tag = uint64_t{0xa0};
+constexpr auto tag_shift = 56u;
+constexpr auto maximum_generation = (uint64_t{1} << tag_shift) - 1u;
+constexpr int32_t maximum_anisotropy = 16;
+
+resource_token next_token(khaoz_assets_kind kind) {
+    static std::atomic_uint64_t generation{1};
+    const auto value = generation.fetch_add(1, std::memory_order_relaxed);
+    if (value > maximum_generation)
+        throw std::bad_alloc{};
+    return ((asset_tag | static_cast<uint64_t>(kind)) << tag_shift) | value;
+}
+
+uint32_t kind_for(resource_token token) {
+    const auto tag = token >> tag_shift;
+    if (tag <= asset_tag || tag > asset_tag + KHAOZ_ASSETS_SAMPLING_RETIREMENT)
+        return 0;
+    return static_cast<uint32_t>(tag - asset_tag);
+}
+
+template <class Entries> auto require_live_entry(resource_token token, Entries& entries, uint32_t expected_kind = 0) {
+    const auto entry = entries.find(token);
+    if (entry == entries.end())
+        throw asset_failure{KHAOZ_ERROR_STALE_HANDLE,
+                            KHAOZ_ASSETS_REASON_STALE,
+                            "The renderer asset token is stale",
+                            {expected_kind, token}};
+    return entry;
+}
+
+template <class Entries> auto require_entry(Entries& entries, resource_token token, khaoz_assets_kind kind) {
+    if (token != 0 && kind_for(token) != static_cast<uint32_t>(kind))
+        throw asset_failure{KHAOZ_ERROR_WRONG_KIND,
+                            KHAOZ_ASSETS_REASON_KIND,
+                            "The renderer asset token has the wrong kind",
+                            {static_cast<uint64_t>(kind), token}};
+    return require_live_entry(token, entries, kind);
+}
+
+void require_unused(resource_token token, size_t references) {
+    if (references != 0)
+        throw asset_failure{KHAOZ_ERROR_WRONG_OWNER,
+                            KHAOZ_ASSETS_REASON_IN_USE,
+                            "The renderer asset still has dependants",
+                            {references, token}};
+}
+
+void require_field(bool valid, khaoz_assets_field field, uint64_t expected, uint64_t actual) {
+    if (!valid)
+        throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
+                            KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD,
+                            "A renderer asset descriptor field is invalid",
+                            {expected, actual, static_cast<uint32_t>(field)}};
+}
+
+void require_stream(const void* data, uint32_t bytes, uint64_t required_bytes, khaoz_assets_field pointer_field,
+                    khaoz_assets_field count_field) {
+    require_field(data != nullptr, pointer_field, 1, 0);
+    require_field(bytes == required_bytes, count_field, required_bytes, bytes);
+}
+
+std::span<const std::byte> byte_span(const void* data, uint32_t bytes) {
+    return {static_cast<const std::byte*>(data), bytes};
+}
+
+} // namespace
+
+void asset_store::initialize() {
+    supports_anisotropy_ = gpu_.supports_sampler_anisotropy();
+    material_sampler_ = create_material_sampler(anisotropy_);
+}
+
+void asset_store::abandon() noexcept {
+    for (auto& [token, entry] : meshes_) {
+        entry.vertices.abandon();
+        entry.outline_normals.abandon();
+        entry.indices.abandon();
+    }
+    for (auto& [token, entry] : materials_)
+        entry.set.abandon();
+    for (auto& [token, entry] : retired_sampling_) {
+        for (auto& retired : entry.sets)
+            retired.abandon();
+        entry.sampler.abandon();
+    }
+    for (auto& [token, entry] : textures_)
+        entry.image.abandon();
+    material_sampler_.abandon();
+}
+
+void asset_store::clear_completed() noexcept {
+    retired_sampling_.clear();
+    mesh_keys_.clear();
+    meshes_.clear();
+    materials_.clear();
+    textures_.clear();
+    const auto sampler = std::move(material_sampler_);
+}
+
+resource_token asset_store::create_texture(const khaoz_assets_texture_desc& desc) {
+    require_field(desc.width != 0, KHAOZ_ASSETS_WIDTH, 1, desc.width);
+    require_field(desc.height != 0, KHAOZ_ASSETS_HEIGHT, 1, desc.height);
+    require_field(desc.format == KHAOZ_GPU_FORMAT_RGBA8_UNORM, KHAOZ_ASSETS_FORMAT, KHAOZ_GPU_FORMAT_RGBA8_UNORM,
+                  desc.format);
+    require_field(desc.mip_policy <= KHAOZ_ASSETS_MIPS_NONE, KHAOZ_ASSETS_MIP_POLICY, KHAOZ_ASSETS_MIPS_NONE,
+                  desc.mip_policy);
+    const uint64_t texels = uint64_t{desc.width} * desc.height;
+    const auto required = texels > UINT64_MAX / 4u ? UINT64_MAX : texels * 4u;
+    require_stream(desc.pixels, desc.pixel_bytes, required, KHAOZ_ASSETS_PIXELS, KHAOZ_ASSETS_PIXEL_BYTES);
+
+    const auto levels =
+        desc.mip_policy == KHAOZ_ASSETS_MIPS_NONE ? 1u : std::bit_width(std::max(desc.width, desc.height));
+    auto usage = gfx::texture_usage::sampled;
+    if (levels > 1)
+        usage = usage | gfx::texture_usage::generate_mipmaps;
+    const gfx::texture_desc description{desc.width, desc.height, gfx::pixel_format::rgba8_unorm, usage, levels};
+    const auto token = next_token(KHAOZ_ASSETS_TEXTURE);
+    auto image = gpu_.create_texture(description);
+    gpu_.upload_texture(image.borrow(), {desc.width, desc.height}, byte_span(desc.pixels, desc.pixel_bytes));
+    if (levels > 1) {
+        const auto commands = gpu_.create_commands();
+        const gfx::recorder record{gpu_.borrow(), commands.borrow()};
+        record.begin();
+        record.generate_mipmaps(image.borrow());
+        record.end();
+        gpu_.submit(commands.borrow());
+        if (!gpu_.drain())
+            throw asset_failure{KHAOZ_ERROR_FAULTED, KHAOZ_ASSETS_REASON_GPU_FAILURE, "The mip upload did not drain"};
+    }
+    textures_.emplace(token, texture_entry{std::move(image), description});
+    return token;
+}
+
+resource_token asset_store::create_material(const khaoz_assets_material_desc& desc) {
+    require_field(std::isfinite(desc.alpha_cutoff) && desc.alpha_cutoff >= 0.0f && desc.alpha_cutoff <= 1.0f,
+                  KHAOZ_ASSETS_ALPHA_CUTOFF, std::bit_cast<uint32_t>(1.0f), std::bit_cast<uint32_t>(desc.alpha_cutoff));
+
+    auto albedo = textures_.end();
+    if (desc.albedo != 0)
+        albedo = require_entry(textures_, desc.albedo, KHAOZ_ASSETS_TEXTURE);
+    const auto texture = albedo == textures_.end() ? gfx::texture_handle{} : albedo->second.image.borrow();
+    const auto token = next_token(KHAOZ_ASSETS_MATERIAL);
+    auto set = rigid_.create_set(programs_, texture, sampler_or_linear(material_sampler_));
+    materials_.emplace(token, material_entry{std::move(set), desc.albedo, desc.alpha_cutoff});
+    if (albedo != textures_.end())
+        ++albedo->second.references;
+    return token;
+}
+
+asset_store::buffer_owner asset_store::upload(gfx::buffer_usage usage, const void* bytes, uint32_t size) const {
+    auto buffer = gpu_.create_buffer(size, usage);
+    gpu_.upload_buffer(buffer.borrow(), 0, byte_span(bytes, size));
+    return buffer;
+}
+
+resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
+    require_field(desc.vertex_count != 0, KHAOZ_ASSETS_VERTEX_COUNT, 1, desc.vertex_count);
+    require_field(desc.vertex_stride == 64, KHAOZ_ASSETS_VERTEX_STRIDE, 64, desc.vertex_stride);
+    require_stream(desc.vertices, desc.vertex_bytes, uint64_t{desc.vertex_count} * desc.vertex_stride,
+                   KHAOZ_ASSETS_VERTICES, KHAOZ_ASSETS_VERTEX_BYTES);
+    require_field(desc.outline_stride == 12, KHAOZ_ASSETS_OUTLINE_STRIDE, 12, desc.outline_stride);
+    require_stream(desc.outline_normals, desc.outline_bytes, uint64_t{desc.vertex_count} * desc.outline_stride,
+                   KHAOZ_ASSETS_OUTLINE_NORMALS, KHAOZ_ASSETS_OUTLINE_BYTES);
+    require_field(desc.index_format <= KHAOZ_GPU_INDEX_UINT32, KHAOZ_ASSETS_INDEX_FORMAT, KHAOZ_GPU_INDEX_UINT32,
+                  desc.index_format);
+    require_field(desc.index_count != 0, KHAOZ_ASSETS_INDEX_COUNT, 1, desc.index_count);
+    const auto index_bytes = desc.index_format == KHAOZ_GPU_INDEX_UINT16 ? sizeof(uint16_t) : sizeof(uint32_t);
+    require_stream(desc.indices, desc.index_bytes, uint64_t{desc.index_count} * index_bytes, KHAOZ_ASSETS_INDICES,
+                   KHAOZ_ASSETS_INDEX_BYTES);
+
+    require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
+    auto& material = require_entry(materials_, desc.material, KHAOZ_ASSETS_MATERIAL)->second;
+    const auto token = next_token(KHAOZ_ASSETS_MESH);
+    const auto [key_entry, inserted] = mesh_keys_.try_emplace(desc.caller_key, token);
+    if (!inserted)
+        throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
+                            KHAOZ_ASSETS_REASON_DUPLICATE_KEY,
+                            "The renderer mesh caller key is already in use",
+                            {0, desc.caller_key}};
+
+    try {
+        meshes_.emplace(token, mesh_entry{upload(gfx::buffer_usage::vertex, desc.vertices, desc.vertex_bytes),
+                                          upload(gfx::buffer_usage::vertex, desc.outline_normals, desc.outline_bytes),
+                                          upload(gfx::buffer_usage::index, desc.indices, desc.index_bytes),
+                                          desc.material, desc.caller_key, desc.index_count,
+                                          static_cast<gfx::index_format>(desc.index_format)});
+    } catch (...) {
+        mesh_keys_.erase(key_entry);
+        throw;
+    }
+    ++material.references;
+    return token;
+}
+
+gfx::sampler_desc asset_store::material_sampling(int32_t requested, bool supported) noexcept {
+    const bool use_anisotropy = supported && requested > 1;
+    using enum gfx::sampler_address;
+    return {use_anisotropy ? gfx::sampler_filter::anisotropic : gfx::sampler_filter::linear, wrap, wrap, wrap,
+            use_anisotropy ? static_cast<uint32_t>(std::min(requested, maximum_anisotropy)) : 0u};
+}
+
+asset_store::sampler_owner asset_store::create_material_sampler(int32_t requested) const {
+    const auto desc = material_sampling(requested, supports_anisotropy_);
+    return desc.filter == gfx::sampler_filter::anisotropic ? gpu_.create_sampler(desc) : sampler_owner{};
+}
+
+gfx::sampler_handle asset_store::sampler_or_linear(const sampler_owner& sampler) const {
+    return sampler.borrow().id() == 0 ? rigid_.linear_sampler() : sampler.borrow();
+}
+
+resource_token asset_store::set_anisotropy(int32_t requested) {
+    const auto next = std::clamp(requested, 1, maximum_anisotropy);
+    if (next == anisotropy_)
+        return 0;
+
+    auto sampler = create_material_sampler(next);
+    std::vector<std::pair<material_entry*, set_owner>> replacements;
+    if (sampler.borrow().id() != material_sampler_.borrow().id()) {
+        for (auto& [token, material] : materials_) {
+            if (material.albedo == 0)
+                continue;
+            auto& albedo = textures_.at(material.albedo);
+            replacements.emplace_back(&material,
+                                      rigid_.create_set(programs_, albedo.image.borrow(), sampler_or_linear(sampler)));
+        }
+    }
+
+    resource_token retirement{};
+    if (!replacements.empty()) {
+        retirement = next_token(KHAOZ_ASSETS_SAMPLING_RETIREMENT);
+        auto& old =
+            retired_sampling_.emplace(retirement, sampling_retirement{{}, std::vector<set_owner>(replacements.size())})
+                .first->second;
+        old.sampler = std::move(material_sampler_);
+        size_t index = 0;
+        for (auto& [material, replacement] : replacements) {
+            old.sets[index++] = std::move(material->set);
+            material->set = std::move(replacement);
+        }
+    }
+
+    material_sampler_ = std::move(sampler);
+    anisotropy_ = next;
+    return retirement;
+}
+
+void asset_store::release_texture(resource_token token) {
+    const auto found = require_live_entry(token, textures_);
+    require_unused(token, found->second.references);
+    found->second.image.reset();
+    textures_.erase(found);
+}
+
+void asset_store::release_material(resource_token token) {
+    const auto found = require_live_entry(token, materials_);
+    auto& entry = found->second;
+    require_unused(token, entry.references);
+    entry.set.reset();
+    if (entry.albedo != 0)
+        --textures_.at(entry.albedo).references;
+    materials_.erase(found);
+}
+
+void asset_store::release_mesh(resource_token token) {
+    const auto found = require_live_entry(token, meshes_);
+    auto& entry = found->second;
+    entry.indices.reset();
+    entry.outline_normals.reset();
+    entry.vertices.reset();
+    forget_key(entry, token);
+    --materials_.at(entry.material).references;
+    meshes_.erase(found);
+}
+
+void asset_store::forget_key(const mesh_entry& mesh, resource_token token) {
+    const auto found = mesh_keys_.find(mesh.caller_key);
+    if (found != mesh_keys_.end() && found->second == token)
+        mesh_keys_.erase(found);
+}
+
+void asset_store::unpublish_mesh(resource_token token) {
+    const auto mesh = require_entry(meshes_, token, KHAOZ_ASSETS_MESH);
+    forget_key(mesh->second, token);
+}
+
+void asset_store::release_sampling(resource_token token) {
+    const auto found = require_live_entry(token, retired_sampling_);
+    auto& entry = found->second;
+    for (auto& retired : entry.sets)
+        retired.reset();
+    entry.sampler.reset();
+    retired_sampling_.erase(found);
+}
+
+uint32_t asset_kind(resource_token token) noexcept { return kind_for(token); }
+
+void asset_store::release(resource_token token) {
+    switch (kind_for(token)) {
+    case KHAOZ_ASSETS_TEXTURE:
+        return release_texture(token);
+    case KHAOZ_ASSETS_MATERIAL:
+        return release_material(token);
+    case KHAOZ_ASSETS_MESH:
+        return release_mesh(token);
+    case KHAOZ_ASSETS_SAMPLING_RETIREMENT:
+        return release_sampling(token);
+    default:
+        throw asset_failure{token == 0 ? KHAOZ_ERROR_STALE_HANDLE : KHAOZ_ERROR_WRONG_KIND,
+                            token == 0 ? KHAOZ_ASSETS_REASON_STALE : KHAOZ_ASSETS_REASON_KIND,
+                            "The renderer asset token is not valid",
+                            {0, token}};
+    }
+}
+
+std::optional<mesh_view> asset_store::mesh(resource_token token) const {
+    const auto found = meshes_.find(token);
+    if (found == meshes_.end())
+        return std::nullopt;
+    const auto& mesh = found->second;
+    const auto& material = materials_.at(mesh.material);
+    return mesh_view{mesh.vertices.borrow(), mesh.outline_normals.borrow(), mesh.indices.borrow(), mesh.index_count,
+                     mesh.index_format,      material.set.borrow(),         material.alpha_cutoff};
+}
+
+std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const {
+    const auto found = mesh_keys_.find(caller_key);
+    return found == mesh_keys_.end() ? std::nullopt : mesh(found->second);
+}
+
+std::optional<texture_view> asset_store::texture(resource_token token) const {
+    const auto found = textures_.find(token);
+    if (found == textures_.end())
+        return std::nullopt;
+    return texture_view{found->second.image.borrow(), found->second.description};
+}
+
+} // namespace khaoz::render

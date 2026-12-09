@@ -23,10 +23,51 @@ internal sealed class JoltWorldGate
         nameof(khaoz_physics_trace_settings),
     ];
 
-    internal static NativeWorldHandle CreateNative(khaoz_world_desc descriptor)
+    internal static unsafe NativeWorldHandle CreateNative(khaoz_world_desc descriptor,
+        JoltPhysicsWorld.EvidenceReadInterceptor? evidenceReadInterceptor)
     {
         RequireNative();
-        return NativeWorldHandle.Create(descriptor);
+        var native = NativeWorldHandle.Create(descriptor);
+        try
+        {
+            khaoz_rebase_evidence preview = new() { origin = new() { x = 1 } };
+            if (Supports(khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_EVIDENCE, null) &&
+                Supports(khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE, null) &&
+                Supports(khaoz_leaf_record_kind.KHAOZ_RECORD_REBASE_LEAF_EVIDENCE, &preview) &&
+                SupportsOrigin())
+                return native;
+
+            var probe = NativeLibraryGate.Probe();
+            throw new PhysicsBackendUnavailableException(PhysicsBackendUnavailableReason.MissingEvidenceRecords,
+                probe.RuntimeIdentifier, probe.ExpectedAbi, probe.ActualAbi);
+        }
+        catch
+        {
+            native.Dispose();
+            throw;
+        }
+
+        bool Supports(khaoz_leaf_record_kind kind, void* request)
+        {
+            khaoz_counts counts = default;
+            int status = native.Read(0, (khaoz_record_kind)kind, request, 0, &counts);
+            if (evidenceReadInterceptor is not null)
+                status = evidenceReadInterceptor(false, (uint)kind, null, status, ref counts);
+            return status == 0 && counts.written == 0 && counts.required == 0;
+        }
+
+        // Checkpoint restore reads the native origin, which an older library of the same ABI cannot supply.
+        bool SupportsOrigin()
+        {
+            khaoz_vec3 origin = new() { x = float.NaN, y = float.NaN, z = float.NaN };
+            khaoz_counts counts = default;
+            int status = native.Read(0, khaoz_record_kind.KHAOZ_RECORD_LIVE_ORIGIN, &origin, 1, &counts);
+            if (evidenceReadInterceptor is not null)
+                status = evidenceReadInterceptor(false, (uint)khaoz_record_kind.KHAOZ_RECORD_LIVE_ORIGIN, &origin,
+                    status, ref counts);
+            return status == 0 && counts.written == 1 && counts.required == 1 &&
+                origin.x == 0 && origin.y == 0 && origin.z == 0;
+        }
     }
 
     internal static void RequireNative()
@@ -72,6 +113,8 @@ internal sealed class JoltWorldGate
     private int _readers;
     private bool _writer;
 
+    internal Action? QueuedReaderObserverForTests { get; set; }
+
     internal Interval EnterRead(bool explicitLease = false)
     {
         Holder holder = _holders.Value!;
@@ -82,8 +125,16 @@ internal sealed class JoltWorldGate
         {
             lock (_sync)
             {
-                while (_nextTicket != _servingTicket)
-                    Monitor.Wait(_sync);
+                if (_nextTicket != _servingTicket)
+                {
+                    // The observer only signals while the queue state is protected.
+                    QueuedReaderObserverForTests?.Invoke();
+                    do
+                    {
+                        Monitor.Wait(_sync);
+                    }
+                    while (_nextTicket != _servingTicket);
+                }
                 _readers++;
             }
         }

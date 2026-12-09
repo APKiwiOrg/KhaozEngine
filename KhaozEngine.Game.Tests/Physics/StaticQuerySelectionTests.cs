@@ -1,6 +1,5 @@
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -13,7 +12,7 @@ public class StaticQuerySelectionTests
     [Fact]
     public void ExcludedNearestRayStillFindsAllowedStatic()
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle near = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
         StaticHandle far = owner.AddStatic(UnitBox, Pose.At(new Vector3(5f, 0f, 0f)));
         using IPhysicsWorldQueryView view = owner.CreateQueryViewExcludingStatics(new[] { near });
@@ -29,7 +28,7 @@ public class StaticQuerySelectionTests
     [Fact]
     public void ExcludedNearestSweepStillFindsAllowedStatic()
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle near = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
         StaticHandle far = owner.AddStatic(UnitBox, Pose.At(new Vector3(5f, 0f, 0f)));
         using IPhysicsWorldQueryView view = owner.CreateQueryViewExcludingStatics(new[] { near });
@@ -45,8 +44,8 @@ public class StaticQuerySelectionTests
     [Fact]
     public void ExcludedDeepestOverlapStillFindsAllowedWall()
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
-        using IPhysicsWorld wallOnly = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using IPhysicsWorld wallOnly = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle floor = owner.AddStatic(new BoxShape(new Vector3(4f, 0.25f, 4f)),
             Pose.At(new Vector3(0f, 0.25f, 0f)));
         var wall = new BoxShape(new Vector3(0.25f, 2f, 4f));
@@ -67,7 +66,7 @@ public class StaticQuerySelectionTests
     [Fact]
     public void CompoundRootExclusionAppliesToChildren()
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var compound = new CompoundShape(new[]
         {
             new CompoundChild(UnitBox, Pose.At(new Vector3(2f, 0f, -2f))),
@@ -96,7 +95,7 @@ public class StaticQuerySelectionTests
     [Fact]
     public void ExclusionsRetainQueryMobility()
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle excluded = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
         owner.AddDynamic(UnitBox, Pose.At(new Vector3(3f, 0f, 0f)), DynamicBodyDescription.WithMass(1f));
         StaticHandle allowed = owner.AddStatic(UnitBox, Pose.At(new Vector3(5f, 0f, 0f)));

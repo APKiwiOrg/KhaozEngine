@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -6,26 +7,11 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Netcode;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Game;
 
-// The RECONCILE-PARITY guard for the signal-driven stair glide. The ascent climb signal is an EWMA
-// (MoveState.ClimbRateEwma) that is SIM-LOCAL and NOT replicated: only the derived ClimbRate rides the wire
-// (MovementState.ClimbRateQ). So when ClientPrediction.Reconcile rebuilds the local basis via PlayerMoveState.From,
-// the EWMA restarts from whatever From seeds it with, and the pending-command window (a few ticks) is SHORTER than
-// the EWMA time constant (tau = 1/5 s = 6 ticks). If From leaves the EWMA at 0, every replay restarts the average
-// from scratch and the local player's exported ClimbRate reads BELOW the achieved rise for the whole climb -> the
-// render feed-forward/damp equilibrium (signal - achieved)/SlopeGlideRate sits BELOW the true feet (a sink of tens
-// of mm at walk to ~100 mm at run on short RTT windows), plus a per-reconcile ripple.
-//
-// This drives the REAL PlayerMoveSimulator (Bepu + CharacterMovement) both as a lag-free continuous chain (the
-// ground truth) AND through ClientPrediction with periodic reconciles at a realistic ack lag, and asserts the local
-// replayed ClimbRate tracks the continuous stream within one wire quantum, and the render sink stays inside the same
-// bars StairGlideEquilibriumTests pins. RED on current code (the reconcile drops the EWMA); GREEN once
-// PlayerMoveState.From seeds the EWMA from the wire's decoded rate. GPU-free (a one-bone parked animator).
 public class StairGlideReconcileParityTests
 {
     const float Riser = 0.30f, Tread = 0.40f;   // grade 0.75, the consumer TestStaircase scale
@@ -59,16 +45,11 @@ public class StairGlideReconcileParityTests
         public float ClimbRate { get; }
     }
 
-    // A continuous (lag-free) sim chain UP the staircase and the SAME chain driven through ClientPrediction with a
-    // periodic reconcile at ack lag `lag` (the client is `lag` ticks ahead of the server's ack; the basis is rebuilt
-    // through the wire codec via PlayerMoveState.From, exactly as WorldClient does). Both share the one static Bepu
-    // world (read-only queries), so a matching-physics replay reproduces the continuous positions exactly and the
-    // ONLY divergence between the two ClimbRate streams is the reconcile's EWMA restart.
     static (List<Frame> cont, List<Frame> recon) DriveContinuousAndReconciled(bool run, int lag)
     {
         MoveTuning tuning = Tuning();
         float halfH = tuning.CapsuleHalfHeight, speed = run ? Run : Walk;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world);
         world.Step(Dt);
         Func<float, float, float> ground = (x, z) => 0f;

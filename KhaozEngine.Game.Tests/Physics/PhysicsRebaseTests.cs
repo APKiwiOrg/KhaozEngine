@@ -7,15 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-/// <summary>
-/// The floating-origin physics seam: <see cref="IPhysicsWorld.Origin"/> / <see cref="IPhysicsWorld.CanRebase"/> /
-/// <see cref="IPhysicsWorld.Rebase"/>, and the Bepu implementation behind them. A rebase re-expresses a live world
-/// against a new origin as a bulk of direct pose writes plus broadphase refits, so it is a change of coordinate
-/// space that nothing inside the simulation can observe: sleep state, contacts, velocities and constraints all
-/// survive it.
-/// <para>Everything here is headless and fixed-dt. Deterministic work and allocation guards live in
-/// PhysicsRebaseWorkTests. The wall-clock budget runs only in the separate hosted performance lane.</para>
-/// </summary>
+/// <summary>Checks that rebasing preserves poses, contacts, sleep and constraints.</summary>
 public class PhysicsRebaseTests
 {
     const float Dt = 1f / 60f;
@@ -29,9 +21,9 @@ public class PhysicsRebaseTests
     }
 
     // A settled 4-box stack resting on a ground static, at the world origin, asleep or nearly so.
-    static (IPhysicsWorld World, StaticHandle Ground, DynamicBodyHandle[] Boxes) SettledStack(bool candidate, int boxes = 4)
+    static (IPhysicsWorld World, StaticHandle Ground, DynamicBodyHandle[] Boxes) SettledStack(int boxes = 4)
     {
-        var world = PhysicsBackendWorlds.Create(candidate);
+        var world = PhysicsBackendWorlds.CreateDefault();
         StaticHandle ground = world.AddStatic(Ground, Pose.At(new Vector3(0f, -0.5f, 0f)));
         var handles = new DynamicBodyHandle[boxes];
         for (int i = 0; i < boxes; i++)
@@ -52,11 +44,11 @@ public class PhysicsRebaseTests
     // Test 7: the round trip is bit-exact and Origin moves with the contents.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void Rebase_RoundTrip_RestoresEveryPoseBitExactly(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void Rebase_RoundTrip_RestoresEveryPoseBitExactly()
     {
-        (IPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack(candidate);
+        (IPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack();
         using (world)
         {
             Assert.True(world.CanRebase);
@@ -88,16 +80,12 @@ public class PhysicsRebaseTests
     }
 
     // ---------------------------------------------------------------------
-    // Test 7a: a SLEEPING body resting on a STATIC, with both translated in the same rebase. This is the terrain
-    // case the original Bepu probe never ran (it translated a stack of dynamics), and it is the one whose failure
-    // mode is a crate sinking into or being ejected from the terrain after a shift.
-    // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void Rebase_SleepingBodyOnAStatic_StaysAsleepAndDoesNotMove(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void Rebase_SleepingBodyOnAStatic_StaysAsleepAndDoesNotMove()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate);
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(Ground, Pose.At(new Vector3(0f, -0.5f, 0f)));
         DynamicBodyHandle crate = world.AddDynamic(UnitBox, Pose.At(new Vector3(1f, 0.5f, -2f)),
             DynamicBodyDescription.WithMass(1f));
@@ -117,13 +105,7 @@ public class PhysicsRebaseTests
         Assert.False(world.IsAwake(crate));
         Assert.Equal(translated, world.GetDynamicPose(crate).Position);      // 0.000000 m over 60 further steps
 
-        // The pose assertions above prove the crate's TRANSFORM moved with the rebase, but Bepu keeps a separate
-        // broadphase AABB per body, and a rebase that writes poses without refitting that AABB would still pass
-        // every assertion so far while leaving the crate physically invisible to new collision at its new
-        // coordinate. Drop a fresh dynamic box onto the sleeping crate's REBASED (x, z) from above and let it
-        // settle: if the broadphase leaf moved with the pose, the box lands and rests on the crate's top face. If
-        // it did not, the box falls straight through the crate (undetected) onto the static ground beneath it
-        // instead, landing about a metre lower.
+        // A new body must collide with the sleeper at its translated position.
         DynamicBodyHandle dropped = world.AddDynamic(UnitBox,
             Pose.At(new Vector3(translated.X, translated.Y + 5f, translated.Z)), DynamicBodyDescription.WithMass(1f));
         StepMany(world, 300);   // 5 s: fall onto the crate and settle
@@ -140,11 +122,11 @@ public class PhysicsRebaseTests
     // Test 8: contacts survive a shift into a far destination.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void Rebase_SettledStack_KeepsItsContacts(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void Rebase_SettledStack_KeepsItsContacts()
     {
-        (IPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack(candidate);
+        (IPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack();
         using (world)
         {
             Vector3[] before = Poses(world, boxes);
@@ -170,12 +152,12 @@ public class PhysicsRebaseTests
     // that attribution stops being an inference.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void Rebase_IntoASmallFrame_HasNoDriftTermUnlikeA100KmOne(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void Rebase_IntoASmallFrame_HasNoDriftTermUnlikeA100KmOne()
     {
-        float far = DriftAfterShiftTo(candidate, new Vector3(100_000f, 0f, 100_000f));
-        float near = DriftAfterShiftTo(candidate, new Vector3(96f, 0f, 96f));   // 136 m planar: the design target
+        float far = DriftAfterShiftTo(new Vector3(100_000f, 0f, 100_000f));
+        float near = DriftAfterShiftTo(new Vector3(96f, 0f, 96f));   // 136 m planar: the design target
 
         // The design target's shift is an order of magnitude cleaner, and in absolute terms it is micrometres.
         Assert.True(near < 3.65e-5f, $"the 136 m shift drifted {near * 1000f:F5} mm, which is not a no-op");
@@ -183,9 +165,9 @@ public class PhysicsRebaseTests
             $"the 136 m shift drifted {near * 1000f:F5} mm against the 100 km shift's {far * 1000f:F5} mm: the drift " +
             "is not explained by the destination magnitude, so something about the SHIFT itself is lossy.");
 
-        static float DriftAfterShiftTo(bool candidate, Vector3 destination)
+        static float DriftAfterShiftTo(Vector3 destination)
         {
-            (IPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack(candidate);
+            (IPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack();
             using (world)
             {
                 Vector3[] before = Poses(world, boxes);
@@ -206,11 +188,11 @@ public class PhysicsRebaseTests
     // sweep covers because it enumerates every allocated set rather than the active one).
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void Rebase_HingeAndSlider_KeepTheirJointsAndTheirWorldAnchors(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void Rebase_HingeAndSlider_KeepTheirJointsAndTheirWorldAnchors()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate);
+        using var world = PhysicsBackendWorlds.CreateDefault();
         var pivot = new Vector3(0f, 5f, 0f);
         DynamicBodyHandle bob = world.AddDynamic(UnitBox, Pose.At(pivot + new Vector3(1.5f, 0f, 0f)),
             new DynamicBodyDescription(1f) { SleepThreshold = 0f });
@@ -249,11 +231,11 @@ public class PhysicsRebaseTests
     // Test 10: statics move, so the same query at the translated coordinate answers identically.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void Rebase_Statics_AnswerTheSameQueryAtTheTranslatedCoordinate(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void Rebase_Statics_AnswerTheSameQueryAtTheTranslatedCoordinate()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate);
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(Ground, Pose.At(new Vector3(0f, -0.5f, 0f)));
 
         var from = new Vector3(3f, 10f, -4f);
@@ -273,11 +255,11 @@ public class PhysicsRebaseTests
     // the ones already there - silently, and only for the chunks that streamed in late.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void StreamingSinks_AddIntoARebasedWorld_AtTheReducedPose(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void StreamingSinks_AddIntoARebasedWorld_AtTheReducedPose()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate);
+        using var world = PhysicsBackendWorlds.CreateDefault();
         var anchor = new Vector3(128f * 781f, 0f, 128f * 781f);   // ~100 km, grid-aligned
         world.Rebase(anchor);
 

@@ -4,7 +4,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 
@@ -25,8 +24,6 @@ public class CharacterMovementStepTowardsTests
     static readonly Func<float, float, float> Flat = (x, z) => 0f;
     const float Dt = 1f / 60f;
 
-    // A REAL baked collision shape (a solid convex compound authored by ke-propbake), not a synthetic box - so the
-    // test exercises the same Bepu sweep/depenetration path the game hits.
     static CompoundShape BlacksmithProxy()
     {
         string path = Path.Combine(AppContext.BaseDirectory, "Physics", "Fixtures", "blacksmith_proxy.coll");
@@ -55,7 +52,7 @@ public class CharacterMovementStepTowardsTests
     [Fact]
     public void SteeredStraightAtAStaticCollider_StopsInsteadOfPenetrating()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(BlacksmithProxy(), Pose.At(Vector3.Zero));
         world.Step(Dt);
         CapsuleShape cap = CharacterMovement.CapsuleFor(Tuning);
@@ -73,12 +70,11 @@ public class CharacterMovementStepTowardsTests
             $"agent tunneled through the solid body to the far side (x={s.Position.X:F2}); it should stop on the near side");
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
-    public void RestingAgentSettlesPositiveOverlapWithPartitionedHull(bool jolt)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void RestingAgentSettlesPositiveOverlapWithPartitionedHull()
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
-        BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        CertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
         var tuning = Tuning with { CapsuleRadius = 0.25f, CapsuleHalfHeight = 0.5f };
         var embedded = new MoveState { Position = new(1.125f, 0, 0), Grounded = true };
 
@@ -94,7 +90,7 @@ public class CharacterMovementStepTowardsTests
         // Parity by construction: an axis-aligned world direction (-1,0) resolves to the SAME unit direction and
         // full speed fraction as a pure-strafe command at yaw 0, so player Step and AI StepTowards must produce
         // byte-identical state every tick, INCLUDING through the collider - proving one shared collision core.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(BlacksmithProxy(), Pose.At(Vector3.Zero));
         world.Step(Dt);
 

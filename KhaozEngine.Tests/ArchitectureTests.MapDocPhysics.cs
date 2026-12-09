@@ -38,7 +38,7 @@ public partial class ArchitectureTests
     {
         Project tests = LoadGraph()["KhaozEngine.MapDoc.Physics.Tests"];
         Assert.False(tests.IsPackableLibrary);
-        Assert.Equal(new[] { "MapDoc.Physics", "MapDoc.Render3D", "Physics.Bepu", "Sharding" },
+        Assert.Equal(new[] { "MapDoc.Physics", "MapDoc.Render3D", "Physics.Jolt", "Sharding" },
             tests.ProjectRefs.Select(Short).OrderBy(name => name, StringComparer.Ordinal).ToArray());
     }
 }

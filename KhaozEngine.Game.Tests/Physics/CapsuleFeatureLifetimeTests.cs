@@ -2,7 +2,7 @@ using System;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -28,16 +28,18 @@ public class CapsuleFeatureLifetimeTests
         using var scene = new Scene();
         IPhysicsCapsuleFeatures owner = Capability(scene.World), other = Capability(scene.Excluded);
         CapsuleFeatureResult result = scene.Result(scene.View);
-        Assert.Throws<InvalidOperationException>(() => owner.AssertFeatureCurrent(result, scene.Lease));
-        Assert.Throws<InvalidOperationException>(() => other.AssertFeatureCurrent(result, scene.Lease));
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+            () => owner.AssertFeatureCurrent(result, scene.Lease));
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+            () => other.AssertFeatureCurrent(result, scene.Lease));
     }
 
     [Fact]
     public void AnAuthenticLeaseFromAnotherOwnerIsRefusedWithoutTouchingOutput()
     {
         using var scene = new Scene();
-        using var other = new BepuPhysicsWorld(Vector3.Zero);
-        using IPhysicsQueryLease foreign = other.AcquireQueryReadLease();
+        using var other = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using IPhysicsQueryLease foreign = ((IPhysicsQueryLeaseSource)other).AcquireQueryReadLease();
         IPhysicsCapsuleFeatures capability = Capability(scene.View);
         CapsuleIncidentFace[] faces = Sentinels(), original = (CapsuleIncidentFace[])faces.Clone();
         Assert.ThrowsAny<ArgumentException>(() => capability.QueryCapsuleFeature(foreign, scene.Target,
@@ -69,7 +71,8 @@ public class CapsuleFeatureLifetimeTests
         Assert.Equal(result.GeometryGeneration, next.GeometryGeneration);
         Assert.Equal(result.Origin, next.Origin);
         Assert.Same(result.SourceWorld, next.SourceWorld);
-        Assert.Throws<InvalidOperationException>(() => capability.AssertFeatureCurrent(result, next));
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongLease,
+            () => capability.AssertFeatureCurrent(result, next));
     }
 
     [Fact]
@@ -93,7 +96,7 @@ public class CapsuleFeatureLifetimeTests
         IPhysicsCapsuleFeatures capability = Capability(scene.View);
         scene.Lease.Dispose();
         scene.View.Dispose();
-        using IPhysicsQueryLease next = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease next = ((IPhysicsQueryLeaseSource)scene.World).AcquireQueryReadLease();
         CapsuleFeatureResult scripted = Scene.Result(scene.View, next, scene.Target);
         CapsuleIncidentFace[] faces = Sentinels(), original = (CapsuleIncidentFace[])faces.Clone();
         Assert.Throws<ObjectDisposedException>(() => capability.AssertFeatureCurrent(scripted, next));
@@ -191,7 +194,8 @@ public class CapsuleFeatureLifetimeTests
     {
         using var scene = new Scene();
         IPhysicsCapsuleFeatures capability = Capability(scene.View);
-        Assert.Throws<InvalidOperationException>(() => capability.AssertFeatureCurrent(default, scene.Lease));
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.IncompleteResult,
+            () => capability.AssertFeatureCurrent(default, scene.Lease));
     }
 
     static IPhysicsCapsuleFeatures Capability(IPhysicsWorld world) => Assert.IsAssignableFrom<IPhysicsCapsuleFeatures>(world);
@@ -210,7 +214,7 @@ public class CapsuleFeatureLifetimeTests
 
     sealed class Scene : IDisposable
     {
-        internal readonly BepuPhysicsWorld World = new(Vector3.Zero);
+        internal readonly IPhysicsWorld World = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         internal readonly IPhysicsWorldQueryView View, Excluded;
         internal readonly IPhysicsQueryLease Lease;
         internal readonly StaticHandle Target;
@@ -219,7 +223,7 @@ public class CapsuleFeatureLifetimeTests
             Target = World.AddStatic(new BoxShape(new Vector3(0.5f)), Pose.Identity);
             View = World.CreateQueryViewExcludingStatics([]);
             Excluded = World.CreateQueryViewExcludingStatics([Target]);
-            Lease = ((IPhysicsQueryLeaseSource)View).AcquireQueryReadLease();
+            Lease = ((IPhysicsQueryLeaseSource)World).AcquireQueryReadLease();
             Lease.AssertCurrent();
             Assert.True(View.Raycast(new Vector3(0, 2, 0), -Vector3.UnitY, 4, out RayHit hit));
             Assert.Equal(Target, hit.Body);

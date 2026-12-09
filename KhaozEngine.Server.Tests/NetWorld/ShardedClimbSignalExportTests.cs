@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Ecs;
@@ -5,7 +6,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Primitives;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Replication;
 using KhaozEngine.Sharding;
 using Xunit;
@@ -48,11 +48,7 @@ public class ShardedClimbSignalExportTests
     static float Ground(float x, float z) => 0f;
     static Vector3 Normal(float x, float z) => Vector3.UnitY;
 
-    // Drive the SHARDED per-cell step (PlayerMovementSystem, physics-fed, bounds/medium null, exactly as
-    // ShardedWorldServer wires it) up the staircase, and IN LOCKSTEP a single-World head reference chain (the full
-    // MoveState carried tick-to-tick, exported as MovementState.From(state).ClimbRateQ). Same static Bepu world (queried
-    // read-only by both), same seed, same command, so the ONLY thing that can differ is whether the sharded head
-    // actually exports the signal.
+    // Both movement paths share the same installed staircase to isolate sharded signal export.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -60,7 +56,7 @@ public class ShardedClimbSignalExportTests
     {
         MoveTuning t = Tuning();
         float halfH = t.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world);
         world.Step(Dt);
 
@@ -120,7 +116,7 @@ public class ShardedClimbSignalExportTests
     {
         MoveTuning t = Tuning();
         float halfH = t.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world);
         world.Step(Dt);
 
@@ -176,7 +172,7 @@ public class ShardedClimbSignalExportTests
     {
         ReplicationRegistry registry = MoveProtocol.CreateRegistry();
         MoveTuning tuning = Tuning();
-        using IPhysicsWorld physics = new BepuPhysicsWorld();
+        using IPhysicsWorld physics = PhysicsBackendWorlds.CreateDefault();
         AddStairs(physics);
         physics.Step(Dt);
         using var host = new ShardHost(cellSize: 2f, tickSeconds: Dt, registry, interestCellSize: 2f,

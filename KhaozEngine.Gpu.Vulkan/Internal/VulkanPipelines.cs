@@ -144,12 +144,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 new(diagnostics, VulkanPipelineIdentity.Compute(shader, layouts), diagnostics.CaptureFlags));
         }
 
-        /// <summary>
-        /// Write the cache back to disk and destroy it. Called ONCE, from the device's teardown window, while the
-        /// device is still alive, and best effort at every step. It destroys no PIPELINE: each one is a real
-        /// object whose <c>Dispose</c> retires its own destroy, and one a consumer never disposed goes with
-        /// <c>vkDestroyDevice</c> like every other undisposed child.
-        /// </summary>
+        /// <summary>Persists the cache where possible and releases its native handle.</summary>
         internal void DestroyAll()
         {
             Cache.Persist();

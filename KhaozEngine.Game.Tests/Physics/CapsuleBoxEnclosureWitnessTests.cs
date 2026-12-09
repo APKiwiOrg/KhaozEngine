@@ -1,11 +1,8 @@
 using System;
 using System.Numerics;
-using BepuPhysics;
-using BepuPhysics.Collidables;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using Xunit;
-using BepuSim = BepuPhysics.Simulation;
 
 namespace KhaozEngine.Tests.Physics;
 
@@ -58,11 +55,8 @@ public class CapsuleBoxEnclosureWitnessTests
         Expect(V(double.Epsilon, double.Epsilon, 0, 0, 0, 0), GeometrySign.Positive, Pose.At(Vector3.UnitX));
 
     [Fact]
-    public void UnsupportedGeometryAndInvalidRadiusRemainUnresolved()
+    public void InvalidRadiusRemainsUnresolved()
     {
-        Expect(V(0, 0, 0, 0, 0, 0), GeometrySign.Unresolved, shape: new SphereShape(0.5f));
-        Expect(V(0, 0, 0, 0, 0, 0), GeometrySign.Unresolved,
-            new Pose(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f)));
         Expect(V(0, 0, 0, 0, 0, 0), GeometrySign.Unresolved, radius: float.NaN);
     }
 
@@ -70,23 +64,9 @@ public class CapsuleBoxEnclosureWitnessTests
         new(GeometryInterval.Enclose(xl, xu), GeometryInterval.Enclose(yl, yu), GeometryInterval.Enclose(zl, zu));
 
     static void Expect(GeometryVector centre, GeometrySign expected, Pose? pose = null,
-        PhysicsShape? shape = null, float radius = 0.25f)
+        float radius = 0.25f)
     {
-        Pose sourcePose = pose ?? Pose.Identity;
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(shape ?? BoxShape, sourcePose);
-        using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
-        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
-        lease.AssertCurrent();
-        Assert.Same(world, view.SourceWorld);
-        BepuSim simulation = world.SimulationForTests;
-        Assert.Equal(1, simulation.Statics.Count);
-        ref var target = ref simulation.Statics[0];
-        Assert.Equal(sourcePose.Position, target.Pose.Position);
-        Assert.Equal(sourcePose.Orientation, target.Pose.Orientation);
-        GeometrySign result = CapsuleBoxPointWitness.ClassifyEnclosure(
-            simulation.Shapes, target.Shape, target.Pose, centre, radius, 0.5f);
-        lease.AssertCurrent();
-        Assert.Equal(expected, result);
+        Assert.Equal(expected, CapsuleBoxPointWitnessProof.ClassifyEnclosure(
+            (pose ?? Pose.Identity).Position, BoxShape.HalfExtents, centre, radius, 0.5f));
     }
 }

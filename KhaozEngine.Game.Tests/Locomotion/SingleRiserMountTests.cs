@@ -1,25 +1,13 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
 
-// A discrete single riser - one hand-placed static step on flat analytic ground - is the engine-side stand-in for
-// The reference consumer building-entrance risers that surfaced the slow-walk mount stall the user hit in play: walking
-// head-on into the step at walk speed, the paced step-up's capped forward advance sat below the depenetration
-// pushback, so the capsule rose a little, lost the tread, fell back, and buzzed at flat height forever instead of
-// climbing. These drive CharacterMovement.Step against hand-built Bepu geometry (no dungeon generation, no seed
-// scan) and pin the geometry-robust monotone mount.
-//
-// The step is a ONE-SIDED triangle mesh (a front riser quad + a top tread quad), NOT a solid box, and that is
-// load-bearing: the real building/curb proxies are one-sided meshes, and only a one-sided face reproduces the
-// defect. A solid convex box depenetrates a shallow overlap cleanly to a skin-width clearance, so the capped
-// advance always re-seats and a box riser mounts fine even on the UNFIXED code; the one-sided face is where the
-// depenetration pushback runs past the capped advance and the mount cancels every tick.
 public class SingleRiserMountTests
 {
     const float Dt = 1f / 60f;
@@ -58,7 +46,7 @@ public class SingleRiserMountTests
     // at half-height), the way the walkable slice / building demos feed terrain (the step is the only physics body).
     static float[] DriveY(in MoveTuning tuning, TriangleMeshShape step, int ticks)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(step, Pose.At(Vector3.Zero));
         world.Step(Dt);   // prime the broad phase (statics don't move, so one step is enough)
 

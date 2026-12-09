@@ -1,21 +1,14 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Navigation;
 
-/// <summary>
-/// The feature-level acceptance bar: the "wolf behind the rock" scenario, end to end. A
-/// <see cref="PathFollower"/> planning over a real <see cref="NavGrid"/> feeds its per-tick
-/// <see cref="PathFollowOutput.WorldDir"/> into the REAL <see cref="CharacterMovement.StepTowards(in MoveState, Vector2, bool, float, Func{float, float, float}, in MoveTuning, Func{float, float, Vector3}?, IPhysicsWorld?, Func{float, float, Vector2}?, Func{float, float, float, MovementMedium}?)"/>,
-/// resolved against a REAL <see cref="BepuPhysicsWorld"/> holding a rock cylinder between the agent and
-/// its goal. Straight-line steering pins the agent on the rock (the control below), so the whole
-/// navigation stack (grid bake, clearance, A*, follower) has to earn the detour that gets it around.
-/// </summary>
+/// <summary>Exercises navigation and character movement together by routing around a rock that blocks straight-line steering.</summary>
 public class NavigationLocomotionAcceptanceTests
 {
     // Nav grid: 40x40 cells of 0.5 m anchored at (-2, -10), so it covers X in [-2, 18], Z in [-10, 10].
@@ -50,11 +43,9 @@ public class NavigationLocomotionAcceptanceTests
         return new PathFollower(planner);
     }
 
-    // A real static cylinder at the rock, added to a real Bepu world (base at ground, mirroring the pose
-    // idiom in CharacterMovementStepTowardsTests: shape at Pose.At(worldPos), one Step to commit it).
-    static BepuPhysicsWorld BuildRockWorld()
+    static IPhysicsWorld BuildRockWorld()
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new CylinderShape(RockColliderRadius, RockColliderHeight),
             Pose.At(new Vector3(Rock.X, 0f, Rock.Y)));
         world.Step(Dt);

@@ -1,10 +1,8 @@
 using System;
 using System.Numerics;
-using BepuPhysics.Collidables;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using Xunit;
-using BepuSim = BepuPhysics.Simulation;
 
 namespace KhaozEngine.Tests.Physics;
 
@@ -56,45 +54,22 @@ public class CapsuleBoxPointWitnessTests
         const float tiny = 1f / (1L << 60);
         Assert.Equal(0.5d, 0.5d + tiny);
         Expect(new BoxShape(new Vector3(0.5f, tiny, 0.5f)), Pose.Identity, [0, 1, 0],
-            0.25f, 0.5f, GeometrySign.Unresolved, tiny);
+            0.25f, 0.5f, GeometrySign.Unresolved);
     }
 
     [Fact]
-    public void UnsupportedShapePoseAndMalformedInputsRefuse()
+    public void MalformedInputsRefuse()
     {
-        Expect(new SphereShape(0.5f), Pose.Identity, [0, 0, 0], 0.25f, 0.5f, GeometrySign.Unresolved);
-        Expect(BoxShape, new Pose(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f)),
-            [0, 0, 0], 0.25f, 0.5f, GeometrySign.Unresolved);
         Expect(BoxShape, Pose.Identity, [0, 0], 0.25f, 0.5f, GeometrySign.Unresolved);
         Expect(BoxShape, Pose.Identity, [double.NaN, 0, 0], 0.25f, 0.5f, GeometrySign.Unresolved);
         Expect(BoxShape, Pose.Identity, [0, 0, 0], -0.25f, 0.5f, GeometrySign.Unresolved);
         Expect(BoxShape, Pose.Identity, [0, 0, 0], 0.25f, -0.5f, GeometrySign.Unresolved);
     }
 
-    static unsafe void Expect(PhysicsShape shape, Pose pose, double[] centre, float radius, float halfCylinderLength,
-        GeometrySign expected, float? installedHalfHeight = null)
+    static void Expect(BoxShape shape, Pose pose, double[] centre, float radius, float halfCylinderLength,
+        GeometrySign expected)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(shape, pose);
-        using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
-        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
-        lease.AssertCurrent();
-        Assert.Same(world, view.SourceWorld);
-        BepuSim simulation = world.SimulationForTests;
-        Assert.Equal(1, simulation.Statics.Count);
-        ref var target = ref simulation.Statics[0];
-        Assert.Equal(pose.Position, target.Pose.Position);
-        Assert.Equal(pose.Orientation, target.Pose.Orientation);
-        if (installedHalfHeight.HasValue)
-        {
-            Assert.Equal(default(Box).TypeId, target.Shape.Type);
-            simulation.Shapes[target.Shape.Type].GetShapeData(target.Shape.Index, out void* data, out int size);
-            Assert.True(size >= sizeof(Box));
-            Assert.Equal(installedHalfHeight.Value, ((Box*)data)->HalfHeight);
-        }
-        GeometrySign result = CapsuleBoxPointWitness.Classify(simulation.Shapes, target.Shape, target.Pose, centre, radius, halfCylinderLength);
-        lease.AssertCurrent();
-        Assert.Equal(expected, result);
+        Assert.Equal(expected, CapsuleBoxPointWitnessProof.Classify(
+            pose.Position, shape.HalfExtents, centre, radius, halfCylinderLength));
     }
-
 }

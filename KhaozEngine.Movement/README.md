@@ -718,7 +718,7 @@ and its `MovementReadRefusal`, preserved without a navigation wrapper.
 Checks run in a fixed order. A degree below 1 throws `ArgumentOutOfRangeException` first. Every existing argument
 and profile check follows in its usual order. Only then does a contact profile above degree 1 require
 `IPhysicsConcurrentReadSource` on both the capture's physics source and the context's selected query view, and throw
-`NavigationReadCapabilityException` with `ConcurrentReadsRequired` when either lacks it. `BepuPhysicsWorld` and its restricted views declare it. A borrowed
+`NavigationReadCapabilityException` with `ConcurrentReadsRequired` when either lacks it. `JoltPhysicsWorld` and its restricted views declare it. A borrowed
 wrapper without it refuses above degree 1 and still builds at degree 1. A mixed `Create` above degree 1 checks every
 profile before it builds any.
 
@@ -889,7 +889,7 @@ without `SampleWater` is refused there.
 | 1 | All profiles are Legacy with zero Drop allowance | Original supported tuning and Stair recipe |
 | 2 | Contact exists and every Drop allowance is zero | Format 1 plus effective kind, foot fraction, water policy and zero placement offset |
 | 3 | Evidence capture is off and any profile has positive `MaxDropMetres` | Format 2 plus f32 allowance, f32 walk speed, f32 run speed and u8 air momentum per profile. Ordered Stair candidates precede Drop candidates |
-| 4 | `CaptureTerrainDescentEvidence` is true | Format 3 identity plus explicit capture/profile terrain flags, canonical physical evidence and authenticated per-profile ordered workloads |
+| 4 | `CaptureTerrainDescentEvidence` is true | Format 3 identity plus explicit capture/profile terrain flags, canonical physical evidence and authenticated per-profile ordered workloads. Header flag 1 marks drifted evidence in versioned encoding 5 |
 
 `PhysicsNavBakeOptions.CaptureTerrainDescentEvidence` and per-profile `AllowTerrainDescents` are non-positional,
 explicit opt-ins, both false by default. An enabled terrain profile requires non-aquatic OrdinaryContact, positive
@@ -908,7 +908,22 @@ accepted Drop on an enabled profile. The workload digest binds the full identity
 profile name, frozen profile bytes and exact facts bytes. Loading validates counts against remaining bytes and
 storage capacity, canonical integers, bounds, duplicate endpoints, endpoint admission, routes and the digest.
 Disabled profiles must match their frozen candidate recipe and order, using scalar arithmetic without terrain
-regeneration. Enabled profiles require legal Stair/Drop shapes and positive non-aquatic OrdinaryContact Drop
+regeneration.
+
+The evidence block has two layouts under format 4. Evidence from a capture whose analytic triangles are exact
+keeps the unversioned layout and header flags 0, so its bytes are unchanged. A capture with any drifted analytic
+triangle sets header flag 1. Its block starts with an encoding version byte, currently 5. Encoding 5 is the exact
+layout with four additions. Each face adds its installed owner, leaf and feature address and its audited drift as
+f32, and an analytic face adds
+the three vertex-table indices of its authored triangle in represented vertex order. Each bound raw row adds
+one byte and, when the canonical authored face is another face, that face's key. The name and vertex tables
+include the added owners, key sources and authored points under the same sorted and first-use rules. The decoder
+requires every authored vertex to be a single-precision triple within the stored drift of its represented vertex,
+bounds references by the represented reference budget below, and rejects unused table rows and unconsumed bytes
+as before. The workload digest also binds the flag, so a versioned block cannot be read as the unversioned
+layout. A flagged file with another encoding version loads as `UnsupportedFormat`, and an engine without
+encoding 5 refuses flag 1 the same way. A drifted bake made before encoding 5 has no accepted terrain links
+and needs a rebake. Enabled profiles require legal Stair/Drop shapes and positive non-aquatic OrdinaryContact Drop
 permission. Their candidates are never regenerated. Loading never replays refused verdicts. Refusals remain
 authenticated bake-time facts.
 
@@ -1621,36 +1636,134 @@ profile checks, with no player-publication source row.
 
 ## Internal terrain descent evidence
 
-The internal `PhysicsNavBake.CaptureDescent` entry captures immutable physical evidence beside ordinary
-`PhysicsNavColumns`. The public capture path is unchanged. The new path retains exact installed face geometry,
-source adjacency, classified column references, complete coverage or known emptiness, and original raw surface
-addresses. It observes the unchanged column probe's real rays to bind the original ordinal and raw height bits.
+With `CaptureTerrainDescentEvidence` enabled, `PhysicsNavBake.Capture` retains immutable physical evidence beside
+ordinary `PhysicsNavColumns`, including exact installed face geometry, source adjacency, classified column
+references, complete coverage or known emptiness, and original raw surface addresses. It observes the column
+probe's real rays to bind the original ordinal and raw height bits.
 The optional `IPhysicsStaticEvidenceRaycast` capability retains the actual selected installed leaf from that same
-ray. Bepu supplies it for standalone and compound primitives. Curved raw surfaces bind to their represented
+ray. Jolt supplies the selected mesh triangle's feature within that leaf. Curved raw surfaces bind to their represented
 primitive identity without a fabricated plane or a slope-normal filter. Curved geometry inside a descent corridor
 still refuses certification conservatively, while an unrelated curved prop does not abort capture.
 Analytic faces retain both the installed mesh owner and the canonical field owner. Selected support must match
 the latter and the captured canonical feature geometry, while physical installation provenance remains intact.
-At a raw ray point shared by analytic triangles, capture collects every containing face at the exact selected
-height. Candidate bounds, containment and canonical selection use the returned ray point reconstructed in
-absolute coordinates, since a float rebase round trip can shift it from the requested anchor. The faces must
-form one incident component through source-certified positive shared edges, with no
-duplicate identities or positive-area overlaps between any pair. Point-only neighbours can join through other
-members of the fan, but a shared point alone never certifies an edge. Capture then binds the field's canonical
-`Describe` member within that component. Missing canonical identity, disconnected owners and gaps separating
-the incident component still refuse. These predicates use exact rational arithmetic over captured coordinates.
+The evidence retains represented coordinates and can include faces whose authored bounds touch the capture
+aperture within the audited drift. Candidate bounds, containment and canonical selection use the returned ray
+point reconstructed in absolute coordinates, since a float rebase round trip can shift it from the requested
+anchor. Every predicate below uses exact rational arithmetic over captured coordinates.
+
+With exact analytic terrain, the source selects each analytic triangle at its float centroid and every
+represented vertex must be an exact member of that triangle. At a raw ray point shared by analytic triangles,
+capture collects every upward containing face at the exact selected height. Those faces must form one incident
+component through source-certified positive shared edges, with no duplicate identities or positive-area
+overlaps between any pair. Point-only neighbours can join through other members of the fan, but a shared point
+alone never certifies an edge. Capture then binds the field's canonical `Describe` member within that
+component. Missing canonical identity, disconnected owners and gaps separating the incident component refuse.
+
+A capture is mixed when any analytic triangle in the bake aperture reports positive authored drift. A mixed
+capture keeps two frames apart, and each gate reads one of them.
+
+- Physical gates read represented geometry only. They are cell clipping, classification and coverage, the
+  observed ray with its primitive or triangle witness, the raw fan of upward represented triangles at the
+  returned ray axis and the witness's exact represented height, and the published face ordinals.
+- Authored gates read authenticated authored features only. They are the field's canonical selection at the
+  ray axis, the endpoint fan, the path intervals and every path event.
+
+Independently packed leaves are the reason. Each leaf displaces a shared edge or vertex by its own amount, so
+represented neighbours can overlap or part by up to their audits where the authored surface is continuous, and
+a represented triangle can turn vertical or reverse while its authored face still supports. An authored
+property decided from represented or rounded coordinates refuses valid captures. A physical property decided
+from authored coordinates accepts a hit that never happened.
+
+Two steps cross the boundary, and both go through the authenticated vertex correspondence.
+
+- Identity is one step for every analytic triangle of a mixed capture, whether retained or acquired for a
+  path. The installed owner and feature address select candidate keys through `IMovementAnalyticCaptureSource`.
+  Every candidate must resolve to a valid feature, and exactly one key must match the represented vertices
+  through one vertex correspondence within that leaf's audit. A zero audit therefore requires exact vertices,
+  in any installed order. The field selector is never asked for identity here, because a float centroid can
+  round onto an edge shared with a neighbour.
+- The barycentric map carries the represented ray point onto its witness's authored triangle. The mapped
+  point lies within the witness audit of the ray axis in XZ.
+
+In a mixed capture, triangle ray evidence binds by static handle, leaf and feature before capture collects the
+raw fan. A rounded hit distance can be identical for triangles at different exact heights. With leaf-only
+evidence, capture requires a unique upward triangle in the selected leaf intersected by the cast. A second
+candidate refuses with `RawAssociationAmbiguous`. A triangle identified by its feature stays in the fan
+when rounding puts the returned point just outside its exact projection. Other members must contain the
+ray axis at the exact height of the witness plane there.
+
+The mixed raw fan must hold analytic triangles of one canonical owner with distinct keys. It need
+not be edge connected or free of overlap, because those are authored properties. Every member at the
+witness height must have an authored face that can support and must
+reach the canonical face on its own. Coincident represented leaves therefore bind only when each belongs to
+the same continuous authored surface. An authored face can support when it has an upward source-certified
+normal and nonzero exact XZ area. A member whose authored face cannot support refuses the capture with
+`RawAssociationAmbiguous`, even when another member at the same point could bind. The published ordinal moves
+from the observed triangle to the canonical member only when that member is in the raw fan and every member
+has reached it. A represented vertical face can still connect an authored path, because path faces are
+authored and never observed by the ray.
+
+The field's `Describe` result decides nothing until it is confirmed. The inventory must resolve its key to a
+valid feature with the same key, owner, certified normal and vertices, in any vertex order. Any difference, or
+a key the inventory cannot resolve, refuses with `IdentityUnavailable`. Only the confirmed feature then
+decides whether the endpoint can support, whether it contains the ray axis, and the endpoint height. The
+endpoint fan holds every supporting authored face that contains the ray axis at that height. An installed row
+that carries the confirmed key is compared with the confirmed feature before any of those tests can drop it,
+and a different owner, normal or triangle refuses with `IdentityUnavailable` whatever the row's audit. The fan
+must certify as one incident component under the exact-capture rules and contain that row.
+
+A member reaches the canonical face directly when the endpoint lies inside the bake aperture and its authored
+triangle contains the ray axis at the endpoint height. Otherwise capture follows the straight authored segment
+from the member's mapped point to the ray axis. A second static query on the same lease covers the member's
+audit in XZ and all finite heights, and each candidate's own audit governs admission. The member's triangle
+must return exactly once, with the same represented coordinates and winding from any starting vertex and the
+same authenticated feature. Each crossing along the segment requires a certified authored fan of the member's
+canonical owner, and the last fan must contain the canonical face.
+
+These additional faces participate only in the path proof. Across a bake, the path queries can visit
+at most `MaxLayerCells` features before capture refuses with `CapacityExceeded`.
+Every callback consumes one path visit, including triangles outside the registration's fixed analytic
+selection. Only selected triangles bind to installed feature addresses in this query. Rows on other handles
+and rows that are not triangles cannot be authored faces of the field, so they never enter an authored fan.
+The raw binding retains the bound represented witness with a separate canonical key, or the proved canonical
+member itself when it is in the witness's exact-height raw fan. Both evidence layouts store the represented face
+ordinal, and encoding 5 also stores the separate canonical key. The dependency subset keeps that canonical face
+when the capture retained it.
 `ContactTerrainProfileEvidence` associates admitted original layer/cell addresses with those raw sources, without
 looking up a layer by resting-height proximity. Missing capability, source identity, ambiguous raw support or
-capacity has a structured `PhysicsNavDescentEvidenceException` reason. No partial evidence is published.
+capacity has a structured `PhysicsNavDescentEvidenceException` reason and status. A refusal within column
+capture also reports zero-based `ColumnX` and `ColumnZ`. An inventory or other capture-wide refusal leaves
+both coordinates absent. No partial evidence is published.
 
 Capture uses inclusive projected bounds to narrow cell candidates and processes them in original face ordinal
 order. Boundary-only touches, vertical faces and zero-area projections remain candidates. The original exact
 clip, overlap and source adjacency predicates decide retention. A source may provide a complete adjacency-key
 candidate visitation, otherwise capture keeps the all-pairs path. For inputs the original capture already accepted,
-the test-only all-face/all-pairs oracle checks every output field. The oracle remains frozen in the test project.
+the test-only all-face/all-pairs oracle uses the same installation authentication rule and scans independently
+for the represented witness and canonical key.
 Index arrays and conservative bookkeeping share a checked aggregate byte budget bounded
 by `Array.MaxLength`. `IndexStorageExceeded` reports requested and maximum bytes before unsupported storage is
-allocated. Existing feature, reference, sweep and proof budgets are unchanged.
+allocated. Existing feature, sweep and proof budgets are unchanged, and so is the reference budget of exact
+evidence, where references count against `MaxLayerCells`.
+
+Drifted evidence budgets its represented references apart from `MaxLayerCells`. A packed neighbouring triangle
+can clip into a cell as a sliver of positive represented area although its authored triangle has none there.
+Every such reference is kept explicitly, with its area classification, because coverage, overlap, height and
+obstruction proofs read it. The aggregate limit is `DescentReferenceBudget.ReferencesPerLayerCell` (8) times
+`MaxLayerCells`, and one column holds at most `MaxLayerCells` references, so a column's candidate enumeration
+and pairwise overlap work stay inside the bound exact evidence already allows. Capture, the subset, the union
+and the decoder all enforce both limits and reserve 16 bytes per reference in the checked index byte budget.
+Capture and decoding reserve reference storage before growing their buffers. Exceeding either count limit
+reports `CapacityExceeded` during capture. Loading a file that exceeds either count limit or the byte budget
+reports `Corrupt`. `MaxLayerCells` still bounds captured features and grounded layer extraction.
+The factor comes from the 198 drifted captures made by the whole `KhaozEngine.TileWorld.Physics.Tests`,
+`KhaozEngine.Movement.Tests` and `KhaozEngine.Server.Tests` suites, run with Jolt as the default backend on macOS
+ARM64 at commit `291d23637` plus this encoding. That run includes the 15 Jolt terrain-drop water bakes and a
+whole 8,192-triangle region mesh. The worst capture, a 20 by 12 grid of quarter-metre tiles with 480 faces, held
+1,515 represented references against 480 with authored overlap, a ratio of 3.16. The region mesh held 12,107
+against 8,192, a ratio of 1.48, with the widest column of the run at 70 references. A factor of 8 leaves 2.5
+times headroom over the worst measured ratio and equals the geometric worst case of the two-triangle tile
+topology, 16 references in a cell with 2 authored ones.
 Frozen evidence builds exact raw-address and full-solid interval lookups once. Raw lookup preserves height bits
 and the original duplicate ambiguity result. Solid ranges retain every matching Source/Address part, including
 roofs outside the aperture. Their queries record only contributing group dependencies. Receipts share privately
@@ -1685,6 +1798,29 @@ The internal fresh-bake proof opts in through `ContactNavigationProof.EnableTerr
 It keeps the full actual walk/run tuning, original raw target layer, ordinary terminal footprint, 1 mm sphere,
 original boundary and 64-slice duration. Selected support binds canonical feature geometry and owner separately
 from the ordinary adapter's selector owner, which must remain unchanged after the real source Hold.
+A certificate over exact evidence compares the selected support's live authored vertices with the retained
+represented vertices, which are the authored ones. A certificate over drifted evidence compares them with the
+retained authored triangle instead and requires all three to correspond one to one. Before a tick observes any
+support, the policy also requires the live representation of every frozen dependency to equal the retained
+represented evidence in absolute coordinates. The dependencies are every face in the columns the transition
+projects onto, which includes the selected support and its neighbours, and the complete solid groups those
+columns touch. `ContactTerrainRepresentation` reads the installed geometry under its own world lease, because a
+movement lease cannot read the analytic statics its view excludes. The read box is the XZ rectangle of the
+projected columns over the dependencies' height range, widened only by solid group members outside those
+columns. Every projected face touches a projected column, so a face that reaches far beyond them cannot pull
+unrelated statics into the read and exhaust its `MaxLayerCells` feature limit. A drifted face must be
+found at its retained installed owner, leaf and feature with the same drift and coordinates. An exact face,
+which stores no installed address, is matched on kind and coordinates. One read is trusted for the world,
+mutation generation, origin and authenticated registration it ran under. Each observed support must carry that
+same state. A mutation, rebase or replacement registration triggers a new read on the next tick. A capture is
+its own read for the state it captured. A mismatch refuses the attempt, and the route needs a fresh bake.
+Live reads refuse a changed installed owner, leaf or feature for drifted evidence. Jolt packs relative to
+mesh-wide bounds, so a reinstall can move the represented support after an edit elsewhere in the mesh.
+A reinstall or rebase keeps the certificate only while the absolute representation and the required
+installed addresses and drift still match. For a custom implementation whose
+`IPhysicsStaticEvidence.MayDriftFromAuthored` is false, exact evidence skips the representation read.
+The live motion, obstruction, water and landing checks stay mandatory in every case.
+
 Explicit capture/profile flags publish these certified links and retain their evidence in KENB 4. Runtime preview
 and following use this same policy, selected by the stored route. Supported alignment and launch preparation stay
 reversible. The first accepted command entering descent commits the transition through the supported lower fringe

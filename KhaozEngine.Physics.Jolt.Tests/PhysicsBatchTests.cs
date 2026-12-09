@@ -53,6 +53,8 @@ public sealed class PhysicsBatchTests
             CheckLayout<khaoz_query>(layout, 10);
             CheckLayout<khaoz_query_result>(layout, 11);
             CheckLayout<khaoz_geometry_manifest>(layout, 12);
+            CheckLayout<khaoz_leaf_evidence>(layout, 13);
+            CheckLayout<khaoz_rebase_evidence>(layout, 14);
 
             layout = (delegate* unmanaged[Cdecl]<uint, uint, uint>)NativeLibrary.GetExport(fixture, "khaoz_test_dynamics_layout");
             CheckLayout<khaoz_rigid_motion>(layout, 0);
@@ -87,7 +89,7 @@ public sealed class PhysicsBatchTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public unsafe void UndersizedResultReportsRequiredCountsAndRereadsSameTick()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -123,7 +125,7 @@ public sealed class PhysicsBatchTests
         Assert.NotEqual(tick, world.CompletedTick);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void RejectedStaticCapacityLeavesTheWorldUsable()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { BodyCapacity = 1 });
@@ -144,7 +146,7 @@ public sealed class PhysicsBatchTests
         Assert.Equal((ulong)second.Value, installed.logical_id);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void StaticBoxRevisionAndTickFollowSuccessfulWrites()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

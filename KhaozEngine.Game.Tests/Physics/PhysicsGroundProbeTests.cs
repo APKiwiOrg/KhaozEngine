@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
 using Xunit;
@@ -45,7 +44,7 @@ public class PhysicsGroundProbeTests
     [Fact]
     public void Probe_ReportsTerrainSurfaceHeight()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(FlatTerrain(height: 12f), Pose.Identity);
         var probe = new PhysicsGroundProbe(world) { ProbeHeight = 100f, ProbeRange = 200f };
 
@@ -56,7 +55,7 @@ public class PhysicsGroundProbeTests
     [Fact]
     public void Probe_MissesOffTerrain_ReturnsFallback()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(FlatTerrain(height: 3f), Pose.Identity);
         var probe = new PhysicsGroundProbe(world) { ProbeHeight = 100f, ProbeRange = 200f, FallbackHeight = -50f };
 
@@ -70,7 +69,7 @@ public class PhysicsGroundProbeTests
     [Fact]
     public void Controller_UnifiedPath_CapsuleRestsOnTerrainMesh()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(FlatTerrain(height: 7f), Pose.Identity);
         world.Step(Dt);
         var probe = new PhysicsGroundProbe(world) { ProbeHeight = 100f, ProbeRange = 200f };
@@ -92,7 +91,7 @@ public class PhysicsGroundProbeTests
     [Fact]
     public void Probe_IgnoresDynamicBodyBetweenProbeAndTerrain_ReturnsTerrainHeight()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero); // no gravity: park the crate in place
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero); // no gravity: park the crate in place
         world.AddStatic(FlatTerrain(height: 2f), Pose.Identity);
         // A 1x1x1 crate centred at y=8 over (10,10): a dynamic body sitting well above the terrain.
         world.AddDynamic(new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)), Pose.At(new Vector3(10f, 8f, 10f)),
@@ -109,7 +108,7 @@ public class PhysicsGroundProbeTests
     [Fact]
     public void Probe_WithAllMobility_StandsOnDynamicBody()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(FlatTerrain(height: 2f), Pose.Identity);
         world.AddDynamic(new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)), Pose.At(new Vector3(10f, 8f, 10f)),
             DynamicBodyDescription.WithMass(1f));
@@ -129,10 +128,7 @@ public class PhysicsGroundProbeTests
     [Fact]
     public void Raycast_QueryMobility_SelectsStaticsVsDynamics()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
-        // Add the crate FIRST so the terrain's seam handle is not id 0: this still exercises a dynamic sitting at
-        // the id BepuPhysicsWorld's shared _nextId counter hands out first, on top of Body's own null sentinel
-        // (see #145) that no longer depends on this ordering for correctness.
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddDynamic(new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)), Pose.At(new Vector3(10f, 8f, 10f)),
             DynamicBodyDescription.WithMass(1f));
         StaticHandle terrain = world.AddStatic(FlatTerrain(height: 2f), Pose.Identity);
@@ -160,7 +156,7 @@ public class PhysicsGroundProbeTests
     [Fact]
     public void SweepCapsule_QueryMobility_SelectsStaticsVsDynamics()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddDynamic(new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)), Pose.At(new Vector3(10f, 8f, 10f)),
             DynamicBodyDescription.WithMass(1f));
         StaticHandle terrain = world.AddStatic(FlatTerrain(height: 2f), Pose.Identity);
@@ -187,7 +183,7 @@ public class PhysicsGroundProbeTests
     [Fact]
     public void Controller_HorizontalStep_FollowsTerrainMeshHeight()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(FlatTerrain(height: 5f), Pose.Identity);
         var probe = new PhysicsGroundProbe(world) { ProbeHeight = 100f, ProbeRange = 200f };
 

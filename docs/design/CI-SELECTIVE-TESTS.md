@@ -113,12 +113,15 @@ package and stays one.
 
 ## Decision 4: project dependency scope
 
-Product CI runs on main pushes, pull requests targeting main, the nightly schedule at 03:17 UTC and
-manual dispatch. A newer run cancels its pull request's previous run. Pushes and other events each
-have their own concurrency group. The pull request checks out GitHub's test merge commit.
+Product CI runs on main pushes, pull requests targeting main, merge groups, the nightly schedule at
+03:17 UTC and manual dispatch. A new pull request commit cancels the previous run and its reusable
+jobs. Merge-group runs use the synthetic head SHA as their concurrency key. Pushes, label removals
+and retries have separate concurrency groups. A pull request checks out GitHub's test merge commit.
 
 Scope compares a pull request with its base and a main push with the last passing run of this workflow
-on an ancestor. It considers both paths of a rename. The rules in `.github/ci-scope.txt` follow the
+on an ancestor. For `merge_group.checks_requested`, it compares `base_sha` directly with `head_sha`
+from the merge group payload. The diff includes all queued changes in the synthetic head. It
+considers both paths of a rename. The rules in `.github/ci-scope.txt` follow the
 transitive `ProjectReference` directories and preserve path case. A project graph change, linked
 source, shared build input, missing or malformed rules, or an unknown path requests a full run.
 Project-file changes also run the architecture tests that inspect the solution and project XML (#212).
@@ -126,10 +129,12 @@ The build helper checks the segment inventory and rules against the actual graph
 conditional references. A valid rule set with a stale project mapping fails the check. Files known
 to be prose may skip compilation and still run whole-tree convention guards.
 
-Native correctness uses the same scope rules on pull requests and main pushes. GPU selects
+Native correctness uses the same scope rules on pull requests, merge groups and main pushes. GPU selects
 the dependency closures of canonical-solution test projects with device-gated tests. Foliage
 selects `map-doc` and `render`, terrain selects `tile-world-physics`, and Windows console selects
-its two probe compile roots. Every full scope selects all four workflows. Shared assets,
+its two probe compile roots. Every full scope selects all four workflows. Foliage and Windows
+console publish their own required verdicts. Each verdict requires Scope and every selected test
+to pass. Shared assets,
 the GPU build scripts, the Windows console smoke script and the shader build tool are full overrides. The tool
 reaches shader-owning projects through a build-only reference in a targets file, which the scope graph does not
 read, and a tool change can change every embedded bundle.
@@ -141,6 +146,28 @@ their own base. On a main push, Scope reads workflow history with a read-only to
 last passing ancestor. For GPU, only a passing push or schedule can be the comparison base,
 since a dispatch can test a narrower scope. The Scope summary explains a skip before the test
 jobs get runners. Weekly full and manual paths run independently of Product CI.
+
+On pull requests targeting main and on merge groups, Product CI calls the scoped GPU, terrain and
+tooling workflows after Scope and any required native build. Merge groups use the same call routing
+with the queue diff and without pull request hold labels. Scope selects the tooling suites from its NUL-delimited
+diff. Each selected suite must pass and upload its TRX evidence. Renderer requires a passing FFT
+fact in addition to its headless test run. Items and navigation require their named facts to pass
+without skips. Coverage requires a nonempty inventory and passing tests, including CLI process
+tests, without skips. Physics Trace requires at least one executed test in its TRX. Its archive is
+named `tooling-physics-trace-<sha>` because the native trace comparison in the same run downloads
+every `physics-trace-*` archive. Retries can
+replace evidence from previous attempts. Navigation consumes the physics stage. The other suites
+can still validate if the stage build fails. The primary matrices and test filters match the
+standalone pull request paths they replaced.
+Every selected lane contributes to `CI passed`.
+
+Scope resolves the Linux x64, macOS ARM64 and Windows x64 parts needed by the calls. If the run
+builds the native matrix, the calls consume its RID artifacts. Otherwise they use qualified retained
+parts for the same native tree, and a missing part selects the full native matrix. A hosted producer
+requires a successful Product CI run. Each moved lane verifies the
+producer upload and records its existing Jolt canary's loaded image path, RID, hash and ABI.
+If a recorded artifact has expired on retry, the lane resolves another qualified producer by
+native tree and records the replacement receipt. A miss directs the operator to Product CI.
 
 ## Decision 5: product and release validation
 
@@ -173,33 +200,48 @@ Linux product builds stage a verified host part when they include a physics test
 that reaches Terrain, TileWorld or MapDoc. This covers outside-solution compile roots and GPU
 candidate build roots as well as selected test roots. The ARM64 water build receives its own
 host part. Native build jobs upload current parts. Scope reuses verified retained parts where
-possible and schedules a native build on a lookup miss. Only the physics selection enables the
-physics canary and backend. Physics, ABI and core runtime inputs select physics-dependent
+possible and schedules a native build on a lookup miss. The physics selection runs the Jolt
+canary to verify the staged library before the normal test filter. Physics, ABI and core runtime inputs select physics-dependent
 segments even where the managed project reference graph has no direct edge to those inputs.
 
-The render segment requires the Linux x64 native Vulkan candidate gate. This includes the scene
+The render segment requires the Linux x64 native Vulkan and macOS ARM64 Metal candidate gates. This includes the scene
 and shader proof tests, shader inputs and both GPU projects. A partial render selection can reuse a
 verified stage when its native inputs match the scope baseline, any Render.Tests changes are in
 `Gpu/`, and Render.Tests is the only selected native test or project. Changes to the image or
 windowing tests in Render.Tests trigger fresh native validation. Pushes use the last passing commit selected by the pinned scope action.
-Pull requests use the merge base of the checked-out tree and the PR base. The reuse path runs the
-current scene proof on both Vulkan providers. Full runs and explicit native selections build and
+Pull requests use the merge base of the checked-out tree and the PR base. Merge groups use the
+queue's base commit. The reuse path runs the current scene proof on both Vulkan providers and
+checks the native renderer packet and refusal on the Vulkan and Metal candidates. Both native
+renderer legs require passing TRX rows. Full runs and explicit native selections build and
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
 driver rosters and sanitizer tests. The additional candidate build roots are included when Product
 CI requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 
-The last job, `CI passed`, covers Scope, Linux, ARM64 water and the native jobs and writes the run
-summary. A passing full run records its tested tree. A main push or nightly can reuse a trusted, unexpired full pass for
-the same tree. A recent conflicting full failure or inconclusive lookup blocks reuse. A reuse or
-partial run creates no new full-pass marker. Manual Product CI dispatch always runs the full suite.
+The last job, `CI passed`, waits on every job and writes the run summary. A full-scope merge group
+or PR without a skip label selects all change validation lanes and tooling suites and gives a full
+verdict. Standalone GPU runs own Vulkan sync validation. The full audit exempts only the exact skipped setup, summary and call-wrapper
+names. Held, label-removal and partial runs receive scoped verdicts.
+
+A passing full run records its tested tree. A nightly can reuse a trusted, unexpired full pass on
+the same tree from Product CI. A push requires a full pass from a push or merge group, where the
+landing suites can run. Scope still checks package declarations and the project inventory before
+reusing a verdict. A recent conflicting full failure or inconclusive lookup blocks reuse. Scoped
+runs create no full-pass marker. Product CI, foliage and Windows console can use their own passing
+merge-group run at the exact push SHA when the queue's base is also the workflow's last passing
+branch baseline. Product CI skips the test jobs after that verified empty diff. If the bases differ,
+Scope compares the push with its last passing landing baseline to include intervening untested
+changes. An untested push selects its GPU, terrain and tooling calls from that scope. Product CI
+dispatch runs the full product suite. GPU and terrain retain their own weekly schedules and manual
+dispatches, and tooling retains manual dispatch and the benchmark prerequisite call.
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.
 The release test lane takes the host part from the full stage used for packing. A fresh hosted
 lookup binds the archives to the producing Product CI attempt's logged artifact IDs and digests.
 Before requesting producer evidence, hosted lookups filter by the consumer's committed native
-tree. Push, schedule and dispatch runs package their head, so that tree must match. A pull request
+tree. Push, schedule, dispatch and merge-group runs package their head, so that tree must match.
+A merge-group producer is eligible once its head is an ancestor of the consuming checkout. A pull request
 run packages GitHub's merge into main. Its head tree, a recent local merge with that head as a
 parent, or the predicted merge with main's first-parent tip at run creation can qualify it as a
 candidate. The prediction compares native tree IDs at the head, base and merge base. If one side
@@ -217,21 +259,23 @@ Each resolver invocation reserves up to three minutes for retrying GitHub rate l
 errors and dropped connections. For rate-limited 403 and 429 responses, the resolver honors
 `Retry-After` or the primary rate-limit reset when available. Without either, it waits at least a
 minute before retrying. A wait that exceeds the remaining budget fails immediately with exit 26
-and names the endpoint and wait. A verified-stage miss gives the Product CI dispatch hint. The GPU,
-terrain and navigation PR jobs use their existing Bepu test paths.
+and names the endpoint and wait. A verified-stage miss gives the Product CI dispatch hint.
 
-## Decision 6: cross-platform-gpu.yml touches paths only
+## Decision 6: GPU selection and landing coverage
 
-Path gates `KhaozEngine.Tests/Gpu/**` and `KhaozEngine.Tests/Imaging/**` become
-`KhaozEngine.Render.Tests/**`. Goldens move to `KhaozEngine.Render.Tests/Gpu/goldens/` (with any
-path literals in test code, recon inventories them). Legs, tiers, filters, and the weekly schedule
-are unchanged. Full-suite legs run root `dotnet test`, which this doc originally called sequential
-per assembly. It is parallel on net10 (see the Decision 2 correction), which has two consequences
-found on the 13.0.3 release itself: the dungeon seed-sweep's absolute 60s guard tripped on the
-Metal leg under cross-assembly contention (fixed by raising it to 180s, #217 closed), and the
-Vulkan one-device-at-a-time serialization is now per-assembly only, so Render.Tests and
-MapEditor.Tests device work can overlap on the full path. The first full dispatch over the split
-(run 29636574022) passed all three legs, so the overlap is tolerated so far, tracked as lead #218.
+Changes reaching `map-editor`, `render`, `tile-edit` or `world-map-gui` select GPU validation.
+The weekly GPU schedule and explicit dispatch run all three full suites. Direct3D 11 and Vulkan run
+the golden subset on pull requests, merge groups and pushes. Metal also uses the golden subset on
+pull requests. It runs the full suite in four shards on merge groups and in one job on a selected push.
+Each merge-group shard is required by the Metal `full suite` summary. See the
+[GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) for test filters.
+
+GitHub Actions runs data for 165 runs from 2026-12-07 18:00 through 2026-12-09 01:30 UTC measured a
+median 168 macOS runner minutes and 6.5 macOS jobs per passing Product CI pull request. The Metal job
+used 81 minutes, including a 69-minute test step. The renderer tooling macOS job used 36 minutes,
+including 30 minutes for its headless step. Keeping the full suites for landing saves capacity in the
+five-slot macOS pool. Sharding Metal in the merge queue reduces the estimated landing critical path
+from about 145 minutes to 108 minutes. See [#1910](https://github.com/APKiwiOrg/KhaozEngine/issues/1910).
 
 Manual Metal runs on `macos-26` can select `control`, `candidate` or `both` with
 `metalImplementation`. The candidate receipt requires a verified Product CI `osx-arm64` asset.
@@ -240,9 +284,11 @@ See [Metal provider comparison](../CROSS-PLATFORM.md#metal-provider-comparison).
 Manual Vulkan runs can also select `control`, `candidate` or `both` with `vulkanImplementation`.
 The provider tag partitions the strict shards, sync subset and artifacts. Candidate rows stage
 a native library from a verified same-repository Product CI stage whose recipe and native
-inputs match the checkout. The resolver checks the completed run attempt and the producing
-jobs' logged artifact IDs and archive digests for every dispatch stage. The shard summary also
-requires a passing receipt, which reconciles discovery, execution and GPU host proofs. The receipt
+inputs match the checkout. Before no-build discovery and testing, the probe clears the MSBuild
+copy source so the probe and suite use the explicit RID copies. The resolver checks the completed
+run attempt and the producing jobs' logged artifact IDs and archive digests for every dispatch
+stage. The shard summary requires a passing receipt, which reconciles discovery, execution and
+GPU host proofs. The receipt
 joins each suite validation pump to its native instance, messenger and devices, checking the
 layer, sync feature, messenger mode, error and validation subscription and teardown. Deliberate
 support probes, pre-device creation refusals and validation fixtures have distinct audit purposes.
@@ -303,21 +349,38 @@ workflow or repository, API error, pagination gap, malformed responses, report-o
 ## Held pull requests
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Their PR runs
-skip all jobs in `cross-platform-gpu`, `tooling-validation`, `foliage-conformance`, Terrain format
-portability and Windows console regression. Product CI runs normally.
+skip Product CI's GPU, terrain, navigation and other tooling calls. The standalone foliage and
+Windows console workflows skip Scope and tests. All three workflows still publish their verdict
+jobs, `CI passed`, `Foliage conformance passed` and `Windows console regression passed`.
+The ordinary Product CI jobs run normally.
 
 M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cross-platform-gpu`
-separately. This label skips only the GPU workflow's PR jobs. A dispatch or scheduled run keeps
-its usual coverage. Landing and milestone gates carry neither label and run every leg.
+separately. This label skips only Product CI's GPU call. Merge groups, dispatches and scheduled runs
+use their usual coverage. Landing and milestone gates carry neither label and run every selected lane.
+The Metal leg covers the terrain golden whenever both lanes are selected. A merge group's full Metal
+suite also covers the macOS foliage fixtures. When Product CI calls it, the Metal leg keeps the
+contract of the macOS rows it replaces. Its TRX must show exactly one passing terrain golden row and,
+on a full suite, at least one row of each foliage fixture class, with none skipped. Sharded runs add
+the rows up in the summary job. See the
+[native correctness workflows](../CROSS-PLATFORM.md#other-native-correctness-workflows).
 
 GitHub attaches labels given at PR creation after the `opened` event, so that first run still starts
 every workflow. Label a new held PR before pushing the commit that should skip, or reopen it once
 labelled.
 
-Removing a skip label lets the workflows it guards run against the current PR diff, subject to
-normal scope and any remaining skip label. Adding a label starts no run. Removing an unrelated
-label starts no jobs. Label removals use a separate concurrency group for each run so they cannot
-cancel a normal PR run or each other.
+Adding a label starts no run. Each label removal starts all three verdict paths in separate
+concurrency groups. Product CI runs the calls released by a removed skip label against the current
+PR diff, subject to scope and any remaining hold. Its verdict combines those results with the
+latest successful Product CI verdict for the same PR and head SHA. An unrelated removal carries
+that prior Product CI verdict without releasing any calls. Product CI matches by head SHA when
+GitHub omits the PR association for a fork.
+
+Removing `ci/product-only` lets foliage and Windows console evaluate Scope and run any selected
+tests. While the label remains, both publish held verdicts. After any other label removal on an
+unheld PR, each may carry its newest successful verdict only if the source attempt ran Scope and
+checked out the exact synthetic merge for the same PR number, head and base. Missing evidence
+or a changed base makes the workflow evaluate Scope and any selected tests again. Both lookups
+refresh the run history before using a prior verdict and reject incomplete or changed evidence.
 
 ## As implemented
 
@@ -361,11 +424,12 @@ Release and local test setup use `scripts/build-release-tests.sh`. The explicit 
 process prerequisite. Other solution files acquire that prerequisite only when their resolved roots
 include this checkout's actual tooling project. Product CI includes the verifier as a compile-only
 root without calling that setup script. `tooling-validation.yml` owns test execution for the renderer
-tooling suite. Its `select` job is bounded at five minutes, and its Scope step selects suites
-independently from the changed paths. The automatic push and pull request filters are exactly the
-selector's inputs, including sources linked by `RendererPerfShared.props`, and the selector fixture
-fails when a filter misses an input or lists a path no suite reads. A base commit that is missing
-from the checkout selects every tooling suite. General scripts and hooks select Product CI's tooling
+tooling suite. Its five-minute `select` job accepts the suites selected by Product CI for pull
+requests, merge groups and untested pushes. The selector watches changed paths, including sources
+linked by `RendererPerfShared.props`. A base commit that is missing from the checkout selects every
+tooling suite. The macOS pull request renderer row runs the device gates. Its headless step runs
+at landing or on explicit renderer validation, including the benchmark prerequisite call. General
+scripts and hooks select Product CI's tooling
 stage. Changes to the tooling workflow itself select every tooling suite. Manual dispatch and the
 reusable prerequisite validate the requested suite. A new commit on a pull request supersedes older
 runs in its PR group. Main pushes, manual dispatches, reusable calls, label removals and reruns use

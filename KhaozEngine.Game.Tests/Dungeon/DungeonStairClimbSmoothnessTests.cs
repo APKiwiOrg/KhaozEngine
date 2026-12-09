@@ -1,19 +1,14 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Dungeon;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Dungeon
 {
-    // The stair climb must feel like walking a ramp, not lurching up boxes: no fore-aft lurch head-on, no
-    // sideways push, and - the case that used to WEDGE - an angled approach must still reach the top by sliding
-    // along the shaft wall while climbing square to the treads. Drives CharacterMovement.Step against a real
-    // Bepu-collided generated stair, exactly like DungeonStairWalkTests, and measures the per-tick motion
-    // decomposed into the climb axis (forward) and its perpendicular (lateral).
     public class DungeonStairClimbSmoothnessTests
     {
         const float Dt = 1f / 60f;
@@ -47,7 +42,7 @@ namespace KhaozEngine.Tests.Dungeon
             var plot = new DungeonPlotTransform(0f, 0f, 0f, 0f);
             DungeonStampResult stamp = DungeonStamp.Build(layout, kit, plot);
 
-            IPhysicsWorld world = new BepuPhysicsWorld();
+            IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             foreach ((PhysicsShape shape, Pose pose) in stamp.Statics) world.AddStatic(shape, pose);
             world.Step(Dt);
 

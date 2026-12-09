@@ -3,7 +3,7 @@ using System.IO;
 using System.Numerics;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement.Research;
@@ -25,7 +25,7 @@ public sealed class NavCaptureResearchTests
             var stages = NavCaptureResearch.Run(() =>
             {
                 setups++;
-                var world = new BepuPhysicsWorld();
+                var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
                 world.AddStatic(new BoxShape(new Vector3(2f, 0.1f, 2f)), Pose.At(new Vector3(0f, -0.1f, 0f)));
                 return new NavCaptureResearchInput(world, new GroundMoveContext((_, _) => 0f, physics: world),
                     new PhysicsNavBakeOptions(-1f, -1f, 1f, 1f, 1f, 2f, 3f, 0.8f, 4, 4),

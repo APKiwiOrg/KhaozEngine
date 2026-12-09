@@ -1,14 +1,9 @@
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-// Regression: a ConvexHullShape static must be BASE-aligned to its pose, not sunk by its centroid.
-// BepuPhysics recenters a ConvexHull on its centre of mass, so a hull added at Pose.At(p) was placed with
-// its CENTROID at p, sinking a base-at-y=0 prop collider ~centroid-height into the ground (the character
-// then sank into rocks). The backend wraps the hull in a base-aligning compound; these tests pin that.
 public class ConvexHullAlignmentTests
 {
     // A tall, off-centre-peaked hull: base at y=0, peak ~y=2 at (0.6, 2, 0). Centroid is well above y=0,
@@ -25,7 +20,7 @@ public class ConvexHullAlignmentTests
     [Fact]
     public void ConvexHull_StaticIsBaseAligned_TopMatchesPoints()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(TallHull(), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 
@@ -48,7 +43,7 @@ public class ConvexHullAlignmentTests
     public void ConvexHull_RespectsPoseTranslation()
     {
         // Place the same hull lifted by +3 in Y; the base-aligned top over the peak should follow to ~5.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(TallHull(), Pose.At(new Vector3(0f, 3f, 0f)));
         world.Step(1f / 60f);
         bool hit = world.Raycast(new Vector3(0.6f, 9f, 0f), -Vector3.UnitY, 12f, out RayHit rh);

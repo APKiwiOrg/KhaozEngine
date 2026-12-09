@@ -51,11 +51,17 @@ internal sealed partial class JoltQueryView : IPhysicsCapsuleGeometryQueries, IP
     public void AssertFootprintCurrent(in SupportFootprintResult result, IPhysicsQueryLease lease) =>
         owner.AssertFootprintProof(this, result, lease);
 
+    public bool MayDriftFromAuthored => true;
+
     public PhysicsEvidenceStatus CaptureStaticEvidence(IPhysicsQueryLease lease, Vector3 minimum, Vector3 maximum,
         int maximumFeatures, PhysicsEvidenceVisitor visitor) =>
         owner.CaptureProof(this, lease, minimum, maximum, maximumFeatures, visitor);
 
     public PhysicsEvidenceStatus RaycastStaticEvidence(IPhysicsQueryLease lease, Vector3 origin, Vector3 direction,
         float maxDistance, out RayHit? hit, out int leaf) =>
-        owner.RayProof(this, lease, origin, direction, maxDistance, out hit, out leaf);
+        RaycastStaticEvidence(lease, origin, direction, maxDistance, out hit, out leaf, out _);
+
+    public PhysicsEvidenceStatus RaycastStaticEvidence(IPhysicsQueryLease lease, Vector3 origin, Vector3 direction,
+        float maxDistance, out RayHit? hit, out int leaf, out int feature) =>
+        owner.RayProof(this, lease, origin, direction, maxDistance, out hit, out leaf, out feature);
 }

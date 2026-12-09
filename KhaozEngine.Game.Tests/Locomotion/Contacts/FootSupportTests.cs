@@ -6,7 +6,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Locomotion.Contacts.FootSupportScenes;
@@ -21,7 +20,7 @@ public class FootSupportTests
         new(new Vector2(x, z), feetY, footRadius, 0.4f, 0.4f, CosMaxSlope);
 
     static SupportSample Find(FootSupportScene scene, FootSupportQuery query) =>
-        FootSupport.Find(null, null, scene.World, scene.Lease, query);
+        FootSupport.Find(null, null, scene.Physics, scene.Lease, query);
 
     static void AssertHeight(double expected, SupportSample sample)
     {
@@ -53,7 +52,7 @@ public class FootSupportTests
     public void PropFloorAboveTerrainWins(SceneVariant variant)
     {
         using FootSupportScene scene = PropFloor(variant);
-        SupportSample sample = FootSupport.Find((_, _) => 0f, null, scene.World, scene.Lease, Query(0.25f, 0.25f));
+        SupportSample sample = FootSupport.Find((_, _) => 0f, null, scene.Physics, scene.Lease, Query(0.25f, 0.25f));
         AssertWalkable(0.1f, scene["floor"], sample);
     }
 
@@ -92,7 +91,7 @@ public class FootSupportTests
         using FootSupportScene scene = Slope(variant, 60f);
         float x = (float)(0.3 / Math.Tan(Math.PI / 3));
         double plane = scene.TopHeightAt("slope", x, 0);
-        SupportSample sample = FootSupport.Find((_, _) => 0f, null, scene.World, scene.Lease,
+        SupportSample sample = FootSupport.Find((_, _) => 0f, null, scene.Physics, scene.Lease,
             Query(x, 0, (float)plane));
         Assert.True(sample.Status == SupportStatus.Steep, $"Expected Steep, got {sample}");
         AssertHeight(plane, sample);
@@ -161,10 +160,11 @@ public class FootSupportTests
             // midpoint is higher. Five outward binary64 steps enclose that exact horizontal plane.
             var raw = new SupportFootprintMember[256];
             var joins = new ulong[1024];
-            SupportFootprintResult result = scene.World.QuerySupportFootprint(scene.Lease, request, raw, joins);
+            var footprints = (IPhysicsSupportFootprint)scene.Physics;
+            SupportFootprintResult result = footprints.QuerySupportFootprint(scene.Lease, request, raw, joins);
             Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
             var contributions = new FootprintContribution[512];
-            int count = SupportCertification.CertifyFootprint(scene.World, scene.Lease, result, raw, joins,
+            int count = SupportCertification.CertifyFootprint(footprints, scene.Lease, result, raw, joins,
                 query.Axis, query.CosMaxSlope, contributions);
             Assert.True(count > 0);
             var flat = contributions.Take(count).Single(c => raw[c.MemberIndex].Static == scene["floor"] &&
@@ -244,27 +244,27 @@ public class FootSupportTests
     public void WorldWithoutFeatureCapabilityThrows()
     {
         using FootSupportScene scene = Lip(SceneVariant.Box);
-        var featureless = new FeaturelessWorld(scene.World);
+        var featureless = new FeaturelessWorld(scene.Physics);
         var failure = Assert.Throws<MovementCapabilityException>(() =>
             FootSupport.Find(null, null, featureless, scene.Lease, Query(-0.1f)));
         Assert.Equal(MovementConfigurationRefusal.SupportFootprintRequired, failure.Reason);
         Assert.Equal(typeof(IPhysicsSupportFootprint), failure.RequiredCapability);
-        FootSupport.Find(null, null, scene.World, scene.Lease, Query(-0.1f));
+        FootSupport.Find(null, null, scene.Physics, scene.Lease, Query(-0.1f));
     }
 
     [Fact]
     public void ExpiredOrForeignLeaseThrows()
     {
         using FootSupportScene scene = Lip(SceneVariant.Box);
-        IPhysicsQueryLease expired = scene.World.AcquireQueryReadLease();
+        IPhysicsQueryLease expired = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
         expired.Dispose();
         Assert.Throws<ObjectDisposedException>(() =>
-            FootSupport.Find(null, null, scene.World, expired, Query(-0.1f)));
+            FootSupport.Find(null, null, scene.Physics, expired, Query(-0.1f)));
 
-        using var other = new BepuPhysicsWorld(Vector3.Zero);
-        using IPhysicsQueryLease foreign = other.AcquireQueryReadLease();
+        using var other = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using IPhysicsQueryLease foreign = ((IPhysicsQueryLeaseSource)other).AcquireQueryReadLease();
         Assert.Throws<ArgumentException>(() =>
-            FootSupport.Find(null, null, scene.World, foreign, Query(-0.1f)));
+            FootSupport.Find(null, null, scene.Physics, foreign, Query(-0.1f)));
     }
 
     [Theory]

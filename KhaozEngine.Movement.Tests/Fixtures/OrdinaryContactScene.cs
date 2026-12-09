@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Physics;
 using Xunit;
@@ -12,7 +11,7 @@ namespace KhaozEngine.Tests.Movement.Fixtures;
 internal sealed class OrdinaryContactScene : IDisposable
 {
     internal IPhysicsWorld World { get; }
-    internal BepuPhysicsWorld Physics => (BepuPhysicsWorld)World;
+    internal IPhysicsWorld Physics => World;
     internal MoveTuning Tuning { get; }
     internal OrdinaryMovementRegistration Registration { get; }
     internal EffectiveMovementBinding Binding { get; }
@@ -29,9 +28,9 @@ internal sealed class OrdinaryContactScene : IDisposable
         Func<float, float, Vector3>? normal = null, OrdinaryMovementExtent? extent = null,
         IMovementWaterField? water = null, Vector3? origin = null,
         Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? install = null,
-        MovementBoundary? boundary = null, bool candidate = false)
+        MovementBoundary? boundary = null)
     {
-        World = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        World = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Tuning = tuning ?? DefaultTuning;
         Height = height ?? ((_, _) => 0f);
         Normal = normal;

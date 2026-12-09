@@ -48,17 +48,25 @@ internal static class ContactTerrainCaptureOracle
             return true;
         }
         var faces = new DescentFace[observed.Count];
+        bool drifted = observed.Any(o => o.Analytic && o.Address.AuthoredDriftMetres > 0);
         var owners = observed.GroupBy(o => o.Static).ToDictionary(g => g.Key, g => Digest(g));
         for (int i = 0; i < faces.Length; i++)
         {
             var input = observed[i];
             MovementSurfaceFeatureKey key;
             MovementSupportKey canonicalOwner = input.Owner;
-            if (input.Analytic)
+            if (input.Analytic && drifted)
             {
-                if (input.Points.Length != 3) throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
-                var centre = new Vector2((float)input.Points.Average(p => p.X), (float)input.Points.Average(p => p.Z));
-                if (source.Describe(centre, out var feature) != MovementAvailability.Known || !SameTriangle(input.Points, feature))
+                if (!DescentAnalyticIdentity.TryResolve(source, input.Owner, input.Address.Feature,
+                    input.Points, input.Address.AuthoredDriftMetres, out var resolved))
+                    throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
+                key = resolved.Key;
+                canonicalOwner = resolved.Owner;
+            }
+            else if (input.Analytic)
+            {
+                if (input.Address.AuthoredDriftMetres != 0 ||
+                    !DescentAnalyticIdentity.TryDescribeExact(source, input.Points, out var feature))
                     throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
                 key = feature.Key;
                 canonicalOwner = feature.Owner;
@@ -66,7 +74,8 @@ internal static class ContactTerrainCaptureOracle
             else key = new("installed/" + registration.CaptureProvenance + "/" + input.Owner.LocalId + "/" + owners[input.Static],
                 input.Address.Leaf, input.Address.Feature);
             faces[i] = new(key, input.Owner, input.Analytic, input.Address.Kind, input.Points,
-                input.Address.Pose, input.Address.Radius, input.Address.HalfLength, canonicalOwner);
+                input.Address.Pose, input.Address.Radius, input.Address.HalfLength, canonicalOwner)
+            { AuthoredDriftMetres = input.Address.AuthoredDriftMetres };
         }
         int width = bake.Columns.Width, height = bake.Columns.Height;
         var starts = new int[checked(width * height + 1)];
@@ -136,10 +145,11 @@ internal static class ContactTerrainCaptureOracle
                         throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
                     var hits = observer.Hits.Where(h => BitConverter.SingleToInt32Bits(h.Result.Point.Y + lease.Origin.Y) == bits && h.Result.Distance > 0).ToArray();
                     if (hits.Length != 1 || hits[0].Result.Body is not { } body) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                    var hit = hits[0];
                     int selected = -1;
                     for (int f = 0; f < faces.Length; f++)
                     {
-                        if (observed[f].Static != body || observed[f].Address.Leaf != hits[0].Leaf ||
+                        if (observed[f].Static != body || observed[f].Address.Leaf != hit.Leaf ||
                             faces[f].Kind is not (PhysicsEvidenceKind.Sphere or PhysicsEvidenceKind.Capsule or PhysicsEvidenceKind.Cylinder)) continue;
                         if (selected >= 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
                         selected = f;
@@ -150,19 +160,52 @@ internal static class ContactTerrainCaptureOracle
                         continue;
                     }
                     DescentNumber highest = default;
+                    var axis = !drifted ? new Vector2(ax, az) :
+                        new(hit.Result.Point.X + lease.Origin.X, hit.Result.Point.Z + lease.Origin.Z);
                     for (int f = 0; f < faces.Length; f++)
                     {
                         var face = faces[f];
-                        if (observed[f].Static != body || hits[0].Leaf >= 0 && observed[f].Address.Leaf != hits[0].Leaf ||
-                            face.Normal.Y <= 0 || !DescentGeometry.Contains(face.Points, ax, az)) continue;
-                        var y = DescentGeometry.Height(face.Points, new(ax, az));
-                        if (y > new DescentNumber(hits[0].Origin.Y + lease.Origin.Y)) continue;
-                        if (selected >= 0 && y.CompareTo(highest) == 0 && face.Key != faces[selected].Key &&
+                        if (drifted && hit.Feature >= 0)
+                        {
+                            var address = observed[f].Address;
+                            if (address.Static != body || address.Leaf != hit.Leaf || address.Feature != hit.Feature ||
+                                face.Kind != PhysicsEvidenceKind.Triangle || face.Normal.Y <= 0) continue;
+                            if (selected >= 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                            selected = f;
+                            highest = DescentGeometry.Height(face.Points, new(axis.X, axis.Y));
+                            continue;
+                        }
+                        if (observed[f].Static != body || hit.Leaf >= 0 && observed[f].Address.Leaf != hit.Leaf ||
+                            face.Normal.Y <= 0 || !DescentGeometry.Contains(face.Points, axis.X, axis.Y)) continue;
+                        var y = DescentGeometry.Height(face.Points, new(axis.X, axis.Y));
+                        if (y > new DescentNumber(hit.Origin.Y + lease.Origin.Y)) continue;
+                        if (!drifted && selected >= 0 && y.CompareTo(highest) == 0 && face.Key != faces[selected].Key &&
                             !(face.Analytic && faces[selected].Analytic && source.AreAdjacent(face.Key, faces[selected].Key)))
                             throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
                         if (selected < 0 || y > highest) { selected = f; highest = y; }
                     }
                     if (selected < 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                    if (drifted && faces[selected].Analytic)
+                    {
+                        if (source.Describe(axis, out var canonicalFeature) != MovementAvailability.Known ||
+                            !DescentGeometry.Contains(DescentAnalyticIdentity.AuthoredPoints(canonicalFeature), axis.X, axis.Y))
+                            throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                        int canonical = -1;
+                        for (int f = 0; f < faces.Length; f++)
+                        {
+                            if (faces[f].Key != canonicalFeature.Key || faces[f].CanonicalOwner != canonicalFeature.Owner) continue;
+                            if (canonical >= 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                            canonical = f;
+                        }
+                        if (canonical < 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                        var canonicalFace = faces[canonical];
+                        bool witnessed = canonical == selected || canonicalFace.Normal.Y > 0 &&
+                            DescentGeometry.Contains(canonicalFace.Points, axis.X, axis.Y) &&
+                            DescentGeometry.Height(canonicalFace.Points, new(axis.X, axis.Y)).Equals(highest);
+                        raw.Add(new(x, z, ordinal, bits, witnessed ? canonical : selected)
+                            { CanonicalKey = witnessed ? null : canonicalFace.Key });
+                        continue;
+                    }
                     for (int f = 0; f < faces.Length; f++)
                     {
                         if (f == selected || faces[f].Normal.Y <= 0 || !DescentGeometry.Contains(faces[f].Points, ax, az)) continue;
@@ -195,11 +238,6 @@ internal static class ContactTerrainCaptureOracle
         return new(options, width, height, faces, starts, refs.ToArray(), coverage, raw.ToArray(), joins);
     }
 
-    static bool SameTriangle(PhysicsEvidencePoint[] points, MovementSurfaceFeature feature)
-    {
-        Vector3[] expected = [feature.A, feature.B, feature.C];
-        return points.All(p => expected.Any(v => p.X == v.X && p.Y == v.Y && p.Z == v.Z));
-    }
     static string Digest(IEnumerable<Observed> rows)
     {
         using var bytes = new MemoryStream();

@@ -59,9 +59,9 @@ internal sealed class CapsuleFeaturePolyhedron
         _transform.Edge(LocalVertices[a], LocalVertices[b], exactZeroProducts);
     internal FeaturePoint FootprintVertex(int vertex) => _transform.Point(LocalVertices[vertex], exactZeroProducts: true);
 
-    /// <summary>Admits the leaf and optionally publishes edges in reusable scratch for contact evidence.</summary>
+    /// <summary>Admits the leaf and publishes the edge or vertex incidence needed by its consumer.</summary>
     internal CapsuleFeatureStatus Validate(CapsuleFeatureCaptureScratch? scratch = null, bool topologyOnly = false,
-        bool publishEdges = false)
+        bool publishEdges = false, bool publishIncidence = false)
     {
         if (Vertices.Length < 4 || Faces.Length < 4 || LocalVertices.Length != Vertices.Length)
             return CapsuleFeatureStatus.Unsupported;
@@ -148,7 +148,7 @@ internal sealed class CapsuleFeaturePolyhedron
         for (int i = 0; i < Faces.Length; i++) all.Add(i);
         if (!Connected(all, edges, -1, reached, queue)) return CapsuleFeatureStatus.Ambiguous;
         Normals = normals;
-        if (incidence is null && !publishEdges) return CapsuleFeatureStatus.Complete;
+        if (incidence is null && !publishEdges && !publishIncidence) return CapsuleFeatureStatus.Complete;
         if (!AuthoredFaces.IsEmpty)
             edges.Sort(static (a, b) =>
             {
@@ -157,24 +157,14 @@ internal sealed class CapsuleFeaturePolyhedron
             });
         Edges = scratch?.EdgeRows(edges.Count) ?? new CapsuleFeaturePolyhedronEdge[edges.Count];
         edges.CopyTo(Edges);
-        if (incidence is null) return CapsuleFeatureStatus.Complete;
-        VertexFaces = new int[Vertices.Length][];
-        for (int i = 0; i < incidence.Length; i++) VertexFaces[i] = incidence[i].ToArray();
-        return CapsuleFeatureStatus.Complete;
-    }
-
-    /// <summary>Rechecks the pose-dependent part after privately owned local topology was admitted.
-    /// Uses the same installed edge operator and arithmetic as full admission.</summary>
-    internal CapsuleFeatureStatus ValidateInstalledNormals(CapsuleFeatureCaptureScratch scratch)
-    {
-        FeaturePoint[] normals = scratch.Points(Faces.Length);
-        for (int face = 0; face < Faces.Length; face++)
+        if (incidence is null && !publishIncidence) return CapsuleFeatureStatus.Complete;
+        VertexFaces = scratch?.Faces(Vertices.Length) ?? new int[Vertices.Length][];
+        for (int i = 0; i < VertexFaces.Length; i++)
         {
-            normals[face] = FaceNormal(Faces[face]);
-            if (FeaturePoint.Dot(normals[face], normals[face]).Sign != GeometrySign.Positive)
-                return CapsuleFeatureStatus.Unresolved;
+            var contacts = Incident(i);
+            VertexFaces[i] = scratch?.Indices(contacts.Count) ?? new int[contacts.Count];
+            contacts.CopyTo(VertexFaces[i]);
         }
-        Normals = normals;
         return CapsuleFeatureStatus.Complete;
     }
 

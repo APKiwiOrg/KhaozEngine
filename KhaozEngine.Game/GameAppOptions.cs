@@ -38,6 +38,9 @@ namespace KhaozEngine.Game
         /// </summary>
         public bool RendererInitializesSwapchain;
 
+        /// <summary>The 3D renderer override for GameApp3D, or null to honour KE_RENDERER and the managed default.</summary>
+        public KhaozEngine.Gpu.RendererKind? Renderer;
+
         /// <summary>
         /// How the window presents frames (default <see cref="PresentMode.Vsync"/>). <see cref="PresentMode.Immediate"/>
         /// disables vertical-blank sync for the lowest latency / uncapped fps. Applied at window creation, so it is

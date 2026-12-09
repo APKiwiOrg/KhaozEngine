@@ -235,7 +235,7 @@ public class ContactNavigationInitialHoldReuseTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(PinnedDegrees))]
-    public void StableHoldBaselinesAtBothDegrees(string fixture, string hash, int degree)
+    public void StableHoldBaselinesAtBothDegrees(string fixture, string historicalHash, int degree)
     {
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
         try
@@ -249,12 +249,13 @@ public class ContactNavigationInitialHoldReuseTests(ITestOutputHelper output)
                 new(degree) { UseStableContactHoldReuse = true });
             var counts = SupportQueryDiagnostics.Snapshot();
             Assert.Equal(GroundNavigationBakeRoundTripTests.Write(reference.Bake), GroundNavigationBakeRoundTripTests.Write(actual.Bake));
-            Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(ContactNavigationBaselineTests.NormalizeFile(actual))));
+            Assert.Equal(JoltNavigationBakePins.Contact[fixture],
+                Convert.ToHexStringLower(SHA256.HashData(ContactNavigationBaselineTests.NormalizeFile(actual))));
             ContactNavigationBaselineTests.AssertFixture(fixture, actual);
             Assert.True(counts.InitialHoldReuseHits > 0);
             Assert.Equal(off.EdgeSteps - counts.InitialHoldReuseHits, counts.EdgeSteps);
             ContactNavigationReuseFixture.Released();
-            output.WriteLine($"{fixture} degree={degree} hash={hash} holds={counts.InitialHoldReuseHits} " +
+            output.WriteLine($"{fixture} degree={degree} historicalBepu={historicalHash} holds={counts.InitialHoldReuseHits} " +
                 $"edgeSteps={counts.EdgeSteps} reference={off.EdgeSteps}");
         }
         finally { SupportQueryDiagnostics.Exchange(prior); }

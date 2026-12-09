@@ -1,16 +1,11 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-/// <summary>Headless, fixed-dt tests for dynamic rigid bodies through the <see cref="IPhysicsWorld"/> seam:
-/// bodies fall under gravity, rest on statics at the expected height, base-aligned shapes do NOT sink by
-/// their centroid, bounce loses height, two identical worlds step bit-identically, and remove/sleep are safe.
-/// The rest heights are verified by raycasting DOWN onto the settled body (per the Bepu gotcha), never by
-/// trusting a single reported contact.</summary>
+/// <summary>Checks dynamic collision geometry, deterministic stepping, and sleep.</summary>
 public class DynamicBodyTests
 {
     const float Dt = 1f / 60f;
@@ -28,11 +23,11 @@ public class DynamicBodyTests
     // Drop and rest.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void DroppedBox_FallsUnderGravity_AndRestsOnTheGround(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void DroppedBox_FallsUnderGravity_AndRestsOnTheGround()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddGround(world);
         // A 1x1x1 box (half-extent 0.5) dropped from y=5. It should rest with its centre at ~0.5 (base on the ground).
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
@@ -54,14 +49,13 @@ public class DynamicBodyTests
     }
 
     // ---------------------------------------------------------------------
-    // Centroid-sink regression (the Bepu gotcha), for a DYNAMIC base-aligned shape.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void DroppedCylinder_BaseAligned_DoesNotSinkHalfItsHeight(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void DroppedCylinder_BaseAligned_DoesNotSinkHalfItsHeight()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddGround(world);
         // A cylinder radius 0.5, length 2. Base-aligned means when resting on the ground its base is at y=0 and
         // its TOP is at y=2 - NOT y=1 (which is what a centroid-placed cylinder would give, sunk half its height).
@@ -82,11 +76,11 @@ public class DynamicBodyTests
         Assert.True(topY > 1.7f, $"cylinder top must be ~2 (full height above ground), was {topY:F3}; a half-sunk cylinder tops out at ~1");
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void DroppedConvexHull_BaseAligned_DoesNotSinkByItsCentroid(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void DroppedConvexHull_BaseAligned_DoesNotSinkByItsCentroid()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddGround(world);
         // A hull whose points span base y=0 to peak y=2, centroid well above 0. Base-aligned resting => top ~2.
         var hull = new ConvexHullShape(new[]
@@ -114,13 +108,13 @@ public class DynamicBodyTests
     // Restitution / bounce sanity.
     // ---------------------------------------------------------------------
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void DroppedSphere_Bounces_AndLosesHeightEachBounce(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void DroppedSphere_Bounces_AndLosesHeightEachBounce()
     {
         // A bouncy material (restitution) on both the sphere and the ground so contacts restitute.
         var bouncy = new PhysicsMaterial(1f, 0.9f);
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(50f, 0.5f, 50f)), Pose.At(new Vector3(0f, -0.5f, 0f)), bouncy);
         var sphere = new SphereShape(0.3f);
         DynamicBodyHandle h = world.AddDynamic(sphere, Pose.At(new Vector3(0f, 4f, 0f)),
@@ -159,15 +153,15 @@ public class DynamicBodyTests
                 $"bounce {i} apex {apexes[i]:F3} must be lower than the previous {apexes[i - 1]:F3}");
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void RestitutiveBody_WithDefaultSleep_EventuallyComesToRestAndSleeps(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void RestitutiveBody_WithDefaultSleep_EventuallyComesToRestAndSleeps()
     {
         // A modestly bouncy body (restitution ~0.3) dropped with DEFAULT sleep settings must eventually stop
         // bouncing and sleep. This pins that the post-solve reflection pass cannot keep a decayed bouncer awake
-        // forever (each bounce loses energy geometrically, so the body settles and Bepu deactivates its island).
+        // forever (each bounce loses energy geometrically, so the body settles and sleeps).
         var bouncy = new PhysicsMaterial(1f, 0.3f);
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(50f, 0.5f, 50f)), Pose.At(new Vector3(0f, -0.5f, 0f)), bouncy);
         var sphere = new SphereShape(0.3f);
         // Default sleep settings (no SleepThreshold override): the body is allowed to sleep once settled.
@@ -202,7 +196,7 @@ public class DynamicBodyTests
     {
         static (Vector3 pos, Quaternion orient, Vector3 lin) Run()
         {
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             AddGround(world);
             // Off-centre spin so orientation actually evolves (a symmetric drop would hide orientation drift).
             var box = new BoxShape(new Vector3(0.4f, 0.6f, 0.5f));
@@ -237,7 +231,7 @@ public class DynamicBodyTests
     [Fact]
     public void RemoveDynamic_MidFlight_IsSafe_AndStopsAffectingTheWorld()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddGround(world);
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
         DynamicBodyHandle h = world.AddDynamic(box, Pose.At(new Vector3(0f, 5f, 0f)), DynamicBodyDescription.WithMass(1f));
@@ -258,21 +252,21 @@ public class DynamicBodyTests
     [Fact]
     public void SettledBody_ReachesSleep()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddGround(world);
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
         DynamicBodyHandle h = world.AddDynamic(box, Pose.At(new Vector3(0f, 1.2f, 0f)), DynamicBodyDescription.WithMass(1f));
 
         Assert.True(world.IsAwake(h), "a freshly added falling body should start awake");
         StepMany(world, 600); // 10 s: fall the short distance and settle to sleep
-        Assert.False(world.IsAwake(h), "a body at rest must sleep (Bepu deactivates a settled island)");
+        Assert.False(world.IsAwake(h), "a body at rest must sleep");
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void SetDynamicVelocity_WakesAndMovesTheBody(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void SetDynamicVelocity_WakesAndMovesTheBody()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
         DynamicBodyHandle h = world.AddDynamic(box, Pose.At(new Vector3(0f, 0f, 0f)),
             new DynamicBodyDescription(1f) { SleepThreshold = 0f });
@@ -286,11 +280,11 @@ public class DynamicBodyTests
             $"body should have travelled along its set velocity, X was {world.GetDynamicPose(h).Position.X:F3}");
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void SetDynamicVelocity_WakesASleepingBody(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void SetDynamicVelocity_WakesASleepingBody()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
         DynamicBodyHandle h = world.AddDynamic(box, Pose.At(Vector3.Zero), DynamicBodyDescription.WithMass(1f));
 
@@ -300,11 +294,11 @@ public class DynamicBodyTests
         Assert.True(world.IsAwake(h));
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void KinematicBody_MassZero_IgnoresGravity_ButMovesByVelocity(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void KinematicBody_MassZero_IgnoresGravity_ButMovesByVelocity()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
         // Mass <= 0 => infinite mass (kinematic): gravity must not move it, but its velocity must.
         DynamicBodyHandle h = world.AddDynamic(box, Pose.At(new Vector3(0f, 5f, 0f)),
@@ -316,14 +310,14 @@ public class DynamicBodyTests
         Assert.True(p.Position.X > 0.8f, $"kinematic body must move along its velocity, X was {p.Position.X:F3}");
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void KinematicBody_CoastingThroughEmptySpace_DoesNotSleepAndKeepsMoving(bool candidate)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void KinematicBody_CoastingThroughEmptySpace_DoesNotSleepAndKeepsMoving()
     {
         // Pins the MINOR-3 fix: a kinematic body coasting on a constant velocity with no contacts must NOT fall
         // asleep mid-flight and silently stop. No gravity, no ground: nothing to keep an island awake, so a
         // sleepable kinematic would deactivate and stall.
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
         DynamicBodyHandle h = world.AddDynamic(box, Pose.At(new Vector3(0f, 0f, 0f)),
             new DynamicBodyDescription(0f) { LinearVelocity = new Vector3(1f, 0f, 0f) });
@@ -334,27 +328,4 @@ public class DynamicBodyTests
             $"kinematic body must keep moving the whole time (~10 m at 1 m/s), X was {world.GetDynamicPose(h).Position.X:F3}");
     }
 
-    [Fact]
-    public void SubstepCount_IsPinnable_AndChangesTheFingerprint()
-    {
-        // Pins the IMPORTANT-1 fix: substepCount is a real constructor knob and it is part of the determinism
-        // fingerprint. Two worlds with DIFFERENT substep counts diverge; two with the SAME pinned count agree.
-        static Vector3 RunWith(int substeps)
-        {
-            using IPhysicsWorld world = new BepuPhysicsWorld(BepuPhysicsWorld.DefaultGravity, substepCount: substeps);
-            AddGround(world);
-            var box = new BoxShape(new Vector3(0.4f, 0.6f, 0.5f));
-            DynamicBodyHandle h = world.AddDynamic(box, new Pose(new Vector3(0.2f, 4f, -0.1f),
-                Quaternion.CreateFromAxisAngle(Vector3.Normalize(new Vector3(1f, 0.3f, 0.2f)), 0.5f)),
-                new DynamicBodyDescription(1f) { LinearVelocity = new Vector3(0.3f, 0f, 0.1f), AngularVelocity = new Vector3(1f, 0.5f, 0f) });
-            StepMany(world, 120);
-            return world.GetDynamicPose(h).Position;
-        }
-
-        // Same pinned substep count -> bit-identical (the old integrator can be pinned with substepCount: 1).
-        Assert.Equal(RunWith(1), RunWith(1));
-        Assert.Equal(RunWith(4), RunWith(4));
-        // Different substep count -> a legitimately different fingerprint (proves the knob is live, not inert).
-        Assert.NotEqual(RunWith(1), RunWith(4));
-    }
 }

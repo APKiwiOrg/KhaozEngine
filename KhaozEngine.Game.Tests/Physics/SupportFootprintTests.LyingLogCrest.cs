@@ -4,7 +4,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
 using P = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Point;
@@ -23,15 +23,16 @@ public partial class SupportFootprintTests
                     yield return [capsule, radius, aboutX];
     }
 
-    [Theory]
-    [MemberData(nameof(LyingLogCrestRows))]
-    public void LyingLogCrestRegionSupportsWithInstalledPoseOracle(bool capsule, float radius, bool aboutX)
+    public static IEnumerable<object[]> LyingLogCrestPoseRows() => LyingLogRepresentations(LyingLogCrestRows());
+
+    [Theory, MemberData(nameof(LyingLogCrestPoseRows)), Trait("Category", "NativePhysics")]
+    public void LyingLogCrestRegionSupportsWithInstalledPoseOracle(bool capsule, float radius, bool aboutX, bool horizontal)
     {
         using var scene = new SupportFootprintScene();
         scene.Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
         StaticHandle owner = InstallLyingLog(scene, capsule, radius,
-            Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, MathF.PI / 2));
-        using var lease = scene.World.AcquireQueryReadLease();
+            ContactFollowupScenes.LogRotation(aboutX, horizontal));
+        using var lease = scene.AcquireQueryReadLease();
         var failures = new List<string>();
         for (int step = -12; step <= 12; step++)
         {
@@ -49,7 +50,7 @@ public partial class SupportFootprintTests
             foreach (bool reference in new[] { false, true })
             {
                 using IDisposable? evaluation = reference ? SupportReferenceEvaluation.Begin() : null;
-                var sample = FootSupport.Find(null, scene.World, lease, query);
+                var sample = FootSupport.Find(null, scene.Physics, lease, query);
                 if (expected.Status == SupportStatus.Walkable && expected.Static == owner &&
                     sample.Status == SupportStatus.Walkable && sample.Static == owner &&
                     sample.FeatureId == expected.ElementId && sample.HeightError >= 0f && sample.HeightError <= ceiling &&
@@ -69,7 +70,7 @@ public partial class SupportFootprintTests
     static B InstalledLyingLogContribution(SupportFootprintScene scene, StaticHandle owner,
         SupportFootprintRequest request, FootprintOracleSupport expected)
     {
-        var part = Proof.Installed(scene.World, owner).Single(p => p.Tangent.ElementId == expected.ElementId);
+        var part = scene.CurvedParts(owner).Single(p => p.Tangent.ElementId == expected.ElementId);
         var locator = SupportFootprintOracle.Curved(part.Tangent, request)!.Witnesses.First(w => w.Position == expected.Witness);
         var certificate = SupportFootprintTiltedOracle.Enclose(part, locator, request);
         P position = certificate.Position, normal = certificate.Normal;
@@ -85,7 +86,7 @@ public partial class SupportFootprintTests
         SupportFootprintRequest request)
     {
         var members = Members(scene, request).Where(m => m.Static != owner).ToList();
-        foreach (var part in Proof.Installed(scene.World, owner))
+        foreach (var part in scene.CurvedParts(owner))
             if (SupportFootprintOracle.Curved(part.Tangent, request) is { } member) members.Add(member);
         return SupportFootprintOracle.Select(members.OrderBy(m => m.Static.Value).ThenBy(m => m.ElementId).ToList(),
             request);

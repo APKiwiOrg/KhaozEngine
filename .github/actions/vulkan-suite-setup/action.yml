@@ -47,7 +47,11 @@ runs:
           library="$RUNNER_TEMP/vulkan-suite-native/libkhaoz_native.so"
           printf '%s  %s\n' "$EXPECTED_DIGEST" "$library" | sha256sum --check
           python3 scripts/vulkan-suite-evidence.py stage "$library"
-          echo "VULKAN_SUITE_NATIVE=$library" >> "$GITHUB_ENV"
+          unset KhaozNativeLibPath
+          {
+            echo "KhaozNativeLibPath="
+            echo "VULKAN_SUITE_NATIVE=$library"
+          } >> "$GITHUB_ENV"
         fi
         mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"
         export KE_VULKAN_SUITE_SYSTEM_LOADER=/usr/lib/x86_64-linux-gnu/libvulkan.so.1

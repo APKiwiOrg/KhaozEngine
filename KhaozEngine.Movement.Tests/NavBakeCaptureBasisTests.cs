@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
 
@@ -26,7 +26,7 @@ public class NavBakeCaptureBasisTests
         NavAreaClassifier classifier = _ => 1;
         using PhysicsNavBake capture = PhysicsNavBake.Capture(context, Options, classifier);
         PhysicsNavCaptureBasis basis = Assert.IsType<PhysicsNavCaptureBasis>(capture.Basis);
-        using var lease = scene.Physics.AcquireQueryReadLease();
+        using var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
         Assert.Same(scene.Physics, basis.Source);
         Assert.Equal(lease.GeometryGeneration, basis.GeometryGeneration);
         Assert.Equal(scene.Physics.Origin, basis.Origin);
@@ -43,7 +43,7 @@ public class NavBakeCaptureBasisTests
         var failure = Assert.Throws<NavigationBuildException>(() => capture.BuildProfile(scene.Tuning, default));
         Assert.Equal(NavigationBuildRefusal.CaptureGeometryChanged, failure.Reason);
         Assert.Equal(capture.Basis!.Value.GeometryGeneration, failure.ExpectedGeneration);
-        using (var current = scene.Physics.AcquireQueryReadLease())
+        using (var current = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
             Assert.Equal(current.GeometryGeneration, failure.ActualGeneration);
         using var fresh = PhysicsNavBake.Capture(context, Options, _ => 0);
         fresh.Basis!.Value.AssertCurrent();
@@ -92,7 +92,7 @@ public class NavBakeCaptureBasisTests
     [Fact]
     public void WorldWithoutLeaseSourceKeepsLegacyCapture()
     {
-        using var backend = new BepuPhysicsWorld();
+        using var backend = PhysicsBackendWorlds.CreateDefault();
         backend.AddStatic(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
         using var world = new WorldWithoutLeaseSource(backend);
         using var context = new GroundMoveContext((_, _) => 0, physics: world);

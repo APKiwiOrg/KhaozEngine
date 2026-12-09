@@ -1,11 +1,11 @@
 // This file lives here so it compiles without friend access to Navigation or Movement.
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Physics;
@@ -124,9 +124,9 @@ public sealed class PublicRoutePlanningTests
         Assert.Throws<NotSupportedException>(() => view.CreatePlanningWorkspaces(1));
     }
 
-    static BepuPhysicsWorld FlatFloor()
+    static IPhysicsWorld FlatFloor()
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(8f, 0.125f, 8f)), Pose.At(new Vector3(0f, -0.125f, 0f)));
         return world;
     }

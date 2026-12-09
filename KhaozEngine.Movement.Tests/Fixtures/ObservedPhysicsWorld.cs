@@ -1,20 +1,20 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
-// A logical source without the optional static-generation marker, backed by real Bepu read gates.
+// A logical source without the optional static-generation marker, backed by physics read gates.
 internal sealed class ObservedPhysicsWorld : PhysicsForwarder, IPhysicsQueryLeaseSource
 {
-    internal BepuPhysicsWorld Backend { get; }
+    internal IPhysicsWorld Backend { get; }
     internal int ViewCreations { get; private set; }
     internal int ViewDisposals { get; private set; }
     internal int SourceDisposals { get; private set; }
-    internal ObservedPhysicsWorld() : this(new BepuPhysicsWorld(Vector3.Zero)) { }
-    ObservedPhysicsWorld(BepuPhysicsWorld backend) : base(backend) => Backend = backend;
-    public IPhysicsQueryLease AcquireQueryReadLease() => new Read(this, Backend.AcquireQueryReadLease());
+    internal ObservedPhysicsWorld() : this(PhysicsBackendWorlds.CreateDefault(Vector3.Zero)) { }
+    ObservedPhysicsWorld(IPhysicsWorld backend) : base(backend) => Backend = backend;
+    public IPhysicsQueryLease AcquireQueryReadLease() => new Read(this, ((IPhysicsQueryLeaseSource)Backend).AcquireQueryReadLease());
     public override IPhysicsWorldQueryView CreateQueryViewExcludingStatics(ReadOnlySpan<StaticHandle> handles)
     {
         ViewCreations++;

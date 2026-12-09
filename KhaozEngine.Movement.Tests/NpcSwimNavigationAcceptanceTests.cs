@@ -3,13 +3,11 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
 
-/// <summary>A real duck baked aquatic over AquaticProfileTests' steep channel, steered by MoveToRange and stepped by
-/// NpcGroundMovement through the Bepu context with its medium and matching ground height.</summary>
+/// <summary>Exercises a baked aquatic route through range steering and NPC movement.</summary>
 public class NpcSwimNavigationAcceptanceTests
 {
     private const float Dt = 1f / 30f;
@@ -30,7 +28,7 @@ public class NpcSwimNavigationAcceptanceTests
     [Fact]
     public void SwimmingDuckCrossesDeepWaterIntoRange()
     {
-        using BepuPhysicsWorld world = AquaticProfileTests.ChannelWorld();
+        using IPhysicsWorld world = AquaticProfileTests.ChannelWorld();
 
         (RangeMoveStatus status, MoveState body, _) = Cross(world);
 
@@ -42,7 +40,7 @@ public class NpcSwimNavigationAcceptanceTests
     [Fact]
     public void SwimmingDuckRoutesAroundALowDeck()
     {
-        using BepuPhysicsWorld world = AquaticProfileTests.ChannelWorld();
+        using IPhysicsWorld world = AquaticProfileTests.ChannelWorld();
         // At the waterline, across the channel and both shelves, over Z from -1.5 to 0.375: the direct line at Z 0.125
         // is covered and the duck must swim around its end.
         world.AddStatic(new BoxShape(new Vector3(1f, 0.1f, 0.9375f)), Pose.At(new Vector3(0f, 0f, -0.5625f)));
@@ -57,7 +55,7 @@ public class NpcSwimNavigationAcceptanceTests
     [Fact]
     public void StraightenedSwimRouteKeepsFewerFloatWaypointsAndArrives()
     {
-        using BepuPhysicsWorld world = AquaticProfileTests.ChannelWorld();
+        using IPhysicsWorld world = AquaticProfileTests.ChannelWorld();
         GroundMoveContext context = MoveToRangeSwimTests.Channel(world);
         using PhysicsNavBake capture = PhysicsNavBake.Capture(context, Options, _ => 0u);
         GroundNavigation aquatic = capture.BuildProfile(Duck, default, new GroundProfileOptions { Aquatic = true });
@@ -104,7 +102,7 @@ public class NpcSwimNavigationAcceptanceTests
         // The terraced bank of SwimTraversalProbeTests.RampWorld: wading on the terrace at -0.26 (x 3.125), swimming
         // from the terrace at -0.34 (x 4) out to deep water over -0.44 (x 5.375), then back to the terrace at -0.2
         // (x 2.375), whose range is met only by a body standing in the shallows.
-        using BepuPhysicsWorld world = SwimTraversalProbeTests.RampWorld();
+        using IPhysicsWorld world = SwimTraversalProbeTests.RampWorld();
         GroundMoveContext context = SwimTraversalProbeTests.RampContext(world);
         using PhysicsNavBake capture = PhysicsNavBake.Capture(context, AquaticProfileTests.Bank, _ => 0u);
         GroundNavigation aquatic = capture.BuildProfile(Duck, default, new GroundProfileOptions { Aquatic = true });
@@ -156,7 +154,7 @@ public class NpcSwimNavigationAcceptanceTests
     }
 
     // Drives the duck from Start towards FarBank for up to 600 ticks. Every swimming pose must pass the clearance check.
-    private static (RangeMoveStatus Status, MoveState Body, float WidestZ) Cross(BepuPhysicsWorld world)
+    private static (RangeMoveStatus Status, MoveState Body, float WidestZ) Cross(IPhysicsWorld world)
     {
         GroundMoveContext context = MoveToRangeSwimTests.Channel(world);
         using PhysicsNavBake capture = PhysicsNavBake.Capture(context, Options, _ => 0u);

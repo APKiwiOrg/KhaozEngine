@@ -1,0 +1,119 @@
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using Xunit;
+
+namespace KhaozEngine.Tests.Native;
+
+public sealed partial class NativeLoaderTests
+{
+    [NativeFact]
+    public unsafe void RenderBindingsMatchNativeLayout()
+    {
+        nint library = NativeLibrary.Load(AssetPath("khaoz_native_abi_layout_fixture"));
+        try
+        {
+            var native = (delegate* unmanaged[Cdecl]<uint, uint>)NativeLibrary.GetExport(library, "khaoz_test_render_abi_layout");
+            uint member = 0;
+            CheckNativeLayout<khaoz_render_renderer_desc>(native, ref member,
+                [nameof(khaoz_render_renderer_desc.size), nameof(khaoz_render_renderer_desc.version),
+                 nameof(khaoz_render_renderer_desc.device), nameof(khaoz_render_renderer_desc.backend),
+                 nameof(khaoz_render_renderer_desc.host_color_count), nameof(khaoz_render_renderer_desc.host_color_formats),
+                 nameof(khaoz_render_renderer_desc.host_depth_format), nameof(khaoz_render_renderer_desc.host_sample_count)]);
+            CheckNativeLayout<khaoz_render_refusal>(native, ref member,
+                [nameof(khaoz_render_refusal.reason), nameof(khaoz_render_refusal.descriptor_value),
+                 nameof(khaoz_render_refusal.device), nameof(khaoz_render_refusal.renderer),
+                 nameof(khaoz_render_refusal.block_index),
+                 nameof(khaoz_render_refusal.block_kind),
+                 nameof(khaoz_render_refusal.expected),
+                 nameof(khaoz_render_refusal.actual),
+                 nameof(khaoz_render_refusal.feature),
+                 nameof(khaoz_render_refusal.reserved)]);
+            CheckNativeLayout<khaoz_render_packet_header>(native, ref member,
+                [nameof(khaoz_render_packet_header.version),
+                 nameof(khaoz_render_packet_header.header_size),
+                 nameof(khaoz_render_packet_header.total_size),
+                 nameof(khaoz_render_packet_header.block_count)]);
+            CheckNativeLayout<khaoz_render_packet_block>(native, ref member,
+                [nameof(khaoz_render_packet_block.kind),
+                 nameof(khaoz_render_packet_block.offset),
+                 nameof(khaoz_render_packet_block.size),
+                 nameof(khaoz_render_packet_block.count),
+                 nameof(khaoz_render_packet_block.stride),
+                 nameof(khaoz_render_packet_block.revision)]);
+            CheckNativeLayout<khaoz_render_frame_view>(native, ref member,
+                [nameof(khaoz_render_frame_view.frame_index),
+                 nameof(khaoz_render_frame_view.absolute_view_projection),
+                 nameof(khaoz_render_frame_view.view),
+                 nameof(khaoz_render_frame_view.projection),
+                 nameof(khaoz_render_frame_view.view_projection),
+                 nameof(khaoz_render_frame_view.render_origin),
+                 nameof(khaoz_render_frame_view.jitter_pixels),
+                 nameof(khaoz_render_frame_view.jitter_clip),
+                 nameof(khaoz_render_frame_view.camera_position),
+                 nameof(khaoz_render_frame_view.viewport_x),
+                 nameof(khaoz_render_frame_view.viewport_y),
+                 nameof(khaoz_render_frame_view.viewport_width),
+                 nameof(khaoz_render_frame_view.viewport_height),
+                 nameof(khaoz_render_frame_view.internal_width),
+                 nameof(khaoz_render_frame_view.internal_height),
+                 nameof(khaoz_render_frame_view.display_width),
+                 nameof(khaoz_render_frame_view.display_height),
+                 nameof(khaoz_render_frame_view.camera_cut),
+                 nameof(khaoz_render_frame_view.effect_time_seconds)]);
+            CheckNativeLayout<khaoz_render_rigid_instance>(native, ref member,
+                [nameof(khaoz_render_rigid_instance.mesh_key),
+                 nameof(khaoz_render_rigid_instance.motion_key),
+                 nameof(khaoz_render_rigid_instance.anchor_x),
+                 nameof(khaoz_render_rigid_instance.anchor_y),
+                 nameof(khaoz_render_rigid_instance.anchor_z),
+                 nameof(khaoz_render_rigid_instance.transform),
+                 nameof(khaoz_render_rigid_instance.tint),
+                 nameof(khaoz_render_rigid_instance.emissive),
+                 nameof(khaoz_render_rigid_instance.dissolve_edge_color),
+                 nameof(khaoz_render_rigid_instance.specular),
+                 nameof(khaoz_render_rigid_instance.shininess),
+                 nameof(khaoz_render_rigid_instance.dissolve),
+                 nameof(khaoz_render_rigid_instance.dissolve_edge_width),
+                 nameof(khaoz_render_rigid_instance.dissolve_complement),
+                 nameof(khaoz_render_rigid_instance.flags)]);
+            CheckNativeLayout<khaoz_render_prepare_results>(native, ref member,
+                [nameof(khaoz_render_prepare_results.packet_digest),
+                 nameof(khaoz_render_prepare_results.block_count),
+                 nameof(khaoz_render_prepare_results.rigid_instance_count)]);
+            CheckNativeLayout<khaoz_render_record_results>(native, ref member,
+                [nameof(khaoz_render_record_results.recorded_pass_count),
+                 nameof(khaoz_render_record_results.recorded_draw_count),
+                 nameof(khaoz_render_record_results.scene_draw_count),
+                 nameof(khaoz_render_record_results.drawn_rigid_instance_count),
+                 nameof(khaoz_render_record_results.visible_rigid_instance_count),
+                 nameof(khaoz_render_record_results.culled_rigid_instance_count),
+                 nameof(khaoz_render_record_results.shadow_only_rigid_instance_count),
+                 nameof(khaoz_render_record_results.rigid_instance_upload_bytes),
+                 nameof(khaoz_render_record_results.rigid_triangle_count)]);
+            CheckNativeLayout<khaoz_render_program_key>(native, ref member,
+                [nameof(khaoz_render_program_key.id), nameof(khaoz_render_program_key.variant),
+                 nameof(khaoz_render_program_key.id_bytes), nameof(khaoz_render_program_key.variant_bytes)]);
+            CheckNativeLayout<khaoz_render_program_record>(native, ref member,
+                [nameof(khaoz_render_program_record.key), nameof(khaoz_render_program_record.vertex),
+                 nameof(khaoz_render_program_record.fragment), nameof(khaoz_render_program_record.compute),
+                 nameof(khaoz_render_program_record.bindings), nameof(khaoz_render_program_record.binding_count),
+                 nameof(khaoz_render_program_record.workgroup_x), nameof(khaoz_render_program_record.workgroup_y),
+                 nameof(khaoz_render_program_record.workgroup_z)]);
+            CheckNativeLayout<khaoz_render_program_table>(native, ref member,
+                [nameof(khaoz_render_program_table.size), nameof(khaoz_render_program_table.version),
+                 nameof(khaoz_render_program_table.programs), nameof(khaoz_render_program_table.program_count),
+                 nameof(khaoz_render_program_table.payload_kind), nameof(khaoz_render_program_table.options)]);
+            CheckNativeLayout<khaoz_render_program_refusal>(native, ref member,
+                [nameof(khaoz_render_program_refusal.render), nameof(khaoz_render_program_refusal.program_key),
+                 nameof(khaoz_render_program_refusal.program_index), nameof(khaoz_render_program_refusal.gpu_status),
+                 nameof(khaoz_render_program_refusal.gpu_refusal)]);
+            CheckNativeLayout<khaoz_render_program_result>(native, ref member,
+                [nameof(khaoz_render_program_result.program), nameof(khaoz_render_program_result.refusal)]);
+            Assert.Equal(uint.MaxValue, native(member));
+        }
+        finally
+        {
+            NativeLibrary.Free(library);
+        }
+    }
+}

@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Netcode;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using Xunit.Sdk;
 
@@ -58,7 +58,7 @@ public class LowPropPredictionTests
     // A deck from z -1 to -9 whose top is the lip height, over terrain at 0.
     static IPhysicsWorld DeckWorld(float lip)
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(5f, lip / 2f, 4f)), Pose.At(new Vector3(0f, lip / 2f, -5f)));
         world.Step(Dt);
         return world;

@@ -3,6 +3,7 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Gpu;
+using KhaozEngine.Tests.MapDoc;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -107,6 +108,28 @@ namespace KhaozEngine.Tests.Render3D
             // The slot is recycled, so the reload lands on the same index with a bumped generation. Either way it
             // is a genuinely fresh upload, which is what the reload contract promises.
             Assert.NotEqual(first, second);
+        }
+
+        [Fact]
+        public void UnloadSharedMesh_RefusesBorrowedMeshAndEvictsItsKey()
+        {
+            using var device = new FakeGpuDevice();
+            using IGpuFramebuffer fb = NewTarget(device.Factory);
+            using var scene = new Scene3D(device, fb.Outputs, renderer: RendererKind.Managed);
+            var triangle = Triangle();
+            var resource = NativeResourceUploadTests.Publish(scene, new SceneUploadData(triangle, null, null, default));
+            var borrowed = new SceneResourceAccess(scene).MeshOf(resource);
+            const string key = "ship.glb";
+            scene.GetOrLoadMesh(key, () => borrowed);
+
+            Assert.Throws<InvalidOperationException>(() => scene.UnloadSharedMesh(key));
+            scene.ReleaseResource(resource);
+
+            MeshHandle loaded = default;
+            var replacement = scene.GetOrLoadMesh(key, () => loaded = scene.LoadMesh(triangle));
+            Assert.Equal(loaded, replacement);
+            Assert.NotEqual(borrowed, replacement);
+            Assert.True(scene.UnloadSharedMesh(key));
         }
 
         [Fact]

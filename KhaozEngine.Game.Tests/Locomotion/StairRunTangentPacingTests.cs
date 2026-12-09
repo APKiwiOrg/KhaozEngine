@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -5,22 +6,11 @@ using KhaozEngine.Game;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
 
-// Regression for the RUN-up-stairs stutter (engine 10.68). The paced step-climb caps the per-tick VERTICAL rise at
-// MaxStepClimbSpeed, which implicitly caps forward stair speed at MaxStepClimbSpeed/grade. A walk stays under that
-// cap and climbs smoothly; a RUN exceeds it, and the excess used to become a freeze/jump stutter: the capsule's XZ
-// raced ahead of the paced height, strobing forward advance between a frozen 0 and a full-tread catch-up, plowing
-// sustained ~metre-deep penetration into the risers, lurching ~0.8 m on the first mount, and (angled) wagging the
-// facing with big lateral jumps. The fix co-paces the horizontal along the stair tangent so a runner glides up at the
-// honest grade-limited speed. These drive CharacterMovement.Step against a real Bepu-collided box staircase on an
-// ANALYTIC flat approach (Ground=0, no physics floor - as a placed staircase sits on the consumer's analytic terrain),
-// and pin the smooth glide. Tuning mirrors the consumer that surfaced it (walk 3 / run 6): run 6 > the 0.30/0.40 stair
-// cap 4.67, so run is paced and walk is not.
 public class StairRunTangentPacingTests
 {
     // Consumer tuning (the reference consumer): walk 3, run 6, radius 0.4, half-height 0.9, StepHeight 0.4, climb 3.5.
@@ -66,7 +56,7 @@ public class StairRunTangentPacingTests
         MoveTuning tuning = BaseTuning(radius);
         float speed = run ? tuning.RunSpeed : tuning.WalkSpeed;
         int ticks = (int)(1.6f * (tread * risers + 3f) / (0.5f * speed * dt));
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world, riser, tread, risers);
         world.Step(dt);
 

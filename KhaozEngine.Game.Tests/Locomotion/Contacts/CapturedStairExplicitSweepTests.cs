@@ -20,22 +20,21 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
 
     public static IEnumerable<object[]> Installations()
     {
-        foreach (object[] backend in PhysicsBackendWorlds.Backends())
         foreach (bool compound in new[] { false, true })
             foreach (bool rotated in new[] { false, true })
                 foreach (bool translated in new[] { false, true })
                 {
-                    yield return [compound, rotated, translated, false, backend[0]];
-                    if (rotated) yield return [compound, rotated, translated, true, backend[0]];
+                    yield return [compound, rotated, translated, false];
+                    if (rotated) yield return [compound, rotated, translated, true];
                 }
     }
 
     public static IEnumerable<object[]> Traversals() => Installations()
         .SelectMany(row => new[] { row.Concat(new object[] { false }).ToArray(), row.Concat(new object[] { true }).ToArray() });
 
-    static CapturedStairSweepFixture Fixture(bool compound, bool rotated = false, bool translated = false, bool candidate = false) => new(compound,
+    static CapturedStairSweepFixture Fixture(bool compound, bool rotated = false, bool translated = false) => new(compound,
         rotated ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2) : Quaternion.Identity,
-        translated ? new(16, 8, -16) : Vector3.Zero, candidate);
+        translated ? new(16, 8, -16) : Vector3.Zero);
 
     [Fact]
     public void CapturedStairSourceAndFloatBitsAreStable()
@@ -76,14 +75,12 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
     static (int, int, int) Bits(Vector3 point) =>
         (BitConverter.SingleToInt32Bits(point.X), BitConverter.SingleToInt32Bits(point.Y), BitConverter.SingleToInt32Bits(point.Z));
 
-    public static IEnumerable<object[]> Forms() => PhysicsBackendWorlds.Backends()
-        .SelectMany(backend => new object[][] { [false, backend[0]], [true, backend[0]] });
-
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(Forms))]
-    public void CapturedStairPlayerScaleFirstLiftIsCertified(bool compound, bool candidate)
+    [Theory, Trait("Category", "NativePhysics")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CapturedStairPlayerScaleFirstLiftIsCertified(bool compound)
     {
-        using var fixture = Fixture(compound, candidate: candidate);
+        using var fixture = Fixture(compound);
         Assert.Equal(0.3f, fixture.Tuning.CapsuleRadius);
         Assert.Equal(0.75f, fixture.Tuning.CapsuleHalfHeight);
         Assert.Equal(0.4f, fixture.Tuning.StepHeight);
@@ -111,29 +108,24 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
         Assert.False(fixture.World.SweepCapsule(shell, Pose.At(centre), Vector3.UnitY, 0.4f, out _, QueryFilter.StaticsOnly));
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(Installations))]
-    public void CapturedStairAcquiredTickAdvancesTowardsPositiveZ(bool compound, bool rotated, bool translated, bool offTangency, bool candidate)
+    public void CapturedStairAcquiredTickAdvancesTowardsPositiveZ(bool compound, bool rotated, bool translated, bool offTangency)
     {
-        using var fixture = Fixture(compound, rotated, translated, candidate);
+        using var fixture = Fixture(compound, rotated, translated);
         fixture.RecordBindings = true;
         var state = fixture.StateAtFeet(fixture.Rotate(new(0, 0.5f, -0.25f + (offTangency ? 0.001f : 0))));
         Vector3 along = fixture.Rotate(Vector3.UnitZ);
         var capture = new TickCapture(fixture);
         Vector2 command = new(along.X, along.Z);
         MovementStepResult result = capture.Step(state, command);
-        if (PhysicsBackendWorlds.CandidateEnabled) WriteTick(0, state, command, result, fixture);
+        WriteTick(0, state, command, result, fixture);
         Assert.All(capture.Footprints, f => Assert.Equal(CapsuleFeatureStatus.Complete, f.Result.Status));
         if (rotated && !translated && !offTangency)
         {
             AssertShellClear(fixture, capture);
-            var edge = new CapturedStairEdgeOracle(fixture);
-            if (candidate)
-            {
-                var boundary = FrozenAcquiredBoundary(compound, command, capture);
-                AssertCandidateBoundary(fixture, boundary);
-            }
-            else edge.AssertRepresentedDisagreement(capture.Footprints.First(f => edge.HasMapDisagreement(f.Request)).Request);
+            var boundary = FrozenAcquiredBoundary(compound, capture);
+            AssertCandidateBoundary(fixture, boundary);
         }
         if (offTangency) new CapturedStairEdgeOracle(fixture).AssertSeparated(capture.Footprints.Select(f => f.Request));
         AssertAccepted(fixture, state, result, capture.Reads);
@@ -156,12 +148,12 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
         Assert.False(CertifiedSweepExactOracle.WithinArrivalBall(new(MathF.BitIncrement(0.001f), 0, 0), Vector3.Zero, 0.001f));
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(Traversals))]
     public void CapturedStairAscentAndDescentReachTheThreeDimensionalMillimetreBall(
-        bool compound, bool rotated, bool translated, bool offTangency, bool candidate, bool descent)
+        bool compound, bool rotated, bool translated, bool offTangency, bool descent)
     {
-        using var fixture = Fixture(compound, rotated, translated, candidate);
+        using var fixture = Fixture(compound, rotated, translated);
         fixture.RecordBindings = true;
         float offset = offTangency ? (descent ? -0.001f : 0.001f) : 0;
         Vector3 low = fixture.Rotate(new(0, 0, -1.25f + offset)), high = fixture.Rotate(new(0, 1, 1.25f + offset));
@@ -179,7 +171,7 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
             command /= fixture.Tuning.WalkSpeed * Dt;
             if (command.LengthSquared() > 1) command = Vector2.Normalize(command);
             var result = capture.Step(state, command);
-            if (PhysicsBackendWorlds.CandidateEnabled) WriteTick(ticks, state, command, result, fixture);
+            WriteTick(ticks, state, command, result, fixture);
             ticks++;
             Assert.All(capture.Footprints, f => Assert.Equal(CapsuleFeatureStatus.Complete, f.Result.Status));
             if (rotated && !translated && !offTangency)

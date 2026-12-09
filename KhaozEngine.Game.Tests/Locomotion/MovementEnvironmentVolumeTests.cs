@@ -137,7 +137,7 @@ public class MovementEnvironmentVolumeTests
         {
             AssertDry(result);
             var contacts = new CapsuleContact[16];
-            CapsuleContactResult solid = scene.Physics.QueryCapsuleContacts(
+            CapsuleContactResult solid = ((IPhysicsCapsuleContacts)scene.Physics).QueryCapsuleContacts(
                 new CapsuleShape(Radius, 2f * (HalfHeight - Radius)), Pose.At(body.Centre), 0.002f, contacts);
             Assert.True(solid.Complete);
             Assert.Contains(contacts.Take(solid.Written), contact => contact.Normal.Y > 0.99f);

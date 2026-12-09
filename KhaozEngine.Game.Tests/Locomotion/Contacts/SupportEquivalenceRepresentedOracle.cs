@@ -2,41 +2,24 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using BepuPhysics;
-using BepuPhysics.Collidables;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
-using StaticHandle = KhaozEngine.Physics.StaticHandle;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 // Expected geometry comes only from installed shapes and the independent represented pose oracles.
 // Production fields are the subjects of assertions, never inputs to the geometric derivation.
-internal static class SupportEquivalenceRepresentedOracle
+internal static partial class SupportEquivalenceRepresentedOracle
 {
-    internal static void AssertAnswer(SupportEquivalenceQueryAnchor q, BepuPhysicsWorld world, IPhysicsQueryLease lease)
+    internal static void AssertAnswer(SupportEquivalenceQueryAnchor q, IPhysicsWorld world, IPhysicsQueryLease lease,
+        RepresentedSupportScene geometry) => AssertAnswer(q, world, lease, geometry.Faces, geometry.Tangents);
+
+    static void AssertAnswer(SupportEquivalenceQueryAnchor q, IPhysicsWorld world, IPhysicsQueryLease lease,
+        IReadOnlyList<OracleFace> faces, IReadOnlyList<OracleTangent> tangents)
     {
-        var sim = world.SimulationForTests;
-        Assert.Equal(1, sim.Statics.Count);
-        ref var installed = ref sim.Statics[0];
-        StaticHandle owner = new(0);
-        var pose = new Pose(installed.Pose.Position, installed.Pose.Orientation);
-        List<OracleFace> faces = [];
-        IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart> curved = [];
-        if (q.Row.StartsWith("curved/", StringComparison.Ordinal))
-            curved = SupportFootprintCurvedProofOracle.Installed(world, owner);
-        else if (q.Row.StartsWith("mesh/", StringComparison.Ordinal))
-            faces = SupportNeighborhoodOracle.InstalledMesh(world, owner);
-        else if (installed.Shape.Type == default(Box).TypeId)
-        {
-            ref Box box = ref sim.Shapes.GetShape<Box>(installed.Shape.Index);
-            faces = SupportNeighborhoodOracle.Box(owner, new(box.HalfWidth, box.HalfHeight, box.HalfLength), pose);
-        }
-        else faces = SupportNeighborhoodOracle.InstalledHull(world, owner);
         OracleVector centre = OracleVector.From(q.Pose.Position);
         OracleVector half = new(0, (double)q.Length / 2, 0);
         OracleVector lower = centre - half, upper = centre + half;
@@ -48,8 +31,8 @@ internal static class SupportEquivalenceRepresentedOracle
             q.Band, elements, joins, QueryFilter.StaticsOnly);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         var actual = elements.AsSpan(0, result.Elements);
-        if (curved.Count > 0)
-            SupportNeighborhoodOracle.AssertTangentsMatch(actual, curved.Select(p => p.Tangent).ToArray(),
+        if (tangents.Count > 0)
+            SupportNeighborhoodOracle.AssertTangentsMatch(actual, tangents,
                 lower, upper, q.Radius, q.Band);
         else SupportNeighborhoodOracle.AssertMatches(actual, faces, lower, upper, q.Radius, q.Band);
         var normals = new OracleVector[result.Elements];
@@ -58,10 +41,10 @@ internal static class SupportEquivalenceRepresentedOracle
         for (int i = 0; i < result.Elements; i++)
         {
             var element = elements[i];
-            if (curved.Count > 0)
+            if (tangents.Count > 0)
             {
-                var part = curved.Single(p => p.Tangent.ElementId == element.ElementId);
-                OracleTangentPoint contact = SupportNeighborhoodOracle.TangentContact(part.Tangent, lower, upper);
+                var part = tangents.Single(p => p.ElementId == element.ElementId);
+                OracleTangentPoint contact = SupportNeighborhoodOracle.TangentContact(part, lower, upper);
                 (normals[i], witnesses[i]) = (contact.Normal, contact.Witness);
             }
             else

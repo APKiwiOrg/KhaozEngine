@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -31,7 +30,7 @@ public class SweptCollisionTests
     [Fact]
     public void FastMove_DoesNotTunnelThroughThinOneSidedWall()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(ThinWallAtZ2(), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 
@@ -48,11 +47,10 @@ public class SweptCollisionTests
         Assert.True(state.Position.Z < 1.65f, $"tunneled through the thin wall, z={state.Position.Z}");
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void ADescendingCapsuleSettlesOnThePropItTouches(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void ADescendingCapsuleSettlesOnThePropItTouches()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         const float propTop = 1.5f;
         var tuning = Tuning with { CapsuleHalfHeight = 0.75f, CapsuleRadius = 0.375f };
         world.AddStatic(new BoxShape(new(2, propTop * 0.5f, 2)), Pose.At(new(0, propTop * 0.5f, 0)));
@@ -70,11 +68,10 @@ public class SweptCollisionTests
         Assert.Equal(0f, landed.VerticalVelocity);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void StartContactWithAKinematicTopPreservesForwardTravel(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void StartContactWithAKinematicTopPreservesForwardTravel()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         const float propTop = 1.5f, dt = 1f / 60f;
         var tuning = Tuning with { CapsuleHalfHeight = 0.75f, CapsuleRadius = 0.375f };
         world.AddDynamic(new BoxShape(new(2, propTop * 0.5f, 2)), Pose.At(new(0, propTop * 0.5f, 0)),
@@ -100,7 +97,7 @@ public class SweptCollisionTests
     [Fact]
     public void Diagonal_SlidesAlongWall_NoPenetration()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(ThinWallAtZ2(), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 
@@ -117,7 +114,7 @@ public class SweptCollisionTests
     [Fact]
     public void InnerCorner_StopsWithoutPenetration()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(ThinWallAtZ2(), Pose.At(Vector3.Zero));            // wall at z=2 (faces -Z)
         // Side wall at x=2 facing -X: quad in the ZY plane.
         var sv = new[]
@@ -143,7 +140,7 @@ public class SweptCollisionTests
     [Fact]
     public void Stairs_WithRisersUnderStepHeight_AreWalkable()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         // Three solid box steps, each riser 0.25 m (< StepHeight 0.4). Step s spans z[2+0.4s, 2+0.4s+0.4] and
         // y[0, 0.25*(s+1)]. One-sided-mesh richness/trap behavior is covered by the sibling thin-wall / closed-
         // shell tests; this fixture isolates the step-up probe (shape-agnostic: it sweeps).
@@ -210,7 +207,7 @@ public class SweptCollisionTests
         static bool Inside(Vector3 p) =>
             p.X > -1.5f && p.X < 1.5f && p.Y > -1.5f && p.Y < 1.5f && p.Z > 2.5f && p.Z < 5.5f;
 
-        using (IPhysicsWorld world = new BepuPhysicsWorld())
+        using (IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault())
         {
             world.AddStatic(box, Pose.At(Vector3.Zero)); world.Step(1f / 60f);
             var state = new MoveState { Position = new Vector3(0f, 0.9f, 0f), Grounded = true };
@@ -222,7 +219,7 @@ public class SweptCollisionTests
             }
         }
 
-        using (IPhysicsWorld world = new BepuPhysicsWorld())
+        using (IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault())
         {
             world.AddStatic(box, Pose.At(Vector3.Zero)); world.Step(1f / 60f);
             var state = new MoveState { Position = new Vector3(-3f, 0.9f, 0f), Grounded = true };
@@ -259,7 +256,7 @@ public class SweptCollisionTests
         // and the pos.Y = groundY snap HAULS the capsule up onto the prop top. It triggers once the capsule is even
         // slightly above the terrain (airborne / a jump / uneven ground / a shove). A capsule beside a tall trunk
         // must fall back to the ground, never be lifted onto the ~3 m trunk top.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(TrunkHull(Vector3.Zero), Pose.At(Vector3.Zero));   // trunk axis at origin, top at y=3
         world.Step(1f / 60f);
 
@@ -287,7 +284,7 @@ public class SweptCollisionTests
         // - the playtest "stuck up the building wall". Starts CLEAR of the wall (the swept move always keeps the
         // capsule a SkinWidth off a one-sided mesh in steady state; an exact-tangent start can't be depenetrated
         // since ComputePenetration does not report one-sided-mesh overlap, and never arises in play).
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(ThinWallAtZ2(), Pose.At(Vector3.Zero));   // wall at z=2, faces -Z, spans y[0,3]
         world.Step(1f / 60f);
 
@@ -313,7 +310,7 @@ public class SweptCollisionTests
         // The building case of the tester's "stuck just walking into it": a grounded capsule walking into a
         // one-sided wall (a town building) must STOP at the wall, then STRAFE freely along it (not freeze), and walk
         // back away. Mirrors the trunk test with the one-sided mesh town buildings bake to.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(ThinWallAtZ2(), Pose.At(Vector3.Zero));   // wall at z=2, faces -Z
         world.Step(1f / 60f);
 
@@ -343,7 +340,7 @@ public class SweptCollisionTests
         // resolver's degenerate branch makes no progress - up OR down. ComputePenetration cannot reopen a gap (a
         // one-sided face reports no overlap), so depenetrate-to-clearance is a no-op for buildings. The capsule must
         // fall back to the ground and end grounded, never freeze pinned against the wall.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(ThinWallAtZ2(), Pose.At(Vector3.Zero));   // wall at z=2, faces -Z, spans y[0,3]
         world.Step(1f / 60f);
 
@@ -384,7 +381,7 @@ public class SweptCollisionTests
         static bool Inside(Vector3 p) =>
             p.X > -2.5f && p.X < 2.5f && p.Y > -1.5f && p.Y < 3.5f && p.Z > 1.5f && p.Z < 6.5f;
 
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(box, Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 
@@ -406,7 +403,7 @@ public class SweptCollisionTests
     {
         // The settled case (regression guard, passes pre-fix): a capsule grounded flush against a one-sided wall,
         // jumping straight up while pressed in, slides UP the wall (up is parallel to the face) and lands back down.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(ThinWallAtZ2(), Pose.At(Vector3.Zero));   // wall at z=2, faces -Z, spans y[0,3]
         world.Step(1f / 60f);
 
@@ -450,7 +447,7 @@ public class SweptCollisionTests
         // one-sided walls meeting at an inner corner, run-jumped into so the capsule arrives airborne and tangent to
         // BOTH faces at once. Each degenerate contact must recover independently so the capsule slides down the
         // corner and lands, never freezing wedged mid-corner, and never tunnels either wall.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(ThinWallAtZ2(), Pose.At(Vector3.Zero));    // z=2, faces -Z
         world.AddStatic(SideWallAtX2(), Pose.At(Vector3.Zero));    // x=2, faces -X
         world.Step(1f / 60f);
@@ -483,7 +480,7 @@ public class SweptCollisionTests
         // pocket. A one-sided mesh has no inner-face contact and the single recovered normal cannot escape a two-
         // face wedge, so the capsule froze, unable to fall. But a one-sided overhang can never SUPPORT the capsule
         // from below, so gravity must always win: the capsule must fall back to the ground and end grounded.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         // A TALL wall at z=2 (faces -Z, y[0,8]) - like a real building wall the jump cannot clear, so the capsule
         // wedges under the eave instead of flinging over the top.
         var wv = new[]
@@ -524,7 +521,7 @@ public class SweptCollisionTests
         // The tester report: "stuck just walking into a tree". A GROUNDED capsule walking horizontally into a trunk
         // (the common case, vs the airborne float-up tests above) must not float up, not tunnel through, must still
         // be able to STRAFE around it (not freeze in place), and must be able to walk back away.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(TrunkHull(new Vector3(0f, 0f, 2f)), Pose.At(Vector3.Zero));   // trunk axis at z=2, top y=3
         world.Step(1f / 60f);
 
@@ -559,7 +556,7 @@ public class SweptCollisionTests
     {
         static MoveState RunOnce()
         {
-            IPhysicsWorld world = new BepuPhysicsWorld();
+            IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             world.AddStatic(ThinWallAtZ2(), Pose.At(Vector3.Zero));
             world.Step(1f / 60f);
             var s = new MoveState { Position = new Vector3(0.13f, 0.9f, 0f), Grounded = true };
@@ -586,7 +583,7 @@ public class SweptCollisionTests
         // gate let gravity win (the capsule falls back to the ground beside the prop - the desired 8.5.2 behaviour).
         static MoveState RunOnce()
         {
-            IPhysicsWorld world = new BepuPhysicsWorld();
+            IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             world.AddStatic(TrunkHull(new Vector3(0f, 0f, 0.9f)), Pose.At(Vector3.Zero));   // trunk axis at z=0.9
             world.Step(1f / 60f);
             var s = new MoveState { Position = new Vector3(0f, 2.0f, 0f), Grounded = false, VerticalVelocity = -1f };
@@ -611,7 +608,7 @@ public class SweptCollisionTests
         // still find it so the capsule stays standing (the gate only decides whether to let gravity through, it is
         // not the floor authority). Walk a capsule along a thin raised ledge (0.15 m wide top at y=0.5); it must not
         // drop off to the terrain below.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(5f, 0.25f, 0.075f)), Pose.At(new Vector3(0f, 0.25f, 0f)));   // top y=0.5
         world.Step(1f / 60f);
 

@@ -1,23 +1,15 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Game;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Game;
 
-// The SIGNAL-GATED render-height glide (ReplicatedCharacterAnimators) measured over REALISTIC streams: a real Bepu +
-// CharacterMovement climb/descent of a TestStaircase-scale box staircase at 30 Hz, then presented to the animator two
-// ways a client actually presents it - inter-tick-lerped to 120 fps (the client renders faster than the sim ticks) and
-// tick-aligned (render == sim). This is stronger than the synthetic StairGlideSmootherTests profile: it drives the real
-// sim POSITIONS (the real per-riser Y bob) through the glide. The glide feeds forward the sim's exported climb rate and
-// damps onto the true treads, so it must BEAT the raw feet-Y on BOTH bob and judder for every case and both stream
-// shapes. E4's continuous climb signal is captured straight off the real sim (state.ClimbRate) and fed in, so this
-// pins the GLIDE end-to-end against realistic positions AND the real signal. All GPU-free (a one-bone parked animator).
 public class StairGlideRealisticStreamTests
 {
     const float Riser = 0.30f, Tread = 0.40f;   // grade 0.75, the consumer TestStaircase scale
@@ -56,7 +48,7 @@ public class StairGlideRealisticStreamTests
         MoveTuning tuning = Tuning();
         float speed = run ? Run : Walk;
         float dt = 1f / 30f, halfH = tuning.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world);
         world.Step(dt);
         float Ground(float x, float z) => 0f;

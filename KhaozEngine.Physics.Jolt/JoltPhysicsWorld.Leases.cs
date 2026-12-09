@@ -14,6 +14,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSource
         {
             RequireLive();
             view?.ThrowIfDisposed();
+            SupportQueryDiagnostics.Record(SupportQueryCounter.PhysicsLeases);
             return new QueryLease(this, interval, view: view);
         }
         catch
@@ -37,6 +38,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSource
                 holder.TransientLease = lease;
             }
             else lease.Begin(this, interval);
+            SupportQueryDiagnostics.Record(SupportQueryCounter.PhysicsLeases);
             return new(lease, lease.Acquisition);
         }
         catch
@@ -62,6 +64,8 @@ public sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSource
     }
 
     internal bool WaitForQueuedWriter(TimeSpan timeout) => _gate.WaitForQueuedWriter(timeout);
+
+    internal void ObserveQueuedReaderForTests(Action? observer) => _gate.QueuedReaderObserverForTests = observer;
 
     private abstract class Lease(JoltPhysicsWorld owner, JoltWorldGate.Interval interval, bool reusable = false) : IDisposable
     {

@@ -35,7 +35,6 @@ public sealed partial class Scene3D
 
     void PrepareInteriorCut()
     {
-        RefreshInteriorRelevance();
         InteriorCutResources resources = _model.InteriorResources;
         resources.Apply(InteriorCut);
         InteriorCutUniforms uniforms = InteriorCutUniforms.From(InteriorCut, _currentFrameView.RenderOrigin);

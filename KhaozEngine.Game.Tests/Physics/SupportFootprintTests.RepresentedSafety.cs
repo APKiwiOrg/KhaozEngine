@@ -3,7 +3,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -18,19 +18,19 @@ public partial class SupportFootprintTests
         scene.Install(new BoxShape(new(0.5f, 0.125f, 0.25f)), new(new(0, 0.125f, 0), yaw));
         scene.Install(new BoxShape(new(2, 0.125f, 2)), Pose.At(new(0, -0.625f, 0)));
         var query = new FootSupportQuery(new(-0.15f, 0), 0.25f, 0.15f, 0.4f, 0.4f, 0.66913056f);
-        using (var clear = scene.World.AcquireQueryReadLease())
-            Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, scene.World, clear, query).Status);
+        using (var clear = scene.AcquireQueryReadLease())
+            Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, scene.Physics, clear, query).Status);
         // The roof's top is above the raised proposal start. Its raw InvalidStart must prevent lower support.
         StaticHandle roof = scene.Install(new BoxShape(new(0.5f, 0.125f, 0.5f)), Pose.At(new(0, 0.75f, 0)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, FootSupport.DescribeFootprint(query), members, joins);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, FootSupport.DescribeFootprint(query), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         Assert.Equal(SupportProposalStatus.InvalidStart, result.AxisVerdict.Status);
         Assert.Equal(SupportProposalStatus.InvalidStart, result.FootVerdict.Status);
         SupportSample roofSample = SupportFootprintEquivalence.AssertMatchesReference(() =>
-            FootSupport.Find(null, scene.World, lease, query));
+            FootSupport.Find(null, scene.Physics, lease, query));
         Assert.Equal(SupportStatus.Refused, roofSample.Status);
         Assert.NotEqual(roof, roofSample.Static);
     }
@@ -40,7 +40,11 @@ public partial class SupportFootprintTests
     [InlineData(true)]
     public void RepresentedCoincidenceKeepsRawKeysAndIntervalAuthentication(bool compound)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with
+        {
+            Gravity = Vector3.Zero,
+            BodyCapacity = compound ? 1u : 2u,
+        });
         Quaternion yaw = new(0, 0.70710677f, 0, 0.70710677f);
         var box = new BoxShape(new(2, 0.5f, 2));
         PhysicsShape shape = compound ? new CompoundShape([new(box, Pose.Identity), new(box, Pose.Identity)]) : box;
@@ -55,7 +59,8 @@ public partial class SupportFootprintTests
         SupportSample original;
         long generation;
         IPhysicsQueryLease expired;
-        var backendHandle = HandlesOf(world)[first.Value].Handle;
+        ulong installedToken = world.InstalledStatics[first.Value].shape;
+        Assert.NotEmpty(world.CopyShapeManifest(installedToken));
         try
         {
             using (var lease = world.AcquireQueryReadLease())
@@ -83,7 +88,8 @@ public partial class SupportFootprintTests
                 Assert.True(SupportContinuity.IsContinuous(original, query.Axis, original, query.Axis, query.CosMaxSlope));
                 SupportSample viewed = Read(view, lease, query, scope, null, false);
                 var viewedSource = memo.Arena.Resolve(viewed.Continuity);
-                Assert.Throws<InvalidOperationException>(() => Capability(world).AssertFootprintCurrent(viewedSource.Result, lease));
+                PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+                    () => Capability(world).AssertFootprintCurrent(viewedSource.Result, lease));
                 Read(world, lease, query, scope with { Maximum = new(11) }, null, false);
                 Read(world, lease, query, scope, new(-10, Vector3.UnitY), false);
                 Read(world, lease, query with { Axis = new(-0f, 0) }, scope, null, false);
@@ -105,8 +111,10 @@ public partial class SupportFootprintTests
                 memo.Close();
             }
             world.RemoveStatic(first);
+            AssertRetired();
             StaticHandle replacement = world.AddStatic(shape, new(new(0, -0.5f, 0), yaw));
-            Assert.Equal(backendHandle, HandlesOf(world)[replacement.Value].Handle);
+            Assert.NotEqual(installedToken, world.InstalledStatics[replacement.Value].shape);
+            AssertRetired();
             Assert.NotEqual(first, replacement);
             using (var lease = world.AcquireQueryReadLease())
             {
@@ -126,6 +134,10 @@ public partial class SupportFootprintTests
         }
         finally { if (memo.Lease is not null) memo.Close(); SupportQueryDiagnostics.Exchange(prior); }
 
+        void AssertRetired() =>
+            Assert.Equal(PhysicsWorldFailureReason.StaleHandle,
+                Assert.Throws<PhysicsWorldException>(() => world.CopyShapeManifest(installedToken)).Reason);
+
         SupportSample Read(IPhysicsWorld receiver, IPhysicsQueryLease lease, FootSupportQuery request,
             SupportFootprintBounds bounds, FootAnalyticGround? analytic, bool hit)
         {
@@ -137,16 +149,14 @@ public partial class SupportFootprintTests
     }
 
     [Fact]
-    public void RepresentedExactInstallsKeepBaselineBits()
+    public void RepresentedExactInstallsKeepReferenceBits()
     {
-        new InstalledSupportPoseTests().ExactInstallControlsMatchBaseline();
-        new ExactCurvedInstallControlTests().ExactCurvedInstallControlsMatchBaseline();
         foreach (Quaternion rotation in new[] { Quaternion.Identity, new(0, 1, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f) })
         {
-            using var world = new BepuPhysicsWorld(Vector3.Zero);
+            using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
             StaticHandle owner = world.AddStatic(new BoxShape(Vector3.One), new(new(0, -1, 0), rotation));
             var request = Request();
-            using (var lease = world.AcquireQueryReadLease())
+            using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             {
                 SupportFootprintEquivalence.AssertMatchesReference(Capability(world), lease, request, "cold");
                 SupportFootprintEquivalence.AssertMatchesReference(Capability(world), lease, request, "warm");
@@ -156,13 +166,13 @@ public partial class SupportFootprintTests
                 var joins = new ulong[1024];
                 var capability = Capability(world);
                 capability.QuerySupportFootprint(lease, request, members, joins);
-                long warmAllocatedBytes = AllocationMeasurement.Measure(nameof(RepresentedExactInstallsKeepBaselineBits),
+                long warmAllocatedBytes = AllocationMeasurement.Measure(nameof(RepresentedExactInstallsKeepReferenceBits),
                     () => capability.QuerySupportFootprint(lease, request, members, joins));
                 Assert.Equal(0, warmAllocatedBytes);
             }
             world.RemoveStatic(owner);
             world.AddStatic(new BoxShape(Vector3.One), new(new(0, -1, 0), rotation));
-            using var rebuilt = world.AcquireQueryReadLease();
+            using var rebuilt = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             SupportFootprintEquivalence.AssertMatchesReference(Capability(world), rebuilt, request, "rebuilt");
         }
     }

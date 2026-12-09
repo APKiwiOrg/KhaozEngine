@@ -1,12 +1,9 @@
 using System;
 using System.Linq;
 using System.Numerics;
-using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
-using KhaozEngine.Tests.Locomotion.Contacts;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
-using StaticHandle = KhaozEngine.Physics.StaticHandle;
 
 namespace KhaozEngine.Tests.Physics;
 
@@ -19,65 +16,15 @@ public partial class SupportFootprintTests
         return work;
     }
 
-    [Fact]
-    public void CurvedWorkRefusesBeforePublishingEitherSpan()
-    {
-        using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new CylinderShape(0.3f, 2),
-            new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
-        var request = Request(z: 0.1f, lower: -2, upper: 2, cosine: 0.4f);
-        using var lease = scene.World.AcquireQueryReadLease();
-        var collector = new SupportFootprintCollector(32);
-        Assert.True(collector.Begin(request));
-        var floor = JoinFace(1, [new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1), new(1, 0, -1)]);
-        Assert.Equal(GeometrySign.Positive, SupportFootprintPolygon.Measure(floor, request, out var floorMember));
-        collector.SeedMembersForTests([(floor, floorMember)]);
-        var simulation = scene.World.SimulationForTests;
-        var candidates = collector.Candidates(simulation,
-            scene.World.ReverseStaticHandlesForTests, null);
-        var candidate = Assert.Single(candidates);
-        simulation.Statics.GetDescription(candidate.Installed, out var description);
-        var cache = new InstalledSupportGeometryCache();
-        CapsuleFeatureStatus status = collector.Collect(simulation, owner, description, cache, 0);
-        Assert.Equal(CapsuleFeatureStatus.Unsupported, status);
-        var members = MemberSentinels(260);
-        var memberSentinels = (SupportFootprintMember[])members.Clone();
-        var joins = Enumerable.Repeat(73UL, 1300).ToArray();
-        var joinSentinels = (ulong[])joins.Clone();
-        var refused = collector.Commit(scene.World, lease, members, joins, false);
-        Assert.Equal(CapsuleFeatureStatus.Unsupported, refused.Status);
-        Assert.Equal(0, refused.Members);
-        Assert.Equal(0, refused.Witnesses);
-        Assert.Equal(memberSentinels, members);
-        Assert.Equal(joinSentinels, joins);
-        var exhausted = collector.CurvedWork;
-        Assert.Equal(32, exhausted.Consumed);
-        Assert.Equal(SupportCurvedWorkFailure.WorkLimit, exhausted.Failure);
-        collector.BeginBelowBandPass();
-        Assert.Equal(CapsuleFeatureStatus.Unsupported, collector.Collect(simulation, owner, description, cache, 0));
-        Assert.Equal(exhausted, collector.CurvedWork);
-        Assert.True(collector.Begin(request));
-        Assert.Equal(0, collector.CurvedWork.Consumed);
-        // Install only a provisioned collector, without changing the world's captured geometry or query path.
-        scene.World.QuerySupportFootprint(lease, request, members, joins);
-        var scratch = Assert.Single(ConcurrentReadGateTests.Gate(scene.World).ScratchPool.Constructed());
-        scratch.Footprints.Idle = collector;
-        var query = new FootSupportQuery(request.Axis, 0, request.Radius, 2, 2, request.CosMaxSlope);
-        SupportCurvedWorkObservation observed = default;
-        var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true) with
-        { CurvedWork = o => observed = o });
-        try { Assert.Equal(SupportStatus.Refused, FootSupport.Find(null, scene.World, lease, query).Status); }
-        finally { SupportQueryDiagnostics.Exchange(prior); }
-        Assert.Equal(CapsuleFeatureStatus.Unsupported, observed.FootprintStatus);
-        Assert.Equal(SupportCurvedWorkFailure.WorkLimit, observed.Failure);
-        Assert.Equal(32, observed.Consumed);
-        Assert.Equal(SupportCurvedWorkFailure.WorkLimit, collector.CurvedWork.Failure);
-        scratch.Footprints.Idle = new SupportFootprintCollector();
-        Assert.Equal(CapsuleFeatureStatus.Complete,
-            scene.World.QuerySupportFootprint(lease, request, members, joins).Status);
-    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "NativePhysics")]
+    public void CurvedWorkRefusesBeforePublishingEitherSpan(bool diagnostics) =>
+        JoltCurvedWorkRefusesBeforePublishingEitherSpan(diagnostics);
 
     [Fact]
+    [Trait("Category", "NativePhysics")]
     public void CertifiedCurvedStrataFitTheCumulativeQueryCeiling()
     {
         string[] strata = ["sphere-apex", "sphere-flank", "sphere-axis-tangent", "sphere-disc-tangent",
@@ -94,13 +41,13 @@ public partial class SupportFootprintTests
         string maximumRow = "";
         foreach (string row in strata)
         {
-            using var scene = new SupportFootprintScene();
+            using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
             var request = Request();
             if (row == "maximum-raw")
-                for (int i = 0; i < 256; i++) scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
+                for (int i = 0; i < 256; i++) world.AddStatic(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
             else if (row == "below-band")
             {
-                scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.2505f, 0)));
+                world.AddStatic(new SphereShape(0.25f), Pose.At(new(0, -0.2505f, 0)));
                 request = Request(lower: 0);
             }
             else if (row.StartsWith("tilted-", StringComparison.Ordinal) || row.StartsWith("slope-", StringComparison.Ordinal))
@@ -109,22 +56,39 @@ public partial class SupportFootprintTests
                     row == "slope-above" ? MathF.BitIncrement(MathF.PI / 4) :
                     row == "slope-boundary" ? MathF.PI / 4 : MathF.PI / 6;
                 PhysicsShape shape = row == "tilted-round" ? new CapsuleShape(0.3f, 2) : new CylinderShape(0.3f, 2);
-                scene.Install(shape, new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle)));
+                world.AddStatic(shape, new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle)));
                 request = Request(z: 0.1f, lower: -2, upper: 2, cosine: row.StartsWith("slope-", StringComparison.Ordinal) ? 0.70710677f : 0.4f);
                 if (row == "tilted-cap") request = request with { Axis = new(0.35f, 0.1f) };
             }
             else
             {
                 var fixture = CurvedQueryRow(row);
-                scene.Install(fixture.Shape, fixture.Pose);
+                world.AddStatic(fixture.Shape, fixture.Pose);
                 request = fixture.Request;
             }
-            using var lease = scene.World.AcquireQueryReadLease();
+            using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             var observations = new System.Collections.Generic.List<SupportCurvedWorkObservation>();
-            var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true) with { CurvedWork = observations.Add });
+            var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
+            bool observePasses = row == "below-band";
+            var sourcePasses = new System.Collections.Generic.List<int>();
+            int passes = 0;
+            Action<ContactAllocationPhase, bool>? priorPhase = null;
+            if (observePasses)
+                priorPhase = ContactAllocationDiagnostics.Exchange((phase, entering) =>
+                {
+                    if (entering && phase == ContactAllocationPhase.SupportCurved) passes++;
+                });
+            world.ObserveFootprintForTests = new((_, entering, completion) =>
+            {
+                if (entering) return;
+                observations.Add(completion!.Value.CurvedWork);
+                if (!observePasses) return;
+                sourcePasses.Add(passes);
+                passes = 0;
+            });
             try
             {
-                var result = SupportFootprintEquivalence.AssertMatchesReference(scene.World, lease, request, row);
+                var result = SupportFootprintEquivalence.AssertMatchesReference(Capability(world), lease, request, row);
                 Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
                 Assert.Equal(2, observations.Count);
                 if (row == "maximum-raw")
@@ -139,7 +103,7 @@ public partial class SupportFootprintTests
                 }
                 if (row == "below-band")
                 {
-                    Assert.True(FootprintScratch(scene.World).BelowBandPassForTests);
+                    Assert.Equal(new[] { 2, 2 }, sourcePasses);
                     Assert.Equal(0, result.Members);
                 }
                 foreach (var observation in observations)
@@ -155,96 +119,62 @@ public partial class SupportFootprintTests
                     _output.WriteLine($"curved-work {row} {observation}");
                 }
             }
-            finally { SupportQueryDiagnostics.Exchange(prior); }
+            finally
+            {
+                if (observePasses) ContactAllocationDiagnostics.SetObserver(priorPhase);
+                SupportQueryDiagnostics.Exchange(prior);
+            }
+            if (row == "below-band") CheckBoundedBelowBandRead(world, lease, request);
         }
         _output.WriteLine($"curved-work totals New={totals[0]} Sign={totals[1]} Split={totals[2]} Compile={totals[3]} RootCell={totals[4]} Refine={totals[5]} AdmissionCell={totals[6]} maximum={maximum} row={maximumRow}");
     }
 
-    [Fact]
-    public void CurvedWorkObserverRestoresNestedScopesAndKeepsCallbackQueriesIndependent()
+    void CheckBoundedBelowBandRead(JoltPhysicsWorld world, IPhysicsQueryLease lease, SupportFootprintRequest request)
     {
-        using var scene = new SupportFootprintScene();
-        scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
-        using var lease = scene.World.AcquireQueryReadLease();
-        var members = new SupportFootprintMember[256];
-        var joins = new ulong[1024];
-        var request = Request();
-        int outerCalls = 0, innerCalls = 0;
-        SupportCurvedWorkObservation outerWork = default, innerWork = default;
-        Action<SupportCurvedWorkObservation> inner = o => { innerCalls++; innerWork = o; };
-        Action<SupportCurvedWorkObservation> outer = o =>
+        // This limit admits the first pass and exhausts the second.
+        const int limit = 352;
+        var members = MemberSentinels(SupportFootprintResult.MaximumElements);
+        var expectedMembers = members.ToArray();
+        var joins = Enumerable.Repeat(73UL, members.Length * SupportFootprintResult.JoinWordsFor(members.Length)).ToArray();
+        var expectedJoins = joins.ToArray();
+        int curvedPasses = 0;
+        var prior = ContactAllocationDiagnostics.Exchange((phase, entering) =>
         {
-            outerCalls++;
-            outerWork = o;
-            var enclosing = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true) with { CurvedWork = inner });
-            try
-            {
-                Assert.Equal(CapsuleFeatureStatus.Complete,
-                    scene.World.QuerySupportFootprint(lease, request, new SupportFootprintMember[256], new ulong[1024]).Status);
-            }
-            finally { SupportQueryDiagnostics.Exchange(enclosing); }
-        };
-        var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
+            if (entering && phase == ContactAllocationPhase.SupportCurved) curvedPasses++;
+        });
+
+        SupportFootprintResult result;
+        SupportCurvedWorkObservation work;
         try
         {
-            SupportQueryDiagnostics.SetCurvedWorkObserver(outer);
-            SupportQueryDiagnostics.Reset();
-            Assert.Equal(CapsuleFeatureStatus.Complete, scene.World.QuerySupportFootprint(lease, request, members, joins).Status);
-            Assert.Equal(1, outerCalls);
-            Assert.Equal(1, innerCalls);
-            Assert.Equal(outerWork, innerWork);
-            Assert.True(outerWork.Consumed > 0);
-            Assert.Equal(outerWork, FootprintScratch(scene.World).CurvedWork with { FootprintStatus = outerWork.FootprintStatus });
-            SupportQueryDiagnostics.Enable(false);
-            scene.World.QuerySupportFootprint(lease, request, members, joins);
-            Assert.Equal(1, outerCalls);
-            SupportQueryDiagnostics.Enable(true);
-            SupportQueryDiagnostics.SetCurvedWorkObserver(null);
-            scene.World.QuerySupportFootprint(lease, request, members, joins);
-            Assert.Equal(1, outerCalls);
-            SupportQueryDiagnostics.SetCurvedWorkObserver(inner);
-            scene.World.QuerySupportFootprint(lease, request, members, joins);
-            long bytes = AllocationMeasurement.Measure(nameof(CurvedWorkObserverRestoresNestedScopesAndKeepsCallbackQueriesIndependent), () =>
-                scene.World.QuerySupportFootprint(lease, request, members, joins));
-            Assert.Equal(0, bytes);
-            Assert.Equal(3, innerCalls);
-            _output.WriteLine($"curved-work observer warm allocation={bytes}");
+            var loan = new JoltPhysicsWorld.FootprintLoanIdentity(limit);
+            result = world.QueryFootprintWithWorkspaceForTests(null, lease, request, members, joins,
+                QueryFilter.StaticsOnly, loan, out var completed);
+            work = completed.CurvedWork;
         }
-        finally { SupportQueryDiagnostics.Exchange(prior); }
+        finally { ContactAllocationDiagnostics.SetObserver(prior); }
+
+        _output.WriteLine($"below-band bounded passes={curvedPasses} status={result.Status} {work}");
+        Assert.Equal(2, curvedPasses);
+        Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
+        Assert.Equal(SupportCurvedWorkFailure.WorkLimit, work.Failure);
+        Assert.Equal(limit, work.Limit);
+        Assert.Equal(limit, work.Consumed);
+        Assert.Equal(0, result.Members);
+        Assert.Equal(0, result.Witnesses);
+        Assert.Equal(expectedMembers, members);
+        Assert.Equal(expectedJoins, joins);
     }
 
     [Fact]
-    public void CurvedWorkConcurrentObserversAndOwnersStayIndependent()
-    {
-        using var scene = new SupportFootprintScene();
-        scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
-        using var barrier = new System.Threading.Barrier(2);
-        SupportCurvedWorkObservation[] observations = new SupportCurvedWorkObservation[2];
-        var threads = Enumerable.Range(0, 2).Select(index => BoundedThread.Start(() =>
-        {
-            var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
-            try
-            {
-                int calls = 0;
-                SupportQueryDiagnostics.SetCurvedWorkObserver(o => { calls++; observations[index] = o; });
-                using var lease = scene.World.AcquireQueryReadLease();
-                // Each concurrent reader provisions its own scratch before the synchronized query.
-                scene.World.QuerySupportFootprint(lease, Request(), new SupportFootprintMember[256], new ulong[1024]);
-                calls = 0;
-                BoundedThread.Arrive(barrier);
-                var result = scene.World.QuerySupportFootprint(lease, Request(), new SupportFootprintMember[256], new ulong[1024]);
-                Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-                Assert.Equal(1, calls);
-            }
-            finally { SupportQueryDiagnostics.Exchange(prior); }
-        })).ToArray();
-        foreach (var thread in threads) thread.Join();
-        Assert.Equal(observations[0], observations[1]);
-        Assert.True(observations[0].Consumed > 0);
-        Assert.Equal(SupportCurvedWorkFailure.None, observations[0].Failure);
-        Assert.Equal(2, ConcurrentReadGateTests.Gate(scene.World).ScratchPool.Constructed().Count());
-    }
+    [Trait("Category", "NativePhysics")]
+    public void CurvedWorkObserverRestoresNestedScopesAndKeepsCallbackQueriesIndependent() =>
+        JoltCurvedWorkObserverRestoresNestedScopes();
 
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void CurvedWorkConcurrentObserversAndOwnersStayIndependent() =>
+        JoltCurvedWorkConcurrentObserversStayIndependent();
 
     [Theory]
     [InlineData(2)]
@@ -253,24 +183,24 @@ public partial class SupportFootprintTests
     public void CurvedWorkStorageFailureDiscardsARetainedPrefix(int failure)
     {
         var reason = (SupportCurvedWorkFailure)failure;
-        using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
-        using var lease = scene.World.AcquireQueryReadLease();
-        var collector = new SupportFootprintCollector();
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        var shape = new SphereShape(0.25f);
+        var pose = Pose.At(new(0, -0.25f, 0));
+        StaticHandle owner = world.AddStatic(shape, pose);
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world).AcquireQueryReadLease();
+        var collector = new SupportFootprintProof();
         Assert.True(collector.Begin(Request()));
-        var simulation = scene.World.SimulationForTests;
-        var candidates = collector.Candidates(simulation,
-            scene.World.ReverseStaticHandlesForTests, null);
-        simulation.Statics.GetDescription(Assert.Single(candidates).Installed, out var description);
+        var map = SupportFootprintSourceFixture.Map(pose);
         Assert.Equal(CapsuleFeatureStatus.Complete,
-            collector.Collect(simulation, owner, description, new InstalledSupportGeometryCache(), 0));
+            SupportCurvedGeometry.Leaf(SupportCurvedShape.Sphere, shape.Radius, 0, pose.Position, 0, map, collector.Curves));
+        Assert.Equal(CapsuleFeatureStatus.Complete, collector.CollectSource(owner));
         Assert.Equal(1, collector.MemberCountForTests);
         var work = collector.CurvedWorkForTests;
         work.Fail(reason);
         var members = MemberSentinels(260);
         var before = (SupportFootprintMember[])members.Clone();
         var joins = Enumerable.Repeat(73UL, 1300).ToArray();
-        var result = collector.Commit(scene.World, lease, members, joins, false);
+        var result = collector.Commit(world, lease, members, joins, false);
         Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
         Assert.Equal(0, result.Members);
         Assert.Equal(0, result.Witnesses);
@@ -278,5 +208,4 @@ public partial class SupportFootprintTests
         Assert.All(joins, word => Assert.Equal(73UL, word));
         Assert.Equal(reason, collector.CurvedWork.Failure);
     }
-
 }

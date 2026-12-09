@@ -1,19 +1,13 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
 
-// E5 (UE-style step-event mesh smoothing): CharacterMovement.Step exports the DISCRETE-STEP impulse MoveState.StepDeltaY -
-// the signed vertical delta an ISOLATED step commits this tick, a step the CONTINUOUS climb signal (ClimbRate) declines.
-// It is MUTUALLY EXCLUSIVE with ClimbRate per tick: a continuous run exports ClimbRate and leaves StepDeltaY 0 (the glide
-// owns the smoothing); an isolated step (doorstep / curb / first riser / isolated step-down) exports StepDeltaY and leaves
-// ClimbRate 0 (the glide renders raw and a decaying mesh offset eases the step). These pin the sign + the mutual exclusion
-// on real Bepu geometry, and the zero cases (flat / jump / fall / continuous run).
 public class StepDeltaExportTests
 {
     static MoveTuning Tuning() => MoveTuning.Default with { WalkSpeed = 3f, RunSpeed = 6f, CapsuleRadius = 0.4f };
@@ -22,7 +16,7 @@ public class StepDeltaExportTests
     // A solid-box doorstep/curb of height `h` (top flat), front face at Z=0, extending -Z. Analytic terrain y=0 for Z>0.
     static IPhysicsWorld Doorstep(float h)
     {
-        IPhysicsWorld world = new BepuPhysicsWorld();
+        IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(20f, h * 0.5f, 6f)), Pose.At(new Vector3(0f, h * 0.5f, -6f)));
         world.Step(Dt);
         return world;
@@ -81,7 +75,7 @@ public class StepDeltaExportTests
         // single StepDeltaY; the invariant is that DURING the run the two are mutually exclusive.)
         MoveTuning t = Tuning();
         float halfH = t.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddStairs(world, 0.30f, 0.40f, 33);
         world.Step(Dt);
         float Ground(float x, float z) => 0f;

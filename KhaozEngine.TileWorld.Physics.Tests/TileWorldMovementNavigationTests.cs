@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -5,7 +6,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -299,13 +299,14 @@ public class TileWorldMovementNavigationTests(ITestOutputHelper output)
             """, "movement-bridge-tests");
         private readonly TileColliderRegistration _registration;
         private readonly IPhysicsWorldQueryView _movementQueries;
-        public BepuPhysicsWorld World { get; } = new();
+        public IPhysicsWorld World { get; }
         public TileWorldColliders Colliders { get; }
         public GroundMoveContext Context { get; }
 
         public Scene(TileWorldDocument doc, Vector3 origin = default, bool afterRegistration = false,
             Func<TileCollider, bool>? include = null)
         {
+            World = PhysicsBackendWorlds.CreateDefault();
             TileColliderRegistration? registration = null;
             IPhysicsWorldQueryView? movementQueries = null;
             try
@@ -336,6 +337,15 @@ public class TileWorldMovementNavigationTests(ITestOutputHelper output)
 
         public PhysicsNavBake Capture(PhysicsNavBakeOptions options, NavAreaClassifier? classify = null)
             => PhysicsNavBake.Capture(Context, options, classify ?? (_ => Dry));
+
+        internal GroundMoveContext CreateContactContext()
+        {
+            OrdinaryMovementRegistration registration = _registration.CreateMovementRegistration(Colliders.MovementWorldId);
+            var extent = registration.Extent;
+            return new GroundMoveContext(Colliders.MovementGroundHeight, Colliders.MovementGroundNormal,
+                World, null, Colliders.Medium.MediumDelegate, _movementQueries, Colliders.Medium, registration,
+                MovementBoundary.Rectangle(extent.Minimum.X, extent.Minimum.Z, extent.Maximum.X, extent.Maximum.Z));
+        }
 
         public void Dispose()
         {

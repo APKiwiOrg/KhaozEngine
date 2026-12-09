@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
 
@@ -14,7 +14,7 @@ public class PublicSupportQueryMeasurementTests
     [Fact]
     public void NonFriendConsumerCapturesMovementAndCombinesBodyProfiles()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var colliders = TileWorldColliders.Build(TileWorldPhysicsTestData.FlatWorld(), TileWorldPhysicsTestData.Catalogs(),
             "public-capture");
         using var installed = colliders.AddTo(world);

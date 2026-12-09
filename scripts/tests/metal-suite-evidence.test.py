@@ -1,20 +1,96 @@
 """Qualified Metal evidence rejects substituted native images and keeps refusals red."""
+import hashlib
 import json
 import os
+import struct
 import subprocess
 import sys
 from pathlib import Path
 import tempfile
+import textwrap
 import unittest
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from gpu_suite_stage import check_loaded
+from gpu_suite_stage import abi_version, check_loaded
 from metal_suite_receipt import attach_unsupported_proofs, candidate_failures, candidate_filter, receipt
 from vulkan_suite_results import TRX
 
 
 class StageTests(unittest.TestCase):
+    def test_verified_candidate_builds_when_the_independent_host_stage_is_missing(self):
+        repo = Path(__file__).resolve().parents[2]
+        workflow = (repo / ".github/workflows/cross-platform-gpu.yml").read_text()
+        golden = workflow.split("\n  gpu-golden:\n", 1)[1].split("\n  gpu-vulkan-sync:\n", 1)[0]
+        select_step = golden.split("      - name: Select the verified Metal candidate for the build\n", 1)[1]
+        fallback_step = select_step.split("      - uses: ./.github/actions/physics-test-stage\n", 1)[1]
+        self.assertIn("!(matrix.metalEvidence && matrix.provider == 'candidate')", fallback_step.splitlines()[0])
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifact = root / "metal-suite-native"
+            artifact.mkdir()
+            library = artifact / "libkhaoz_native.dylib"
+            library.write_bytes(struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 6, 0, 0, 0, 0))
+            source = dict(commit="a" * 40, tree="b" * 40, native_inputs="c" * 40)
+            digest = hashlib.sha256(library.read_bytes()).hexdigest()
+            qualification = dict(rid="osx-arm64", abi=abi_version(), size=library.stat().st_size, sha256=digest,
+                                 consumer_source=source, producer_source=source,
+                                 producer=dict(repository="APKiwiOrg/KhaozEngine", workflow="product-ci.yml",
+                                               run=1, attempt=1))
+            (artifact / "qualification.json").write_text(json.dumps(qualification))
+
+            python = root / "python3"
+            python.write_text("#!" + sys.executable + "\n" + textwrap.dedent("""
+                import json, os, runpy, sys
+                from pathlib import Path
+
+                script = sys.argv[2]
+                if script.endswith("resolve-native-stage.py"):
+                    sys.exit(22)
+                if script.endswith("metal-suite-evidence.py"):
+                    script = Path(os.environ["FIXTURE_REPO"]) / script
+                    sys.path.insert(0, str(script.parent))
+                    main = runpy.run_path(str(script))["main"]
+                    main.__globals__["pack_source_identity"] = lambda: json.loads(os.environ["FIXTURE_SOURCE"])
+                    sys.argv = sys.argv[2:]
+                    sys.exit(main())
+                os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+                """))
+            python.chmod(0o755)
+            dotnet = root / "dotnet"
+            dotnet.write_text('#!/bin/sh\ntest "$KhaozNativeLibPath" = "$FIXTURE_CANDIDATE"\n')
+            dotnet.chmod(0o755)
+            env_file = root / "github-env"
+            env = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
+                   "RUNNER_TEMP": str(root), "GITHUB_ENV": str(env_file), "GITHUB_ACTIONS": "true",
+                   "KhaozNativeLibPath": "", "PHYSICS_STAGE_REQUIRED": "true",
+                   "FIXTURE_REPO": str(repo), "FIXTURE_SOURCE": json.dumps(source),
+                   "FIXTURE_CANDIDATE": str(artifact.resolve())}
+
+            def run_step(name):
+                step = golden.split(f"      - name: {name}\n", 1)[1].split("\n      - ", 1)[0]
+                lines = step.split("        run: |\n", 1)[1].splitlines()
+                body = "\n".join(line[10:] for line in lines if line.startswith("          "))
+                subprocess.run(["bash", "-e", "-c", body], cwd=root, env=env, check=True)
+                env.update(line.split("=", 1) for line in env_file.read_text().splitlines())
+
+            build = ["sh", repo / "scripts/build-release-tests.sh",
+                     "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"]
+            cold = subprocess.run(build, cwd=root, env=env, capture_output=True)
+            self.assertEqual(cold.returncode, 22)
+            run_step("Select the verified Metal candidate for the build")
+            subprocess.run(build, cwd=root, env=env, check=True)
+
+            host = root / "suite/bin/Release/net10.0"
+            host.mkdir(parents=True)
+            for name in ("testhost.dll", "KhaozEngine.Native.dll"):
+                (host / name).touch()
+            run_step("Stage the verified Metal library into the test outputs")
+            staged = host / "runtimes/osx-arm64/native/libkhaoz_native.dylib"
+            self.assertEqual(hashlib.sha256(staged.read_bytes()).hexdigest(), digest)
+            self.assertEqual(env["KhaozNativeLibPath"], "")
+
     def test_loaded_image_must_match_rid_digest_abi_and_path(self):
         with tempfile.TemporaryDirectory() as root:
             staged = Path(root) / "runtimes/osx-arm64/native/libkhaoz_native.dylib"
@@ -331,7 +407,7 @@ class ReceiptTests(unittest.TestCase):
 class MatrixTests(unittest.TestCase):
     def test_github_dispatch_keeps_provider_runs_separate(self):
         plan = Path(__file__).resolve().parents[1] / "gpu-test-shards.py"
-        metal = {"os": "macos-26", "backend": "metal-native", "runner": "macos-26", "fullSuite": "always"}
+        metal = {"os": "macos-26", "backend": "metal-native", "runner": "macos-26", "fullSuite": "landing"}
         vulkan = {"os": "ubuntu-latest", "backend": "vulkan-native", "runner": "ubuntu-latest",
                   "fullSuite": "scheduled"}
         for event, mode, providers in (

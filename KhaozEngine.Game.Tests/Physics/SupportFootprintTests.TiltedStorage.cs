@@ -17,14 +17,14 @@ public partial class SupportFootprintTests
     {
         using var scene = new SupportFootprintScene();
         bool equality = shape == "equality";
-        StaticHandle owner = scene.Install(shape == "cylinder" ? new CylinderShape(0.3f, 2) :
+        StaticHandle owner = scene.InstallCurvedFixture(shape == "cylinder" ? new CylinderShape(0.3f, 2) :
             equality ? new CapsuleShape(0.25f, 1) : new CapsuleShape(0.3f, 2),
             new(new(0, equality ? 0 : -0.25f, 0), equality ? new Quaternion(0, 0, 0.5f, MathF.Sqrt(3) / 2) :
                 Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
         var request = equality ? Request(z: 0.29f, cosine: 0.8f) : Request(z: 0.1f, lower: -2, upper: 2);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256]; var joins = new ulong[1024];
-        var capability = Capability(scene.World);
+        var capability = Capability(scene.Physics);
         using var region = SupportAllocationRegion.Start();
         long coldBefore = GC.GetAllocatedBytesForCurrentThread();
         var cold = capability.QuerySupportFootprint(lease, request, members, joins);
@@ -35,7 +35,7 @@ public partial class SupportFootprintTests
         var warm = capability.QuerySupportFootprint(lease, request, members, joins);
         long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
         region.Dispose();
-        foreach (var source in SupportFootprintCurvedProofOracle.Installed(scene.World, owner))
+        foreach (var source in scene.CurvedParts(owner))
         {
             var expected = SupportFootprintOracle.Curved(source.Tangent, request);
             if (expected is not null)
@@ -43,6 +43,6 @@ public partial class SupportFootprintTests
         }
         Assert.Equal(CapsuleFeatureStatus.Complete, warm.Status);
         Assert.Equal(0, bytes);
-        _output.WriteLine($"{shape} cold-query-bytes={coldBytes} warm-bytes={bytes} {TiltedStatistics(scene.World)}");
+        _output.WriteLine($"{shape} cold-query-bytes={coldBytes} warm-bytes={bytes}");
     }
 }

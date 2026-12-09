@@ -1,16 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using BepuMesh = BepuPhysics.Collidables.Mesh;
-using BepuSim = BepuPhysics.Simulation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
 
 // Test-only rational geometry. No production arithmetic, classification, sweep point or ray witness is an oracle.
-internal static class CornerFeatureOracle
+internal static partial class CornerFeatureOracle
 {
     internal static readonly R PositionCeiling = new(1, 4000);
     internal static readonly R NearContact = new(1, 10000);
@@ -41,7 +39,7 @@ internal static class CornerFeatureOracle
             "The unchanged represented candidate must already be near contact with the actual finite geometry.");
     }
 
-    internal static void AssertComplete(IPhysicsWorld view, BepuPhysicsWorld world, IPhysicsCapsuleFeatures features,
+    internal static void AssertComplete(IPhysicsWorld view, IPhysicsWorld world, IPhysicsCapsuleFeatures features,
         IPhysicsQueryLease lease, StaticHandle target, CapsuleShape capsule, CapsuleFeatureResult result,
         CapsuleIncidentFace[] faces, CapsuleIncidentFace[] original, CapsuleFeatureKind kind,
         ExactVector axis, ExactVector geometry, ExactVector[] normals)
@@ -58,7 +56,9 @@ internal static class CornerFeatureOracle
         Assert.Equal(normals.Length, result.Written);
         Assert.Equal(0, result.RequiredCapacity);
         features.AssertFeatureCurrent(result, lease);
-        Assert.Throws<InvalidOperationException>(() => world.AssertFeatureCurrent(result, lease));
+        var refusal = Assert.Throws<PhysicsEvidenceCurrentnessException>(() =>
+            ((IPhysicsCapsuleFeatures)world).AssertFeatureCurrent(result, lease));
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver, refusal.Reason);
         R error = Error(result.PositionErrorMetres, PositionCeiling);
         AssertVectorWithin(result.AxisPoint, axis, error, "axis");
         AssertVectorWithin(result.GeometryPoint, geometry, error, "geometry");
@@ -163,29 +163,38 @@ internal static class CornerFeatureOracle
         Assert.Equal(0f, result.NormalError);
     }
 
-    internal static void AssertInstalledMesh(BepuPhysicsWorld world, Pose pose, Triangle[] expected)
+    internal static void AssertInstalledTriangleFront(IPhysicsWorld view, StaticHandle owner, Vector3 interior)
     {
-        BepuSim simulation = world.SimulationForTests;
-        int found = -1;
-        for (int i = 0; i < simulation.Statics.Count; i++)
-            if (simulation.Statics[i].Shape.Type == default(BepuMesh).TypeId)
-            {
-                Assert.Equal(-1, found);
-                found = i;
-            }
-        Assert.True(found >= 0);
-        ref var body = ref simulation.Statics[found];
-        Assert.Equal(pose.Position, body.Pose.Position);
-        Assert.Equal(pose.Orientation, body.Pose.Orientation);
-        ref BepuMesh mesh = ref simulation.Shapes.GetShape<BepuMesh>(body.Shape.Index);
-        Assert.Equal(Vector3.One, mesh.Scale);
-        Assert.Equal(expected.Length, mesh.Triangles.Length);
-        for (int i = 0; i < expected.Length; i++)
+        Assert.True(view.Raycast(interior + Vector3.UnitY, -Vector3.UnitY, 2, out RayHit hit, QueryFilter.StaticsOnly));
+        Assert.Equal(owner, hit.Body);
+        AssertVectorWithin(hit.Point, Point(interior), PositionCeiling, "ordinary installed interior");
+        AssertVectorWithin(hit.Normal, V(0, 1, 0), NormalCeiling, "ordinary upward front");
+    }
+
+    internal static void AssertInstalledMesh(IPhysicsWorld world, IPhysicsQueryLease lease, StaticHandle owner,
+        IReadOnlyList<Triangle> expected, Vector3 minimum, Vector3 maximum)
+    {
+        var evidence = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(world);
+        var seen = new HashSet<int>();
+        var status = evidence.CaptureStaticEvidence(lease, minimum, maximum, expected.Count + 1, Verify);
+        Assert.Equal(PhysicsEvidenceStatus.Complete, status);
+        Assert.Equal(expected.Count, seen.Count);
+
+        bool Verify(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
         {
-            ref var triangle = ref mesh.Triangles[i];
-            Assert.Equal(expected[i].A, triangle.A);
-            Assert.Equal(expected[i].B, triangle.B);
-            Assert.Equal(expected[i].C, triangle.C);
+            Assert.Equal(owner, face.Static);
+            Assert.Equal(PhysicsEvidenceKind.Triangle, face.Kind);
+            Assert.InRange(face.Feature, 0, expected.Count - 1);
+            Assert.True(seen.Add(face.Feature));
+            Assert.Equal(3, points.Length);
+            var triangle = expected[face.Feature];
+            var a = new PhysicsEvidencePoint(triangle.A.X, triangle.A.Y, triangle.A.Z);
+            var b = new PhysicsEvidencePoint(triangle.B.X, triangle.B.Y, triangle.B.Z);
+            var c = new PhysicsEvidencePoint(triangle.C.X, triangle.C.Y, triangle.C.Z);
+            var observed = (points[0], points[1], points[2]);
+            Assert.True(observed == (a, b, c) || observed == (b, c, a) || observed == (c, a, b),
+                $"Triangle {face.Feature} expected {(a, b, c)}, got {observed}.");
+            return true;
         }
     }
 

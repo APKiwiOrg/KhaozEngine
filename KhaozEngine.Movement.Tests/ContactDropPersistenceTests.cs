@@ -8,6 +8,7 @@ using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactBakeFile;
@@ -16,8 +17,10 @@ namespace KhaozEngine.Tests.Movement;
 
 public class ContactDropPersistenceTests(ITestOutputHelper output)
 {
-    [Fact]
-    public void FormatThreeFullFileMatchesGolden()
+    const string HistoricalBepuDropHash = "fb146348c01b5e09631228d72de835f47a4b5aab3406eaf1637f552b48287112";
+
+    [Fact, Trait("Category", "NativePhysics")]
+    public void FormatThreeFullFileMatchesParallelAndReloadedBakes()
     {
         using var fixture = new ContactDropFixture();
         var profile = ContactDropIdentityTests.Profile();
@@ -25,8 +28,15 @@ public class ContactDropPersistenceTests(ITestOutputHelper output)
         var bake = GroundNavigationBake.Create(fixture.Capture, Sources(), [profile]);
         byte[] normalized = ContactNavigationBaselineTests.NormalizeFile(new(bake, expected));
         string hash = Convert.ToHexStringLower(SHA256.HashData(normalized));
-        output.WriteLine(hash);
-        Assert.Equal("fb146348c01b5e09631228d72de835f47a4b5aab3406eaf1637f552b48287112", hash);
+        Assert.Equal(JoltNavigationBakePins.Drop, hash);
+        output.WriteLine($"Jolt drop bake: {hash}. Recorded Bepu: {HistoricalBepuDropHash}");
+        byte[] file = Write(bake);
+        using var parallelFixture = new ContactDropFixture();
+        var parallel = GroundNavigationBake.Create(parallelFixture.Capture, expected.Sources, [profile], new NavBakeExecution(3));
+        var loaded = Load(file, expected);
+        Assert.Equal(file, Write(parallel));
+        Assert.Equal(file, Write(loaded));
+        Assert.Contains(loaded.GetProfile("player").Graph.Links, link => link.Kind == NavLinkKind.Drop);
     }
 
     [Fact]

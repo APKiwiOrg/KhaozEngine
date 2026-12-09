@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -11,8 +11,7 @@ using static KhaozEngine.Tests.TileWorld.Physics.TileWorldPhysicsTestData;
 
 namespace KhaozEngine.Tests.TileWorld.Physics;
 
-/// <summary>The colliders registered in a real Bepu world: rays straight down land where the floor sampler says the
-/// ground is, in a rebased world too, and removal takes every static out exactly once.</summary>
+/// <summary>Checks installed terrain queries and removal across physics origins.</summary>
 public class TileWorldPhysicsQueryTests
 {
     const float Millimetre = 1e-3f;
@@ -71,7 +70,7 @@ public class TileWorldPhysicsQueryTests
         return (rays, skipped);
     }
 
-    // Ruling B14: a ray exactly on an outer edge of the drawn ground may miss. Bepu's ray against a triangle treats
+    // Ruling B14: a ray exactly on an outer edge of the drawn ground may miss. The triangle ray intersection treats
     // its edges as half-open, so of two meshes meeting at a seam one always owns the shared line, but on the loaded
     // world's boundary nothing lies across, and a ray exactly on that line can fall through. The same holds beside
     // an undrawn tile, which the worlds here do not have. Every offset sits in [0, 1) of its tile, so the sweep never
@@ -96,7 +95,7 @@ public class TileWorldPhysicsQueryTests
         // x = 0 and z = 0 and cross at (0, 0), where four separately posed meshes meet.
         RegionCoord[] regions = { new(0, 0), new(-1, 0), new(0, -1), new(-1, -1) };
         TileWorldColliders colliders = TileWorldColliders.Build(RoughWorld(regions), Catalogs());
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using TileColliderRegistration registration = colliders.AddTo(world);
 
         (int cast, int skipped) = AssertDownRaysMatchTheSampler(world, colliders, registration, regions);
@@ -121,7 +120,7 @@ public class TileWorldPhysicsQueryTests
         TileWorldColliders colliders = TileWorldColliders.Build(RoughWorld(region), Catalogs());
 
         // Registered into a world that was already rebased: AddTo subtracts the origin.
-        using (var rebasedFirst = new BepuPhysicsWorld())
+        using (var rebasedFirst = PhysicsBackendWorlds.CreateDefault())
         {
             Assert.True(rebasedFirst.CanRebase);
             rebasedFirst.Rebase(RebasedOrigin);
@@ -133,7 +132,7 @@ public class TileWorldPhysicsQueryTests
 
         // Registered first and rebased after: the backend moves the statics, and AddTo must not have baked anything
         // that the move leaves behind.
-        using (var rebasedAfter = new BepuPhysicsWorld())
+        using (var rebasedAfter = PhysicsBackendWorlds.CreateDefault())
         {
             using TileColliderRegistration registration = colliders.AddTo(rebasedAfter);
             rebasedAfter.Rebase(RebasedOrigin);
@@ -147,7 +146,7 @@ public class TileWorldPhysicsQueryTests
     public void RemoveLeavesNoStatics()
     {
         TileWorldColliders colliders = TileWorldColliders.Build(EveryKindWorld(), Catalogs());
-        using var world = new RecordingWorld(new BepuPhysicsWorld());
+        using var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault());
         TileColliderRegistration registration = colliders.AddTo(world);
         Assert.Equal(colliders.Colliders.Count, registration.Handles.Count);
         Assert.Equal(registration.Handles.Count, registration.Handles.Distinct().Count());
@@ -185,7 +184,7 @@ public class TileWorldPhysicsQueryTests
     {
         TileWorldColliders colliders = TileWorldColliders.Build(EveryKindWorld(), Catalogs());
         var refused = new InvalidOperationException("the world is full");
-        using var world = new RecordingWorld(new BepuPhysicsWorld()) { FailAddAt = 5, AddFailure = refused };
+        using var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault()) { FailAddAt = 5, AddFailure = refused };
 
         InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() => colliders.AddTo(world));
 
@@ -200,7 +199,7 @@ public class TileWorldPhysicsQueryTests
     public void OneFailedRemovalIsRethrownAsItWasAndRetriedAlone()
     {
         TileWorldColliders colliders = TileWorldColliders.Build(EveryKindWorld(), Catalogs());
-        using var world = new RecordingWorld(new BepuPhysicsWorld());
+        using var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault());
         TileColliderRegistration registration = colliders.AddTo(world);
         StaticHandle stuck = registration.Handles[2];
         var refused = new InvalidOperationException("the static is stuck");
@@ -224,7 +223,7 @@ public class TileWorldPhysicsQueryTests
     public void SeveralFailedRemovalsThrowTogetherAfterEveryHandleIsTried()
     {
         TileWorldColliders colliders = TileWorldColliders.Build(EveryKindWorld(), Catalogs());
-        using var world = new RecordingWorld(new BepuPhysicsWorld());
+        using var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault());
         TileColliderRegistration registration = colliders.AddTo(world);
         StaticHandle first = registration.Handles[1], last = registration.Handles[^1];
         var firstRefused = new InvalidOperationException("the first static is stuck");

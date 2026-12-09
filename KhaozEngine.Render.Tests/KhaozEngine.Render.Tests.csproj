@@ -26,6 +26,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../KhaozEngine.TestSupport.Gpu/VulkanSuiteTestHost.cs" Link="VulkanSuiteTestHost.cs" />
+    <Compile Include="../native/probes/window-system/managed/SmokeClose.cs" Link="Gpu/SmokeClose.cs" />
+    <Compile Include="../native/probes/window-system/managed/SmokeRun.cs" Link="Gpu/SmokeRun.cs" />
     <RenderShaderFixture Include="Gpu/Shaders/**/*.slang;Gpu/Shaders/**/programs.json">
       <FixturePath>%(RecursiveDir)%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
@@ -96,8 +98,6 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <!-- Render3D glTF loader tests build meshes with SharpGLTF. -->
     <PackageReference Include="SharpGLTF.Toolkit" />
-    <!-- Render3D / Physics.Bepu debug-draw tests name BepuPhysics types. -->
-    <PackageReference Include="BepuPhysics" />
   </ItemGroup>
   <ItemGroup>
     <None Update="Fixtures/image-decode/*.png;Fixtures/image-decode/*.jpg" CopyToOutputDirectory="PreserveNewest" />
@@ -176,7 +176,8 @@
     <ProjectReference Include="../KhaozEngine.Particles/KhaozEngine.Particles.csproj" />
     <ProjectReference Include="../KhaozEngine.Particles.Render3D/KhaozEngine.Particles.Render3D.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
-    <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
+    <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
+    <Compile Include="../test-shared/PhysicsBackendWorlds.cs" Link="Physics/PhysicsBackendWorlds.cs" />
     <ProjectReference Include="../KhaozEngine.Primitives/KhaozEngine.Primitives.csproj" />
     <ProjectReference Include="../KhaozEngine.Render2D/KhaozEngine.Render2D.csproj" />
     <ProjectReference Include="../KhaozEngine.Render3D/KhaozEngine.Render3D.csproj" />
@@ -200,6 +201,7 @@
     <ProjectReference Include="../KhaozEngine.TestSupport.Windowing/KhaozEngine.TestSupport.Windowing.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport.Gpu/KhaozEngine.TestSupport.Gpu.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
+    <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../KhaozEngine.MapDoc.Tests/Foliage/FarFoliageGenerationFixtures.cs" Link="MapDoc/FarFoliageGenerationFixtures.cs" />

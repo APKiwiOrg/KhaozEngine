@@ -3,7 +3,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
 using P = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Point;
@@ -18,9 +17,9 @@ public partial class SupportFootprintTests
     public void CurvedExactBoundaryPublicationKeepsIndependentUpwardCertificate()
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new CapsuleShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(new CapsuleShape(0.25f, 1),
             new(Vector3.Zero, new Quaternion(0, 0, 0.5f, MathF.Sqrt(3) / 2)));
-        Proof.InstalledPart capsule = Assert.Single(Proof.Installed(scene.World, owner));
+        Proof.InstalledPart capsule = Assert.Single(scene.CurvedParts(owner));
         Proof.InstalledPart side = capsule with { Tangent = capsule.Tangent with { Surface = OracleSurface.CylinderSide } };
         var request = Request(z: 0.29f, cosine: 0.8f);
         Proof.Boundary exact = Proof.WalkableBoundary(side, request);
@@ -58,9 +57,9 @@ public partial class SupportFootprintTests
                 Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f)));
         else
             scene.Install(new BoxShape(new(1, 0.2f, 1)), Pose.At(new(0, -0.1f, 0)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, new ulong[1024]);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, new ulong[1024]);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         var top = Assert.Single(members.Take(result.Members), member => member.HasDiscMaximum);
         Assert.Equal(1, top.UpwardLower);
@@ -81,9 +80,9 @@ public partial class SupportFootprintTests
             _ => new CylinderShape(0.25f, 1)
         };
         scene.Install(solid, Pose.At(new(0, -0.25f, 0)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, Request(cosine: 1), members, new ulong[1024]);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, Request(cosine: 1), members, new ulong[1024]);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         var top = Assert.Single(members.Take(result.Members), member => member.HasDiscMaximum);
         Assert.Equal(1, top.UpwardLower);

@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
 
@@ -15,7 +15,7 @@ public class MovementEnvironmentContextTests
     [Fact]
     public void PreparationRunsBeforeTheGateAndPinningHoldsTheRealPhysicsFence()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view);
         environment.OnPrepare = () => world.AddStatic(Box, Pose.At(new Vector3(8f)));
@@ -41,7 +41,7 @@ public class MovementEnvironmentContextTests
     [InlineData(MovementAvailability.CapacityExceeded)]
     public void AFailedPinDisposesItsPartialPinBeforeReleasingPhysics(MovementAvailability refusal)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view) { PinAvailability = refusal };
         environment.OnDispose = () => Assert.Throws<InvalidOperationException>(() => world.Step(0.01f));
@@ -63,7 +63,7 @@ public class MovementEnvironmentContextTests
     [InlineData("stale-pin")]
     public void MismatchedOrIncompleteBindingsCannotProduceALease(string fault)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view) { Fault = fault };
         var result = environment.Acquire();
@@ -77,7 +77,7 @@ public class MovementEnvironmentContextTests
     [Fact]
     public void DistinctViewsThatCompareEqualStillFailExactViewBinding()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var raw = world.CreateQueryViewExcludingStatics([]);
         var selected = new EquatablePhysicsView(raw);
         var substituted = new EquatablePhysicsView(raw);
@@ -94,7 +94,7 @@ public class MovementEnvironmentContextTests
     [Fact]
     public void DistinctSourcesThatCompareEqualStillFailExactSourceBinding()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var raw = world.CreateQueryViewExcludingStatics([]);
         var expectedSource = new EquatablePhysicsView(raw);
         var wrongSource = new EquatablePhysicsView(raw);
@@ -115,7 +115,7 @@ public class MovementEnvironmentContextTests
     [Fact]
     public void ThrowingValidationStillDisposesPinAndReleasesPhysics()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view) { Fault = "throw-validation" };
         environment.OnDispose = () => Assert.Throws<InvalidOperationException>(() => world.Step(0.01f));
@@ -127,7 +127,7 @@ public class MovementEnvironmentContextTests
     [Fact]
     public void ThrowingPartialPinCleanupStillReleasesPhysics()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view)
         {
@@ -142,7 +142,7 @@ public class MovementEnvironmentContextTests
     [Fact]
     public void ThrowingSuccessfulPinCleanupStillReleasesPhysics()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view) { ThrowOnDispose = true };
         var result = environment.Acquire();

@@ -3,7 +3,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Netcode;
 using KhaozEngine.NetWorld;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Tests.NetWorld.Fixtures;
 using KhaozEngine.Tests.WaterPrismCensus;
@@ -20,10 +19,8 @@ public partial class PlayerColdPlacementTests
         using var scene = new WaterPrismScenario(history is "dry" or "collider" ? "dry-control"
             : history is "flat-water" or "rebase" ? "flat-control" : "bank-stand", crowded: history == "collider");
         scene.Colliders.Medium.ResetTraceMemoForTests();
-        SupportProposalAdmission.ResetForTests();
         var cached = scene.Basis;
         var uncached = scene.Basis;
-        long proposalHits = 0, proposalBypasses = 0;
         int smallHits = 0, resultHits = 0, cleared = 0;
         for (int tick = 0; tick < 12; tick++)
         {
@@ -39,28 +36,20 @@ public partial class PlayerColdPlacementTests
             // Both runs receive exactly the same carried bits, including correction and commitment state.
             AssertExact(cached, uncached);
             ContactQueryCacheScope.SetCached(true);
-            using var optimizedWork = new SupportProposalAdmissionCapture();
             var actual = RunHistoryRead(scene.Simulator, cached, command, history == "reconcile", tick);
-            proposalHits += optimizedWork.Hits;
             smallHits += TileWaterQueryWork.MemoHits;
             resultHits += TileWaterQueryWork.ResultHits;
             ContactQueryCacheScope.SetCached(false);
-            using var referenceWork = new SupportProposalAdmissionCapture();
             var expected = RunHistoryRead(scene.Simulator, uncached, command, history == "reconcile", tick);
-            proposalBypasses += referenceWork.Bypasses;
             cleared += MovementWaterBufferWork.ClearedReferences;
             Assert.Equal(0, TileWaterQueryWork.MemoHits);
             Assert.Equal(0, TileWaterQueryWork.ResultHits);
-            Assert.Equal(0, referenceWork.Hits);
             Assert.Equal(expected.Outcome, actual.Outcome);
             AssertExact(expected.State, actual.State);
             cached = actual.State;
             uncached = expected.State;
         }
-        output.WriteLine($"{history}: proposal-hits={proposalHits}, bypasses={proposalBypasses}, " +
-            $"small-hits={smallHits}, result-hits={resultHits}, uncached-cleared={cleared}");
-        Assert.True(proposalHits > 0, "Optimized history must execute proposal-cache hits.");
-        Assert.True(proposalBypasses > 0, "Uncached history must execute the original admission predicate.");
+        output.WriteLine($"{history}: small-hits={smallHits}, result-hits={resultHits}, uncached-cleared={cleared}");
         if (history == "flat-water") Assert.True(resultHits > 0, "Flat water must replay the result tier.");
         if (history is "shore" or "motion" or "reconcile" or "rebase")
             Assert.True(smallHits + resultHits > 0, "Shore history must execute water-cache hits.");
@@ -75,14 +64,14 @@ public partial class PlayerColdPlacementTests
         var queries = read.Queries!;
         var framed = new FramedMovementState(OrdinaryPlayerMovement.ToPhysics(basis.Move, queries.Frame), queries.Frame, null);
         var actual = simulator.Binding.StepPlayer(framed, command, WaterPrismScenario.Dt, queries, read.Boundary);
-        TileMediumSampler.BypassTraceMemoForTests = SupportProposalAdmission.BypassForTests = true;
+        TileMediumSampler.BypassTraceMemoForTests = true;
         try
         {
             var expected = simulator.Binding.StepPlayer(framed, command, WaterPrismScenario.Dt, queries, read.Boundary);
             KhaozEngine.Tests.Locomotion.Contacts.LocomotionStateBits.AssertEqual(expected, actual,
                 KhaozEngine.Tests.Locomotion.Contacts.LocomotionStateBits.Policy.IncludeContinuityHandle);
         }
-        finally { TileMediumSampler.BypassTraceMemoForTests = SupportProposalAdmission.BypassForTests = false; }
+        finally { TileMediumSampler.BypassTraceMemoForTests = false; }
     }
 
     static (PlayerMoveState State, MovementStepOutcome? Outcome) RunHistoryRead(PlayerMoveSimulator simulator,

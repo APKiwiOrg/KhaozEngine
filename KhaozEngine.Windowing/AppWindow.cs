@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using System.Runtime.ExceptionServices;
 using KhaozEngine.Primitives;
 using KhaozEngine.Platform;
 using Silk.NET.Core;
@@ -447,7 +446,7 @@ namespace KhaozEngine.Windowing
         {
             if (_shown) return;
             if (UsesNativeWindow) ShowNativeWindow();
-            else SilkWindow.IsVisible = true;
+            else ShowSilkWindow();
             _shown = true;
         }
 
@@ -681,24 +680,5 @@ namespace KhaozEngine.Windowing
             return r != Key.None;
         }
 
-        public void Dispose()
-        {
-            if (UsesNativeWindow && !BeginNativeDisposal()) return;
-            ExceptionDispatchInfo? error = null;
-            try { if (UsesNativeWindow) DetachNativeGestures(); else _nativeGestures?.Dispose(); }
-            catch (Exception failure) { error ??= ExceptionDispatchInfo.Capture(failure); }
-            System.Threading.Interlocked.Exchange(ref _clipboardRegistration, null)?.Dispose();
-            try { _rumble?.StopAll(); } catch { } // leave no motor buzzing after teardown
-            try { _input?.Dispose(); } catch { }
-            try { _frame.DisposeSubmission(); }
-            catch (Exception failure) { error ??= ExceptionDispatchInfo.Capture(failure); }
-            try { _captureTaps?.Dispose(); } catch { }
-            try { _cl?.Dispose(); } catch { }
-            try { _gpu?.Dispose(); } catch { }
-            try { _window?.Dispose(); } catch { }
-            try { if (UsesNativeWindow) DestroyNativeWindow(); }
-            catch (Exception failure) { error ??= ExceptionDispatchInfo.Capture(failure); }
-            error?.Throw();
-        }
     }
 }

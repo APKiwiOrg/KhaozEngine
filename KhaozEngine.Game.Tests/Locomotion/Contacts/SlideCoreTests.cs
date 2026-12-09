@@ -28,7 +28,7 @@ public class SlideCoreTests
     sealed class Ground(FootSupportScene? scene, Func<float, float, float>? height = null,
         Func<float, float, Vector3>? normal = null) : IDisposable
     {
-        IPhysicsWorld? World => scene?.World;
+        IPhysicsWorld? World => scene?.Physics;
         IPhysicsQueryLease? Lease => scene is null ? null : scene.Lease;
 
         internal StaticHandle? this[string name] => scene?[name];

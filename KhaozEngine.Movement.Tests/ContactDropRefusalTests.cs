@@ -4,6 +4,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -51,14 +52,6 @@ public class ContactDropRefusalTests
             if (roof) ContactNavigationFixture.Box(world, builder, "roof", new(0.05f, 4.8f, -1), new(0.5f, 5, 1));
             else ContactNavigationFixture.Box(world, builder, "wall", new(0, 0, -1), new(0.1f, 6, 1));
         });
-        if (!roof)
-        {
-            var refused = Assert.Throws<ContactDropProofException>(() => fixture.Capture.BuildProfile(ContactDropFixture.Tuning,
-                default, new GroundProfileOptions { MaxDropMetres = 6 }));
-            Assert.Equal(ContactDropProofFailure.StepUnavailable, refused.Reason);
-            Assert.Equal(MovementStepOutcome.EnvironmentUnresolved, refused.Outcome);
-            return;
-        }
         var nav = fixture.Capture.BuildProfile(ContactDropFixture.Tuning, default, new GroundProfileOptions { MaxDropMetres = 6 });
         Assert.DoesNotContain(nav.Graph.Links, link => link.Kind == NavLinkKind.Drop &&
             nav.Space.Layers[link.FromLayer].RestingHeightAt(link.FromX, link.FromZ) == 4 &&

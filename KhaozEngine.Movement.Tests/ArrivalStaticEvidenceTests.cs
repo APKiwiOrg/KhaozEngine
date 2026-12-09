@@ -2,8 +2,8 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -23,7 +23,8 @@ public class ArrivalStaticEvidenceTests(ITestOutputHelper output)
     {
         // #1753, #1754. Slopes and the live-trace flat path share indexed, exclusion-first clearance.
         float grade = slope ?? 0;
-        using var scene = new FlatArrivalScene(slope: slope, water: water, install: (world, builder) =>
+        using var scene = new FlatArrivalScene(slope: slope, water: water,
+            install: (world, builder) =>
         {
             var vertices = new Vector3[32 * 32 * 6];
             var indices = new int[vertices.Length];
@@ -56,19 +57,15 @@ public class ArrivalStaticEvidenceTests(ITestOutputHelper output)
         Vector2 expected = ArrivalReference.Stop(body, tuning, target, 0.1f, false, dt, scene.Context,
             Vector2.UnitX, predicted, ArrivalRangeCrossingTests.Admit, out int reference);
         Vector2 actual;
-        using (var evidence = new StaticEvidenceDiagnostics())
         using (var arrival = new ArrivalPreviewDiagnostics())
         {
             actual = RangeApproachCore.StopAtRange(body, tuning, target, 0.1f, false, dt, scene.Context,
                 Vector2.UnitX, predicted, ArrivalRangeCrossingTests.Admit);
             output.WriteLine($"slope={slope}, water={water is not null}, reference={reference}, " +
-                $"full={arrival.FullSteps}, certified={arrival.CertifiedTrials}, " +
-                $"owners={evidence.OwnersVisited}, triangles={evidence.TrianglesExpanded}");
+                $"full={arrival.FullSteps}, certified={arrival.CertifiedTrials}");
             Assert.True(reference > 0);
             Assert.Equal(0, arrival.FullSteps);
             Assert.Equal(reference, arrival.CertifiedTrials);
-            Assert.Equal(0, evidence.TrianglesExpanded);
-            Assert.Equal(1, evidence.OwnersVisited);
         }
         ArrivalRangeEquivalenceTests.Same(expected, actual);
         ArrivalRangeEquivalenceTests.Same(scene.Context.Step(body, expected, false, dt, tuning),

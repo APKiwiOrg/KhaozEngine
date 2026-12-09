@@ -4,7 +4,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using static KhaozEngine.Tests.Movement.MoveToRangeTests;
 
@@ -35,9 +34,10 @@ public class MoveToRangeAreaTests
         ReachTarget target = ReachTarget.Point(new(0.25f, 0.2f, -0.5f));
         bool crossedWall = false;
         bool reachedTurn = false;
+        RangeSteering steering = default;
         for (int tick = 0; tick < 64; tick++)
         {
-            RangeSteering steering = mover.Tick(body, tuning, target, 0.06f, true, dt, context);
+            steering = mover.Tick(body, tuning, target, 0.06f, true, dt, context);
             if (steering.Status == RangeMoveStatus.InRange) break;
             Assert.Equal(RangeMoveStatus.Following, steering.Status);
             MoveState next = context.Step(body, steering.WorldDirection, true, dt, tuning);
@@ -51,7 +51,8 @@ public class MoveToRangeAreaTests
         }
         Assert.True(reachedTurn);
         Assert.False(crossedWall);
-        Assert.True(ReachGeometry.Within(Shape(body, tuning), target, 0.06f));
+        Assert.True(ReachGeometry.Within(Shape(body, tuning), target, 0.06f),
+            $"Centre {body.Position}, distance {ReachGeometry.Distance(Shape(body, tuning), target):G9}, steering {steering}");
         Assert.InRange(ReachGeometry.Distance(Shape(body, tuning), target), 0.05999f, 0.06f);
         Assert.Equal(RangeMoveStatus.InRange, mover.Tick(body, tuning, target, 0.06f, true, dt, context).Status);
     }

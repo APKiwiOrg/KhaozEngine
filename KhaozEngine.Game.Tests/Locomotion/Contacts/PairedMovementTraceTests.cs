@@ -11,7 +11,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
-public sealed class PairedMovementTraceTests(ITestOutputHelper output)
+public sealed partial class PairedMovementTraceTests(ITestOutputHelper output)
 {
     private const float Dt = 1f / 30f;
     private static readonly MoveCommand Advance = new(Vector2.UnitY, false, 0);
@@ -22,35 +22,25 @@ public sealed class PairedMovementTraceTests(ITestOutputHelper output)
         .Select(tick => tick == 36 ? new MoveCommand(Cross.Move, false, 0, jump: true)
             : tick < 44 ? Cross : MoveCommand.Idle).ToArray();
 
-    public static IEnumerable<object[]> Workloads()
+    [Theory, Trait("Category", "NativePhysics")]
+    [InlineData("stairs")]
+    [InlineData("platform-jump")]
+    public void PairedCapturedCommandsKeepMovementDecisions(string workload)
     {
-        foreach (object[] backend in PhysicsBackendWorlds.Backends())
-        {
-            yield return ["stairs", backend[0]];
-            yield return ["platform-jump", backend[0]];
-        }
-    }
-
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(Workloads))]
-    public void PairedCapturedCommandsKeepMovementDecisions(string workload, bool candidate)
-    {
-        var control = Replay(workload, false);
-        if (!candidate)
-        {
-            AssertWorkload(workload, control);
-            return;
-        }
-
-        var observed = Replay(workload, true);
-        Assert.Equal(control.Count, observed.Count);
-        foreach (var row in control) output.WriteLine($"Bepu {row}");
+        var workloads = FrozenWorkloads.Value;
+        Assert.Equal(["platform-jump", "stairs"], workloads.Keys.Order(StringComparer.Ordinal));
+        var baseline = workloads[workload];
+        var control = baseline.Frames.Select(row => row.Decode()).ToArray();
+        var observed = Replay(workload);
+        Assert.Equal(control.Length, observed.Count);
+        foreach (var row in control) output.WriteLine($"Recorded Bepu {row}");
         foreach (var row in observed) output.WriteLine($"Jolt {row}");
-        for (int i = 0; i < control.Count; i++)
+        for (int i = 0; i < control.Length; i++)
         {
             var a = control[i];
             var b = observed[i];
             string context = $"{workload}, tick {i}, command {a.Command}, support {a.Support} / {b.Support}";
+            Assert.Equal(a.Tick, b.Tick);
             Assert.Equal(a.Command, b.Command);
             Assert.True(Vector3.Distance(a.Position, b.Position) <= 0.02f, $"{context}. Position {a.Position} / {b.Position}.");
             Assert.True(a.Support == b.Support, $"{context}. Stable support differs.");
@@ -58,13 +48,13 @@ public sealed class PairedMovementTraceTests(ITestOutputHelper output)
             Assert.True(a.Traversal == b.Traversal, $"{context}. Traversal {a.Traversal} / {b.Traversal}.");
         }
 
-        AssertTransitionParity(control, observed);
+        Assert.Equal(baseline.Events, OrderedEvents(control).Select(row => new FrozenEvent(row.Tick, row.Transitions)));
+        AssertTransitionParity(baseline.Events, observed);
         AssertWorkload(workload, observed);
     }
 
-    private static void AssertTransitionParity(IReadOnlyList<MovementTraceRow> control, IReadOnlyList<MovementTraceRow> observed)
+    private static void AssertTransitionParity(FrozenEvent[] expectedEvents, IReadOnlyList<MovementTraceRow> observed)
     {
-        var expectedEvents = OrderedEvents(control).ToArray();
         var actualEvents = OrderedEvents(observed).ToArray();
         Assert.Equal(expectedEvents.Select(row => row.Transitions), actualEvents.Select(row => row.Transitions));
         for (int i = 0; i < expectedEvents.Length; i++)
@@ -80,11 +70,10 @@ public sealed class PairedMovementTraceTests(ITestOutputHelper output)
                     yield return (row.Tick, transition);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void StreamedSelectionPublishesInstallEvictAndRebaseTogether(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void StreamedSelectionPublishesInstallEvictAndRebaseTogether()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate);
+        using var world = PhysicsBackendWorlds.CreateDefault();
         var mutations = (IPhysicsStaticMutationSource)world;
         var shape = new BoxShape(new(0.5f, 0.125f, 0.5f));
         StaticHandle evicted, kept;
@@ -143,8 +132,8 @@ public sealed class PairedMovementTraceTests(ITestOutputHelper output)
         read.AssertCurrent();
     }
 
-    private static List<MovementTraceRow> Replay(string workload, bool candidate) =>
-        workload == "stairs" ? ReplayStairs(candidate) : ReplayPlatform(candidate);
+    private static List<MovementTraceRow> Replay(string workload) =>
+        workload == "stairs" ? ReplayStairs() : ReplayPlatform();
 
     private static void AssertWorkload(string workload, List<MovementTraceRow> trace)
     {
@@ -165,9 +154,9 @@ public sealed class PairedMovementTraceTests(ITestOutputHelper output)
         }
     }
 
-    private static List<MovementTraceRow> ReplayStairs(bool candidate)
+    private static List<MovementTraceRow> ReplayStairs()
     {
-        using var fixture = new CapturedStairSweepFixture(true, Quaternion.Identity, Vector3.Zero, candidate);
+        using var fixture = new CapturedStairSweepFixture(true, Quaternion.Identity, Vector3.Zero);
         fixture.Producer.OnBodySample = (in MovementBodyQuery _) =>
             new(MovementAvailability.Known, CapturedStairSweepFixture.Room, null, false, 1f, null);
         using var context = new GroundMoveContext((_, _) => 0, null, fixture.World, null, null, fixture.View);
@@ -194,9 +183,9 @@ public sealed class PairedMovementTraceTests(ITestOutputHelper output)
         return result;
     }
 
-    private static List<MovementTraceRow> ReplayPlatform(bool candidate)
+    private static List<MovementTraceRow> ReplayPlatform()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate);
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new(8, 0.125f, 4)), Pose.At(new(0, -0.125f, 0)));
         var platform = world.AddDynamic(new BoxShape(new(0.75f, 0.0625f, 1)),
             Pose.At(new(-0.125f, 0, 0)), new DynamicBodyDescription(0) { LinearVelocity = new(0.125f, 0, 0) });

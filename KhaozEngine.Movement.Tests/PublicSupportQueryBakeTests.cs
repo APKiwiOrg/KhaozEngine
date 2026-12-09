@@ -1,21 +1,27 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
 
 public class PublicSupportQueryBakeTests
 {
-    [Theory]
+    [Theory, Trait("Category", "NativePhysics")]
     [InlineData(1)]
     [InlineData(3)]
     public void PublicCaptureCollectsEveryJoinedWorkerUnderItsBodyLabel(int degree)
     {
         using var scene = new ContactNavigationReuseFixture();
+        var selected = Assert.IsAssignableFrom<IPhysicsWorldQueryView>(scene.Context.MovementQueries);
+        bool supportsReuse = selected is IPhysicsSupportFootprintReuseSource;
+        Assert.False(supportsReuse);
+        Assert.Equal(supportsReuse, scene.Scene.World is IPhysicsSupportFootprintReuseSource);
         byte[] disabled = Bake(scene, degree);
         var oracle = new BakeOracle("player");
         using var hooks = ContactNavigationBuildHooks.Install(oracle.Hooks);
@@ -27,10 +33,11 @@ public class PublicSupportQueryBakeTests
         EqualMetrics(result.Total, result.ByLabel["player"]);
         foreach (var counter in new[] { SupportQueryCounter.Find, SupportQueryCounter.Bindings,
             SupportQueryCounter.PhysicsLeases, SupportQueryCounter.MovementLeases,
-            SupportQueryCounter.FootprintReuseHits, SupportQueryCounter.InitialHoldReuseHits })
+            SupportQueryCounter.InitialHoldReuseHits })
             Assert.True(result.Total[counter] > 0, counter.ToString());
-        Assert.True(result.Total.ProofReuse.PeakKeys > 0);
-        Assert.True(result.Total.ProofReuse.PeakBytes > 0);
+        Assert.Equal(0, result.Total[SupportQueryCounter.FootprintReuseHits]);
+        Assert.Equal(0, result.Total.ProofReuse.PeakKeys);
+        Assert.Equal(0, result.Total.ProofReuse.PeakBytes);
         Assert.True(result.Total.ProofReuse.HasCompleteLifetimes);
     }
 

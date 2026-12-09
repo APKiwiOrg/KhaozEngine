@@ -15,9 +15,7 @@ internal readonly record struct FootSupportQuery(Vector2 Axis, float FeetY, floa
 /// probes retained as proposal guards.</summary>
 internal static class FootSupport
 {
-    /// <summary>The radius of the thin probe capsule that proposes the surface under the axis itself. It is the
-    /// neighborhood backend's minimum query radius (<c>BepuPhysicsWorld.SupportNeighborhood.cs</c>), so every axis
-    /// proposal stays certifiable.</summary>
+    /// <summary>Minimum support radius shared by the footprint and neighborhood probes.</summary>
     internal const float AxisProbeRadius = 0.01f;
 
     // The probes' cylindrical segment. Its lower cap holds the probe's lowest point.

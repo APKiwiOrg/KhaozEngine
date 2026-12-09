@@ -1,10 +1,12 @@
 core core
+assets render
 audio audio
 checkpoint physics
 dynamics physics
 gpu gpu
 image image
 platform platform
+render render
 shapes physics
 terrain worlddata
 world physics

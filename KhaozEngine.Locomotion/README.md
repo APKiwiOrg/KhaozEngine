@@ -123,6 +123,19 @@ triangle geometry and its canonical owner. `AreAdjacent` authenticates both keys
 never height similarity. An unknown address or a field without provenance returns unavailable evidence.
 `IMovementAnalyticSupportPin` provides the same facts within an authenticated movement read.
 
+An analytic support source can implement `IMovementAnalyticCaptureSource.VisitCaptureCandidates` to supply
+the authoritative key or visit the complete candidate set for an installed owner and feature address. Return
+`Known` only for a complete visitation, and return `CapacityExceeded` if the visitor stops early. A terrain
+capture with any drifted analytic triangle resolves every analytic triangle against exactly one of those keys.
+That includes triangles with a zero audit, which need exact vertices, and intermediate faces acquired to
+certify a displaced ray's path. The fixed analytic exclusion set selects handles for these supplemental
+lookups. An authored face's certified normal determines its support direction, independent of how an installed
+triangle orders its vertices. A capture with exact analytic terrain uses
+the original analytic field selector and exact vertex membership. A drifted capture keeps each resolved authored
+triangle and its installed owner and feature address beside the represented face. A terrain certificate
+compares the live authored vertices with that triangle and verifies that selected support came from the same
+world, geometry generation, origin and authenticated registration as its representation read.
+
 `IMovementAnalyticSupportCandidates` optionally accelerates source-topology lookup. A Known visitation must include
 every key that `AreAdjacent` could accept. It supplies candidates, never adjacency permission. Consumers still call
 the unchanged exact predicate and fall back to all pairs when no complete candidate capability is available.
@@ -762,11 +775,11 @@ Serial explicit ticks clear analytic room/axis facts and borrowed context/mode r
 Finite owner bindings and water-level facts retain consistency until interval disposal, including when
 producer cleanup throws. Capsule shapes are immutable and cached by exact radius/length bits in separate
 role slots. Certified sweeps and contact collection prefer `IPhysicsCapsuleGeometryQueries`, which takes
-exact `CapsuleQueryDimensions` values. Bepu and its selected views implement this path, so continuously
+exact `CapsuleQueryDimensions` values. Jolt and its selected views implement this path, so continuously
 varying endpoint-rounding enclosures do not construct shapes or churn the cache. Other backends retain
 the immutable shape route and must implement the value capability to meet the varying-dimension allocation
-gate. First-use stable shell shapes and backend scratch are cold work. A prepared warm Bepu route allocates
-only its fresh composed lease with release binding, physics read lease and producer pin. Producers prepare
+gate. First-use stable shell shapes and backend scratch are cold work. The prepared route creates
+a fresh composed lease with release binding, physics read lease and producer pin. Producers prepare
 immutable witnesses once and capture them in each fresh one-use pin. Disposed public tokens remain expired
 across reacquisition, even when world generations have not changed.
 
@@ -852,14 +865,13 @@ Value-only span storage is reset before producer callbacks, so missing writes ca
 These two retained lanes are scratch, not query-result caches. They allocate their bounded arrays lazily and retain
 no published result on return. Reentrant pooled loans return their arrays instead of expanding retained storage.
 
-The ordinary adapter may receive exact numeric water replays from an immutable `TileMediumSampler`, while Bepu
-may reuse the canonical proposal rotation's Boolean. Their owners, keys and storage limits are documented in
-[TileWorld water reuse](../KhaozEngine.TileWorld.Physics/README.md#exact-water-query-reuse) and
-[Bepu support footprints](../KhaozEngine.Physics.Bepu/README.md). Neither skips fresh lease/pin authentication,
-producer-output validation, water-level consistency, selection reconstruction or cold placement. Query-result
-reuse and buffer cleanup preserve movement publication bits, including commitment state. Executed-work counters
+The ordinary adapter may receive exact numeric water replays from an immutable `TileMediumSampler`.
+A replay still authenticates the lease and pin, validates producer output, checks water-level consistency
+reconstructs selection and validates cold placement. Replay and buffer cleanup preserve movement
+publication bits, including commitment state. Executed-work counters
 may decrease on hits. Replay compares joined-triangle boundary IDs by value and excludes sticky FP status.
 FP controls remain exact numeric inputs and lookups never change the caller's environment.
+[TileWorld water reuse](../KhaozEngine.TileWorld.Physics/README.md#exact-water-query-reuse)
 
 `MovementQueryLease.EnumerateSupport` and `TraceWater` use cleared private scratch and validate the
 complete producer result before publishing caller buffers. Refusal or a provider exception leaves

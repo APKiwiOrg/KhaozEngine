@@ -39,7 +39,8 @@ public class ContactTerrainSolidLookupTests
         var actualSubset = ContactTerrainEvidenceSubset.Build(e, actualReads, ContactTerrainScene.Tuning);
         // The old global scan observes unrelated metadata. Only the production receipt is retained now.
         var canonical = TerrainEvidenceUnion.Build(e.Options, capture.Columns, [actualSubset]);
-        var loaded = TerrainEvidenceDecoder.Decode(TerrainEvidenceWriter.Encode(canonical, capture.Columns), e.Options, capture.Columns);
+        var loaded = TerrainEvidenceDecoder.Decode(TerrainEvidenceWriter.Encode(canonical, capture.Columns), e.Options, capture.Columns,
+            canonical.Drifted);
         Assert.Equal(expected, ContactTerrainDropCorridor.CertifyColumn(loaded, 9, 6, -6, 0.75,
             2d * ContactTerrainScene.Tuning.CapsuleHalfHeight, default));
         int[] farFaces = Enumerable.Range(0, e.FaceCount).Where(i => e.Face(i).Owner.LocalId == "far").ToArray();

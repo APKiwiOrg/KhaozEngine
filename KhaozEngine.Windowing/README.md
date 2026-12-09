@@ -434,6 +434,35 @@ Windowing and input foundation for KhaozEngine.
   unchanged. Contrast with `DesignViewport` (a fixed design canvas Fit-scaled onto the framebuffer, which magnifies
   fractionally on HiDPI): use `DesignViewport` for the letterboxed game field, `UiViewport` for the crisp UI layer.
 
+The Silk host publishes positive framebuffer pixels when it shows the window. This activates a GPU route
+created while the drawable was hidden, even if the initial pixel dimensions stay the same. GLFW can
+request a refresh during resize. A refresh received while a frame is active leaves that frame's
+recording intact and the regular loop renders at the updated size.
+
+## Retrying window disposal
+
+Call `AppWindow.Dispose()` on the window's UI owner thread after `Run()` ends. From an input filter,
+prepare or record callback, call `Close()` to end the loop. Disposal from a frame callback throws
+`InvalidOperationException` before teardown. On a different thread, Silk throws `InvalidOperationException`
+and SDL throws `NativeWindowException` with reason `WindowPlatformFailureReason.WrongOwner`.
+When a Silk frame fails, `Run()` propagates the failure after the host callback returns so the owner
+thread can still dispose the window.
+
+When the backend supports a bounded close drain, disposal waits for submitted GPU commands before
+releasing resources. If the drain cannot confirm completion within the backend's budget, disposal
+attempts to hide the window, retains all resources, and throws the backend's close exception directly.
+Call `Dispose()` again on the same thread to retry the drain.
+
+If the GPU later cannot confirm that presentation has finished, disposal also attempts to hide the window,
+retains its native handle and GPU context, and throws the backend's close exception. Exclusive fullscreen
+windows on Silk are minimized before hiding to release the display. Vulkan reports `VulkanResultException`
+with reason `VulkanResultRefusal.PresentationCloseInconclusive`.
+
+After managed teardown, a retry resumes at GPU close or window destruction. Both Silk and SDL destroy
+the window once the backend releases it. The first saved drain or teardown error surfaces after window
+destruction. A re-entrant call to `AppWindow.Dispose()` returns while the active call owns teardown.
+Disposing a closed window does nothing.
+
 ## Native desktop provider
 
 Set `KE_WINDOW_PROVIDER=native` before the first `AppWindow` or `AppWindow.Scaled` call to select

@@ -1,20 +1,14 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Dungeon;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Dungeon
 {
-    // Behavioral proof that a stair run is actually WALKABLE and EXITABLE: a capsule driven forward from the
-    // base of a generated stair, resolving against the DungeonStamp collision statics in a real Bepu physics
-    // world (exactly how ControllerOnPhysicsTests drives CharacterMovement), must climb the ramp and emerge
-    // onto the UPPER floor - it must not slide back down (razor's-edge 45-degree ramp) and must not wedge its
-    // head under a landing slab part-way up. Uses MoveTuning.Default (45-degree MaxSlope), so it proves the
-    // stair is walkable at the ENGINE default with no per-game slope override.
     public class DungeonStairWalkTests
     {
         static DungeonConfig FloorsConfig() => new()
@@ -50,7 +44,7 @@ namespace KhaozEngine.Tests.Dungeon
 
             DungeonStampResult stamp = DungeonStamp.Build(layout, kit, plot);
 
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             foreach ((PhysicsShape shape, Pose pose) in stamp.Statics)
             {
                 world.AddStatic(shape, pose);
@@ -130,7 +124,7 @@ namespace KhaozEngine.Tests.Dungeon
 
             DungeonStampResult stamp = DungeonStamp.Build(layout, kit, plot);
 
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             foreach ((PhysicsShape shape, Pose pose) in stamp.Statics)
             {
                 world.AddStatic(shape, pose);
@@ -214,7 +208,7 @@ namespace KhaozEngine.Tests.Dungeon
 
             DungeonStampResult stamp = DungeonStamp.Build(layout, kit, plot);
 
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             foreach ((PhysicsShape shape, Pose pose) in stamp.Statics)
             {
                 world.AddStatic(shape, pose);

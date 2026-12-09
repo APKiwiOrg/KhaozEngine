@@ -51,9 +51,8 @@ comparison adopted for the 19.7.0 references is the right ritual and should beco
 - **Evidence.** Every compare appends its worst delta to `golden-deltas.<family>.txt` (`GoldenDeltaLog`, called
   at `GoldenCompare.cs:210`), uploaded on every CI run. A failure also writes got, want and heat-map PNGs.
   Nothing reads the delta log automatically.
-- **Where it runs.** The Direct3D 11 and Vulkan legs run only
-  `FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests` on push and pull request, and the full suite
-  weekly. The golden-named family is the only per-push GPU coverage on two of the three backends.
+- **Where it runs.** Pull requests use the golden subset on all three backends. Direct3D 11 and Vulkan
+  also use the subset on pushes and merge groups. See the [GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml).
 - **Guards.** Some goldens assert on the same grid before the compare: `scene3d_sky` (at least 15 foreground
   cells), `scene3d_water` (at least 40 water cells and a brightness spread), `scene3d_bloom` (at least 150
   near-black cells), `scene3d_sky_world_sun` (disc and control patches) and the cascade hand-off framing check.

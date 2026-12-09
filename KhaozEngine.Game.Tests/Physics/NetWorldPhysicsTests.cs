@@ -3,7 +3,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -22,7 +21,7 @@ public class NetWorldPhysicsTests
     [Fact]
     public void Simulator_WithPhysicsWorld_BlocksPlayerAtWall()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(3f, 2f, 0.25f)), Pose.At(new Vector3(0f, 1f, 2f)));
         world.Step(1f / 30f);
 
@@ -45,7 +44,7 @@ public class NetWorldPhysicsTests
     public void Simulator_WithPhysicsWorld_StandsPlayerOnBox()
     {
         // BoxShape(halfExtents): half-extent Y = 1, centred at y=1 => top of box at y=2.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(2f, 1f, 2f)), Pose.At(new Vector3(0f, 1f, 0f)));
         world.Step(1f / 30f);
 
@@ -65,16 +64,15 @@ public class NetWorldPhysicsTests
         Assert.Equal(expected, state.Position.Y, 1);
     }
 
-    // Two SEPARATE BepuPhysicsWorld instances with identical geometry must produce identical trajectories.
     // This proves cross-instance determinism (the real deployment has independent server/client worlds).
     [Fact]
     public void TwoSimulators_OverSeparateWorlds_ProduceIdenticalTrajectories()
     {
-        using IPhysicsWorld serverWorld = new BepuPhysicsWorld();
+        using IPhysicsWorld serverWorld = PhysicsBackendWorlds.CreateDefault();
         serverWorld.AddStatic(new BoxShape(new Vector3(3f, 2f, 0.25f)), Pose.At(new Vector3(0f, 1f, 2f)));
         serverWorld.Step(1f / 30f);
 
-        using IPhysicsWorld clientWorld = new BepuPhysicsWorld();
+        using IPhysicsWorld clientWorld = PhysicsBackendWorlds.CreateDefault();
         clientWorld.AddStatic(new BoxShape(new Vector3(3f, 2f, 0.25f)), Pose.At(new Vector3(0f, 1f, 2f)));
         clientWorld.Step(1f / 30f);
 

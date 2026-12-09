@@ -4,7 +4,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
@@ -23,10 +23,11 @@ public partial class SupportFootprintTests
     public void CapsuleCrownAttainsTheGlobalHeightBeforeSideIsolation(bool aboutX, bool inverted)
     {
         using var scene = new SupportFootprintScene();
-        float angle = inverted ? MathF.BitIncrement(MathF.PI / 2) : MathF.PI / 2;
-        StaticHandle owner = InstallLyingLog(scene, true, 0.3f,
-            Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, angle));
-        var part = Assert.Single(Proof.Installed(scene.World, owner));
+        var shape = new CapsuleShape(0.3f, 1);
+        var pose = new Pose(new(0, 0.3f, 0), AdjacentQuarterTurn(aboutX, inverted));
+        StaticHandle owner = scene.InstallCurvedFixture(shape, pose);
+        var part = Assert.Single(Proof.CapturedParts(scene.Physics, owner, shape, pose));
+        var leaf = JoltPlacedCurvedLeaf(shape, pose);
         int highEnd = part.Axis.Y.Lower > R.Zero ? 1 : -1;
         Assert.True(highEnd > 0 ? part.Axis.Y.Lower > R.Zero : part.Axis.Y.Upper < R.Zero);
         B end = (B)new R(highEnd, 1) * (B)part.Half;
@@ -41,7 +42,7 @@ public partial class SupportFootprintTests
             exact.Normal.Y.Upper * part.Axis.Y.Upper < R.Zero);
         var work = NewCurvedWork();
         var geometry = new SupportTiltedCurvedGeometry(work);
-        Assert.True(geometry.Begin(CrownLeaf(scene, owner), query.Axis.X, query.Axis.Y, query.FootRadius));
+        Assert.True(geometry.Begin(leaf, query.Axis.X, query.Axis.Y, query.FootRadius));
         bool crownCertified = geometry.TryGlobalCrown(query.CosMaxSlope, out var witness, out var maximum);
         Assert.True(crownCertified);
         Assert.Equal(1d, witness.Normal.Y.Lower);
@@ -58,8 +59,8 @@ public partial class SupportFootprintTests
         Assert.Equal(maximum, roundedMaximum);
         Assert.Equal(0, work.Snapshot.RootCells);
         Assert.Equal(0, work.Snapshot.Refine);
-        using var lease = scene.World.AcquireQueryReadLease();
-        var capability = Capability(scene.World);
+        using var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
+        var capability = Capability(scene.Physics);
         SupportFootprintEquivalence.AssertMatchesReference(capability, lease, request);
         var members = new SupportFootprintMember[256];
         var result = capability.QuerySupportFootprint(lease, request, members, new ulong[1024]);
@@ -73,7 +74,7 @@ public partial class SupportFootprintTests
         ContainsCurvedVector(member.Second.Position, member.Second.PositionErrorMetres, exact.Witness);
         Assert.True(member.First.Position.Y + member.First.PositionErrorMetres < maximum.Lower);
         SupportSample sample = SupportFootprintEquivalence.AssertMatchesReference(() =>
-            FootSupport.Find(null, scene.World, lease, query));
+            FootSupport.Find(null, scene.Physics, lease, query));
         Assert.Equal(SupportStatus.Walkable, sample.Status);
         Assert.Equal(owner, sample.Static);
         Assert.Equal(0, sample.FeatureId);
@@ -167,15 +168,15 @@ public partial class SupportFootprintTests
         {
             var query = new FootSupportQuery(new(-0.7f, 0), 0.3f, 0.2f, 0.4f, 0.4f,
                 ContactFollowupTraversalTests.CosMaxSlope);
-            using (var clear = scene.World.AcquireQueryReadLease())
+            using (var clear = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
             {
-                var sample = FootSupport.Find(null, scene.World, clear, query);
+                var sample = FootSupport.Find(null, scene.Physics, clear, query);
                 Assert.Equal(SupportStatus.Walkable, sample.Status);
                 Assert.Equal(obstacle, sample.Static);
             }
             scene.Add("roof", new BoxShape(new(0.5f, 0.125f, 0.5f)), Pose.At(new(-0.7f, 0.75f, 0)));
-            using var lease = scene.World.AcquireQueryReadLease();
-            var capability = (IPhysicsSupportFootprint)scene.World;
+            using var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
+            var capability = (IPhysicsSupportFootprint)scene.Physics;
             var roofRequest = FootSupport.DescribeFootprint(query);
             var members = new SupportFootprintMember[256];
             SupportFootprintEquivalence.AssertMatchesReference(capability, lease, roofRequest);
@@ -185,19 +186,28 @@ public partial class SupportFootprintTests
             Assert.Equal(SupportProposalStatus.InvalidStart, result.FootVerdict.Status);
             Assert.Contains(members.Take(result.Members), m => m.Static == scene["floor"] && m.HasDiscMaximum);
             var independentRoofSample = SupportFootprintEquivalence.AssertMatchesReference(() =>
-                FootSupport.Find(null, scene.World, lease, query));
+                FootSupport.Find(null, scene.Physics, lease, query));
             Assert.Equal(SupportStatus.Refused, independentRoofSample.Status);
             Assert.Null(independentRoofSample.Static);
         }
     }
 
-    static SupportCurvedLeaf CrownLeaf(SupportFootprintScene scene, StaticHandle owner)
+    static SupportCurvedLeaf JoltPlacedCurvedLeaf(PhysicsShape shape, Pose authored)
     {
-        var simulation = SimulationOf(scene.World);
-        simulation.Statics.GetDescription(HandlesOf(scene.World)[owner.Value].Handle, out var description);
+        Pose placed = Assert.Single(JoltCurvedInstallationOracle.Place(JoltCurvedInstallationOracle.Flatten(shape), authored));
+        var coefficients = InstalledPoseOracle.JoltRepresented(placed.Orientation);
+        var basis = new RepresentedBasis(coefficients.X.AsSingle(), coefficients.Y.AsSingle(), coefficients.Z.AsSingle());
+        Assert.True(InstalledPoseOperator.TryCreateRepresented(placed, basis, out var map));
+        var (kind, radius, half) = shape switch
+        {
+            SphereShape sphere => (SupportCurvedShape.Sphere, sphere.Radius, 0f),
+            CapsuleShape capsule => (SupportCurvedShape.Capsule, capsule.Radius, capsule.Length * 0.5f),
+            CylinderShape cylinder => (SupportCurvedShape.Cylinder, cylinder.Radius, cylinder.Length * 0.5f),
+            _ => throw new ArgumentException(nameof(shape)),
+        };
         var leaves = new List<SupportCurvedLeaf>();
         Assert.Equal(CapsuleFeatureStatus.Complete,
-            SupportNeighborhoodCurved.Capture(simulation, description.Shape, description.Pose, leaves));
+            SupportCurvedGeometry.Leaf(kind, radius, half, placed.Position, 0, map, leaves));
         return Assert.Single(leaves);
     }
 

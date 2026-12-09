@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -6,7 +7,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -26,7 +26,7 @@ public class GroundMeshQueryOwnershipTests
     public void MovementQueriesExcludeOnlyRegisteredGround()
     {
         // Catches selection that removes solids, leaves terrain queryable or mutates the complete owner.
-        using var fullWorld = new BepuPhysicsWorld();
+        using var fullWorld = PhysicsBackendWorlds.CreateDefault();
         TileWorldColliders colliders = TileWorldColliders.Build(EveryKindWorld(), Catalogs());
         using TileColliderRegistration registration = colliders.AddTo(fullWorld);
         using IPhysicsWorldQueryView selected = registration.CreateMovementQueryView();
@@ -68,7 +68,7 @@ public class GroundMeshQueryOwnershipTests
     public void GroundHandleSubsetMatchesCanonicalKinds()
     {
         // Catches guessed handle ranges, reordered metadata and metadata lost on removal.
-        using var fullWorld = new BepuPhysicsWorld();
+        using var fullWorld = PhysicsBackendWorlds.CreateDefault();
         TileWorldColliders colliders = TileWorldColliders.Build(MultiRegionWorld(new RegionCoord(0, 0),
             new RegionCoord(1, 0), new RegionCoord(0, -1), new RegionCoord(-1, 1)), Catalogs());
         using TileColliderRegistration registration = colliders.AddTo(fullWorld);
@@ -92,7 +92,7 @@ public class GroundMeshQueryOwnershipTests
     public void MultipleRegistrationsUseUnionExclusion()
     {
         // Catches an exclusion snapshot hiding unrelated registrations or a union missing either ground subset.
-        using var fullWorld = new BepuPhysicsWorld();
+        using var fullWorld = PhysicsBackendWorlds.CreateDefault();
         TileWorldDocument raised = FlatWorld();
         for (int z = 0; z < TileRegion.Size; z++)
             for (int x = 0; x < TileRegion.Size; x++) raised.SetCornerHeightCm(x, z, 0, 200);
@@ -127,7 +127,7 @@ public class GroundMeshQueryOwnershipTests
                 if (x is < 10 or >= 12 || z is < 30 or >= 32)
                     document.SetSettings(x, z, 0, TileSettings.NoDraw);
         TileWorldColliders colliders = TileWorldColliders.Build(document, Catalogs());
-        using var fullWorld = new BepuPhysicsWorld();
+        using var fullWorld = PhysicsBackendWorlds.CreateDefault();
         using TileColliderRegistration registration = colliders.AddTo(fullWorld);
         using IPhysicsWorldQueryView selected = registration.CreateMovementQueryView();
         Assert.Same(fullWorld, selected.SourceWorld);
@@ -432,7 +432,7 @@ public class GroundMeshQueryOwnershipTests
         }
 
         public TileWorldColliders Colliders { get; }
-        public BepuPhysicsWorld World { get; } = new();
+        public IPhysicsWorld World { get; } = PhysicsBackendWorlds.CreateDefault();
         public IPhysicsWorld MovementQueries { get; }
         public MoveState Place(float x, float z) => new()
         {

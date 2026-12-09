@@ -4,7 +4,6 @@ using System.IO;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using Xunit;
 
@@ -42,7 +41,7 @@ public class PhysicsFeelTests
     [Fact]
     public void HullPenetration_PushesOut_PositiveX()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(UnitCubeHull(), Pose.At(Vector3.Zero)); // half-extent 0.5 each axis
         world.Step(1f / 60f);
 
@@ -78,7 +77,7 @@ public class PhysicsFeelTests
         var indices = new[] { 0, 1, 2, 0, 2, 3 };
         var mesh = new TriangleMeshShape(verts, indices);
 
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(mesh, Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 
@@ -109,7 +108,7 @@ public class PhysicsFeelTests
             new Vector3( 1.0f, 0f, -1.0f),
             new Vector3(-1.0f, 0f, -1.0f),
         };
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new ConvexHullShape(points), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 
@@ -151,7 +150,7 @@ public class PhysicsFeelTests
         // Tall so a body-height capsule hits a vertical (wall) face, not a step-up-able top.
         static IPhysicsWorld MakeWall()
         {
-            var w = new BepuPhysicsWorld();
+            var w = PhysicsBackendWorlds.CreateDefault();
             w.AddStatic(new BoxShape(new Vector3(3f, 2f, 0.25f)), Pose.At(new Vector3(0f, 2f, 8f)));
             w.Step(1f / 60f);
             return w;
@@ -233,7 +232,7 @@ public class PhysicsFeelTests
         // Re-confirm the trunk is thin (the fat-trunk regression lock at the movement layer).
         Assert.True(trunkRadius < 0.6f, $"baked trunk extent must be thin, was {trunkRadius:F3}");
 
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         // Place the trunk cylinder static at the prop BASE (origin), the runtime way.
         world.AddStatic(trunk, Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
@@ -269,10 +268,6 @@ public class PhysicsFeelTests
     [Fact]
     public void JumpLanding_SettlesFeetOnTop_NotSunk()
     {
-        // A faceted convex-hull rock, symmetric in Y about its own centre (so the hull's centroid - which Bepu
-        // recenters the shape to - sits at the placed pose). Placed at centre y=0.7 with the top facet ring at
-        // +0.7 in local space, its world-space top facet is at y=1.4 (base near y=0). Mid ring (widest) and
-        // top/bottom facets make it faceted, not a smooth dome.
         const float topY = 1.4f;     // world-space top facet (centre 0.7 + local halfTall 0.7)
         const float halfTall = 0.7f;
         var points = new[]
@@ -289,7 +284,7 @@ public class PhysicsFeelTests
             new Vector3( 0.9f, -halfTall,  0.9f), new Vector3(-0.9f, -halfTall,  0.9f),
             new Vector3( 0.9f, -halfTall, -0.9f), new Vector3(-0.9f, -halfTall, -0.9f),
         };
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new ConvexHullShape(points), Pose.At(new Vector3(0f, 0.7f, 0f)));
         world.Step(1f / 60f);
 
@@ -318,7 +313,7 @@ public class PhysicsFeelTests
     {
         var cap = new CapsuleShape(0.4f, 1.0f);
 
-        using (IPhysicsWorld boxWorld = new BepuPhysicsWorld())
+        using (IPhysicsWorld boxWorld = PhysicsBackendWorlds.CreateDefault())
         {
             boxWorld.AddStatic(new BoxShape(new Vector3(1f, 1f, 1f)), Pose.At(Vector3.Zero));
             boxWorld.Step(1f / 60f);
@@ -328,7 +323,7 @@ public class PhysicsFeelTests
             Assert.True(boxMtv.X > 0f, $"box MTV must push out along +X, was {boxMtv}");
         }
 
-        using (IPhysicsWorld sphWorld = new BepuPhysicsWorld())
+        using (IPhysicsWorld sphWorld = PhysicsBackendWorlds.CreateDefault())
         {
             sphWorld.AddStatic(new SphereShape(1f), Pose.At(Vector3.Zero));
             sphWorld.Step(1f / 60f);
@@ -351,7 +346,7 @@ public class PhysicsFeelTests
         // A tall wall box so a body-height capsule hits a vertical face, not a step-up-able top.
         static IPhysicsWorld MakeWall()
         {
-            var w = new BepuPhysicsWorld();
+            var w = PhysicsBackendWorlds.CreateDefault();
             w.AddStatic(new BoxShape(new Vector3(3f, 2f, 0.25f)), Pose.At(new Vector3(0f, 2f, 8f)));
             w.Step(1f / 60f);
             return w;

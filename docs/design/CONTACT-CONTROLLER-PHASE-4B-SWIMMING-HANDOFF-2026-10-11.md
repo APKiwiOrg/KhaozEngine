@@ -495,7 +495,7 @@ one time/climb budget, shell/full-body separation and correct support keys after
 byte-for-byte. Cost if wrong: new fixture registration and scope preparation are required. Weakening the bank's
 height or providing off-axis feet would conceal the missing seam.
 
-Use real Bepu boxes and meshes where solids are involved, with 30 and 60 Hz rows. Expectations use geometry and
+Use installed boxes and meshes where solids are involved, with 30 and 60 Hz rows. Expectations use geometry and
 the certified enclosure, normally no finer than half the contact skin. Exact predicate boundary fixtures use
 certified synthetic facts. These rows were planned while drafting and are now implemented. Final verification is recorded in
 [`2026-10-11-p4b-final.json`](../verification/2026-10-11-p4b-final.json).
@@ -641,7 +641,7 @@ does not establish insertion-order-independent canonical ownership for coinciden
 Such ambiguous semantic registrations refuse until the producer supplies one authoritative owner.
 
 Lane C resolves #1494 exact-edge support. Adoption blockers remain #1334 support cost, #1347 hidden support and
-#1344 small bodies. W1 proves the descending bank through certified analytic ground. A tilted Bepu
+#1344 small bodies. W1 proves the descending bank through certified analytic ground. A tilted
 box was refused by the certified shell sweep, so this is no native tilted-bank completeness claim.
 The support cost gate #1334 remains open with 96 harness-corrected time rejections and owner-approved
 hosted repeat proof pending. Staged complete footprint discovery repairs hidden support, with #1347

@@ -1,6 +1,9 @@
 #include "doctest/doctest.h"
 #include "render/rigid_resources.hpp"
 
+#include <array>
+#include <stdexcept>
+
 namespace {
 
 using namespace khaoz::render;

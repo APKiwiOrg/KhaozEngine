@@ -702,7 +702,8 @@ libraries. Each job restores the previous registry values after the command and 
 witness log. The candidate uses the qualified stage in `vulkan-headless-native-<rid>`. The
 `vulkan-headless-<rid>-<scope>` bundles retain provider receipts, audit evidence and TRX.
 Each scope agrees on the driver, loader, layer, candidate library and frozen reference identity.
-Windows render shards allow more time for the software-rendered temporal cases.
+Windows render shards take the hosted maximum of 360 minutes, because the slowest one, render-4, measured
+291 minutes for both providers on the software rasterizer.
 Each test host writes its validation pump record when its test assembly finishes. The test platform
 ends the host process soon after the session closes, and on Windows a record written at process exit
 was lost in some shards, which the receipt reported as missing validation teardown.

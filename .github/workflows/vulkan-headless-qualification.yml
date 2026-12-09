@@ -224,7 +224,8 @@ jobs:
       !cancelled() && inputs.heap-diagnostic == '' && needs.scope.result == 'success' &&
       needs.stage.result == 'success' && needs.reference.result == 'success'
     runs-on: ${{ inputs.rid == 'win-x64' && 'windows-latest' || 'ubuntu-26.04-arm' }}
-    timeout-minutes: ${{ inputs.rid == 'win-x64' && startsWith(matrix.scope, 'render-') && 300 || 150 }}
+    # Windows render-4 measured 291 minutes. 360 is the hosted job maximum.
+    timeout-minutes: ${{ inputs.rid == 'win-x64' && startsWith(matrix.scope, 'render-') && 360 || 150 }}
     strategy:
       fail-fast: false
       matrix:

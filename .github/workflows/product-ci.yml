@@ -70,7 +70,7 @@ jobs:
       - id: scope
         uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
-          base-events: push schedule workflow_dispatch merge_group
+          base-events: push merge_group
       - id: tested
         if: >-
           (github.event_name == 'push' || github.event_name == 'schedule') &&
@@ -80,13 +80,26 @@ jobs:
         uses: APKiwiOrg/ci-workflows/.github/actions/ci-tested-tree@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
           workflow: .github/workflows/product-ci.yml
+      - name: Check landing coverage of the reused tree
+        id: landing-marker
+        if: github.event_name == 'push' && steps.tested.outputs.reuse == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_RUN: ${{ steps.tested.outputs.run-url }}
+        run: |
+          run_id=${TESTED_RUN##*/}
+          if [[ "$run_id" =~ ^[0-9]+$ ]] &&
+            event=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .event) &&
+            [[ "$event" == push || "$event" == merge_group ]]; then
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Resolve build and test roots
         id: plan
         env:
           FULL: ${{ steps.scope.outputs.full }}
           SEGMENTS: ${{ steps.scope.outputs.segments }}
           SCOPE_REASON: ${{ steps.scope.outputs.reason }}
-          TESTED: ${{ steps.tested.outputs.reuse }}
+          TESTED: ${{ github.event_name == 'push' && (steps.landing-marker.outputs.reuse || 'false') || steps.tested.outputs.reuse }}
           TESTED_RUN: ${{ steps.tested.outputs.run-url }}
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
           SCOPE_EVENT: ${{ github.event_name }}
@@ -98,16 +111,21 @@ jobs:
             pr_args=(--pr-event-file "$GITHUB_EVENT_PATH")
           fi
           plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
-            --native-base "$BASE_SHA" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON" "${pr_args[@]}")
+            --native-base "$BASE_SHA" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON" \
+            --tested-tree "${TESTED:-false}" "${pr_args[@]}")
           echo "$SCOPE_REASON"
-          if [[ "$TESTED" != true || $(jq -r '.valid_rules' <<< "$plan") != true ]]; then
+          if [[ $(jq -r '.reuse' <<< "$plan") != true ]]; then
             plan=$(bash scripts/ci-product-physics-stage.sh "$RUNNER_TEMP/physics-retained" <<< "$plan")
           fi
           jq . <<< "$plan"
           {
-            if [[ "$TESTED" == true ]] && jq -e .valid_rules <<< "$plan" > /dev/null; then
+            if jq -e .reuse <<< "$plan" > /dev/null; then
               echo "reuse=true"
-              echo "reason=$SCOPE_REASON. Reused full pass at $TESTED_RUN."
+              if [[ "$TESTED" == true ]]; then
+                echo "reason=$SCOPE_REASON. Reused full pass at $TESTED_RUN."
+              else
+                echo "reason=$SCOPE_REASON. The passing landing run already tested this commit."
+              fi
             else
               echo "reuse=false"
               counts=$(jq -r '"\(.build_roots | length) build roots, \(.test_roots | length) test roots, \(.outside_roots | length) outside roots"' <<< "$plan")
@@ -130,7 +148,7 @@ jobs:
             jq -r '(.native_test_rids + .pr_physics_rids + (if .candidate then ["linux-x64", "osx-arm64"] else [] end)) | unique[] | "retained-\(.)=true"' <<< "$plan"
             echo "retained-proof=$(jq -r '.pr_physics_rids | length > 0' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
-          if [[ "$SCOPE_EVENT" == pull_request || "$SCOPE_EVENT" == merge_group ]]; then
+          if [[ "$SCOPE_EVENT" == pull_request || "$SCOPE_EVENT" == merge_group || "$SCOPE_EVENT" == push ]]; then
             printf '\n### Change validation\n\n' >> "$GITHUB_STEP_SUMMARY"
             jq -r '.pr_reasons | to_entries[] | "- \(.key): \(.value)"' \
               <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
@@ -647,7 +665,7 @@ jobs:
     name: GPU
     needs: [scope, native-build]
     if: >-
-      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.pr-gpu == 'true' &&
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-gpu == 'true' &&
       (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
     uses: ./.github/workflows/cross-platform-gpu.yml
     permissions:
@@ -660,7 +678,7 @@ jobs:
     name: Terrain format
     needs: [scope, native-build]
     if: >-
-      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.pr-terrain == 'true' &&
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-terrain == 'true' &&
       (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
     uses: ./.github/workflows/terrain-format.yml
     permissions:
@@ -668,12 +686,13 @@ jobs:
       actions: read
     with:
       pr-stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+      skip-macos: ${{ needs.scope.outputs.pr-gpu == 'true' }}
 
   tooling-pr:
     name: Tooling validation
     needs: [scope, native-build]
     if: >-
-      !cancelled() && needs.scope.result == 'success' &&
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
       (needs.scope.outputs.pr-nav == 'true' || needs.scope.outputs.pr-tooling == 'true')
     uses: ./.github/workflows/tooling-validation.yml
     permissions:
@@ -1344,15 +1363,15 @@ jobs:
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-lint native-pack native-smoke native-smoke-unsupported' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64 native-gpu-osx-arm64' || '',
-                ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
-                ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
-                ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
+                (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
+                (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
+                (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
           allow-skipped-always: >-
-            ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
+            ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
                 needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
           full: >-
             ${{ needs.scope.outputs.reuse == 'true' && 'false' ||
-                (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (needs.scope.outputs.pr-full || 'false') ||
+                contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && (needs.scope.outputs.pr-full || 'false') ||
                 needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
           scope-reason: >-

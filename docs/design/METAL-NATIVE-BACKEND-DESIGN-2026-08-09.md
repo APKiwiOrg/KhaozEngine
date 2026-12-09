@@ -3707,7 +3707,8 @@ that is routinely edited to match reality stops being a gate.
 re-binds every vertex stream on every draw (2.1). The native backend binds a stream only when it changed, so
 its per-draw marginal is strictly lower, and the budget test freezes the LOWER number.
 
-**CI (M-T6), and the cost conversation has changed twice in this program's life.** A `metal-native` matrix leg
+**CI at the initial rollout (M-T6).** For the current landing tier, see the
+[GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml). The design started with a `metal-native` matrix leg
 on hosted `macos-26` with `KE_GRAPHICS_BACKEND=metal-native`, `KE_GPU_TESTS=1`, `KE_METAL_REQUIRED=1` and
 `MTL_DEBUG_LAYER=1`, running the FULL suite on every trigger, matching the incumbent Metal leg's
 `fullSuite: always` tier exactly. It is a GUEST in the `metal` family, so `KE_UPDATE_GOLDENS` stays empty on it
@@ -3869,10 +3870,9 @@ measurement rather than the defect**: a suite with one systemic failure reports 
 only becomes visible once the first is removed or routed around, which is an argument for running a broken
 suite a second way rather than fixing it once and believing the number.
 
-**The naming contract is load-bearing and unchanged.** `cross-platform-gpu.yml` selects golden-only tiers with
-`--filter FullyQualifiedName~Golden`. The Metal legs run the full suite on every trigger so the filter does not
-bind for them, and every device-free test above deliberately does NOT carry the substring so it runs on the
-cheap legs rather than inside the golden filter.
+**The naming contract controls golden-only coverage.** The device-free tests above have no `Golden`
+suffix and run on the full-suite tiers. See the
+[GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) for the current filters.
 
 ---
 

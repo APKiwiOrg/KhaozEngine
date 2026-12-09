@@ -37,18 +37,13 @@ $files = @($Dumps | Where-Object { Test-Path -LiteralPath $_ } |
 foreach ($file in $files) {
     $text = Join-Path $Report "$($file.BaseName).txt"
     "== $($file.FullName), $($file.Length) bytes" | Tee-Object -FilePath $text
-    $context = '.exr -1; .ecxr'
+    $fault = '!analyze -v'
     # A .NET crash dump carries no exception stream. The dispatcher frame holds the context and, 0x4f0 above it, the record.
     $stacks = & $cdb -z $file.FullName -y $search -c '~*kn 200; q' 2>&1 | Out-String
     if ($stacks -match '(?m)^[0-9a-f]+ ([0-9a-f`]+) [0-9a-f`]+\s+ntdll!KiUserExceptionDispatch') {
         $frame = $Matches[1] -replace '`', ''
-        $context = ".exr $frame+4f0; .cxr $frame"
+        $fault = ".exr $frame+4f0; .cxr $frame; r; kn 200"
     }
-    $fault = & $cdb -z $file.FullName -y $search -c "$context; q" 2>&1 | Out-String
-    $commands = ".lines; $context; r; kn 200"
-    if ($fault -match 'Attempt to \w+ (?:from |to )?address ([0-9a-f`]+)') {
-        $commands += "; !heap -p -a $($Matches[1] -replace '`', '')"
-    }
-    & $cdb -z $file.FullName -y $search -c "$commands; !analyze -v; ~*kn 60; lm; q" 2>&1 |
+    & $cdb -z $file.FullName -y $search -c ".lines; $fault; ~*kn 60; lm; q" 2>&1 |
         Tee-Object -FilePath $text -Append
 }

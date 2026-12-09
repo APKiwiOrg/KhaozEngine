@@ -716,17 +716,18 @@ Each shard runs the managed control twice, on its own runner, with the page heap
 `testhost.exe` through Image File Execution Options. The `full` job gives every allocation its own
 guarded page, so the process faults at the first read or write of freed or overrun memory. It runs
 the suite many times slower. The `standard` job is the cheaper mode. It checks each block when the
-block is freed, so it reports an overrun late and does not see a read of freed memory. Both collect
-a full crash dump with `--blame-crash`.
+block is freed, so it reports an overrun late and can miss a read of freed memory. Both collect a
+full crash dump with `--blame-crash`.
 
 `scripts/windows-page-heap.ps1` then reads each dump with `cdb` and writes the report to the
 `vulkan-headless-page-heap-<heap>-<scope>` artifact and the job log. A .NET crash dump has no
 exception stream, so the script takes the fault context from the `KiUserExceptionDispatch` frame.
-The report holds the faulting native stack, the page heap's record of the faulting address when
-there is one, the automatic analysis and every thread. Read the native stack before the managed
-one. The runtime's fatal error text can name an earlier P/Invoke than the native call that faulted.
-It named `malloc` for the fault this route found, which was the managed provider resolving an entry
-point through a destroyed device inside the Vulkan loader.
+The report holds the exception record, the registers and the native stack of the fault, then every
+thread and the loaded modules. A dump with no such frame gets the debugger's automatic analysis
+instead. Read the native stack before the managed one. The runtime's fatal error text can name an
+earlier P/Invoke than the native call that faulted. It named `malloc` for the fault this route
+found, which was the managed provider resolving an entry point through a destroyed device inside
+the Vulkan loader.
 
 `metal-packed-macos-15` requires a Product CI package produced from the same integration tree.
 The smoke runner packs each managed project from its own full target framework build. Its

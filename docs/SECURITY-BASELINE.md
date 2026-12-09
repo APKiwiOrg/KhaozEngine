@@ -42,6 +42,8 @@ Unkeyed integrity checks detect corruption. The host establishes provenance befo
 
 GitHub-hosted Product CI builds the native library from the committed `native/` subtree. Its build
 recipe pins the manylinux images by digest and defines the toolchains accepted by the stage validator.
+See the [Linux build image cache](../native/README.md#linux-build-image-cache) for layer reuse and
+export permissions.
 The build jobs verify SHA-256 for the exact CMake and Ninja release archives before extraction, then
 verify the executables' versions. Staging also checks the versions recorded by the build.
 The subtree ID includes the recipe, so changing it moves the cache key and invalidates earlier stages.

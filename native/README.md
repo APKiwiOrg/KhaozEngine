@@ -1394,10 +1394,22 @@ paths and validated forwarding options.
 It runs only when the native build ran, so the Metal job adds no macOS build of its own.
 These jobs contribute to `CI passed`.
 
-The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest
-in containers with networking disabled. The sanitizer uses a pinned Ubuntu base and archive
-snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
-caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
+The Linux RID jobs and sanitizer leg load their build images before running CMake, Ninja and CTest
+in containers with networking disabled.
+
+### Linux build image cache
+
+Buildx imports GitHub Actions cache layers on every run that provisions a Linux build image. Only
+main pushes and scheduled runs on main export layers, so pull requests and merge groups avoid filling
+the repository's cache with their own copies. The manylinux scope includes the RID and a hash of the
+pinned base image reference, selected domain list, Dockerfile, install script and package lists.
+Matching cached layers let both Linux RIDs skip downloads from AlmaLinux mirrors. A slow mirror made
+image provisioning take 32 minutes in
+[Product CI run 48366050666](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/48366050666).
+On a cache miss, dnf abandons a mirror at or below 150,000 bytes per second for 15 seconds.
+
+The sanitizer uses a pinned Ubuntu base and archive snapshot for all domain packages, including the
+Wayland scanner in `libwayland-bin`. Its cached layers let repeat lint runs skip those downloads.
 A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,
 so apt retries each fetch up to ten times. A cold build has taken 59 minutes on a hosted runner, so the lint
 job allows 90 minutes for the build and the lint run after it.

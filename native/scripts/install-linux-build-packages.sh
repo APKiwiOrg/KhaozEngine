@@ -4,7 +4,8 @@ set -euo pipefail
 case "${2:-manylinux}" in
     manylinux)
         package_lists=linux-packages
-        install=(dnf -y install)
+        # Drop mirrors at or below 150 kB/s for 15 seconds to catch the observed 59 to 126 kB/s stalls.
+        install=(dnf -y --setopt=minrate=150000 --setopt=timeout=15 install)
         ;;
     ubuntu)
         package_lists=linux-lint-packages

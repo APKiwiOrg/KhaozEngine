@@ -314,7 +314,9 @@ selected renderer suite calls `tooling-validation.yml` with only that suite and 
 set to `["macos-26"]`, which runs the macOS headless suite and device gates. The other suites and rows
 are reused. A stage miss runs the group in full. `CI passed` accepts the reused skips only in reuse
 mode, fails when an extra fails, and gives a scoped verdict with no full-pass marker. Its summary and
-the Scope summary name the reused run URL, attempt and tree.
+the Scope summary name the reused run URL, attempt and tree. Foliage conformance and Windows console
+apply the same lookup to their own workflow and verdict. Their PR runs ran every row, so a reused
+group skips selection and tests and names the run and tree in its Scope and verdict summaries.
 
 The push after a reused landing reuses the group the same way as after any landing, because the
 passing merge-group run is at the pushed SHA. Pull requests, pushes, schedules and dispatches never

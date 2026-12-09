@@ -1354,7 +1354,9 @@ groups and main pushes. Product CI omits the terrain macOS row when it also call
 whose golden and full filters both run `ContactTerrainGoldenTests` on the same native physics stage.
 Foliage omits its macOS row when a merge group's scope selects the full Metal suite, which runs
 `FoliagePlatformPinsTests` and `GroundCoverTraceTests`. Pull request foliage keeps all three OS rows
-because the Metal golden subset omits those fixtures. Changes outside a workflow's inputs leave a
+because the Metal golden subset omits those fixtures. A merge group whose tree and base match a PR run
+that passed reuses that run's foliage and Windows console verdicts and runs no rows, as described in
+[Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run). Changes outside a workflow's inputs leave a
 Scope result explaining the skip. Each workflow runs its full check weekly and remains
 available by manual dispatch. For pull requests, a newer first attempt cancels the previous
 first attempt. Merge groups use their head SHA. Reruns and pushes to main each use their own run group.

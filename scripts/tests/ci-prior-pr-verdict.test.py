@@ -158,6 +158,26 @@ print(json.dumps(pages))
                 event = home / 'event.json'
                 event.write_text(json.dumps(dict(action='checks_requested', merge_group=dict(
                     head_ref=group.get('head_ref', QUEUE_REF), head_sha=GROUP_HEAD, base_sha=BASE))))
+                if group.get('step'):
+                    text = (ROOT / '.github/workflows' / workflow).read_text()
+                    marker = '      - name: Look up the PR run that passed this tree\n'
+                    self.assertIn(marker, text)
+                    step = text.split(marker, 1)[1].split('\n      - ', 1)[0]
+                    self.assertIn("if: github.event_name == 'merge_group'", step)
+                    scope_step = text.split('      - id: scope\n', 1)[1].split('\n', 1)[0]
+                    self.assertEqual(scope_step.strip(), "if: steps.carry.outputs.reused != 'true' && "
+                                                         "steps.group.outputs.reused != 'true'")
+                    body = step.split('        run: |\n', 1)[1]
+                    commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
+                    output, summary = home / 'output', home / 'summary'
+                    output.touch()
+                    summary.touch()
+                    result = subprocess.run(['bash', '-e', '-c', commands], cwd=ROOT, capture_output=True, text=True,
+                                            env=dict(env, PR_BASE='', GITHUB_SHA='', GITHUB_EVENT_PATH=str(event),
+                                                     GITHUB_RUN_ID=str(CURRENT), GITHUB_OUTPUT=str(output),
+                                                     GITHUB_STEP_SUMMARY=str(summary), RUNNER_TEMP=str(home)))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    return dict(line.split('=', 1) for line in output.read_text().splitlines()), summary.read_text()
                 arguments = ['--merge-group', str(event), '--routes', json.dumps(group.get('routes', [])), str(CURRENT)]
                 return subprocess.run([sys.executable, '-B', str(SCRIPT), *arguments, *options],
                                       cwd=ROOT, env=dict(env, PR_BASE='', GITHUB_SHA=''),
@@ -166,7 +186,7 @@ print(json.dumps(pages))
                                   cwd=ROOT, env=env, capture_output=True, text=True, check=False)
 
     def group_lookup(self, *, runs=None, jobs=None, workflow=WORKFLOW, routes=('gpu', 'tooling'), pull_head=REPOSITORY,
-                     checkout_tree=TREE, unavailable=None, after_jobs=None, head_ref=QUEUE_REF):
+                     checkout_tree=TREE, unavailable=None, after_jobs=None, head_ref=QUEUE_REF, step=False):
         name = dict(((WORKFLOW, 'CI passed'), *STANDALONE_VERDICTS))[workflow]
         if jobs is None:
             jobs = {(10, 1): product_jobs(10) if workflow == WORKFLOW
@@ -178,7 +198,7 @@ print(json.dumps(pages))
         return self.lookup(runs if runs is not None else [run(10, workflow=workflow)], jobs, workflow=workflow,
                            logs={scope_id: checkout_log(MERGE) for scope_id in scope_ids}, unavailable=unavailable,
                            after_jobs=after_jobs,
-                           group=dict(api=api, routes=list(routes), head_ref=head_ref))
+                           group=dict(api=api, routes=list(routes), head_ref=head_ref, step=step))
 
     def test_merge_group_reuses_a_same_repository_run_of_the_same_tree_and_base(self):
         for workflow, routes in ((WORKFLOW, ('gpu', 'tooling', 'nav')), (WORKFLOW, ()),
@@ -231,6 +251,21 @@ print(json.dumps(pages))
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                 self.assertEqual(result.stdout, '')
                 self.assertNotIn('::error', result.stderr)
+
+    def test_standalone_merge_group_scope_skips_selection_only_for_a_vouching_run(self):
+        url = f'https://github.com/{REPO}/actions/runs/10/attempts/1'
+        for workflow, _ in STANDALONE_VERDICTS:
+            for case, options, reused in (('vouching run', {}, True),
+                                          ('tree mismatch', dict(checkout_tree=OTHER_TREE), False),
+                                          ('fork head', dict(pull_head=FORK), False)):
+                with self.subTest(workflow=workflow, case=case):
+                    outputs, summary = self.group_lookup(workflow=workflow, routes=(), step=True, **options)
+                    if reused:
+                        self.assertEqual(outputs, dict(reused='true', run=url, tree=TREE))
+                        self.assertIn(f'Reused PR run {url}, attempt 1, tree {TREE}.', summary)
+                    else:
+                        self.assertEqual(outputs, {})
+                        self.assertIn('runs in full', summary)
 
     def test_merge_group_standalone_verdict_refuses_a_carried_run(self):
         for workflow, name in STANDALONE_VERDICTS:

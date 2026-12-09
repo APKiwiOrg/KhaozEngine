@@ -1,4 +1,5 @@
 #include "common/fp_scope.hpp"
+#include "doctest_shared_ptr.hpp"
 #include "fp_test_environment.hpp"
 #include "khaoz/khaoz_terrain.h"
 #include "worlddata/store/document.hpp"

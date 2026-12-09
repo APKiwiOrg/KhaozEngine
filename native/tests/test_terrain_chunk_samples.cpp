@@ -1,4 +1,5 @@
 #include "common/fp_scope.hpp"
+#include "doctest_shared_ptr.hpp"
 #include "fp_test_environment.hpp"
 #include "khaoz/worlddata/read.hpp"
 #include "terrain_chunk_test_sync.hpp"

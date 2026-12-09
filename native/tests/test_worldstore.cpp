@@ -1,3 +1,4 @@
+#include "doctest_shared_ptr.hpp"
 #include "khaoz/khaoz_worldstore.h"
 #include "khaoz/worlddata/read.hpp"
 #include "worlddata/store/document.hpp"

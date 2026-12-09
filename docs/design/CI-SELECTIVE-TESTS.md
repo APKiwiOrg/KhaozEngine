@@ -300,9 +300,12 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
   must have the group head's `^{tree}`. The Git commits API supplies the tree when the commit is not
   in the checkout. Matching merge parents do not qualify a run with another tree.
 - The run's pull request base SHA must equal `merge_group.base_sha`, so both scopes saw the same diff.
+- A full group scope must come from a content rule, a path that changes shared files, matches no rule,
+  or changes the rules or the workflow. A fallback full scope, such as an unreadable base, refuses
+  reuse, because the PR run that saw the same diff may have stayed partial.
 - Every route the group selects (GPU, terrain, tooling or nav) must have run its call wrapper in that
   attempt, with a passing job and no failed one. A hold label skips the wrapper, so a held PR run
-  cannot vouch. Product CI also requires `Linux x64 product` to pass in that attempt, because a
+  cannot vouch for a route its hold skipped. Product CI also requires `Linux x64 product` to pass in that attempt, because a
   label-removal run reruns only the lanes it releases and carries the rest from another tree.
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
@@ -401,7 +404,7 @@ The ordinary Product CI jobs run normally.
 
 M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cross-platform-gpu`
 separately. This label skips only Product CI's GPU call. Merge groups, dispatches and scheduled runs
-use their usual coverage. A held PR run cannot vouch for a merge group, so its group runs in full. Landing and milestone gates carry neither label and run every selected lane.
+use their usual coverage. A held PR run cannot vouch for a route its hold skipped, so a group that selects that route runs in full. Landing and milestone gates carry neither label and run every selected lane.
 The Metal leg covers the terrain golden whenever both lanes are selected. A merge group's full Metal
 suite also covers the macOS foliage fixtures. When Product CI calls it, the Metal leg keeps the
 contract of the macOS rows it replaces. Its TRX must show exactly one passing terrain golden row and,

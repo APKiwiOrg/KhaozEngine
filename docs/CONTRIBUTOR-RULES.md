@@ -315,8 +315,9 @@ checks, then enqueue again.
 
 A merge group whose tree and base match a same-repository PR run that passed every route the group
 selects reuses that run. Product CI then runs only the full Metal suite and the macOS renderer tooling
-row, and foliage and Windows console run nothing. A fork PR, a held route, a newer failed attempt, a
-retained-stage miss or any lookup failure runs the group in full. The rules are in
+row, and foliage and Windows console run nothing. A fork PR, a held route the group selects, a
+fallback full scope, a newer failed attempt, a retained-stage miss or any lookup failure runs the group
+in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs

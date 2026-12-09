@@ -27,6 +27,8 @@ ROUTE_WRAPPERS = {'gpu': 'GPU', 'terrain': 'Terrain format', 'tooling': 'Tooling
                   'nav': 'Tooling validation'}
 QUEUE_REF = re.compile(r'refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-([0-9a-f]{40})')
 SHA = re.compile('[0-9a-f]{40}')
+# A full group scope from these content rules matches its PR run. Any other full scope is ci-scope's fallback.
+CONTENT_FULL = re.compile(r'Full run: .+ (?:changes shared files|matches no rule|changes the rules|changes the workflow)')
 
 
 class UnfinishedRun(Exception):
@@ -246,6 +248,8 @@ def main():
     parser.add_argument('--merge-group', type=Path, metavar='EVENT',
                         help='Find the pull request run that already passed this merge group event tree')
     parser.add_argument('--routes', default='[]', help='JSON array of the routes the merge group selects')
+    parser.add_argument('--scope-full', choices=('true', 'false'), help="Whether the merge group's scope is full")
+    parser.add_argument('--scope-reason', default='', help="The merge group scope's reason")
     args = parser.parse_args()
     repo = os.environ.get('GITHUB_REPOSITORY', '')
     base = os.environ.get('PR_BASE', '')
@@ -254,14 +258,17 @@ def main():
     routes = json.loads(args.routes)
     if (args.run <= 0 or not re.fullmatch(r'[\w.-]+/[\w.-]+', repo, re.ASCII)
             or not isinstance(routes, list) or not set(routes) <= ROUTE_WRAPPERS.keys()
-            or (args.number is None) != group or (routes and not group)
+            or (args.number is None) != group or (routes and not group) or (args.scope_full is None) == group
             or (not group and (args.number <= 0 or not SHA.fullmatch(args.head or '')))):
         parser.error('Require a repository, current run ID, and a pull request number and full head SHA '
-                     'or a merge group event with known routes')
+                     'or a merge group event with known routes and scope')
     if not group and args.workflow != PRODUCT and not all(SHA.fullmatch(sha) for sha in (base, checkout)):
         parser.error('Require a full PR base SHA and merge checkout SHA for a standalone verdict')
     binding = None
     number, head = args.number, args.head
+    if group and args.scope_full == 'true' and not CONTENT_FULL.fullmatch(args.scope_reason):
+        return refusal(args.workflow, f'The merge group scope fell back to a full run ({args.scope_reason}), '
+                                      'so no PR run can vouch for it.', 2, group)
     try:
         if group:
             number, head, binding, same = merge_group_request(repo, args.merge_group, routes)

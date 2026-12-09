@@ -20,6 +20,9 @@ outputs:
   segments:
     description: JSON array of affected segments.
     value: ${{ steps.scope.outputs.segments }}
+  reason:
+    description: Why the scope is full or which segments it selected.
+    value: ${{ steps.scope.outputs.reason }}
 runs:
   using: composite
   steps:

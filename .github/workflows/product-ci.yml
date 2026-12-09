@@ -103,6 +103,7 @@ jobs:
         env:
           FULL: ${{ steps.scope.outputs.full }}
           SEGMENTS: ${{ steps.scope.outputs.segments }}
+          SCOPE_REASON: ${{ steps.scope.outputs.reason }}
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -110,7 +111,8 @@ jobs:
             --scope-event merge_group --pr-event-file "$GITHUB_EVENT_PATH" |
             jq -c '[.pr_routes | to_entries[] | select(.value) | .key]')
           if vouch=$(python3 -B scripts/ci-prior-pr-verdict.py --merge-group "$GITHUB_EVENT_PATH" \
-            --routes "$routes" "$GITHUB_RUN_ID" 2> "$RUNNER_TEMP/vouch-refusal"); then
+            --routes "$routes" --scope-full "$FULL" --scope-reason "$SCOPE_REASON" "$GITHUB_RUN_ID" \
+            2> "$RUNNER_TEMP/vouch-refusal"); then
             echo "vouch=$vouch" >> "$GITHUB_OUTPUT"
           else
             cat "$RUNNER_TEMP/vouch-refusal"
@@ -140,7 +142,11 @@ jobs:
             --tested-tree "${TESTED:-false}" "${pr_args[@]}")
           full_plan=$plan
           if [[ "$SCOPE_EVENT" == merge_group && -n "$VOUCH" ]]; then
-            plan=$(python3 -B scripts/ci_product_pr_routes.py group-reuse "$VOUCH" <<< "$plan")
+            if reduced=$(python3 -B scripts/ci_product_pr_routes.py group-reuse "$VOUCH" <<< "$plan"); then
+              plan=$reduced
+            else
+              echo '::notice title=Merge group reuse::The reuse plan did not resolve, so the group runs in full.'
+            fi
           fi
           echo "$SCOPE_REASON"
           if jq -e '.group_reuse != null' <<< "$plan" > /dev/null; then

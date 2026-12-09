@@ -165,8 +165,8 @@ print(json.dumps(pages))
                     step = text.split(marker, 1)[1].split('\n      - ', 1)[0]
                     self.assertIn("if: github.event_name == 'merge_group'", step)
                     scope_step = text.split('      - id: scope\n', 1)[1].split('\n', 1)[0]
-                    self.assertEqual(scope_step.strip(), "if: steps.carry.outputs.reused != 'true' && "
-                                                         "steps.group.outputs.reused != 'true'")
+                    self.assertEqual(scope_step.strip(), "if: steps.carry.outputs.reused != 'true'")
+                    self.assertLess(text.index('      - id: scope\n'), text.index(marker))
                     body = step.split('        run: |\n', 1)[1]
                     commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
                     output, summary = home / 'output', home / 'summary'
@@ -175,10 +175,12 @@ print(json.dumps(pages))
                     result = subprocess.run(['bash', '-e', '-c', commands], cwd=ROOT, capture_output=True, text=True,
                                             env=dict(env, PR_BASE='', GITHUB_SHA='', GITHUB_EVENT_PATH=str(event),
                                                      GITHUB_RUN_ID=str(CURRENT), GITHUB_OUTPUT=str(output),
-                                                     GITHUB_STEP_SUMMARY=str(summary), RUNNER_TEMP=str(home)))
+                                                     GITHUB_STEP_SUMMARY=str(summary), RUNNER_TEMP=str(home),
+                                                     SCOPE_FULL=group['scope_full'], SCOPE_REASON=group['scope_reason']))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     return dict(line.split('=', 1) for line in output.read_text().splitlines()), summary.read_text()
-                arguments = ['--merge-group', str(event), '--routes', json.dumps(group.get('routes', [])), str(CURRENT)]
+                arguments = ['--merge-group', str(event), '--routes', json.dumps(group.get('routes', [])),
+                             '--scope-full', group['scope_full'], '--scope-reason', group['scope_reason'], str(CURRENT)]
                 return subprocess.run([sys.executable, '-B', str(SCRIPT), *arguments, *options],
                                       cwd=ROOT, env=dict(env, PR_BASE='', GITHUB_SHA=''),
                                       capture_output=True, text=True, check=False)
@@ -186,7 +188,8 @@ print(json.dumps(pages))
                                   cwd=ROOT, env=env, capture_output=True, text=True, check=False)
 
     def group_lookup(self, *, runs=None, jobs=None, workflow=WORKFLOW, routes=('gpu', 'tooling'), pull_head=REPOSITORY,
-                     checkout_tree=TREE, unavailable=None, after_jobs=None, head_ref=QUEUE_REF, step=False):
+                     checkout_tree=TREE, unavailable=None, after_jobs=None, head_ref=QUEUE_REF, step=False,
+                     scope_full='false', scope_reason='3 files changed since the last passing run (1111111). Segments: render'):
         name = dict(((WORKFLOW, 'CI passed'), *STANDALONE_VERDICTS))[workflow]
         if jobs is None:
             jobs = {(10, 1): product_jobs(10) if workflow == WORKFLOW
@@ -198,13 +201,16 @@ print(json.dumps(pages))
         return self.lookup(runs if runs is not None else [run(10, workflow=workflow)], jobs, workflow=workflow,
                            logs={scope_id: checkout_log(MERGE) for scope_id in scope_ids}, unavailable=unavailable,
                            after_jobs=after_jobs,
-                           group=dict(api=api, routes=list(routes), head_ref=head_ref, step=step))
+                           group=dict(api=api, routes=list(routes), head_ref=head_ref, step=step,
+                                      scope_full=scope_full, scope_reason=scope_reason))
 
     def test_merge_group_reuses_a_same_repository_run_of_the_same_tree_and_base(self):
-        for workflow, routes in ((WORKFLOW, ('gpu', 'tooling', 'nav')), (WORKFLOW, ()),
-                                 *((workflow, ()) for workflow, _ in STANDALONE_VERDICTS)):
-            with self.subTest(workflow=workflow, routes=routes):
-                result = self.group_lookup(workflow=workflow, routes=routes)
+        workflow_full = 'Full run: .github/workflows/product-ci.yml changes the workflow'
+        for workflow, routes, scope in ((WORKFLOW, ('gpu', 'tooling', 'nav'), {}), (WORKFLOW, (), {}),
+                                        (WORKFLOW, ('gpu',), dict(scope_full='true', scope_reason=workflow_full)),
+                                        *((workflow, (), {}) for workflow, _ in STANDALONE_VERDICTS)):
+            with self.subTest(workflow=workflow, routes=routes, **scope):
+                result = self.group_lookup(workflow=workflow, routes=routes, **scope)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout), dict(
                     run=10, attempt=1, tree=TREE, url=f'https://github.com/{REPO}/actions/runs/10/attempts/1',
@@ -240,6 +246,11 @@ print(json.dumps(pages))
                 ('label removal without the product build', dict(jobs={(10, 1): without('Linux x64 product')}), 2),
                 ('newer run unfinished', dict(runs=[run(10), run(11, day=2, status='in_progress')]), 4),
                 ('no run for the head', dict(runs=[]), 1),
+                ('pull_request_target run', dict(runs=[{**run(10), 'event': 'pull_request_target'}]), 1),
+                ('workflow_run run', dict(runs=[{**run(10), 'event': 'workflow_run'}]), 1),
+                ('run of another workflow file', dict(runs=[run(10, workflow='cross-platform-gpu.yml')]), 1),
+                ('group scope fell back to a full run',
+                 dict(scope_full='true', scope_reason='Full run: no base commit to compare'), 2),
                 ('pull request unreadable', dict(unavailable=f'pulls/{PR}'), 3),
                 ('group head unreadable', dict(unavailable=f'git/commits/{GROUP_HEAD}'), 3),
                 ('checkout commit unreadable', dict(unavailable=f'git/commits/{MERGE}'), 3),

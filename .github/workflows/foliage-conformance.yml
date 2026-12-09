@@ -79,27 +79,31 @@ jobs:
             python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" --workflow foliage-conformance.yml; then
             echo "reused=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Look up the PR run that passed this tree
-        id: group
-        if: github.event_name == 'merge_group'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if vouch=$(python3 -B scripts/ci-prior-pr-verdict.py --merge-group "$GITHUB_EVENT_PATH" "$GITHUB_RUN_ID" \
-            --workflow foliage-conformance.yml 2> "$RUNNER_TEMP/vouch-refusal"); then
-            echo "reused=true" >> "$GITHUB_OUTPUT"
-            jq -r '"run=\(.url)", "tree=\(.tree)"' <<< "$vouch" >> "$GITHUB_OUTPUT"
-            jq -r '"Reused PR run \(.url), attempt \(.attempt), tree \(.tree)."' <<< "$vouch" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            printf 'No PR run vouches for this tree, so the group runs in full. %s\n' \
-              "$(tr '\n' ' ' < "$RUNNER_TEMP/vouch-refusal")" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
       - id: scope
-        if: steps.carry.outputs.reused != 'true' && steps.group.outputs.reused != 'true'
+        if: steps.carry.outputs.reused != 'true'
         uses: ./.github/actions/native-ci-scope
         with:
           segments: '["map-doc", "render"]'
           base-events: push schedule workflow_dispatch merge_group
+      - name: Look up the PR run that passed this tree
+        id: group
+        if: github.event_name == 'merge_group'
+        env:
+          SCOPE_FULL: ${{ steps.scope.outputs.full }}
+          SCOPE_REASON: ${{ steps.scope.outputs.reason }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if vouch=$(python3 -B scripts/ci-prior-pr-verdict.py --merge-group "$GITHUB_EVENT_PATH" "$GITHUB_RUN_ID" \
+            --workflow foliage-conformance.yml --scope-full "$SCOPE_FULL" --scope-reason "$SCOPE_REASON" \
+            2> "$RUNNER_TEMP/vouch-refusal") &&
+            lines=$(jq -r '"run=\(.url)", "tree=\(.tree)"' <<< "$vouch") &&
+            note=$(jq -r '"Reused PR run \(.url), attempt \(.attempt), tree \(.tree)."' <<< "$vouch"); then
+            printf 'reused=true\n%s\n' "$lines" >> "$GITHUB_OUTPUT"
+            echo "$note" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'No PR run vouches for this tree, so the group runs in full. %s\n' \
+              "$(tr '\n' ' ' < "$RUNNER_TEMP/vouch-refusal" 2> /dev/null)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
   conformance:
     needs: scope

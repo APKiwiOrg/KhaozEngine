@@ -4,8 +4,6 @@
     <RootNamespace>KhaozEngine.Tests.Physics</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../test-shared/StaticMutationLeaseChecks.cs" Link="Fixtures/StaticMutationLeaseChecks.cs" />
-    <Compile Include="../test-shared/LeaseTestThread.cs" Link="Fixtures/LeaseTestThread.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
@@ -14,9 +12,5 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
-    <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
-    <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
-    <Compile Include="../test-shared/PhysicsBackendWorlds.cs" Link="Physics/PhysicsBackendWorlds.cs" />
   </ItemGroup>
-  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
 </Project>

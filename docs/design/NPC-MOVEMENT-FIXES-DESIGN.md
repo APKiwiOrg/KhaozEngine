@@ -421,7 +421,7 @@ diagonal route. Every tick between waypoint 0 and the run end travels the full b
 
 ## 5. Low lip (#1253)
 
-A fixture reproduces the reported geometry with local coordinates. A Bepu ground plane, a deck box with its west edge
+The original Bepu fixture reproduced the reported geometry in local coordinates. A ground plane, a deck box with its west edge
 at x = 0 and its top at 0.025 m, and the issue's capsule: radius 0.3 m, half height 0.75 m, step 0.4 m. Capture bounds
 run from x = -1.5 to 1.5 and z = -1 to 1 at 0.25 m cells. The footprint refuses feet within one radius of the bounds
 (`NavAreaFootprint.cs:50`), so nodes exist from x = -1.125 to 1.125. Cell centres sit at -0.125 and 0.125 beside the

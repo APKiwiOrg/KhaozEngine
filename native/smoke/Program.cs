@@ -28,26 +28,15 @@ internal static class Program
                 && probe.Status == NativeProbeStatus.Ready && probe.ActualAbi == ExpectedAbi
                 && CoreQueriesSucceed()
                 && TryConfirmPackagedModule(rid, NativeLibraryGate.Require(), mode == "portable", out checkedAsset)
-                && PhysicsQueriesSucceed(),
+                && PhysicsSmoke.JoltQueriesSucceed(),
             "staged" => probe.Status == NativeProbeStatus.Ready && probe.ActualAbi == ExpectedAbi
-                && CoreQueriesSucceed() && PhysicsQueriesSucceed(),
+                && CoreQueriesSucceed() && PhysicsSmoke.JoltQueriesSucceed(),
             _ => false,
         };
         Console.WriteLine($"Probe {probe.Status}, RID {probe.RuntimeIdentifier}, ABI {probe.ActualAbi}, module {checkedAsset}");
         if (passed)
             Console.WriteLine($"PASS {rid} {mode}");
         return passed ? 0 : 1;
-    }
-
-    private static bool PhysicsQueriesSucceed()
-    {
-#if KHAOZ_NATIVE_SMOKE_AOT
-        return Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") != "1" || PhysicsSmoke.JoltQueriesSucceed();
-#else
-        using var bepu = new Physics.Bepu.BepuPhysicsWorld();
-        return PhysicsSmoke.StepAndQuery(bepu)
-            && (Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") != "1" || PhysicsSmoke.JoltQueriesSucceed());
-#endif
     }
 
     private static unsafe bool CoreQueriesSucceed() =>

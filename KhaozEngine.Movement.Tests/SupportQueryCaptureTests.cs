@@ -70,9 +70,8 @@ public class SupportQueryCaptureTests
         long[] original = (long[])counts.Clone();
         Action begin = () => { }, end = () => { };
         Action<SupportFindObservation> find = _ => { };
-        Action<SupportCurvedWorkObservation> curved = _ => { };
         var seeded = new SupportQueryDiagnostics.ThreadState(enabled, counts, begin, end,
-            new(new Vector3(1, 2, 3), 4, 5, true), find, new(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), curved,
+            new(new Vector3(1, 2, 3), 4, 5, true), find, new(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
             new(0, 0, 9, 99), "prior");
         var prior = SupportQueryDiagnostics.Exchange(seeded);
         SupportQueryCapture? capture = null;
@@ -86,7 +85,6 @@ public class SupportQueryCaptureTests
                     Assert.Null(active.Begin);
                     Assert.Null(active.End);
                     Assert.Null(active.Find);
-                    Assert.Null(active.CurvedWork);
                     SupportQueryDiagnostics.Record(SupportQueryCounter.Find, 11);
                     SupportQueryDiagnostics.Route(SupportQueryRoute.Ground);
                     SupportQueryDiagnostics.GroundState(Vector3.Zero, 0, 0, false);
@@ -100,7 +98,6 @@ public class SupportQueryCaptureTests
             Assert.Same(begin, restored.Begin);
             Assert.Same(end, restored.End);
             Assert.Same(find, restored.Find);
-            Assert.Same(curved, restored.CurvedWork);
             Assert.Equal("prior", restored.MeasurementLabel);
             Assert.Equal(11, capture!.Snapshot().Total[SupportQueryCounter.Find]);
         }
@@ -145,13 +142,11 @@ public class SupportQueryCaptureTests
         {
             SupportQueryDiagnostics.SetGroundSubstepObserver(() => observed++, () => observed++);
             SupportQueryDiagnostics.SetFindObserver(_ => observed++);
-            SupportQueryDiagnostics.SetCurvedWorkObserver(_ => observed++);
             using (SupportQueryCapture.Begin("active"))
             {
                 SupportQueryDiagnostics.BeginGroundSubstep();
                 SupportQueryDiagnostics.EndGroundSubstep();
                 SupportQueryDiagnostics.ObserveFind(default);
-                SupportQueryDiagnostics.ObserveCurvedWork(default);
                 Exception? failure = null;
                 var thread = new Thread(() => failure = Record.Exception(() =>
                 {
@@ -169,8 +164,7 @@ public class SupportQueryCaptureTests
             SupportQueryDiagnostics.BeginGroundSubstep();
             SupportQueryDiagnostics.EndGroundSubstep();
             SupportQueryDiagnostics.ObserveFind(default);
-            SupportQueryDiagnostics.ObserveCurvedWork(default);
-            Assert.Equal(4, observed);
+            Assert.Equal(3, observed);
         }
         finally { SupportQueryDiagnostics.Exchange(prior); }
     }

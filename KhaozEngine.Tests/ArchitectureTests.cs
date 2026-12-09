@@ -72,7 +72,6 @@ public partial class ArchitectureTests
         ["NVorbis"] = new[] { "Audio" },
         ["NLayer"] = new[] { "Audio" },
         // 3D physics seam backend.
-        ["BepuPhysics"] = new[] { "Physics.Bepu" },
         // Netcode transport seam backend.
         ["LiteNetLib"] = new[] { "Netcode.LiteNetLib" },
         // Persistence + commerce SQL backends. Managed provider plus the bundled native sqlite engine.

@@ -65,6 +65,8 @@ public sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSource
 
     internal bool WaitForQueuedWriter(TimeSpan timeout) => _gate.WaitForQueuedWriter(timeout);
 
+    internal void ObserveQueuedReaderForTests(Action? observer) => _gate.QueuedReaderObserverForTests = observer;
+
     private abstract class Lease(JoltPhysicsWorld owner, JoltWorldGate.Interval interval, bool reusable = false) : IDisposable
     {
         private readonly int _thread = Environment.CurrentManagedThreadId;

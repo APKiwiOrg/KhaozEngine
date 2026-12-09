@@ -4,7 +4,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
@@ -73,12 +73,11 @@ public partial class SupportFootprintTests
     {
         foreach (string partition in new[] { "compound", "standalone" })
         {
-            using SupportFootprintScene scene = PitchedPlate(yaw, pitch, "resting", partition, candidate: false);
+            using SupportFootprintScene scene = PitchedPlate(yaw, pitch, "resting", partition);
             FootSupportQuery query = PlateQuery();
             SupportFootprintRequest request = FootSupport.DescribeFootprint(query);
             int sideId = partition == "compound" ? 256 : 0;
-            SupportPolygon side = CapturedPolygons(scene, request)
-                .Single(p => p.Static == scene.Crate && p.ElementId == sideId);
+            SupportPolygon side = JoltBoxPolygons((JoltPhysicsWorld)scene.Physics, scene.Crate).Single(p => p.ElementId == sideId);
             OracleFace face = scene.Faces.Single(f => f.Static == scene.Crate && f.ElementId == sideId);
             var vertices = SupportFootprintExactOracle.Vertices(face);
             var normal = SupportFootprintExactOracle.Normal(vertices);
@@ -132,11 +131,10 @@ public partial class SupportFootprintTests
     {
         foreach (string partition in new[] { "compound", "standalone" })
         {
-            using SupportFootprintScene scene = PitchedPlate(0.77f, 0.10471976f, "resting", partition, candidate: false);
+            using SupportFootprintScene scene = PitchedPlate(0.77f, 0.10471976f, "resting", partition);
             SupportFootprintRequest request = FootSupport.DescribeFootprint(PlateQuery());
             int sideId = partition == "compound" ? 256 : 0;
-            SupportPolygon side = CapturedPolygons(scene, request)
-                .Single(p => p.Static == scene.Crate && p.ElementId == sideId);
+            SupportPolygon side = JoltBoxPolygons((JoltPhysicsWorld)scene.Physics, scene.Crate).Single(p => p.ElementId == sideId);
             OracleFace face = scene.Faces.Single(f => f.Static == scene.Crate && f.ElementId == sideId);
             R normalY = SupportFootprintExactOracle.Normal(SupportFootprintExactOracle.Vertices(face)).Y;
             Assert.Equal(normalY > R.Zero ? GeometrySign.Positive : normalY < R.Zero ? GeometrySign.Negative : GeometrySign.Zero,
@@ -193,32 +191,18 @@ public partial class SupportFootprintTests
             [new(ringX, 0.05f - 0.00001f, -halfWidth), new(0.20009f, 0.05f - 0.00001f, -halfWidth),
                 new(ringX, 0.05f + 0.00001f, halfWidth)], [0, 1, 2]);
         float span = 0.001f;
-        if (scene.Physics is JoltPhysicsWorld jolt)
-        {
-            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Slope(span), Pose.Identity));
-            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Context(span), Pose.Identity));
-            span = 0.05f;
-        }
+        var jolt = (JoltPhysicsWorld)scene.Physics;
+        JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Slope(span), Pose.Identity));
+        JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Context(span), Pose.Identity));
+        span = 0.05f;
         StaticHandle slope = scene.Install(Slope(span), Pose.Identity);
         StaticHandle context = scene.Install(Context(span), Pose.Identity);
         FootSupportQuery query = PlateQuery();
         SupportFootprintRequest request = FootSupport.DescribeFootprint(query);
-        if (scene.Physics is BepuPhysicsWorld)
-        {
-            SupportPolygon ring = CapturedPolygons(scene, request).Single(p => p.Static == context);
-            Assert.NotEqual(GeometrySign.Zero, ring.Normal.Z.Sign);
-            Assert.Equal(GeometrySign.Positive, SupportProjectedPolygonSeparation.Certify(ring, zero, zero,
-                FeatureNumber.Exact(request.Radius)));
-            Assert.Equal(GeometrySign.Negative, SupportProjectedPolygonSeparation.Certify(ring, zero, zero,
-                FeatureNumber.Exact((double)request.Radius + request.ContactBand)));
-        }
-        else
-        {
-            OracleFace ring = Assert.Single(scene.Faces, face => face.Static == context);
-            Assert.NotEqual(R.Zero, SupportFootprintExactOracle.Normal(SupportFootprintExactOracle.Vertices(ring)).Z);
-            Assert.Null(SupportFootprintExactOracle.Disc(ring, 0, 0, R.From(request.Radius)));
-            Assert.NotNull(SupportFootprintExactOracle.Disc(ring, 0, 0, R.From((double)request.Radius + request.ContactBand)));
-        }
+        OracleFace ring = Assert.Single(scene.Faces, face => face.Static == context);
+        Assert.NotEqual(R.Zero, SupportFootprintExactOracle.Normal(SupportFootprintExactOracle.Vertices(ring)).Z);
+        Assert.Null(SupportFootprintExactOracle.Disc(ring, 0, 0, R.From(request.Radius)));
+        Assert.NotNull(SupportFootprintExactOracle.Disc(ring, 0, 0, R.From((double)request.Radius + request.ContactBand)));
         var expectedSupport = SupportFootprintOracle.Select(Members(scene, request), request);
         Assert.Equal(SupportStatus.Walkable, expectedSupport.Status);
         Assert.InRange(expectedSupport.Height, (double)0.05f - 1e-8, (double)0.05f + 1e-8);
@@ -243,58 +227,6 @@ public partial class SupportFootprintTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PitchedPlateRelevantUncertaintyStillRefusesAtomically(bool membership)
-    {
-        using var scene = new SupportFootprintScene(candidate: false);
-        scene.Install(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -1, 0)));
-        scene.Crate = scene.Install(new BoxShape(new(1, 0.05f, 1)), Pose.At(new(0, 0.05f, 0)));
-        FootSupportQuery query = PlateQuery();
-        SupportFootprintRequest request = FootSupport.DescribeFootprint(query);
-        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
-        Assert.Equal(CapsuleFeatureStatus.Complete, Capability(scene.Physics).QuerySupportFootprint(lease, request,
-            new SupportFootprintMember[256], new ulong[1024]).Status);
-        Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, scene.Physics, lease, query).Status);
-        SupportFootprintCollector scratch = FootprintScratch(scene.World);
-        int topId = scene.Faces.Single(f => f.Static == scene.Crate && f.Normal.Y > 0.5).ElementId;
-        var fault = PlateUncertainFixture(membership);
-        int injected = 0;
-        ContactAllocationDiagnostics.SetObserver((phase, entering) =>
-        {
-            if (!entering || phase != ContactAllocationPhase.SupportExtrema) return;
-            var observations = scratch.InjectPolygonUncertaintyForTests(scene.Crate, topId, fault.Vertices, fault.Normal);
-            injected += observations.Length;
-            foreach (var observation in observations)
-            {
-                Assert.False(observation.HasSource);
-                Assert.Equal(scene.Crate, observation.Static);
-                Assert.Equal(topId, observation.ElementId);
-                Assert.Equal(fault.Vertices, observation.Vertices);
-                Assert.Equal(fault.Normal, observation.Normal);
-            }
-        });
-        try
-        {
-            foreach (bool reference in new[] { false, true })
-            {
-                using IDisposable? evaluation = reference ? SupportReferenceEvaluation.Begin() : null;
-                var members = MemberSentinels(256);
-                var before = (SupportFootprintMember[])members.Clone();
-                var joins = Enumerable.Repeat(73UL, 1024).ToArray();
-                SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
-                Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
-                Assert.Equal(0, result.Members);
-                Assert.Equal(before, members);
-                Assert.All(joins, word => Assert.Equal(73UL, word));
-                Assert.Equal(SupportStatus.Refused, FootSupport.Find(null, scene.Physics, lease, query).Status);
-            }
-            Assert.True(injected >= 4);
-        }
-        finally { ContactAllocationDiagnostics.SetObserver(null); }
-    }
-
     [Fact]
     public void ProjectedSeparationChecksTheWholeFaceAndKeepsUncertainProjection()
     {
@@ -315,19 +247,6 @@ public partial class SupportFootprintTests
         uncertain.Finish(FeaturePoint.Exact(Vector3.UnitX));
         Assert.False(uncertain.HasSource);
         Assert.Equal(GeometrySign.Unresolved, SupportProjectedPolygonSeparation.Certify(uncertain, zero, zero, radius));
-    }
-
-    static (FeaturePoint[] Vertices, FeaturePoint Normal) PlateUncertainFixture(bool membership)
-    {
-        FeatureNumber uncertain = FeatureNumber.Enclosed(GeometryInterval.Enclose(-0.01, 0.01));
-        FeatureNumber zero = FeatureNumber.Exact(0), one = FeatureNumber.Exact(1);
-        FeaturePoint[] vertices = membership
-            ? [new(uncertain, FeatureNumber.Exact(0.1), one.Negate()),
-                new(uncertain, FeatureNumber.Exact(0.1), one),
-                new(one, FeatureNumber.Exact(0.1), one), new(one, FeatureNumber.Exact(0.1), one.Negate())]
-            : [FeaturePoint.Exact(new(0, 0, -1)), FeaturePoint.Exact(new(0, 0.2f, -1)),
-                FeaturePoint.Exact(new(0, 0.2f, 1)), FeaturePoint.Exact(new(0, 0, 1))];
-        return (vertices, membership ? new(zero, one, zero) : new(one, uncertain, zero));
     }
 
     static SupportPolygon PlateProjection(Vector3[] vertices)
@@ -364,13 +283,45 @@ public partial class SupportFootprintTests
         }
     }
 
+    static List<SupportPolygon> JoltBoxPolygons(JoltPhysicsWorld world, StaticHandle owner)
+    {
+        using var lease = world.AcquireQueryReadLease();
+        var installed = world.CopyShapeLeaves(world.InstalledStatics[owner.Value].shape);
+        var polygons = new List<SupportPolygon>();
+        foreach (var leaf in world.CopyLiveLeafBounds().Where(leaf => leaf.logical_id == (ulong)owner.Value))
+        {
+            var shape = installed[leaf.leaf_id];
+            Assert.Equal((uint)KhaozEngine.Native.Interop.khaoz_shape_kind.KHAOZ_SHAPE_BOX, shape.kind);
+            var half = new Vector3(shape.parameters.x, shape.parameters.y, shape.parameters.z);
+            var pose = new Pose(new(leaf.pose.position.x, leaf.pose.position.y, leaf.pose.position.z),
+                new(leaf.pose.orientation.x, leaf.pose.orientation.y, leaf.pose.orientation.z, leaf.pose.orientation.w));
+            var coefficients = InstalledPoseOracle.JoltRepresented(pose.Orientation);
+            var basis = new RepresentedBasis(coefficients.X.AsSingle(), coefficients.Y.AsSingle(), coefficients.Z.AsSingle());
+            Assert.True(InstalledPoseOperator.TryCreateRepresented(pose, basis, out var map));
+            foreach (var face in SupportNeighborhoodOracle.Box(owner, half, Pose.Identity))
+            {
+                var local = face.Vertices.Select(vertex => new Vector3((float)vertex.X, (float)vertex.Y, (float)vertex.Z)).ToArray();
+                var polygon = new SupportPolygon();
+                polygon.Begin(owner, (int)leaf.leaf_id * SupportPolygons.FaceStride + face.ElementId, local.Length);
+                polygon.BeginSource(map);
+                for (int i = 0; i < local.Length; i++)
+                {
+                    polygon.SetSource(i, local[i]);
+                    polygon.Set(i, map.Point(local[i], true), map.Edge(local[i], local[(i + 1) % local.Length], true));
+                }
+                polygon.Finish(FeaturePoint.Cross(polygon.Edges[0], polygon.Edges[1], true));
+                polygons.Add(polygon);
+            }
+        }
+        return polygons;
+    }
+
     static FootSupportQuery PlateQuery() => new(Vector2.Zero, 0f, 0.2f, 0.4f, 0.4f,
         MathF.Cos(MathF.PI / 4));
 
-    static SupportFootprintScene PitchedPlate(float yaw, float pitch, string placement, string partition,
-        bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    static SupportFootprintScene PitchedPlate(float yaw, float pitch, string placement, string partition)
     {
-        var scene = new SupportFootprintScene(candidate);
+        var scene = new SupportFootprintScene();
         float y = placement switch
         {
             "floating" => 1.1f,

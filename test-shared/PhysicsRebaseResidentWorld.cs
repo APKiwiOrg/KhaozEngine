@@ -29,8 +29,7 @@ internal static class PhysicsRebaseResidentWorld
 
     private static void PopulateAndWarm(IPhysicsWorld world)
     {
-        // The reference consumer's resident shape: a gameplay ring of terrain statics, a few thousand props, a few hundred
-        // dynamics. Terrain statics are triangle meshes, which is the expensive collidable to refit.
+        // Keep terrain as triangle meshes so the rebase includes residents with real mesh bounds.
         for (int i = 0; i < 25; i++)
         {
             float x = (i % 5) * 60f, z = (i / 5) * 60f;
@@ -49,8 +48,7 @@ internal static class PhysicsRebaseResidentWorld
         world.Rebase(Vector3.Zero);
     }
 
-    // A flat res x res triangle grid over [0, size]^2 at y = 0, wound so Bepu's front face points up (the same
-    // reversal TerrainChunkCollision applies). Stands in for a terrain chunk's collision surface.
+    // Match TerrainChunkCollision's upward collision winding.
     static TriangleMeshShape FlatTriangleMesh(float size, int res)
     {
         int cols = res + 1;

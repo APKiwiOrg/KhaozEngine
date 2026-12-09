@@ -65,11 +65,10 @@ public sealed class AuthoredAddressInventoryTests
         }
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void CompoundSecondLeafKeepsUnprovedFootprintFace(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void CompoundSecondLeafKeepsUnprovedFootprintFace()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var points = Enumerable.Range(0, 8).Select(i => new Vector3((i & 1) - 0.5f,
             ((i >> 1) & 1) - 1f, ((i >> 2) & 1) - 0.5f)).ToArray();
         points = [.. points, new(0, 1f / (1 << 29), 0)];
@@ -86,7 +85,7 @@ public sealed class AuthoredAddressInventoryTests
         Assert.Equal(-1, addresses[0]);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void PartitionedHullMapsTheOuterBoundaryToTheAuthoredInventory()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

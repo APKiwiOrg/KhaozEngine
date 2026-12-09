@@ -8,12 +8,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Physics;
 
-/// <summary>Headless, fixed-dt tests for terrain-as-physics-geometry: a synthetic terrain chunk surface becomes a
-/// static <see cref="TriangleMeshShape"/> in the physics world, a dynamic body RESTS on it (raycast-verified at
-/// multiple heights, per the Bepu gotcha - a Bepu mesh is NOT recentered so the collision surface lines up with
-/// the vertices), removing the chunk drops collision so a body falls through, and register/unregister churns
-/// cleanly across many cycles (the mesh BufferPool disposal discipline). The delegate path (analytic
-/// <see cref="TerrainCollision"/>) is untouched and keeps its own tests.</summary>
+/// <summary>Checks terrain mesh placement, collision, and removal through the physics world.</summary>
 public class TerrainMeshCollisionTests
 {
     const float Dt = 1f / 60f;
@@ -168,15 +163,8 @@ public class TerrainMeshCollisionTests
     [Fact]
     public void ChurnManyRegisterUnregisterCycles_NoThrow_WorldEmptyAfter()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero); // static-only, isolate the mesh pool churn
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
 
-        // Register a terrain chunk mesh, verify a ray hits it, remove it, verify the ray misses - many times.
-        // This exercises the Bepu Mesh BufferPool ownership: RemoveStatic -> RecursivelyRemoveAndDispose returns
-        // the triangle buffer each cycle, so thousands of streaming cycles do not grow the pool.
-        // (A direct pool-size assertion would be better, but BepuUtilities 2.4.0's BufferPool exposes no cheap
-        // block/allocated-byte count - only AssertEmpty/Clear/Take/Return - and the live Simulation holds its own
-        // permanent buffers in the same pool, so AssertEmpty cannot be used to bound just the shape churn. The
-        // ray hit-then-miss per cycle is the available signal that each registration's shape is fully released.)
         for (int cycle = 0; cycle < 200; cycle++)
         {
             float y = 1f + (cycle % 7);
@@ -197,12 +185,11 @@ public class TerrainMeshCollisionTests
     // The chunk-lifecycle helper (ChunkTerrainCollision) that Scene3DChunkSink drives on load/unload.
     // ---------------------------------------------------------------------
 
-    [Theory]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void ChunkTerrainCollision_Add_RegistersSurface_Remove_RemovesIt(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void ChunkTerrainCollision_Add_RegistersSurface_Remove_RemovesIt()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         TerrainChunkMesh chunk = FlatChunk(height: 9f);
 
         bool added = ChunkTerrainCollision.Add(world, chunk, out StaticHandle h);
@@ -251,19 +238,7 @@ public class TerrainMeshCollisionTests
     // ---------------------------------------------------------------------
 
     // ---------------------------------------------------------------------
-    // A terrain chunk 100 km from the origin. Every terrain physics test above sits at origin 0, which is exactly
-    // why the chunk-local bake could have shipped broken: the vertices and the static's pose have to agree about
-    // which space they are in, and nothing else in the suite says so.
-    //
-    // What these two bind, stated so nobody over-reads them: the vertex space against the pose. Registering
-    // chunk-local vertices at Pose.Identity (or absolute vertices at the region pose) puts the terrain 100 km from
-    // where it belongs and both fail loudly - checked by making exactly that mismatch. What they do NOT show is the
-    // pre-bake pipeline failing: an absolute chunk registered at Pose.Identity is self-consistent, and Bepu's
-    // downward ray against a near-horizontal triangle stays sub-millimetre even on 100 km operands, so both
-    // representations answer this particular query. The bake's collision win is the geometry (an exact 60 m vertex
-    // lattice instead of one jittered onto the 7.8 mm float32 lattice) and the magnitude every triangle test runs
-    // at, which is a grazing-sweep and contact-generation property this axis-aligned probe cannot see.
-    // ---------------------------------------------------------------------
+    // The reduced vertices and registration pose must agree even at 100 km.
 
     // A planar ramp field: height depends only on X, with a slope we know exactly, so the meshed surface
     // reproduces the field EXACTLY (a triangulated plane is a plane) and any residual is measurement, not
@@ -283,10 +258,9 @@ public class TerrainMeshCollisionTests
         Features = new ITerrainFeature[] { new RampFeature(refX, slope) },
     });
 
-    [Theory]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void TerrainRaycast_At100Km_HitsTheFieldHeight_WithOnlyTheQueryQuantumLeft(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void TerrainRaycast_At100Km_HitsTheFieldHeight_WithOnlyTheQueryQuantumLeft()
     {
         const float far = 100_000f;          // binade [65536, 131072): one float32 ULP is 7.8 mm
         const float ulp = 7.8125e-3f;
@@ -296,7 +270,7 @@ public class TerrainMeshCollisionTests
         TerrainField field = RampField(far, slope);
         TerrainChunkMesh chunk = TerrainChunkBuilder.Build(field, region, lod: 0);
 
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         Assert.True(ChunkTerrainCollision.Add(world, chunk, out _));
 
         // The point the test MEANS, in double, and the float32 coordinates the ray can actually carry.
@@ -326,37 +300,32 @@ public class TerrainMeshCollisionTests
             $"{slope * ulp * 2f * 1000f:F4} mm this slope's lateral quantization can explain");
     }
 
-    [Theory]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void TerrainChunk_At100Km_IsAsPreciseAsTheSameChunkAtTheOrigin(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void TerrainChunk_At100Km_IsAsPreciseAsTheSameChunkAtTheOrigin()
     {
-        // The release headline as a comparison rather than a tolerance: the same chunk shape, meshed and collided
-        // at the origin and at 100 km, answers the same downward ray to the same height. Under the pre-bake
-        // absolute vertices this could not hold, because both the vertex buffer and Bepu's triangle test ran on
-        // 100 km operands.
         const float far = 100_000f, slope = 0.05f;
 
-        static float HitHeight(bool candidate, float originXz, float slopeRef, float localX, float localZ)
+        static float HitHeight(float originXz, float slopeRef, float localX, float localZ)
         {
             var region = new TerrainChunkRegion { OriginX = originXz, OriginZ = originXz, Size = 60f };
             TerrainField field = RampField(slopeRef, slope);
-            using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             Assert.True(ChunkTerrainCollision.Add(world, TerrainChunkBuilder.Build(field, region, lod: 0), out _));
             Assert.True(world.Raycast(new Vector3(originXz + localX, 500f, originXz + localZ), -Vector3.UnitY, 1000f,
                 out RayHit hit, QueryFilter.StaticsOnly));
             return 500f - hit.Distance;
         }
 
-        float atOrigin = HitHeight(candidate, 0f, 0f, 30.125f, 21.5f);
-        float atRange = HitHeight(candidate, far, far, 30.125f, 21.5f);
+        float atOrigin = HitHeight(0f, 0f, 30.125f, 21.5f);
+        float atRange = HitHeight(far, far, 30.125f, 21.5f);
         Assert.True(MathF.Abs(atOrigin - atRange) < 1e-3f,
             $"the chunk at 100 km answers {atRange:F6} m where the same chunk at the origin answers {atOrigin:F6} m");
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void Grazing_capsule_probe_compares_chunk_local_and_old_absolute_bakes_at_origin_and_100km(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void Grazing_capsule_probe_compares_chunk_local_and_old_absolute_bakes_at_origin_and_100km()
     {
         const float far = 100_000f;
         const float slope = 0.05f;
@@ -366,7 +335,7 @@ public class TerrainMeshCollisionTests
             var region = new TerrainChunkRegion { OriginX = origin, OriginZ = origin, Size = 60f };
             TerrainChunkMesh chunk = TerrainChunkBuilder.Build(RampField(origin, slope), region, lod: 0);
             TriangleMeshShape local = TerrainChunkCollision.Build(chunk)!;
-            using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
             if (oldAbsolute)
             {
                 var absolute = new Vector3[local.Vertices.Length];
@@ -399,9 +368,6 @@ public class TerrainMeshCollisionTests
 
         Assert.True(MathF.Abs(localFar - localOrigin) < 0.0005f,
             $"the chunk-local bake drifted {MathF.Abs(localFar - localOrigin) * 1000f:F4} mm at 100 km");
-        if (!candidate)
-            Assert.True(MathF.Abs(oldFar - oldOrigin) > 0.001f,
-                $"the Bepu absolute bake moved only {MathF.Abs(oldFar - oldOrigin) * 1000f:F4} mm in this grazing probe");
         Assert.InRange(localOrigin, 0f, 40f);
         Assert.InRange(localFar, 0f, 40f);
         Assert.InRange(oldOrigin, 0f, 40f);

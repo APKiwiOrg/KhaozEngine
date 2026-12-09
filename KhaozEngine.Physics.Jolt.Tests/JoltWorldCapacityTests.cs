@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 
 public sealed class JoltWorldCapacityTests(ITestOutputHelper output)
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     [Trait("Issue", "2102")]
     public void DefaultWorldInstallsHollowmereSizedStatics()
     {

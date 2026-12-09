@@ -89,7 +89,7 @@ public sealed class PhysicsBatchTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public unsafe void UndersizedResultReportsRequiredCountsAndRereadsSameTick()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -125,7 +125,7 @@ public sealed class PhysicsBatchTests
         Assert.NotEqual(tick, world.CompletedTick);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void RejectedStaticCapacityLeavesTheWorldUsable()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { BodyCapacity = 1 });
@@ -146,7 +146,7 @@ public sealed class PhysicsBatchTests
         Assert.Equal((ulong)second.Value, installed.logical_id);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void StaticBoxRevisionAndTickFollowSuccessfulWrites()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

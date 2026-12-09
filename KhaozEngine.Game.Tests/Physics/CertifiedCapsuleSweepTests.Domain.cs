@@ -7,12 +7,11 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class CertifiedCapsuleSweepTests
 {
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void StoredCoordinateDomainIncludesTheBoundaryAndRefusesTheNextFloat(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void StoredCoordinateDomainIncludesTheBoundaryAndRefusesTheNextFloat()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         const float limit = 1_000_000f;
         float centre = limit - 0.5f;
         Assert.Equal(limit, centre + 0.5f);
@@ -25,18 +24,16 @@ public partial class CertifiedCapsuleSweepTests
         Refused(Read(world));
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void StoredCoordinateLimitFollowsTheBackendSelectionBoundary(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void StoredCoordinateLimitFollowsTheBackendSelectionBoundary()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle far = world.AddStatic(new SphereShape(0.5f), Pose.At(new(2_000_000, 0, 0)));
         Refused(Read(world));
 
         using var view = world.CreateQueryViewExcludingStatics([far]);
         var selected = Read(view);
-        if (jolt) Clear(selected, 4);
-        else Refused(selected);
+        Clear(selected, 4);
     }
 }

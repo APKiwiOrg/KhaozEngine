@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run registered native and physics parity tests against one staged shipping library."""
+"""Run registered native and physics tests against one staged shipping library."""
 
 import argparse
 import os
@@ -19,23 +19,20 @@ REQUIRED_SUITES = {
 }
 
 
-def managed_projects(root, *, physics=True):
-    projects = {}
+def managed_projects(root):
+    projects = []
     for line in (root / "native/ci/managed-tests.txt").read_text().splitlines():
         project = line.strip()
         if not project:
             continue
-        physics_only = project.endswith(" physics")
-        if physics_only:
-            project = project.removesuffix(" physics").rstrip()
         path = PurePosixPath(project)
         if (path.is_absolute() or path.as_posix() != project or ".." in path.parts
                 or path.suffix != ".csproj" or "\\" in project or ":" in project):
             raise ValueError(f"Invalid registered native test project: {project}")
         if project in projects:
             raise ValueError(f"Duplicate registered native test project: {project}")
-        projects[project] = physics_only
-    return [project for project, physics_only in projects.items() if physics or not physics_only]
+        projects.append(project)
+    return projects
 
 
 def run_managed_tests(projects, library, fixtures):
@@ -48,7 +45,7 @@ def run_managed_tests(projects, library, fixtures):
         for index, project in enumerate(projects):
             results = Path(directory) / str(index)
             subprocess.run(
-                ["dotnet", "test", project, "-c", "Release", "--filter", "(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required&GpuCandidate!=Required",
+                ["dotnet", "test", project, "-c", "Release", "--filter", "(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required",
                  f"-p:KhaozNativeLibPath={library.resolve()}", f"-p:KhaozNativeFixturePath={fixtures.resolve()}",
                  "--logger", "trx;LogFileName=native.trx", "--results-directory", str(results)],
                 check=True, cwd=ROOT, env=environment,
@@ -65,7 +62,7 @@ def main():
     args = parser.parse_args()
 
     try:
-        projects = managed_projects(ROOT, physics=os.environ.get("KE_NATIVE_PHYSICS") == "1")
+        projects = managed_projects(ROOT)
         if projects:
             (ROOT / "local-feed").mkdir(exist_ok=True)
         run_managed_tests(projects, args.library, args.fixtures)

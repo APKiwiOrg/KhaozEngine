@@ -27,7 +27,7 @@ The engine reaches platform APIs and bundled native code through narrow seams:
 | Metal shader library compiler and FXC | `KhaozEngine.Gpu.Metal` and `.D3D11` | Native compilation of MSL and HLSL stages from shader bundles |
 | Silk.NET.OpenAL | `KhaozEngine.Audio` | audio device output |
 | `khaoz_native`, engine-owned C++ with vendored Vulkan headers, volk, VMA and metal-cpp | `KhaozEngine.Native` interop and the opt-in headless Vulkan and Metal candidates | In-process device creation and graphics resource management, compiled SPIR-V and bundled MSL admission, submission and readback |
-| `khaoz_native` physics domain, engine-owned C++ with statically linked Jolt | `KhaozEngine.Physics.Jolt` through `KhaozEngine.Native` | Collision geometry installation, rigid-body simulation and queries, and checkpoint capture and restore |
+| `khaoz_native` physics domain, engine-owned C++ with statically linked Jolt | `KhaozEngine.Physics.Jolt` through `KhaozEngine.Native` | All shipped 3D physics, including collision geometry installation, rigid-body simulation and queries, and checkpoint capture and restore |
 
 A memory-safety bug in this code can affect the game process. Consumers republish to pick up fixes
 to bundled native code. The engine-owned C ABI checks descriptor sizes and versions, token kinds,

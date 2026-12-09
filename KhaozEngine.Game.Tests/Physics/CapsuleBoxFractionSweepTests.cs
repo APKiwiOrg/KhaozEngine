@@ -1,12 +1,8 @@
 using System;
 using System.Numerics;
-using BepuPhysics;
-using BepuPhysics.Collidables;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Geometry;
 using Xunit;
-using BepuSim = BepuPhysics.Simulation;
 
 namespace KhaozEngine.Tests.Physics;
 
@@ -81,11 +77,8 @@ public class CapsuleBoxFractionSweepTests
     }
 
     [Fact]
-    public void UnsupportedGeometryAndInvalidPathRefuse()
+    public void InvalidPathRefuses()
     {
-        Refused(new(-2, 3, 0), new(4, 0, 0), shape: new SphereShape(0.5f));
-        Refused(new(-2, 3, 0), new(4, 0, 0),
-            pose: new Pose(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f)));
         Refused(new(float.NaN, 3, 0), new(4, 0, 0));
     }
 
@@ -98,7 +91,7 @@ public class CapsuleBoxFractionSweepTests
     }
 
     static void Hit(Vector3 centre, Vector3 delta, double expected, Pose? pose = null,
-        PhysicsShape? shape = null, float radius = 0.25f)
+        BoxShape? shape = null, float radius = 0.25f)
     {
         var result = Query(centre, delta, pose, shape, radius);
         Assert.True(result.Complete);
@@ -109,42 +102,21 @@ public class CapsuleBoxFractionSweepTests
         if (expected == 0) Assert.Equal(0d, result.Upper.Value);
     }
 
-    static void Refused(Vector3 centre, Vector3 delta, Pose? pose = null, PhysicsShape? shape = null,
+    static void Refused(Vector3 centre, Vector3 delta, Pose? pose = null,
         double width = Width, int maximumCells = 256)
     {
-        var result = Query(centre, delta, pose, shape, width: width, maximumCells: maximumCells);
+        var result = Query(centre, delta, pose, width: width, maximumCells: maximumCells);
         Assert.False(result.Complete);
         Assert.Equal(0d, result.Lower);
         Assert.Null(result.Upper);
     }
 
     static (bool Complete, double Lower, double? Upper) Query(Vector3 centre, Vector3 delta,
-        Pose? pose = null, PhysicsShape? shape = null, float radius = 0.25f,
+        Pose? pose = null, BoxShape? shape = null, float radius = 0.25f,
         double width = Width, int maximumCells = 256)
     {
-        Pose sourcePose = pose ?? Pose.Identity;
-        PhysicsShape authored = shape ?? new BoxShape(new Vector3(0.5f));
-        if (authored is BoxShape box && sourcePose.Orientation == Quaternion.Identity)
-        {
-            bool proved = CapsuleBoxFractionSweepProof.TrySweep(sourcePose.Position, box.HalfExtents,
-                centre, radius, 0.5f, delta, width, maximumCells, out double start, out double? end);
-            return (proved, start, end);
-        }
-
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(authored, sourcePose);
-        using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
-        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
-        lease.AssertCurrent();
-        Assert.Same(world, view.SourceWorld);
-        BepuSim simulation = world.SimulationForTests;
-        Assert.Equal(1, simulation.Statics.Count);
-        ref var target = ref simulation.Statics[0];
-        Assert.Equal(sourcePose.Position, target.Pose.Position);
-        Assert.Equal(sourcePose.Orientation, target.Pose.Orientation);
-        bool complete = CapsuleBoxFractionSweep.TrySweep(simulation.Shapes, target.Shape, target.Pose,
+        bool complete = CapsuleBoxFractionSweepProof.TrySweep((pose ?? Pose.Identity).Position, shape?.HalfExtents ?? new Vector3(0.5f),
             centre, radius, 0.5f, delta, width, maximumCells, out double lower, out double? upper);
-        lease.AssertCurrent();
         return (complete, lower, upper);
     }
 }

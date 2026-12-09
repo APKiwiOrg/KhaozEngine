@@ -16,9 +16,8 @@ public sealed class ContactNavigationProofReuseProtectionTests
 {
     [Theory]
     [InlineData(ContactNavigationReuseMode.Off)]
-    [InlineData(ContactNavigationReuseMode.Footprints)]
     [InlineData(ContactNavigationReuseMode.Combined)]
-    public void FootprintReuseKeepsPoolAndDirectionalStairRefusals(ContactNavigationReuseMode mode)
+    public void StableHoldsKeepPoolAndDirectionalStairRefusals(ContactNavigationReuseMode mode)
     {
         GroundNavigation pool = Build("wade-only-pool"), stairs = Build("stair-accepted-refused"), bands = Build("multi-layer-row-bands");
         Assert.Equal(8, RejectedNeighbours(pool));
@@ -27,8 +26,8 @@ public sealed class ContactNavigationProofReuseProtectionTests
 
         GroundNavigation Build(string fixture)
         {
-            var reference = ContactNavigationReuseFixture.Build(fixture, ContactNavigationReuseMode.Off, 1, candidate: false);
-            var candidate = ContactNavigationReuseFixture.Build(fixture, mode, 3, candidate: false);
+            var reference = ContactNavigationReuseFixture.Build(fixture, ContactNavigationReuseMode.Off, 1);
+            var candidate = ContactNavigationReuseFixture.Build(fixture, mode, 3);
             Assert.Equal(GroundNavigationBakeRoundTripTests.Write(reference.Bake), GroundNavigationBakeRoundTripTests.Write(candidate.Bake));
             return candidate.Bake.GetProfile("player");
         }
@@ -156,14 +155,14 @@ public sealed class ContactNavigationProofReuseProtectionTests
     public void ArrivalReuseKeepsEuclideanEqualityAndAdjacentFloats(float originX, float originY, float originZ, int budget)
     {
         Vector3 origin = new(originX, originY, originZ);
-        using var scene = new OrdinaryContactScene(Tuning, origin: origin, candidate: false,
+        using var scene = new OrdinaryContactScene(Tuning, origin: origin,
             install: (world, builder) => Box(world, builder, "floor", new(-8, -0.25f, -8), new(8, 0, 8)));
         using var context = Context(scene);
         using var capture = PhysicsNavBake.Capture(context, Options with { MaxEdgeProbeSteps = budget }, _ => 0);
         using var source = context.CreateNavigationBakeBinding(Tuning);
         var footprint = new NavAreaFootprint(capture.Columns, capture.Options, Tuning, default);
         using var reference = new ContactNavigationProof(capture, context, source, footprint, new(false, false, false));
-        using var reused = new ContactNavigationProof(capture, context, source, footprint, new(true, true, false));
+        using var reused = new ContactNavigationProof(capture, context, source, footprint, new(false, true, false));
         Vector3 from = new(-0.0f, 0, float.Epsilon);
         MovementStepResult initial = Hold(from, false);
         bool referenceInitial = reference.TryEdge(from, from);
@@ -204,28 +203,16 @@ public sealed class ContactNavigationProofReuseProtectionTests
             var scope = binding.CreateOrdinaryScope(frame);
             var state = new FramedMovementState(new MoveState
             { Position = raw - frame.PhysicsOrigin + Vector3.UnitY * Tuning.CapsuleHalfHeight, Grounded = true, SpeedScale = 1 }, frame, null);
-            IPhysicsSupportFootprintReuseSession? session = null;
-            try
+            Assert.Equal(MovementAvailability.Known, binding.TryAcquire(scope, out var first));
+            MovementStepResult result;
+            using (first)
+                result = binding.StepTowards(state, Vector2.Zero, false, capture.Options.EdgeProbeSeconds, first!);
+            if (reuse)
             {
-                Assert.Equal(MovementAvailability.Known, binding.TryAcquire(scope, out var first));
-                MovementStepResult result;
-                using (first)
-                {
-                    if (reuse)
-                    {
-                        Assert.True(first!.TryOpenSupportFootprintReuse(out session));
-                        session!.ResetSource(new(new object(), new object()));
-                    }
-                    result = binding.StepTowards(state, Vector2.Zero, false, capture.Options.EdgeProbeSeconds, first!);
-                }
-                if (reuse)
-                {
-                    Assert.Equal(MovementAvailability.Known, binding.TryAcquire(scope, out var next));
-                    using (next) result = binding.StepTowards(state, Vector2.Zero, false, capture.Options.EdgeProbeSeconds, next!);
-                }
-                return result;
+                Assert.Equal(MovementAvailability.Known, binding.TryAcquire(scope, out var next));
+                using (next) result = binding.StepTowards(state, Vector2.Zero, false, capture.Options.EdgeProbeSeconds, next!);
             }
-            finally { session?.Dispose(); }
+            return result;
         }
 
         Vector3 Feet(MovementStepResult result) => result.State.State.Position - Vector3.UnitY * Tuning.CapsuleHalfHeight +

@@ -13,7 +13,7 @@ public sealed class JoltPublicationTests
     private const float Tick = 1f / 60f;
     private static readonly TriangleMeshShape Triangle = new([new(-2, 0, -2), new(2, 0, -2), new(-2, 0, 2)], [0, 1, 2]);
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("manifest")]
     [InlineData("aligned bounds")]
     [InlineData("rotated bounds")]
@@ -79,7 +79,7 @@ public sealed class JoltPublicationTests
         Assert.True(captured);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void CompletedBodyReadsRetainTheirTickWhenTheWorldStepsAgain()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -94,7 +94,7 @@ public sealed class JoltPublicationTests
         Assert.Equal(firstHeight, retained.Span[0].pose.position.y);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public unsafe void CompletedContactReadsRetainTheirRowsThroughShorterAndRejectedTicks()
     {
         bool reject = false;
@@ -132,7 +132,7 @@ public sealed class JoltPublicationTests
         Assert.Equal(first, retained.ToArray());
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public unsafe void HeldMutationLeaseRefusesCurrentnessAfterRejectedPublication()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default,
@@ -148,7 +148,7 @@ public sealed class JoltPublicationTests
         Assert.Equal(current.Reason, generation.Reason);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("manifest")]
     [InlineData("triangle")]
     [InlineData("tick-written")]
@@ -195,7 +195,7 @@ public sealed class JoltPublicationTests
         Assert.Empty(world.ReadCompletedLeafBounds().ToArray());
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("none", PhysicsEvidenceStatus.Complete)]
     [InlineData("manifest", PhysicsEvidenceStatus.Unresolved)]
     [InlineData("triangle", null)]

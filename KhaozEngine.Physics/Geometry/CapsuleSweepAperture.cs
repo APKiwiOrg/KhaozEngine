@@ -26,6 +26,11 @@ internal static class CapsuleSweepAperture
         return true;
     }
 
+    internal static PhysicsAabb LeafBounds(in AdmittedColliderLeaf leaf) =>
+        leaf.Represented is BoxShape box && PhysicsProofQueries.IdentityBox(leaf)
+            ? PhysicsAabb.Around(leaf.Pose.Position, box.HalfExtents)
+            : leaf.Bounds;
+
     static bool Axis(GeometryInterval start, GeometryInterval end, GeometryInterval extent,
         out float min, out float max)
     {

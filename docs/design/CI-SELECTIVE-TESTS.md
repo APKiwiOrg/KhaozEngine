@@ -200,8 +200,8 @@ Linux product builds stage a verified host part when they include a physics test
 that reaches Terrain, TileWorld or MapDoc. This covers outside-solution compile roots and GPU
 candidate build roots as well as selected test roots. The ARM64 water build receives its own
 host part. Native build jobs upload current parts. Scope reuses verified retained parts where
-possible and schedules a native build on a lookup miss. Only the physics selection enables the
-physics canary and backend. Physics, ABI and core runtime inputs select physics-dependent
+possible and schedules a native build on a lookup miss. The physics selection runs the Jolt
+canary to verify the staged library before the normal test filter. Physics, ABI and core runtime inputs select physics-dependent
 segments even where the managed project reference graph has no direct edge to those inputs.
 
 The render segment requires the Linux x64 native Vulkan and macOS ARM64 Metal candidate gates. This includes the scene

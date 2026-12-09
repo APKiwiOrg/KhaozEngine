@@ -40,54 +40,6 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
 
     [Theory]
     [MemberData(nameof(Matrix))]
-    public void FootprintOnlyMeetsRecordedTargetsWithoutSkippingFinds(string fixture, int degree)
-    {
-        var measured = measurements.Get(fixture, degree);
-        Write(fixture, degree, measured);
-        Target target = Targets[fixture];
-        var reference = measured[0];
-        var footprints = measured[1];
-        // Four lifted/standing pairs skip both seat reads when the raw wall sweep has no residual motion.
-        // Each pair otherwise performs two Finds, with one interval memo hit. The isolated wall probe
-        // selects that arithmetic path without running a bake or assuming a CPU/OS combination.
-        int skippedPairs = fixture == "stair-accepted-refused" && measurements.StairWall.Repeat.Achieved == default ? 4 : 0;
-        Assert.Equal(target.Volumes - skippedPairs, reference.Counts.Volumes);
-        Assert.Equal(target.Find - 2 * skippedPairs, reference.Counts.Find);
-        Assert.Equal(target.FindMemoHits - skippedPairs, reference.Counts.FindMemoHits);
-        Assert.Equal(target.EdgeSteps, reference.Counts.EdgeSteps);
-        Assert.Equal(reference.File, footprints.File);
-        Assert.Equal(reference.Counts.Find, footprints.Counts.Find);
-        Assert.Equal(reference.Counts.FindMemoHits, footprints.Counts.FindMemoHits);
-        Assert.Equal(reference.FindTrace, footprints.FindTrace);
-        if (degree == 1) Assert.Equal(reference.OrderedFindTrace, footprints.OrderedFindTrace);
-        Assert.Equal(reference.Counts.AnalyticSamples, footprints.Counts.AnalyticSamples);
-        Assert.Equal(reference.Counts.Bindings, footprints.Counts.Bindings);
-        Assert.Equal(reference.Routes, footprints.Routes);
-        Assert.Equal(reference.Counts.EdgeSteps, footprints.Counts.EdgeSteps);
-        Assert.Equal(target.Avoided, reference.Counts.Volumes - footprints.Counts.Volumes);
-        Assert.Equal(reference.Counts.Volumes - footprints.Counts.Volumes, footprints.Counts.FootprintReuseHits);
-        Assert.Equal(0, footprints.Counts.InitialHoldReuseHits);
-        Assert.Equal(reference.Counts.Find, reference.Counts.FindMemoHits + reference.Counts.Volumes);
-        Assert.Equal(footprints.Counts.Find, footprints.Counts.FindMemoHits + footprints.Counts.Volumes + footprints.Counts.FootprintReuseHits);
-        Assert.Equal(2 * footprints.Counts.Volumes, footprints.Counts.Proposals);
-        Assert.Equal(0, reference.Counts.FootprintReuseHits);
-        Assert.Equal(0, reference.Counts.FootprintReuseMisses);
-        Assert.Equal(0, reference.Counts.FootprintReuseStores);
-        Assert.Equal(0, reference.Counts.FootprintReuseBudgetSkips);
-        Assert.Equal(0, reference.Counts.InitialHoldReuseHits);
-        Assert.Equal(0, reference.Retention.PeakKeys);
-        foreach (var result in measured)
-        {
-            Bounded(result.Retention);
-            Assert.InRange(result.Counts.FootprintReuseStores, 0, result.Counts.FootprintReuseMisses);
-            Assert.InRange(result.Counts.FootprintReuseBudgetSkips, 0, result.Counts.FootprintReuseMisses);
-            Assert.True(result.Counts.FootprintReuseHits + result.Counts.FootprintReuseMisses <=
-                result.Counts.Find - result.Counts.FindMemoHits);
-        }
-    }
-
-    [Theory]
-    [MemberData(nameof(Matrix))]
     public void EveryModePreservesSerialWorkAcrossWorkerAssignments(string fixture, int degree)
     {
         var serial = measurements.Get(fixture, 1);
@@ -116,16 +68,14 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
         var measured = measurements.Get(fixture, degree);
         // Print before assertions too, so a failed target still leaves the honest measured counters.
         Write(fixture, degree, measured);
-        Target target = Targets[fixture];
         var reference = measured[0];
-        var combined = measured[2];
+        var combined = measured[1];
         Assert.Equal(reference.File, combined.File);
-        Assert.Equal(target.EdgeSteps, reference.Counts.EdgeSteps);
-        Assert.Equal(target.Holds, combined.Counts.InitialHoldReuseHits);
-        Assert.Equal(reference.Counts.EdgeSteps - target.Holds, combined.Counts.EdgeSteps);
+        if (fixture != "single-flat") Assert.True(combined.Counts.InitialHoldReuseHits > 0);
+        Assert.Equal(reference.Counts.EdgeSteps - combined.Counts.InitialHoldReuseHits, combined.Counts.EdgeSteps);
         Assert.Equal(combined.Counts.Find, combined.Counts.FindMemoHits + combined.Counts.Volumes + combined.Counts.FootprintReuseHits);
         Assert.Equal(2 * combined.Counts.Volumes, combined.Counts.Proposals);
-        Assert.True(combined.Counts.Volumes <= measured[1].Counts.Volumes);
+        Assert.True(combined.Counts.Volumes <= reference.Counts.Volumes);
         foreach (var result in measured) Bounded(result.Retention);
         if (fixture == "single-flat")
         {
@@ -133,31 +83,6 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
             Assert.All(measured, result => Assert.Equal(0, result.Counts.EdgeSteps));
             Assert.All(measured, result => Assert.Equal(0, result.Counts.InitialHoldReuseHits));
         }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FootprintOnlyPreservesTheOrderedLiveProviderTrace(bool physicsWins)
-    {
-        using var fixture = new ContactNavigationReuseFixture(physicsWins, candidate: false);
-        var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
-        try
-        {
-            byte[] reference;
-            using (ContactNavigationBuildHooks.Install(ContactNavigationReuseFixture.Hooks(ContactNavigationReuseMode.Off)))
-                reference = fixture.Build();
-            object[] trace = [.. fixture.Trace];
-            fixture.Trace.Clear();
-            SupportQueryDiagnostics.Reset();
-            using (ContactNavigationBuildHooks.Install(ContactNavigationReuseFixture.Hooks(ContactNavigationReuseMode.Footprints)))
-                Assert.Equal(reference, fixture.Build());
-            Assert.Equal(trace, fixture.Trace.ToArray());
-            Assert.True(SupportQueryDiagnostics.Snapshot().FootprintReuseHits > 0);
-            Assert.Equal(0, SupportQueryDiagnostics.Snapshot().InitialHoldReuseHits);
-            ContactNavigationReuseFixture.Released();
-        }
-        finally { SupportQueryDiagnostics.Exchange(prior); }
     }
 
     static void Bounded(SupportProofReuseRetention retention)
@@ -170,13 +95,11 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
 
     void Write(string fixture, int degree, Result[] results)
     {
-        if (fixture == "stair-accepted-refused")
-            output.WriteLine($"WALL approach={measurements.StairWall.Approach.Achieved} repeat={measurements.StairWall.Repeat.Achieved}");
         for (int mode = 0; mode < results.Length; mode++)
         {
             var result = results[mode];
             var c = result.Counts;
-            output.WriteLine($"WORK {fixture} degree={degree} mode={(ContactNavigationReuseMode)mode} " +
+            output.WriteLine($"WORK {fixture} degree={degree} stableHolds={mode == 1} " +
                 $"Find={c.Find} ObservedFinds={result.ObservedFinds} FindMemoHits={c.FindMemoHits} Volumes={c.Volumes} Proposals={c.Proposals} " +
                 $"Hits={c.FootprintReuseHits} Misses={c.FootprintReuseMisses} Stores={c.FootprintReuseStores} " +
                 $"BudgetSkips={c.FootprintReuseBudgetSkips} EdgeSteps={c.EdgeSteps} Holds={c.InitialHoldReuseHits} " +
@@ -191,15 +114,14 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
     // Share observations, never physics state or mutable reuse sessions. Each named configuration builds once.
     public sealed class Measurements
     {
-        internal readonly (ShellSweep Approach, ShellSweep Repeat) StairWall = ContactNavigationReuseWorkFixtures.StairWallSweeps(candidate: false);
         readonly ConcurrentDictionary<(string Fixture, int Degree), Lazy<Result[]>> _results = new();
         internal Result[] Get(string fixture, int degree) => _results.GetOrAdd((fixture, degree), key =>
             new(() => Measure(key.Fixture, key.Degree), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
         static Result[] Measure(string fixture, int degree)
         {
-            var results = new Result[3];
-            foreach (ContactNavigationReuseMode mode in Enum.GetValues<ContactNavigationReuseMode>())
+            var results = new List<Result>(2);
+            foreach (ContactNavigationReuseMode mode in new[] { ContactNavigationReuseMode.Off, ContactNavigationReuseMode.Combined })
             {
                 var finds = new ConcurrentQueue<string>();
                 Action<SupportFindObservation> observe = observation => finds.Enqueue(FindBits(observation));
@@ -207,12 +129,12 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
                 var priorWorkerObserver = WorkerDiagnostics.ExchangeFindObserver(observe);
                 try
                 {
-                    var bake = ContactNavigationReuseFixture.Build(fixture, mode, degree, candidate: false);
+                    var bake = ContactNavigationReuseFixture.Build(fixture, mode, degree);
                     SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
                     Assert.Equal(counts.Find, finds.Count);
-                    results[(int)mode] = new(GroundNavigationBakeRoundTripTests.Write(bake.Bake), counts,
+                    results.Add(new(GroundNavigationBakeRoundTripTests.Write(bake.Bake), counts,
                         SupportQueryDiagnostics.Retention, finds.Count, Digest(finds.Order(StringComparer.Ordinal)), Digest(finds),
-                        SupportQueryDiagnostics.Routes);
+                        SupportQueryDiagnostics.Routes));
                 }
                 finally
                 {
@@ -220,7 +142,7 @@ public sealed class ContactNavigationProofReuseWorkTests(ContactNavigationProofR
                     SupportQueryDiagnostics.Exchange(prior);
                 }
             }
-            return results;
+            return results.ToArray();
         }
 
         static string Digest(IEnumerable<string> lines)

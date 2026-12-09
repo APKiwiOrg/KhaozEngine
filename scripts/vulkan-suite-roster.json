@@ -806,36 +806,12 @@
       ]
     },
     {
-      "assembly": "KhaozEngine.Game.Tests",
+      "assembly": "KhaozEngine.Physics.Jolt.Tests",
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
-        "KhaozEngine.Tests.Physics.AuthoredAddressInventoryTests.PartitionedHullMapsTheOuterBoundaryToTheAuthoredInventory",
-        "KhaozEngine.Tests.Physics.CapsuleMeshEdgeParityTests.ObliqueCapsuleAxisOnAnObliqueSeam",
-        "KhaozEngine.Tests.Physics.CapsuleMeshEdgeParityTests.ObliqueSeamHasOnlyFaceNormalContacts",
-        "KhaozEngine.Tests.Physics.ClosedFootprintProposalTests.ADownwardProposalIncludesBothExactEndpoints",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.ACompletedStaticEditHoldsReadersOutUntilMetadataPublication",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.AComposingFailureReleasesTheWriterWithoutRollingBackItsEdits",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.AcquisitionAlonePreservesBothGenerationsAndCapturesTheCompleteOwner",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.AnActiveReadRefusesAcquisitionBeforeEitherGenerationChanges",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.BorrowedViewsRetainReadCapabilitiesWithoutExposingMutation",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.ExpiredLeaseCannotCertifyOrReleaseAReplacementLease",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.FailedAcquisitionOnADisposedOwnerDoesNotLeakTheWriter",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.InvalidatedWriterRefusesUseButDisposalStillReleasesTheGate",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.NestedMutationAndExplicitReadLeasesAreRefusedWithoutShorteningTheWriter",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.ReadLeaseHoldsOutAWriterUntilRelease",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.StaticEditsInvalidateInstalledSupportAndCertifiedSweepEvidence",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.StaticEditsKeepTheirExactRevisionHooksInsideAndOutsideTheLease",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.UnrepresentableStaticLeavesEvidenceCurrentAndReleasesItsWriter",
-        "KhaozEngine.Tests.Physics.JoltStaticMutationLeaseTests.WrongThreadCannotInspectOrReleaseTheWriter",
-        "KhaozEngine.Tests.Physics.JoltSurvivorPublicationTests.SelectedQueriesRefuseAnInvalidWarmPublicationAndRecover",
-        "KhaozEngine.Tests.Physics.JoltSurvivorScratchTests.SelectedCompoundSweepSurvivesReentryAndReturnsEveryLoanAfterAnException",
-        "KhaozEngine.Tests.Physics.SupportFootprintTests.ConcurrentJoltReadersShareOneWorldForm",
-        "KhaozEngine.Tests.Physics.SupportFootprintTests.InvertedCompoundUsesTheLocalBottomCapForItsCrest",
-        "KhaozEngine.Tests.Physics.SupportFootprintTests.JoltFootSupportFindRefusesAWorkLimitedFootprint",
-        "KhaozEngine.Tests.Physics.SupportFootprintTests.JoltUprightCapClosedTangencyPublishesTheFootWitness",
-        "KhaozEngine.Tests.Physics.SupportFootprintTests.ObservedJoltBuildPublishesFirstWins",
-        "KhaozEngine.Tests.Physics.SupportFootprintTests.SameGenerationChildPoseRekeysOnlyThatJoltWorldForm",
-        "KhaozEngine.Tests.Physics.SupportFootprintTests.SameGenerationRootPoseBitsRekeyTheJoltWorldForm"
+        "KhaozEngine.Tests.Physics.Jolt.BackendUnavailableTests.PhysicsLibraryLoadingRequiresACompatibleAsset",
+        "KhaozEngine.Tests.Physics.Jolt.PhysicsBatchTests.PhysicsRecordsMatchC11SizeAndFieldOffsets",
+        "KhaozEngine.Tests.Physics.Jolt.RigidMotionTuningTests.InitialVelocitySurvivesTheFirstStepWithoutForces"
       ]
     },
     {
@@ -850,16 +826,9 @@
     },
     {
       "assembly": "KhaozEngine.Showcase.Tests",
-      "reason": "Set KE_NATIVE_PHYSICS=1 with a staged physics library.",
-      "methods": [
-        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionConstructsAJoltWorld"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Showcase.Tests",
       "reason": "Requires a supported RID with no staged native library.",
       "methods": [
-        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionRefusesAMissingLibrary"
+        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.DefaultSelectionRefusesAMissingLibrary"
       ]
     },
     {

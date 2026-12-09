@@ -6,8 +6,6 @@ using System.Text.Json;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
-using KhaozEngine.Physics.Geometry;
 #if WATER_PRISM_CENSUS
 using KhaozEngine.TileWorld.Physics;
 #endif
@@ -65,9 +63,7 @@ internal static class ContactQueryCostBenchmark
                 contact.Field.TraceMicroseconds.Clear();
                 legacy.Field.TraceMicroseconds.Clear();
                 contact.Field.MeasureTime = legacy.Field.MeasureTime = traceTimers;
-                if (counters) SupportProposalAdmission.ResetForTests();
                 using var capture = counters ? SupportQueryCapture.Begin(name) : null;
-                using var admission = counters ? new SupportProposalAdmissionCapture() : null;
 #if WATER_PRISM_CENSUS
                 if (counters) TileWaterQueryWork.Reset();
 #endif
@@ -118,12 +114,6 @@ internal static class ContactQueryCostBenchmark
                         TileWaterQueryWork.ShapePreparations
                     } : null,
 #endif
-                    proposalAdmission = admission is null ? null : new
-                    {
-                        admission.Hits,
-                        admission.Misses,
-                        admission.Bypasses
-                    }
                 }));
 #if WATER_PRISM_CENSUS
                 TileWaterQueryWork.Enabled = false;

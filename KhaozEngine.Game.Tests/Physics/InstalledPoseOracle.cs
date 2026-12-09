@@ -5,8 +5,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-// Independent finite arithmetic. No production transform, classifier, ray or private method is used.
-// M stores columns, unlike Bepu's row-basis field names. All arithmetic below is rational.
 internal static class InstalledPoseOracle
 {
     internal static readonly R PositionCeiling = new(1, 4000);

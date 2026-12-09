@@ -5,28 +5,18 @@ a controls hint bar, a live status line and toggle toasts. It is also the testbe
 capture runs in. Not a package. It is never packed or published.
 
 Run from the repository root with the .NET 10 SDK and a GPU-capable display. Build the native
-library with the image, audio and platform domains and pass its build directory to the Showcase.
+library with the image, audio, platform and physics domains and pass its build directory to the Showcase.
 Use the CMake preset for your host. [Native build prerequisites and presets](../native/README.md#build-and-test)
 
 ```bash
 preset=macos-arm64
 mkdir -p local-feed
-(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="image;audio;platform" && cmake --build --preset "$preset")
+(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="image;audio;platform;physics" && cmake --build --preset "$preset")
 dotnet run --project KhaozEngine.Showcase -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
 ```
 
-For a source launch without native build outputs, select the managed image codec and OpenAL explicitly.
-
-```bash
-mkdir -p local-feed && KE_RUNTIME_IMAGE_CODEC=managed KE_AUDIO_PROVIDER=openal dotnet run --project KhaozEngine.Showcase -c Release
-```
-
-It opens a GPU window, so it needs a display. Esc leaves a room.
-
-The 3D world and Dungeon rooms default to Bepu. To run them with Jolt, include `physics` in
-`KHAOZ_NATIVE_DOMAINS` when building the library above and append `-- --physics jolt` to the
-corresponding `dotnet run` command. Use `-- --physics bepu` to select Bepu explicitly. A Jolt
-installation requires the matching library and physics exports.
+The Showcase opens a GPU window and requires a display. Esc leaves a room. The 3D world and
+Dungeon rooms use Jolt and require the matching native library with physics exports.
 
 ## Rooms
 

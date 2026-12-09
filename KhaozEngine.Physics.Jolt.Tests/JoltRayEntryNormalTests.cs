@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 
 public sealed class JoltRayEntryNormalTests
 {
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [Trait("Issue", "2142")]
     [InlineData("seam", 1)]
     [InlineData("interior", 0)]
@@ -58,7 +58,7 @@ public sealed class JoltRayEntryNormalTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [Trait("Issue", "2141")]
     [InlineData(1f, 0f, false, false)]
     [InlineData(1f, 1f, false, false)]

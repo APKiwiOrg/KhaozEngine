@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <KhaozStageNativeAssets>true</KhaozStageNativeAssets>
     <!-- Measurement tool, never packed or on the version line. Default engine CI retains structural
          and instrument checks in Server.Tests. The outside-solution Items.Benchmark.Tests quick run
          gates explicit benchmark validation before evidence publication, not engine CI timing. -->
@@ -29,7 +30,6 @@
     <!-- The jpeg mode times the shipped JpegWriter on one bug report clip frame. -->
     <ProjectReference Include="../KhaozEngine.Imaging/KhaozEngine.Imaging.csproj" />
     <ProjectReference Include="../KhaozEngine.TileWorld.Physics/KhaozEngine.TileWorld.Physics.csproj" />
-    <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
     <ProjectReference Include="../KhaozEngine.NetWorld/KhaozEngine.NetWorld.csproj" />
   </ItemGroup>

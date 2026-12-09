@@ -149,7 +149,7 @@ publish a partial prefix through the context wrapper.
 Sentinel-buffer tests cover failed pinning, mismatched result identity, partial/over-capacity adapter
 output and throwing cleanup. A successful physics mutation afterward proves the gate was released.
 
-Tests use a finite synthetic witness and actual Bepu owner/view. They prove pin attempts occur
+Tests use a finite synthetic witness and a physics owner and its selected view. They prove pin attempts occur
 under the physical fence, failed pinning releases it, mismatched source/generation/frame and
 incomplete/undersized scope refuse, disposed/stale pins refuse, and old-frame state is converted
 or returned unchanged as a framed refusal. The native resource and geometry proof remains G1b.
@@ -159,7 +159,7 @@ or returned unchanged as a framed refusal. The native resource and geometry proo
 The remaining test adapter is `Fixtures/AnalyticMovementEnvironment.cs`. It owns only a fixed,
 small collection of explicitly declared spaces, interval bounds and legal connections. It has no
 MapDoc reader, page directory, residency system or terrain reconstruction. Each scenario acquires
-the existing context and immutable witness. Matching Bepu solids establish the floor, ceiling or
+the existing context and immutable witness. Matching installed solids establish the floor, ceiling or
 bridge where the scenario claims physical support. Centre sampling and full capsule tracing are
 asserted separately through the lease.
 
@@ -364,7 +364,7 @@ returns Unresolved without either caller buffer changing.
 
 Cases cover floor/ceiling full-to-mixed transitions in both directions, following each slope in both
 directions, a capsule fully inside the wet half-space while its bounding prism crosses the boundary,
-stationary skin contact against matching real Bepu solids, second-boundary refusal and missing-data
+stationary skin contact against matching installed solids, second-boundary refusal and missing-data
 refusal. The partial-coverage poses deliberately overlap the matching solid and are asserted as such.
 Coverage is not permission to commit those paths. The proof will remain finite analytic evidence,
 not native patch clipping, residency, tiled seams, full mover behavior or G1b acceptance.
@@ -422,7 +422,7 @@ Context lifecycle RED compiled and exited 1 with 17 missing MovementEnvironmentC
 including cleanup fixtures that saw the missing-type assertion instead of their expected cleanup
 exception. After typed lifecycle implementation and direct fixture conversion, the same 17 cases
 passed in Release with no skips, exit 0, in `/tmp/swim-environment-context-green.log`.
-They prove actual Bepu preparation/pin ordering, exact reference binding despite value-equal
+They prove preparation and pin ordering through the real physics world, exact reference binding despite value-equal
 sources/views, one captured witness, partial-pin refusal cleanup and throwing validation/disposal.
 The slot was released immediately. Span forwarding, support, coverage, frame rebinding and the
 remaining lease-thread/local-ID cases are not inferred from this lifecycle-only run.
@@ -455,7 +455,7 @@ zero passes and zero skips, exit 1 in `/tmp/swim-support-selection-red.log`. All
 the capability assertion after scene/context setup. The same direct-type assertions subsequently
 passed in `/tmp/swim-support-selection-green.log`, exit 0, 14 passed with no failures or skips.
 Sources remained unchanged during that granted run and compute was explicitly released afterward.
-This proves finite real-Bepu clearance before highest-support selection, canonical alias versus
+This proves finite clearance against installed geometry before highest-support selection, canonical alias versus
 independent-owner ties, legal-link provenance, separate sloped capsule placement and refusal on
 missing or uncertifiable physical support. It is not native geometry, swept traversal or Grimhollow
 bridge-route evidence. The remaining volumetric proof is tracked separately below.

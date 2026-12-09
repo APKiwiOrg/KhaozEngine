@@ -13,26 +13,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Dungeon
 {
-    // The ascent must FEEL smooth - for the character and for anything tracking it (the camera). Task 1 made the
-    // vertical mount monotone (no rise-fall vibrate); this file pins the two remaining feel properties on the REAL
-    // generated dungeon stair:
-    //
-    //  (1) FORWARD-PROGRESS SMOOTHNESS (source 1). The paced step-up caps the per-tick horizontal advance to the walk
-    //      step while throttling the rise, which between mounts leaves the footprint embedded just behind the tread;
-    //      the next tick's depenetrate-to-clearance then shoved it BACKWARD off the riser - a per-riser fore-aft
-    //      ripple (~-0.06 m at walk, ~-0.07 m at slow walk) felt on the body AND the camera (which tracks the physics
-    //      XZ un-smoothed). CharacterMovement now forbids net backward travel along the move axis while grounded on the
-    //      step run, so forward progress stays a monotone forward glide within a consistent band. NB the per-tick
-    //      advance is NOT constant (a paced climb inherently pauses a tick or two per riser while the rise catches up -
-    //      that is the deliberate slowdown, and forcing the horizontal steady by LOWERING the mount cap re-creates the
-    //      first-riser stall Task 1 fixed), so these assert a monotone, bounded, non-reversing, non-stalling band, not
-    //      a flat rate.
-    //
-    //  (2) AVATAR COMPOSITION (sources 2 + 3). CharacterAvatar's presentation-smoothed RenderPosition.Y must stay
-    //      MONOTONE and rate-bounded through the whole ascent (the snap-to-physics branch, which fires on !Grounded,
-    //      must never fire mid-climb - it would pop the model and the camera), while a genuine JUMP still snaps crisp.
-    //      This drives CharacterAvatar + the Bepu world in ONE loop on the real stair (no existing test composes the
-    //      avatar with real stair physics). These are PINS: they pass on Task 1's grounded-stick as-is, guarding it.
     public class StairAscentFeelTests
     {
         const float Dt = 1f / 60f;

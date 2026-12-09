@@ -10,7 +10,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 [Trait("Issue", "2086")]
 public sealed class JoltProofReuseTransitionTests
 {
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("box")]
     [InlineData("segment")]
     [InlineData("hull")]
@@ -64,7 +64,7 @@ public sealed class JoltProofReuseTransitionTests
                 new(4, 0, 0), QueryFilter.StaticsOnly);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void SmallerFeaturePublishesOnlyItsOwnFacesAndAuthoredAddresses()
     {
         using var warm = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -102,7 +102,7 @@ public sealed class JoltProofReuseTransitionTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void SmallerNeighborhoodPublishesOnlyItsOwnRowsAndJoins()
     {
         using var warm = MakeNeighborhoodWorld();
@@ -149,7 +149,7 @@ public sealed class JoltProofReuseTransitionTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void UncachedFootprintSwitchesFaceFamiliesAfterARefusal()
     {
         using var warm = MakeFootprintWorld();

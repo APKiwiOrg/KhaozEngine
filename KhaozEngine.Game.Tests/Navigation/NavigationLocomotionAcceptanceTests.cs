@@ -43,8 +43,6 @@ public class NavigationLocomotionAcceptanceTests
         return new PathFollower(planner);
     }
 
-    // A real static cylinder at the rock, added to a real Bepu world (base at ground, mirroring the pose
-    // idiom in CharacterMovementStepTowardsTests: shape at Pose.At(worldPos), one Step to commit it).
     static IPhysicsWorld BuildRockWorld()
     {
         var world = PhysicsBackendWorlds.CreateDefault();

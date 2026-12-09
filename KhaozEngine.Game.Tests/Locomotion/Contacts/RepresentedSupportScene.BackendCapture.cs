@@ -5,7 +5,6 @@ using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Physics;
 using KhaozEngine.Native.Interop;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
 using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
@@ -19,27 +18,7 @@ internal sealed partial class RepresentedSupportScene
     {
         lease.AssertCurrent();
         if (!ReferenceEquals(lease.SourceWorld, world)) throw new ArgumentException("The read must own the fixture.");
-        return world switch
-        {
-            BepuPhysicsWorld bepu => CaptureBepu(bepu, owner, authored, pose),
-            JoltPhysicsWorld jolt => CaptureJolt(jolt, owner, authored, pose),
-            _ => throw new ArgumentException("The backend has no fixture geometry export.", nameof(world)),
-        };
-    }
-
-    static RepresentedSupportScene CaptureBepu(BepuPhysicsWorld world, StaticHandle owner, PhysicsShape authored, Pose pose)
-    {
-        if (authored is TriangleMeshShape) return new(authored, pose, SupportNeighborhoodOracle.InstalledMesh(world, owner), []);
-        if (authored is ConvexHullShape hull)
-            return new(authored, pose, SupportNeighborhoodOracle.InstalledHull(world, owner, authored: hull.Points), []);
-        if (authored is not BoxShape) return new(authored, pose, [], SupportNeighborhoodOracle.InstalledCurved(world, owner));
-
-        var installed = world.StaticHandlesForTests[owner.Value];
-        var simulation = world.SimulationForTests;
-        simulation.Statics.GetDescription(installed.Handle, out var description);
-        var box = simulation.Shapes.GetShape<BepuPhysics.Collidables.Box>(installed.Shape.Index);
-        return new(authored, pose, SupportNeighborhoodOracle.Box(owner, new(box.HalfWidth, box.HalfHeight, box.HalfLength),
-            new(description.Pose.Position, description.Pose.Orientation)), []);
+        return CaptureJolt(Assert.IsType<JoltPhysicsWorld>(world), owner, authored, pose);
     }
 
     static RepresentedSupportScene CaptureJolt(JoltPhysicsWorld world, StaticHandle owner, PhysicsShape authored, Pose pose)

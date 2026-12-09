@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
@@ -8,13 +7,10 @@ namespace KhaozEngine.Tests.Physics;
 
 public class StaticGeometryGenerationTests
 {
-    public static IEnumerable<object[]> MissingStaticRows() =>
-        PhysicsBackendWorlds.WithBackends([[false], [true]]);
-
-    [Theory, MemberData(nameof(MissingStaticRows)), Trait("Category", "PhysicsParity")]
-    public void MissingStaticRemovalPreservesStaticGeneration(bool previouslyRemoved, bool candidate)
+    [Theory, InlineData(false), InlineData(true), Trait("Category", "NativePhysics")]
+    public void MissingStaticRemovalPreservesStaticGeneration(bool previouslyRemoved)
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var handle = world.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
         if (previouslyRemoved) world.RemoveStatic(handle);
         long installed = ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration;
@@ -32,11 +28,10 @@ public class StaticGeometryGenerationTests
 
         Assert.Equal(installed, ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration);
         using var next = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
-        if (!candidate) Assert.True(next.GeometryGeneration > old.GeometryGeneration);
         var current = proof.QuerySupportFootprint(next, request, [], []);
         Assert.Equal(CapsuleFeatureStatus.Complete, current.Status);
         proof.AssertFootprintCurrent(current, next);
-        PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongLease,
             () => proof.AssertFootprintCurrent(old, next));
         Assert.Equal(!previouslyRemoved, world.Raycast(new(0, 2, 0), -Vector3.UnitY, 4, out _));
     }

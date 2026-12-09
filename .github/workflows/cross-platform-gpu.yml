@@ -969,7 +969,6 @@ jobs:
           {
             echo "KhaozNativeLibPath=$library"
             echo "KhaozNativeLibraryOnly=true"
-            if [[ "$PHYSICS_STAGE_REQUIRED" == true ]]; then echo "KE_NATIVE_PHYSICS=1"; fi
           } >> "$GITHUB_ENV"
 
       - uses: ./.github/actions/physics-test-stage

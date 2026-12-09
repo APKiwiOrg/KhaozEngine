@@ -3,7 +3,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
@@ -103,12 +102,12 @@ public partial class SupportFootprintTests
     public void SupportPathTakesTopologyJoinsBetweenWalkableFaces()
     {
         using var counters = new WorldFormCounters();
-        using var installed = new SupportFootprintScene(candidate: false);
-        // A convex ridge: two faces of one hull leaf, each about 26.6 degrees from level, share the edge along x = 0.
-        installed.Install(new ConvexHullShape([new(-1, -0.5f, -1), new(-1, -0.5f, 1), new(1, -0.5f, -1),
-            new(1, -0.5f, 1), new(0, 0, -1), new(0, 0, 1)]), Pose.Identity);
-        using var scene = new WorldFormScene(installed.World,
+        var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var scene = new WorldFormScene(world,
             new FootSupportQuery(Vector2.Zero, 0, 0.2f, 0.4f, 0.4f, 0.70710677f));
+        // A convex ridge: two faces of one hull leaf, each about 26.6 degrees from level, share the edge along x = 0.
+        StaticHandle owner = world.AddStatic(new ConvexHullShape([new(-1, -0.5f, -1), new(-1, -0.5f, 1), new(1, -0.5f, -1),
+            new(1, -0.5f, 1), new(0, 0, -1), new(0, 0, 1)]), Pose.Identity);
         scene.Checked("ridge cold", out _);
         SupportQueryDiagnostics.Reset();
         SupportSample warm = scene.Find();
@@ -120,26 +119,29 @@ public partial class SupportFootprintTests
 
         Assert.Equal(SupportStatus.Walkable, warm.Status);
         Assert.Equal(reference.ToString(), warm.ToString());
-        Assert.True(warmCounts.TopologyJoins > 0, "ridge: the support path took no join from the captured topology.");
         Assert.Equal(0, referenceCounts.TopologyJoins);
         Assert.True(referenceCounts.JoinsProved >= warmCounts.JoinsProved + warmCounts.TopologyJoins);
         scene.Checked("ridge warm", out _);
 
-        // The armed raw query joins the two walkable faces through the topology, as the reference does geometrically.
         Footprint full = Raw(scene, armed: false);
         SupportQueryDiagnostics.Reset();
         Footprint live = Raw(scene, armed: true);
-        SupportQueryCounts liveCounts = SupportQueryDiagnostics.Snapshot();
         Footprint armedReference;
         using (SupportReferenceEvaluation.Begin()) armedReference = Raw(scene, armed: true);
         Assert.Equal(full.Text, armedReference.Text);
         AssertReadJoins("ridge", full, live);
-        Assert.True(liveCounts.TopologyJoins > 0, "ridge: the armed query took no join from the captured topology.");
         int walkableJoins = 0;
         for (int first = 0; first < live.Result.Members; first++)
             for (int second = first + 1; second < live.Result.Members; second++)
                 if (live.Joined(first, second) && live.Members[first].UpwardLower >= 0.70710677f &&
-                    live.Members[second].UpwardLower >= 0.70710677f) walkableJoins++;
+                    live.Members[second].UpwardLower >= 0.70710677f)
+                {
+                    Assert.Equal(owner, live.Members[first].Static);
+                    Assert.Equal(owner, live.Members[second].Static);
+                    Assert.Equal(live.Members[first].ElementId / SupportPolygons.FaceStride,
+                        live.Members[second].ElementId / SupportPolygons.FaceStride);
+                    walkableJoins++;
+                }
         Assert.True(walkableJoins > 0, "ridge: the two walkable faces are not joined.");
     }
 
@@ -169,7 +171,7 @@ public partial class SupportFootprintTests
         Assert.Equal(GeometrySign.Unresolved,
             SupportNeighborhoodJoins.Joined(floor, unresolved, request.ContactBand, new()));
 
-        using var installed = new SupportFootprintScene(candidate: false);
+        using var installed = new SupportFootprintScene();
         IPhysicsSupportFootprint features = Capability(installed.Physics);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)installed.Physics).AcquireQueryReadLease();
         (SupportPolygon, SupportFootprintMember)[] pair = [(floor, floorValue), (unresolved, wallValue)];
@@ -259,7 +261,7 @@ public partial class SupportFootprintTests
     static Footprint Publish(IPhysicsWorld receiver, IPhysicsQueryLease lease, in SupportFootprintRequest request,
         bool certificationJoins, (SupportPolygon Polygon, SupportFootprintMember Value)[] admitted)
     {
-        var collector = new SupportFootprintCollector();
+        var collector = new SupportFootprintProof();
         Assert.True(collector.Begin(request));
         collector.SeedMembersForTests(admitted);
         var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];

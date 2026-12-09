@@ -1,7 +1,7 @@
 # KhaozEngine.Physics.Jolt
 
-This opt-in backend implements the headless `IPhysicsWorld` seam with Jolt. Reference it in the host
-that installs the world. It depends on `KhaozEngine.Physics` and the matching `KhaozEngine.Native`
+Jolt is the engine's shipped 3D physics backend. Reference this opt-in `IPhysicsWorld` adapter
+in the host that installs the world. It depends on `KhaozEngine.Physics` and the matching `KhaozEngine.Native`
 package, which provides the physics domain for macOS arm64, Windows x64 and Linux x64 and arm64.
 
 ```csharp
@@ -16,7 +16,7 @@ preview leaf evidence records and the live origin record on the empty world. If 
 `PhysicsBackendUnavailableReason.MissingEvidenceRecords` through `PhysicsBackendUnavailableException`.
 The world supports selected query views, authenticated read leases, floating-origin rebases and certified
 collision queries.
-The [consumer guide](../docs/USING-KHAOZENGINE.md#choose-a-physics-backend) lists the refusal reasons
+The [consumer guide](../docs/USING-KHAOZENGINE.md#set-up-jolt) lists the refusal reasons
 and NativeAOT support. See the [native physics contract](../native/README.md#physics-domain) for
 query behavior, installation limits and same-build checkpoint tooling. Restore checks the envelope origin against
 the live native frame before publishing any query evidence.
@@ -60,6 +60,8 @@ An identity-box-only selection retains its wider query domain after removal or e
 leaves. Selected leaf coordinates still have to be within the stored coordinate limit.
 Each admitted evidence snapshot prepares its sweep eligibility once. Queries use that summary with
 their mobility and static exclusions. Warm admission work depends on problem leaves and exclusions.
+For identity boxes the sweep index encloses the same installed centres and half extents as the exact
+solver. Native placement padding alone cannot push an identity box into the sweep work budget.
 
 Static evidence reports mesh packing and placement drift in the current frame through
 `PhysicsEvidenceFace.AuthoredDriftMetres`. A rebase measures the translation from the installation
@@ -94,9 +96,18 @@ When translated rows match the current evidence inventory, the rebase stages tho
 published leaf order. A stale inventory or a row mismatch takes the ordinary inventory admission path.
 Successful world and view read leases contribute to the active support query capture.
 
-Large support meshes use the represented triangle bounds index to crop proposals and footprint members
-before polygon construction. Downward proposals can pass a back-facing triangle when the stationary
-capsule axis is proved entirely behind it. Raw mesh rays keep their one-sided behaviour. See the
+Represented support capture is single-flight per leaf. Readers of the same cold leaf wait for
+the first capture, then share the published representation. Capture computes only that leaf
+and takes no other lock.
+
+Large support meshes use the represented triangle bounds index to crop proposals, footprints and
+neighborhoods before polygon construction. A neighborhood charges triangles whose outward bounds can
+reach the probe or whose geometry domain needs validation. The selected meshes may contain up to
+65,536 represented triangles in total, regardless of whether their indexes are already cached.
+Index admission happens before any triangle index is built. A neighborhood that exhausts a work
+budget refuses without writing elements or joins. Downward proposals can pass a back-facing
+triangle when the stationary capsule axis is proved entirely behind it. Raw mesh rays keep their
+one-sided behaviour. See the
 [physics pipeline](../docs/PHYSICS-PIPELINE.md#evidence-and-certification).
 
 Contact evidence reuses the world's query workspace on each reader thread. Warm reads

@@ -15,7 +15,7 @@ catalog=KhaozEngine.Tests.Catalog.Authoring.BundleTests.ASchemaFieldTheSchemaRef
 shard=$(python3 scripts/gpu-test-shards.py filter vulkan-native render-12)
 stock="(Category!=LiveSocket&Category!=Diagnostic)&((($shard)&(FullyQualifiedName=$fixture|FullyQualifiedName=$control|FullyQualifiedName=$mesh))|FullyQualifiedName~$renderer|FullyQualifiedName=$pixels)"
 device_cases='FullyQualifiedName~NativeFramePacketTests.WriterRoundTripsThroughNativePrepare|FullyQualifiedName~NativeSceneRendererTests.Vulkan|FullyQualifiedName~NativeSceneRendererTests.WarmVulkan'
-driver_free="(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required&GpuCandidate!=Required&($device_cases)"
+driver_free="(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required&($device_cases)"
 candidate="($device_cases)&GpuCandidate=Required"
 comparison=$(python3 scripts/gpu-test-shards.py comparison-filter "$stock")
 

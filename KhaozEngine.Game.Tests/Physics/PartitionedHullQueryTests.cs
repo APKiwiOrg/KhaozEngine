@@ -11,11 +11,11 @@ public sealed class PartitionedHullQueryTests
     const float PrismRadius = 8;
     const float WitnessTolerance = 0.001f;
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity"), Trait("Issue", "2050")]
-    public void RayHitsTheNarrowOuterSideOfAnOverLimitHull(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics"), Trait("Issue", "2050")]
+    public void RayHitsTheNarrowOuterSideOfAnOverLimitHull()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate);
+        using var world = PhysicsBackendWorlds.CreateDefault();
         StaticHandle owner = InstallPrism(world);
         float faceX = (float)(PrismRadius * Math.Cos(Math.PI / Sides));
         var start = new Vector3(10, 0.25f, 0);
@@ -28,11 +28,11 @@ public sealed class PartitionedHullQueryTests
         AssertNear(hit.Normal, Vector3.UnitX);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity"), Trait("Issue", "2050")]
-    public void InitialCapsuleContactPushesOutThroughTheNarrowOuterSideOfAnOverLimitHull(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics"), Trait("Issue", "2050")]
+    public void InitialCapsuleContactPushesOutThroughTheNarrowOuterSideOfAnOverLimitHull()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate);
+        using var world = PhysicsBackendWorlds.CreateDefault();
         StaticHandle owner = InstallPrism(world);
         var capsule = new CapsuleShape(0.25f, 0.5f);
         float faceX = (float)(PrismRadius * Math.Cos(Math.PI / Sides));
@@ -41,12 +41,8 @@ public sealed class PartitionedHullQueryTests
         Assert.True(world.SweepCapsule(capsule, Pose.At(center), -Vector3.UnitX, 2, out var hit, QueryFilter.StaticsOnly));
         Assert.Equal(owner, hit.Body);
         Assert.Equal(0f, hit.Distance);
-        // Bepu's zero-time callback carries only the hit time and collidable.
-        if (candidate)
-        {
-            Assert.InRange(MathF.Abs(hit.Point.X - faceX), 0, WitnessTolerance);
-            AssertNear(hit.Normal, Vector3.UnitX);
-        }
+        Assert.InRange(MathF.Abs(hit.Point.X - faceX), 0, WitnessTolerance);
+        AssertNear(hit.Normal, Vector3.UnitX);
         Assert.True(world.ComputePenetration(capsule, Pose.At(center), out var translation));
         AssertNear(translation, (faceX - (center.X - capsule.Radius)) * Vector3.UnitX);
     }

@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 
 public sealed class JoltCandidateIndexTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void LiveCandidateIndexIncludesTheNewCompletedBoundsAtTheirClosedEdge()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -59,7 +59,7 @@ public sealed class JoltCandidateIndexTests
         finally { PhysicsCandidateIndex.ExchangeAudit(previous); }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void UnboundedFeatureUsesLinearAdmissionWhileStaticRayResolvesTheHit()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -92,7 +92,7 @@ public sealed class JoltCandidateIndexTests
         finally { PhysicsCandidateIndex.ExchangeAudit(previous); }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void DisposalReleasesBothPublishedAndStagedIndexStorage()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -115,7 +115,7 @@ public sealed class JoltCandidateIndexTests
             Assert.Equal(installed[linear.Ordinals[i]].Key, installed[actual.Ordinals[i]].Key);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void DistantUncertifiedLeafStillRefusesUnlessExcluded()
     {
         var shape = new BoxShape(Vector3.One);

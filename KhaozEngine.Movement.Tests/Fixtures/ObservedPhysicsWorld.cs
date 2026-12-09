@@ -5,7 +5,7 @@ using KhaozEngine.Physics;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
-// A logical source without the optional static-generation marker, backed by real Bepu read gates.
+// A logical source without the optional static-generation marker, backed by physics read gates.
 internal sealed class ObservedPhysicsWorld : PhysicsForwarder, IPhysicsQueryLeaseSource
 {
     internal IPhysicsWorld Backend { get; }

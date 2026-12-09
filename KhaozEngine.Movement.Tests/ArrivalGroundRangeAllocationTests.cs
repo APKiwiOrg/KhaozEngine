@@ -12,11 +12,11 @@ namespace KhaozEngine.Tests.Movement;
 [Trait("Issue", "2086")]
 public sealed class ArrivalGroundRangeAllocationTests
 {
-    [JoltArrivalFact]
-    [Trait("Category", "PhysicsParity")]
+    [Fact]
+    [Trait("Category", "NativePhysics")]
     public void WarmCertifiedPreviewCapturesStaticEvidenceWithoutAllocation()
     {
-        using var scene = new FlatArrivalScene(world: PhysicsBackendWorlds.Create(true, Vector3.Zero));
+        using var scene = new FlatArrivalScene(world: PhysicsBackendWorlds.CreateDefault(Vector3.Zero));
         var tuning = scene.Tuning;
         var body = new MoveState { Position = new(0, tuning.CapsuleHalfHeight, 0), Grounded = true };
         const float dt = .025f;
@@ -44,13 +44,5 @@ public sealed class ArrivalGroundRangeAllocationTests
         Assert.True(certified);
         Assert.True(bytes >= 0, "The live preview did not reach static evidence capture.");
         Assert.True(bytes == 0, $"The warmed ground-range capture allocated {bytes} bytes.");
-    }
-
-    private sealed class JoltArrivalFactAttribute : FactAttribute
-    {
-        public JoltArrivalFactAttribute()
-        {
-            if (!PhysicsBackendWorlds.CandidateEnabled) Skip = "Set KE_NATIVE_PHYSICS=1 to run Jolt arrival tests.";
-        }
     }
 }

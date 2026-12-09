@@ -10,10 +10,7 @@ using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
-/// <summary>A borrowed movement view that forwards every query to a Bepu view and declares no concurrent reads.
-/// <see cref="Fault"/> sees each capsule query's local start position and displacement and may throw. It must be a
-/// pure function of those inputs so its failures do not depend on the schedule. A <paramref name="sourceWorld"/> names a
-/// forwarding world the view reports as its source instead of the inner view's.</summary>
+/// <summary>Forwards a borrowed query view while disabling concurrent reads for scheduled fault tests.</summary>
 internal class ForwardingQueryView(IPhysicsWorldQueryView inner, IPhysicsWorld? sourceWorld = null)
     : PhysicsForwarder(inner), IPhysicsWorldQueryView,
     IPhysicsQueryLeaseSource, IPhysicsCapsuleGeometryQueries, IPhysicsCapsuleFeatures, IPhysicsSupportNeighborhood,

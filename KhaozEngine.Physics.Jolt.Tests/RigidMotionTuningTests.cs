@@ -28,7 +28,7 @@ public sealed class RigidMotionTuningTests
         Assert.Equal(initialAngular, angular);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void ExplicitVelocitySurvivesWrite(bool kinematic)
@@ -43,7 +43,7 @@ public sealed class RigidMotionTuningTests
         Assert.Equal(nextAngular, angular);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void OversizeVelocityIsRefusedDuringInstallAndWrite(bool install)
@@ -69,7 +69,7 @@ public sealed class RigidMotionTuningTests
         Assert.Equal(Vector3.Zero, angular);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void ExplicitSpringFrequencyChangesJointDeflection(bool weld)
@@ -79,7 +79,7 @@ public sealed class RigidMotionTuningTests
         Assert.True(soft > stiff, $"Soft deflection {soft} m, stiff deflection {stiff} m.");
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void HingeOrSliderSpringFrequencyChangesPinAndAlignmentDeflection(bool slider)
@@ -90,7 +90,7 @@ public sealed class RigidMotionTuningTests
         Assert.True(soft.Alignment > stiff.Alignment);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void TunedUnlimitedHingeKeepsTwistFree(bool fullTurnRange)
@@ -109,7 +109,7 @@ public sealed class RigidMotionTuningTests
         Assert.Equal(twist, angular);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -148,7 +148,7 @@ public sealed class RigidMotionTuningTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void LimitedHingeRefusesExplicitSpringTuning()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -159,7 +159,7 @@ public sealed class RigidMotionTuningTests
         Assert.Equal(PhysicsWorldFailureReason.UnsupportedSpringTuning, refusal.Reason);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void TunedSliderSpringFrequencyChangesAxialStopDeflection()
     {
         float soft = SliderTravel(2);

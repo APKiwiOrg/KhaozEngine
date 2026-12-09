@@ -3,7 +3,9 @@
 Research for [#1417](https://github.com/APKiwiOrg/KhaozEngine/issues/1417).
 One representative caller-selected ground window was captured on engine commit
 `cbeff834a55f1e982dbaaeea21a154ff49e9ea31`, in Release, on ARM64 with .NET 10.0.13.
-The original capture and local experiments changed neither production behavior nor bake formats.
+The original capture and local experiments used Bepu. Their measured CPU and allocation results
+apply to that baseline. The stable lease option still authenticates the current Jolt source and
+selected view. Jolt penetration uses its native query path and represented contact evidence.
 Staged 21.1.0 includes the default-off stable legacy scope and the independent lazy penetration-batcher fix.
 Bake formats and default callback behavior remain unchanged.
 
@@ -206,8 +208,8 @@ the physics lease contract on the strength of these samples alone.
 
 If a later task establishes a capture hot spot, its exact investigation surfaces
 are `PhysicsNavBake.cs`, `PhysicsNavColumns.cs`, `PhysicsNavCaptureBasis.cs`,
-`PhysicsColumnProbe.cs`, `BepuPhysicsWorld.QueryLease.cs`,
-`BepuPhysicsWorld.Queries.cs` and `QueryGate.cs`. No interface change is selected.
+`PhysicsColumnProbe.cs`, `JoltPhysicsWorld.Leases.cs`, `JoltPhysicsWorld.Queries.cs` and
+`JoltWorldGate.cs`. The retained profiling results below use file names from their own baseline.
 
 `IPhysicsConcurrentReadSource` is an opt-in promise of the exact receiver. It does
 not automatically cover forwarding wrappers or caller delegates. Leases are

@@ -14,9 +14,13 @@ namespace KhaozEngine.Tests.Physics;
 public enum FootprintPartition { Boxes, Hulls, Compound, Mesh }
 
 /// <summary>Independent geometry for footprint fixtures and their proof oracles.</summary>
-internal sealed partial class SupportFootprintScene(bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) : IDisposable
+internal sealed partial class SupportFootprintScene : IDisposable
 {
-    internal IPhysicsWorld Physics { get; } = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+    internal SupportFootprintScene() : this(PhysicsBackendWorlds.CreateDefault(Vector3.Zero)) { }
+
+    SupportFootprintScene(IPhysicsWorld physics) => Physics = physics;
+
+    internal IPhysicsWorld Physics { get; }
     internal List<CapturedPolyhedronFace> CapturedFaces { get; } = [];
     internal StaticHandle Crate { get; set; }
     internal List<OracleFace> Faces { get; } = [];
@@ -27,8 +31,7 @@ internal sealed partial class SupportFootprintScene(bool candidate = PhysicsBack
     internal StaticHandle Install(PhysicsShape shape, Pose pose)
     {
         StaticHandle handle = Physics.AddStatic(shape, pose);
-        if (Physics is JoltPhysicsWorld jolt) CaptureAuthored(jolt, handle, shape, pose);
-        else Capture(handle);
+        CaptureAuthored((JoltPhysicsWorld)Physics, handle, shape, pose);
         return handle;
     }
 
@@ -36,21 +39,9 @@ internal sealed partial class SupportFootprintScene(bool candidate = PhysicsBack
 
     internal StaticHandle InstallCurvedFixture(PhysicsShape shape, Pose pose)
     {
-        if (Physics is JoltPhysicsWorld)
-        {
-            StaticHandle handle = Install(shape, pose);
-            Assert.NotEmpty(CurvedParts(handle));
-            return handle;
-        }
-        var parts = SupportFootprintCurvedProofOracle.AuthoredParts(shape, pose, default);
-        Assert.NotEmpty(parts);
-        StaticHandle owner = Install(shape, pose);
-        var owned = parts.Select(part => part with { Tangent = part.Tangent with { Static = owner } }).ToArray();
-        Assert.Equal(SupportFootprintCurvedProofOracle.Installed(World, owner), owned);
-        installedCurves.Add(owner, owned);
-        Curves.RemoveAll(part => part.Static == owner);
-        Curves.AddRange(owned.Select(part => part.Tangent));
-        return owner;
+        StaticHandle handle = Install(shape, pose);
+        Assert.NotEmpty(CurvedParts(handle));
+        return handle;
     }
 
     internal IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart> CurvedParts(StaticHandle owner) =>
@@ -78,9 +69,9 @@ internal sealed partial class SupportFootprintScene(bool candidate = PhysicsBack
 
 internal static partial class SupportFootprintScenes
 {
-    internal static SupportFootprintScene HiddenCrate(FootprintPartition partition, bool reverse = false, float slope = 60, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal static SupportFootprintScene HiddenCrate(FootprintPartition partition, bool reverse = false, float slope = 60)
     {
-        var scene = new SupportFootprintScene(candidate);
+        var scene = new SupportFootprintScene();
         float angle = slope * MathF.PI / 180;
         Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle);
         Vector3 top = new(0.2f, 0.25f, 0);
@@ -97,14 +88,13 @@ internal static partial class SupportFootprintScenes
             for (int i = 0; i < order.Length; i++)
                 children[i] = new(shapes[order[i]].Shape, shapes[order[i]].Pose);
             var authored = new List<OracleFace>();
-            if (candidate)
-                foreach (int index in order)
-                {
-                    var (shape, pose) = shapes[index];
-                    authored.AddRange(SupportNeighborhoodOracle.FixtureFaces(default, shape, pose, Real(pose.Orientation)));
-                }
+            foreach (int index in order)
+            {
+                var (shape, pose) = shapes[index];
+                authored.AddRange(SupportNeighborhoodOracle.FixtureFaces(default, shape, pose, Real(pose.Orientation)));
+            }
             scene.Crate = scene.Install(new CompoundShape(children), Pose.Identity);
-            if (candidate) SupportFootprintSourceFixture.AssertInstalledFaces(scene, scene.Crate, authored);
+            SupportFootprintSourceFixture.AssertInstalledFaces(scene, scene.Crate, authored);
             return scene;
         }
         foreach (int i in order)
@@ -129,14 +119,13 @@ internal static partial class SupportFootprintScenes
                 shape = new TriangleMeshShape(quad, [0, 1, 2, 1, 3, 2]);
                 pose = Pose.Identity;
             }
-            StaticHandle handle = candidate ? SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, pose)
-                : scene.Install(shape, pose);
+            StaticHandle handle = SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, pose);
             if (i == 1) scene.Crate = handle;
         }
         return scene;
     }
 
-    internal static SupportFootprintScene Fan(int count, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal static SupportFootprintScene Fan(int count)
     {
         if (count < 3) throw new ArgumentOutOfRangeException(nameof(count));
         var vertices = new Vector3[count * 3];
@@ -147,7 +136,7 @@ internal static partial class SupportFootprintScenes
             vertices[3 * i + 1] = new(2 * MathF.Cos(a), 0, 2 * MathF.Sin(a));
             vertices[3 * i + 2] = new(2 * MathF.Cos(b), 0, 2 * MathF.Sin(b));
         }
-        var scene = new SupportFootprintScene(candidate);
+        var scene = new SupportFootprintScene();
         int[] indices = new int[vertices.Length];
         for (int i = 0; i < count; i++)
         {
@@ -160,7 +149,7 @@ internal static partial class SupportFootprintScenes
         return scene;
     }
 
-    internal static SupportFootprintScene Grid(int cells, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal static SupportFootprintScene Grid(int cells)
     {
         if (cells < 1) throw new ArgumentOutOfRangeException(nameof(cells));
         var vertices = new List<Vector3>();
@@ -174,7 +163,7 @@ internal static partial class SupportFootprintScenes
                 vertices.AddRange([new(x0, 0, z0), new(x1, 0, z0), new(x0, 0, z1), new(x1, 0, z1)]);
                 indices.AddRange([start, start + 1, start + 2, start + 1, start + 3, start + 2]);
             }
-        var scene = new SupportFootprintScene(candidate);
+        var scene = new SupportFootprintScene();
         scene.Install(new TriangleMeshShape([.. vertices], [.. indices]), Pose.Identity);
         Assert.Equal(2 * cells * cells, scene.Faces.Count);
         return scene;
@@ -182,11 +171,10 @@ internal static partial class SupportFootprintScenes
 
     /// <summary>Exactly rawMembers admitted surfaces for the standard origin disc and [-0.4, 0.4] band.
     /// Thick slabs keep their bottom and side faces outside the volume. Curved rows count sphere parts.</summary>
-    internal static SupportFootprintScene Cluster(int rawMembers, bool curved, FootprintPartition partition,
-        bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal static SupportFootprintScene Cluster(int rawMembers, bool curved, FootprintPartition partition)
     {
         if (rawMembers < 1) throw new ArgumentOutOfRangeException(nameof(rawMembers));
-        var scene = new SupportFootprintScene(candidate);
+        var scene = new SupportFootprintScene();
         PhysicsShape shape = curved ? new SphereShape(0.25f) : partition switch
         {
             FootprintPartition.Hulls => new ConvexHullShape(Corners(new(2, 1, 2))),

@@ -298,6 +298,8 @@ public static partial class TileWorldFile
         return byName.Values.ToList();
     }
 
+    static readonly object WindowsAtomicPublication = new();
+
     // The tmp name is unique per CALL. It used to be exactly path + ".tmp", which every writer into the directory
     // shared: two saves of one world (two tools, or a tool and the editor) then truncated each other's tmp, and
     // the loser moved half-written bytes over the target or failed on a file the winner had already renamed away.
@@ -310,7 +312,12 @@ public static partial class TileWorldFile
         try
         {
             File.WriteAllBytes(tmp, bytes);
-            File.Move(tmp, path, overwrite: true);
+            // Windows can refuse simultaneous replacements of the same destination.
+            if (OperatingSystem.IsWindows())
+            {
+                lock (WindowsAtomicPublication) File.Move(tmp, path, overwrite: true);
+            }
+            else File.Move(tmp, path, overwrite: true);
         }
         catch
         {

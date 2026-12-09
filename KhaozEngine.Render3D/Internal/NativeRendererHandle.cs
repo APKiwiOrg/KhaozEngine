@@ -109,6 +109,20 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
         return checked((int)size);
     }
 
+    internal int CopyRecordedDiagnostics(uint kind, Span<byte> destination)
+    {
+        ObjectDisposedException.ThrowIf(IsClosed, this);
+        uint size;
+        khaoz_render_refusal refusal;
+        int status;
+        fixed (byte* bytes = destination)
+            status = KhaozNative.khaoz_render_copy_recorded_diagnostics(
+                Token, bytes, (uint)destination.Length, &size, kind, &refusal);
+        GC.KeepAlive(this);
+        new NativeRenderFailure(status, refusal, Backend).ThrowIfFailed();
+        return checked((int)size);
+    }
+
     internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target)
     {
         ObjectDisposedException.ThrowIf(IsClosed, this);

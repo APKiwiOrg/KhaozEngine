@@ -50,6 +50,9 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);
 
+    internal int CopyRecordedDiagnostics(uint kind, Span<byte> destination) =>
+        _renderer.CopyRecordedDiagnostics(kind, destination);
+
     public void Dispose()
     {
         _renderer.Dispose();

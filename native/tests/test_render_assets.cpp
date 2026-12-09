@@ -1,7 +1,7 @@
 #include "khaoz/khaoz_assets.h"
 #include "render/gfx/recorder.hpp"
 #include "render/renderer_state.hpp"
-#include "render_program_fixture.hpp"
+#include "render_assets_fixture.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,24 +13,7 @@
 namespace {
 using khaoz::gpu::test::ok;
 
-struct assets_fixture {
-    khaoz_renderer_token renderer{};
-
-    explicit assets_fixture(khaoz_gpu_handle device, uint32_t backend = KHAOZ_GPU_BACKEND_VULKAN) {
-        const khaoz_render_renderer_desc desc{sizeof(desc),
-                                              KHAOZ_RENDER_DESCRIPTOR_VERSION,
-                                              device,
-                                              backend,
-                                              1,
-                                              {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
-                                              KHAOZ_RENDER_NO_DEPTH,
-                                              1};
-        ok(khaoz_render_renderer_create(&desc, &renderer, nullptr));
-    }
-    ~assets_fixture() { khaoz_render_renderer_destroy(renderer, nullptr); }
-    assets_fixture(const assets_fixture&) = delete;
-    assets_fixture& operator=(const assets_fixture&) = delete;
-};
+using namespace khaoz::render::test;
 
 constexpr std::array<uint32_t, 8> rgba{0xffce4517, 0xffce4517, 0xffce4517, 0xffce4517,
                                        0xffce4517, 0xffce4517, 0xffce4517, 0xffce4517};
@@ -47,81 +30,6 @@ khaoz_assets_texture_desc image(uint32_t policy = KHAOZ_ASSETS_MIPS_FULL) {
 }
 
 namespace gfx = khaoz::render::gfx;
-using khaoz::render::test::program_fixture;
-
-constexpr std::array<uint32_t, 23> expected_kinds{KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER,
-                                                  KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_SAMPLER,
-                                                  KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_SAMPLER,
-                                                  KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER,
-                                                  KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_SAMPLER,
-                                                  KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_SAMPLER,
-                                                  KHAOZ_GPU_RESOURCE_SAMPLER,
-                                                  KHAOZ_GPU_RESOURCE_SAMPLER,
-                                                  KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
-                                                  KHAOZ_GPU_RESOURCE_SAMPLER,
-                                                  KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER};
-
-auto rigid_reflection() {
-    std::array<khaoz_gpu_shader_binding_v2, expected_kinds.size()> result{};
-    std::array<uint32_t, 3> slots{};
-    for (uint32_t index = 0; index < result.size(); ++index) {
-        const auto kind = expected_kinds[index];
-        const uint32_t space = kind == KHAOZ_GPU_RESOURCE_SAMPLER             ? KHAOZ_GPU_METAL_NAMESPACE_SAMPLER
-                               : kind == KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY ? KHAOZ_GPU_METAL_NAMESPACE_TEXTURE
-                                                                              : KHAOZ_GPU_METAL_NAMESPACE_BUFFER;
-        const auto stages =
-            index == 0 ? KHAOZ_GPU_SHADER_VERTEX | KHAOZ_GPU_SHADER_FRAGMENT : KHAOZ_GPU_SHADER_FRAGMENT;
-        result[result.size() - 1 - index] = {sizeof(khaoz_gpu_shader_binding_v2),
-                                             KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                             0,
-                                             index,
-                                             kind,
-                                             static_cast<uint32_t>(stages),
-                                             slots.at(space)++,
-                                             space};
-    }
-    return result;
-}
-
-void register_rigid(khaoz_renderer_token renderer, bool metal, std::span<const khaoz_gpu_shader_binding_v2> reflected) {
-    program_fixture program;
-    constexpr std::string_view id = "model.rigid";
-    program.record.key = {id.data(), nullptr, static_cast<uint32_t>(id.size()), 0};
-    program.record.bindings = reflected.data();
-    program.record.binding_count = static_cast<uint32_t>(reflected.size());
-    auto table = khaoz::render::test::table(std::span{&program.record, 1});
-    if (metal) {
-        program.use_msl();
-        table.payload_kind = KHAOZ_GPU_SHADER_PAYLOAD_MSL;
-    }
-    ok(khaoz_render_programs_register(renderer, &table, nullptr, 0, nullptr));
-}
-
-khaoz::render::renderer_state& resolve(khaoz_renderer_token token) {
-    khaoz::render::renderer_state* state{};
-    ok(khaoz::render::resolve_renderer(token, state, nullptr));
-    REQUIRE(state != nullptr);
-    return *state;
-}
-
-template <typename T> T present(std::optional<T> view) {
-    if (!view)
-        throw std::runtime_error("The expected renderer asset is absent");
-    return *view;
-}
-
 void expect_stale_release(const assets_fixture& scene, khaoz_assets_kind kind, khaoz_render_resource_token token) {
     khaoz_render_refusal refusal{};
     CHECK(khaoz_assets_release(scene.renderer, token, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
@@ -150,40 +58,6 @@ void check_incompatible_layout(const assets_fixture& scene, bool metal) {
     CHECK(refusal.block_kind == KHAOZ_ASSETS_MATERIAL);
     CHECK(refusal.descriptor_value == 0);
     CHECK(material == 0);
-}
-
-struct texel_readback {
-    uint32_t mip;
-    uint32_t bytes_per_texel;
-};
-
-std::vector<std::byte> read_texels(const gfx::device& gpu, gfx::texture_handle source, const gfx::texture_desc& desc,
-                                   texel_readback request) {
-    const auto width = std::max(1u, desc.width >> request.mip);
-    const auto height = std::max(1u, desc.height >> request.mip);
-    const auto staging = gpu.create_texture({width, height, desc.format, gfx::texture_usage::staging});
-    const auto commands = gpu.create_commands();
-    const gfx::recorder recording{gpu.borrow(), commands.borrow()};
-    const gfx::texture_copy copy{width, height, request.mip};
-    recording.begin();
-    recording.copy_texture(source, staging.borrow(), &copy);
-    recording.end();
-    gpu.submit(commands.borrow());
-    REQUIRE(gpu.drain());
-
-    khaoz_gpu_texture_mapping mapping{};
-    const auto owner = gpu.borrow().id();
-    ok(khaoz_gpu_texture_try_map(owner, staging.borrow().id(), 0, KHAOZ_GPU_MAP_READ, &mapping, nullptr));
-    REQUIRE(mapping.data != nullptr);
-    const auto row_bytes = size_t{width} * request.bytes_per_texel;
-    std::vector<std::byte> bytes(row_bytes * height);
-    REQUIRE(mapping.row_pitch >= row_bytes);
-    REQUIRE(mapping.size_bytes >= (size_t{height} - 1) * mapping.row_pitch + row_bytes);
-    for (size_t row = 0; row < height; ++row)
-        std::memcpy(bytes.data() + row * row_bytes,
-                    static_cast<const std::byte*>(mapping.data) + row * mapping.row_pitch, row_bytes);
-    ok(khaoz_gpu_texture_unmap(owner, staging.borrow().id(), nullptr));
-    return bytes;
 }
 
 template <typename T, size_t N>
@@ -224,41 +98,6 @@ void check_placeholders(khaoz::render::renderer_state& state) {
     expect_texel(state, 10, r32_float, std::array{1.0f});
     expect_texel(state, 14, rgba8_unorm, std::array<uint32_t, 1>{0});
     expect_texel(state, 16, rgba16_float, std::array<uint16_t, 4>{0x3c00, 0x3c00, 0x3c00, 0x3c00});
-}
-
-constexpr auto vertices = [] {
-    std::array<std::byte, size_t{64} * 3> bytes{};
-    bytes.front() = std::byte{0x41};
-    bytes.back() = std::byte{0x28};
-    return bytes;
-}();
-constexpr auto normals = [] {
-    std::array<std::byte, size_t{12} * 3> bytes{};
-    bytes.front() = std::byte{0x73};
-    bytes.back() = std::byte{0x59};
-    return bytes;
-}();
-constexpr std::array<uint16_t, 3> indices16{0, 2, 1};
-constexpr std::array<uint32_t, 3> indices32{0, 2, 1};
-constexpr uint64_t first_mesh_key = (uint64_t{1} << 32u) | 3u;
-
-khaoz_assets_mesh_desc mesh_request(khaoz_render_resource_token material, uint32_t format = KHAOZ_GPU_INDEX_UINT16) {
-    const bool wide = format == KHAOZ_GPU_INDEX_UINT32;
-    return {sizeof(khaoz_assets_mesh_desc),
-            KHAOZ_ASSETS_DESCRIPTOR_VERSION,
-            material,
-            first_mesh_key,
-            3,
-            64,
-            vertices.data(),
-            sizeof(vertices),
-            12,
-            normals.data(),
-            sizeof(normals),
-            3,
-            wide ? static_cast<const void*>(indices32.data()) : static_cast<const void*>(indices16.data()),
-            static_cast<uint32_t>(wide ? sizeof(indices32) : sizeof(indices16)),
-            format};
 }
 
 void expect_mapped_buffer(const gfx::device& gpu, gfx::buffer_handle staging, std::span<const std::byte> bytes) {

@@ -58,7 +58,10 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_PACKED_IMAGE_CAPACITY = 36,
     KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED = 37,
     KHAOZ_RENDER_REASON_HOST_OUTPUT_DESCRIPTION = 38,
-    KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE = 39
+    KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE = 39,
+    KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_KIND = 40,
+    KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY = 41,
+    KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED = 42
 };
 
 enum khaoz_render_feature {
@@ -431,6 +434,16 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token rend
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token renderer, void* destination,
                                                                  uint32_t capacity, uint32_t* size, uint32_t kind,
                                                                  khaoz_render_refusal* refusal);
+
+/* Copies diagnostics from the last successful record on the renderer's creating thread. */
+/* Pass a null destination with zero capacity to query the size. An absent payload has size zero. */
+/* FRAME_NOT_RECORDED takes precedence over RECORDED_DIAGNOSTICS_KIND. Both leave size zero. */
+/* These and RECORDED_DIAGNOSTICS_CAPACITY set renderer, device and the requested kind in descriptor_value. */
+/* A capacity refusal returns the required size and sets expected and actual to required and supplied bytes. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_token renderer,
+                                                                         void* destination, uint32_t capacity,
+                                                                         uint32_t* size, uint32_t kind,
+                                                                         khaoz_render_refusal* refusal);
 
 /* The host retains its command list and target. The target must match the declared color formats, depth */
 /* format and sample count. The GPU backend checks compatibility when the first host-target draw records. */

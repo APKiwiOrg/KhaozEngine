@@ -778,6 +778,8 @@ from the upload, while its mesh retains its first-seen run position. A main-pass
 upload slot and breaks the visible draw span. Display lines carry pairs of 28-byte render-relative vertices and use the
 view's unjittered matrix. The post and quality blocks carry lighting, background, tone, edge and
 blit settings. Their producer revisions advance when the corresponding payload bytes change.
+The native packet registry defines accepted kinds and their shapes. The managed writer registry emits
+the version 1 blocks in wire order.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
 
 Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
@@ -786,7 +788,8 @@ the 32-bit little-endian kind and byte size followed by the payload. Offsets, ga
 are excluded. Prepare packs the first-frame upload layouts, even when the packet
 requires a feature outside that renderer's support. Record combines declared feature bits with the
 features implied by the packet settings and refuses the lowest unsupported id before recording
-any GPU commands. A raw caller must declare requirements the packet settings cannot express.
+any GPU commands. The native admission table lists settings that imply a feature and the native
+producer for each supported id. A raw caller must declare requirements the packet settings cannot express.
 Feature id 1 is reserved.
 
 Native recording clears the opaque color, normal, depth color and depth-stencil attachments, then
@@ -801,6 +804,12 @@ An inactive image has size zero. A short destination returns the capacity refusa
 kind and required and supplied byte counts. The diagnostics layouts follow the shaders.
 The model, instance and post images reuse capacity across frames. Both candidate GPU backends
 use identity clip correction, with Vulkan's negative-height viewport matching Metal's clip Y.
+
+`khaoz_render_copy_recorded_diagnostics` reads a kind from the last successful record on the
+creating thread. A null destination and zero capacity query the size. A known kind with no payload
+in that record has size zero. Before any successful record the call reports `FRAME_NOT_RECORDED`.
+After recording it refuses unknown kinds, and a short destination reports the requested kind and
+the required and supplied byte counts.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live
@@ -827,7 +836,29 @@ registration attempts every record and reports a token, GPU creation refusal or 
 refusal for each row. A host allocation refusal leaves that program available for a later retry.
 Shader entry points name the compiled payload's entry. Render3D passes `main` for Slang SPIR-V and
 adds the binary32 float-controls declaration to precise stages. It keeps the compiled MSL entry
-names and passes the stage precision options to Metal.
+names and passes the stage precision options to Metal. The graphics pipeline cache holds one entry
+per distinct request for the renderer's lifetime. A request identifies the program, variant, output
+attachments, sample count, pipeline state and any shared set 0 layout. Blit and display lines use the
+host output description from the renderer descriptor. Each pipeline assembles the reflected sets in slot order, with an empty layout for any
+intervening slot. Draws can bind several sets with their individual slot and dynamic offset.
+
+Viewport targets, framebuffer aliases and resource sets share a generation keyed by size, color and
+depth formats, sample count and optional motion, lit visibility and ambient outputs. Passes request
+framebuffers by attachment handles and sets by name, pipeline layout and bindings. A pass can also
+declare named targets sized from the viewport. Its target descriptions stay fixed for that generation.
+A generation change replaces these resources, and GPU commands retain the previous resources through
+submission completion. A pass can keep persistent textures, such as shadow atlases, in its own state.
+Each pass declares which owned handles to abandon during registry shutdown, when the GPU registry
+may already have shut down. The P1 signature uses RGBA16Float color and post pings, RGBA8 normals, R32Float raster depth and
+D32FloatS8UInt depth, all at one sample.
+
+The recorder visits frame begin, before opaque, opaque, after opaque, post chain, final blit,
+after blit, display lines and after lines in that order. A pass defines its slot, activation condition,
+target accesses, preparation and recording in its own type, then joins the pass list in
+`frame_recording_passes.cpp`. Passes in the same slot follow registration order. A read requires an
+earlier writer in the same frame. The recorder allocates the shared viewport textures, checks the
+active pass sequence, and prepares pass resources before emitting commands. Pass diagnostics are
+published after all active passes record successfully.
 
 Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
@@ -845,9 +876,13 @@ stream, the 12-byte outline-normal stream, the original GPU index width and thei
 
 The default `model.rigid` registration supplies the set 0 layout through its reflected bindings.
 An incompatible binding kind refuses material creation with `KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT`.
-Each material binds its albedo or the white default alongside the shared renderer buffers and
-placeholder textures. Real albedo maps use the clamped anisotropic wrap sampler where supported.
-Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
+Each of the 23 bindings has one producer responsible for its resource or its P1 fallback. Each
+material binds its albedo or the white default alongside the shared renderer buffers and placeholder
+textures. Asset sampling and shared binding generations determine when material sets are replaced.
+Producers publish changed set 0 bindings during preparation. The recorder refreshes material sets
+after all active passes prepare and before any pass records.
+Viewport resizing preserves material sets. Real albedo maps use the clamped anisotropic wrap sampler
+where supported. Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
 and returns a token for their previous sets and sampler. The host releases that token after the
 last submission that uses it completes.
 

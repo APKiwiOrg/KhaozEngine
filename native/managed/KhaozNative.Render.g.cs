@@ -44,6 +44,9 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED = 37,
     KHAOZ_RENDER_REASON_HOST_OUTPUT_DESCRIPTION = 38,
     KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE = 39,
+    KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_KIND = 40,
+    KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY = 41,
+    KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED = 42,
 }
 
 internal enum khaoz_render_feature
@@ -731,6 +734,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_render_copy_packed_image([NativeTypeName("khaoz_renderer_token")] ulong renderer, void* destination, [NativeTypeName("uint32_t")] uint capacity, [NativeTypeName("uint32_t *")] uint* size, [NativeTypeName("uint32_t")] uint kind, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_render_copy_recorded_diagnostics([NativeTypeName("khaoz_renderer_token")] ulong renderer, void* destination, [NativeTypeName("uint32_t")] uint capacity, [NativeTypeName("uint32_t *")] uint* size, [NativeTypeName("uint32_t")] uint kind, khaoz_render_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

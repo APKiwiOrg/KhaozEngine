@@ -806,9 +806,10 @@ The model, instance and post images reuse capacity across frames. Both candidate
 use identity clip correction, with Vulkan's negative-height viewport matching Metal's clip Y.
 
 `khaoz_render_copy_recorded_diagnostics` reads a kind from the last successful record on the
-creating thread. A null destination and zero capacity query the size. Before any successful
-record the call reports `FRAME_NOT_RECORDED`. After recording it refuses unknown kinds,
-and a short destination reports the requested kind and the required and supplied byte counts.
+creating thread. A null destination and zero capacity query the size. A known kind with no payload
+in that record has size zero. Before any successful record the call reports `FRAME_NOT_RECORDED`.
+After recording it refuses unknown kinds, and a short destination reports the requested kind and
+the required and supplied byte counts.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live
@@ -847,7 +848,8 @@ framebuffers by attachment handles and sets by name, pipeline layout and binding
 declare named targets sized from the viewport. Its target descriptions stay fixed for that generation.
 A generation change replaces these resources, and GPU commands retain the previous resources through
 submission completion. A pass can keep persistent textures, such as shadow atlases, in its own state.
-The P1 signature uses RGBA16Float color and post pings, RGBA8 normals, R32Float raster depth and
+Each pass declares which owned handles to abandon during registry shutdown, when the GPU registry
+may already have shut down. The P1 signature uses RGBA16Float color and post pings, RGBA8 normals, R32Float raster depth and
 D32FloatS8UInt depth, all at one sample.
 
 The recorder visits frame begin, before opaque, opaque, after opaque, post chain, final blit,
@@ -876,8 +878,9 @@ The default `model.rigid` registration supplies the set 0 layout through its ref
 An incompatible binding kind refuses material creation with `KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT`.
 Each of the 23 bindings has one producer responsible for its resource or its P1 fallback. Each
 material binds its albedo or the white default alongside the shared renderer buffers and placeholder
-textures. Asset sampling and shared binding generations determine when material sets are replaced
-before the opaque pass records. Producers publish changed set 0 bindings during preparation.
+textures. Asset sampling and shared binding generations determine when material sets are replaced.
+Producers publish changed set 0 bindings during preparation. The recorder refreshes material sets
+after all active passes prepare and before any pass records.
 Viewport resizing preserves material sets. Real albedo maps use the clamped anisotropic wrap sampler
 where supported. Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
 and returns a token for their previous sets and sampler. The host releases that token after the

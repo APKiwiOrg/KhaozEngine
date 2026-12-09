@@ -15,10 +15,10 @@ constexpr std::array diagnostic_payload{std::byte{0x12}, std::byte{0x34}};
 constexpr std::array fixture_readers{
     recorded_diagnostic_reader{
         diagnostic_kind,
-        [](const recorded_frame_diagnostics&) noexcept { return std::span<const std::byte>{diagnostic_payload}; }},
+        [](const recorded_frame_diagnostics& diagnostics) noexcept { return diagnostics.payload(diagnostic_kind); }},
 };
 
-enum class fixture_frame : uint8_t { successful = 1, failing = 2 };
+enum class fixture_frame : uint8_t { successful = 1, failing = 2, inactive = 3 };
 
 constexpr std::string_view image_name = "fixture.color";
 constexpr std::array<recording_target, 1> output{image_name};
@@ -57,7 +57,6 @@ class fixture_pass final : public recording_pass {
         pipeline_->bind(context.commands, std::array{gfx::graphics_set_binding{0, set_}});
         context.commands.draw(3);
         ++context.result.recorded_draw_count;
-        context.diagnostics.readers = fixture_readers;
     }
 
     void abandon() noexcept override { uniform_.abandon(); }
@@ -74,15 +73,21 @@ class after_fixture final : public recording_pass {
   public:
     after_fixture() : recording_pass(recording_slot::post_chain) {}
 
-    pass_access access(const pass_context&) const override { return {.reads = output}; }
+    pass_access access(const pass_context& context) const override {
+        return {.reads = output,
+                .active = context.frame.view.frame_index != static_cast<int64_t>(fixture_frame::inactive)};
+    }
     void prepare(pass_context& context) override { REQUIRE(context.targets.texture(image_name).id() != 0); }
 
     void record(pass_context& context) override {
         if (context.frame.view.frame_index == static_cast<int64_t>(fixture_frame::failing)) {
-            context.diagnostics.readers = {};
+            constexpr std::array pending{std::byte{0x56}};
+            context.diagnostics.publish(diagnostic_kind, pending);
             context.commands.set_framebuffer({});
         }
+        context.diagnostics.publish(diagnostic_kind, diagnostic_payload);
     }
+    void abandon() noexcept override {}
 };
 
 struct view_packet {
@@ -120,7 +125,7 @@ struct recording_fixture {
                                               {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
                                               KHAOZ_RENDER_NO_DEPTH,
                                               1};
-        renderer.recording = frame_recording{desc, std::move(passes)};
+        renderer.recording = frame_recording{desc, std::move(passes), fixture_readers};
     }
 
     void begin(int32_t size, fixture_frame frame) const {
@@ -165,6 +170,28 @@ TEST_SUITE("RenderRecordingPass") {
                 CHECK(std::ranges::equal(std::span{pixels}.subspan(4 * (size_t{description.width} + 1), 4), red));
                 previous = texture;
             }
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("AnInactiveProducerLeavesItsKindEmptyInTheNextSuccessfulRecord") {
+        khaoz::gpu::test::headless device;
+        {
+            recording_fixture fixture{device.id};
+            const auto renderer = fixture.scene.renderer;
+            const auto list = fixture.list.borrow().id();
+            const auto record_and_query = [&](fixture_frame frame) {
+                fixture.begin(6, frame);
+                khaoz_render_record_results recorded{};
+                ok(khaoz_render_record(renderer, list, 0, &recorded, nullptr));
+                fixture.submit();
+                uint32_t size{};
+                ok(khaoz_render_copy_recorded_diagnostics(renderer, nullptr, 0, &size, diagnostic_kind, nullptr));
+                return size;
+            };
+
+            REQUIRE(record_and_query(fixture_frame::successful) == diagnostic_payload.size());
+            CHECK(record_and_query(fixture_frame::inactive) == 0);
         }
         device.verify_and_close();
     }

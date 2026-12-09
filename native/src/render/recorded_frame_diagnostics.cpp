@@ -7,8 +7,19 @@
 
 namespace khaoz::render {
 
-khaoz_status recorded_frame_diagnostics::copy(recorded_diagnostics_copy output,
-                                              khaoz_render_refusal& refusal) const noexcept {
+void recorded_frame_diagnostics::publish(uint32_t kind, std::span<const std::byte> bytes) {
+    payloads_.insert_or_assign(kind, std::vector<std::byte>{bytes.begin(), bytes.end()});
+}
+
+std::span<const std::byte> recorded_frame_diagnostics::payload(uint32_t kind) const noexcept {
+    const auto entry = payloads_.find(kind);
+    if (entry == payloads_.end())
+        return {};
+    return entry->second;
+}
+
+khaoz_status recorded_frame_diagnostics::copy(recorded_diagnostics_copy output, khaoz_render_refusal& refusal,
+                                              std::span<const recorded_diagnostic_reader> readers) const noexcept {
     output.size = 0;
     refusal.descriptor_value = output.kind;
     if (!recorded) {

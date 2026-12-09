@@ -4,7 +4,9 @@
 
 #include <cstddef>
 #include <initializer_list>
+#include <map>
 #include <span>
+#include <vector>
 
 namespace khaoz::render {
 
@@ -26,9 +28,14 @@ struct recorded_diagnostics_copy {
 
 struct recorded_frame_diagnostics {
     bool recorded{};
-    std::span<const recorded_diagnostic_reader> readers{recorded_diagnostics_readers};
 
-    khaoz_status copy(recorded_diagnostics_copy output, khaoz_render_refusal& refusal) const noexcept;
+    void publish(uint32_t kind, std::span<const std::byte> bytes);
+    [[nodiscard]] std::span<const std::byte> payload(uint32_t kind) const noexcept;
+    khaoz_status copy(recorded_diagnostics_copy output, khaoz_render_refusal& refusal,
+                      std::span<const recorded_diagnostic_reader> readers) const noexcept;
+
+  private:
+    std::map<uint32_t, std::vector<std::byte>> payloads_;
 };
 
 } // namespace khaoz::render

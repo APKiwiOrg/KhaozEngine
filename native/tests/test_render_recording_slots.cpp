@@ -27,7 +27,7 @@ TEST_SUITE("RenderRecordingSlots") {
             recording_step{frame_begin, {}},
         };
         std::vector<recording_slot> recorded;
-        record_slots(steps, [](size_t) {}, [&](size_t index) { recorded.push_back(steps[index].slot); });
+        record_slots(steps, [](size_t) {}, [] {}, [&](size_t index) { recorded.push_back(steps[index].slot); });
         const std::vector expected{frame_begin, before_opaque, opaque,        after_opaque, post_chain,
                                    final_blit,  after_blit,    display_lines, after_lines};
         CHECK(recorded == expected);
@@ -42,7 +42,7 @@ TEST_SUITE("RenderRecordingSlots") {
         };
         std::vector<recording_slot> recorded;
         try {
-            record_slots(steps, [](size_t) {}, [&](size_t index) { recorded.push_back(steps[index].slot); });
+            record_slots(steps, [](size_t) {}, [] {}, [&](size_t index) { recorded.push_back(steps[index].slot); });
             FAIL("Expected a missing recording input");
         } catch (const recording_dependency_failure& failure) {
             CHECK(failure.slot == after_opaque);

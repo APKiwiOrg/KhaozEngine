@@ -73,8 +73,8 @@ if(BUILD_TESTING)
         endif()
 
         khaoz_add_doctest(render.Device.TargetPipelines 3 ${portable} --test-suite=RenderTargetPipelines)
-        khaoz_add_doctest(render.Device.MaterialGenerations 1 ${portable} --test-suite=RenderMaterialGenerations)
-        khaoz_add_doctest(render.Device.RecordingPass 2 ${portable} --test-suite=RenderRecordingPass)
+        khaoz_add_doctest(render.Device.MaterialGenerations 2 ${portable} --test-suite=RenderMaterialGenerations)
+        khaoz_add_doctest(render.Device.RecordingPass 3 ${portable} --test-suite=RenderRecordingPass)
         set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass PROPERTIES LABELS gpu-driver)
 
         khaoz_add_doctest(render.Device.Assets 11 ${portable} --test-suite=RenderAssets)

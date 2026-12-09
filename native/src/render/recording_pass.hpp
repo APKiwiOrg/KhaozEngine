@@ -34,7 +34,7 @@ class recording_pass {
     [[nodiscard]] virtual pass_access access(const pass_context& context) const = 0;
     virtual void prepare(pass_context& context) = 0;
     virtual void record(pass_context& context) = 0;
-    virtual void abandon() noexcept {}
+    virtual void abandon() noexcept = 0;
 
   private:
     recording_slot slot_;

@@ -97,7 +97,6 @@ void p1_opaque::prepare(pass_context& context) {
                            [&](auto kind) { return context.targets.attachment(kind); });
     framebuffer_ = context.targets.framebuffer(std::span{colors}.first(layout.opaque_colors().size()),
                                                context.targets.attachment(depth));
-    renderer.assets.ensure_material_sets();
 }
 
 void p1_opaque::record(pass_context& context) {

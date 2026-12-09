@@ -48,6 +48,7 @@ class p1_opaque final : public recording_pass {
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
     void record(pass_context& context) override;
+    void abandon() noexcept override {}
 
   private:
     void draw_rigid(pass_context& context) const;
@@ -81,6 +82,7 @@ class p1_tonemap final : public recording_pass {
     pass_access access(const pass_context&) const override;
     void prepare(pass_context& context) override;
     void record(pass_context& context) override;
+    void abandon() noexcept override {}
 
   private:
     const p1_frame_upload& buffers_;
@@ -96,6 +98,7 @@ class p1_edge final : public recording_pass {
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
     void record(pass_context& context) override;
+    void abandon() noexcept override {}
 
   private:
     const p1_frame_upload& buffers_;
@@ -111,6 +114,7 @@ class p1_blit final : public recording_pass {
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
     void record(pass_context& context) override;
+    void abandon() noexcept override {}
 
   private:
     const p1_frame_upload& buffers_;

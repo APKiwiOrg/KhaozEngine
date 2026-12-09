@@ -157,18 +157,21 @@ TEST_SUITE("RenderPacket") {
         constexpr uint32_t fixture_kind = 101;
         const std::array readers{
             recorded_diagnostic_reader{fixture_kind,
-                                       [](const recorded_frame_diagnostics&) noexcept {
-                                           static constexpr std::array payload{std::byte{0x12}, std::byte{0x34}};
-                                           return std::span<const std::byte>{payload};
+                                       [](const recorded_frame_diagnostics& diagnostics) noexcept {
+                                           return diagnostics.payload(fixture_kind);
                                        }},
         };
-        const recorded_frame_diagnostics diagnostics{.recorded = true, .readers = readers};
+        recorded_frame_diagnostics diagnostics;
+        diagnostics.recorded = true;
+        constexpr std::array payload{std::byte{0x12}, std::byte{0x34}};
+        diagnostics.publish(fixture_kind, payload);
         std::array destination{std::byte{0x71}};
         uint32_t size{};
         khaoz_render_refusal refusal{};
         SUBCASE("Unknown kind") {
             constexpr uint32_t unknown = 102;
-            REQUIRE(diagnostics.copy({.kind = unknown, .size = size}, refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            REQUIRE(diagnostics.copy({.kind = unknown, .size = size}, refusal, readers) ==
+                    KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_KIND);
             CHECK(refusal.descriptor_value == unknown);
             CHECK(size == 0);
@@ -176,7 +179,7 @@ TEST_SUITE("RenderPacket") {
         SUBCASE("Short destination") {
             REQUIRE(
                 diagnostics.copy({.destination = destination.data(), .capacity = 1, .kind = fixture_kind, .size = size},
-                                 refusal) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+                                 refusal, readers) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
             CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY);
             CHECK(refusal.descriptor_value == fixture_kind);
             CHECK(refusal.expected == 2);

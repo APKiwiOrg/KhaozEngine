@@ -9,8 +9,9 @@ const frame_pipeline& pass_context::pipeline(frame_pipeline_request request, con
     return pipelines.ensure(renderer.gpu, renderer.programs, renderer.resources, request, description, set_zero);
 }
 
-frame_recording::frame_recording(const khaoz_render_renderer_desc& desc, pass_list passes)
-    : outputs_(desc), passes_(std::move(passes)) {}
+frame_recording::frame_recording(const khaoz_render_renderer_desc& desc, pass_list passes,
+                                 std::span<const recorded_diagnostic_reader> readers)
+    : outputs_(desc), passes_(std::move(passes)), readers_(readers.begin(), readers.end()) {}
 
 khaoz_render_record_results frame_recording::record(renderer_state& renderer, const prepared_frame& frame,
                                                     gfx::command_handle list, gfx::framebuffer_handle target) {
@@ -19,7 +20,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     const frame_target_key key{
         static_cast<uint32_t>(frame.view.internal_width), static_cast<uint32_t>(frame.view.internal_height), {}};
     auto& targets = targets_.ensure(renderer.gpu, key);
-    auto pending = diagnostics_;
+    recorded_frame_diagnostics pending;
     pass_context context{renderer, frame, commands, target, outputs_, targets, pipelines_, pending};
 
     std::vector<recording_step> steps;
@@ -27,10 +28,10 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     for (const auto& pass : passes_)
         steps.push_back({pass->slot(), pass->access(context)});
     record_slots(
-        steps, [&](size_t index) { passes_[index]->prepare(context); },
+        steps, [&](size_t index) { passes_[index]->prepare(context); }, [&] { renderer.assets.ensure_material_sets(); },
         [&](size_t index) { passes_[index]->record(context); });
     pending.recorded = true;
-    diagnostics_ = pending;
+    diagnostics_ = std::move(pending);
     return context.result;
 }
 

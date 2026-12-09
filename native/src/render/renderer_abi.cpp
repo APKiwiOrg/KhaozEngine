@@ -409,7 +409,7 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
             khaoz_render_refusal details{};
             details.renderer = renderer;
             details.device = entry.device;
-            const auto status = entry.state->recording.diagnostics().copy(
+            const auto status = entry.state->recording.copy_diagnostics(
                 {.destination = destination, .capacity = capacity, .kind = kind, .size = *size}, details);
             if (status != KHAOZ_OK && refusal != nullptr)
                 *refusal = details;

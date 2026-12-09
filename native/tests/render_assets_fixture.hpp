@@ -1,8 +1,11 @@
 #pragma once
 
+#include "render/gfx/recorder.hpp"
 #include "render/renderer_state.hpp"
 #include "render_program_fixture.hpp"
 
+#include <algorithm>
+#include <cstring>
 #include <stdexcept>
 
 namespace khaoz::render::test {
@@ -136,6 +139,40 @@ inline khaoz_assets_mesh_desc mesh_request(khaoz_render_resource_token material,
             wide ? static_cast<const void*>(indices32.data()) : static_cast<const void*>(indices16.data()),
             static_cast<uint32_t>(wide ? sizeof(indices32) : sizeof(indices16)),
             format};
+}
+
+struct texel_readback {
+    uint32_t mip;
+    uint32_t bytes_per_texel;
+};
+
+inline std::vector<std::byte> read_texels(const gfx::device& gpu, gfx::texture_handle source,
+                                          const gfx::texture_desc& desc, texel_readback request) {
+    const auto width = std::max(1u, desc.width >> request.mip);
+    const auto height = std::max(1u, desc.height >> request.mip);
+    const auto staging = gpu.create_texture({width, height, desc.format, gfx::texture_usage::staging});
+    const auto commands = gpu.create_commands();
+    const gfx::recorder recording{gpu.borrow(), commands.borrow()};
+    const gfx::texture_copy copy{width, height, request.mip};
+    recording.begin();
+    recording.copy_texture(source, staging.borrow(), &copy);
+    recording.end();
+    gpu.submit(commands.borrow());
+    REQUIRE(gpu.drain());
+
+    khaoz_gpu_texture_mapping mapping{};
+    const auto owner = gpu.borrow().id();
+    ok(khaoz_gpu_texture_try_map(owner, staging.borrow().id(), 0, KHAOZ_GPU_MAP_READ, &mapping, nullptr));
+    REQUIRE(mapping.data != nullptr);
+    const auto row_bytes = size_t{width} * request.bytes_per_texel;
+    std::vector<std::byte> bytes(row_bytes * height);
+    REQUIRE(mapping.row_pitch >= row_bytes);
+    REQUIRE(mapping.size_bytes >= (size_t{height} - 1) * mapping.row_pitch + row_bytes);
+    for (size_t row = 0; row < height; ++row)
+        std::memcpy(bytes.data() + row * row_bytes,
+                    static_cast<const std::byte*>(mapping.data) + row * mapping.row_pitch, row_bytes);
+    ok(khaoz_gpu_texture_unmap(owner, staging.borrow().id(), nullptr));
+    return bytes;
 }
 
 } // namespace khaoz::render::test

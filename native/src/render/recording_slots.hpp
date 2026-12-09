@@ -44,8 +44,9 @@ class recording_dependency_failure final : public std::logic_error {
     const recording_target target;
 };
 
-template <typename Prepare, typename Record>
-void record_slots(std::span<const recording_step> steps, const Prepare& prepare, const Record& record) {
+template <typename Prepare, typename AfterPrepare, typename Record>
+void record_slots(std::span<const recording_step> steps, const Prepare& prepare, const AfterPrepare& after_prepare,
+                  const Record& record) {
     using enum recording_slot;
     constexpr std::array slots{frame_begin, before_opaque, opaque,        after_opaque, post_chain,
                                final_blit,  after_blit,    display_lines, after_lines};
@@ -66,6 +67,7 @@ void record_slots(std::span<const recording_step> steps, const Prepare& prepare,
     }
     for (const auto index : order)
         prepare(index);
+    after_prepare();
     for (const auto index : order)
         record(index);
 }

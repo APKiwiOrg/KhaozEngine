@@ -21,6 +21,7 @@ pass_list production_passes() {
 
 } // namespace
 
-frame_recording::frame_recording(const khaoz_render_renderer_desc& desc) : frame_recording(desc, production_passes()) {}
+frame_recording::frame_recording(const khaoz_render_renderer_desc& desc)
+    : frame_recording(desc, production_passes(), recorded_diagnostics_readers) {}
 
 } // namespace khaoz::render

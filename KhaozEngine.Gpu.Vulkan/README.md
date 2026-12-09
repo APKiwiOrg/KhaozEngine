@@ -274,7 +274,8 @@ provider therefore calls `vkCreateDevice` through the pointer `vkGetInstanceProc
 records no device and each entry point resolves through the instance. An instance-level pointer dispatches on
 the device handle passed to it, which is correct for every device of the instance. A lookup through a
 destroyed device reads freed memory inside the loader. On hosted Windows lavapipe that crashed the test host
-at the first device created after another device on the same instance had gone.
+at the first use of an unresolved entry point after the last created device had gone, either while creating
+the next device or in the middle of a frame on another one.
 
 **One graphics queue.** No transfer queue and no async compute. The graphics family must also present on the
 windowed path, and a device whose graphics family cannot present is refused with a named reason and routed

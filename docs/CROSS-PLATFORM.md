@@ -715,8 +715,9 @@ takes the newest successful Product CI stage with the checkout's native inputs.
 Each shard runs the managed control twice, on its own runner, with the page heap armed for
 `testhost.exe` through Image File Execution Options. The `full` job gives every allocation its own
 guarded page, so the process faults at the first read or write of freed or overrun memory. It runs
-the suite many times slower. The `standard` job checks each block when it is freed and runs near
-normal speed. Both collect a full crash dump with `--blame-crash`.
+the suite many times slower. The `standard` job is the cheaper mode. It checks each block when the
+block is freed, so it reports an overrun late and does not see a read of freed memory. Both collect
+a full crash dump with `--blame-crash`.
 
 `scripts/windows-page-heap.ps1` then reads each dump with `cdb` and writes the report to the
 `vulkan-headless-page-heap-<heap>-<scope>` artifact and the job log. A .NET crash dump has no

@@ -29,7 +29,7 @@ run() { # runs the plan with the remaining args, echoes the exit code
   _rc=0; python3 "$PLAN" "$@" > "$OUTFILE" 2>&1 || _rc=$?; echo "$_rc"
 }
 
-LEGS='[{"os":"macos-26","backend":"metal-native","fullSuite":"always"},{"os":"windows-latest","backend":"direct3d11-native","fullSuite":"scheduled"},{"os":"ubuntu-latest","backend":"vulkan-native","fullSuite":"scheduled"}]'
+LEGS='[{"os":"macos-26","backend":"metal-native","fullSuite":"landing"},{"os":"windows-latest","backend":"direct3d11-native","fullSuite":"scheduled"},{"os":"ubuntu-latest","backend":"vulkan-native","fullSuite":"scheduled"}]'
 
 expand() { # event, bake, render filter. Echoes "<matrix entries> <sharded backends>"
   printf '%s' "$LEGS" | EVENT=$1 BAKE=$2 RENDER_FILTER=$3 python3 "$PLAN" expand 2>/dev/null > "$OUTFILE"
@@ -42,16 +42,30 @@ primaries = {e["backend"] for e in matrix if e["primary"] == "1"}
 assert len(primaries) == 3 and sum(e["primary"] == "1" for e in matrix) == 3, "one primary entry per leg"
 assert all(e["shard"] in ("", "rest") for e in matrix if e["primary"] == "1"), "only rest is primary when sharded"
 print(len(matrix), ",".join(s["backend"] for s in sharded) or "none")
+print(",".join(sorted({e["backend"] for e in matrix if e.get("testFilter") == "Category!=LiveSocket&Category!=Diagnostic"})) or "none",
+      ",".join(sorted({e["backend"] for e in matrix if e.get("testFilter") == "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic"})) or "none",
+      len(json.loads(lines["sync"])))
 PY
 }
 
 echo "expand: which triggers shard which legs"
-check "push keeps Metal's full suite on one job" "3 none"    "$(expand push false '')"
-check "pull_request matches push"           "3 none"          "$(expand pull_request false '')"
-check "dispatch shards all three"           "23 metal-native,direct3d11-native,vulkan-native" "$(expand workflow_dispatch false '')"
-check "schedule matches dispatch"           "23 metal-native,direct3d11-native,vulkan-native" "$(expand schedule false '')"
-check "a bake shards nothing"               "3 none"          "$(expand workflow_dispatch true '')"
-check "a render filter shards nothing"      "3 none"          "$(expand workflow_dispatch false 'FullyQualifiedName~Golden')"
+# Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
+full='direct3d11-native,metal-native,vulkan-native'
+scheduled='direct3d11-native,vulkan-native'
+check "push keeps Metal's full suite on one job" "3 none
+metal-native $scheduled 0" "$(expand push false '')"
+check "pull request runs only goldens" "3 none
+none $full 0" "$(expand pull_request false '')"
+check "merge group shards Metal only" "6 metal-native
+metal-native $scheduled 0" "$(expand merge_group false '')"
+check "dispatch shards all three" "23 metal-native,direct3d11-native,vulkan-native
+$full none 1" "$(expand workflow_dispatch false '')"
+check "schedule matches dispatch" "23 metal-native,direct3d11-native,vulkan-native
+$full none 1" "$(expand schedule false '')"
+check "a bake shards nothing" "3 none
+$full none 0" "$(expand workflow_dispatch true '')"
+check "a render filter shards nothing" "3 none
+none none 1" "$(expand workflow_dispatch false 'FullyQualifiedName~Golden')"
 
 echo "expand: native renderer dispatch"
 native_matrix() {

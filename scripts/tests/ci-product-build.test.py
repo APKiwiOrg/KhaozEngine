@@ -644,7 +644,10 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     legs_job = selector.split('\n  vulkan-stage:\n', 1)[0]
     pick = textwrap.dedent(legs_job.split('      - id: pick\n', 1)[1].split('        run: |\n', 1)[1])
     output = scratch / 'gpu-leg-output'
-    for event in ('pull_request', 'merge_group'):
+    for event, metal_shards in (
+        ('pull_request', {''}),
+        ('merge_group', {'rest', 'projects-1', 'render-1', 'render-2'}),
+    ):
         output.write_text('')
         subprocess.run(
             ['bash', '-c', pick],
@@ -654,9 +657,15 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
         )
         values = dict(line.split('=', 1) for line in output.read_text().splitlines())
         rows = json.loads(values['matrix'])['include']
-        assert sorted(row['backend'] for row in rows) == ['direct3d11-native', 'metal-native', 'vulkan-native']
-        assert all(row['shard'] == '' and row['primary'] == '1' for row in rows)
-        assert values['sharded'] == '[]' and values['sync'] == '[]' and values['candidate'] == 'false'
+        metal = [row for row in rows if row['backend'] == 'metal-native']
+        software = [row for row in rows if row['backend'] != 'metal-native']
+        assert len(metal) == len(metal_shards) and {row['shard'] for row in metal} == metal_shards, event
+        assert all(row['full'] == (event == 'merge_group') for row in metal), event
+        assert {row['backend'] for row in software} == {'direct3d11-native', 'vulkan-native'}
+        assert len(software) == 2 and all(row['shard'] == '' and not row['full'] for row in software), event
+        assert [row['backend'] for row in json.loads(values['sharded'])] == (
+            ['metal-native'] if event == 'merge_group' else []), event
+        assert values['sync'] == '[]' and values['candidate'] == 'false'
         assert set(json.loads(values['physics-rids'])) == {'linux-x64', 'osx-arm64', 'win-x64'}, event
 
 

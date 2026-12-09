@@ -407,7 +407,7 @@ class ReceiptTests(unittest.TestCase):
 class MatrixTests(unittest.TestCase):
     def test_github_dispatch_keeps_provider_runs_separate(self):
         plan = Path(__file__).resolve().parents[1] / "gpu-test-shards.py"
-        metal = {"os": "macos-26", "backend": "metal-native", "runner": "macos-26", "fullSuite": "always"}
+        metal = {"os": "macos-26", "backend": "metal-native", "runner": "macos-26", "fullSuite": "landing"}
         vulkan = {"os": "ubuntu-latest", "backend": "vulkan-native", "runner": "ubuntu-latest",
                   "fullSuite": "scheduled"}
         for event, mode, providers in (

@@ -778,6 +778,8 @@ from the upload, while its mesh retains its first-seen run position. A main-pass
 upload slot and breaks the visible draw span. Display lines carry pairs of 28-byte render-relative vertices and use the
 view's unjittered matrix. The post and quality blocks carry lighting, background, tone, edge and
 blit settings. Their producer revisions advance when the corresponding payload bytes change.
+The native packet registry defines accepted kinds and their shapes. The managed writer registry emits
+the version 1 blocks in wire order.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
 
 Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
@@ -786,7 +788,8 @@ the 32-bit little-endian kind and byte size followed by the payload. Offsets, ga
 are excluded. Prepare packs the first-frame upload layouts, even when the packet
 requires a feature outside that renderer's support. Record combines declared feature bits with the
 features implied by the packet settings and refuses the lowest unsupported id before recording
-any GPU commands. A raw caller must declare requirements the packet settings cannot express.
+any GPU commands. The native admission table lists settings that imply a feature and the native
+producer for each supported id. A raw caller must declare requirements the packet settings cannot express.
 Feature id 1 is reserved.
 
 Native recording clears the opaque color, normal, depth color and depth-stencil attachments, then
@@ -801,6 +804,11 @@ An inactive image has size zero. A short destination returns the capacity refusa
 kind and required and supplied byte counts. The diagnostics layouts follow the shaders.
 The model, instance and post images reuse capacity across frames. Both candidate GPU backends
 use identity clip correction, with Vulkan's negative-height viewport matching Metal's clip Y.
+
+`khaoz_render_copy_recorded_diagnostics` reads a kind from the last successful record on the
+creating thread. A null destination and zero capacity query the size. Before any successful
+record the call reports `FRAME_NOT_RECORDED`. After recording it refuses unknown kinds,
+and a short destination reports the requested kind and the required and supplied byte counts.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live

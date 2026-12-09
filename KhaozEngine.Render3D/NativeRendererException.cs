@@ -48,6 +48,9 @@ public enum NativeRendererRefusal
     HostOutputDescription,
     HostTargetMismatch,
     RecordGpuFailure,
+    RecordedDiagnosticsKind,
+    RecordedDiagnosticsCapacity,
+    FrameNotRecorded,
 }
 
 /// <summary>The host framebuffer field that differs from the native renderer's declaration.</summary>
@@ -111,6 +114,7 @@ public sealed class NativeRendererException : InvalidOperationException
     public uint? AssetGpuReason { get; internal init; }
     public uint? PacketBlockIndex { get; internal init; }
     public uint? PackedImageKind { get; internal init; }
+    public uint? RecordedDiagnosticsKind { get; internal init; }
     public uint? PacketBlockKind { get; internal init; }
     public ulong? Expected { get; internal init; }
     public ulong? Actual { get; internal init; }

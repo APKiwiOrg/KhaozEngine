@@ -5,6 +5,7 @@ endif()
 add_library(khaoz_render_objects OBJECT
     asset_store.cpp
     assets_abi.cpp
+    frame_feature_admission.cpp
     frame_packet.cpp
     frame_packers.cpp
     frame_pipelines.cpp
@@ -12,6 +13,7 @@ add_library(khaoz_render_objects OBJECT
     frame_targets.cpp
     rigid_packer.cpp
     program_table.cpp
+    recorded_frame_diagnostics.cpp
     renderer_abi.cpp
     resource_registry.cpp
     rigid_resources.cpp
@@ -58,7 +60,7 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.Assets 11 ${portable} --test-suite=RenderAssets)
         set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
-        khaoz_add_doctest(render.Device.FramePacket 10 ${portable} --test-suite=RenderPacket)
+        khaoz_add_doctest(render.Device.FramePacket 14 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 1 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-case=DestroyReleasesPreparedFrameAllocations)
         khaoz_add_doctest(render.Device.Gfx 5 ${portable} --test-suite=RenderGfx)

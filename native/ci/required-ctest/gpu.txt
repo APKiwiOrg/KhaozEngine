@@ -2,6 +2,7 @@ gpu.Abi.DescriptorSize
 gpu.Abi.TimestampNormalizationAccountsForWidthWrapAndRejectsCumulativeOverflow
 gpu.Abi.DeviceDescribeRejectsShortOutputWithoutWriting
 gpu.Abi.DeviceDescribeRejectsWrongOutputVersionWithoutWriting
+gpu.Abi.CapabilityDescriptionV4PreservesRefusedOutput
 gpu.Abi.DescriptorVersion
 gpu.Abi.DeviceFrameSettingsValidateTheExtendedDescriptor
 gpu.Abi.InvalidDevice
@@ -112,6 +113,7 @@ gpu.Abi.WindowSelectorDeclineIgnoresAnOtherwiseRejectedName
 gpu.Abi.WindowDeviceDestroyRequiresTheOwnerThread
 gpu.Abi.WindowOpenUnwindsTheDeviceSurfaceInstanceAndLease
 gpu.Device.HeadlessDevice
+gpu.Device.DeviceDescriptionReportsVulkanBackend
 gpu.Device.BufferTransfer
 gpu.Device.WrongOwner
 gpu.Device.StaleHandle

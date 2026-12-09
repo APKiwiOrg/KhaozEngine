@@ -3772,21 +3772,13 @@ run the suite again after standing the last one down. #621 is that lesson arrivi
 arming the layer on the INCUMBENT, where the first three had already been stood down, and it cost a bisection
 rather than a reading because nothing in the abort names a test.
 
-**Tier two costs a second thing M-T7 does not mention, and it is not validation errors: it moves TIMING and it
-forbids a capture.** Two rows fell out of the first armed deep-tier run and neither is a defect.
+The counter wiring test in `MetalCountersAndHeaderGpuTests` holds command completion on a shared event until
+the uniform ring wraps and starts its segment wait. The device write defers patches across that same held
+submission window, so the backpressure and deferral counters have discriminating values under every tier.
 
-- `MetalCountersAndHeaderGpuTests` provokes a CPU-versus-GPU race on purpose, because the four identity
-  assertions on the backpressure pair only discriminate once that pair has MOVED. Under in-shader bounds
-  checking, 512 recordings never make a single claim wait: the GPU retires every buffer before the CPU wraps
-  onto its segment. The row then fails on its own provocation rather than on the wiring it exists to check,
-  which is the least useful shape a failure can take, so it stands down for the shader rung alone and runs on
-  every other trigger.
-- **A GPU-trace capture and in-shader validation cannot share a process**, which is measured here and is not
-  written down anywhere Apple says so. With `MTL_CAPTURE_ENABLED=1` alone, and with it beside
-  `MTL_DEBUG_LAYER=1`, `startCapture` succeeds and the bundle is written. Add `MTL_SHADER_VALIDATION=1` and
-  `MTLCaptureManager` still reports the GPU-trace destination as SUPPORTED while `startCapture` returns false,
-  which is exactly the guard-versus-start disagreement that row's assertion exists to catch, fired by a
-  platform fact.
+**A GPU-trace capture and in-shader validation cannot share a process.** With `MTL_CAPTURE_ENABLED=1` alone or
+with `MTL_DEBUG_LAYER=1`, `startCapture` writes the bundle. Adding `MTL_SHADER_VALIDATION=1` leaves
+`MTLCaptureManager` reporting the GPU-trace destination as supported, but `startCapture` returns false.
 
 **So the capture variable's trigger is the INVERSE of tier two's rather than the same one**, which also
 corrects the reason row 16 gave for restricting it: cost. There is none to speak of. The full assembly runs

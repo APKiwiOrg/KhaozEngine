@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using KhaozEngine.Native.Interop;
@@ -94,13 +93,6 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
 
     public void ResizeSwapchain(uint w, uint h) { }
     public void Present() => RequireLive();
-
-    internal MetalCandidateOperationUnsupportedException Unsupported(MetalCandidateOperationRefusal reason,
-        [CallerMemberName] string command = "")
-    {
-        RequireLive();
-        return new(reason, command);
-    }
 
     internal void RequireLive() => _ = RequireHandle();
 

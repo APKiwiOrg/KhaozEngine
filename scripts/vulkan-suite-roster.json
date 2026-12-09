@@ -40,6 +40,10 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.ManyPointLightsGpuTests.AnOverflowedClusterFallsBackToTheCompleteQueueWithoutLosingLight"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests.ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt"
       ]
     ],
     "render-9": [
@@ -127,6 +131,20 @@
       ]
     ]
   },
+  "required_theory_rows": {
+    "render-8": [
+      {
+        "assembly": "KhaozEngine.Render.Tests",
+        "method": "KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests.ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt",
+        "suffixes": [
+          "(gpuSkinning: False, resolve: False)",
+          "(gpuSkinning: False, resolve: True)",
+          "(gpuSkinning: True, resolve: False)",
+          "(gpuSkinning: True, resolve: True)"
+        ]
+      }
+    ]
+  },
   "positive": [
     [
       "KhaozEngine.Render.Tests",
@@ -143,6 +161,10 @@
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.GpuReadbackRingGpuTests.Three_slots_cycle_through_six_frames_without_a_device_wait"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests.ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt"
     ],
     [
       "KhaozEngine.Gpu.Vulkan.Tests",
@@ -364,8 +386,7 @@
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.Every_text_table_takes_its_times_from_the_one_operation_clock",
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.Recorded_chunks_prove_an_empty_base_when_the_pack_lost_its_manifests_until_the_registry_moves",
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.The_version_2_check_accepts_a_mismatch_only_when_another_host_already_moved_the_version_past_2",
-        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.ValidateOnly_refuses_version_3_naming_the_migration_and_writes_nothing",
-        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Dispose"
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.ValidateOnly_refuses_version_3_naming_the_migration_and_writes_nothing"
       ]
     },
     {
@@ -414,25 +435,6 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument",
         "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Render.Tests",
-      "reason": "the VulkanNative device reports SupportedMsaaSampleCounts = One, without the 4 this test asks for, so AntiAliasing.ResolveFor would downgrade the request and the test would measure a different sample count",
-      "provider": "candidate",
-      "requires_missing_msaa": true,
-      "methods": [
-        "KhaozEngine.Tests.Gpu.MsaaPostFxaaGpuTests.PostFilterRunsAfterMultisampleResolveAndPreservesColor",
-        "KhaozEngine.Tests.Gpu.MsaaResolveTargetGoldenTests.Golden3D_MsaaResolvedDepthAndNormalCarryTheSameFrameTheSingleSamplePathDoes",
-        "KhaozEngine.Tests.Gpu.PreservingResolveGoldenTests.GoldenMsaaPreservingResolveSurvivesFurtherDrawingAndTheFinalResolve",
-        "KhaozEngine.Tests.Gpu.TemporalAcceptanceRigGpuTests.On_the_fence_pan_raw_flips_cannot_tell_msaa_from_aliasing_and_the_temporal_error_can",
-        "KhaozEngine.Tests.Gpu.TemporalConvergedStabilityGpuTests.A_slow_pan_over_thin_geometry_flickers_less_than_Msaa4x_once_UltraPerformance_converges",
-        "KhaozEngine.Tests.Gpu.TemporalConvergedStabilityGpuTests.A_slow_pan_over_thin_geometry_on_a_wall_flickers_less_than_Msaa4x_once_UltraPerformance_converges",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryFlickersLessThanMsaa4xAtNative",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryFlickersLessThanMsaa4xAtQuality",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryOnAWallFlickersLessThanMsaa4xAtNative",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryOnAWallFlickersLessThanMsaa4xAtQuality",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.TheMotionClarityTablePrintsEveryRun"
       ]
     },
     {

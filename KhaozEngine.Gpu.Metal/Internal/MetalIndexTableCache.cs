@@ -57,16 +57,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// compare against rather than the number of programs compiled.</summary>
         internal int Count => _tables.Count;
 
-        /// <summary>
-        /// The canonical instance for <paramref name="table"/>'s content: <paramref name="table"/> itself the
-        /// first time that content is seen, and the instance an earlier program produced every time after.
-        /// <para>
-        /// CALLED AT SHADER-SET CREATION AND NOWHERE ELSE, which is where the table is BUILT (2.2b, pin 6). The
-        /// table is a property of the emission, so a pipeline references the one its shader set already carries
-        /// and nothing is rebuilt or re-canonicalised at pipeline creation. Deduplicating anywhere later would
-        /// mean two shader sets could hand out two instances of one content before anyone asked.
-        /// </para>
-        /// </summary>
+        /// <summary>Canonicalizes a declared or linked binding table for this device.</summary>
         internal MetalShaderIndexTable Canonical(MetalShaderIndexTable table)
         {
             ArgumentNullException.ThrowIfNull(table);

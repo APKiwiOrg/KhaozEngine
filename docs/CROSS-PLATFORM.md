@@ -583,6 +583,10 @@ Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-nat
 The candidate runs the headless Render and TileEdit comparison cases declared in
 `scripts/metal-suite-roster.json`.
 
+The render shards require the bundled Fine history, frozen resolve history, gather and load bits,
+materialized visibility, lock arithmetic and precise vertex cases for both providers. The roster pins
+the theory rows so a matching discovery and execution census still fails if a required case disappears.
+
 For the first textured checker, use `renderTestFilter=FullyQualifiedName~Golden3D_TexturedMesh` with
 `bake=false`. The checker uses its regular two frames, readback and 0.01 tolerance.
 The candidate reports failures at the operations it still refuses.
@@ -650,6 +654,47 @@ change colour, F11 to toggle borderless fullscreen and Escape to close. Move the
 monitors or change the display's refresh or scaling while it runs. Record the active driver, adapter and
 validation state with the receipt. [Vulkan host lease and support boundary](../KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
 
+### Dedicated hosted headless qualification
+
+Dispatch Product CI on the integration branch first. When it succeeds, dispatch these
+`cross-platform-gpu.yml` routes on the same branch and commit. Set `productCiRunId` to the
+successful Product CI dispatch run ID for both headless Vulkan routes. The Vulkan stage job
+authenticates that run and attempt, then requires the package checkout and RID stage to match
+the dispatch commit and tree.
+
+| `legs` | Runner | Evidence |
+| --- | --- | --- |
+| `vulkan-headless-linux-arm64` | `ubuntu-26.04-arm` | Both Vulkan providers on pinned lavapipe against the committed Vulkan grids |
+| `vulkan-headless-windows` | `windows-latest` x64 | Both Vulkan providers on pinned Windows lavapipe against a managed reference |
+| `metal-packed-macos-15` | `macos-15` ARM64 | Headless C++ Metal from the exact Product CI Native package |
+
+The routes each have their own run group. They select full qualification independently of the
+ordinary provider, bake, tier and test filter inputs. Vulkan uses the existing strict shards
+and sync subset. Each shard builds once and launches the providers in separate processes.
+The run requires both provider probes, the fixture-free candidate contracts, the exact
+discovery and TRX case census, the approved skip policy and clean validation receipts. Each
+`vulkan-headless-<rid>-<scope>` artifact carries the provider and paired receipts, audit,
+provisioning log and TRX. The receipts agree on the adapter, driver and loader and layer
+digests. The candidate uses the qualified stage in `vulkan-headless-native-<rid>`.
+
+The Windows reference job renders with the managed provider into a scratch directory.
+The elevated Windows loader selects the pinned lavapipe ICD and validation layer through the
+64-bit registry. The bake and each suite shard require a loader witness that observes the
+pinned driver and layer before running with the same registry selection. Each job restores the
+previous registry values after the command and archives the witness log.
+
+The `vulkan-headless-windows-reference` artifact freezes and hashes every Vulkan grid and
+identifies its source tree and driver. The bake also publishes the manifest and managed
+suite receipt digests from the original files. Each shard verifies both digests and the grids
+before comparing and rechecks them when writing its paired receipt. The Vulkan-only test
+override selects the scratch or downloaded grid directory for the bake and comparison.
+
+`metal-packed-macos-15` requires a Product CI package produced from the same integration tree.
+Its receipt identifies the producer run and attempt, uploaded package and stage, Native and
+Metal nupkg digests, and the app-local dylib loaded by the candidate. The clean consumer links
+to the exact Native package, opens a validation device, compiles Metal shaders, draws a
+triangle, reads all 16 pixels as exact green RGBA8 and disposes with no device loss.
+
 ### Vulkan provider comparison
 
 For Vulkan comparison, set `vulkanImplementation` to `control`, `candidate` or `both`.
@@ -675,11 +720,13 @@ Discovery records each assembly, test method, full xUnit name and VSTest case ID
 The receipt matches those fields against the TRX and requires distinct execution IDs. Theories
 use serializable discovery arguments, including stable case names for fixtures built during execution.
 The WorldMap GUI consumer tests use stock registration in both arms and the receipt lists them as
-control-only. The comparison roster names required GPU facts and exact assembly, method and
-reason triples for permitted skips, including the candidate's 4x MSAA skips and its scene shader
-reuse checks, which read control shader caches the C++ candidates do not expose. A filed control
-validation finding is reported against its issue only for the named test and VUID within the recorded
-count limit. An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
+control-only. Both Vulkan providers must report completion fences and 4x MSAA on the pinned adapter.
+The render-8 roster declares all four steady temporal allocation cases. Each provider must discover
+and pass every case, with the same VSTest case ID in its discovery and TRX. The comparison roster
+names the exact assembly, method and reason triples for permitted skips. The candidate's scene
+shader reuse skips cover checks that read control shader caches. A filed control validation finding
+is reported against its issue only for the named test and VUID within the recorded count limit.
+An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
 census fails the receipt and the shard check. The failed test boundary preserves typed refusals
 through exception wrappers and MapEditor render results. Each candidate failure records its first
 typed refusal and wrapper chain. The roster uses the first producer after skipping declared

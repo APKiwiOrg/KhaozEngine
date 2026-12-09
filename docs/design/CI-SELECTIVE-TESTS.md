@@ -373,6 +373,15 @@ checked out the exact synthetic merge for the same PR number, head and base. Mis
 or a changed base makes the workflow evaluate Scope and any selected tests again. Both lookups
 refresh the run history before using a prior verdict and reject incomplete or changed evidence.
 
+## Dispatch-only GPU qualification
+
+Product CI calls the ordinary GPU matrix for pull requests. The hosted headless Vulkan and
+packed Metal qualification routes run only through their own `cross-platform-gpu.yml` dispatch
+selections. The full PR verdict allows each of their skipped caller jobs by display name through
+`FULL_PR_NON_TEST_SKIPS`. The Product CI tooling fixture checks that this list covers every
+dispatch-only caller job. Route inputs and receipts are documented in the
+[cross-platform guide](../CROSS-PLATFORM.md#dedicated-hosted-headless-qualification).
+
 ## As implemented
 
 `KhaozEngine.TestSupport` ended dependency-free: zero `ProjectReference`s, not even the `Primitives`

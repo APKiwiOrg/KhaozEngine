@@ -4,6 +4,7 @@
 import argparse
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+import hashlib
 from http.client import parse_headers
 import json
 import os
@@ -299,6 +300,8 @@ def same_repository(metadata):
 def matches_run(metadata, run):
     expected = {"id": run["databaseId"], "head_sha": run["headSha"], "event": run["event"],
                 "path": f".github/workflows/{WORKFLOW}", "status": "completed", "conclusion": "success"}
+    if "headBranch" in run:
+        expected["head_branch"] = run["headBranch"]
     return all(metadata.get(key) == value for key, value in expected.items()) and same_repository(metadata)
 
 
@@ -572,6 +575,8 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
                           attempt=pack_job["run_attempt"],
                           rid_artifacts={name: {"id": artifact_id, "sha256": digest}
                                          for name, (artifact_id, digest) in artifacts.items()})
+        if rid == "osx-arm64":
+            provenance["package_archive"] = {"id": package_artifact[0], "sha256": package_artifact[1]}
     return match
 
 
@@ -594,12 +599,30 @@ def named_stage_inputs(run, scratch, native_inputs):
     return match
 
 
+def qualified_package(scratch, destination, rid, entry, origin):
+    directory = scratch / "package"
+    package = directory / "feed" / destination.name
+    verify = runpy.run_path(str(NATIVE_SCRIPTS / "check-native-package.py"))["verify_receipt"]
+    verify(package, directory / "receipt.json", origin)
+    asset = f"runtimes/{rid}/native/{LIBRARIES[rid]}"
+    with ZipFile(package) as archive:
+        packaged = archive.read(asset)
+    if len(packaged) != entry["library"]["size"] or hashlib.sha256(packaged).hexdigest() != entry["library"]["sha256"]:
+        raise ValueError("The packaged image differs from the qualified RID stage")
+    return package
+
+
 def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, native=NATIVE, gpu_suite=None,
-                 physics_qualification=None):
-    merged = merged_heads(source["native_inputs"], native)
-    for run in successful_runs():
-        if not trusted_run(run, native) or not producer_candidate(run, source["native_inputs"], native, merged):
-            continue
+                 physics_qualification=None, gpu_package=None, gpu_product_run=None):
+    if gpu_product_run:
+        run_id, branch = gpu_product_run
+        runs = [{"databaseId": run_id, "headSha": source["commit"], "headBranch": branch,
+                 "event": "workflow_dispatch"}]
+    else:
+        merged = merged_heads(source["native_inputs"], native)
+        runs = (run for run in successful_runs() if trusted_run(run, native)
+                and producer_candidate(run, source["native_inputs"], native, merged))
+    for run in runs:
         run_id = run["databaseId"]
         pull_request = run["event"] == "pull_request"
         cache.parent.mkdir(parents=True, exist_ok=True)
@@ -616,6 +639,8 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
                 if match is None:
                     continue
                 inventory, origin = match
+                if gpu_product_run and origin != source:
+                    continue
                 if rid is None:
                     stage = scratch / "verified"
                     merge = runpy.run_path(str(NATIVE_SCRIPTS / "check-stage.py"))["merge"]
@@ -627,6 +652,11 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
                     expected = {rid: inventory[rid]}
                 if read_inventory(stage) != expected:
                     raise ValueError("RID parts differ from the Product CI package inventory")
+                package = None
+                if gpu_package:
+                    if origin["tree"] != source["tree"]:
+                        continue
+                    package = qualified_package(scratch, gpu_package, rid, inventory[rid], origin)
                 if rid is None:
                     check_stage(stage, domains, source)
             except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError):
@@ -642,23 +672,33 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
                 validate(cache, domains, {rid} if rid else set(LIBRARIES), source, native=native)
             if gpu_suite:
                 suite_rid, output = gpu_suite
+                if gpu_product_run:
+                    provenance["branch"] = run["headBranch"]
+                if package:
+                    provenance["package"] = {"name": package.name, "sha256": sha256(package)}
+                    shutil.copyfile(package, gpu_package)
                 receipt = qualification(suite_rid, inventory[suite_rid], source, provenance)
                 output.write_text(json.dumps(receipt, indent=2) + "\n")
             if physics_qualification:
                 receipt = qualification(rid, inventory[rid], source, provenance)
                 physics_qualification.write_text(json.dumps(receipt, indent=2) + "\n")
             return cache
+    if gpu_product_run:
+        raise StageUnavailable(f"Product CI run {run_id} cannot qualify {branch} at {source['commit']}.")
+    if gpu_package:
+        raise StageUnavailable(f"No successful Product CI run has the requested package for tree {source['tree']}.")
     raise StageUnavailable(f"No successful Product CI run has an available stage for {source['native_inputs']}.")
 
 
-def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None):
+def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_package=None, gpu_product_run=None):
     source = pack_source_identity()
     domains = domain_set(subprocess.check_output(
         [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
     ).strip())
     if hosted_only:
         destination = Path(tempfile.mkdtemp(prefix="verified-native-stage-")) / "stage"
-        return hosted_stage(destination, domains, source, verify_repository=True, gpu_suite=gpu_suite, rid=rid)
+        return hosted_stage(destination, domains, source, verify_repository=True, gpu_suite=gpu_suite, rid=rid,
+                            gpu_package=gpu_package, gpu_product_run=gpu_product_run)
     if explicit:
         return check_stage(Path(explicit).resolve(strict=True), domains, source)
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -690,6 +730,9 @@ def main():
     parser.add_argument("--gpu-suite-rid", choices=LIBRARIES)
     parser.add_argument("--gpu-suite-qualification", type=Path)
     parser.add_argument("--single-rid", action="store_true", help="Download only the GPU suite's verified RID part")
+    parser.add_argument("--gpu-suite-package", type=Path, help="Keep the matching verified Native nupkg at this path")
+    parser.add_argument("--gpu-suite-product-run", nargs=2, metavar=("RUN_ID", "BRANCH"),
+                        help="Require this successful Product CI dispatch and exact checkout")
     args = parser.parse_args()
     stage = args.current_physics_stage or args.retained_physics_stage
     if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.physics_qualification
@@ -704,6 +747,14 @@ def main():
     gpu_suite = (args.gpu_suite_rid, args.gpu_suite_qualification) if args.gpu_suite_rid else None
     if args.single_rid and gpu_suite is None:
         parser.error("--single-rid requires GPU suite qualification")
+    if args.gpu_suite_package and (not args.single_rid or args.gpu_suite_rid != "osx-arm64"):
+        parser.error("The GPU package output requires a single qualified osx-arm64 stage")
+    gpu_product_run = None
+    if args.gpu_suite_product_run:
+        run_id, branch = args.gpu_suite_product_run
+        if not args.single_rid or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id) or not branch:
+            parser.error("A Product CI run requires a run ID, branch and single qualified GPU stage")
+        gpu_product_run = (int(run_id), branch)
     explicit = os.environ.get("KHAOZ_NATIVE_STAGE")
     if args.physics_qualification and (explicit or args.allow_local_build or args.allow_ci_build):
         parser.error("Physics qualification requires a Product CI stage")
@@ -726,7 +777,8 @@ def main():
                 return error.code
         else:
             stage = resolve(explicit, hosted_only=args.hosted_only, gpu_suite=gpu_suite,
-                            rid=args.gpu_suite_rid if args.single_rid else None)
+                            rid=args.gpu_suite_rid if args.single_rid else None, gpu_package=args.gpu_suite_package,
+                            gpu_product_run=gpu_product_run)
             print(stage.as_posix())
     except GitHubTransientFailure as error:
         print(f"native-stage: {error}", file=sys.stderr)

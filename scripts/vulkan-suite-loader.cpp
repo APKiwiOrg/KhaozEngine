@@ -1,19 +1,25 @@
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 
-#include <array>
 #include <atomic>
 #include <bit>
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <dlfcn.h>
-#include <limits.h>
+#include <filesystem>
+#include <string>
 #include <type_traits>
-#include <unistd.h>
 #include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
 
 namespace {
 thread_local int purpose;
@@ -21,32 +27,58 @@ thread_local int mode;
 thread_local int64_t session;
 std::atomic_uint64_t next_teardown{1};
 
+#if defined(_WIN32)
+std::wstring environment_path(const wchar_t* name) {
+    const auto size = GetEnvironmentVariableW(name, nullptr, 0);
+    if (size == 0) return {};
+    std::wstring path(size, L'\0');
+    const auto length = GetEnvironmentVariableW(name, path.data(), size);
+    if (length == 0 || length >= size) return {};
+    path.resize(length);
+    return path;
+}
+#endif
+
 template<class T> uintptr_t id(T handle) {
     if constexpr (std::is_pointer_v<T>) return reinterpret_cast<uintptr_t>(handle);
     else return static_cast<uintptr_t>(handle);
 }
 
-void* system_library() {
-    static void* library = [] {
+auto system_library() {
+    static const auto library = [] {
+#if defined(_WIN32)
+        const auto path = environment_path(L"KE_VULKAN_SUITE_SYSTEM_LOADER");
+        return path.empty() ? nullptr : LoadLibraryW(path.c_str());
+#else
         const char* path = std::getenv("KE_VULKAN_SUITE_SYSTEM_LOADER");
         return path == nullptr ? nullptr : dlopen(path, RTLD_NOW | RTLD_LOCAL);
+#endif
     }();
     return library;
 }
 
 template<class T> T system_symbol(const char* name) {
     auto* library = system_library();
+#if defined(_WIN32)
+    return library == nullptr ? nullptr : std::bit_cast<T>(GetProcAddress(library, name));
+#else
     return library == nullptr ? nullptr : std::bit_cast<T>(dlsym(library, name));
+#endif
 }
 
 FILE* receipt() {
+#if defined(_WIN32)
+    const auto path = environment_path(L"KE_VULKAN_SUITE_EVIDENCE");
+    if (path.empty()) return nullptr;
+    const auto file = std::filesystem::path(path) / ("vulkan-" + std::to_string(GetCurrentProcessId()) + ".jsonl");
+    FILE* log = nullptr;
+    return _wfopen_s(&log, file.c_str(), L"a") == 0 ? log : nullptr;
+#else
     const char* path = std::getenv("KE_VULKAN_SUITE_EVIDENCE");
     if (path == nullptr || *path == '\0') return nullptr;
-    std::array<char, PATH_MAX> file{};
-    const int len = std::snprintf(file.data(), file.size(), "%s/vulkan-%ld.jsonl", path,
-                                  static_cast<long>(getpid()));
-    if (len < 0 || static_cast<size_t>(len) >= file.size()) return nullptr;
-    return std::fopen(file.data(), "a");
+    const auto file = std::filesystem::path(path) / ("vulkan-" + std::to_string(getpid()) + ".jsonl");
+    return std::fopen(file.c_str(), "a");
+#endif
 }
 
 template<class T> T instance_symbol(VkInstance instance, const char* name) {
@@ -129,7 +161,29 @@ void record_driver(VkPhysicalDevice physical, VkDevice device) {
 }
 }
 
+#if defined(_WIN32)
+#define AUDIT_EXPORT extern "C" __declspec(dllexport) VKAPI_ATTR
+#else
 #define AUDIT_EXPORT extern "C" __attribute__((visibility("default"))) VKAPI_ATTR
+#endif
+
+#if defined(_WIN32)
+AUDIT_EXPORT VkResult VKAPI_CALL vkEnumerateInstanceVersion(uint32_t* version) {
+    const auto next = system_symbol<PFN_vkEnumerateInstanceVersion>("vkEnumerateInstanceVersion");
+    return next == nullptr ? VK_ERROR_INITIALIZATION_FAILED : next(version);
+}
+
+AUDIT_EXPORT VkResult VKAPI_CALL vkEnumerateInstanceExtensionProperties(const char* layer, uint32_t* count,
+                                                                        VkExtensionProperties* entries) {
+    const auto next = system_symbol<PFN_vkEnumerateInstanceExtensionProperties>("vkEnumerateInstanceExtensionProperties");
+    return next == nullptr ? VK_ERROR_INITIALIZATION_FAILED : next(layer, count, entries);
+}
+
+AUDIT_EXPORT VkResult VKAPI_CALL vkEnumerateInstanceLayerProperties(uint32_t* count, VkLayerProperties* entries) {
+    const auto next = system_symbol<PFN_vkEnumerateInstanceLayerProperties>("vkEnumerateInstanceLayerProperties");
+    return next == nullptr ? VK_ERROR_INITIALIZATION_FAILED : next(count, entries);
+}
+#endif
 
 AUDIT_EXPORT void VKAPI_CALL ke_vulkan_audit_set_context(int intent, int pump_mode, int64_t pump_session) {
     purpose = intent;

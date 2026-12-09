@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,7 @@ import xml.etree.ElementTree as ET
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 EVIDENCE = runpy.run_path(str(SCRIPTS / "vulkan-suite-evidence.py"))
+HEADLESS = runpy.run_path(str(SCRIPTS / "vulkan-headless-evidence.py"))
 TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 
 
@@ -58,7 +60,7 @@ class ReceiptTests(unittest.TestCase):
         self.proof = {
             "Provider": "CppVulkanProvider", "Device": "CppGpuDevice", "Adapter": "llvmpipe",
             "Armed": True, "Software": True, "Errors": 0, "NativeSha256": "digest",
-            "CompletionFences": True, "MsaaFour": False,
+            "CompletionFences": True, "MsaaFour": True, "SampleMask": 5,
         }
         self.trace = lifetime(1)
         self.suite_instances = []
@@ -94,7 +96,7 @@ class ReceiptTests(unittest.TestCase):
             "".join(json.dumps(row) + "\n" for row in (*self.trace, *self.suite_instances)))
 
 
-    def receipt(self, validation="strict", observed=True, provider="candidate"):
+    def receipt(self, validation="strict", observed=True, provider="candidate", scope="render-1"):
         discovery = self.root / "discover.jsonl"
         entries = [(self.ASSEMBLY, test) for test in self.inventory] + self.consumer_inventory
         discovery.write_text("".join(
@@ -105,13 +107,25 @@ class ReceiptTests(unittest.TestCase):
         ET.ElementTree(self.results).write(self.root / "suite.trx")
         return EVIDENCE["receipt"](provider, self.observations, self.root, discovery,
                                    "digest" if provider == "candidate" else None,
-                                   validation, "render-1", self.roster)
+                                   validation, scope, self.roster)
 
     def test_substituted_provider(self):
         self.assertEqual([], self.receipt()["problems"])
         self.proof["Provider"] = "VulkanBackendProvider"
         self.proof["Device"] = "VulkanGpuDevice"
         self.assertIn("PROVIDER_SUBSTITUTION", self.receipt()["problems"])
+
+    def test_both_providers_must_expose_the_reference_sample_counts(self):
+        for provider, identity in EVIDENCE["PROVIDERS"].items():
+            with self.subTest(provider=provider):
+                self.proof.update(Provider=identity[0], Device=identity[1],
+                                  NativeSha256="digest" if provider == "candidate" else None,
+                                  MsaaFour=True, SampleMask=5)
+                result = self.receipt(provider=provider)
+                self.assertEqual([], result["problems"])
+                self.assertEqual(5, result["required_capabilities"]["sample_mask"])
+                self.proof.update(MsaaFour=False, SampleMask=1)
+                self.assertIn("REFERENCE_CAPABILITY_MISSING", self.receipt(provider=provider)["problems"])
 
     def test_empty_selector(self):
         self.assertEqual(1, self.receipt()["executed"])
@@ -228,7 +242,7 @@ class ReceiptTests(unittest.TestCase):
         self.pumps[0]["Managed"] = False
         self.assertEqual(2, self.receipt(provider="control")["validation_errors"])
         self.pumps[0]["Managed"] = True
-        self.proof.update(Provider="CppVulkanProvider", Device="CppGpuDevice", NativeSha256="digest", MsaaFour=False)
+        self.proof.update(Provider="CppVulkanProvider", Device="CppGpuDevice", NativeSha256="digest")
         self.assertEqual(2, self.receipt()["validation_errors"])
 
     def test_capability_skip_requires_the_declared_test_and_reason(self):
@@ -338,6 +352,35 @@ class ReceiptTests(unittest.TestCase):
         self.results.clear()
         self.row("Example.Other", "Passed")
         self.assertIn("REQUIRED_FACT_MISSING", self.receipt()["problems"])
+
+    def test_render_8_requires_each_temporal_allocation_case_in_both_censuses(self):
+        self.ASSEMBLY = "KhaozEngine.Render.Tests"
+        self.roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
+        anchor = ("KhaozEngine.Tests.Gpu.ManyPointLightsGpuTests."
+                  "AnOverflowedClusterFallsBackToTheCompleteQueueWithoutLosingLight")
+        method = ("KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests."
+                  "ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt")
+        cases = [f"{method}(gpuSkinning: {skinning}, resolve: {resolve})"
+                 for skinning in (False, True) for resolve in (False, True)]
+
+        def receipt_for_cases(provider, selected):
+            self.inventory[:] = [anchor, *selected]
+            self.results.clear()
+            for test in self.inventory:
+                self.row(test, "Passed", method=test.partition("(")[0])
+            return self.receipt(provider=provider, scope="render-8")
+
+        for provider, (provider_type, device_type) in EVIDENCE["PROVIDERS"].items():
+            self.proof.update(Provider=provider_type, Device=device_type,
+                              NativeSha256="digest" if provider == "candidate" else None)
+            with self.subTest(provider=provider):
+                self.assertEqual([], receipt_for_cases(provider, cases)["problems"])
+            for display in cases:
+                with self.subTest(provider=provider, missing=display):
+                    result = receipt_for_cases(provider, [case for case in cases if case != display])
+                    self.assertFalse(any(result["census"].values()))
+                    self.assertEqual(["REQUIRED_FACT_MISSING"], result["problems"])
+                    self.assertEqual([(self.ASSEMBLY, method, display)], result["missing_required"])
 
     def test_refusal_metadata_follows_the_failed_result_boundary(self):
         refusal = {"type": "KhaozEngine.Gpu.OwnerException", "reason": "DifferentDevice", "call": "Submit",
@@ -557,6 +600,50 @@ class MatrixTests(unittest.TestCase):
     def test_candidate_golden_bake_is_refused(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.expand("workflow_dispatch", "candidate", bake="true")
+
+
+class HostedReferenceTests(unittest.TestCase):
+    def test_windows_reference_requires_the_produced_manifest_receipt_profile_and_grids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "grids"
+            target.mkdir()
+            checkout = SCRIPTS.parent
+            committed = sorted((checkout / "KhaozEngine.Render.Tests/Gpu/goldens").glob("*.vulkan-native.txt"))
+            self.assertTrue(committed)
+            for path in committed:
+                shutil.copyfile(path, target / path.name)
+            tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=checkout, text=True).strip()
+            profile = {"driver": "pinned-driver"}
+            suite = root / "suite.json"
+            suite.write_text(json.dumps({
+                "provider": "control", "tree": tree, "profile": profile, "validation_mode": "strict",
+                "problems": [], "outcomes": {"Passed": 1}, "devices": [{
+                    "device": {"Adapter": "llvmpipe"}, "instances": [{"layer_spec": 4, "layer_version": 1}],
+                    "driver": {"driver_id": 13, "driver_version": 1, "api_version": 2}}]}))
+            runtime = root / "profile.json"
+            runtime.write_text(json.dumps(profile))
+            HEADLESS["freeze"](root, suite)
+            manifest = root / "reference.json"
+            manifest_digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+            suite_digest = hashlib.sha256(suite.read_bytes()).hexdigest()
+            receipt = HEADLESS["verify_reference"](root, runtime, manifest_digest, suite_digest)
+            self.assertEqual({path.name for path in committed}, set(receipt["grids"]))
+
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime, manifest_digest, "0" * 64)
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime, "0" * 64, suite_digest)
+
+            runtime.write_text(json.dumps({"driver": "substituted-driver"}))
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime, manifest_digest, suite_digest)
+            runtime.write_text(json.dumps(profile))
+
+            changed = target / committed[0].name
+            changed.write_bytes(changed.read_bytes() + b"\n")
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime, manifest_digest, suite_digest)
 
 
 if __name__ == "__main__":

@@ -743,9 +743,10 @@ refuses a second one whatever the backend is, so nothing engine-shipped exercise
 runtime with `MslCompilePin` options and resolve each function by the entry-point name stored in the bundle. The compute program's
 `PreciseMath` flag disables Metal fast math for that stage. At dispatch Metal takes validated threads per
 workgroup from the bundle and the number of workgroups along each axis from the caller. The bundle also supplies buffer, texture and sampler
-indices in independent argument tables. A bundled graphics table carries every declared binding in both
-stages. An entry point may omit arguments it does not use. The native binder uses the indices in the bundle
-metadata for both stages. Buffer indices above 15 are reserved from bundled resources to leave room for
+indices in independent argument tables. Both Metal providers join those indices to the linked pipeline's
+Metal binding reflection and bind each resource only in the stages that use it. The managed provider
+canonicalizes the resulting table per device so equivalent mappings survive pipeline switches. Buffer
+indices above 15 are reserved from bundled resources to leave room for
 vertex streams, which count down from 30. `MetalMslAuthoredIndexTests` checks each emitted MSL argument against
 its bundled table entry. [Shader loading](../docs/SHADERS.md#loading-a-program) covers validation and refusals.
 
@@ -826,9 +827,9 @@ argument tables are absolute and per encoder, so a bound resource survives a pip
 invalidate is only the mapping from an element to an index. Two programs that map every element identically
 therefore invalidate nothing, and with a fresh table object per program that comparison would be a reference test
 that is never equal, so every switch would invalidate everything, which is exactly what the incumbent already
-did. Tables are keyed on a content string rendering the layout shape and every entry, canonicalised at
-shader-set creation because a table is a property of the emission, and never evicted, because a rebuilt instance
-would silently start invalidating again. Measured over the shipped catalog at row 10, on 2026-08-10, **42
+did. The per-device cache keys tables on layout shape and entries. It canonicalizes the declared table at
+shader-set creation and the reflected active graphics table when creating the linked pipeline. It retains both
+so equivalent tables keep the same identity. Measured over the shipped catalog at row 10, on 2026-08-10, **42
 programs produced 17 distinct tables and 25 programs shared one with an earlier program**. That is a measurement
 of the renderers as they stood rather than a property of this package, so it moves as the catalog does.
 
@@ -856,9 +857,9 @@ with `Reason` = `MetalVertexStreamCountInvalid`, `ParamName`, `ActualValue`, `La
 `BufferTableSize`.
 
 **A pipeline is where the declared layouts are checked against the shader's reflection.** The binding table is
-keyed on `(set, binding, stage)` read out of the shader's own decorations, so a layout array of a different
-shape resolves every element through a key that means something else, silently. Pipeline creation is the first
-moment both arrays exist together, so that is where the check runs, for graphics and for compute.
+keyed on `(set, binding, stage)` using the bundle's logical slots and Metal's active arguments. The layout
+shape is checked against the full bundle, including resources optimized out of a linked stage. An active
+argument with no bundled slot is refused with its stage, Metal namespace and argument index.
 
 **A graphics pipeline is two Objective-C objects and the second exists only for a depth output.** The render
 pipeline state carries the functions, the vertex layout, the attachment formats and the per-attachment blend

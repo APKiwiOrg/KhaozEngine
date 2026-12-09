@@ -177,7 +177,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-[`khaoz_core.h`](include/khaoz/khaoz_core.h) defines the library-wide ABI version (25), fixed-width status type, Cdecl
+[`khaoz_core.h`](include/khaoz/khaoz_core.h) defines the library-wide ABI version (26), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -507,6 +507,10 @@ checks the requested extent and usage against the adapter. Timestamp valid bits,
 period bits, diagnostics availability and storage texture formats are zero while unavailable.
 The Vulkan candidate advertises compute and completion fences in the feature mask.
 
+`khaoz_gpu_device_describe_v4` uses the device token to return its `khaoz_gpu_backend` value
+and the v3 capability record. Initialize the outer size and version. The capability record has
+its own v3 size and version, and a refusal leaves the outer record intact.
+
 `khaoz_gpu_commands_resolve_texture` takes a sized record with same-device source and
 destination texture handles. It resolves color mip zero and layer zero from a multisampled
 render target to a single-sample texture of the same dimensions and format. A
@@ -730,7 +734,8 @@ error at creation, submission or wait. The native error count remains available 
 The internal Vulkan candidate uses the existing managed provider slot. The package's public
 registration selects the managed Vulkan provider. The candidate requires the shared native
 package at the engine version and reports the RID and both ABI values when its runtime is
-unavailable. The headless candidate reports `DriverCommandLists=true`,
+unavailable. The candidate prelinks its required CoreCLR imports at startup so native library
+resolution stays outside the frame path. The headless candidate reports `DriverCommandLists=true`,
 `DriverConcurrentCreates=false` and completion fences. It reports timestamps when the selected
 graphics queue has 1 to 64 valid counter bits and the physical device supplies a finite positive
 tick period. A Vulkan recording retains its pools through completion. Resolving uses preallocated

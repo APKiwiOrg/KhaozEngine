@@ -537,6 +537,23 @@ internal partial struct khaoz_gpu_device_info_v3
     }
 }
 
+internal partial struct khaoz_gpu_device_info_v4
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint backend;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    public khaoz_gpu_device_info_v3 capabilities;
+}
+
 internal partial struct khaoz_gpu_buffer_desc
 {
     [NativeTypeName("uint32_t")]
@@ -2042,6 +2059,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_device_describe_v3([NativeTypeName("khaoz_gpu_handle")] ulong device, khaoz_gpu_device_info_v3* info, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_device_describe_v4([NativeTypeName("khaoz_gpu_handle")] ulong device, khaoz_gpu_device_info_v4* info, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

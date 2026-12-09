@@ -11,7 +11,7 @@ internal static class CppNativeExports
     {
         try
         {
-            NativeGpuApi.Require();
+            NativeGpuApi.Require(prelink: true);
         }
         catch (NativeLibraryUnavailableException ex)
         {

@@ -239,8 +239,9 @@ name: cross-platform-gpu
 concurrency:
   # A rerun keeps its old commit, so keep it out of the group for the current PR head.
   group: >-
-    ${{ (github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe' &&
-        format('vulkan-window-system-probe-{0}', github.run_id)) ||
+    ${{ (github.event_name == 'workflow_dispatch' &&
+        contains(fromJSON('["vulkan-window-system-probe","vulkan-headless-linux-arm64","vulkan-headless-windows","metal-packed-macos-15"]'), inputs.legs) &&
+        format('{0}-{1}', inputs.legs, github.run_id)) ||
         (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
         format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
         format('cross-platform-gpu-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}
@@ -272,10 +273,14 @@ on:
       # `metal` is just another hosted leg here now that it runs on macos-26, so a metal dispatch carries no
       # machine access with it, and starting any dispatch already needs write access to this repo.
       legs:
-        description: 'Pick a backend, "all" for the full matrix, or the diagnostic Vulkan window-system probe.'
+        description: 'Pick a backend, "all" for the full matrix, or a dedicated GPU qualification route.'
         type: choice
         default: all
-        options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe]
+        options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe, vulkan-headless-linux-arm64, vulkan-headless-windows, metal-packed-macos-15]
+      productCiRunId:
+        description: 'Successful Product CI dispatch run ID for either dedicated headless Vulkan route.'
+        type: string
+        default: ''
       renderer:
         description: 'Run the managed suite, the headless C++ candidate renderer tests, or both.'
         type: choice
@@ -387,11 +392,39 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe'
     uses: ./.github/workflows/vulkan-window-system-probe.yml
 
+  vulkan-headless-linux-arm64:
+    if: github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-headless-linux-arm64'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/vulkan-headless-qualification.yml
+    with:
+      rid: linux-arm64
+      product-ci-run-id: ${{ inputs.productCiRunId }}
+
+  vulkan-headless-windows:
+    if: github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-headless-windows'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/vulkan-headless-qualification.yml
+    with:
+      rid: win-x64
+      product-ci-run-id: ${{ inputs.productCiRunId }}
+
+  metal-packed-macos-15:
+    if: github.event_name == 'workflow_dispatch' && inputs.legs == 'metal-packed-macos-15'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/metal-packed-qualification.yml
+
   # The leg table supplies the backend and shard combinations. The Scope step on push and pull_request
   # publishes whether the matrix should run. GitHub evaluates the job condition before expanding the matrix.
   legs:
     if: >-
-      !(github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe')
+      !(github.event_name == 'workflow_dispatch' &&
+        contains(fromJSON('["vulkan-window-system-probe","vulkan-headless-linux-arm64","vulkan-headless-windows","metal-packed-macos-15"]'), inputs.legs))
     name: select legs
     runs-on: ubuntu-26.04
     # Takes seconds. Five minutes is the floor for a job this short.

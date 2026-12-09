@@ -674,8 +674,13 @@ def cmd_native_renderer_filter(args):
     print(selection)
 
 
+def cmd_headless_scopes(_args):
+    print(f"shards={json.dumps([*shards('vulkan-native'), 'sync'], separators=(',', ':'))}")
+
+
 COMMANDS = {
     "comparison-filter": cmd_comparison_filter,
+    "headless-scopes": cmd_headless_scopes,
     "managed-renderer-filter": cmd_managed_renderer_filter,
     "native-renderer-filter": cmd_native_renderer_filter,
     "expand": cmd_expand,

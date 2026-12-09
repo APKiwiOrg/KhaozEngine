@@ -472,6 +472,15 @@ typedef struct khaoz_gpu_device_info_v3 {
     khaoz_gpu_attachment_sample_counts attachment_samples[32];
 } khaoz_gpu_device_info_v3;
 
+typedef struct khaoz_gpu_device_info_v4 {
+    uint32_t size;
+    uint32_t version;
+    /* A khaoz_gpu_backend value for the device that owns the token. */
+    uint32_t backend;
+    uint32_t reserved;
+    khaoz_gpu_device_info_v3 capabilities;
+} khaoz_gpu_device_info_v4;
+
 typedef struct khaoz_gpu_buffer_desc {
     uint32_t size;
     uint32_t version;
@@ -1006,6 +1015,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle 
                                                                khaoz_gpu_refusal* refusal);
 /* Initialize size and version before calling. Failure leaves the record untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle device, khaoz_gpu_device_info_v3* info,
+                                                               khaoz_gpu_refusal* refusal);
+/* Initialize size and version before calling. Failure leaves the record untouched. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v4(khaoz_gpu_handle device, khaoz_gpu_device_info_v4* info,
                                                                khaoz_gpu_refusal* refusal);
 /* Present the window frame if written, then collect completed work and recycle frame storage. */
 /* The Vulkan window owner thread runs the window frame boundary. */

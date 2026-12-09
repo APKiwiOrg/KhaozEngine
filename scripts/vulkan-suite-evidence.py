@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gpu_suite_stage import stage_hosts as stage_gpu_hosts
+from gpu_suite_stage import check_qualification, stage_hosts as stage_gpu_hosts
+from native_source import pack_source_identity
 from vulkan_suite_findings import validation_findings
 from vulkan_suite_lifecycle import SUITE, check_lifecycle
 from vulkan_suite_attribution import classify
@@ -63,7 +64,7 @@ def observations(directory, provider, digest, validation, hosts, problems):
             problems.append("ACTIVE_VULKAN_VERSIONS_MISSING")
         if proof["NativeSha256"] != digest:
             problems.append("NATIVE_DIGEST_MISMATCH")
-        if not proof["CompletionFences"] or (provider == "control" and not proof["MsaaFour"]):
+        if not (proof["CompletionFences"] and proof["MsaaFour"]):
             problems.append("REFERENCE_CAPABILITY_MISSING")
         records.append({"assembly": assembly, "host": host, "device": proof, "instances": armed_instances,
                         "driver": drivers[-1] if drivers else None, "pumps": pumps, "lifetimes": lifetimes})
@@ -78,7 +79,8 @@ def observations(directory, provider, digest, validation, hosts, problems):
 def receipt(provider, directory, results, discovery, digest, validation, scope, roster):
     problems = []
     inventory = discoveries(discovery)
-    rows = list(result_rows(sorted(results.glob("*.trx"))))
+    assemblies = {row[0].casefold(): row[0] for row in inventory} if sys.platform == "win32" else None
+    rows = list(result_rows(sorted(results.glob("*.trx")), assemblies=assemblies))
     totals = Counter(row["outcome"] for row in rows)
     if not inventory or not (totals["Passed"] or totals["Failed"]):
         problems.append("EMPTY_SELECTION")
@@ -108,13 +110,24 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
         problems.append("SUITE_RESULT_HOST_UNPROVEN")
 
     outcomes = {}
+    passed_cases = set()
     for row in rows:
-        outcomes.setdefault((row["assembly"], row["method"]), []).append(row["outcome"])
+        method = (row["assembly"], row["method"])
+        outcomes.setdefault(method, []).append(row["outcome"])
+        case = (*method, row["test"])
+        if row["outcome"] == "Passed" and (*case, row["case_id"]) in inventory:
+            passed_cases.add(case)
     required = set(map(tuple, declared))
     anchors = set(map(tuple, roster["positive"]))
     required.update(anchors & {(assembly, method) for assembly, method, _, _ in inventory})
-    missing = sorted(key for key in required if not outcomes.get(key)
-                     or "NotExecuted" in outcomes[key] or (key in anchors and set(outcomes[key]) != {"Passed"}))
+    missing = {key for key in required if not outcomes.get(key)
+               or "NotExecuted" in outcomes[key] or (key in anchors and set(outcomes[key]) != {"Passed"})}
+    required_cases = {
+        (theory["assembly"], theory["method"], theory["method"] + suffix)
+        for theory in roster.get("required_theory_rows", {}).get(scope, [])
+        for suffix in theory["suffixes"]
+    }
+    missing.update(required_cases - passed_cases)
     if missing:
         problems.append("REQUIRED_FACT_MISSING")
 
@@ -122,8 +135,6 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
         problems.append("SKIP_APPROVAL_ASSEMBLY_MISSING")
     allowed = {(row["assembly"], method, row["reason"]) for row in roster["skips"] if row.get("assembly")
                and row.get("provider", provider) == provider
-               and (not row.get("requires_missing_msaa") or (devices and all(not entry["device"]["MsaaFour"]
-                                                                            for entry in devices)))
                for method in row["methods"]}
     skipped = [{key: row[key] for key in ("assembly", "test", "method", "reason")}
                for row in rows if row["outcome"] == "NotExecuted"]
@@ -139,8 +150,9 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     refusals, unattributed, failures = classify(rows, rules, roster.get("shared_shader_helpers", []))
     return {"provider": provider, "devices": devices, "control_only_hosts": consumer_hosts, "discovered": sum(inventory.values()),
             "executed": totals["Passed"] + totals["Failed"], "outcomes": dict(totals), "census": census,
-            "required_capabilities": {"completion_fences": True, "sample_mask": 5 if provider == "control" else 1},
-            "unproven_result_hosts": missing_hosts, "missing_required": missing, "skipped": skipped, "unexpected_skips": unexpected,
+            "required_capabilities": {"completion_fences": True, "sample_mask": 5},
+            "unproven_result_hosts": missing_hosts, "missing_required": sorted(missing),
+            "skipped": skipped, "unexpected_skips": unexpected,
             "validation_errors": errors, "expected_validation_errors": expected_errors,
             "known_control_findings": findings, "refusals": refusals, "unattributed_failures": unattributed,
             "failure_attribution": failures,
@@ -155,6 +167,7 @@ def main():
     stage = commands.add_parser("stage")
     stage.add_argument("library", type=Path)
     stage.add_argument("--checkout", type=Path, default=Path.cwd())
+    stage.add_argument("--qualification", type=Path)
     check = commands.add_parser("check")
     check.add_argument("provider", choices=PROVIDERS)
     check.add_argument("observations", type=Path)
@@ -164,9 +177,15 @@ def main():
     check.add_argument("--discovery", type=Path, required=True)
     check.add_argument("--validation", choices=["strict", "sync"], required=True)
     check.add_argument("--scope", required=True)
+    check.add_argument("--profile", type=Path)
     args = parser.parse_args()
     if args.command == "stage":
-        stage_hosts(args.library, args.checkout)
+        if args.qualification:
+            qualified = json.loads(args.qualification.read_text(encoding="utf-8"))
+            check_qualification(qualified, pack_source_identity(), args.library, qualified["rid"])
+            stage_gpu_hosts(args.library, args.checkout, qualified["rid"])
+        else:
+            stage_hosts(args.library, args.checkout)
         return 0
     if (args.provider == "candidate") != bool(args.library):
         parser.error("A verified library is required for the candidate")
@@ -177,8 +196,11 @@ def main():
     result["validation_mode"] = args.validation
     result["tree"] = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
     result["native_inputs"] = subprocess.check_output(["git", "rev-parse", "HEAD:native"], text=True).strip()
-    result["packages"] = subprocess.check_output(["dpkg-query", "-W", "-f=${Package}=${Version}\n", *PACKAGES],
-                                                  text=True).splitlines()
+    if args.profile:
+        result["profile"] = json.loads(args.profile.read_text(encoding="utf-8"))
+    else:
+        result["packages"] = subprocess.check_output(["dpkg-query", "-W", "-f=${Package}=${Version}\n", *PACKAGES],
+                                                      text=True).splitlines()
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(f"Vulkan {args.provider} {args.validation}: {result['outcomes']}, "
           f"{result['validation_errors']} errors, {len(result['refusals'])} classified refusals")

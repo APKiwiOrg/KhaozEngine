@@ -1,0 +1,239 @@
+name: Vulkan headless qualification
+
+on:
+  workflow_call:
+    inputs:
+      rid:
+        description: Hosted Vulkan qualification RID
+        type: string
+        required: true
+      product-ci-run-id:
+        description: Successful Product CI dispatch run ID on this branch and commit
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    name: Scope
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.pick.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: pick
+        shell: bash
+        env:
+          RID: ${{ inputs.rid }}
+        run: |
+          case "$RID" in linux-arm64|win-x64) ;; *) exit 2 ;; esac
+          python3 -B scripts/tests/vulkan-suite-evidence.test.py
+          python3 -B scripts/gpu-test-shards.py headless-scopes >> "$GITHUB_OUTPUT"
+
+  stage:
+    name: Build
+    needs: scope
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Authenticate the Product CI artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RID: ${{ inputs.rid }}
+          PRODUCT_CI_RUN_ID: ${{ inputs.product-ci-run-id }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/* || -z "$PRODUCT_CI_RUN_ID" ]]; then
+            printf '%s\n' 'Dispatch on the branch of the specified successful Product CI run.' >&2
+            exit 2
+          fi
+          mkdir -p "$RUNNER_TEMP/qualified"
+          stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only --single-rid \
+            --gpu-suite-product-run "$PRODUCT_CI_RUN_ID" "${GITHUB_REF#refs/heads/}" \
+            --gpu-suite-rid "$RID" --gpu-suite-qualification "$RUNNER_TEMP/qualified/qualification.json")
+          cp "$stage/lib/$RID/"* "$RUNNER_TEMP/qualified/"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vulkan-headless-native-${{ inputs.rid }}
+          path: ${{ runner.temp }}/qualified
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  reference:
+    name: 'Test: freeze the managed Windows Vulkan reference'
+    needs: stage
+    if: inputs.rid == 'win-x64'
+    runs-on: windows-latest
+    timeout-minutes: 70
+    outputs:
+      manifest-sha256: ${{ steps.digests.outputs.manifest-sha256 }}
+      suite-sha256: ${{ steps.digests.outputs.suite-sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/vulkan-headless-profile
+      - name: Bake into the scratch reference directory
+        shell: bash
+        run: |
+          export VULKAN_WINDOWS_REFERENCE
+          VULKAN_WINDOWS_REFERENCE=$(cygpath -am "$RUNNER_TEMP/windows-reference")
+          pwsh -NoProfile -File scripts/run-vulkan-headless-windows.ps1 -Bash "$(cygpath -am "$BASH")" -Scope reference
+      - name: Publish the reference digests
+        id: digests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = (Get-FileHash -LiteralPath "$env:RUNNER_TEMP/windows-reference/reference.json").Hash.ToLowerInvariant()
+          $suite = (Get-FileHash -LiteralPath 'TestResults/reference-control/suite.json').Hash.ToLowerInvariant()
+          "manifest-sha256=$manifest", "suite-sha256=$suite" |
+            Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: '!cancelled()'
+        with:
+          name: vulkan-headless-windows-reference-evidence
+          path: TestResults
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vulkan-headless-windows-reference
+          path: ${{ runner.temp }}/windows-reference
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  suites:
+    name: 'Test: Vulkan headless ${{ inputs.rid }} / ${{ matrix.scope }}'
+    needs: [scope, stage, reference]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.stage.result == 'success' &&
+      (needs.reference.result == 'success' || inputs.rid == 'linux-arm64' && needs.reference.result == 'skipped')
+    runs-on: ${{ inputs.rid == 'win-x64' && 'windows-latest' || 'ubuntu-26.04-arm' }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: ${{ fromJSON(needs.scope.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vulkan-headless-native-${{ inputs.rid }}
+          path: ${{ runner.temp }}/qualified
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: runner.os == 'Windows'
+        with:
+          name: vulkan-headless-windows-reference
+          path: ${{ runner.temp }}/windows-reference
+      - uses: ./.github/actions/vulkan-headless-profile
+      - name: Run both Vulkan providers
+        shell: bash
+        env:
+          SCOPE: ${{ matrix.scope }}
+          VULKAN_WINDOWS_REFERENCE_MANIFEST_SHA256: ${{ needs.reference.outputs.manifest-sha256 }}
+          VULKAN_WINDOWS_REFERENCE_SUITE_SHA256: ${{ needs.reference.outputs.suite-sha256 }}
+        run: |
+          runtime="$RUNNER_TEMP"
+          file=libkhaoz_native.so
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            runtime=$(cygpath -am "$runtime")
+            file=khaoz_native.dll
+            export VULKAN_WINDOWS_REFERENCE="$runtime/windows-reference"
+          fi
+          export VULKAN_SUITE_NATIVE="$runtime/qualified/$file"
+          export VULKAN_STAGE_QUALIFICATION="$runtime/qualified/qualification.json"
+          export KhaozNativeLibPath="$runtime/qualified" KhaozNativeLibraryOnly=true KE_NATIVE_PHYSICS=1
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pwsh -NoProfile -File scripts/run-vulkan-headless-windows.ps1 -Bash "$(cygpath -am "$BASH")" -Scope "$SCOPE"
+          else
+            bash scripts/run-vulkan-headless-qualification.sh "$SCOPE"
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: '!cancelled()'
+        with:
+          name: vulkan-headless-${{ inputs.rid }}-${{ matrix.scope }}
+          path: |
+            TestResults/**/*.json
+            TestResults/**/*.jsonl
+            TestResults/**/*.trx
+            TestResults/**/*.log
+            TestResults/**/*.xml
+            TestResults/**/golden-evidence/**
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: '!cancelled()'
+        with:
+          name: vulkan-headless-summary-${{ inputs.rid }}-${{ matrix.scope }}
+          path: |
+            TestResults/pair.json
+            TestResults/control/shard.json
+            TestResults/candidate/shard.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  verdict:
+    name: CI passed
+    needs: [scope, stage, reference, suites]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.suites.result == 'success'
+        with:
+          pattern: vulkan-headless-summary-${{ inputs.rid }}-*
+          path: TestResults
+      - name: Require the paired receipts and full shard census
+        shell: bash
+        env:
+          RID: ${{ inputs.rid }}
+          SUITES: ${{ needs.suites.result }}
+          STAGE: ${{ needs.stage.result }}
+          REFERENCE: ${{ needs.reference.result }}
+          SCOPES: ${{ needs.scope.outputs.shards }}
+        run: |
+          {
+            printf '## Vulkan headless %s\n\n' "$RID"
+            printf '| Stage | Result |\n| --- | --- |\n'
+            printf '| Native stage | %s |\n| Frozen reference | %s |\n| Paired suites | %s |\n' \
+              "$STAGE" "$REFERENCE" "$SUITES"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$SUITES" = success
+          python3 -B scripts/vulkan-headless-evidence.py summarize TestResults "$SCOPES"
+          for provider in control candidate; do
+            mkdir -p "TestResults/$provider"
+            for report in TestResults/vulkan-headless-summary-*/"$provider"/shard.json; do
+              cp "$report" "TestResults/$provider/$(basename "$(dirname "$(dirname "$report")")").json"
+            done
+            python3 -B scripts/gpu-test-shards.py summarize vulkan-native "TestResults/$provider" KhaozEngine.slnx
+          done

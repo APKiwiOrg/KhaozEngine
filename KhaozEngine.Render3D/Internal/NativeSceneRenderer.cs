@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
@@ -21,8 +22,22 @@ internal sealed class NativeSceneRenderer : IDisposable
     }
 
     (int Width, int Height) _viewport;
+    bool _hasRecordedFrame;
 
     internal ulong? LastPacketDigest { get; private set; }
+
+    internal int LastRecordedSampleCount
+    {
+        get
+        {
+            if (!_hasRecordedFrame) return 1;
+            Span<byte> count = stackalloc byte[sizeof(uint)];
+            const uint kind = (uint)khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES;
+            if (_renderer.CopyRecordedDiagnostics(kind, count) != count.Length)
+                throw new InvalidOperationException("The native renderer did not return the scene raster sample count.");
+            return checked((int)BinaryPrimitives.ReadUInt32LittleEndian(count));
+        }
+    }
 
     internal void RegisterPrograms() => _renderer.RegisterPrograms();
 
@@ -44,8 +59,12 @@ internal sealed class NativeSceneRenderer : IDisposable
                 "Prepare the native frame at the recording viewport before opening the host command list.");
     }
 
-    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target) =>
-        _renderer.Record(commands, target);
+    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target)
+    {
+        var result = _renderer.Record(commands, target);
+        _hasRecordedFrame |= result.Status == 0;
+        return result;
+    }
 
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);

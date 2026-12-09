@@ -32,6 +32,7 @@ public sealed partial class GoldenSnapshotTests
         int frames, Action<int, Render3DCapture> onFrame, int warmupFrames = 0, ShadowSettings? shadows = null)
     {
         VerifyFirstRecord?.Invoke(width, height, setup, drawFrame, shadows);
+        VerifyCapture?.Invoke(width, height, setup, drawFrame, frames + warmupFrames, shadows);
         using var recording = ExpectedSnapshotRenderer is { } expected ? new SnapshotRecorderCheck(expected, frames) : null;
         Render3DSnapshot.CaptureSequence(width, height, setup, drawFrame, frames, onFrame, warmupFrames, shadows);
         recording?.RequireComplete();

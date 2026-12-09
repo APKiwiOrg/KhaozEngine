@@ -11,7 +11,8 @@ internal static class PairedRendererParity
 {
     internal static PairedPixelComparison Run(IGpuDevice device, string name, int width, int height, Func<Scene3D, Action<int>> setup,
         ITestOutputHelper output, bool compareGolden = true, int frames = 1, ShadowSettings? shadows = null,
-        RendererKind comparisonRenderer = RendererKind.Native, Action<Scene3D, uint>? verifyNativeDraws = null)
+        RendererKind comparisonRenderer = RendererKind.Native, Action<Scene3D, uint>? verifyNativeDraws = null,
+        Action<Scene3D>? verifyFrame = null)
     {
         Render3DSnapshotRunner.Validate(width, height, frames, warmupFrames: 0);
         RendererSelection.RequireManagedForGoldenBake(comparisonRenderer);
@@ -56,8 +57,6 @@ internal static class PairedRendererParity
                 }
             }
 
-            Assert.Equal(RendererKind.Managed, managedScene.LastFrameRenderer);
-            Assert.Equal(comparisonRenderer, comparisonScene.LastFrameRenderer);
             byte[] managed = GpuReadback.ToRgba(device, managedTexture, width, height);
             byte[] comparison = GpuReadback.ToRgba(device, comparisonTexture, width, height);
             var result = PairedPixelComparison.AssertWithinBar(managedDigest, comparisonDigest, managed, comparison,
@@ -92,6 +91,9 @@ internal static class PairedRendererParity
                 else
                     scene.RenderInternal(commands, width, height, framebuffer);
             }
+            Assert.Equal(ReferenceEquals(scene, managedScene) ? RendererKind.Managed : comparisonRenderer,
+                scene.LastFrameRenderer);
+            verifyFrame?.Invoke(scene);
             device.Submit(commands);
             if (nativeDraws is { } count)
                 verifyNativeDraws!(scene, count);

@@ -777,7 +777,8 @@ generation. A stale key keeps its instance row and skips its draws. An early-cul
 from the upload, while its mesh retains its first-seen run position. A main-pass culled row keeps its
 upload slot and breaks the visible draw span. Display lines carry pairs of 28-byte render-relative vertices and use the
 view's unjittered matrix. The post and quality blocks carry lighting, background, tone, edge and
-blit settings. Their producer revisions advance when the corresponding payload bytes change.
+blit settings. Quality carries the frame's resolved sample count, FXAA choice and mip downsample choice.
+Their producer revisions advance when the corresponding payload bytes change.
 The native packet registry defines accepted kinds and their shapes. The managed writer registry emits
 the version 1 blocks in wire order.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
@@ -793,10 +794,14 @@ producer for each supported id. A raw caller must declare requirements the packe
 Feature id 1 is reserved.
 
 Native recording clears the opaque color, normal, depth color and depth-stencil attachments, then
-draws rigid instances and the optional far-depth starfield. It tonemaps HDR color into ping A and
-runs optional post edges into ping B before blitting to the host framebuffer. Display lines blend
-over the blit. GPU recordings retain the internal resources they use until completion, including
-when a size change replaces their targets and sets.
+draws rigid instances. MSAA resolves raster depth color and normals before the optional far-depth
+starfield, then resolves scene color after the last scene color writer. Each resolve allows its
+multisampled color source to be discarded after the last use. Hardware depth stays
+multisampled. HDR runs tonemap into ping A and optional post edges into ping B. LDR skips tonemap
+and reads scene color directly for optional edges into ping A. The final color source generates
+mips when requested, then blits to the host framebuffer. Display lines blend over the blit.
+GPU recordings retain the internal resources they use until completion, including when a target
+generation changes.
 
 `khaoz_render_copy_packed_image` is a diagnostic on the creating thread. It copies one CPU image
 from the last successful prepare. Pass a null destination and zero capacity to query its size.
@@ -809,7 +814,8 @@ use identity clip correction, with Vulkan's negative-height viewport matching Me
 creating thread. A null destination and zero capacity query the size. A known kind with no payload
 in that record has size zero. Before any successful record the call reports `FRAME_NOT_RECORDED`.
 After recording it refuses unknown kinds, and a short destination reports the requested kind and
-the required and supplied byte counts.
+the required and supplied byte counts. The scene raster sample count is one little-endian
+`uint32_t` from the target generation used by the last successful record.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live
@@ -843,7 +849,7 @@ host output description from the renderer descriptor. Each pipeline assembles th
 intervening slot. Draws can bind several sets with their individual slot and dynamic offset.
 
 Viewport targets, framebuffer aliases and resource sets share a generation keyed by size, color and
-depth formats, sample count and optional motion, lit visibility and ambient outputs. Passes request
+depth formats, sample count, mip allocation and optional motion, lit visibility and ambient outputs. Passes request
 framebuffers by attachment handles and sets by name, pipeline layout and bindings. A pass can also
 declare named targets sized from the viewport. Its target descriptions stay fixed for that generation.
 A generation change replaces these resources, and GPU commands retain the previous resources through

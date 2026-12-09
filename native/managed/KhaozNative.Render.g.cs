@@ -493,6 +493,12 @@ internal partial struct khaoz_render_post_settings
     }
 }
 
+internal enum khaoz_render_quality_flags
+{
+    KHAOZ_RENDER_QUALITY_FXAA = ((int)(1U << 0)),
+    KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE = ((int)(1U << 1)),
+}
+
 internal partial struct khaoz_render_quality_settings
 {
     [NativeTypeName("uint32_t")]
@@ -500,6 +506,12 @@ internal partial struct khaoz_render_quality_settings
 
     [NativeTypeName("uint32_t")]
     public uint pixelated;
+
+    [NativeTypeName("uint32_t")]
+    public uint sample_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
 }
 
 internal partial struct khaoz_render_required_features
@@ -539,6 +551,11 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_STARFIELD = 6,
     KHAOZ_RENDER_IMAGE_DISPLAY_VIEW_PROJECTION = 7,
     KHAOZ_RENDER_IMAGE_DISPLAY_LINES = 8,
+}
+
+internal enum khaoz_render_diagnostic_kind
+{
+    KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4,
 }
 
 internal partial struct khaoz_render_prepare_results

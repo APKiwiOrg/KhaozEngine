@@ -4,6 +4,8 @@
 
 namespace khaoz::render::gfx {
 
+enum class resolve_source_store : uint8_t { discard, preserve };
+
 class recorder {
   public:
     recorder(device_handle device, command_handle commands) noexcept : device_(device), commands_(commands) {}
@@ -30,6 +32,7 @@ class recorder {
     void update_buffer(buffer_handle buffer, uint32_t offset, std::span<const std::byte> data) const;
     void generate_mipmaps(texture_handle texture) const;
     void copy_texture(texture_handle source, texture_handle target, const texture_copy* region = nullptr) const;
+    void resolve_texture(texture_handle source, texture_handle target, resolve_source_store source_store) const;
 
   private:
     device_handle device_;

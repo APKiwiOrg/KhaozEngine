@@ -41,6 +41,30 @@ public sealed class NativeRendererRefusalTests
     }
 
     [Theory]
+    [InlineData((uint)KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED, (int)KHAOZ_ERROR_INVALID_ARGUMENT,
+        NativeRendererRefusal.FrameNotRecorded, 0u, false)]
+    [InlineData((uint)KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_KIND, (int)KHAOZ_ERROR_INVALID_ARGUMENT,
+        NativeRendererRefusal.RecordedDiagnosticsKind, 0u, false)]
+    [InlineData((uint)KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY, (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY,
+        NativeRendererRefusal.RecordedDiagnosticsCapacity, 101u, true)]
+    public void RecordedDiagnosticsRefusalsKeepTheirStructuredIdentifiers(uint reason,
+        int status, NativeRendererRefusal expected, uint kind, bool hasByteCounts)
+    {
+        var details = new khaoz_render_refusal
+        {
+            reason = reason, device = 21, renderer = 37, descriptor_value = kind, expected = 16, actual = 4,
+        };
+        var refusal = new NativeRenderFailure(status, details, GpuBackendKind.VulkanNative).ToException();
+
+        Assert.Equal(expected, refusal.Reason);
+        Assert.Equal(kind, refusal.RecordedDiagnosticsKind);
+        Assert.Equal(21ul, refusal.DeviceToken);
+        Assert.Equal(37ul, refusal.RendererToken);
+        Assert.Equal(hasByteCounts ? 16ul : null, refusal.Expected);
+        Assert.Equal(hasByteCounts ? 4ul : null, refusal.Actual);
+    }
+
+    [Theory]
     [InlineData((uint)KHAOZ_ASSETS_REASON_DESCRIPTOR_SIZE, NativeRendererRefusal.AssetDescriptorSize, true)]
     [InlineData((uint)KHAOZ_ASSETS_REASON_DESCRIPTOR_VERSION, NativeRendererRefusal.AssetDescriptorVersion, true)]
     [InlineData((uint)KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD, NativeRendererRefusal.AssetDescriptorField, true)]

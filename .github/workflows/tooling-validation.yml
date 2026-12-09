@@ -140,6 +140,8 @@ jobs:
       # A matrix ref from before the Slang shader build has neither the action nor shaders to compile.
       - uses: ./.github/actions/slangc-cache
         if: hashFiles('.github/actions/slangc-cache/action.yml') != ''
+      - uses: ./.github/actions/shader-stage-cache
+        if: hashFiles('.github/actions/shader-stage-cache/action.yml') != ''
       - name: Check process-fixture tools
         shell: bash
         run: |
@@ -163,6 +165,10 @@ jobs:
         run: |
           mkdir -p local-feed
           sh scripts/build-release-tests.sh tools/Renderer.Perf.Tooling.Tests/Renderer.Perf.Tooling.Tests.csproj
+      - uses: ./.github/actions/shader-stage-cache
+        if: matrix.ref == github.sha && hashFiles('.github/actions/shader-stage-cache/action.yml') != ''
+        with:
+          operation: save
       - name: 'Test: renderer-headless'
         if: github.event_name != 'pull_request' || matrix.os != 'macos-26'
         shell: pwsh
@@ -399,11 +405,17 @@ jobs:
           dotnet-version: '10.0.x'
       - uses: ./.github/actions/slangc-cache
         if: hashFiles('.github/actions/slangc-cache/action.yml') != ''
+      - uses: ./.github/actions/shader-stage-cache
+        if: hashFiles('.github/actions/shader-stage-cache/action.yml') != ''
       - name: Build
         shell: bash
         run: |
           mkdir -p local-feed
           dotnet build tools/Coverage.Verify.Tests/Coverage.Verify.Tests.csproj -c Release
+      - uses: ./.github/actions/shader-stage-cache
+        if: matrix.ref == github.sha && hashFiles('.github/actions/shader-stage-cache/action.yml') != ''
+        with:
+          operation: save
       - name: Require nonempty coverage inventory including CLI process tests
         shell: pwsh
         run: |

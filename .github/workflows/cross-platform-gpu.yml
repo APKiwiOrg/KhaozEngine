@@ -168,8 +168,7 @@
 # Job setup: Windows matrix jobs restore the NuGet global packages folder from the Actions cache before
 # `dotnet restore`, and the Windows primary entry saves it. Linux and macOS restore from NuGet directly.
 # KhaozEngine packages are excluded from the cache because a same-version re-pack would otherwise restore
-# stale engine bytes (the restore step
-# in the matrix job carries the reasoning). Build outputs are never cached.
+# stale engine bytes. The matrix restores only content-addressed Slang stages from earlier builds.
 #
 # The headless golden tests use Render2D/3D Snapshot -> CreateHeadless (offscreen, NO window), so SDL2 is
 # NOT required here (only the Vulkan/D3D11/Metal runtime plus a (software) rasterizer where there is no real
@@ -874,6 +873,9 @@ jobs:
       - uses: ./.github/actions/slangc-cache
         with:
           save: ${{ matrix.primary == '1' }}
+      - uses: ./.github/actions/shader-stage-cache
+        with:
+          kind: gpu-golden-${{ matrix.backend }}${{ matrix.providerSuffix }}
 
       # local-feed is git-ignored (dev inner-loop); create it so the nuget.config 'local' source resolves.
       - run: mkdir -p local-feed
@@ -1011,6 +1013,11 @@ jobs:
           provider: ${{ matrix.provider }}
           validation: strict
           native-digest: ${{ needs.vulkan-stage.outputs.digest }}
+      - uses: ./.github/actions/shader-stage-cache
+        if: matrix.primary == '1'
+        with:
+          operation: save
+          kind: gpu-golden-${{ matrix.backend }}${{ matrix.providerSuffix }}
 
       - name: Stage the verified Metal library into the test outputs
         if: matrix.metalEvidence && matrix.provider == 'candidate'

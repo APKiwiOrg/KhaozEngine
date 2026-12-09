@@ -1,15 +1,21 @@
 #include "gpu_test_device.hpp"
 #include "khaoz/khaoz_render.h"
+#include "render/frame_feature_admission.hpp"
+#include "render/frame_packet_blocks.hpp"
+#include "render/recorded_frame_diagnostics.hpp"
 
 #if defined(__unix__) || defined(__APPLE__)
 #include "gpu_wait_control.hpp"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <numeric>
 #include <span>
 #include <thread>
+#include <utility>
+#include <vector>
 
 using khaoz::gpu::test::headless;
 using khaoz::gpu::test::ok;
@@ -93,6 +99,97 @@ uint64_t fold_semantic_block(uint64_t seed, const khaoz_render_packet_block& blo
 } // namespace
 
 TEST_SUITE("RenderPacket") {
+    TEST_CASE("RegisteredPacketBlocksReportTheirKindForInvalidStride") {
+        renderer_fixture renderer;
+        using namespace khaoz::render;
+        constexpr std::array p1_kinds{KHAOZ_RENDER_BLOCK_FRAME_VIEW,        KHAOZ_RENDER_BLOCK_RIGID_INSTANCES,
+                                      KHAOZ_RENDER_BLOCK_POST_SETTINGS,     KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS,
+                                      KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, KHAOZ_RENDER_BLOCK_DISPLAY_LINES};
+        for (const auto kind : p1_kinds)
+            CHECK(std::ranges::count(frame_packet_blocks, kind, &frame_packet_block::kind) == 1);
+        for (const auto& row : frame_packet_blocks) {
+            CAPTURE(row.kind);
+            packet_fixture packet;
+            packet.blocks[0].kind = row.kind;
+            packet.blocks[0].stride = row.stride + 1;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_BLOCK_STRIDE,
+                                  .index = 0,
+                                  .kind = static_cast<uint32_t>(row.kind),
+                                  .expected = row.stride,
+                                  .actual = packet.blocks[0].stride});
+        }
+    }
+
+    TEST_CASE("AdmissionSkipsARegisteredProducerAndReportsTheLowestRemainingFeature") {
+        using namespace khaoz::render;
+        constexpr auto sky = KHAOZ_RENDER_FEATURE_SKY;
+        constexpr auto grade = KHAOZ_RENDER_FEATURE_COLOR_GRADE;
+        constexpr auto temporal = KHAOZ_RENDER_FEATURE_TEMPORAL;
+        const std::array rules{
+            frame_feature_rule{.feature = sky, .producer = "fixture"},
+            frame_feature_rule{
+                .feature = grade,
+                .implied_by = [](const prepared_frame& frame) noexcept { return frame.post.grade_strength != 0.0F; }},
+        };
+        prepared_frame frame{};
+        frame.post.grade_strength = 1.0F;
+        frame.required_features = (UINT64_C(1) << (sky - 1U)) | (UINT64_C(1) << (temporal - 1U));
+        CHECK(first_unported_feature(frame, rules) == grade);
+    }
+
+    TEST_CASE("DiagnosticsCopyRequiresARecordedFrame") {
+        renderer_fixture renderer;
+        packet_fixture packet;
+        khaoz_render_prepare_results prepared{};
+        REQUIRE(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr) == KHAOZ_OK);
+        uint32_t size = 9;
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_copy_recorded_diagnostics(renderer.id, nullptr, 0, &size, 0, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED);
+        CHECK(refusal.renderer == renderer.id);
+        CHECK(refusal.device == renderer.device.id);
+        CHECK(size == 0);
+    }
+
+    TEST_CASE("RecordedDiagnosticsDispatchReportsUnknownKindAndCapacity") {
+        using namespace khaoz::render;
+        constexpr uint32_t fixture_kind = 101;
+        const std::array readers{
+            recorded_diagnostic_reader{fixture_kind,
+                                       [](const recorded_frame_diagnostics& diagnostics) noexcept {
+                                           return diagnostics.payload(fixture_kind);
+                                       }},
+        };
+        recorded_frame_diagnostics diagnostics;
+        diagnostics.recorded = true;
+        constexpr std::array payload{std::byte{0x12}, std::byte{0x34}};
+        diagnostics.publish(fixture_kind, payload);
+        std::array destination{std::byte{0x71}};
+        uint32_t size{};
+        khaoz_render_refusal refusal{};
+        SUBCASE("Unknown kind") {
+            constexpr uint32_t unknown = 102;
+            REQUIRE(diagnostics.copy({.kind = unknown, .size = size}, refusal, readers) ==
+                    KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_KIND);
+            CHECK(refusal.descriptor_value == unknown);
+            CHECK(size == 0);
+        }
+        SUBCASE("Short destination") {
+            REQUIRE(
+                diagnostics.copy({.destination = destination.data(), .capacity = 1, .kind = fixture_kind, .size = size},
+                                 refusal, readers) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+            CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY);
+            CHECK(refusal.descriptor_value == fixture_kind);
+            CHECK(refusal.expected == 2);
+            CHECK(refusal.actual == 1);
+            CHECK(size == 2);
+            CHECK(destination[0] == std::byte{0x71});
+        }
+    }
+
     TEST_CASE("RecordRefusesTheLowestRequiredFeatureAfterSuccessfulPrepare") {
         renderer_fixture renderer;
         struct census_packet {
@@ -401,6 +498,62 @@ TEST_SUITE("RenderPacket") {
         CHECK(results.packet_digest == fold_semantic_block(fnv_basis, packet.blocks[0], view));
         CHECK(results.block_count == 1);
         CHECK(results.rigid_instance_count == 0);
+    }
+
+    TEST_CASE("EveryRegisteredPacketBlockRoundTripsAndHashesItsPayload") {
+        using namespace khaoz::render;
+        constexpr uint64_t fnv_basis = UINT64_C(14695981039346656037);
+        for (const auto& subject : frame_packet_blocks) {
+            CAPTURE(subject.kind);
+            std::vector<const frame_packet_block*> rows{&subject};
+            for (const auto& row : frame_packet_blocks)
+                if (row.required && &row != &subject)
+                    rows.push_back(&row);
+
+            const auto make_packet = [&](uint32_t gap, uint32_t revision) {
+                const auto table_size = static_cast<uint32_t>(sizeof(khaoz_render_packet_header) +
+                                                              rows.size() * sizeof(khaoz_render_packet_block));
+                std::vector<std::byte> bytes(table_size + gap);
+                auto digest = fnv_basis;
+                size_t descriptor_offset = sizeof(khaoz_render_packet_header);
+                for (const auto* row : rows) {
+                    const auto alignment = row->alignment;
+                    const auto offset = (static_cast<uint32_t>(bytes.size()) + alignment - 1) / alignment * alignment;
+                    const auto count = std::clamp(row->count_multiple, row->min_count, row->max_count);
+                    const khaoz_render_packet_block block{
+                        static_cast<uint32_t>(row->kind), offset, count * row->stride, count, row->stride, revision};
+                    bytes.resize(offset);
+                    bytes.resize(offset + block.size, static_cast<std::byte>(block.kind));
+                    std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));
+                    descriptor_offset += sizeof(block);
+                    digest = fold_semantic_block(digest, block, std::span{bytes}.subspan(offset, block.size));
+                }
+                const khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header),
+                                                        static_cast<uint32_t>(bytes.size()),
+                                                        static_cast<uint32_t>(rows.size())};
+                std::memcpy(bytes.data(), &header, sizeof(header));
+                return std::pair{std::move(bytes), digest};
+            };
+
+            const auto [original, expected_digest] = make_packet(0, 0);
+            const auto [relocated, relocated_digest] = make_packet(subject.alignment, 17);
+            CHECK(relocated_digest == expected_digest);
+            for (const auto* packet : {&original, &relocated}) {
+                frame_packet decoded;
+                khaoz_render_refusal refusal{};
+                REQUIRE(read_frame_packet(packet->data(), static_cast<uint32_t>(packet->size()), decoded, refusal));
+                CHECK(decoded.results.block_count == rows.size());
+                CHECK(decoded.results.packet_digest == expected_digest);
+                size_t descriptor_offset = sizeof(khaoz_render_packet_header);
+                for (const auto* row : rows) {
+                    khaoz_render_packet_block block{};
+                    std::memcpy(&block, packet->data() + descriptor_offset, sizeof(block));
+                    descriptor_offset += sizeof(block);
+                    CHECK(std::ranges::equal(row->payload.bytes(decoded),
+                                             std::span{*packet}.subspan(block.offset, block.size)));
+                }
+            }
+        }
     }
 
     TEST_CASE("PrepareDistinguishesEqualBytesInQualityAndFeatureBlocks") {

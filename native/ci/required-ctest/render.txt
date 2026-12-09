@@ -9,3 +9,9 @@ render.Device.Programs
 render.Device.Resources
 render.Device.Destroy
 render.Device.Assets
+render.Cpu.RecordingSlots
+render.Cpu.OutputLayout
+render.Device.TargetPipelines
+render.Device.MaterialGenerations
+render.Cpu.RigidBindingTable
+render.Device.RecordingPass

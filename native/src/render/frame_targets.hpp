@@ -1,6 +1,9 @@
 #pragma once
 
+#include "frame_output_signature.hpp"
 #include "gfx/device.hpp"
+
+#include <memory>
 
 namespace khaoz::render {
 
@@ -17,11 +20,14 @@ struct frame_target_bindings {
 
 class frame_targets {
   public:
-    frame_targets(gfx::device gpu, uint32_t width, uint32_t height, const frame_target_bindings& bindings);
+    frame_targets(gfx::device gpu, frame_target_key key, uint64_t generation, const frame_target_bindings& bindings);
 
-    [[nodiscard]] bool matches(uint32_t width, uint32_t height) const noexcept;
     void abandon() noexcept;
 
+    [[nodiscard]] const frame_target_layout& layout() const noexcept { return layout_; }
+    [[nodiscard]] uint64_t generation() const noexcept { return generation_; }
+    [[nodiscard]] gfx::texture_handle attachment(frame_target kind) const { return images_.at(index(kind)).borrow(); }
+    [[nodiscard]] gfx::texture_handle texture(frame_target kind) const;
     [[nodiscard]] gfx::framebuffer_handle opaque() const noexcept { return opaque_.borrow(); }
     [[nodiscard]] gfx::framebuffer_handle color_depth() const noexcept { return color_depth_.borrow(); }
     [[nodiscard]] gfx::framebuffer_handle ping_a() const noexcept { return ping_a_.borrow(); }
@@ -37,13 +43,12 @@ class frame_targets {
     using target = gfx::owned_handle<gfx::object_kind::framebuffer>;
     using set = gfx::owned_handle<gfx::object_kind::resource_set>;
 
-    uint32_t width_;
-    uint32_t height_;
-    image color_;
-    image normal_;
-    image depth_color_;
-    image depth_;
-    std::array<image, 2> ping_;
+    static constexpr size_t index(frame_target kind) noexcept { return static_cast<size_t>(kind); }
+
+    frame_target_layout layout_;
+    uint64_t generation_;
+    std::array<image, frame_target_count> images_;
+    std::array<image, frame_target_count> resolved_;
     target opaque_;
     target color_depth_;
     target ping_a_;
@@ -51,6 +56,16 @@ class frame_targets {
     set tone_;
     set edge_;
     std::array<std::array<set, 2>, 2> blit_;
+};
+
+class frame_target_cache {
+  public:
+    [[nodiscard]] const frame_targets& ensure(gfx::device gpu, frame_target_key key,
+                                              const frame_target_bindings& bindings);
+    void abandon() noexcept;
+
+  private:
+    std::unique_ptr<frame_targets> active_;
 };
 
 } // namespace khaoz::render

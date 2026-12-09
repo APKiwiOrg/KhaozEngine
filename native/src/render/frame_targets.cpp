@@ -1,45 +1,50 @@
 #include "frame_targets.hpp"
 
-#include "frame_pipelines.hpp"
-
 namespace khaoz::render {
 
-frame_targets::frame_targets(gfx::device gpu, uint32_t width, uint32_t height, const frame_target_bindings& bindings)
-    : width_(width), height_(height) {
-    constexpr auto sampled_target = gfx::texture_usage::sampled | gfx::texture_usage::render_target;
-    const auto color_desc = gfx::texture_desc{width, height, frame_color_format, sampled_target};
-    color_ = gpu.create_texture(color_desc);
-    normal_ = gpu.create_texture({width, height, frame_normal_format, sampled_target});
-    depth_color_ = gpu.create_texture({width, height, frame_depth_color_format, sampled_target});
-    depth_ = gpu.create_texture({width, height, frame_depth_format, gfx::texture_usage::depth_stencil});
-    for (auto& image : ping_)
-        image = gpu.create_texture(color_desc);
+frame_targets::frame_targets(gfx::device gpu, frame_target_key key, uint64_t generation,
+                             const frame_target_bindings& bindings)
+    : layout_(key), generation_(generation) {
+    using enum frame_target;
+    std::array<gfx::texture_handle, frame_target_layout::max_color_count> opaque_colors{};
+    size_t color_count = 0;
+    for (const auto kind : layout_.opaque_colors()) {
+        auto& image = images_.at(index(kind));
+        auto desc = layout_.describe(kind);
+        image = gpu.create_texture(desc);
+        opaque_colors.at(color_count++) = image.borrow();
+        if (desc.sample_count > 1) {
+            desc.sample_count = 1;
+            resolved_.at(index(kind)) = gpu.create_texture(desc);
+        }
+    }
+    for (const auto kind : {depth, ping_a, ping_b})
+        images_.at(index(kind)) = gpu.create_texture(layout_.describe(kind));
 
-    const std::array opaque_colors{color_.borrow(), normal_.borrow(), depth_color_.borrow()};
-    opaque_ = gpu.create_framebuffer(opaque_colors, depth_.borrow());
-    color_depth_ = gpu.create_framebuffer(std::array{color_.borrow()}, depth_.borrow());
-    ping_a_ = gpu.create_framebuffer(std::array{ping_[0].borrow()});
-    ping_b_ = gpu.create_framebuffer(std::array{ping_[1].borrow()});
+    opaque_ = gpu.create_framebuffer(std::span{opaque_colors}.first(color_count), attachment(depth));
+    color_depth_ = gpu.create_framebuffer(std::array{attachment(color)}, attachment(depth));
+    const std::array pings{texture(ping_a), texture(ping_b)};
+    ping_a_ = gpu.create_framebuffer(std::span{pings}.first<1>());
+    ping_b_ = gpu.create_framebuffer(std::span{pings}.last<1>());
 
     using binding = gfx::resource_binding;
     const auto linear = binding{bindings.linear.id()};
     const auto point = binding{bindings.point.id()};
-    tone_ = gpu.create_set(bindings.tone, std::array{binding{color_.borrow().id()}, linear, bindings.tone_uniform});
-    const auto ping_a = binding{ping_[0].borrow().id()};
-    edge_ =
-        gpu.create_set(bindings.edge, std::array{ping_a, binding{normal_.borrow().id()},
-                                                 binding{depth_color_.borrow().id()}, point, bindings.edge_uniform});
+    tone_ = gpu.create_set(bindings.tone, std::array{binding{texture(color).id()}, linear, bindings.tone_uniform});
+    edge_ = gpu.create_set(bindings.edge, std::array{binding{pings.front().id()}, binding{texture(normal).id()},
+                                                     binding{texture(depth_color).id()}, point, bindings.edge_uniform});
     const std::array samplers{linear, point};
-    for (size_t source = 0; source < ping_.size(); ++source) {
+    for (size_t source = 0; source < pings.size(); ++source) {
         for (size_t filter = 0; filter < samplers.size(); ++filter) {
-            blit_[source][filter] = gpu.create_set(bindings.blit, std::array{binding{ping_[source].borrow().id()},
-                                                                             samplers[filter], bindings.blit_uniform});
+            blit_[source][filter] = gpu.create_set(
+                bindings.blit, std::array{binding{pings[source].id()}, samplers[filter], bindings.blit_uniform});
         }
     }
 }
 
-bool frame_targets::matches(uint32_t width, uint32_t height) const noexcept {
-    return width_ == width && height_ == height;
+gfx::texture_handle frame_targets::texture(frame_target kind) const {
+    const auto resolved = resolved_.at(index(kind)).borrow();
+    return resolved.id() != 0 ? resolved : attachment(kind);
 }
 
 void frame_targets::abandon() noexcept {
@@ -52,12 +57,25 @@ void frame_targets::abandon() noexcept {
     color_depth_.abandon();
     ping_a_.abandon();
     ping_b_.abandon();
-    for (auto& image : ping_)
+    for (auto& image : resolved_)
         image.abandon();
-    color_.abandon();
-    normal_.abandon();
-    depth_color_.abandon();
-    depth_.abandon();
+    for (auto& image : images_)
+        image.abandon();
+}
+
+const frame_targets& frame_target_cache::ensure(gfx::device gpu, frame_target_key key,
+                                                const frame_target_bindings& bindings) {
+    if (!active_ || active_->layout().key() != key) {
+        const auto generation = active_ ? active_->generation() + 1 : 1;
+        // GPU command recordings retain captured targets and sets through submission completion.
+        active_ = std::make_unique<frame_targets>(gpu, key, generation, bindings);
+    }
+    return *active_;
+}
+
+void frame_target_cache::abandon() noexcept {
+    if (active_)
+        active_->abandon();
 }
 
 } // namespace khaoz::render

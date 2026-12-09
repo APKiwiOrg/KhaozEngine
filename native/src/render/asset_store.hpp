@@ -33,6 +33,7 @@ class asset_store {
     void initialize();
     void abandon() noexcept;
     void clear_completed() noexcept;
+    void ensure_material_sets(uint64_t target_generation);
     resource_token create_texture(const khaoz_assets_texture_desc& desc);
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
@@ -56,10 +57,19 @@ class asset_store {
         size_t references{};
     };
 
+    struct material_generations {
+        uint64_t targets;
+        uint64_t assets;
+        uint64_t bindings;
+
+        bool operator==(const material_generations&) const = default;
+    };
+
     struct material_entry {
         set_owner set;
         resource_token albedo;
         float alpha_cutoff;
+        material_generations generation;
         size_t references{};
     };
 
@@ -79,6 +89,7 @@ class asset_store {
     };
 
     [[nodiscard]] buffer_owner upload(gfx::buffer_usage usage, const void* bytes, uint32_t size) const;
+    [[nodiscard]] set_owner create_material_set(resource_token albedo, gfx::sampler_handle sampler);
     [[nodiscard]] sampler_owner create_material_sampler(int32_t requested) const;
     [[nodiscard]] gfx::sampler_handle sampler_or_linear(const sampler_owner& sampler) const;
     void release_texture(resource_token token);
@@ -92,6 +103,9 @@ class asset_store {
     rigid_resources& rigid_;
     bool supports_anisotropy_{};
     int32_t anisotropy_{16};
+    uint64_t target_generation_{};
+    uint64_t asset_generation_{};
+    uint64_t material_binding_generation_{};
     sampler_owner material_sampler_;
     std::map<resource_token, texture_entry> textures_;
     std::map<resource_token, material_entry> materials_;

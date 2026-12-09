@@ -8,14 +8,18 @@ add_library(khaoz_render_objects OBJECT
     frame_feature_admission.cpp
     frame_packet.cpp
     frame_packers.cpp
+    frame_output_signature.cpp
     frame_pipelines.cpp
     frame_recording.cpp
+    frame_recording_passes.cpp
     frame_targets.cpp
     rigid_packer.cpp
+    material_sets.cpp
     program_table.cpp
     recorded_frame_diagnostics.cpp
     renderer_abi.cpp
     resource_registry.cpp
+    rigid_binding_table.cpp
     rigid_resources.cpp
     gfx/device.cpp
     gfx/readback.cpp
@@ -33,6 +37,8 @@ target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_rend
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_render_recording_slots.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_renderer.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp"
@@ -48,6 +54,8 @@ if(BUILD_TESTING)
     target_link_libraries(khaoz_render_frame_storage_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
 
+    khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)
+    khaoz_add_doctest(render.Cpu.OutputLayout 2 --test-suite=RenderOutputLayout)
     khaoz_add_doctest(render.Cpu.Packers 6 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
 
@@ -56,6 +64,10 @@ if(BUILD_TESTING)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             set(portable PORTABLE "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake")
         endif()
+
+        khaoz_add_doctest(render.Device.TargetPipelines 3 ${portable} --test-suite=RenderTargetPipelines)
+        khaoz_add_doctest(render.Device.MaterialGenerations 1 ${portable} --test-suite=RenderMaterialGenerations)
+        set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations PROPERTIES LABELS gpu-driver)
 
         khaoz_add_doctest(render.Device.Assets 11 ${portable} --test-suite=RenderAssets)
         set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)

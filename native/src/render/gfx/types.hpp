@@ -253,6 +253,12 @@ struct layout_element {
     bool dynamic_offset{};
 };
 
+struct graphics_set_binding {
+    uint32_t slot;
+    set_handle set;
+    uint32_t dynamic_offset{};
+};
+
 struct resource_binding {
     token resource;
     uint32_t offset{};

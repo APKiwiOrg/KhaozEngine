@@ -771,3 +771,25 @@ TEST_SUITE("RenderAssetsMetal") {
 }
 #endif
 } // namespace
+
+TEST_SUITE("RenderMaterialGenerations") {
+    TEST_CASE("TargetGenerationReplacesExistingMaterialSetsBeforeTheNextDraw") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            const auto reflection = rigid_reflection();
+            register_rigid(scene.renderer, false, reflection);
+            auto& assets = resolve(scene.renderer).assets;
+            const khaoz_assets_material_desc white{sizeof(white), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 0, 0.0f};
+            const auto material = assets.create_material(white);
+            const auto mesh = assets.create_mesh(mesh_request(material));
+            const auto initial = present(assets.mesh(mesh)).material_set.id();
+            assets.ensure_material_sets(1);
+            const auto current = present(assets.mesh(mesh)).material_set.id();
+            CHECK(current != initial);
+            assets.ensure_material_sets(1);
+            CHECK(present(assets.mesh(mesh)).material_set.id() == current);
+        }
+        device.verify_and_close();
+    }
+}

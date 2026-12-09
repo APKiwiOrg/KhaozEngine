@@ -151,10 +151,10 @@ resource_token asset_store::create_material(const khaoz_assets_material_desc& de
     auto albedo = textures_.end();
     if (desc.albedo != 0)
         albedo = require_entry(textures_, desc.albedo, KHAOZ_ASSETS_TEXTURE);
-    const auto texture = albedo == textures_.end() ? gfx::texture_handle{} : albedo->second.image.borrow();
     const auto token = next_token(KHAOZ_ASSETS_MATERIAL);
-    auto set = rigid_.create_set(programs_, texture, sampler_or_linear(material_sampler_));
-    materials_.emplace(token, material_entry{std::move(set), desc.albedo, desc.alpha_cutoff});
+    auto set = create_material_set(desc.albedo, sampler_or_linear(material_sampler_));
+    const material_generations generation{target_generation_, asset_generation_, rigid_.bindings().generation()};
+    materials_.emplace(token, material_entry{std::move(set), desc.albedo, desc.alpha_cutoff, generation});
     if (albedo != textures_.end())
         ++albedo->second.references;
     return token;
@@ -228,13 +228,12 @@ resource_token asset_store::set_anisotropy(int32_t requested) {
 
     auto sampler = create_material_sampler(next);
     std::vector<std::pair<material_entry*, set_owner>> replacements;
-    if (sampler.borrow().id() != material_sampler_.borrow().id()) {
+    const bool changed = sampler.borrow().id() != material_sampler_.borrow().id();
+    if (changed) {
         for (auto& [token, material] : materials_) {
             if (material.albedo == 0)
                 continue;
-            auto& albedo = textures_.at(material.albedo);
-            replacements.emplace_back(&material,
-                                      rigid_.create_set(programs_, albedo.image.borrow(), sampler_or_linear(sampler)));
+            replacements.emplace_back(&material, create_material_set(material.albedo, sampler_or_linear(sampler)));
         }
     }
 
@@ -249,9 +248,16 @@ resource_token asset_store::set_anisotropy(int32_t requested) {
         for (auto& [material, replacement] : replacements) {
             old.sets[index++] = std::move(material->set);
             material->set = std::move(replacement);
+            material->generation = {target_generation_, asset_generation_ + 1, rigid_.bindings().generation()};
         }
     }
 
+    if (changed) {
+        ++asset_generation_;
+        for (auto& [_, material] : materials_)
+            if (material.albedo == 0)
+                material.generation.assets = asset_generation_;
+    }
     material_sampler_ = std::move(sampler);
     anisotropy_ = next;
     return retirement;

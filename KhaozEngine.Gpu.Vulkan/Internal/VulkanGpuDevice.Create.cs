@@ -214,7 +214,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             string? presentFenceExtension = windowed
                 ? VulkanPresentFenceSupport.FindDeviceExtension(vk, handles[chosen], instance.SurfaceMaintenance)
                 : null;
-            Device device = CreateDevice(vk, handles[chosen], read.GraphicsQueueFamily, features, windowed,
+            Device device = CreateDevice(vk, instance.Handle, handles[chosen], read.GraphicsQueueFamily, features, windowed,
                 nativeCapture, presentFenceExtension, out var windowFeatures);
             var liveness = profile.Liveness;
             // VK_ERROR_DEVICE_LOST ends work on a windowed device while its native children still require destruction.
@@ -345,11 +345,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             }
         }
 
+        /// <summary>Whether the instance's shared entry points resolve through one particular device.</summary>
+        internal bool EntryPointsBoundToADeviceForTests => Instance.Api.CurrentDevice.HasValue;
+
         // vkCreateDevice, with V-N4's pNext chain built from the SELECTION rather than from what the device
         // supports. One queue, one family, priority 1.0 (V-N5): no transfer queue and no async compute, and the
         // incumbent's cross-family path is not reproduced because its queue-create loop writes the graphics family
         // index for every entry instead of the loop variable, which is a spec violation validation flags.
-        static Device CreateDevice(Vk vk, PhysicalDevice physicalDevice, uint queueFamily,
+        static Device CreateDevice(Vk vk, Instance instance, PhysicalDevice physicalDevice, uint queueFamily,
             in VulkanFeatureSelection features, bool windowed, PipelineCreateFlags nativeCapture,
             string? presentFenceExtension, out VulkanWindowDeviceFeatures windowFeatures)
         {
@@ -423,8 +426,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     // a spec violation (VUID-VkDeviceCreateInfo-pNext-00373).
                     pEnabledFeatures: null);
 
-                VulkanResultCodes.Require(vk.CreateDevice(physicalDevice, in createInfo, null, out Device device),
-                    "vkCreateDevice");
+                VulkanResultCodes.Require(
+                    VulkanDeviceEntryPoint.Create(vk, instance, physicalDevice, in createInfo, out Device device),
+                    VulkanDeviceEntryPoint.CreateName);
                 windowFeatures = new(extensions.Contains(VulkanInstanceLayout.SwapchainDeviceExtension),
                     features13.DynamicRendering, features13.Synchronization2, features12.TimelineSemaphore, presentFenceExtension);
                 return device;

@@ -267,6 +267,15 @@ the Vulkan loader on lavapipe and was fixed by serialising creation process-wide
 device creation stops touching that path after the first device. Bet MV7 tests that on the CI leg, and the
 process-wide creation gate stays on regardless, so the bet costs nothing if it loses.
 
+**One entry point table for the instance, bound to no device.** Every device on the instance calls through
+the instance's one `Vk`. Silk.NET resolves an entry point on first use with `vkGetDeviceProcAddr` on the device
+its own `CreateDevice` last returned, and it keeps asking that device after `vkDestroyDevice`. The managed
+provider therefore calls `vkCreateDevice` through the pointer `vkGetInstanceProcAddr` returns, so the table
+records no device and each entry point resolves through the instance. An instance-level pointer dispatches on
+the device handle passed to it, which is correct for every device of the instance. A lookup through a
+destroyed device reads freed memory inside the loader. On hosted Windows lavapipe that crashed the test host
+at the first device created after another device on the same instance had gone.
+
 **One graphics queue.** No transfer queue and no async compute. The graphics family must also present on the
 windowed path, and a device whose graphics family cannot present is refused with a named reason and routed
 through the reported fallback.
@@ -2142,6 +2151,7 @@ Both creation paths report `MachineUnsupported` if the loader lacks `vkGetInstan
 or if the version check succeeds and the loader lacks `vkCreateInstance`,
 `vkEnumerateInstanceExtensionProperties` or `vkEnumerateInstanceLayerProperties`.
 `MissingRequirement` names the missing command. The support probes are independent of layer enumeration.
+The managed provider reports the same refusal when the instance cannot resolve `vkCreateDevice`.
 
 | Exception and reason | What it refuses | Identifiers |
 |---|---|---|

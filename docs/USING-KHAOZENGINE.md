@@ -31635,6 +31635,7 @@ the loader cannot meet the Vulkan 1.3 floor. `CreateHeadless(settings)` reports 
 `MachineUnsupported` on either path. A successful version check can also produce that refusal
 if the loader lacks `vkCreateInstance`, `vkEnumerateInstanceExtensionProperties` or
 `vkEnumerateInstanceLayerProperties`. `MissingRequirement` names the missing command.
+The managed provider reports the same refusal when the instance cannot resolve `vkCreateDevice`.
 
 `VulkanBackendCreationRefusal` separates machine support, surface kind and native-loader failures.
 Both providers supply `LoaderExceptionType` and `Probe` for `LoaderUnavailable`. The stock provider

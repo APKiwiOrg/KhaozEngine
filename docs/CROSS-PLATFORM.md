@@ -1342,8 +1342,8 @@ contains VSTest process diagnostics, any mini crash dumps, and the host's OOM-ki
 and after the suite. A kernel kill can leave no dump, so use the VSTest exit code and the counter
 alongside the existing blame sequence to investigate a missing test host.
 
-[Product CI](../.github/workflows/product-ci.yml) is the inner-loop check for dependency-selected builds and
-headless tests. The native GPU matrix runs in its own workflow.
+[Product CI](../.github/workflows/product-ci.yml) selects dependency-based builds and headless tests and calls
+the native GPU, terrain and tooling workflows for pull requests, merge groups and untested pushes.
 
 ## Other native correctness workflows
 

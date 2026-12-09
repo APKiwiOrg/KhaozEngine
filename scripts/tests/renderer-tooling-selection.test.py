@@ -2,7 +2,6 @@
 """Run the selector against controlled diffs and immutable call inputs."""
 import fnmatch
 import json
-import importlib.util
 import os
 import pathlib
 import re
@@ -167,7 +166,7 @@ function dotnet {
             git('add', 'tools')
             git('commit', '-qm', 'Change navigation research')
             head = git('rev-parse', 'HEAD')
-            diff = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))['pull_request_paths']
+            diff = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))['changed_paths']
             diff.__globals__['ROOT'] = repo
             paths = diff(base)
             self.assertEqual(paths, [changed.relative_to(repo).as_posix()])
@@ -359,9 +358,11 @@ function dotnet {
                 ('workflow_call', 'renderer', '', []),
                 ('pull_request', 'renderer', 'current', sorted(roster)),
                 ('pull_request', 'renderer', 'unavailable', ['items', 'coverage']),
+                ('merge_group', 'renderer', 'current', ['renderer', 'nav']),
+                ('push', 'renderer', 'retained', ['coverage', 'nav']),
             ):
                 output.write_text('')
-                product_pr = event == 'pull_request'
+                product_pr = bool(caller_suites)
                 result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
                                         env=dict(os.environ, SELECTION_EVENT='workflow_call' if product_pr else event,
                                                  SUITE=suite, CALLER_EVENT=event,
@@ -413,20 +414,6 @@ function dotnet {
                 result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', commands],
                                         cwd=directory, capture_output=True, text=True, check=False)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
-
-    def test_standalone_push_filters_are_exactly_the_selector_inputs(self):
-        spec = importlib.util.spec_from_file_location('selector', SCRIPT)
-        selector = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(selector)
-        workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
-        push = workflow.split('  push:\n', 1)[1].split('  workflow_dispatch:\n', 1)[0]
-        inputs = set()
-        for suite in ['renderer', 'items', 'nav', 'coverage', 'physics-trace']:
-            watched = set(selector.watched_paths(suite))
-            self.assertTrue(watched, suite)
-            inputs |= watched
-        paths = re.findall(r"^      - '(.+)'$", push, flags=re.M)
-        self.assertEqual(sorted(paths), sorted(inputs))
 
     def test_coverage_selects_headless_tools_and_runtime_dependencies_only(self):
         for path in ['build/FloatUlp.cs', 'build/FloatUlp.targets',

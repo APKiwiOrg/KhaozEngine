@@ -233,8 +233,6 @@ concurrency:
     ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
 on:
-  push:
-    branches: [main]
   workflow_call:
     inputs:
       pr-stage-source:
@@ -385,7 +383,6 @@ jobs:
       contents: read
       actions: read
     outputs:
-      selected: ${{ steps.scope.outputs.selected || 'true' }}
       matrix: ${{ steps.pick.outputs.matrix }}
       vulkan_sync: ${{ steps.pick.outputs.sync }}
       gpu_disk_cache: ${{ env.GPU_DISK_CACHE }}
@@ -396,28 +393,10 @@ jobs:
       # job. `[]` on every run that shards nothing (push, pull_request, bake, renderTestFilter).
       sharded: ${{ steps.pick.outputs.sharded }}
     steps:
-      - if: github.event_name == 'push' || inputs.pr-stage-source != ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: ${{ github.event.merge_group.head_sha }}
           persist-credentials: false
-          sparse-checkout: |
-            /.github/actions/native-ci-scope/
-            /.github/ci-scope.txt
-            /scripts/gpu-test-shards.py
-          sparse-checkout-cone-mode: false
-      - name: Scope
-        id: scope
-        if: github.event_name == 'push'
-        uses: ./.github/actions/native-ci-scope
-        with:
-          segments: '["map-editor", "render", "tile-edit", "world-map-gui"]'
-          base-events: push schedule
-
-      # Only the shard plan is needed on the full schedule and dispatch paths.
-      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
           sparse-checkout: scripts/gpu-test-shards.py
           sparse-checkout-cone-mode: false
 
@@ -515,7 +494,7 @@ jobs:
     name: 'Build: Linux x64 native stage'
     needs: legs
     if: >-
-      needs.legs.outputs.selected == 'true' && inputs.pr-stage-source == '' &&
+      inputs.pr-stage-source == '' &&
       (contains(fromJSON(needs.legs.outputs.physics_rids), 'linux-x64') || needs.legs.outputs.vulkan_candidate == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 13
@@ -568,7 +547,7 @@ jobs:
     name: 'Build: macOS ARM64 native stage'
     needs: legs
     if: >-
-      needs.legs.outputs.selected == 'true' && inputs.pr-stage-source == '' &&
+      inputs.pr-stage-source == '' &&
       contains(fromJSON(needs.legs.outputs.physics_rids), 'osx-arm64')
     runs-on: ubuntu-24.04
     timeout-minutes: 13
@@ -608,7 +587,7 @@ jobs:
     name: 'Build: Windows x64 native stage'
     needs: legs
     if: >-
-      needs.legs.outputs.selected == 'true' && inputs.pr-stage-source == '' &&
+      inputs.pr-stage-source == '' &&
       contains(fromJSON(needs.legs.outputs.physics_rids), 'win-x64')
     runs-on: ubuntu-24.04
     timeout-minutes: 13
@@ -647,7 +626,7 @@ jobs:
   metal-stage:
     name: Verify native stage for the Metal candidate
     needs: legs
-    if: needs.legs.outputs.selected == 'true' && needs.legs.outputs.metal_candidate == 'true'
+    if: needs.legs.outputs.metal_candidate == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -678,7 +657,7 @@ jobs:
 
   gpu-golden:
     needs: [legs, vulkan-stage, metal-stage, macos-physics-stage, windows-physics-stage]
-    if: ${{ !cancelled() && needs.legs.result == 'success' && needs.legs.outputs.selected == 'true' }}
+    if: ${{ !cancelled() && needs.legs.result == 'success' }}
     # An unsharded leg keeps its historical name, so every push-path check reads as it did before #1438, Metal's
     # `macos-26 / metal-native` included (#1460). A shard appends its own name. The
     # `macos-26 / metal-native / full suite` job combines the shard results.

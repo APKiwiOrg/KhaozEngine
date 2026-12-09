@@ -1,8 +1,6 @@
 name: Terrain format portability
 
 on:
-  push:
-    branches: [main]
   workflow_call:
     inputs:
       pr-stage-source:

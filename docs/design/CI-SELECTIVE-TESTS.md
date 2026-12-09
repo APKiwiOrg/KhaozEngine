@@ -223,17 +223,17 @@ or PR without a skip label selects all change validation lanes and tooling suite
 verdict. Standalone GPU runs own Vulkan sync validation. The full audit exempts only the exact skipped setup, summary and call-wrapper
 names. Held, label-removal and partial runs receive scoped verdicts.
 
-A passing full run records its tested tree. A main push or nightly can reuse a trusted, unexpired
-full pass for the same tree from Product CI, including a PR test merge or a merge group. Scope
-still checks package declarations and the project inventory, then the work below Scope skips and
-`CI passed` reports the reused verdict. A recent conflicting full failure or inconclusive lookup
-blocks reuse. Scoped runs create no full-pass marker. Product CI, foliage and Windows console can
-use their own passing merge-group run at the exact push SHA when the queue's base is also the
-workflow's last passing branch baseline. The empty diff selects no test segments. If the bases
-differ, Scope compares the push with its last passing branch baseline to include any intervening
-untested changes. Product CI still runs the Linux convention checks when it has no full-pass marker
-to reuse and the diff is empty. GPU, terrain and tooling keep their separate push selection rules.
-Manual Product CI dispatch always runs the full suite.
+A passing full run records its tested tree. A nightly can reuse a trusted, unexpired full pass on
+the same tree from Product CI. A push requires a full pass from a push or merge group, where the
+landing suites can run. Scope still checks package declarations and the project inventory before
+reusing a verdict. A recent conflicting full failure or inconclusive lookup blocks reuse. Scoped
+runs create no full-pass marker. Product CI, foliage and Windows console can use their own passing
+merge-group run at the exact push SHA when the queue's base is also the workflow's last passing
+branch baseline. Product CI skips the test jobs after that verified empty diff. If the bases differ,
+Scope compares the push with its last passing landing baseline to include intervening untested
+changes. An untested push selects its GPU, terrain and tooling calls from that scope. Product CI
+dispatch runs the full product suite. GPU and terrain retain their own weekly schedules and manual
+dispatches, and tooling retains manual dispatch and the benchmark prerequisite call.
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.
@@ -418,11 +418,12 @@ Release and local test setup use `scripts/build-release-tests.sh`. The explicit 
 process prerequisite. Other solution files acquire that prerequisite only when their resolved roots
 include this checkout's actual tooling project. Product CI includes the verifier as a compile-only
 root without calling that setup script. `tooling-validation.yml` owns test execution for the renderer
-tooling suite. Its `select` job is bounded at five minutes, and its Scope step selects suites
-independently from the changed paths. The standalone push filters are exactly the selector's
-inputs, including sources linked by `RendererPerfShared.props`. Product CI uses the same inputs
-to route its pull request tooling calls. A base commit that is missing
-from the checkout selects every tooling suite. General scripts and hooks select Product CI's tooling
+tooling suite. Its five-minute `select` job accepts the suites selected by Product CI for pull
+requests, merge groups and untested pushes. The selector watches changed paths, including sources
+linked by `RendererPerfShared.props`. A base commit that is missing from the checkout selects every
+tooling suite. The macOS pull request renderer row runs the device gates. Its headless step runs
+at landing or on explicit renderer validation, including the benchmark prerequisite call. General
+scripts and hooks select Product CI's tooling
 stage. Changes to the tooling workflow itself select every tooling suite. Manual dispatch and the
 reusable prerequisite validate the requested suite. A new commit on a pull request supersedes older
 runs in its PR group. Main pushes, manual dispatches, reusable calls, label removals and reruns use

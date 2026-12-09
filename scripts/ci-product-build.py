@@ -150,28 +150,32 @@ def git_lines(*arguments):
     return result.stdout.splitlines() if result.returncode == 0 else []
 
 
-def pull_request_paths(base):
-    if not re.fullmatch(r'[0-9a-f]{40}', base):
+def changed_paths(base):
+    if not base or not re.fullmatch(r'[0-9a-f]{40}', base):
         return None
     result = subprocess.run(['git', 'diff', '--name-only', '--no-renames', '-z', base, 'HEAD'],
                             cwd=ROOT, capture_output=True)
     return [os.fsdecode(path) for path in result.stdout.split(b'\0') if path] if result.returncode == 0 else None
 
 
-def native_comparison_base(pull_request_base, event, reason):
-    if event == 'push':
-        # The pinned scope action exposes the selected passing commit as a seven-character abbreviation.
-        match = re.fullmatch(
-            r'[1-9][0-9]* files? changed since the last passing run \(([0-9a-f]{7})\)\. Segments: .+', reason,
-        )
-        if not match:
-            return None
-        commits = git_lines('rev-parse', f'--disambiguate={match[1]}')
-        if len(commits) != 1:
-            return None
-        base, = commits
-        return base if git_lines('merge-base', base, 'HEAD') == [base] else None
+def push_comparison_base(reason):
+    # The pinned scope action exposes the passing baseline as a seven-character abbreviation.
+    match = re.fullmatch(
+        r'[0-9]+ files? changed since the last passing run \(([0-9a-f]{7})\)\. (?:Segments: .+|No segment affected)',
+        reason,
+    )
+    if not match:
+        return None
+    commits = git_lines('rev-parse', f'--disambiguate={match[1]}')
+    if len(commits) != 1:
+        return None
+    base, = commits
+    return base if git_lines('merge-base', base, 'HEAD') == [base] else None
 
+
+def native_comparison_base(pull_request_base, event, push_base):
+    if event == 'push':
+        return push_base
     if not re.fullmatch(r'[0-9a-f]{40}', pull_request_base):
         return None
     bases = git_lines('merge-base', '--all', pull_request_base, 'HEAD')
@@ -180,8 +184,8 @@ def native_comparison_base(pull_request_base, event, reason):
     return bases[0] if len(bases) == 1 else None
 
 
-def can_reuse_render_native_stage(pull_request_base, event, reason, registered_render_roots):
-    base = native_comparison_base(pull_request_base, event, reason)
+def can_reuse_render_native_stage(pull_request_base, event, push_base, registered_render_roots):
+    base = native_comparison_base(pull_request_base, event, push_base)
     if base is None:
         return False
     trees = git_lines('rev-parse', '--verify', f'{base}:native')
@@ -206,6 +210,8 @@ def main():
     parser.add_argument('--native-base', default='', help='Pull request or merge group base for native stage reuse')
     parser.add_argument('--scope-event', default='', help='Event passed to the pinned scope action')
     parser.add_argument('--scope-reason', default='', help='Reason emitted by the pinned scope action')
+    parser.add_argument('--tested-tree', choices=('true', 'false'), default='false',
+                        help='Whether a trusted full run tested this tree')
     parser.add_argument('--pr-event-file', type=Path, help='Select the pull request or merge group calls')
     args = parser.parse_args()
 
@@ -226,6 +232,9 @@ def main():
             raise ValueError(f'Registered native test projects missing from the inventory: {sorted(unknown)}')
         native_projects.update(project for project in graph if project.startswith('native/'))
         valid_rules = audit_rules(manifest, graph, full)
+        push_base = push_comparison_base(args.scope_reason) if args.scope_event == 'push' else None
+        reuse = valid_rules and (args.tested_tree == 'true' or
+                                 (push_base is not None and git_lines('rev-parse', 'HEAD') == [push_base]))
         selected = manifest if full else set(segments)
         tests = sorted({root for name in selected if manifest[name]['role'] == 'test'
                         for root in manifest[name]['roots']})
@@ -242,7 +251,7 @@ def main():
         render = 'render' in selected
         candidate_gate = full or native_selected or render
         native_build = full or native_selected or (render and not can_reuse_render_native_stage(
-            args.native_base, args.scope_event, args.scope_reason, render_roots & native_projects,
+            args.native_base, args.scope_event, push_base, render_roots & native_projects,
         ))
         if args.include_candidate_gate and candidate_gate:
             build = sorted(set(build) | {candidate} | render_roots)
@@ -258,16 +267,17 @@ def main():
             write_solution(args.solutions / 'tests.slnx', tests)
             write_solution(args.solutions / 'water.slnx', [*manifest['water-kernel']['roots'], PHYSICS_CANARY])
         routes, reasons, pr_rids, ordinary, pr_full, pr_full_skips, pr_suites = {}, {}, [], True, False, (), []
-        if args.pr_event_file:
+        if not reuse and (args.pr_event_file or args.scope_event == 'push'):
             route_planner = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
+            path_base = push_base if args.scope_event == 'push' else args.native_base
             routes, reasons, pr_rids, ordinary, pr_full, pr_suites = route_planner['plan_routes'](
-                full, selected, args.pr_event_file, pull_request_paths(args.native_base),
+                full, selected, args.pr_event_file, changed_paths(path_base),
             )
             if pr_full:
-                pr_full_skips = route_planner['FULL_PR_NON_TEST_SKIPS']
+                pr_full_skips = route_planner['full_non_test_skips'](args.scope_event)
         print(json.dumps({'build_roots': build, 'test_roots': tests,
                           'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
-                          'valid_rules': valid_rules, 'native': ordinary and native_build,
+                          'valid_rules': valid_rules, 'reuse': reuse, 'native': ordinary and native_build,
                           'candidate': ordinary and candidate_gate, 'physics_rids': physics_rids if ordinary else [],
                           'native_test_rids': native_test_rids if ordinary else [],
                           'world_data_tests': world_data_tests if ordinary else [],

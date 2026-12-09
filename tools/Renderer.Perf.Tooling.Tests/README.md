@@ -51,8 +51,8 @@ GpuBackendProvidersSerial and AllocSensitive have assembly-local nonparallel def
 ## Free validation and paid admission
 
 `tooling-validation.yml` watches this project, both executable consumers, renderer scripts, exact
-shared helper paths, allocation support, build inputs and the living contract docs. Push and PR runs
-use an explicit diff selector. Manual and reusable calls select this suite explicitly. The free
+shared helper paths, allocation support, build inputs and the living contract docs. Product CI uses
+a diff selector for push, merge group and PR runs. Manual and benchmark calls select this suite explicitly. The free
 Ubuntu lavapipe, Windows D3D11 WARP and macOS Metal matrix requires
 `RendererPerfWaterOpticsRecipeTests.Fft_surface_stays_within_its_bound` to pass with zero skips.
 Every row also runs the headless suite except the macOS pull request row, which keeps its device gates

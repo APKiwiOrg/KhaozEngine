@@ -1,0 +1,139 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
+
+namespace KhaozEngine.Render3D.Internal;
+
+internal enum NativeResourceGap
+{
+    None,
+    ManagedRenderer,
+    StaleMesh,
+    Texture,
+    SurfaceMaps,
+    GltfMaterialMaps,
+    Prop,
+    Skinned,
+    Splat,
+    TileGround,
+    ProgressiveUpload,
+}
+
+internal readonly record struct NativeMeshResource(ulong Token, NativeResourceGap Gap);
+
+internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
+{
+    readonly Dictionary<int, TextureAsset> _textures = new();
+    readonly Dictionary<MeshHandle, MeshAsset> _meshes = new();
+
+    sealed class TextureAsset(ulong token)
+    {
+        internal ulong Token { get; } = token;
+        internal int References { get; set; }
+        internal bool Unloaded { get; set; }
+    }
+
+    readonly record struct MeshAsset(ulong Mesh, ulong Material, TextureAsset? Texture, NativeResourceGap Gap);
+
+    internal readonly record struct MeshUpload(GroundUploadStreams Streams, ushort[]? Indices16, GpuIndexFormat Format,
+        Scene3D.TextureHandle Albedo, NativeResourceGap Gap);
+
+    internal void LoadTexture(int slot, byte[] rgba, int width, int height, TextureMipPolicy policy)
+    {
+        if (policy != TextureMipPolicy.Full && policy != TextureMipPolicy.None) return;
+        _textures.EnsureCapacity(_textures.Count + 1);
+        ulong token = renderer.CreateTexture(rgba.AsSpan(0, checked(width * height * 4)), width, height, policy);
+        try { _textures.Add(slot, new TextureAsset(token)); }
+        catch { renderer.ReleaseAsset(token); throw; }
+    }
+
+    internal ulong TextureToken(int slot) => _textures.TryGetValue(slot, out var texture) ? texture.Token : 0;
+
+    internal void Publish(MeshHandle handle, in MeshUpload upload, float alphaCutoff, GpuRetireQueue retired)
+    {
+        _meshes.EnsureCapacity(_meshes.Count + 1);
+        _meshes.Add(handle, BuildMesh(handle, in upload, alphaCutoff, retired));
+    }
+
+    MeshAsset BuildMesh(MeshHandle handle, in MeshUpload upload, float alphaCutoff, GpuRetireQueue retired)
+    {
+        if (upload.Gap != NativeResourceGap.None) return new(0, 0, null, upload.Gap);
+        TextureAsset? texture = null;
+        if (upload.Albedo.IsValid && !_textures.TryGetValue(upload.Albedo.ListIndex, out texture))
+            return new(0, 0, null, NativeResourceGap.Texture);
+
+        ulong material = renderer.CreateMaterial(texture?.Token ?? 0, alphaCutoff);
+        try
+        {
+            ReadOnlySpan<byte> indices = upload.Indices16 is null
+                ? MemoryMarshal.AsBytes(upload.Streams.Indices.AsSpan())
+                : MemoryMarshal.AsBytes(upload.Indices16.AsSpan());
+            ulong key = ((ulong)(uint)handle.Generation << 32) | (uint)handle.Index;
+            ulong mesh = renderer.CreateMesh(key, material, upload.Streams.Vertices, upload.Streams.OutlineNormals,
+                upload.Format, indices);
+            if (texture is not null) texture.References++;
+            return new(mesh, material, texture, NativeResourceGap.None);
+        }
+        catch
+        {
+            retired.Retire(new AssetRetirement(renderer, material));
+            throw;
+        }
+    }
+
+    internal NativeMeshResource MeshResource(MeshHandle handle)
+    {
+        if (!_meshes.TryGetValue(handle, out var resource)) return new(0, NativeResourceGap.StaleMesh);
+        return resource.Texture is { Unloaded: true }
+            ? new(0, NativeResourceGap.Texture)
+            : new(resource.Mesh, resource.Gap);
+    }
+
+    internal void UnpublishMesh(MeshHandle handle)
+    {
+        if (_meshes.TryGetValue(handle, out var asset) && asset.Mesh != 0)
+            renderer.UnpublishMesh(asset.Mesh);
+    }
+
+    internal void RetireMesh(MeshHandle handle, GpuRetireQueue retire)
+    {
+        if (!_meshes.Remove(handle, out var asset) || asset.Mesh == 0) return;
+        retire.Retire(new AssetRetirement(renderer, asset.Mesh, asset.Material));
+        if (asset.Texture is { } texture && --texture.References == 0 && texture.Unloaded)
+            retire.Retire(new AssetRetirement(renderer, texture.Token));
+    }
+
+    internal void RetireTexture(int slot, GpuRetireQueue retire)
+    {
+        if (!_textures.Remove(slot, out var texture)) return;
+        texture.Unloaded = true;
+        if (texture.References == 0)
+            retire.Retire(new AssetRetirement(renderer, texture.Token));
+    }
+
+    internal void ApplyAnisotropy(int effective, GpuRetireQueue retire)
+    {
+        if (effective == _anisotropy) return;
+        ulong old = renderer.SetMaterialAnisotropy(effective);
+        if (old != 0) retire.Retire(new AssetRetirement(renderer, old));
+        _anisotropy = effective;
+    }
+
+    internal void Clear()
+    {
+        _meshes.Clear();
+        _textures.Clear();
+    }
+
+    int _anisotropy;
+
+    sealed class AssetRetirement(NativeRendererHandle owner, ulong token, ulong material = 0) : IDisposable
+    {
+        public void Dispose()
+        {
+            owner.ReleaseAsset(token);
+            owner.ReleaseAsset(material);
+        }
+    }
+}

@@ -1,4 +1,4 @@
-"""Route Product CI pull request and merge group calls and their native stages."""
+"""Route Product CI change validation calls and their native stages."""
 
 import json
 from pathlib import Path
@@ -13,8 +13,12 @@ FULL_PR_NON_TEST_SKIPS = (
     'GPU / Build: Linux x64 native stage', 'GPU / Build: macOS ARM64 native stage',
     'GPU / Build: Windows x64 native stage', 'GPU / Verify native stage for the Metal candidate',
     'GPU / Vulkan sync workflow', 'GPU / vulkan-window-system-probe',
-    'GPU / ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite',
 )
+UNSHARDED_SUITE_SKIP = 'GPU / ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite'
+
+
+def full_non_test_skips(event):
+    return FULL_PR_NON_TEST_SKIPS if event == 'merge_group' else (*FULL_PR_NON_TEST_SKIPS, UNSHARDED_SUITE_SKIP)
 
 
 def full_pr_verdict(full, event, labels):
@@ -47,11 +51,11 @@ def select(full, segments, paths, event, labels, removed):
 
 
 def plan_routes(full, segments, event_path, paths):
-    event = json.loads(event_path.read_text())
-    labels = (set() if event['action'] == 'checks_requested' and 'merge_group' in event
-              else {label['name'] for label in event['pull_request']['labels']})
-    reasons, suites = select(full, segments, paths, event['action'], labels, (event.get('label') or {}).get('name', ''))
+    event = json.loads(event_path.read_text()) if event_path else {}
+    action = event.get('action', '')
+    labels = {label['name'] for label in event['pull_request']['labels']} if 'pull_request' in event else set()
+    reasons, suites = select(full, segments, paths, action, labels, (event.get('label') or {}).get('name', ''))
     routes = {name: reason == 'selected' for name, reason in reasons.items()}
     rids = (['linux-x64', 'osx-arm64', 'win-x64'] if routes['gpu'] or routes['terrain']
             else ['linux-x64'] if routes['nav'] else [])
-    return routes, reasons, rids, event['action'] != 'unlabeled', full_pr_verdict(full, event['action'], labels), suites
+    return routes, reasons, rids, action != 'unlabeled', full_pr_verdict(full, action, labels), suites

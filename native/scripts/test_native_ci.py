@@ -6,6 +6,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -26,7 +27,7 @@ LOADER_NAMES = [
     "KhaozEngine.Tests.Native.NativeLoaderTests." + name for name in (
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
         "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport", "LastErrorIsThreadLocal", "LastErrorIsValidUtf8",
-        "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout",
+        "GpuBindingsMatchNativeLayout", "RenderBindingsMatchNativeLayout", "AssetsBindingsMatchNativeLayout",
         "ChildResolvesStagedLibraryFromTestOutput", "NativeGateHonorsOptIn(value: null)",
         'NativeGateHonorsOptIn(value: "0")', 'NativeGateHonorsOptIn(value: "1")',
         'DeferredNativeTheoryReportsFailure(source: "empty", installed: True)',
@@ -245,22 +246,33 @@ class NativeCiTests(unittest.TestCase):
             declaration.parent.mkdir(parents=True)
             declaration.write_text(f"{abi}\n{driver}\n", encoding="utf-8")
             render_abi = "render.Abi.Descriptors"
+            render_cpu = "render.Cpu.Packers"
             render_drivers = ["render.Device.Lifetime", "render.Device.Gfx"]
             (declaration.parent / "render.txt").write_text(
-                "\n".join([render_abi, *render_drivers]) + "\n", encoding="utf-8")
+                "\n".join([render_abi, render_cpu, *render_drivers]) + "\n", encoding="utf-8")
             for suite, domains, names, required in (
                 ("ctest", "gpu", CTEST_NAMES + [abi], abi),
                 ("ctest-gpu-abi", "", [abi], abi),
                 ("ctest-gpu", "", [driver], driver),
                 ("ctest-gpu", "gpu", [driver], driver),
                 *(("ctest-gpu", "gpu;render", [driver, *render_drivers], case) for case in render_drivers),
-                ("ctest", "gpu;render", CTEST_NAMES + [abi, render_abi], render_abi),
+                *(("ctest", "gpu;render", CTEST_NAMES + [abi, render_abi, render_cpu], case)
+                  for case in (render_abi, render_cpu)),
             ):
                 with self.subTest(suite=suite, domains=domains):
                     self.assertEqual(CHECK_RESULTS(results("ctest", names), suite, domains, native), len(names))
                     for invalid in (["unrelated" if name == required else name for name in names], names + [required]):
                         with self.assertRaises(ValueError):
                             CHECK_RESULTS(results("ctest", invalid), suite, domains, native)
+
+            headless = CTEST_NAMES + [abi, render_abi, render_cpu]
+            full_macos = headless + ["render.Metal.Assets"]
+            self.assertEqual(CHECK_RESULTS(results("ctest", full_macos), "ctest", "gpu;render", native,
+                                           rid="osx-arm64"), len(full_macos))
+            with self.assertRaises(ValueError):
+                CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native, rid="osx-arm64")
+            self.assertEqual(CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native,
+                                           rid="linux-x64"), len(headless))
 
     def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
         gpu_cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
@@ -360,8 +372,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         suite = "managed-gpu-render-packet"
         case = "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare"
         scene_cases = [
-            "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesThePacketAndRefusesUnportedRecording",
+            "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
             "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
+            "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneMirrorsSupportedAssetsAndKeepsGapLoads",
             "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
         ]
         names = [case, *scene_cases]
@@ -375,8 +388,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         suite = "vulkan-paired-renderer"
         prefix = "KhaozEngine.Tests.Gpu.NativeRendererParityTests."
         cases = [
-            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentBackground: False)",
-            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentBackground: True)",
+            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentMesh: False)",
+            prefix + "ManagedCaptureControlReachesFullResolutionComparison(differentMesh: True)",
             prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: False)",
             prefix + "PairedCaptureChecksTheRealPacketsBeforeRecordingNative(changeNativeInput: True)",
         ]
@@ -387,15 +400,22 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             CHECK_RESULTS(results(suite, cases, skipped=cases[0]), suite)
 
     def test_native_renderer_dispatch_requires_both_rows_of_an_alternate_scene(self):
-        alternate = ('KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
+        alternate = ('KhaozEngine.Tests.Gpu.NativeRendererFirstFrameTests.P1SceneMatchesManagedPixels'
                      '(name: "Golden_AtmosphereOffMatchesExistingScene", alternate: True)')
         default = alternate.replace("alternate: True", "alternate: False")
-        for suite, expected_count in (("metal-native-renderer", 38), ("vulkan-native-renderer", 39)):
+        packed_image_alternate = alternate.replace(
+            "NativeRendererFirstFrameTests.P1SceneMatchesManagedPixels",
+            "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
+        scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
+                           "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
+        for suite, expected_count in (("metal-native-renderer", 65), ("vulkan-native-renderer", 66)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
+                self.assertIn(scissor_handoff, cases)
                 self.assertEqual(len(cases), expected_count)
                 self.assertIn(default, cases)
                 self.assertIn(alternate, cases)
+                self.assertIn(packed_image_alternate, cases)
                 self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), expected_count)
 
                 without_alternate = [name for name in cases if name != alternate]
@@ -405,6 +425,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                     CHECK_RESULTS(results(suite, without_alternate + [default]), suite)
                 with self.assertRaises(ValueError):
                     CHECK_RESULTS(results(suite, cases, skipped=alternate), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, cases, skipped=packed_image_alternate), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, [name for name in cases if name != scissor_handoff]), suite)
 
     def test_managed_renderer_candidate_requires_the_bundle_program_case(self):
         suite = "managed-gpu-render-programs"
@@ -509,6 +533,37 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             self.assertEqual(output.splitlines(),
                              ["install", "-y", "libgraphics-dev", "--preset", preset,
                               "-DKHAOZ_NATIVE_DOMAINS=gpu"])
+
+    @staticmethod
+    def workflow_jobs(workflow):
+        return re.findall(r"^  ([a-z0-9-]+):$", workflow.split("\njobs:\n", 1)[1], re.M)
+
+    def workflow_job(self, workflow, name):
+        self.assertIn(name, self.workflow_jobs(workflow))
+        body = workflow.split(f"\n  {name}:\n", 1)[1]
+        return re.split(r"\n  [a-z0-9-]+:\n", body, maxsplit=1)[0]
+
+    def test_every_product_job_rolls_up_into_ci_passed(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        jobs = self.workflow_jobs(workflow)
+        verdict = self.workflow_job(workflow, "ci-passed")
+        needs = re.search(r"^    needs: \[([^\]]*)\]$", verdict, re.M)[1].split(", ")
+        self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "ci-passed"))
+        unlabeled = re.search(r"'(scope [a-z0-9 -]+)'", verdict)[1].split()
+        self.assertEqual(sorted(unlabeled), sorted(needs))
+
+    def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        build = self.workflow_job(workflow, "native-build")
+        metal = self.workflow_job(workflow, "native-gpu-osx-arm64")
+        check = "--suite managed-gpu-render-programs"
+        self.assertNotIn(check, build)
+        self.assertIn(check, metal)
+        step = metal.split("- name: 'Test: native Metal renderer programs'", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("if: needs.scope.outputs.native == 'true'", step)
+        self.assertIn(check, step)
+        self.assertIn("khaoz-native-stage-osx-arm64", metal)
+        self.assertIn("KE_METAL_TEST_PROVIDER: candidate", metal)
 
 
 class NativeHandoffTests(unittest.TestCase):

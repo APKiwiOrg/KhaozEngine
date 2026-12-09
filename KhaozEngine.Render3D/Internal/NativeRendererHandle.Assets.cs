@@ -1,0 +1,128 @@
+using System;
+using System.Numerics;
+using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+
+namespace KhaozEngine.Render3D.Internal;
+
+internal sealed unsafe partial class NativeRendererHandle
+{
+    internal ulong CreateTexture(ReadOnlySpan<byte> rgba, int width, int height, TextureMipPolicy policy)
+    {
+        RequireAssetOwner();
+        fixed (byte* pixels = rgba)
+        {
+            var desc = new khaoz_assets_texture_desc
+            {
+                size = (uint)sizeof(khaoz_assets_texture_desc),
+                version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                width = checked((uint)width),
+                height = checked((uint)height),
+                format = (uint)khaoz_gpu_pixel_format.KHAOZ_GPU_FORMAT_RGBA8_UNORM,
+                mip_policy = policy == TextureMipPolicy.None
+                    ? (uint)khaoz_assets_mip_policy.KHAOZ_ASSETS_MIPS_NONE
+                    : (uint)khaoz_assets_mip_policy.KHAOZ_ASSETS_MIPS_FULL,
+                pixels = pixels,
+                pixel_bytes = (uint)rgba.Length,
+            };
+            ulong texture;
+            khaoz_render_refusal refusal;
+            CheckAssetCall(KhaozNative.khaoz_assets_texture_create(Token, &desc, &texture, &refusal), refusal);
+            return texture;
+        }
+    }
+
+    internal ulong CreateMaterial(ulong albedo, float alphaCutoff)
+    {
+        RequireAssetOwner();
+        var desc = new khaoz_assets_material_desc
+        {
+            size = (uint)sizeof(khaoz_assets_material_desc),
+            version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+            albedo = albedo,
+            alpha_cutoff = alphaCutoff,
+        };
+        ulong material;
+        khaoz_render_refusal refusal;
+        CheckAssetCall(KhaozNative.khaoz_assets_material_create(Token, &desc, &material, &refusal), refusal);
+        return material;
+    }
+
+    internal ulong CreateMesh(ulong key, ulong material, ReadOnlySpan<ModelVertex> vertices, ReadOnlySpan<Vector3> outline,
+        GpuIndexFormat indexFormat, ReadOnlySpan<byte> indices)
+    {
+        RequireAssetOwner();
+        fixed (ModelVertex* vertexBytes = vertices)
+        fixed (Vector3* outlineBytes = outline)
+        fixed (byte* indexBytes = indices)
+        {
+            var desc = new khaoz_assets_mesh_desc
+            {
+                size = (uint)sizeof(khaoz_assets_mesh_desc),
+                version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                material = material,
+                caller_key = key,
+                vertices = vertexBytes,
+                vertex_count = (uint)vertices.Length,
+                vertex_stride = (uint)sizeof(ModelVertex),
+                vertex_bytes = checked((uint)vertices.Length * (uint)sizeof(ModelVertex)),
+                outline_normals = outlineBytes,
+                outline_stride = (uint)sizeof(Vector3),
+                outline_bytes = checked((uint)outline.Length * (uint)sizeof(Vector3)),
+                indices = indexBytes,
+                index_count = (uint)(indices.Length / (indexFormat == GpuIndexFormat.UInt16 ? sizeof(ushort) : sizeof(uint))),
+                index_bytes = (uint)indices.Length,
+                index_format = (uint)indexFormat,
+            };
+            ulong mesh;
+            khaoz_render_refusal refusal;
+            CheckAssetCall(KhaozNative.khaoz_assets_mesh_create(Token, &desc, &mesh, &refusal), refusal);
+            return mesh;
+        }
+    }
+
+    internal ulong SetMaterialAnisotropy(int requested)
+    {
+        RequireAssetOwner();
+        try
+        {
+            ulong retired;
+            khaoz_render_refusal refusal;
+            CheckAssetCall(KhaozNative.khaoz_assets_set_anisotropy(Token, requested, &retired, &refusal), refusal);
+            return retired;
+        }
+        catch (Exception error) when (error is NativeLibraryUnavailableException or EntryPointNotFoundException)
+        {
+            throw new NativeRendererException(NativeRendererRefusal.NativeLibraryUnavailable,
+                "The loaded native runtime does not provide renderer assets.", error)
+            { Backend = Backend, DeviceToken = _deviceToken, RendererToken = Token };
+        }
+    }
+
+    internal void UnpublishMesh(ulong mesh)
+    {
+        RequireAssetOwner();
+        khaoz_render_refusal refusal;
+        CheckAssetCall(KhaozNative.khaoz_assets_mesh_unpublish(Token, mesh, &refusal), refusal);
+    }
+
+    internal void ReleaseAsset(ulong asset)
+    {
+        if (asset == 0 || IsClosed) return;
+        RequireAssetOwner();
+        khaoz_render_refusal refusal;
+        CheckAssetCall(KhaozNative.khaoz_assets_release(Token, asset, &refusal), refusal);
+    }
+
+    void RequireAssetOwner()
+    {
+        ObjectDisposedException.ThrowIf(IsClosed, this);
+        RequireOwnerThread();
+    }
+
+    void CheckAssetCall(int status, khaoz_render_refusal refusal)
+    {
+        GC.KeepAlive(this);
+        new NativeRenderFailure(status, refusal, Backend).ThrowIfFailed();
+    }
+}

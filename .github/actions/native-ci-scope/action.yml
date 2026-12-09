@@ -14,11 +14,17 @@ outputs:
   selected:
     description: Whether to run native correctness.
     value: ${{ steps.route.outputs.selected }}
+  full:
+    description: Whether all segments were selected.
+    value: ${{ steps.scope.outputs.full }}
+  segments:
+    description: JSON array of affected segments.
+    value: ${{ steps.scope.outputs.segments }}
 runs:
   using: composite
   steps:
     - id: scope
-      uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@ce344e5daf029dab507f40d6984ee9a4610d0159
+      uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@7bc449e39fa54008b237ba5f2018ba494e4f4045
       with:
         token: ${{ inputs.token }}
         base-events: ${{ inputs.base-events }}

@@ -21,6 +21,10 @@ class program_table {
     khaoz_status resolve(const khaoz_render_program_key* key, resource_token& token,
                          khaoz_render_program_refusal& refusal);
 
+    gfx::payload_kind declared_format() const noexcept { return format_; }
+    [[nodiscard]] std::optional<std::span<const gfx::shader_binding>>
+    graphics_bindings(std::string_view id, std::string_view variant = {}) const noexcept;
+
   private:
     struct stage {
         gfx::shader_stage kind;

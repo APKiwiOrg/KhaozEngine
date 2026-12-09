@@ -703,6 +703,9 @@ witness log. The candidate uses the qualified stage in `vulkan-headless-native-<
 `vulkan-headless-<rid>-<scope>` bundles retain provider receipts, audit evidence and TRX.
 Each scope agrees on the driver, loader, layer, candidate library and frozen reference identity.
 Windows render shards allow more time for the software-rendered temporal cases.
+Each test host writes its validation pump record when its test assembly finishes. The test platform
+ends the host process soon after the session closes, and on Windows a record written at process exit
+was lost in some shards, which the receipt reported as missing validation teardown.
 
 #### Windows page heap diagnostic
 

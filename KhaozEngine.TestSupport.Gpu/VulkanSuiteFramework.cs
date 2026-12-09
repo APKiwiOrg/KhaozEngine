@@ -51,6 +51,7 @@ public sealed class VulkanSuiteFramework(IMessageSink diagnostic) : XunitTestFra
         protected override async Task BeforeTestAssemblyFinishedAsync()
         {
             await base.BeforeTestAssemblyFinishedAsync();
+            VulkanSuiteObservation.CompleteExecution();
             MetalSuiteObservation.CompleteExecution();
         }
     }

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -16,6 +17,7 @@ internal static class VulkanSuiteObservation
 {
     internal const string DirectoryVariable = "KE_VULKAN_SUITE_EVIDENCE";
     internal static string? EvidenceDirectory { get; } = Environment.GetEnvironmentVariable(DirectoryVariable);
+    static Action? _complete;
 
     internal static void CapturePumps()
     {
@@ -36,7 +38,8 @@ internal static class VulkanSuiteObservation
         CapturePumps();
         var pumps = VulkanValidationPump.TestPumps!;
         string path = Path.Combine(directory, $"{assembly}-{Environment.ProcessId}");
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        // The test platform ends the host soon after the session closes, so a write at process exit can be lost.
+        _complete = () =>
             File.WriteAllText(path + ".pumps.json", JsonSerializer.Serialize(pumps.Select(pump => new
             {
                 Mode = pump.Mode.ToString(),
@@ -54,6 +57,8 @@ internal static class VulkanSuiteObservation
         if (File.Exists(audit))
             File.WriteAllLines(path + ".audit.jsonl", File.ReadLines(audit).Skip(previous));
     }
+
+    internal static void CompleteExecution() => Interlocked.Exchange(ref _complete, null)?.Invoke();
 
     internal static DeviceProof Read()
     {

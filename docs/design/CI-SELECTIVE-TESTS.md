@@ -358,7 +358,10 @@ M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cro
 separately. This label skips only Product CI's GPU call. Merge groups, dispatches and scheduled runs
 use their usual coverage. Landing and milestone gates carry neither label and run every selected lane.
 The Metal leg covers the terrain golden whenever both lanes are selected. A merge group's full Metal
-suite also covers the macOS foliage fixtures. See the
+suite also covers the macOS foliage fixtures. When Product CI calls it, the Metal leg keeps the
+contract of the macOS rows it replaces. Its TRX must show exactly one passing terrain golden row and,
+on a full suite, at least one row of each foliage fixture class, with none skipped. Sharded runs add
+the rows up in the summary job. See the
 [native correctness workflows](../CROSS-PLATFORM.md#other-native-correctness-workflows).
 
 GitHub attaches labels given at PR creation after the `opened` event, so that first run still starts

@@ -232,6 +232,39 @@ run report metal-native rest success "$TMPROOT/results" "$TMPROOT/broken.json" >
 check "an unreadable TRX fails the shard's outcome" "unreadable TRX (success)" \
   "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["outcome"])' "$TMPROOT/broken.json")"
 
+echo "portability: Metal stands in for the dropped macOS terrain and foliage rows"
+ptrx() { # path, then class:outcome per result
+  _path=$1; shift
+  {
+    echo '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>'
+    _i=0; for _r in "$@"; do _i=$((_i+1)); echo "<UnitTestResult testId=\"p$_i\" outcome=\"${_r#*:}\" />"; done
+    echo '</Results><TestDefinitions>'
+    _i=0; for _r in "$@"; do _i=$((_i+1)); printf '<UnitTest id="p%s" storage="fixture.dll"><TestMethod className="KhaozEngine.Tests.Fixture.%s" name="Row%s" /></UnitTest>\n' "$_i" "${_r%%:*}" "$_i"; done
+    echo '</TestDefinitions></TestRun>'
+  } > "$_path"
+}
+portability() { # tier, then class:outcome per result
+  _tier=$1; shift
+  rm -rf "$TMPROOT/portability"; mkdir -p "$TMPROOT/portability"
+  ptrx "$TMPROOT/portability/rows.trx" "$@"
+  run portability "$_tier" "$TMPROOT/portability"
+}
+T=ContactTerrainGoldenTests
+F=FoliagePlatformPinsTests
+G=GroundCoverTraceTests
+check "the golden subset proves the terrain golden" 0 "$(portability golden "$T:Passed" OtherTests:Passed)"
+check "a skipped terrain golden refuses the golden subset" 1 "$(portability golden "$T:NotExecuted")"
+check "a missing terrain golden refuses the golden subset" 1 "$(portability golden OtherTests:Passed)"
+check "a second terrain golden row refuses the exact count" 1 "$(portability golden "$T:Passed" "$T:Passed")"
+check "the full suite proves terrain and both foliage fixtures" 0 "$(portability full "$T:Passed" "$F:Passed" "$F:Passed" "$G:Passed")"
+check "a skipped foliage row refuses the full suite" 1 "$(portability full "$T:Passed" "$F:Passed" "$F:NotExecuted" "$G:Passed")"
+check "a missing ground cover fixture refuses the full suite" 1 "$(portability full "$T:Passed" "$F:Passed")"
+ptrx "$TMPROOT/results/p.trx" "$T:Passed" "$G:NotExecuted"
+rm -f "$TMPROOT/results/broken.trx"
+run report metal-native rest success "$TMPROOT/results" "$TMPROOT/p.json" > /dev/null
+check "a shard report records the fixture rows" '[[1, 0], [0, 0], [0, 1]]' \
+  "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["portability"]; print(json.dumps([p[k] for k in sys.argv[2:]]))' "$TMPROOT/p.json" "$T" "$F" "$G")"
+
 echo "summarize: the per-backend full suite check"
 S=$TMPROOT/sln
 mkdir -p "$S/A.Tests" "$S/KhaozEngine.Render.Tests" "$S/KhaozEngine.MapEditor.Tests" "$S/Lib"
@@ -272,6 +305,25 @@ reports success rest,render-1
 check "an assembly on two shards fails the backend" 1 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx")"
 reports success ''
 check "a test project that ran nowhere fails the backend" 1 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx")"
+shard_portability() { # rest rows, render-1 rows, as JSON
+  reports success rest
+  python3 - "$TMPROOT/reports" "$1" "$2" <<'PY'
+import json, sys
+out = sys.argv[1]
+for shard, rows in (("rest", sys.argv[2]), ("render-1", sys.argv[3])):
+    path = f"{out}/metal-native-{shard}.json"
+    report = json.load(open(path))
+    report["portability"] = json.loads(rows)
+    json.dump(report, open(path, "w"))
+PY
+}
+shard_portability "{\"$T\": [1, 0], \"$F\": [3, 0]}" "{\"$G\": [2, 0]}"
+check "portability adds the fixture rows across shards" 0 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx" --portability)"
+shard_portability "{\"$T\": [1, 0], \"$F\": [3, 0]}" "{\"$G\": [2, 1]}"
+check "a skipped fixture row on any shard fails portability" 1 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx" --portability)"
+shard_portability "{\"$T\": [1, 0], \"$F\": [3, 0]}" "{}"
+check "a fixture on no shard fails portability" 1 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx" --portability)"
+check "the summary without portability ignores the fixtures" 0 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx")"
 
 echo "project shards: named projects move once, new projects stay on rest"
 python3 - "$S" <<'PY'

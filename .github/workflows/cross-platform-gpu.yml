@@ -147,49 +147,7 @@
 #      byte-identical COPIES of the incumbent ones and GoldenFamilyCopyGoldenTests asserted it, so a
 #      native leg's bake output could not be committed on its own. The incumbent families are gone and so
 #      is that test, and each leg's artifact is now committed as it comes.
-#   4. After that, the push/PR legs VERIFY what was baked, each leg against its own family.
-#
-# The disableGpuDiskCache input disables the Direct3D 11 DXBC and Vulkan driver pipeline caches.
-#
-# Software rasterizers (the Windows and Linux runners have no real GPU):
-#   * Linux uses Mesa lavapipe (software Vulkan). The workflow looks the lavapipe ICD manifest up in the
-#     mesa-vulkan-drivers file list at runtime (its name and path drift across Ubuntu images) and points
-#     VK_ICD_FILENAMES/VK_DRIVER_FILES at it. The
-#     leg additionally pins KE_VULKAN_DEVICE=llvmpipe (decision V-G2), for the reason the Windows leg pins
-#     its adapter: the loader-level ICD pin has needed repairing before when a runner image moved the
-#     manifest, and an unpinned physical-device selection could then land on something else entirely without
-#     the leg saying so. The variable has exactly one reader, the native backend's own physical-device
-#     selection. Empty on Windows and macOS.
-#   * Windows D3D11 falls back to WARP (software) automatically when no hardware adapter is present. The leg
-#     does not ride that accident: it pins KE_D3D11_ADAPTER=warp (decision G2), so a runner image that
-#     grows a paravirtual adapter cannot silently change the rasterizer under the golden gate. The variable
-#     is read only by the native backend's adapter selection.
-#
-# Job setup: Windows matrix jobs restore the NuGet global packages folder from the Actions cache before
-# `dotnet restore`, and the Windows primary entry saves it. Linux and macOS restore from NuGet directly.
-# KhaozEngine packages are excluded from the cache because a same-version re-pack would otherwise restore
-# stale engine bytes (the restore step
-# in the matrix job carries the reasoning). Build outputs are never cached.
-#
-# The headless golden tests use Render2D/3D Snapshot -> CreateHeadless (offscreen, NO window), so SDL2 is
-# NOT required here (only the Vulkan/D3D11/Metal runtime plus a (software) rasterizer where there is no real
-# GPU). A shipped windowed game still needs SDL2 bundled per-RID; see docs/CROSS-PLATFORM.md.
-#
-# Product CI gives ordinary headless feedback independently of this workflow.
-#
-# Generating goldens for a NEW scene or backend:
-#   1. Run this workflow manually (Actions -> cross-platform-gpu -> Run workflow) with bake = true.
-#   2. ALL THREE legs render with KE_UPDATE_GOLDENS=1 and upload their own family's grids as artifacts
-#      named goldens-<backend> (e.g. scene2d.<backend>.txt). Every leg is a bake leg since 17.41.0,
-#      because every leg owns the family it verifies. The sync-validation job still sits a bake dispatch
-#      out: it is a validation instrument over a subset, not a producer of references, and the
-#      vulkan-native matrix leg bakes that family.
-#   3. Download the artifacts, drop the files into KhaozEngine.Render.Tests/Gpu/goldens/, and commit them.
-#      The constraint that used to sit here died with row 4 of #683: the three native families were
-#      byte-identical COPIES of the incumbent ones and GoldenFamilyCopyGoldenTests asserted it, so a
-#      native leg's bake output could not be committed on its own. The incumbent families are gone and so
-#      is that test, and each leg's artifact is now committed as it comes.
-#   4. After that, the push/PR legs VERIFY what was baked, each leg against its own family.
+#   4. After that, the pull request, merge group and push legs VERIFY what was baked, each against its family.
 #
 # The disableGpuDiskCache input disables the Direct3D 11 DXBC and Vulkan driver pipeline caches.
 #
@@ -1405,7 +1363,7 @@ jobs:
           #
           # A renderTestFilter dispatch logs detailed on every leg, because filtered diagnostics need passing
           # tests' measurements on Windows too, where the pool watcher is off.
-          KE_TEST_LOGGER_ARGS: ${{ format('{0} {1}', (env.VULKAN_VALIDATION_ARMED != '' || matrix.backend == 'metal-native' || (github.event_name == 'workflow_dispatch' && inputs.renderTestFilter != '')) && '--logger console;verbosity=detailed' || '', (env.POOL_WATCH_ARMED != '' || matrix.shard != '' || matrix.vulkanEvidence || matrix.metalEvidence) && '--logger trx' || '') }}
+          KE_TEST_LOGGER_ARGS: ${{ format('{0} {1}', (env.VULKAN_VALIDATION_ARMED != '' || matrix.backend == 'metal-native' || (github.event_name == 'workflow_dispatch' && inputs.renderTestFilter != '')) && '--logger console;verbosity=detailed' || '', (env.POOL_WATCH_ARMED != '' || matrix.shard != '' || matrix.vulkanEvidence || matrix.metalEvidence || (matrix.backend == 'metal-native' && inputs.pr-stage-source != '')) && '--logger trx' || '') }}
           # The watchdog itself (see POOL_WATCH_ARMED in the job env). Empty everywhere else, which leaves it off.
           # Absolute, because each test host runs from its own output directory.
           KE_POOL_WATCH: ${{ env.POOL_WATCH_ARMED }}
@@ -1549,6 +1507,16 @@ jobs:
           fi
           exit "$status"
         shell: bash
+
+      # Product CI drops the dedicated macOS terrain and foliage rows when this suite runs their fixtures.
+      - name: Check the macOS portability fixtures
+        if: >-
+          steps.suite.outcome == 'success' && matrix.backend == 'metal-native' && matrix.shard == '' &&
+          !matrix.nativeRenderer && inputs.pr-stage-source != ''
+        shell: bash
+        env:
+          TIER: ${{ matrix.full && 'full' || 'golden' }}
+        run: python3 scripts/gpu-test-shards.py portability "$TIER" TestResults
 
       - name: Run native candidate contracts without driver fixtures
         id: native_contracts
@@ -2034,10 +2002,12 @@ jobs:
         env:
           LEG: ${{ matrix.backend }}
           METAL_CANDIDATE: ${{ matrix.metalCandidate }}
+          PORTABILITY: ${{ matrix.backend == 'metal-native' && inputs.pr-stage-source != '' }}
         run: |
           mkdir -p shard-reports
           args=()
           if [ "$METAL_CANDIDATE" = true ]; then args+=(--metal-candidate); fi
+          if [ "$PORTABILITY" = true ]; then args+=(--portability); fi
           python3 scripts/gpu-test-shards.py summarize "$LEG" shard-reports KhaozEngine.slnx "${args[@]}"
 
   # TIER TWO OF THE VALIDATION GATE (decision V-T4): core validation PLUS synchronisation validation, over the

@@ -698,6 +698,7 @@ libraries. Each job restores the previous registry values after the command and 
 witness log. The candidate uses the qualified stage in `vulkan-headless-native-<rid>`. The
 `vulkan-headless-<rid>-<scope>` bundles retain provider receipts, audit evidence and TRX.
 Each scope agrees on the driver, loader, layer, candidate library and frozen reference identity.
+Windows render shards allow more time for the software-rendered temporal cases.
 
 `metal-packed-macos-15` requires a Product CI package produced from the same integration tree.
 The smoke runner packs each managed project from its own full target framework build. Its

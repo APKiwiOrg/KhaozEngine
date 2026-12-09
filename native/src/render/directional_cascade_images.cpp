@@ -31,10 +31,10 @@ cascade_receiver_tail pack_cascade_receivers(const cascade_fits& fits,
 }
 
 void pack_cascade_depth(cascade_depth_image& image, const cascade_fits& fits, uint32_t resolution,
-                        const float (&origin)[3]) noexcept {
+                        const float (&origin)[3], bool fused_transforms) noexcept {
     for (uint32_t i = 0; i < fits.count; ++i) {
         const auto first = i * (cascade_depth_slot_bytes / sizeof(float));
-        const auto matrix = cascade_column(fits.matrices[i], {.index = i, .count = fits.count});
+        const auto matrix = cascade_column(fits.matrices[i], {.index = i, .count = fits.count}, fused_transforms);
         std::ranges::copy(matrix, image.begin() + first);
         std::ranges::copy(origin, image.begin() + first + 16);
         const float texel = cascade_texel_size(fits.radii[i], resolution);

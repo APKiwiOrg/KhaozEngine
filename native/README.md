@@ -861,11 +861,17 @@ active pass sequence, and prepares pass resources before emitting commands. Pass
 published after all active passes record successfully.
 
 The directional shadow pass fits cascades from the unjittered render-space camera or the fixed
-capture domain in packet block 4. It keeps its sampled R32Float atlas across frames and replaces
-its layout during frame preparation when the frame-begin profile changes. Each cascade uses a
+capture domain in packet block 11. Packet block 4 carries the shadow settings and the camera and
+light inverses computed by the host's numerics runtime. The pass keeps its sampled R32Float atlas
+across frames. A frame-begin layout request commits the atlas and replacement receiver sets
+together, so a failed allocation leaves the previous profile and bindings usable. Raw callers
+apply replacements through `khaoz_render_configure_shadow_layout` before preparing the frame.
+Each cascade uses a
 column scissor and a 256-byte dynamic uniform slot. Working depth and stencil are discarded after
 an atlas draw. The pass culls casters by cascade, including casters in front of the light near
 plane, and reuses the previous atlas while the fitted matrices and caster signature match.
+The recorder publishes the reuse state after the entire recording succeeds, so a refused
+recording leaves its depth work pending for the retry.
 The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.
 Recorded diagnostics expose the pass decision, per-cascade workload and the two shadow upload images.
 

@@ -5,7 +5,7 @@
 namespace khaoz::render {
 namespace {
 
-mesh_shadow_bounds world_sphere(const rigid_shadow_source& source, mesh_shadow_bounds local) {
+mesh_shadow_bounds world_sphere(const rigid_shadow_source& source, mesh_shadow_bounds local, bool fused_transforms) {
     auto world = source.transform;
     if (source.anchored)
         for (std::size_t axis = 0; axis < source.anchor.size(); ++axis)
@@ -13,21 +13,21 @@ mesh_shadow_bounds world_sphere(const rigid_shadow_source& source, mesh_shadow_b
     const float x = cascade_length({world[0], world[1], world[2]});
     const float y = cascade_length({world[4], world[5], world[6]});
     const float z = cascade_length({world[8], world[9], world[10]});
-    return {cascade_transform(local.center, world), local.radius * std::max(x, std::max(y, z))};
+    return {cascade_transform(local.center, world, fused_transforms), local.radius * std::max(x, std::max(y, z))};
 }
 
-bool within_capture(mesh_shadow_bounds sphere, const khaoz_render_shadow_settings& settings) {
-    for (uint32_t i = 0; i < settings.capture_count; ++i) {
+bool within_capture(mesh_shadow_bounds sphere, const khaoz_render_shadow_capture& capture) {
+    for (uint32_t i = 0; i < capture.count; ++i) {
         const auto index = i * 3;
         bool intersects = true;
         for (std::size_t axis = 0; axis < 3; ++axis) {
-            intersects &= settings.capture_caster_mins[index + axis] <= sphere.center[axis] + sphere.radius &&
-                          settings.capture_caster_maxes[index + axis] >= sphere.center[axis] - sphere.radius;
+            intersects &= capture.caster_mins[index + axis] <= sphere.center[axis] + sphere.radius &&
+                          capture.caster_maxes[index + axis] >= sphere.center[axis] - sphere.radius;
         }
         if (intersects)
             return true;
     }
-    return settings.capture_count == 0;
+    return capture.count == 0;
 }
 
 void split_spans(std::span<const directional_caster_span> spans, std::span<const uint8_t> masks,
@@ -59,7 +59,8 @@ void split_spans(std::span<const directional_caster_span> spans, std::span<const
 
 } // namespace
 
-void directional_shadow_casters::collect(const packed_rigid_instances& rigid, const asset_store& assets) {
+void directional_shadow_casters::collect(const packed_rigid_instances& rigid, const asset_store& assets,
+                                         bool fused_transforms) {
     current_.clear();
     full_spans_.clear();
     for (const auto& run : rigid.runs) {
@@ -75,7 +76,7 @@ void directional_shadow_casters::collect(const packed_rigid_instances& rigid, co
                 if (span.count == 0)
                     span.first = i;
                 ++span.count;
-                current_.push_back({run.mesh_key, source, world_sphere(source, mesh->shadow_bounds)});
+                current_.push_back({run.mesh_key, source, world_sphere(source, mesh->shadow_bounds, fused_transforms)});
             } else if (span.count != 0) {
                 full_spans_.push_back(span);
                 span.count = 0;
@@ -87,8 +88,8 @@ void directional_shadow_casters::collect(const packed_rigid_instances& rigid, co
 }
 
 void directional_shadow_casters::cull(const cascade_fits& fits, const khaoz_render_shadow_settings& settings,
-                                      cascade_vec origin) {
-    if (settings.cascade_culling == 0 && settings.capture_count == 0) {
+                                      const khaoz_render_shadow_capture& capture, cascade_vec origin) {
+    if (settings.cascade_culling == 0 && capture.count == 0) {
         for (uint32_t i = 0; i < fits.count; ++i)
             cascades_[i] = full_spans_;
         return;
@@ -101,7 +102,7 @@ void directional_shadow_casters::cull(const cascade_fits& fits, const khaoz_rend
     for (std::size_t i = 0; i < current_.size(); ++i) {
         const auto sphere = current_[i].bounds;
         uint8_t mask = 0;
-        if (within_capture(sphere, settings)) {
+        if (within_capture(sphere, capture)) {
             const auto center = sphere.center - origin;
             for (uint32_t cascade = 0; cascade < fits.count; ++cascade)
                 if (visibility[cascade].intersects(center, sphere.radius))

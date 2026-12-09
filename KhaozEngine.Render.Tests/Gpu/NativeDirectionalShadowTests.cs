@@ -133,4 +133,46 @@ public sealed class NativeDirectionalShadowTests(ITestOutputHelper output)
         Assert.Equal(expected.Length, recorded);
         if (device is CppGpuDevice checkedVulkan) Assert.Equal(0u, checkedVulkan.ValidationState.Errors);
     }
+
+    [NativeRendererCandidateTheory]
+    [InlineData(0.09021668881177902f, 0.07912616431713104f)]
+    public void RolledOrthographicViewMatchesManagedShadowUploads(float a, float b)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        PairedRendererParity.Run(gpu.GpuDevice, "rolled_orthographic_shadow", 128, 96, scene =>
+        {
+            scene.Post.Background = BackgroundMode.Solid;
+            scene.Post.LightDirection = new(-0.55f, -0.8f, -0.25f);
+            scene.RenderOrigin = Vector3.Zero;
+            scene.CameraOverride = new RolledOrthographicCamera(a, b);
+            var floor = scene.LoadMesh(MeshPrimitives.Tile(24f, 0.1f));
+            var box = scene.LoadMesh(MeshPrimitives.Box(1.4f));
+            return _ =>
+            {
+                scene.Draw(floor, Matrix4x4.CreateRotationX(MathF.PI / 2f));
+                scene.Draw(box, Matrix4x4.CreateTranslation(0f, 0f, 1.5f));
+            };
+        }, output, compareGolden: false, frames: 2, shadows: new ShadowSettings { Mode = ShadowMode.ShadowMap },
+            compareCascadeUploads: true);
+        if (gpu.GpuDevice is CppGpuDevice vulkan)
+        {
+            Assert.True(vulkan.ValidationState.Armed);
+            Assert.Equal(0u, vulkan.ValidationState.Errors);
+        }
+    }
+
+    private sealed class RolledOrthographicCamera(float a, float b) : IIsoCamera3D
+    {
+        public Matrix4x4 View => Matrix4x4.CreateTranslation(-Eye);
+        public Matrix4x4 Projection => new(a, b, 0f, 0f, -b, a, 0f, 0f, 0f, 0f, -0.02f, 0f, 0f, 0f, 0f, 1f);
+        public Matrix4x4 ViewProjection => View * Projection;
+        public Vector3 Eye => new(0f, 0f, 18f);
+        public Vector3 Forward => -Vector3.UnitZ;
+        public bool WorldToScreen(Vector3 world, int viewportWidth, int viewportHeight, out Vector2 screenPixel)
+        {
+            Vector4 clip = Vector4.Transform(new Vector4(world, 1f), ViewProjection);
+            screenPixel = new Vector2((clip.X + 1f) * 0.5f * viewportWidth, (1f - clip.Y) * 0.5f * viewportHeight);
+            return clip.Z is >= 0f and <= 1f;
+        }
+    }
 }

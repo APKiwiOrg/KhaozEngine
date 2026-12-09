@@ -28,6 +28,9 @@ internal sealed class NativeSceneRenderer : IDisposable
 
     internal void RequireOwnerThread() => _renderer.RequireOwnerThread();
 
+    internal bool ConfigureShadowLayout(int resolution, int cascadeCount) =>
+        _renderer.ConfigureShadowLayout(resolution, cascadeCount);
+
     internal void Prepare(in FrameView view, in NativeFrameViewInputs inputs,
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines)

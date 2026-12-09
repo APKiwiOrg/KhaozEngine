@@ -112,6 +112,11 @@ P2_DIRECTIONAL_SHADOW_CASES = {
 } | {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.FixedCaptureReusesTheAtlasUntilTheBoundaryLayoutChanges'
     '(resolution: 512, cascades: 2)',
+    'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.RolledOrthographicViewMatchesManagedShadowUploads'
+    '(a: 0.0902166888, b: 0.0791261643)',
+    'KhaozEngine.Tests.Gpu.NativeShadowAssetAbiTests.MaskedAssetLeavesItsHoleLitAndItsOpaqueBandsShadowed(cutoff: 0.5)',
+    'KhaozEngine.Tests.Gpu.NativeShadowAssetAbiTests.RetryingADiscardedRecordWritesTheAtlasAndMatchesACleanRecording'
+    '(cutoff: 0.5)',
 }
 REQUIRED = {
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,

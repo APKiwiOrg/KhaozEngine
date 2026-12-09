@@ -51,6 +51,7 @@ public enum NativeRendererRefusal
     RecordedDiagnosticsKind,
     RecordedDiagnosticsCapacity,
     FrameNotRecorded,
+    ShadowLayout,
 }
 
 /// <summary>The host framebuffer field that differs from the native renderer's declaration.</summary>
@@ -115,6 +116,12 @@ public sealed class NativeRendererException : InvalidOperationException
     public uint? PacketBlockIndex { get; internal init; }
     public uint? PackedImageKind { get; internal init; }
     public uint? RecordedDiagnosticsKind { get; internal init; }
+
+    /// <summary>The requested per-cascade resolution when the directional layout is invalid.</summary>
+    public uint? RequestedShadowResolution { get; internal init; }
+
+    /// <summary>The requested cascade count when the directional layout is invalid.</summary>
+    public uint? RequestedShadowCascadeCount { get; internal init; }
     public uint? PacketBlockKind { get; internal init; }
     public ulong? Expected { get; internal init; }
     public ulong? Actual { get; internal init; }

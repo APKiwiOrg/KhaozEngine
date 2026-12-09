@@ -172,6 +172,42 @@ public sealed class NativeFramePacketTests
     }
 
     [Fact]
+    public void OptionalShadowRowsPreserveDisplayLinesAndIndependentPresence()
+    {
+        var writer = new NativeFramePacketWriter();
+        var view = MakeView();
+        var output = new NativeFrameViewInputs(0, 0, 640, 360, 640, 360, Vector3.Zero, false, 0);
+        var post = new PixelPostProcessSettings();
+        var shadow = new khaoz_render_shadow_settings
+        {
+            requested_mode = (uint)ShadowMode.ShadowMap, resolution = 512,
+        };
+        var domain = new khaoz_render_shadow_capture { count = 1 };
+        LineRenderer.LineVertex[] lines = [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One)];
+        var settings = new NativeFrameSettings(post, shadow, domain);
+        var packet = writer.Write(in view, in output, [], out _, in settings, lines: lines);
+        var atlas = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS);
+        var capture = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE);
+        Assert.Equal(512u, MemoryMarshal.Read<khaoz_render_shadow_settings>(packet[(int)atlas.offset..]).resolution);
+        Assert.Equal(1u, MemoryMarshal.Read<khaoz_render_shadow_capture>(packet[(int)capture.offset..]).count);
+        CheckLines(packet);
+
+        settings = new NativeFrameSettings(post, shadowCapture: in domain);
+        packet = writer.Write(in view, in output, [], out _, in settings, lines: lines);
+        capture = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE);
+        Assert.Equal(1u, MemoryMarshal.Read<khaoz_render_shadow_capture>(packet[(int)capture.offset..]).count);
+        Assert.Equal(7u, MemoryMarshal.Read<khaoz_render_packet_header>(packet).block_count);
+        CheckLines(packet);
+
+        void CheckLines(ReadOnlySpan<byte> bytes)
+        {
+            var lineBlock = NativeFrameSettingsTests.Block(bytes, KHAOZ_RENDER_BLOCK_DISPLAY_LINES);
+            Assert.True(MemoryMarshal.AsBytes(lines.AsSpan()).SequenceEqual(
+                bytes.Slice((int)lineBlock.offset, (int)lineBlock.size)));
+        }
+    }
+
+    [Fact]
     public void WarmWriterAllocatesNoManagedBytes()
     {
         var writer = new NativeFramePacketWriter();

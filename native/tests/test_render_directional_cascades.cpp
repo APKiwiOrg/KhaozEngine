@@ -33,7 +33,11 @@ TEST_CASE("A grazing sun disables the hold budget that holds the same change hig
 }
 
 TEST_CASE("A singular camera yields no live cascade fit" * doctest::test_suite("RenderDirectionalCascades")) {
-    CHECK_FALSE(cascade_frustum_corners({}).has_value());
+    khaoz_render_shadow_settings settings{};
+    settings.resolution = 512;
+    settings.cascade_count = 3;
+    std::optional<cascade_light_basis> held;
+    CHECK(fit_directional_cascades(settings, {}, {}, {}, held).count == 0);
 }
 
 } // namespace khaoz::render

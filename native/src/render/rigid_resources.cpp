@@ -136,8 +136,15 @@ void rigid_resources::ensure_layout(const program_table& programs) {
 
 gfx::owned_handle<gfx::object_kind::resource_set>
 rigid_resources::create_set(const program_table& programs, gfx::texture_handle albedo, gfx::sampler_handle sample) {
+    return create_set(programs, albedo, sample, bindings_);
+}
+
+gfx::owned_handle<gfx::object_kind::resource_set> rigid_resources::create_set(const program_table& programs,
+                                                                              gfx::texture_handle albedo,
+                                                                              gfx::sampler_handle sample,
+                                                                              const rigid_binding_table& bindings) {
     ensure_layout(programs);
-    return gpu_.create_set(layout(), bindings_.for_material(albedo, sample));
+    return gpu_.create_set(layout(), bindings.for_material(albedo, sample));
 }
 
 } // namespace khaoz::render

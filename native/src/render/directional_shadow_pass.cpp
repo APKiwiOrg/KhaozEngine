@@ -44,10 +44,13 @@ bool matrix_changed(const cascade_fits& current, const cascade_fits& previous) {
 } // namespace
 
 bool has_directional_shadow(const khaoz_render_shadow_settings& settings) noexcept {
-    return settings.effective_mode == KHAOZ_RENDER_SHADOW_MAP && settings.cascade_count > 0 &&
-           settings.cascade_count <= KHAOZ_RENDER_MAX_CASCADES && settings.resolution >= 256 &&
-           settings.resolution <= UINT32_MAX / settings.cascade_count &&
-           settings.capture_count <= KHAOZ_RENDER_MAX_CASCADES;
+    return settings.effective_mode == KHAOZ_RENDER_SHADOW_MAP &&
+           valid_shadow_layout({settings.resolution, settings.cascade_count});
+}
+
+bool valid_shadow_layout(const khaoz_render_shadow_layout& requested) noexcept {
+    return requested.cascade_count > 0 && requested.cascade_count <= KHAOZ_RENDER_MAX_CASCADES &&
+           requested.resolution >= 256 && requested.resolution <= UINT32_MAX / requested.cascade_count;
 }
 
 directional_shadow_pass::atlas::atlas(gfx::device gpu, uint32_t tile_resolution, uint32_t column_count)
@@ -92,29 +95,39 @@ pass_access directional_shadow_pass::access(const pass_context& context) const {
     return {.writes = directional_shadow_target, .active = has_directional_shadow(context.frame.shadow)};
 }
 
+void directional_shadow_pass::configure(renderer_state& renderer, const khaoz_render_shadow_layout& requested) {
+    if (atlas_ && atlas_->resolution == requested.resolution && atlas_->count == requested.cascade_count)
+        return;
+
+    auto replacement = std::make_unique<atlas>(renderer.gpu, requested.resolution, requested.cascade_count);
+    if (sampler_.borrow().id() == 0)
+        sampler_ = renderer.gpu.create_sampler({});
+    auto bindings = renderer.rigid.bindings();
+    bindings.publish(rigid_binding_owner::cascade, 7, {replacement->color.borrow().id()});
+    bindings.publish(rigid_binding_owner::cascade, 8, {sampler_.borrow().id()});
+    renderer.assets.replace_material_bindings(bindings);
+    atlas_ = std::move(replacement);
+    atlas_rendered_ = false;
+}
+
 void directional_shadow_pass::prepare(pass_context& context) {
     const auto& frame = context.frame;
-    const auto& settings = frame.shadow;
+    auto settings = frame.shadow;
     diagnostics_ = {};
+    if (atlas_) {
+        settings.resolution = atlas_->resolution;
+        settings.cascade_count = atlas_->count;
+    }
     const auto live =
         cascade_vec{frame.post.key_direction[0], frame.post.key_direction[1], frame.post.key_direction[2]};
-    const auto fits = fit_directional_cascades(settings, frame.view, live, held_light_);
+    pending_light_ = held_light_;
+    const auto fits = fit_directional_cascades(settings, frame.view, frame.shadow_capture, live, pending_light_);
     receivers_ = pack_cascade_receivers(fits, settings);
     if (fits.count == 0)
         return;
-    const auto gpu = context.renderer.gpu;
-    if (!atlas_ || atlas_->resolution != settings.resolution || atlas_->count != settings.cascade_count) {
-        atlas_ = std::make_unique<atlas>(gpu, settings.resolution, settings.cascade_count);
-        atlas_rendered_ = false;
-    }
-
-    if (sampler_.borrow().id() == 0)
-        sampler_ = gpu.create_sampler({});
-    auto& bindings = context.renderer.rigid.bindings();
-    bindings.publish(rigid_binding_owner::cascade, 7, {atlas_->color.borrow().id()});
-    bindings.publish(rigid_binding_owner::cascade, 8, {sampler_.borrow().id()});
-
-    casters_.collect(frame.images.rigid, context.renderer.assets);
+    if (!atlas_)
+        configure(context.renderer, {settings.resolution, settings.cascade_count});
+    casters_.collect(frame.images.rigid, context.renderer.assets, settings.fused_transforms != 0);
     diagnostics_.cascade_count = fits.count;
     diagnostics_.caster_candidates = candidates_;
     if (atlas_rendered_) {
@@ -133,10 +146,11 @@ void directional_shadow_pass::prepare_depth(pass_context& context, const cascade
                                             const khaoz_render_shadow_settings& settings) {
     const auto gpu = context.renderer.gpu;
     const auto& origin = context.frame.view.render_origin;
-    casters_.cull(fits, settings, {origin[0], origin[1], origin[2]});
+    casters_.cull(fits, settings, context.frame.shadow_capture, {origin[0], origin[1], origin[2]});
     diagnostics_.caster_candidates = casters_.candidates();
     pending_ = fits;
-    pack_cascade_depth(depth_image_, fits, settings.resolution, origin);
+    pending_depth_image_ = depth_image_;
+    pack_cascade_depth(pending_depth_image_, fits, settings.resolution, origin, settings.fused_transforms != 0);
     if (uniforms_.borrow().id() == 0)
         uniforms_ = gpu.create_buffer(sizeof(cascade_depth_image), gfx::buffer_usage::uniform);
     opaque_.ensure(context, uniforms_.borrow(), false);
@@ -209,7 +223,7 @@ void directional_shadow_pass::record(pass_context& context) {
         return;
     if ((diagnostics_.flags & KHAOZ_RENDER_SHADOW_RENDERED) != 0) {
         const auto& commands = context.commands;
-        upload(commands, uniforms_.borrow(), depth_image_);
+        upload(commands, uniforms_.borrow(), pending_depth_image_);
         commands.set_framebuffer(atlas_->framebuffer.borrow(), {.discard_depth = true, .discard_stencil = true});
         commands.clear_color(0, {1, 1, 1, 1});
         commands.clear_depth(1);
@@ -217,15 +231,22 @@ void directional_shadow_pass::record(pass_context& context) {
             draw_cascade(context, cascade);
         commands.set_full_scissor();
         ++context.result.recorded_pass_count;
-        atlas_rendered_ = true;
-        previous_ = pending_;
-        casters_.commit();
-        candidates_ = diagnostics_.caster_candidates;
         context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE,
-                                    std::as_bytes(std::span{depth_image_}));
+                                    std::as_bytes(std::span{pending_depth_image_}));
     }
     context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL, std::as_bytes(std::span{receivers_}));
     context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW, std::as_bytes(std::span{&diagnostics_, 1}));
+}
+
+void directional_shadow_pass::publish() noexcept {
+    held_light_ = pending_light_;
+    if ((diagnostics_.flags & KHAOZ_RENDER_SHADOW_RENDERED) == 0)
+        return;
+    atlas_rendered_ = true;
+    previous_ = pending_;
+    casters_.commit();
+    candidates_ = diagnostics_.caster_candidates;
+    depth_image_ = pending_depth_image_;
 }
 
 void directional_shadow_pass::abandon() noexcept {

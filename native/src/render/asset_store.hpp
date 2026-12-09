@@ -41,6 +41,7 @@ class asset_store {
     void abandon() noexcept;
     void clear_completed() noexcept;
     void ensure_material_sets();
+    void replace_material_bindings(const rigid_binding_table& bindings);
     resource_token create_texture(const khaoz_assets_texture_desc& desc);
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);

@@ -11,8 +11,10 @@ internal readonly struct NativeFrameSettings
     internal readonly khaoz_render_post_settings Post;
     internal readonly khaoz_render_quality_settings Quality;
     internal readonly khaoz_render_shadow_settings Shadow;
+    internal readonly khaoz_render_shadow_capture ShadowCapture;
 
-    internal NativeFrameSettings(PixelPostProcessSettings settings, in khaoz_render_shadow_settings shadow = default)
+    internal NativeFrameSettings(PixelPostProcessSettings settings, in khaoz_render_shadow_settings shadow = default,
+        in khaoz_render_shadow_capture shadowCapture = default)
     {
         Post = CapturePost(settings);
         Quality = new khaoz_render_quality_settings
@@ -21,6 +23,7 @@ internal readonly struct NativeFrameSettings
             pixelated = settings.Pixelated ? 1u : 0u,
         };
         Shadow = shadow;
+        ShadowCapture = shadowCapture;
     }
 
     internal static bool UsesColorGrade(PixelPostProcessSettings settings) =>

@@ -16,7 +16,10 @@ constexpr std::array frame_feature_rules{
         .implied_by =
             [](const prepared_frame& frame) noexcept { return frame.shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP; },
         .producer = "shadow.directional",
-        .available_for = [](const prepared_frame& frame) noexcept { return has_directional_shadow(frame.shadow); }},
+        .available_for =
+            [](const prepared_frame& frame) noexcept {
+                return has_directional_shadow(frame.shadow) && frame.shadow_capture.count <= KHAOZ_RENDER_MAX_CASCADES;
+            }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKY,
         .implied_by =

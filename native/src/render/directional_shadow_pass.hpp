@@ -11,6 +11,7 @@ struct p1_frame_upload;
 inline constexpr std::array directional_shadow_target{recording_target{std::string_view{"shadow.directional"}}};
 
 bool has_directional_shadow(const khaoz_render_shadow_settings& settings) noexcept;
+bool valid_shadow_layout(const khaoz_render_shadow_layout& layout) noexcept;
 
 class directional_shadow_pass final : public recording_pass {
   public:
@@ -20,7 +21,9 @@ class directional_shadow_pass final : public recording_pass {
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
     void record(pass_context& context) override;
+    void publish() noexcept override;
     void abandon() noexcept override;
+    void configure(renderer_state& renderer, const khaoz_render_shadow_layout& layout);
 
     [[nodiscard]] const cascade_receiver_tail& receivers() const noexcept { return receivers_; }
 
@@ -59,7 +62,8 @@ class directional_shadow_pass final : public recording_pass {
     depth_route cutout_;
     set_owner interior_;
     std::map<uint64_t, set_owner> cutout_sets_;
-    std::optional<cascade_vec> held_light_;
+    std::optional<cascade_light_basis> held_light_;
+    std::optional<cascade_light_basis> pending_light_;
     cascade_fits previous_{};
     cascade_fits pending_{};
     directional_shadow_casters casters_;
@@ -67,6 +71,7 @@ class directional_shadow_pass final : public recording_pass {
     bool atlas_rendered_{};
     cascade_receiver_tail receivers_{};
     cascade_depth_image depth_image_{};
+    cascade_depth_image pending_depth_image_{};
     khaoz_render_shadow_diagnostics diagnostics_{};
 };
 

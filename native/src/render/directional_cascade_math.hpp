@@ -16,13 +16,13 @@ cascade_vec operator-(cascade_vec a, cascade_vec b) noexcept;
 cascade_vec operator*(cascade_vec vector, float scale) noexcept;
 
 float cascade_length(cascade_vec vector) noexcept;
-cascade_vec cascade_transform(cascade_vec point, const cascade_matrix& matrix) noexcept;
+cascade_vec cascade_transform(cascade_vec point, const cascade_matrix& matrix, bool fused) noexcept;
 struct cascade_atlas_column {
     uint32_t index;
     uint32_t count;
 };
 
-cascade_matrix cascade_column(const cascade_matrix& matrix, cascade_atlas_column column) noexcept;
+cascade_matrix cascade_column(const cascade_matrix& matrix, cascade_atlas_column column, bool fused) noexcept;
 float cascade_texel_size(float radius, uint32_t resolution) noexcept;
 struct cascade_distances {
     float near_distance;
@@ -30,7 +30,6 @@ struct cascade_distances {
 };
 
 std::array<float, KHAOZ_RENDER_MAX_CASCADES> cascade_splits(uint32_t count, cascade_distances distances) noexcept;
-std::optional<std::array<cascade_vec, 8>> cascade_frustum_corners(const cascade_matrix& view_projection) noexcept;
 bool adopt_cascade_light(cascade_vec held, cascade_vec live, float radius, uint32_t resolution, float caster_height,
                          float budget) noexcept;
 
@@ -40,8 +39,16 @@ struct cascade_fits {
     uint32_t count{};
 };
 
+struct cascade_light_basis {
+    cascade_vec live{};
+    cascade_vec direction{};
+    cascade_matrix rotation{};
+    cascade_matrix inverse{};
+};
+
 cascade_fits fit_directional_cascades(const khaoz_render_shadow_settings& settings, const khaoz_render_frame_view& view,
-                                      cascade_vec live_light, std::optional<cascade_vec>& held_light);
+                                      const khaoz_render_shadow_capture& capture, cascade_vec live_light,
+                                      std::optional<cascade_light_basis>& held_light);
 
 class cascade_cull {
   public:

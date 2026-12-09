@@ -14,6 +14,6 @@ inline constexpr uint32_t cascade_depth_slot_bytes = 256;
 cascade_receiver_tail pack_cascade_receivers(const cascade_fits& fits,
                                              const khaoz_render_shadow_settings& settings) noexcept;
 void pack_cascade_depth(cascade_depth_image& image, const cascade_fits& fits, uint32_t resolution,
-                        const float (&origin)[3]) noexcept;
+                        const float (&origin)[3], bool fused_transforms) noexcept;
 
 } // namespace khaoz::render

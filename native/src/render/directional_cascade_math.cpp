@@ -11,7 +11,7 @@ namespace {
 
 using vector4 = std::array<float, 4>;
 
-float dot(cascade_vec a, cascade_vec b) noexcept { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+float dot(cascade_vec a, cascade_vec b) noexcept { return (a[0] * b[0] + a[1] * b[1]) + (a[2] * b[2] + 0.0F); }
 
 cascade_vec cross(cascade_vec a, cascade_vec b) noexcept {
     return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
@@ -25,60 +25,26 @@ cascade_vec divide(cascade_vec vector, float divisor) noexcept {
 
 cascade_vec normalize(cascade_vec vector) noexcept { return divide(vector, cascade_length(vector)); }
 
-vector4 transform(vector4 point, const cascade_matrix& matrix) noexcept {
-    // Match System.Numerics.Vector4.Transform's explicit MultiplyAddEstimate operations.
+vector4 transform(vector4 point, const cascade_matrix& matrix, bool fused) noexcept {
+    // System.Numerics MultiplyAddEstimate uses the caller runtime's FMA support.
     vector4 result{};
     for (std::size_t lane = 0; lane < result.size(); ++lane) {
         float value = matrix[lane] * point[0];
         for (std::size_t row = 1; row < point.size(); ++row)
-            value = std::fma(matrix[row * 4 + lane], point[row], value);
+            value = fused ? std::fma(matrix[row * 4 + lane], point[row], value)
+                          : matrix[row * 4 + lane] * point[row] + value;
         result[lane] = value;
     }
     return result;
 }
 
-cascade_matrix multiply(const cascade_matrix& left, const cascade_matrix& right) noexcept {
+cascade_matrix multiply(const cascade_matrix& left, const cascade_matrix& right, bool fused) noexcept {
     cascade_matrix result{};
     for (std::size_t row = 0; row < 4; ++row) {
         const auto i = row * 4;
-        const auto product = transform({left[i], left[i + 1], left[i + 2], left[i + 3]}, right);
+        const auto product = transform({left[i], left[i + 1], left[i + 2], left[i + 3]}, right, fused);
         std::ranges::copy(product, result.begin() + static_cast<std::ptrdiff_t>(i));
     }
-    return result;
-}
-
-struct minor_indices {
-    const std::array<std::size_t, 3>& rows;
-    const std::array<std::size_t, 3>& columns;
-};
-
-float minor3(const cascade_matrix& matrix, minor_indices indices) noexcept {
-    const auto a = indices.rows[0] * 4;
-    const auto b = indices.rows[1] * 4;
-    const auto c = indices.rows[2] * 4;
-    const auto [x, y, z] = indices.columns;
-    const float yz = matrix[b + y] * matrix[c + z] - matrix[b + z] * matrix[c + y];
-    const float xz = matrix[b + x] * matrix[c + z] - matrix[b + z] * matrix[c + x];
-    const float xy = matrix[b + x] * matrix[c + y] - matrix[b + y] * matrix[c + x];
-    return matrix[a + x] * yz - matrix[a + y] * xz + matrix[a + z] * xy;
-}
-
-std::optional<cascade_matrix> inverse(const cascade_matrix& matrix) noexcept {
-    // Expand the adjugate in the same order as the System.Numerics ARM software inverse.
-    constexpr std::array<std::array<std::size_t, 3>, 4> kept{{{1, 2, 3}, {0, 2, 3}, {0, 1, 3}, {0, 1, 2}}};
-    cascade_matrix result{};
-    for (std::size_t row = 0; row < 4; ++row)
-        for (std::size_t col = 0; col < 4; ++col) {
-            const float minor = minor3(matrix, {.rows = kept[row], .columns = kept[col]});
-            result[col * 4 + row] = (row + col) % 2 == 0 ? minor : -minor;
-        }
-
-    const float det = matrix[0] * result[0] + matrix[1] * result[4] + matrix[2] * result[8] + matrix[3] * result[12];
-    if (det == 0.0F || !std::isfinite(det))
-        return std::nullopt;
-    const float inv_det = 1.0F / det;
-    for (float& lane : result)
-        lane *= inv_det;
     return result;
 }
 
@@ -88,9 +54,10 @@ struct cascade_view {
 };
 
 cascade_matrix look_at(cascade_view view, cascade_vec up) noexcept {
-    const auto z = normalize(view.eye - view.target);
+    const auto z = normalize((view.target - view.eye) * -1.0F);
     const auto x = normalize(cross(up, z));
     const auto y = cross(z, x);
+    const auto negative_eye = view.eye * -1.0F;
     return {x[0],
             y[0],
             z[0],
@@ -103,9 +70,9 @@ cascade_matrix look_at(cascade_view view, cascade_vec up) noexcept {
             y[2],
             z[2],
             0.0F,
-            -dot(x, view.eye),
-            -dot(y, view.eye),
-            -dot(z, view.eye),
+            dot(x, negative_eye),
+            dot(y, negative_eye),
+            dot(z, negative_eye),
             1.0F};
 }
 
@@ -114,16 +81,23 @@ struct slice_sphere {
     float radius;
 };
 
-cascade_matrix light_matrix(cascade_vec light, slice_sphere sphere, uint32_t resolution) noexcept {
+float snap_texel(float coordinate, float texel) noexcept {
+    const float cells = coordinate / texel;
+    if (!std::isfinite(cells))
+        return cells * texel;
+    return std::copysign(cells - std::remainder(cells, 1.0F), cells) * texel;
+}
+
+cascade_matrix light_matrix(const cascade_light_basis& light, slice_sphere sphere, uint32_t resolution,
+                            bool fused) noexcept {
     const float fitted_radius = std::max(sphere.radius, 0.001F);
-    const auto direction = dot(light, light) > 1e-8F ? normalize(light) : cascade_vec{0.0F, -1.0F, 0.0F};
+    const auto direction = light.direction;
     const auto up = std::abs(direction[1]) > 0.98F ? cascade_vec{0.0F, 0.0F, 1.0F} : cascade_vec{0.0F, 1.0F, 0.0F};
-    const auto rotation = look_at({.eye = direction * -1.0F, .target = {}}, up);
-    auto light_center = cascade_transform(sphere.center, rotation);
+    auto light_center = cascade_transform(sphere.center, light.rotation, fused);
     const float texel = cascade_texel_size(fitted_radius, resolution);
-    light_center[0] = std::nearbyint(light_center[0] / texel) * texel;
-    light_center[1] = std::nearbyint(light_center[1] / texel) * texel;
-    const auto snapped = cascade_transform(light_center, inverse(rotation).value_or(cascade_matrix_identity));
+    light_center[0] = snap_texel(light_center[0], texel);
+    light_center[1] = snap_texel(light_center[1], texel);
+    const auto snapped = cascade_transform(light_center, light.inverse, fused);
     const float diameter = 2.0F * fitted_radius;
     const auto light_view = look_at({.eye = snapped - direction * diameter, .target = snapped}, up);
     auto projection = cascade_matrix_identity;
@@ -131,7 +105,7 @@ cascade_matrix light_matrix(cascade_vec light, slice_sphere sphere, uint32_t res
     projection[5] = 2.0F / diameter;
     projection[10] = 1.0F / -(diameter + diameter);
     projection[14] = 0.0F * projection[10];
-    return multiply(light_view, projection);
+    return multiply(light_view, projection, fused);
 }
 
 cascade_vec centroid(std::span<const cascade_vec, 4> corners) noexcept {
@@ -182,16 +156,16 @@ cascade_vec operator*(cascade_vec vector, float scale) noexcept {
 
 float cascade_length(cascade_vec vector) noexcept { return std::sqrt(dot(vector, vector)); }
 
-cascade_vec cascade_transform(cascade_vec point, const cascade_matrix& matrix) noexcept {
-    return read_vec(transform({point[0], point[1], point[2], 1.0F}, matrix));
+cascade_vec cascade_transform(cascade_vec point, const cascade_matrix& matrix, bool fused) noexcept {
+    return read_vec(transform({point[0], point[1], point[2], 1.0F}, matrix, fused));
 }
 
-cascade_matrix cascade_column(const cascade_matrix& matrix, cascade_atlas_column atlas) noexcept {
+cascade_matrix cascade_column(const cascade_matrix& matrix, cascade_atlas_column atlas, bool fused) noexcept {
     auto column = cascade_matrix_identity;
     const auto columns = static_cast<float>(atlas.count);
     column[0] = 1.0F / columns;
     column[12] = -1.0F + (2.0F * static_cast<float>(atlas.index) + 1.0F) / columns;
-    return multiply(matrix, column);
+    return multiply(matrix, column, fused);
 }
 
 float cascade_texel_size(float radius, uint32_t resolution) noexcept {
@@ -215,14 +189,18 @@ std::array<float, KHAOZ_RENDER_MAX_CASCADES> cascade_splits(uint32_t count, casc
     return splits;
 }
 
-std::optional<std::array<cascade_vec, 8>> cascade_frustum_corners(const cascade_matrix& view_projection) noexcept {
-    const auto inv = inverse(view_projection);
-    if (!inv)
+static std::optional<std::array<cascade_vec, 8>>
+cascade_frustum_corners(const khaoz_render_shadow_settings& settings) noexcept {
+    if (settings.has_inverse_view_projection == 0)
         return std::nullopt;
+    cascade_matrix inv{};
+    std::ranges::copy(settings.inverse_view_projection, inv.begin());
+    const bool fused = settings.fused_transforms != 0;
     std::array<cascade_vec, 8> corners{};
     for (std::size_t i = 0; i < corners.size(); ++i) {
-        const auto point = transform(
-            {(i & 1U) != 0 ? 1.0F : -1.0F, (i & 2U) != 0 ? 1.0F : -1.0F, (i & 4U) != 0 ? 1.0F : 0.0F, 1.0F}, *inv);
+        const auto point =
+            transform({(i & 1U) != 0 ? 1.0F : -1.0F, (i & 2U) != 0 ? 1.0F : -1.0F, (i & 4U) != 0 ? 1.0F : 0.0F, 1.0F},
+                      inv, fused);
         if (std::abs(point[3]) < 1e-9F)
             return std::nullopt;
         corners[i] = divide(read_vec(point), point[3]);
@@ -244,24 +222,26 @@ bool adopt_cascade_light(cascade_vec held, cascade_vec live, float radius, uint3
 }
 
 cascade_fits fit_directional_cascades(const khaoz_render_shadow_settings& settings, const khaoz_render_frame_view& view,
-                                      cascade_vec live_light, std::optional<cascade_vec>& held_light) {
+                                      const khaoz_render_shadow_capture& capture, cascade_vec live_light,
+                                      std::optional<cascade_light_basis>& held_light) {
     cascade_fits fits{};
+    const bool fused = settings.fused_transforms != 0;
     const auto origin = read_vec(view.render_origin);
-    if (settings.capture_count != 0) {
-        fits.count = std::min(settings.capture_count, settings.cascade_count);
-        const auto cells = std::span{settings.capture_centers_and_radii};
-        const auto light = read_vec(settings.capture_direction_to_light) * -1.0F;
+    cascade_light_basis light{.live = live_light, .direction = read_vec(settings.light_direction)};
+    std::ranges::copy(settings.light_rotation, light.rotation.begin());
+    std::ranges::copy(settings.inverse_light_rotation, light.inverse.begin());
+    if (capture.count != 0) {
+        fits.count = std::min(capture.count, settings.cascade_count);
+        const auto cells = std::span{capture.centers_and_radii};
         for (uint32_t i = 0; i < fits.count; ++i) {
             const auto cell = cells.subspan(std::size_t{i} * 4, 4);
             fits.radii[i] = cell[3];
-            fits.matrices[i] = light_matrix(light, {read_vec(cell) - origin, cell[3]}, settings.resolution);
+            fits.matrices[i] = light_matrix(light, {read_vec(cell) - origin, cell[3]}, settings.resolution, fused);
         }
         return fits;
     }
 
-    cascade_matrix projection{};
-    std::ranges::copy(view.view_projection, projection.begin());
-    const auto corners = cascade_frustum_corners(projection);
+    const auto corners = cascade_frustum_corners(settings);
     if (!corners)
         return fits;
 
@@ -283,14 +263,14 @@ cascade_fits fit_directional_cascades(const khaoz_render_shadow_settings& settin
         min_radius = std::min(min_radius, spheres[i].radius);
         previous = std::max(previous, end);
     }
-    if (!held_light || adopt_cascade_light(*held_light, live_light, min_radius, settings.resolution,
+    if (!held_light || adopt_cascade_light(held_light->live, live_light, min_radius, settings.resolution,
                                            settings.hold_caster_height, settings.hold_texels))
-        held_light = live_light;
+        held_light = light;
 
     fits.count = settings.cascade_count;
     for (uint32_t i = 0; i < fits.count; ++i) {
         fits.radii[i] = spheres[i].radius;
-        fits.matrices[i] = light_matrix(*held_light, spheres[i], settings.resolution);
+        fits.matrices[i] = light_matrix(*held_light, spheres[i], settings.resolution, fused);
     }
     return fits;
 }

@@ -11,18 +11,41 @@ namespace KhaozEngine.Render3D;
 public sealed partial class Scene3D
 {
     ShadowCascadeCounts _nativeCascadeSpanCounts;
+    ShadowLayoutRequest? _nativeShadowLayout;
+
+    ShadowLayoutRequest NativeShadowLayout => _nativeShadowLayout ??
+        new(_model.ShadowMap.Resolution, _model.ShadowMap.CascadeCount);
+
+    ShadowLayoutReplacementResult ReplaceNativeShadowLayout(NativeSceneRenderer renderer, int resolution, int cascadeCount)
+    {
+        var active = NativeShadowLayout;
+        if (active.Resolution == resolution && active.CascadeCount == cascadeCount)
+            return ShadowLayoutReplacementResult.Unchanged;
+        bool replaced = renderer.ConfigureShadowLayout(resolution, cascadeCount);
+        if (replaced) _nativeShadowLayout = new(resolution, cascadeCount);
+        active = NativeShadowLayout;
+        Post.Quality.Shadows.CommitAtlas();
+        Post.Quality.Shadows.CommitAtlasReplacement(active.Resolution, active.CascadeCount);
+        return replaced ? ShadowLayoutReplacementResult.Replaced : ShadowLayoutReplacementResult.Failed;
+    }
 
     NativeFrameSettings CaptureNativeFrameSettings()
     {
         var shadows = Post.Quality.Shadows;
-        if (shadows.Mode == ShadowMode.Off) return new(Post);
+        khaoz_render_shadow_capture domain = default;
+        if (_captureShadowDomain is { } capture)
+            WriteCaptureDomain(ref domain, capture);
 
+        if (shadows.Mode == ShadowMode.Off) return new(Post, shadowCapture: in domain);
+        var layout = _nativeRenderer is null
+            ? new ShadowLayoutRequest(_model.ShadowMap.Resolution, _model.ShadowMap.CascadeCount)
+            : NativeShadowLayout;
         var shadow = new khaoz_render_shadow_settings
         {
             requested_mode = (uint)shadows.Mode,
             effective_mode = (uint)shadows.ResolveFor(_gd.Capabilities).Effective,
-            resolution = (uint)_model.ShadowMap.Resolution,
-            cascade_count = (uint)_model.ShadowMap.CascadeCount,
+            resolution = (uint)layout.Resolution,
+            cascade_count = (uint)layout.CascadeCount,
             cascade_culling = ShadowCascadeCulling ? 1u : 0u,
             cull_merge_gap = ShadowCullMergeGap,
             terrain_casts_shadows = TerrainCastsShadows ? 1u : 0u,
@@ -43,19 +66,20 @@ public sealed partial class Scene3D
         };
         Put(shadow.camera_forward, ActiveCamera.Forward);
         Put(shadow.blob_color, shadows.BlobColor.ToVector4());
-        if (_captureShadowDomain is { } capture)
-            WriteCaptureDomain(ref shadow, capture);
-        return new(Post, in shadow);
+        var direction = _captureShadowDomain is { } fixedDomain
+            ? -fixedDomain.DirectionToLight
+            : Vector3.Normalize(Post.LightDirection);
+        NativeShadowMath.Write(ref shadow, _currentFrameView.ViewProjection, direction);
+        return new(Post, in shadow, in domain);
     }
 
-    static void WriteCaptureDomain(ref khaoz_render_shadow_settings shadow, ShadowCaptureDomain capture)
+    static void WriteCaptureDomain(ref khaoz_render_shadow_capture domain, ShadowCaptureDomain capture)
     {
         int count = capture.Centres.Count;
-        shadow.capture_count = (uint)count;
-        Put(shadow.capture_direction_to_light, capture.DirectionToLight);
-        Span<float> centers = shadow.capture_centers_and_radii;
-        Span<float> mins = shadow.capture_caster_mins;
-        Span<float> maxes = shadow.capture_caster_maxes;
+        domain.count = (uint)count;
+        Span<float> centers = domain.centers_and_radii;
+        Span<float> mins = domain.caster_mins;
+        Span<float> maxes = domain.caster_maxes;
         for (int i = 0; i < count; i++)
         {
             Put(centers[(i * 4)..], new Vector4(capture.Centres[i], capture.Radii[i]));

@@ -47,6 +47,7 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_KIND = 40,
     KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY = 41,
     KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED = 42,
+    KHAOZ_RENDER_REASON_SHADOW_LAYOUT = 43,
 }
 
 internal enum khaoz_render_feature
@@ -112,6 +113,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS = 8,
     KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES = 9,
     KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10,
+    KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -157,7 +159,7 @@ internal partial struct khaoz_render_shadow_settings
     public uint terrain_casts_shadows;
 
     [NativeTypeName("uint32_t")]
-    public uint capture_count;
+    public uint fused_transforms;
 
     public float near_distance;
 
@@ -193,17 +195,23 @@ internal partial struct khaoz_render_shadow_settings
 
     public float blob_ground_max_step;
 
-    [NativeTypeName("float[3]")]
-    public _capture_direction_to_light_e__FixedBuffer capture_direction_to_light;
+    [NativeTypeName("uint32_t")]
+    public uint has_inverse_view_projection;
 
     [NativeTypeName("float[16]")]
-    public _capture_centers_and_radii_e__FixedBuffer capture_centers_and_radii;
+    public _inverse_view_projection_e__FixedBuffer inverse_view_projection;
 
-    [NativeTypeName("float[12]")]
-    public _capture_caster_mins_e__FixedBuffer capture_caster_mins;
+    [NativeTypeName("float[3]")]
+    public _light_direction_e__FixedBuffer light_direction;
 
-    [NativeTypeName("float[12]")]
-    public _capture_caster_maxes_e__FixedBuffer capture_caster_maxes;
+    [NativeTypeName("float[16]")]
+    public _light_rotation_e__FixedBuffer light_rotation;
+
+    [NativeTypeName("float[16]")]
+    public _inverse_light_rotation_e__FixedBuffer inverse_light_rotation;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 
     [InlineArray(3)]
     public partial struct _camera_forward_e__FixedBuffer
@@ -217,29 +225,74 @@ internal partial struct khaoz_render_shadow_settings
         public float e0;
     }
 
+    [InlineArray(16)]
+    public partial struct _inverse_view_projection_e__FixedBuffer
+    {
+        public float e0;
+    }
+
     [InlineArray(3)]
-    public partial struct _capture_direction_to_light_e__FixedBuffer
+    public partial struct _light_direction_e__FixedBuffer
     {
         public float e0;
     }
 
     [InlineArray(16)]
-    public partial struct _capture_centers_and_radii_e__FixedBuffer
+    public partial struct _light_rotation_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(16)]
+    public partial struct _inverse_light_rotation_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_shadow_capture
+{
+    [NativeTypeName("uint32_t")]
+    public uint count;
+
+    [NativeTypeName("float[16]")]
+    public _centers_and_radii_e__FixedBuffer centers_and_radii;
+
+    [NativeTypeName("float[12]")]
+    public _caster_mins_e__FixedBuffer caster_mins;
+
+    [NativeTypeName("float[12]")]
+    public _caster_maxes_e__FixedBuffer caster_maxes;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(16)]
+    public partial struct _centers_and_radii_e__FixedBuffer
     {
         public float e0;
     }
 
     [InlineArray(12)]
-    public partial struct _capture_caster_mins_e__FixedBuffer
+    public partial struct _caster_mins_e__FixedBuffer
     {
         public float e0;
     }
 
     [InlineArray(12)]
-    public partial struct _capture_caster_maxes_e__FixedBuffer
+    public partial struct _caster_maxes_e__FixedBuffer
     {
         public float e0;
     }
+}
+
+internal partial struct khaoz_render_shadow_layout
+{
+    [NativeTypeName("uint32_t")]
+    public uint resolution;
+
+    [NativeTypeName("uint32_t")]
+    public uint cascade_count;
 }
 
 internal enum khaoz_render_diagnostic_kind
@@ -907,6 +960,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_render_record([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_gpu_handle")] ulong host_command_list, [NativeTypeName("khaoz_gpu_handle")] ulong host_target, khaoz_render_record_results* results, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_render_configure_shadow_layout([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_render_shadow_layout *")] khaoz_render_shadow_layout* layout, khaoz_render_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_RENDER_DESCRIPTOR_VERSION 1u")]
     public const uint KHAOZ_RENDER_DESCRIPTOR_VERSION = 1U;

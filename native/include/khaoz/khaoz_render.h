@@ -61,7 +61,8 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE = 39,
     KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_KIND = 40,
     KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY = 41,
-    KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED = 42
+    KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED = 42,
+    KHAOZ_RENDER_REASON_SHADOW_LAYOUT = 43
 };
 
 enum khaoz_render_feature {
@@ -124,7 +125,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS = 7,
     KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS = 8,
     KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES = 9,
-    KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10
+    KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10,
+    KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11
 };
 
 enum khaoz_render_rigid_flags {
@@ -148,7 +150,6 @@ enum khaoz_render_shadow_mode {
 
 #define KHAOZ_RENDER_MAX_CASCADES 4u
 
-/* Capture centers and caster volumes are absolute. Only capture_count rows are present. */
 typedef struct khaoz_render_shadow_settings {
     uint32_t requested_mode;
     uint32_t effective_mode;
@@ -157,7 +158,7 @@ typedef struct khaoz_render_shadow_settings {
     uint32_t cascade_culling;
     int32_t cull_merge_gap;
     uint32_t terrain_casts_shadows;
-    uint32_t capture_count;
+    uint32_t fused_transforms;
     float near_distance;
     float max_distance;
     float strength;
@@ -174,11 +175,27 @@ typedef struct khaoz_render_shadow_settings {
     float blob_fade_height;
     float blob_ground_y_tolerance;
     float blob_ground_max_step;
-    float capture_direction_to_light[3];
-    float capture_centers_and_radii[KHAOZ_RENDER_MAX_CASCADES * 4];
-    float capture_caster_mins[KHAOZ_RENDER_MAX_CASCADES * 3];
-    float capture_caster_maxes[KHAOZ_RENDER_MAX_CASCADES * 3];
+    uint32_t has_inverse_view_projection;
+    float inverse_view_projection[16];
+    float light_direction[3]; /* Normalized ray direction with fallback, using the capture light when present. */
+    float light_rotation[16];
+    float inverse_light_rotation[16];
+    uint32_t reserved;
 } khaoz_render_shadow_settings;
+
+/* Centers and caster volumes are absolute. Only count rows are present. */
+typedef struct khaoz_render_shadow_capture {
+    uint32_t count;
+    float centers_and_radii[KHAOZ_RENDER_MAX_CASCADES * 4];
+    float caster_mins[KHAOZ_RENDER_MAX_CASCADES * 3];
+    float caster_maxes[KHAOZ_RENDER_MAX_CASCADES * 3];
+    uint32_t reserved;
+} khaoz_render_shadow_capture;
+
+typedef struct khaoz_render_shadow_layout {
+    uint32_t resolution;
+    uint32_t cascade_count;
+} khaoz_render_shadow_layout;
 
 enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW = 1,
@@ -521,6 +538,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token rende
                                                       khaoz_gpu_handle host_target,
                                                       khaoz_render_record_results* results,
                                                       khaoz_render_refusal* refusal);
+
+/* Apply a directional atlas layout at the frame boundary. A failed replacement retains the live atlas. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_configure_shadow_layout(khaoz_renderer_token renderer,
+                                                                       const khaoz_render_shadow_layout* layout,
+                                                                       khaoz_render_refusal* refusal);
 
 #ifdef __cplusplus
 }

@@ -48,6 +48,7 @@ WORLD_DATA_STAGE_WATCHED = (
     'native/ci/build-recipe.json',
     'native/scripts/build-qualified.py',
     'native/scripts/check-native-abi.py',
+    'native/scripts/check-native-abi-bump.py',
     'native/scripts/native_build_tools.py',
     'native/scripts/native_build_recipe.py',
     'native/scripts/native_binary_identity.py',

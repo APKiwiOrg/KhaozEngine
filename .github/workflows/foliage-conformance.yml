@@ -126,9 +126,6 @@ jobs:
           dotnet restore "$union/product.slnx"
           dotnet build "$union/product.slnx" -c Release --no-restore -p:ShouldUnsetParentConfigurationAndPlatform=false
 
-      - uses: ./.github/actions/shader-stage-cache
-        with:
-          operation: save
       - name: 'Test: foliage'
         shell: bash
         run: |

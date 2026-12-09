@@ -1,0 +1,71 @@
+# Queue landings reuse their merge group's verdict and skip the shader build on main.
+# GitHub scopes caches saved on PR and merge-queue refs to those refs.
+name: Shader stage cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.slang'
+      - '**/programs.json'
+      - '**/*.csproj'
+      - .gitattributes
+      - build/KhaozEngine.Shaders.targets
+      - build/slangc.pins.json
+      - 'tools/KhaozEngine.ShaderBuild/**'
+      - Directory.Build.props
+      - Directory.Build.targets
+      - Directory.Packages.props
+      - global.json
+      - KhaozEngine.Render.Tests/Gpu/PointShadowOracle.targets
+      - KhaozEngine.Render.Tests/Gpu/RenderShaderFixtures.targets
+      - '.github/actions/shader-stage-cache/**'
+      - '.github/actions/slangc-cache/**'
+      - .github/workflows/shader-stage-cache.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shader-stage-cache
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 'Build: shader stages (${{ matrix.rid }})'
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            runner: ubuntu-26.04
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+          - rid: osx-arm64
+            runner: macos-26
+          - rid: win-x64
+            runner: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/slangc-cache
+      - uses: ./.github/actions/shader-stage-cache
+      - name: Build
+        shell: bash
+        run: |
+          mkdir -p local-feed
+          projects=$(git grep -l -F '<KhaozShaderManifest>' -- '*.csproj')
+          while IFS= read -r project; do
+            dotnet msbuild "$project" -restore -t:KhaozBuildShaders -p:Configuration=Release
+          done <<< "$projects"
+      - uses: ./.github/actions/shader-stage-cache
+        with:
+          operation: save

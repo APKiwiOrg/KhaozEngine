@@ -233,7 +233,9 @@ branch baseline. Product CI skips the test jobs after that verified empty diff. 
 Scope compares the push with its last passing landing baseline to include intervening untested
 changes. An untested push selects its GPU, terrain and tooling calls from that scope. Product CI
 dispatch runs the full product suite. GPU and terrain retain their own weekly schedules and manual
-dispatches, and tooling retains manual dispatch and the benchmark prerequisite call.
+dispatches, and tooling retains manual dispatch and the benchmark prerequisite call. The
+[shader stage cache](../SHADERS.md#ci) has its own main workflow so it can publish even when
+Product CI reuses the landing verdict.
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.

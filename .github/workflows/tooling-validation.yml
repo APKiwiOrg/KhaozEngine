@@ -165,10 +165,6 @@ jobs:
         run: |
           mkdir -p local-feed
           sh scripts/build-release-tests.sh tools/Renderer.Perf.Tooling.Tests/Renderer.Perf.Tooling.Tests.csproj
-      - uses: ./.github/actions/shader-stage-cache
-        if: matrix.ref == github.sha && hashFiles('.github/actions/shader-stage-cache/action.yml') != ''
-        with:
-          operation: save
       - name: 'Test: renderer-headless'
         if: github.event_name != 'pull_request' || matrix.os != 'macos-26'
         shell: pwsh
@@ -412,10 +408,6 @@ jobs:
         run: |
           mkdir -p local-feed
           dotnet build tools/Coverage.Verify.Tests/Coverage.Verify.Tests.csproj -c Release
-      - uses: ./.github/actions/shader-stage-cache
-        if: matrix.ref == github.sha && hashFiles('.github/actions/shader-stage-cache/action.yml') != ''
-        with:
-          operation: save
       - name: Require nonempty coverage inventory including CLI process tests
         shell: pwsh
         run: |

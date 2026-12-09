@@ -1,11 +1,9 @@
 name: Shader stage cache
-description: Restore content-addressed Slang stage outputs and save them from successful main CI builds.
+description: Restore content-addressed Slang stage outputs or save them from the main cache workflow.
 inputs:
   operation:
-    description: Restore before building or save after a successful build.
+    description: Restore before building or save after a successful build from a main push or dispatch.
     default: restore
-  kind:
-    description: Cache writer identity for job matrices with multiple entries per runner OS and architecture.
   root:
     description: Repository checkout path relative to the workspace.
     default: .
@@ -17,13 +15,12 @@ runs:
       if: >-
         inputs.operation == 'restore' ||
         (inputs.operation == 'save' && github.ref == 'refs/heads/main' &&
-         (github.event_name == 'push' || github.event_name == 'schedule') &&
+         (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
          hashFiles(format('{0}/*/obj/**/khaoz.shader-stages/.stage-cache.lock', inputs.root),
                    format('{0}/tools/*/obj/**/khaoz.shader-stages/.stage-cache.lock', inputs.root)) != '')
       shell: bash
       env:
         ROOT: ${{ inputs.root }}
-        KIND: ${{ inputs.kind || github.job }}
         TOOL_HASH: >-
           ${{ hashFiles(format('{0}/tools/KhaozEngine.ShaderBuild/**', inputs.root),
               format('!{0}/tools/KhaozEngine.ShaderBuild/bin/**', inputs.root),
@@ -38,8 +35,7 @@ runs:
         prefix="shader-stages-v1-$RUNNER_OS-$RUNNER_ARCH-$TOOL_HASH"
         {
           printf 'prefix=%s-\n' "$prefix"
-          printf 'kind-prefix=%s-%s-\n' "$prefix" "$KIND"
-          printf 'key=%s-%s-%s\n' "$prefix" "$KIND" "$GITHUB_RUN_ID"
+          printf 'key=%s-%s\n' "$prefix" "$GITHUB_RUN_ID"
           printf 'paths<<EOF\n%s/*/obj/**/khaoz.shader-stages\n%s/tools/*/obj/**/khaoz.shader-stages\nEOF\n' "$ROOT" "$ROOT"
         } >> "$GITHUB_OUTPUT"
     - name: Restore shader stages
@@ -48,9 +44,7 @@ runs:
       with:
         path: ${{ steps.cache.outputs.paths }}
         key: ${{ steps.cache.outputs.key }}
-        restore-keys: |
-          ${{ steps.cache.outputs.kind-prefix }}
-          ${{ steps.cache.outputs.prefix }}
+        restore-keys: ${{ steps.cache.outputs.prefix }}
     - name: Save shader stages
       if: inputs.operation == 'save' && steps.cache.outcome == 'success'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

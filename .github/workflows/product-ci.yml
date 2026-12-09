@@ -321,10 +321,6 @@ jobs:
             printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
             exit 1
           fi
-      - uses: ./.github/actions/shader-stage-cache
-        if: steps.build.outcome == 'success'
-        with:
-          operation: save
       - name: Archive native GPU test output
         if: needs.scope.outputs.candidate == 'true'
         run: |
@@ -669,9 +665,6 @@ jobs:
       - name: 'Test: managed native'
         shell: bash
         run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
-      - uses: ./.github/actions/shader-stage-cache
-        with:
-          operation: save
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: khaoz-native-stage-${{ matrix.rid }}

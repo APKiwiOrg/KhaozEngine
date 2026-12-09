@@ -60,7 +60,7 @@ internal sealed class ContactVertexFanScene : IDisposable
         readonly MovementSurfaceFeature[] _features;
         readonly string? _fault;
         internal MovementSurfaceFeature[] Installed { get; }
-        internal bool SplitDuplicate => _fault == "duplicate" && PhysicsBackendWorlds.DefaultIsCandidate;
+        internal bool SplitDuplicate => _fault == "duplicate";
         internal float AuthoredDriftMetres { get; set; }
         internal readonly Func<float, float, float> Height = (_, _) => 0;
         internal readonly Func<float, float, Vector3> Normal = (_, _) => Vector3.UnitY;

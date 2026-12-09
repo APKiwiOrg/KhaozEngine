@@ -71,9 +71,7 @@ internal static class RepresentedGeometryTransforms
         return (low is GeometrySign.Positive or GeometrySign.Zero) && (high is GeometrySign.Negative or GeometrySign.Zero);
     }
 
-    // Bepu 2.4.0 Matrix3x3.cs:279-304 and Matrix3x3Wide.cs:220-241 have the same
-    // coefficient expression graph. Each stage retains its real value and binary32 rounding.
-    // These are coefficient/operation enclosures, not independently rounded geometry vertices.
+    // Enclose each coefficient operation at its binary32 rounding boundary.
     internal static void QuaternionCoefficients(Quaternion q, out GeometryVector basisX,
         out GeometryVector basisY, out GeometryVector basisZ)
     {

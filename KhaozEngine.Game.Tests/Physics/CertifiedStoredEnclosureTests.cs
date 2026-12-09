@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
@@ -30,7 +29,7 @@ public sealed class CertifiedStoredEnclosureTests
 
     [Theory]
     [MemberData(nameof(Routes))]
-    public void InDomainCancellationReachesOperationalLeafRefusal(string family, bool view, bool dimensions)
+    public void InDomainCancellationPreservesRepresentedSeparation(string family, bool view, bool dimensions)
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         float rootX = family == "mesh" ? -0.25001f : -1.25001f;
@@ -42,8 +41,7 @@ public sealed class CertifiedStoredEnclosureTests
         Assert.True(rootX + (family == "mesh" ? 0d : 1d) < -0.25);
         CapsuleSweepResult result = Read(world, centre, -centre, length: 0, useDimensions: dimensions,
             exclusions: view ? [world.AddStatic(new BoxShape(new(0.25f)), Pose.At(new(0, 100, 0)))] : null);
-        if (world is BepuPhysicsWorld) Refused(result);
-        else Clear(result, centre.X);
+        Clear(result, centre.X);
     }
 
     [Theory]

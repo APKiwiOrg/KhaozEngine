@@ -155,7 +155,7 @@ public class SlopeArrivalTests
             new(-half, -grade * half, half), new(half, -grade * half, half),
             new(half, grade * half, -half), new(-half, grade * half, -half),
         ];
-        // Reverse the usual geometry winding because Bepu's upward raycast face is clockwise.
+        // Reverse the usual geometry winding so the raycast face points up.
         int[] indices = [0, 2, 1, 0, 3, 2];
         if (separation > 0)
         {

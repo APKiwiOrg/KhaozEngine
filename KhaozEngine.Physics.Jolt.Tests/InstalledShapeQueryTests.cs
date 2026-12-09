@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
@@ -13,7 +14,7 @@ public sealed class InstalledShapeQueryTests
 {
     private static Pose At(float y) => new(new Vector3(0, y, 0), Quaternion.Identity);
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void EqualDistanceHitsOrderByStableIdAndTieBreak()
     {
         using IPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { BodyCapacity = 3 });
@@ -38,7 +39,7 @@ public sealed class InstalledShapeQueryTests
         Assert.Equal(expected, actual);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void DegenerateHullRefusesBeforeInstallation(bool paddedFace)
@@ -65,7 +66,7 @@ public sealed class InstalledShapeQueryTests
         Assert.Empty(world.CopyLiveLeafBounds());
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void ReducedHullWithInteriorPaddingKeepsTheAuthoredSurface(bool distinctInterior)
@@ -87,7 +88,7 @@ public sealed class InstalledShapeQueryTests
         Assert.InRange(hit.Point.Y, vertices[8].Y - 0.001f, vertices[8].Y + 0.001f);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void OrdinaryAndSelectedQueriesHonorFilters()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -141,7 +142,7 @@ public sealed class InstalledShapeQueryTests
         Assert.InRange(shallow.Y, 0.099f, 0.101f);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public unsafe void DecodedMeshDriftHasADistinctRefusalAndKeepsTheSceneGeneration()
     {
         using NativeWorldHandle world = NativeWorldHandle.Create(new khaoz_world_desc
@@ -196,7 +197,7 @@ public sealed class InstalledShapeQueryTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void FlatCompoundKeepsBaseAlignmentAndPublishesRepresentedLeaves()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -249,7 +250,7 @@ public sealed class InstalledShapeQueryTests
         Assert.Equal(PhysicsWorldFailureReason.StaleHandle, stale.Reason);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void RemovingOwnedShapeRetiresItsNativeEvidenceAcrossReinstall(bool mesh)
@@ -312,7 +313,7 @@ public sealed class InstalledShapeQueryTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void InstalledMeshManifestRetainsTriangleCountBeyondFeatureQueryCapacity()
     {
         const int triangles = 65537, columns = 257;
@@ -340,7 +341,7 @@ public sealed class InstalledShapeQueryTests
         read.AssertCurrent();
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void RecycledStaticIsVisibleThroughAnOldExclusion()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { BodyCapacity = 1 });
@@ -349,17 +350,57 @@ public sealed class InstalledShapeQueryTests
         using IPhysicsWorldQueryView view = ((IPhysicsWorld)world).CreateQueryViewExcludingStatics([old]);
         Vector3 start = 3 * Vector3.UnitY;
         Assert.False(view.Raycast(start, -Vector3.UnitY, 5, out _));
+        AssertCapture(null, Vector3.Zero);
         world.RemoveStatic(old);
+        AssertCapture(null, Vector3.Zero);
         StaticHandle replacement = world.AddStatic(box, Pose.Identity);
         Assert.NotEqual(old, replacement);
         Assert.True(view.Raycast(start, -Vector3.UnitY, 5, out RayHit hit));
         Assert.Equal(replacement, hit.Body);
+        AssertCapture(replacement, Vector3.Zero);
+        Vector3 origin = new(0, 0.5f, 0);
+        world.Rebase(origin);
+        AssertCapture(replacement, origin);
         view.Dispose();
-        Assert.True(world.Raycast(start, -Vector3.UnitY, 5, out _));
+        Assert.True(world.Raycast(start - origin, -Vector3.UnitY, 5, out _));
 
         using IPhysicsWorldQueryView active = ((IPhysicsWorld)world).CreateQueryViewExcludingStatics([]);
         world.Dispose();
         Assert.Same(world, active.SourceWorld);
         Assert.Throws<ObjectDisposedException>(() => active.Raycast(start, -Vector3.UnitY, 5, out _));
+
+        void AssertCapture(StaticHandle? expectedOwner, Vector3 expectedOrigin)
+        {
+            using var lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
+            Assert.Equal(expectedOrigin, lease.Origin);
+            var evidence = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(view);
+            var corners = new HashSet<PhysicsEvidencePoint>();
+            int faces = 0;
+            Assert.Equal(PhysicsEvidenceStatus.Complete,
+                evidence.CaptureStaticEvidence(lease, new(-2), new(2), 8, Visit));
+            Assert.Equal(expectedOwner.HasValue ? 6 : 0, faces);
+            if (expectedOwner.HasValue)
+            {
+                PhysicsEvidencePoint[] expected =
+                [
+                    new(-1, -1 - expectedOrigin.Y, -1), new(-1, -1 - expectedOrigin.Y, 1),
+                    new(1, -1 - expectedOrigin.Y, -1), new(1, -1 - expectedOrigin.Y, 1),
+                    new(-1, 1 - expectedOrigin.Y, -1), new(-1, 1 - expectedOrigin.Y, 1),
+                    new(1, 1 - expectedOrigin.Y, -1), new(1, 1 - expectedOrigin.Y, 1),
+                ];
+                Assert.Equal(expected, corners.OrderBy(p => p.Y).ThenBy(p => p.X).ThenBy(p => p.Z));
+            }
+
+            bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+            {
+                Assert.Equal(expectedOwner, face.Static);
+                Assert.Equal(0, face.Leaf);
+                Assert.Equal(PhysicsEvidenceKind.SolidPolygon, face.Kind);
+                Assert.Equal(4, points.Length);
+                foreach (var point in points) corners.Add(point);
+                faces++;
+                return true;
+            }
+        }
     }
 }

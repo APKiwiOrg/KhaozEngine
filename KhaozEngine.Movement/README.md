@@ -718,7 +718,7 @@ and its `MovementReadRefusal`, preserved without a navigation wrapper.
 Checks run in a fixed order. A degree below 1 throws `ArgumentOutOfRangeException` first. Every existing argument
 and profile check follows in its usual order. Only then does a contact profile above degree 1 require
 `IPhysicsConcurrentReadSource` on both the capture's physics source and the context's selected query view, and throw
-`NavigationReadCapabilityException` with `ConcurrentReadsRequired` when either lacks it. `BepuPhysicsWorld` and its restricted views declare it. A borrowed
+`NavigationReadCapabilityException` with `ConcurrentReadsRequired` when either lacks it. `JoltPhysicsWorld` and its restricted views declare it. A borrowed
 wrapper without it refuses above degree 1 and still builds at degree 1. A mixed `Create` above degree 1 checks every
 profile before it builds any.
 
@@ -1641,8 +1641,7 @@ ordinary `PhysicsNavColumns`, including exact installed face geometry, source ad
 references, complete coverage or known emptiness, and original raw surface addresses. It observes the column
 probe's real rays to bind the original ordinal and raw height bits.
 The optional `IPhysicsStaticEvidenceRaycast` capability retains the actual selected installed leaf from that same
-ray. Jolt also supplies the selected mesh triangle's feature within that leaf. Bepu supplies leaf evidence for
-standalone and compound primitives. Curved raw surfaces bind to their represented
+ray. Jolt supplies the selected mesh triangle's feature within that leaf. Curved raw surfaces bind to their represented
 primitive identity without a fabricated plane or a slope-normal filter. Curved geometry inside a descent corridor
 still refuses certification conservatively, while an unrelated curved prop does not abort capture.
 Analytic faces retain both the installed mesh owner and the canonical field owner. Selected support must match
@@ -1815,13 +1814,11 @@ which stores no installed address, is matched on kind and coordinates. One read 
 mutation generation, origin and authenticated registration it ran under. Each observed support must carry that
 same state. A mutation, rebase or replacement registration triggers a new read on the next tick. A capture is
 its own read for the state it captured. A mismatch refuses the attempt, and the route needs a fresh bake.
-Running a certificate on another backend refuses if it represents a frozen face differently, as happens
-between Bepu and a Jolt world with packed meshes in both directions. Live reads also refuse a changed installed
-owner, leaf or feature for drifted evidence. A reinstall that repacks the mesh refuses, since Jolt packs
-relative to mesh-wide bounds and an edit elsewhere in the mesh moves the support, and so does a rebase that
-changes represented geometry. A rebase or backend change can keep the certificate when the absolute representation
-and the required installed addresses and drift still match. Exact evidence on a backend whose
-`IPhysicsStaticEvidence.MayDriftFromAuthored` is false, such as Bepu, skips the representation read.
+Live reads refuse a changed installed owner, leaf or feature for drifted evidence. Jolt packs relative to
+mesh-wide bounds, so a reinstall can move the represented support after an edit elsewhere in the mesh.
+A reinstall or rebase keeps the certificate only while the absolute representation and the required
+installed addresses and drift still match. For a custom implementation whose
+`IPhysicsStaticEvidence.MayDriftFromAuthored` is false, exact evidence skips the representation read.
 The live motion, obstruction, water and landing checks stay mandatory in every case.
 
 Explicit capture/profile flags publish these certified links and retain their evidence in KENB 4. Runtime preview

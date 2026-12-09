@@ -4,7 +4,7 @@
 // for a feature row the whole closest-feature result and its incident faces. A changed bit anywhere changes the
 // digest. Poses follow the brute force oracle rows: random boxes, hulls, meshes and curved solids under random
 // rotations with the probe placed against a surface point, then dense fans and closest-feature queries.
-// Every row is platform independent. No input passes through a Bepu sweep, whose contact distances differ in the last
+// Every row is platform independent. No input passes through a live sweep, whose contact distances differ in the last
 // bits between x64 and arm64, or through MathF trigonometry, which differs between platform maths libraries. Scene
 // coordinates come from exact arithmetic, and the slope limit is a literal.
 using System;
@@ -19,12 +19,11 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public partial class SupportNeighborhoodEquivalenceTests(ITestOutputHelper output)
 {
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void NeighborhoodsAndSupportMatchTheRecordedFixture(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void NeighborhoodsAndSupportMatchTheRecordedFixture()
     {
         var lines = new List<string>();
-        var anchors = new SupportEquivalenceQueryAnchors(candidate: candidate);
+        var anchors = new SupportEquivalenceQueryAnchors();
         Generate(lines, anchors);
         anchors.Complete();
         string[] expected = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Locomotion", "Contacts",
@@ -43,10 +42,7 @@ public partial class SupportNeighborhoodEquivalenceTests(ITestOutputHelper outpu
         }
         output.WriteLine($"{lines.Count} rows compared, {mismatches.Count} differ.");
         output.WriteLine($"{exactRows.Count} exact matches.");
-        if (!candidate)
-            Assert.True(mismatches.Count == 0, string.Join("\n", mismatches.Take(20)));
-        else
-            AssertFrozenIds("support-jolt-exact-ids.txt", exactRows, 764);
+        AssertFrozenIds("support-jolt-exact-ids.txt", exactRows, 764);
     }
 
     static void AssertFrozenIds(string filename, List<string> actualRows, int expectedCount)

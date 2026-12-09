@@ -57,5 +57,5 @@ Deliberately NOT included:
 - Multiplayer transport. Add `KhaozEngine.Netcode.LiteNetLib` for multiplayer, and see
   `KhaozEngine.NetWorld` for the authoritative client glue. Transport-free Netcode primitives already arrive
   through `Game2D`.
-- No physics backend. The BepuPhysics backend (`KhaozEngine.Physics.Bepu`) is an opt-in sibling
+- No physics backend. The Jolt backend (`KhaozEngine.Physics.Jolt`) is an opt-in sibling
   you add explicitly, same pattern as the `WorldStore.Sqlite`/`.SqlServer` backends.

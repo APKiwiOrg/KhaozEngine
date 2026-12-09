@@ -2,7 +2,7 @@
 
 Status: historical prerequisite design with the current rotated-box, hull, mesh and compound extensions recorded below.
 The checkpoint sections retain the evidence and limits of their original slices. Current consumer
-use and restrictions live in the [backend README](../../KhaozEngine.Physics.Bepu/README.md).
+use and restrictions live in the [backend README](../../KhaozEngine.Physics.Jolt/README.md).
 
 ## Final general-family acceptance
 
@@ -19,132 +19,18 @@ real-quaternion/represented-matrix discriminants retained. No support, roof, raw
 GS-9 sidedness/culling, GS-10 non-rigid seam refusal and whole-query atomic refusal remain binding.
 Native G1b, SG-12/#1334 timing/cost, navigation, release and consumer adoption remain separate.
 
-## Rotated-box family extension
+## Certified sweep on Jolt
 
-The [general-sweep contract](CERTIFIED-GENERAL-SWEEPS-2026-10-18.md) adds installed rotated boxes
-without changing `TryReadIdentityBox`, `CapsuleBoxSweep` or `CapsuleBoxFractionSweep`. The convex
-kernel enumerates six finite faces, twelve edges, eight vertices and solid occupancy against axis
-endpoint/interior regimes. Singular pairs reduce to boundary strata. Original-operand Gram
-elimination retains closed parameter inequalities and convex distance quadratics.
+The selected Jolt world or view authenticates the installed snapshot, applies mobility and
+exclusions, and checks the sweep domain. The shared proof uses the represented pose and finite
+geometry of each candidate leaf. A complete result covers the full closed trajectory or
+brackets the first contact in metres. An unresolved candidate, unsupported geometry or exhausted
+proof budget refuses the whole sweep. The movement caller still owns frame, scope and placement
+validation.
 
-Checked 4096-bit dyadics decide constrained minima and isolate the first root, including the isolated
-double root at one third and closed endpoint roots. Exact representable roots are confirmed by
-cross multiplication. Interval coefficients retain their uncertainty. Whole-cell separation precedes
-any discarded interval, and a robust witness can enclose an uncertain root across a subdivision
-boundary. Once one regime proves an upper event witness, later regimes need only establish a
-lower bound before the current bracket. Uncertain cells remain inside that aggregate bracket,
-without inventing another event or a Clear result. The final bracket still needs the real witness
-and the complete 0.001 m check. No sampled miss, inflated-plane construction or AABB certifies the box.
-
-General poses, including exactly rigid maps, retain the actual forward operator and separately enclose the pinned transpose-local
-capsule, including its full axis. The operational bound is
-`6 U(M) + 3 U(4 M) + 2 U(16 M) + U(2 h) + U(16 (M+h))`, where `M` outwardly bounds the complete
-relative path, `h` is the half-cylinder length and `U` is full neighboring binary32 spacing.
-The actual source coefficients must agree across the scalar/SIMD maps and the conjugate-quaternion
-operation graph. No transpose is asserted to be an inverse. Unproved correspondence or an outcome
-or bracket disagreement beyond the unchanged 0.001 m ceiling refuses atomically.
-
-`CertifiedRotatedBoxSweepTests`, `CertifiedSweepPolynomialTests`, `CertifiedSweepBoundsTests` and
-`CertifiedSweepLifetimeTests` carry this extension's geometric, exact, lifecycle and allocation gates.
-The real hidden-crate lift retains both GS-14 dimension pairs. Independent rational installed-point
-oracles check face, edge and vertex entries. General compounds use the extension below. This
-family does not imply native G1b, movement cost-scene acceptance, navigation or consumer adoption.
-
-## Installed hull family extension
-
-`TryCaptureHull` reads actual installed face loops and point lanes, including the exact single-hull
-centroid wrapper produced by `ShapeFactory`. The child typed index, local offset, source face indices
-and vertex bits are retained and checked against the current installation. No descriptor or AABB
-substitutes for the installed solid. The existing exact convex topology validator proves planar strict
-convex faces, opposite edge pairing, Euler closure, connected face neighborhoods and cyclic vertex links.
-Every padded support lane must alias an admitted vertex. Invalid or ambiguous topology refuses.
-
-Finite polygon faces use their original wound edge inequalities on the Gram-eliminated closest
-point. No fan diagonal introduces an artificial uncertain boundary inside a face. Original edges,
-vertices and all interior halfspaces complete the endpoint/interior axis regimes. A tetrahedron has
-four surface triangles, six edges, four vertices and one interior feature. Isolated vertex tangency
-at fraction one third, stationary face/edge/vertex contact, interior overlap, closed endpoints and
-one-binary32-neighbor separation use the same exact polynomial contract as boxes.
-
-The hull ceilings remain 256 faces, 508 vertices and 1524 face-index entries. The shared 256-cell,
-48-depth, 4096-feature, 4096-descendant and checked 4096-bit work ceilings do not grow. A larger valid
-topology may still exhaust a query budget and refuse atomically. `CertifiedHullSweepTests` and
-`CertifiedHullSweepLifetimeTests` cover native reuse, centroid compensation, static/dynamic poses,
-nonzero-Y frames, bound repair, exact fallback and zero warm allocation. General compound composition
-uses the extension below. The final acceptance above proves authored multi-hull stairs. Movement
-adoption remains separate.
-
-## Finite static mesh extension
-
-Finite scaled triangle faces, edges and vertices now use the shared distance/root kernel without
-solid occupancy. The captured original triangle and Bepu's rounded centroid continuation both complete
-before a result is published. Their complete bracket union must fit the unchanged 0.001 m ceiling.
-Initial closed front contact is distinct from directional culling. Default raw sweeps retain their
-back-face row. Stationary/back/crossing relationships without a proved contact agreement refuse.
-The exact [side/filter matrix](CERTIFIED-GENERAL-SWEEPS-2026-10-18.md#installed-mesh-implementation-and-pinned-side-policy)
-and pinned source symbols are recorded in GS-9. `CertifiedMeshSweepTests`,
-`CertifiedMeshSweepCoverageTests` and `CertifiedMeshSweepLifetimeTests` carry these gates.
-General compounds use the extension below. Acquired movement acceptance is recorded above, while
-native producer certification and consumer adoption remain separate.
-
-## Atomic compound extension
-
-The capture reads every actual installed flat convex child, retaining raw child index, typed shape
-identity, local pose and immutable leaf topology. Nested seam flattening and hull centering come from
-`ShapeFactory`, without reconstructing descriptors or adding another centroid offset. Supported
-children reuse box, hull, sphere, capsule and cylinder proofs. Mesh children remain an installation
-refusal. Installed nested compounds and BigCompound remain unsupported.
-
-Mutation completion unions every child's proved bounds and publishes all composed poses together.
-Queries retain the existing 64-child scratch array and shared 4096-descendant account, certify every
-child without child pruning and aggregate complete brackets independently of child order. An early
-Hit(0) never bypasses a later unsupported or exhausted child. Capture lookup also authenticates the
-registration id and installation generation against independent live owner records.
-
-The rounded 60-degree nested fixture passes composition and bounds but its enclosed tangent box
-face reaches depth 48 without a robust witness. It retains exact default refusal, while the rigid
-cyclic-child sibling certifies the independently checked Hit. GS-10 records this non-rigid proof
-limitation under GB-R9. No leaf kernel, tolerance, error ceiling or work ceiling changes.
-
-## Source facts
-
-The engine pins BepuPhysics 2.4.0. `BepuPhysicsWorld.Queries.cs` calls the default `Simulation.Sweep`
-overload and exposes only a boolean plus `SweepHit`. The nearest-hit handler keeps one upper time
-and discards the lower bracket. No termination or numerical completeness result reaches callers.
-
-In pinned [Simulation_Queries.cs](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Simulation_Queries.cs),
-the default progression distance is 0.1 times its shape-size estimate, convergence distance is
-0.00001 times that estimate and the iteration limit is 25. For an upright capsule with radius
-0.3 m and half-height 0.75 m, the progression distance is 0.03 m. The capsule's expansion data
-is defined in [Capsule.cs](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Collidables/Capsule.cs).
-
-Pinned [ConvexSweepTaskCommon.cs](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/CollisionDetection/SweepTasks/ConvexSweepTaskCommon.cs)
-uses forced progression to bridge gaps between sample-safe intervals. Its source explicitly allows
-small intersections to be skipped. Termination can also occur because the interval stops shrinking
-or reaches the iteration limit. The final boolean reports whether a sampled intersection was found.
-The raw convex task also returns the remaining lower and upper time bracket, but the simulation-wide
-dispatcher does not publish it. Missing registered sweep tasks are skipped by that dispatcher.
-
-These are source facts, not a measured claim that a particular Grimhollow bridge or released route
-failed for this reason. They do show that the existing boolean is insufficient as F3's complete-clear
-certificate. Task 2 contact enumeration at start/end cannot repair an unproved path between them.
-
-## Chosen direction within G1a
-
-Add an optional certified sweep capability in Physics and implement it on the real Bepu owner and
-restricted query view. Keep the existing `IPhysicsWorld.SweepCapsule` contract and behavior unchanged.
-The explicit mover consumes the new capability under the existing read lease. Missing capability or
-uncertifiable work returns an unresolved whole-step outcome with no accepted prefix.
-
-| Option | Complete-clear distinction | Legacy compatibility | Single backend implementation | Total |
-|---|---:|---:|---:|---:|
-| Optional certified capability over real Bepu leaf sweeps | 9 | 10 | 9 | 28 |
-| Retune and continue using the existing boolean | 3 | 3 | 9 | 15 |
-| Separate generic analytic solid solver | 7 | 10 | 2 | 19 |
-
-The optional capability keeps termination evidence while preserving existing callers. Retuning the
-boolean cannot express a remaining uncertain interval. A separate solid solver would duplicate
-backend geometry and diverge between runtime and navigation.
+See [the general-family design](CERTIFIED-GENERAL-SWEEPS-2026-10-18.md) for bounds, mesh sidedness
+and compound aggregation. The remaining checkpoint evidence below records how the original
+Bepu implementation qualified the seam and retains the original test results.
 
 ## Proposed result and ownership
 
@@ -205,7 +91,7 @@ Ownership of this exact value surface and the later backend remains:
 - A nearest sweep normal is not a complete active constraint set. At the certified earliest bracket,
   the resolver must still call the existing complete contact query, include all simultaneous contacts
   within the accepted skin/error budget, project against the whole set and retrace each correction.
-- Bepu owns the actual shape/leaf traversal and raw sweep calls in `BepuPhysicsWorld.CapsuleSweep.cs`.
+- Jolt binds the live selected leaves. The shared proof certifies the represented path.
   QueryView forwards the exact captured exclusion selection. No MapDoc or water-region query is added.
 - `MovementQueryLease.Solids.cs` validates readiness, frame/currentness and the whole swept scope before
   forwarding. `MovementCapsuleResolver.cs` consumes the result. Native adapters remain geometry/medium

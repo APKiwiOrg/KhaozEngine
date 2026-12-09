@@ -168,21 +168,6 @@ internal sealed class CapsuleFeaturePolyhedron
         return CapsuleFeatureStatus.Complete;
     }
 
-    /// <summary>Rechecks the pose-dependent part after privately owned local topology was admitted.
-    /// Uses the same installed edge operator and arithmetic as full admission.</summary>
-    internal CapsuleFeatureStatus ValidateInstalledNormals(CapsuleFeatureCaptureScratch scratch)
-    {
-        FeaturePoint[] normals = scratch.Points(Faces.Length);
-        for (int face = 0; face < Faces.Length; face++)
-        {
-            normals[face] = FaceNormal(Faces[face]);
-            if (FeaturePoint.Dot(normals[face], normals[face]).Sign != GeometrySign.Positive)
-                return CapsuleFeatureStatus.Unresolved;
-        }
-        Normals = normals;
-        return CapsuleFeatureStatus.Complete;
-    }
-
     FeaturePoint FaceNormal(int[] face) => FeaturePoint.Cross(EdgeDirection(face[0], face[1]),
         EdgeDirection(face[0], face[2]));
 

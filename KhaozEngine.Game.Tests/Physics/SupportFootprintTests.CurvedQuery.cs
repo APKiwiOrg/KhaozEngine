@@ -214,13 +214,13 @@ public partial class SupportFootprintTests
         { MathF.BitIncrement(0.5f), SupportProposalStatus.Miss, false },
     };
 
-    [NativeTheory, MemberData(nameof(JoltUprightCapPositions))]
-    [Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "Native"), MemberData(nameof(JoltUprightCapPositions))]
+    [Trait("Category", "NativePhysics")]
     [Trait("Issue", "2097")]
     public void JoltUprightCapClosedTangencyPublishesTheFootWitness(float x, SupportProposalStatus footVerdict,
         bool hasCapWitness)
     {
-        using var scene = new SupportFootprintScene(candidate: true);
+        using var scene = new SupportFootprintScene();
         var fixture = CurvedQueryRow("cylinder-cap-tangent");
         var owner = scene.Physics.AddStatic(fixture.Shape, fixture.Pose);
         var request = Request(x: x, radius: fixture.Request.Radius, cosine: fixture.Request.CosMaxSlope);

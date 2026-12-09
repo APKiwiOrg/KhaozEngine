@@ -8,12 +8,11 @@ namespace KhaozEngine.Tests.Movement;
 
 public class RebasedProofPlacementWorkTests
 {
-    [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void WarmRebaseReusesTheAdmittedBoxAndMeshGeometry(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void WarmRebaseReusesTheAdmittedBoxAndMeshGeometry()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var box = world.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
         var mesh = world.AddStatic(new TriangleMeshShape(
             [Vector3.Zero, Vector3.UnitX, Vector3.UnitZ], [0, 1, 2]), Pose.At(new(3, 1, 0)));
@@ -22,14 +21,9 @@ public class RebasedProofPlacementWorkTests
         world.Step(1f / 60f);
         Vector3 origin = new(8, 10, -16);
 
-        if (world is JoltPhysicsWorld jolt)
-        {
-            var work = jolt.RebaseWithWorkForTests(origin);
-            Assert.Equal(0, work.FullPlacements);
-            Assert.Equal(0, work.InventoryLeaves);
-        }
-        else
-            world.Rebase(origin);
+        var work = ((JoltPhysicsWorld)world).RebaseWithWorkForTests(origin);
+        Assert.Equal(0, work.FullPlacements);
+        Assert.Equal(0, work.InventoryLeaves);
 
         var features = (IPhysicsCapsuleFeatures)world;
         var faces = new CapsuleIncidentFace[16];

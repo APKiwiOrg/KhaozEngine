@@ -14,8 +14,8 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    [NativeFact]
-    [Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "Native")]
+    [Trait("Category", "NativePhysics")]
     public void SameGenerationRootPoseBitsRekeyTheJoltWorldForm()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
@@ -48,8 +48,8 @@ public partial class SupportFootprintTests
         Assert.Equal(native.generation, after.generation);
     }
 
-    [NativeFact]
-    [Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "Native")]
+    [Trait("Category", "NativePhysics")]
     public void SameGenerationChildPoseRekeysOnlyThatJoltWorldForm()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
@@ -81,8 +81,8 @@ public partial class SupportFootprintTests
         Assert.Equal(native.generation, after.generation);
     }
 
-    [NativeFact]
-    [Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "Native")]
+    [Trait("Category", "NativePhysics")]
     public void ConcurrentJoltReadersShareOneWorldForm()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
@@ -121,8 +121,8 @@ public partial class SupportFootprintTests
         }
     }
 
-    [NativeFact]
-    [Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "Native")]
+    [Trait("Category", "NativePhysics")]
     public void ObservedJoltBuildPublishesFirstWins()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });

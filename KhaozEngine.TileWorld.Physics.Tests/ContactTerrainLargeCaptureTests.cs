@@ -21,13 +21,11 @@ public class ContactTerrainLargeCaptureTests
         var doc = TileWorldMovementNavigationTests.Drawn(0, 0, 1, 1);
         var catalogs = TileWorldCatalogs.LoadJson("{\"materials\":[],\"archetypes\":[]}", "contact-terrain-tests");
         var colliders = TileWorldColliders.Build(doc, catalogs, "world");
-        using IPhysicsWorld world = PhysicsBackendWorlds.DefaultIsCandidate
-            ? JoltPhysicsWorld.Create(JoltWorldOptions.Default with
-            {
-                Gravity = Vector3.Zero,
-                BodyCapacity = checked((uint)(walls + colliders.Colliders.Count)),
-            })
-            : PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using IPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with
+        {
+            Gravity = Vector3.Zero,
+            BodyCapacity = checked((uint)(walls + colliders.Colliders.Count)),
+        });
         using var installed = colliders.AddTo(world);
         var builder = installed.CreateMovementRegistrationBuilder("world",
             new(new(-20, -120, -20), new(20, 20, 20), -101, 10));

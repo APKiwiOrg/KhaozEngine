@@ -6,8 +6,6 @@ using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Physics;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
-using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Physics;
 
@@ -50,11 +48,14 @@ internal static partial class NativeWorldFixtures
         return MapWorldBuilder.Build(document, assets, Options());
     }
 
-    internal static MapBuiltWorld BuildRotationCancellation(bool orientedChild, bool preciseYaw)
+    internal static MapBuiltWorld BuildRotationCancellation(bool orientedChild, bool preciseYaw, bool extremeOffset)
     {
+        float offset = extremeOffset ? 655360.25f : 1024.25f;
+        float z = extremeOffset ? 63.9375f : 64f;
+        int tileX = extremeOffset ? 926784 : 1408;
         var inner = new CompoundShape(new[] { new CompoundChild(new BoxShape(new(1f / 1024, 0.5f, 1f / 1024)),
             new Pose(Vector3.Zero, orientedChild ? new Quaternion(0, 1, 0, 0) : Quaternion.Identity)) });
-        var shape = new CompoundShape(new[] { new CompoundChild(inner, Pose.At(new(655360.25f, 0, 655360.25f))) });
+        var shape = new CompoundShape(new[] { new CompoundChild(inner, Pose.At(new(offset, 0, offset))) });
         var source = new NativeWorldAssetSource();
         MapAssetRef mesh = source.Add(SharedMeshId, "mesh:rotation-cancellation");
         MapAssetRef collider = source.Add("rotation-cancellation.collider", ColliderBytes(shape));
@@ -73,8 +74,8 @@ internal static partial class NativeWorldFixtures
             ResolverIdentity = new(1, 2),
             SupportRecipe = MapSupportRecipe.AuthoredBindingsV2,
             NativeAssets = new() { root },
-            Bounds = new() { MinX = 926784, MinZ = 0, MaxX = 926848, MaxZ = 64 },
-            PlayableBounds = new() { MinX = 926784, MinZ = 0, MaxX = 926848, MaxZ = 64 }
+            Bounds = new() { MinX = tileX, MinZ = 0, MaxX = tileX + 64, MaxZ = 64 },
+            PlayableBounds = new() { MinX = tileX, MinZ = 0, MaxX = tileX + 64, MaxZ = 64 }
         };
         document.Placements.Add(new()
         {
@@ -83,35 +84,13 @@ internal static partial class NativeWorldFixtures
             AssetId = "rotation-cancellation",
             X = 0,
             Y = 0,
-            Z = 63.9375f,
+            Z = z,
             Yaw = (float)(Math.PI / 4),
             Scale = 1
         });
         if (preciseYaw)
             document.NativeResourceTransforms = new[] { new MapStandaloneResourceTransform(MapPrefabChildKind.Placement,
-                "rotation-cancellation", new(0, 0, 63.9375, Math.PI / 4, 1), new string('a', 64)) };
+                "rotation-cancellation", new(0, 0, z, Math.PI / 4, 1), new string('a', 64)) };
         return MapWorldBuilder.Build(document, MapAssetClosure.Load(new[] { root }, source), Options());
-    }
-
-    internal static (Vector3 Centre, Vector3 WideCentre, Vector3 Min, Vector3 Max) InstalledBox(BepuPhysicsWorld physics)
-    {
-        using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
-        // Owned-test registry inspection, matching InstalledPoseFixture. All geometry reads use public Bepu APIs.
-        var simulation = physics.SimulationForTests;
-        Assert.Equal(1, simulation.Statics.Count);
-        ref var body = ref simulation.Statics[0];
-        ref var compound = ref simulation.Shapes.GetShape<BepuPhysics.Collidables.Compound>(body.Shape.Index);
-        Assert.Equal(1, compound.Children.Length);
-        ref var child = ref compound.Children[0];
-        BepuPhysics.Collidables.Compound.GetWorldPose(child.LocalPose, body.Pose, out var pose);
-        BepuUtilities.QuaternionWide.Broadcast(body.Pose.Orientation, out var wideOrientation);
-        BepuUtilities.Vector3Wide.Broadcast(child.LocalPose.Position, out var wideOffset);
-        BepuUtilities.QuaternionWide.TransformWithoutOverlap(wideOffset, wideOrientation, out var rotated);
-        BepuUtilities.Vector3Wide.Broadcast(body.Pose.Position, out var translation);
-        BepuUtilities.Vector3Wide.Add(rotated, translation, out var widePosition);
-        var wideCentre = new Vector3(widePosition.X[0], widePosition.Y[0], widePosition.Z[0]);
-        ref var box = ref simulation.Shapes.GetShape<BepuPhysics.Collidables.Box>(child.ShapeIndex.Index);
-        box.ComputeBounds(pose.Orientation, out var min, out var max);
-        return (pose.Position, wideCentre, pose.Position + min, pose.Position + max);
     }
 }

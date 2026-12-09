@@ -209,12 +209,28 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [#1265](https://github.com/APKiwiOrg/KhaozEngine/issues/1265)
 - Ground-only route following checks the water at the predicted landing. A wading body holds on shore when the
   next step would put it in swimming depth. [#1281](https://github.com/APKiwiOrg/KhaozEngine/issues/1281)
-- Bepu's capsule witness, sweep and support proofs live in an internal geometry layer in `KhaozEngine.Physics`,
-  so a second physics backend can share them. Bepu query results are unchanged. [Physics pipeline](docs/PHYSICS-PIPELINE.md)
-- Hosts can opt into Jolt for 3D rigid bodies and collision queries. Bepu stays the default.
-  An unavailable Jolt runtime raises `PhysicsBackendUnavailableException` with a reason, runtime
-  identifier and ABI details. Product CI qualifies the Jolt CPU library with profiling and debug rendering
-  disabled. [Backend selection](docs/USING-KHAOZENGINE.md#choose-a-physics-backend)
+- The capsule witness, sweep and support proofs live in an internal geometry layer in `KhaozEngine.Physics`, which
+  the Jolt adapter certifies against. [Physics pipeline](docs/PHYSICS-PIPELINE.md)
+- **Breaking.** Jolt is the only 3D physics backend. `KhaozEngine.Physics.Bepu` and its `BepuPhysics` dependency
+  are removed. Reference `KhaozEngine.Physics.Jolt` and create worlds with
+  `JoltPhysicsWorld.Create(JoltWorldOptions.Default)`, which loads the `KhaozEngine.Native` library for the host
+  RID. An unavailable runtime raises `PhysicsBackendUnavailableException` with a reason, runtime identifier and ABI
+  details. The Bepu constructor's `substepCount` and `velocityIterationCount` have no Jolt option, because Jolt runs
+  four collision steps per tick. Product CI qualifies the Jolt CPU library with profiling and debug rendering disabled. The NativeAOT probe
+  publishes the Jolt head only, and the Showcase drops its `--physics` option.
+  [Migrate from Bepu](docs/USING-KHAOZENGINE.md#migrate-from-bepu)
+  [#2046](https://github.com/APKiwiOrg/KhaozEngine/issues/2046)
+- Release test builds require a staged host `khaoz_native` library, and `KE_NATIVE_PHYSICS` is gone. Physics tests
+  construct Jolt and a missing library fails with the typed loader refusal. Cases that must run on every shipping
+  native RID carry `[Trait("Category", "NativePhysics")]`.
+- Jolt support neighborhoods walk the represented triangle index of a selected mesh and skip subtrees proved out of
+  the probe's reach and inside the capture domain, so a small neighborhood on a large mesh completes. Triangles that
+  cannot be proved that way still count against the work budget. The selected meshes may hold up to 65,536
+  represented triangles in total, checked before any index is built.
+  [#2159](https://github.com/APKiwiOrg/KhaozEngine/issues/2159)
+- Jolt certified capsule sweeps admit exact identity boxes by their exact outward enclosure instead of their padded
+  published bounds, so a dense fringe of boxes the query cannot reach no longer exhausts the candidate budget.
+  [#2160](https://github.com/APKiwiOrg/KhaozEngine/issues/2160)
 - Jolt creation reports `PhysicsBackendUnavailableReason.MissingEvidenceRecords` when a native library
   with the matching ABI version fails the probe for required leaf evidence or live origin records.
 - `JoltWorldOptions.Default` reserves 65,536 bodies instead of 4,096, so a tile world that installs one body per

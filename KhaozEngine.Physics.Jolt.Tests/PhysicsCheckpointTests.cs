@@ -15,7 +15,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 
 public sealed class PhysicsCheckpointTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void CheckpointRestoresTopologyAndContinuesCanonicalTicks()
     {
         using var fixture = File.OpenRead(Path.Combine(System.AppContext.BaseDirectory, "ordered-world.bin"));
@@ -42,7 +42,7 @@ public sealed class PhysicsCheckpointTests
             Assert.Equal(a.Hash, b.Hash);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(ConstraintKind.BallSocket)]
     [InlineData(ConstraintKind.Weld)]
     [InlineData(ConstraintKind.Hinge)]
@@ -73,7 +73,7 @@ public sealed class PhysicsCheckpointTests
         Assert.Equal(CanonicalTickFields.Capture(world, []).Hash, CanonicalTickFields.Capture(restored, []).Hash);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void CanonicalHashDistinguishesNativeBodyIdsAtTheSameTick()
     {
         using var repeated = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -106,7 +106,7 @@ public sealed class PhysicsCheckpointTests
         Assert.False(repeatedTick.Hash.AsSpan().SequenceEqual(reusedTick.Hash));
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void RestoreRetainsTheOuterFeatureMapAndProofRefusalForAPartitionedHull()
     {
         const int sides = 130;
@@ -143,7 +143,7 @@ public sealed class PhysicsCheckpointTests
             ((IPhysicsCapsuleGeometryQueries)selected).SweepCapsuleCertified(probe, Pose.At(start), 5 * Vector3.UnitX).Status);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(PhysicsCheckpointFailure.SourceNotCaptured, PhysicsWorldFailureReason.StaleHandle)]
     [InlineData(PhysicsCheckpointFailure.ForeignSource, PhysicsWorldFailureReason.WrongWorld)]
     [InlineData(PhysicsCheckpointFailure.RestoredObjectRemoved, PhysicsWorldFailureReason.StaleHandle)]
@@ -194,7 +194,7 @@ public sealed class PhysicsCheckpointTests
             }).token;
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("friction")]
     [InlineData("restitution")]
     [InlineData("mass")]
@@ -254,7 +254,7 @@ public sealed class PhysicsCheckpointTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void RestorePreservesProvedAuthoredAddressesAndSelectedExclusion(bool mesh)
@@ -301,7 +301,7 @@ public sealed class PhysicsCheckpointTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(PhysicsCheckpointFailure.WrongBuild)]
     [InlineData(PhysicsCheckpointFailure.WrongSchema)]
     [InlineData(PhysicsCheckpointFailure.Truncated)]
@@ -335,7 +335,7 @@ public sealed class PhysicsCheckpointTests
         Assert.Null(restored);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void RestoreRequiresTheEnvelopeOriginToMatchTheNativeFrame()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -358,7 +358,7 @@ public sealed class PhysicsCheckpointTests
         Assert.Equal(PhysicsCheckpointFailure.Corrupt, refused.Reason);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void RestoreRefusesCoherentPacketWhenLiveEvidenceDoesNotMatchItsOwner()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -380,7 +380,7 @@ public sealed class PhysicsCheckpointTests
         Assert.Null(restored);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void RestoreRefusesCoherentPacketWithAnotherLiveBodyToken()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -408,7 +408,7 @@ public sealed class PhysicsCheckpointTests
         Assert.Equal(world.CompletedTick, failure.PendingTick);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void UnchangedVelocityResetsRetainedSleepStateBeforeTheOutcomesDiverge()
     {
         using var control = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
@@ -439,7 +439,7 @@ public sealed class PhysicsCheckpointTests
             field.Path.EndsWith(".radius", StringComparison.Ordinal)));
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void TraceUsesNamedDegreesOfFreedomSpringAndMotorFlags()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
@@ -456,7 +456,7 @@ public sealed class PhysicsCheckpointTests
         Assert.Contains(new TraceScalar("constraint[1].solver.motor.positionEnabled", 0), fields);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void CheckpointRefusalCanBeCaughtAsAWorldFailure()
     {
         PhysicsWorldException failure = Assert.ThrowsAny<PhysicsWorldException>(() => JoltPhysicsWorld.Restore([]));
@@ -464,7 +464,7 @@ public sealed class PhysicsCheckpointTests
         Assert.Equal(PhysicsCheckpointFailure.Truncated, Assert.IsType<PhysicsCheckpointException>(failure).Reason);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void LiveWakeChangesTheHashBeforeAnotherStep()
     {
         using var fixture = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "ordered-world.bin"));
@@ -497,7 +497,7 @@ public sealed class PhysicsCheckpointTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void FixtureSamplesTheRetainedBodyAfterRestoring()
     {
         TraceFile trace = FixtureRunner.Run(

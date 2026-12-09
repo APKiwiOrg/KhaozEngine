@@ -115,7 +115,6 @@ namespace KhaozEngine.Showcase
         // Physics world shared by the chunk sink (adds/removes prop statics on stream load/unload) and
         // CharacterController3D (resolves the capsule against those statics).
         IPhysicsWorld _physics = null!;
-        readonly ShowcasePhysicsBackend _physicsBackend;
 
         CharacterController3D _character = null!;
         MeshHandle _capsule;
@@ -177,10 +176,6 @@ namespace KhaozEngine.Showcase
         // steps to the same place Render3DSample does.
         int _palIdx = 2;
 
-        public Room3D() : this(ShowcasePhysicsBackend.Default) { }
-
-        internal Room3D(ShowcasePhysicsBackend physicsBackend) => _physicsBackend = physicsBackend;
-
         public Room3D Init(Scene3D scene, Texture2D white, DpiFont hudFont, ShowcaseHud hud)
         {
             _scene = scene; _white = white; _hudFont = hudFont; _hud = hud;
@@ -189,7 +184,7 @@ namespace KhaozEngine.Showcase
 
         public override void OnEnter()
         {
-            _physics = _physicsBackend.CreateWorld();
+            _physics = ShowcasePhysics.CreateWorld();
             try
             {
                 BuildRoom();
@@ -281,7 +276,6 @@ namespace KhaozEngine.Showcase
                              * Matrix4x4.CreateTranslation(platformCenter.X, platformBaseY + platformHeight * 0.5f, platformCenter.Y);
 
             // Matching static collider so the player can stand on / not walk through the platform.
-            // BoxShape takes half-extents. ShapeFactory doubles them to Bepu full extents (3 -> 6).
             // The platform never unloads, so the handle is not retained.
             _physics.AddStatic(
                 new BoxShape(new Vector3(platformHalf.X, platformHeight * 0.5f, platformHalf.Y)),

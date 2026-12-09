@@ -43,7 +43,7 @@ The default factory throws `NotSupportedException`, including for an empty span.
 
 The view extends the current mutable `IPhysicsWorld` because `CharacterMovement`, its controller consumers and `GroundMoveContext` already accept that type. Introducing a separate query-only consumer interface would require a wider signature migration. The new subtype makes the restricted capability explicit and denies mutations at runtime. It is a bounded adapter, not a security boundary, since `SourceWorld` identifies the owner.
 
-`SourceWorld` is the exact logical `IPhysicsWorld` on which the factory was invoked and stays reference-stable for the view's lifetime. Bepu returns itself as source. A decorator that offers the factory must wrap the delegated view, preserve its exclusions and expose the decorator as source. Returning the raw inner view is incorrect when the movement context's `Physics` is the decorator. A decorator may retain the default unsupported factory instead. Do not unwrap identities to an assumed backend or compare only numeric origins.
+`SourceWorld` is the exact logical `IPhysicsWorld` on which the factory was invoked and stays reference-stable for the view's lifetime. The Jolt owner returns itself as source. A decorator that offers the factory must wrap the delegated view, preserve its exclusions and expose the decorator as source. Returning the raw inner view is incorrect when the movement context's `Physics` is the decorator. A decorator may retain the default unsupported factory instead. Do not unwrap identities to an assumed backend or compare only numeric origins.
 
 ## Query and lifecycle contract
 
@@ -74,21 +74,19 @@ The exclusion snapshot applies to every static query above. Rays and sweeps reta
 
 After disposal, operational methods and `Origin` throw `ObjectDisposedException`. `SourceWorld` and `CanRebase` remain inspectable metadata. The source must outlive the view. Existing global backend disposal semantics are outside scope.
 
-The factory snapshots input once. `ReadOnlySpan<T>.ToArray()` supplies an owned copy when creating the view, as documented in the [official API reference](https://learn.microsoft.com/en-us/dotnet/api/system.readonlyspan-1.toarray?view=net-10.0). Changing the caller's array afterward does not change selection. Duplicate handles are harmless. Empty selection still returns a restricted, non-owning view with unfiltered query results, not the mutable owner. At creation, Bepu rejects any handle absent from its live static seam map with `ArgumentException`. Handles are world-local integers, so a foreign handle with the same numeric value cannot be distinguished without redesigning `StaticHandle`. Callers must supply handles from the stated source, and TileWorld obtains them from that source's own registration.
+The factory snapshots input once. `ReadOnlySpan<T>.ToArray()` supplies an owned copy when creating the view, as documented in the [official API reference](https://learn.microsoft.com/en-us/dotnet/api/system.readonlyspan-1.toarray?view=net-10.0). Changing the caller's array afterward does not change selection. Duplicate handles are harmless. Empty selection still returns a restricted, non-owning view with unfiltered query results, not the mutable owner. At creation, the Jolt owner rejects any handle absent from its live static seam map with `ArgumentException`. Handles are world-local integers, so a foreign handle with the same numeric value cannot be distinguished without redesigning `StaticHandle`. Callers must supply handles from the stated source, and TileWorld obtains them from that source's own registration.
 
-Use stable seam handles, never copied Bepu handle values. Resolve the live candidate through `_reverseHandles` before membership testing. Removing an excluded static and adding a new allowed static must not transfer the exclusion when Bepu recycles its internal handle. No persistent selection state is attached to physics bodies, and creating a view allocates its snapshot only once. Query membership adds no per-call selection allocation.
+Use handles allocated by the source world. Exclusions are keyed by stable seam handles. Reusing
+a native slot after removal leaves the replacement eligible. The view owns an immutable
+snapshot of its selection.
 
-## Bepu query ownership
+## Jolt query ownership
 
-Today `BepuPhysicsWorld` has only unfiltered penetration. A filtered result cannot be inferred from its returned MTV, which contains no handle. Implement candidate selection before collision batching.
-
-Put the three query implementations and their shared private cores in `BepuPhysicsWorld.Queries.cs`. This is a responsibility-based extraction of existing query code, with no collision-math change. Public unfiltered methods call those cores with no exclusions. The new view calls the same cores with `StaticQueryExclusions`.
-
-For rays and sweeps, `AllowTest` combines the existing mobility gate with the exclusion check before testing the collidable. Apply the same root selection to compound-child callbacks. Excluded shapes cannot update the nearest-hit distance, so an allowed farther hit remains discoverable. Never reject the nearest returned hit after a query and report a miss.
-
-For penetration, skip excluded static candidates in the existing overlap loop before submitting their shape to `CollisionBatcher`. The existing deepest positive allowed contact, sign, batching order and buffer cleanup remain unchanged. If excluded ground overlaps more deeply than an allowed wall, the result must still be the wall's correction. Do not substitute a second simulation or query only one candidate.
-
-Keep view creation and denied/read-only operations in `BepuPhysicsWorld.QueryView.cs`. Keep the snapshot and live candidate membership in `StaticQueryExclusions.cs`. The existing `HitHandlers.cs` receives only the additional gate. Simulation contacts remain unfiltered, so dynamic bodies still collide with registered terrain.
+The owner and selected view share the same query implementation. Jolt applies mobility and
+static exclusions to the root before it tests leaves, so an excluded nearer hit cannot hide an
+allowed farther hit. Penetration likewise selects the deepest eligible contact. A returned MTV
+on its own cannot identify an excluded source. Simulation keeps all installed geometry, since
+the view affects only queries.
 
 ## TileWorld registration and composition
 
@@ -146,6 +144,6 @@ All build/test/format/pack/GPU commands require separate root clearance and a se
 
 ## Scope and documentation finish
 
-The implementation updates the TileWorld, Physics, Bepu, Locomotion and Movement living contracts, PHYSICS-PIPELINE, relevant consumer examples and the staged changelog. This rationale remains design history. The implementation plan names exact source, test and documentation paths.
+Current ownership and lifetime contracts are in the [Physics README](../../KhaozEngine.Physics/README.md) and [physics pipeline](../PHYSICS-PIPELINE.md).
 
 The #1225 shared tile-raycast rules and #913 validation-spec paths stay with their owners. Recheck changed-path ownership before code. No #1238, jump, mouse-look, persistence, query layers or broader contact-classification work is included. Root added the public ground-handle subset during self-review so multiple registrations can form an explicit exclusion union. Independent design and plan review approved the result without findings.

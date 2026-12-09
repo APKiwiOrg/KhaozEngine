@@ -13,13 +13,13 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 
 public sealed class BackendUnavailableTests
 {
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void WorldCreationRequiresEvidenceRecordSupport(bool supported) =>
         CheckEvidenceSupport(supported ? null : khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE);
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData((int)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_EVIDENCE)]
     [InlineData((int)khaoz_leaf_record_kind.KHAOZ_RECORD_REBASE_LEAF_EVIDENCE)]
     [InlineData((int)khaoz_record_kind.KHAOZ_RECORD_LIVE_ORIGIN)]
@@ -56,7 +56,7 @@ public sealed class BackendUnavailableTests
     [InlineData("stale", "khaoz_native_stale_abi_fixture")]
     [InlineData("missing-export", "khaoz_native_world_partial_fixture")]
     [InlineData("current", "khaoz_native")]
-    public async Task ExplicitChoiceUsesOnlyTheRequestedBackend(string scenario, string? library)
+    public async Task PhysicsLibraryLoadingRequiresACompatibleAsset(string scenario, string? library)
     {
         DirectoryInfo probe = Directory.CreateTempSubdirectory("ke-physics-loader-");
         try

@@ -19,7 +19,6 @@
          Showcase-adjacent change from dragging the heaviest test project into the affected set (#211). -->
     <ProjectReference Include="../KhaozEngine.Showcase/KhaozEngine.Showcase.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
-    <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
     <!-- ShowcaseStringsTests names StringId and ResourceStringCatalog. -->

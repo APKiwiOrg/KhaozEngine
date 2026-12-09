@@ -3,7 +3,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 
 namespace KhaozEngine.Tests.NetWorld.Fixtures;

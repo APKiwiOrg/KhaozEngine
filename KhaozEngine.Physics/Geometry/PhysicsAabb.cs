@@ -21,6 +21,12 @@ internal readonly record struct PhysicsAabb(Vector3 Lower, Vector3 Upper)
         new(-ExpandUpper(-Lower.X, amount), -ExpandUpper(-Lower.Y, amount), -ExpandUpper(-Lower.Z, amount)),
         new(ExpandUpper(Upper.X, amount), ExpandUpper(Upper.Y, amount), ExpandUpper(Upper.Z, amount)));
 
+    internal static PhysicsAabb Around(Vector3 centre, Vector3 halfExtents) => new(
+        new(-ExpandUpper(-centre.X, halfExtents.X), -ExpandUpper(-centre.Y, halfExtents.Y),
+            -ExpandUpper(-centre.Z, halfExtents.Z)),
+        new(ExpandUpper(centre.X, halfExtents.X), ExpandUpper(centre.Y, halfExtents.Y),
+            ExpandUpper(centre.Z, halfExtents.Z)));
+
     private static float ExpandUpper(float coordinate, float amount)
     {
         double sum = (double)coordinate + amount;

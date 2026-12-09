@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
@@ -45,6 +44,5 @@ public partial class SupportFootprintTests
         Assert.Equal(CapsuleFeatureStatus.Complete, warm.Status);
         Assert.Equal(0, bytes);
         _output.WriteLine($"{shape} cold-query-bytes={coldBytes} warm-bytes={bytes}");
-        if (scene.Physics is BepuPhysicsWorld control) _output.WriteLine(TiltedStatistics(control));
     }
 }

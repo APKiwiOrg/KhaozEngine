@@ -37,7 +37,7 @@ canonical directory. Missing data cannot certify emptiness. Full-world residency
 
 ### Enforced read interval
 
-F1 incorrectly treated a restricted physics query view as immutable. Bepu's view forwards queries
+F1 incorrectly treated a restricted physics query view as immutable. A Jolt query view forwards queries
 and Origin to its live owner, while only the exclusion selection is snapshotted.
 
 Add a GPU-free `MovementEnvironmentContext` that acquires a `MovementQueryLease` before any
@@ -55,7 +55,7 @@ is physics-source gate then environment pin, and publication uses the same order
 Query methods validate lease ownership and declared scope. Before/after version checks remain
 defense in depth, not the concurrency mechanism. Unsupported backends refuse explicit mode.
 
-The generic prerequisite adds this lease support to the physics seam and Bepu owner, with tests
+The generic prerequisite adds this lease support to the physics seam and Jolt owner, with tests
 that attempt mutation/rebase/eviction during a lease. Tests are finite deterministic calls, not
 thread-contention stress. Legacy callers without explicit movement retain their existing lifecycle.
 Offline nav runs can use a private query world under the same contract instead of pinning a live
@@ -116,7 +116,7 @@ ownership cannot break an equal valid tie, return Invalid rather than choosing e
 Never hop to a higher unrelated stacked floor solely because its XZ ray intersects first.
 
 Files and ownership: generic value types and `MovementSupportResolver` belong to Locomotion,
-lease/gate and complete contact access belong to Physics and Physics.Bepu, and Movement consumes
+lease/gate and complete contact access belong to Physics and Physics.Jolt, and Movement consumes
 them for profile probes. Migration's native adapter supplies canonical membership, candidate
 owners, provenance, coverage and legal transitions from its selected R2/R3 geometry. It does not
 implement a second capsule solver, and generic movement does not resample native terrain itself.
@@ -167,7 +167,7 @@ query/profile policy identity and are acceptance targets, not stress-test invita
 hide a shallower wall contact. Neither is adequate for the approved player behavior.
 
 G1a therefore includes `MovementCapsuleResolver`, shared by explicit-mode player/NPC movement and
-nav edge probing, plus a complete capsule-contact enumeration seam on the actual Bepu backend.
+nav edge probing, plus a complete capsule-contact enumeration seam on the installed Jolt world.
 Proposed seam `QueryCapsuleContacts(CapsuleShape, Pose, Span<CapsuleContact>) -> CapsuleContactResult`
 returns every relevant contact within the declared leased scope, with normal, separation/penetration
 and owner provenance. Capacity exhaustion is explicit. It must not implement enumeration by
@@ -282,7 +282,7 @@ Fixtures, all finite and deterministic:
    and missing geometry that is never NoSupport.
 6. Mutation/rebase/eviction during a query lease refused before mutation, stale lease and state frame
    rejected, two equivalent origins give equivalent local movement, portable IDs exclude local tokens.
-7. Real Bepu bed-plus-wall, low ceiling/post, initial penetration and compound corner contacts.
+7. Installed bed-plus-wall, low ceiling/post, initial penetration and compound corner contacts.
 8. Surface jump over 2 m and 100 m beds gives the same configured apex. Submerged/held input and
    refused command recovery never launch later. New airborne request, duplicate sequence and catch-up
    discard do not duplicate a jump. Ceiling, downward domain crossing and supported landing keep mode.
@@ -295,7 +295,7 @@ Fixtures, all finite and deterministic:
 G1a cannot be accepted as only the earlier two policy knobs. It now includes these ordered tasks:
 
 1. Pin F2 field validation and value-type locations, implement lease/mutation gate and complete contact
-   enumeration in Physics/Bepu with the real-backend fixtures. No MapDoc production adapter.
+   enumeration in Physics.Jolt with the real-backend fixtures. No MapDoc production adapter.
 2. Implement generic membership/coverage/support values and resolver, with bounded caller buffers,
    exact outcome handling, framed state and the shared capsule solver in Locomotion.
 3. Implement P1 boundary policy on that solver, then P2 surface jump and the transport inventory above.

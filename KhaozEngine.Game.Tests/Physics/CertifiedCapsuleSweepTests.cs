@@ -2,9 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
-using BepuSim = BepuPhysics.Simulation;
 
 namespace KhaozEngine.Tests.Physics;
 
@@ -14,50 +12,41 @@ public partial class CertifiedCapsuleSweepTests
     static readonly BoxShape Box = new(new Vector3(0.5f));
     static readonly CapsuleShape Capsule = new(0.25f, 1f);
 
-    public static IEnumerable<object[]> SweepBackends() => PhysicsBackendWorlds.Backends();
-
-    internal static IPhysicsWorld CreateSweepWorld(bool jolt) => PhysicsBackendWorlds.Create(jolt, Vector3.Zero);
-
     internal static StaticHandle InstallOverFaceCapHull(IPhysicsWorld world, Pose pose) =>
-        world is BepuPhysicsWorld bepu ? CertifiedGeneralSweepFixture.AddOverFaceCapHull(bepu, pose)
-            : world.AddStatic(CertifiedGeneralSweepFixture.OverFaceCapHull(), pose);
+        world.AddStatic(CertifiedGeneralSweepFixture.OverFaceCapHull(), pose);
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void EmptyOwnerCertifiesTheWholeRequest(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void EmptyOwnerCertifiesTheWholeRequest()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Clear(Read(world), 4);
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void EmptySelectedViewUsesItsRealOwnerLease(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void EmptySelectedViewUsesItsRealOwnerLease()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         Clear(Read(view), 4);
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void StaticBoxEntryHasAContainingMetreBracket(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void StaticBoxEntryHasAContainingMetreBracket()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Box, Pose.Identity);
         Contains(Read(world), 1.25);
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void ReversedInsertionOrderKeepsTheAggregateResult(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void ReversedInsertionOrderKeepsTheAggregateResult()
     {
-        using var a = CreateSweepWorld(jolt);
-        using var b = CreateSweepWorld(jolt);
+        using var a = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var b = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         a.AddStatic(Box, Pose.Identity);
         a.AddStatic(Box, Pose.At(new(2, 0, 0)));
         b.AddStatic(Box, Pose.At(new(2, 0, 0)));
@@ -67,130 +56,118 @@ public partial class CertifiedCapsuleSweepTests
         Assert.Equal(first, Read(b, delta: new(10, 0, 0)));
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void ExcludingTheNearestBoxLeavesTheNextRealHit(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void ExcludingTheNearestBoxLeavesTheNextRealHit()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle nearest = world.AddStatic(Box, Pose.Identity);
         world.AddStatic(Box, Pose.At(new(2, 0, 0)));
         using var view = world.CreateQueryViewExcludingStatics([nearest]);
         Contains(Read(view, delta: new(10, 0, 0)), 3.25);
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void ThinInteriorColliderIsNotLostBetweenClearEndpoints(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void ThinInteriorColliderIsNotLostBetweenClearEndpoints()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new BoxShape(new(0.03125f, 0.5f, 0.5f)), Pose.Identity);
         Contains(Read(world), 1.71875);
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void CeilingHitIncludesTheFullCapsuleHeight(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void CeilingHitIncludesTheFullCapsuleHeight()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Box, Pose.Identity);
         Contains(Read(world, pose: Pose.At(new(0, -2, 0)), delta: new(0, 4, 0)), 0.75);
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void ASeparatedBedCannotMaskTheSideWall(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void ASeparatedBedCannotMaskTheSideWall()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new BoxShape(new(10, 0.25f, 10)), Pose.At(new(0, -1, 0)));
         world.AddStatic(Box, Pose.Identity);
         Contains(Read(world, pose: Pose.At(new(-2, 0.001f, 0))), 1.25);
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void InitialOverlapHasNoForwardClearPrefix(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void InitialOverlapHasNoForwardClearPrefix()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Box, Pose.Identity);
         CapsuleSweepResult result = Read(world, pose: Pose.Identity);
         Contains(result, 0);
         Assert.Equal(0f, result.ImpactDistance);
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void InitialTangencyMovingAwayIsStillAClosedHit(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void InitialTangencyMovingAwayIsStillAClosedHit()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Box, Pose.Identity);
         CapsuleSweepResult result = Read(world, pose: Pose.At(new(-0.75f, 0, 0)), delta: -Vector3.UnitX);
         Contains(result, 0);
         Assert.Equal(0f, result.ImpactDistance);
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void ZeroDisplacementDistinguishesClearFromContact(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void ZeroDisplacementDistinguishesClearFromContact()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Box, Pose.Identity);
         Clear(Read(world, delta: Vector3.Zero), 0);
         Contains(Read(world, pose: Pose.Identity, delta: Vector3.Zero), 0);
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void UnencodableEndpointRemainsAComposedRefusal(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void UnencodableEndpointRemainsAComposedRefusal()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Box, Pose.Identity);
         Refused(Read(world, pose: Pose.At(new(-1.75f, -2, 0)), delta: new(1, 2, 0)));
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void UnsupportedSelectedBoundsRefuseEvenOutsideTheRawAperture(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void UnsupportedSelectedBoundsRefuseEvenOutsideTheRawAperture()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         // A 257-face hull stays unsupported under GS-3 as more leaf families are admitted.
         InstallOverFaceCapHull(world, Pose.At(new(100, 0, 0)));
         Refused(Read(world));
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void RotatedSelectedBoxesHaveIndependentFarBounds(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void RotatedSelectedBoxesHaveIndependentFarBounds()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Box, new Pose(new(100, 0, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f)));
         Clear(Read(world), 4);
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void UnsupportedQueryOrientationIsNotTreatedAsUpright(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void UnsupportedQueryOrientationIsNotTreatedAsUpright()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Refused(Read(world, pose: new Pose(new(-2, 0, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.5f))));
     }
 
-    [Trait("Category", "PhysicsParity")]
-    [Theory]
-    [MemberData(nameof(SweepBackends))]
-    public void InvalidQueriesDoNotInvalidateOtherwiseCurrentEvidence(bool jolt)
+    [Trait("Category", "NativePhysics")]
+    [Fact]
+    public void InvalidQueriesDoNotInvalidateOtherwiseCurrentEvidence()
     {
-        using var world = CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Refused(Read(world, delta: new(float.NaN, 0, 0)));
         Refused(Read(world, capsule: new CapsuleShape(0, 1)));
         Refused(Read(world, filter: new QueryFilter(QueryMobility.All, 1)));
@@ -229,6 +206,4 @@ public partial class CertifiedCapsuleSweepTests
     }
 
     static void Refused(CapsuleSweepResult result) => Assert.Equal(default, result);
-
-    static BepuSim Simulation(BepuPhysicsWorld world) => world.SimulationForTests;
 }

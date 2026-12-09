@@ -94,7 +94,7 @@ internal sealed class RepresentedSupportForm
         SupportPolygons.Polygons(owner, solid, pool, polygons, footprint: true);
         var faces = new InstalledSupportWorldFace[polygons.Count];
         for (int i = 0; i < faces.Length; i++)
-            faces[i] = new(polygons[i], []);
+            faces[i] = new(polygons[i]);
         return new(status, faces, [], solid);
     }
 
@@ -118,7 +118,7 @@ internal sealed class RepresentedSupportForm
                 return new(status, faces, [], triangleCount: total);
             }
             if (polygon is null) continue;
-            faces[face] = new(polygon, []);
+            faces[face] = new(polygon);
             pool.ReturnLast();
         }
         return new(CapsuleFeatureStatus.Complete, faces, [], triangleCount: total);

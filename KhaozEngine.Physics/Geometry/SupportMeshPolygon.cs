@@ -4,6 +4,17 @@ namespace KhaozEngine.Physics.Geometry;
 
 internal static class SupportMeshPolygon
 {
+    internal static CapsuleFeatureStatus Capture(in AdmittedColliderLeaf leaf, SnapshotMeshShape mesh, int face,
+        in InstalledPoseOperator transform, SupportPolygonPool pool, bool exactZeroProducts, out SupportPolygon? polygon)
+    {
+        int feature = leaf.AuthoredFeatureIds.IsEmpty ? face : leaf.AuthoredFeatureIds[face];
+        int element = leaf.LeafId * CapsuleFeatureMesh.MaximumTriangles + feature;
+        var indices = mesh.Indices.Slice(face * 3, 3);
+        var vertices = mesh.Vertices;
+        return Capture(vertices[indices[0]], vertices[indices[1]], vertices[indices[2]], new(leaf.LogicalBodyId),
+            element, transform, pool, exactZeroProducts, out polygon);
+    }
+
     internal static CapsuleFeatureStatus Capture(Vector3 a, Vector3 b, Vector3 c, StaticHandle owner, int id,
         in InstalledPoseOperator transform, SupportPolygonPool pool, bool exactZeroProducts, out SupportPolygon? polygon)
     {
@@ -26,8 +37,7 @@ internal static class SupportMeshPolygon
                 CapsuleFeatureStatus.Complete)
             return CapsuleFeatureStatus.Unsupported;
         if (Degenerate(a, b, c)) return CapsuleFeatureStatus.Complete;
-        // Edges and normal come from the common installed operator. Bepu 2.4 Triangle.RayTest defines the front
-        // as Cross(ac, ab), as CapsuleFeatureMesh does. Wound A, C, B, the polygon's inside convention carries it.
+        // The engine mesh front uses the reverse cross product of the two directed edges.
         FeaturePoint ac = transform.Edge(a, c, exactZeroProducts), ab = transform.Edge(a, b, exactZeroProducts);
         FeaturePoint normal = FeaturePoint.Cross(ac, ab, exactZeroProducts);
         polygon.Begin(owner, id, 3);

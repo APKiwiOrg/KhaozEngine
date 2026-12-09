@@ -83,9 +83,7 @@ public sealed class ContactQueryCostOracleTests(ITestOutputHelper output)
         if (name == "dry-colliders")
         {
             Assert.True(state.Move.SupportGranted);
-            bool reportsSelectedStatics = PhysicsBackendWorlds.Default == PhysicsBackend.Bepu;
-            if (reportsSelectedStatics) Assert.True(selected > 0);
-            else Assert.Equal(0, selected);
+            Assert.Equal(0, selected);
         }
         if (name == "shore-walk") Assert.True(large > 0);
         output.WriteLine($"QUERY_COST_ORACLE case={name}, traces={total}, distinct={recorded.Count}, large={large}, selected-statics={selected}");

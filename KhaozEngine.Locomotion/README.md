@@ -775,11 +775,11 @@ Serial explicit ticks clear analytic room/axis facts and borrowed context/mode r
 Finite owner bindings and water-level facts retain consistency until interval disposal, including when
 producer cleanup throws. Capsule shapes are immutable and cached by exact radius/length bits in separate
 role slots. Certified sweeps and contact collection prefer `IPhysicsCapsuleGeometryQueries`, which takes
-exact `CapsuleQueryDimensions` values. Bepu and its selected views implement this path, so continuously
+exact `CapsuleQueryDimensions` values. Jolt and its selected views implement this path, so continuously
 varying endpoint-rounding enclosures do not construct shapes or churn the cache. Other backends retain
 the immutable shape route and must implement the value capability to meet the varying-dimension allocation
-gate. First-use stable shell shapes and backend scratch are cold work. A prepared warm Bepu route allocates
-only its fresh composed lease with release binding, physics read lease and producer pin. Producers prepare
+gate. First-use stable shell shapes and backend scratch are cold work. The prepared route creates
+a fresh composed lease with release binding, physics read lease and producer pin. Producers prepare
 immutable witnesses once and capture them in each fresh one-use pin. Disposed public tokens remain expired
 across reacquisition, even when world generations have not changed.
 
@@ -865,14 +865,13 @@ Value-only span storage is reset before producer callbacks, so missing writes ca
 These two retained lanes are scratch, not query-result caches. They allocate their bounded arrays lazily and retain
 no published result on return. Reentrant pooled loans return their arrays instead of expanding retained storage.
 
-The ordinary adapter may receive exact numeric water replays from an immutable `TileMediumSampler`, while Bepu
-may reuse the canonical proposal rotation's Boolean. Their owners, keys and storage limits are documented in
-[TileWorld water reuse](../KhaozEngine.TileWorld.Physics/README.md#exact-water-query-reuse) and
-[Bepu support footprints](../KhaozEngine.Physics.Bepu/README.md). Neither skips fresh lease/pin authentication,
-producer-output validation, water-level consistency, selection reconstruction or cold placement. Query-result
-reuse and buffer cleanup preserve movement publication bits, including commitment state. Executed-work counters
+The ordinary adapter may receive exact numeric water replays from an immutable `TileMediumSampler`.
+A replay still authenticates the lease and pin, validates producer output, checks water-level consistency
+reconstructs selection and validates cold placement. Replay and buffer cleanup preserve movement
+publication bits, including commitment state. Executed-work counters
 may decrease on hits. Replay compares joined-triangle boundary IDs by value and excludes sticky FP status.
 FP controls remain exact numeric inputs and lookups never change the caller's environment.
+[TileWorld water reuse](../KhaozEngine.TileWorld.Physics/README.md#exact-water-query-reuse)
 
 `MovementQueryLease.EnumerateSupport` and `TraceWater` use cleared private scratch and validate the
 complete producer result before publishing caller buffers. Refusal or a provider exception leaves

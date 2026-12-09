@@ -98,8 +98,6 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <!-- Render3D glTF loader tests build meshes with SharpGLTF. -->
     <PackageReference Include="SharpGLTF.Toolkit" />
-    <!-- Render3D / Physics.Bepu debug-draw tests name BepuPhysics types. -->
-    <PackageReference Include="BepuPhysics" />
   </ItemGroup>
   <ItemGroup>
     <None Update="Fixtures/image-decode/*.png;Fixtures/image-decode/*.jpg" CopyToOutputDirectory="PreserveNewest" />
@@ -178,7 +176,6 @@
     <ProjectReference Include="../KhaozEngine.Particles/KhaozEngine.Particles.csproj" />
     <ProjectReference Include="../KhaozEngine.Particles.Render3D/KhaozEngine.Particles.Render3D.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
-    <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
     <Compile Include="../test-shared/PhysicsBackendWorlds.cs" Link="Physics/PhysicsBackendWorlds.cs" />
     <ProjectReference Include="../KhaozEngine.Primitives/KhaozEngine.Primitives.csproj" />

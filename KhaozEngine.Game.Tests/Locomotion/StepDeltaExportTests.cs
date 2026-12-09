@@ -8,12 +8,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
 
-// E5 (UE-style step-event mesh smoothing): CharacterMovement.Step exports the DISCRETE-STEP impulse MoveState.StepDeltaY -
-// the signed vertical delta an ISOLATED step commits this tick, a step the CONTINUOUS climb signal (ClimbRate) declines.
-// It is MUTUALLY EXCLUSIVE with ClimbRate per tick: a continuous run exports ClimbRate and leaves StepDeltaY 0 (the glide
-// owns the smoothing); an isolated step (doorstep / curb / first riser / isolated step-down) exports StepDeltaY and leaves
-// ClimbRate 0 (the glide renders raw and a decaying mesh offset eases the step). These pin the sign + the mutual exclusion
-// on real Bepu geometry, and the zero cases (flat / jump / fall / continuous run).
 public class StepDeltaExportTests
 {
     static MoveTuning Tuning() => MoveTuning.Default with { WalkSpeed = 3f, RunSpeed = 6f, CapsuleRadius = 0.4f };

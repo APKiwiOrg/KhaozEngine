@@ -15,6 +15,36 @@ internal sealed class RepresentedMeshBoundsIndex
 
     private readonly record struct Node(PhysicsAabb Bounds, int Right, int Triangle);
 
+    private readonly ref struct QueryVolume(PhysicsAabb box, InstalledPoseOperator placement,
+        ReadOnlySpan<double> probeLow = default, ReadOnlySpan<double> probeHigh = default, double reach = 0)
+    {
+        private readonly ReadOnlySpan<double> _probeLow = probeLow;
+        private readonly ReadOnlySpan<double> _probeHigh = probeHigh;
+
+        internal bool IsValid => _probeLow.IsEmpty ? box.IsValid : placement.IsResolved;
+
+        internal bool CanExclude(in PhysicsAabb local)
+        {
+            if (_probeLow.IsEmpty)
+                return placement.IsResolved
+                    ? !PhysicsRepresentedBounds.MayIntersect(local, placement, box)
+                    : !local.Intersects(box);
+
+            // Pruned triangles also need a proof that their vertices satisfy the capture domain.
+            const float limit = RepresentedGeometryTransforms.MaximumLocalMagnitude;
+            if (!InstalledPoseOperator.Within(local.Lower, limit) || !InstalledPoseOperator.Within(local.Upper, limit))
+                return false;
+            var world = PhysicsRepresentedBounds.MapBounds(local, placement);
+            return WithinCaptureDomain(world.X) && WithinCaptureDomain(world.Y) && WithinCaptureDomain(world.Z) &&
+                SupportGeometry.BoxGap(_probeLow, _probeHigh, [world.X.Lower, world.Y.Lower, world.Z.Lower],
+                    [world.X.Upper, world.Y.Upper, world.Z.Upper]) > reach;
+        }
+
+        private static bool WithinCaptureDomain(GeometryInterval axis) =>
+            axis.IsResolved && axis.Lower >= -RepresentedGeometryTransforms.MaximumPositionMagnitude &&
+            axis.Upper <= RepresentedGeometryTransforms.MaximumPositionMagnitude;
+    }
+
     private RepresentedMeshBoundsIndex(SnapshotMeshShape mesh)
     {
         _mesh = mesh;
@@ -33,23 +63,30 @@ internal sealed class RepresentedMeshBoundsIndex
 
     internal bool TryCollect(in PhysicsAabb localBounds, Span<int> triangles, out int count,
         out RepresentedMeshQueryWork work) =>
-        TryCollect(localBounds, default, int.MaxValue, triangles, out count, out work);
+        TryCollect(new(localBounds, default), int.MaxValue, triangles, out count, out work);
 
     internal bool TryCollectEvidence(in PhysicsAabb aperture, in InstalledPoseOperator placement,
-        Span<int> triangles, ref int remaining, out int count)
+        Span<int> triangles, ref int remaining, out int count) =>
+        TryCollectWithinWork(new(aperture, placement), triangles, ref remaining, out count);
+
+    internal bool TryCollectNeighborhood(in InstalledPoseOperator placement, ReadOnlySpan<double> probeLow,
+        ReadOnlySpan<double> probeHigh, double reach, Span<int> triangles, ref int remaining, out int count) =>
+        TryCollectWithinWork(new(default, placement, probeLow, probeHigh, reach), triangles, ref remaining, out count);
+
+    private bool TryCollectWithinWork(in QueryVolume volume, Span<int> triangles, ref int remaining, out int count)
     {
-        bool complete = TryCollect(aperture, placement, remaining, triangles, out count, out var work);
+        bool complete = TryCollect(volume, remaining, triangles, out count, out var work);
         remaining -= work.Nodes;
         return complete;
     }
 
-    private bool TryCollect(in PhysicsAabb aperture, in InstalledPoseOperator placement, int maximumNodes,
+    private bool TryCollect(in QueryVolume volume, int maximumNodes,
         Span<int> triangles, out int count, out RepresentedMeshQueryWork work)
     {
         count = 0;
         int nodes = 0, tested = 0;
-        bool complete = _nodes.Length != 0 && aperture.IsValid &&
-            Collect(0, aperture, placement, maximumNodes, triangles, ref count, ref nodes, ref tested);
+        bool complete = _nodes.Length != 0 && volume.IsValid &&
+            Collect(0, volume, maximumNodes, triangles, ref count, ref nodes, ref tested);
         work = new(nodes, tested);
         if (!complete) count = 0;
         return complete;
@@ -79,7 +116,7 @@ internal sealed class RepresentedMeshBoundsIndex
         return true;
     }
 
-    private bool Collect(int current, in PhysicsAabb aperture, in InstalledPoseOperator placement,
+    private bool Collect(int current, in QueryVolume volume,
         int maximumNodes, Span<int> triangles, ref int count,
         ref int nodes, ref int tested)
     {
@@ -87,18 +124,15 @@ internal sealed class RepresentedMeshBoundsIndex
         ref readonly var node = ref _nodes[current];
         nodes++;
         if (node.Triangle >= 0) tested++;
-        bool intersects = placement.IsResolved
-            ? PhysicsRepresentedBounds.MayIntersect(node.Bounds, placement, aperture)
-            : node.Bounds.Intersects(aperture);
-        if (!intersects) return true;
+        if (volume.CanExclude(node.Bounds)) return true;
         if (node.Triangle >= 0)
         {
             if (count == triangles.Length) return false;
             triangles[count++] = node.Triangle;
             return true;
         }
-        return Collect(current + 1, aperture, placement, maximumNodes, triangles, ref count, ref nodes, ref tested) &&
-            Collect(node.Right, aperture, placement, maximumNodes, triangles, ref count, ref nodes, ref tested);
+        return Collect(current + 1, volume, maximumNodes, triangles, ref count, ref nodes, ref tested) &&
+            Collect(node.Right, volume, maximumNodes, triangles, ref count, ref nodes, ref tested);
     }
 
     private bool ValidateStationaryTriangles()

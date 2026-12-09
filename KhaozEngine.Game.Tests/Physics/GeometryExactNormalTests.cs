@@ -1,5 +1,4 @@
 using System.Numerics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;

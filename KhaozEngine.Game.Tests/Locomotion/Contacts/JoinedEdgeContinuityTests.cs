@@ -9,7 +9,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
@@ -44,17 +43,17 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         return new Pose(-BoxHalf.Y * up - BoxHalf.X * across, orientation);
     }
 
-    internal static FootSupportScene Partition(string partition, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) => (partition switch
+    internal static FootSupportScene Partition(string partition) => (partition switch
     {
-        "one-polygon" => new FootSupportScene(SceneVariant.Box, candidate: candidate).Add("a", new BoxShape(BoxHalf), BoxPose()),
-        "one-mesh" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", [.. TriangleA(), .. TriangleB()]),
-        "split-statics" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", TriangleA()).Mesh("b", TriangleB()),
+        "one-polygon" => new FootSupportScene(SceneVariant.Box).Add("a", new BoxShape(BoxHalf), BoxPose()),
+        "one-mesh" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", [.. TriangleA(), .. TriangleB()]),
+        "split-statics" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", TriangleA()).Mesh("b", TriangleB()),
         // B moved 0.001 along +Z, beyond the unchanged 0.0001 join band, in one mesh or as its own static.
-        "gap-mesh" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", [.. TriangleA(), .. GappedB()]),
-        "gap-statics" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", TriangleA()).Mesh("b", GappedB()),
+        "gap-mesh" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", [.. TriangleA(), .. GappedB()]),
+        "gap-statics" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", TriangleA()).Mesh("b", GappedB()),
         // Three coplanar pieces over z [-1, -0.05], [-0.05, 0.05] and [0.05, 1], two triangles each, in one mesh.
         // Elements 0 and 1 are piece A, 2 and 3 piece B and 4 and 5 piece C.
-        "strip" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", [
+        "strip" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", [
             .. Up(V(0, -1), V(0, -0.05f), V(-1, -0.05f)), .. Up(V(-1, -1), V(0, -1), V(-1, -0.05f)),
             .. Up(V(-1, -0.05f), V(0, -0.05f), V(0, 0.05f)), .. Up(V(-1, -0.05f), V(0, 0.05f), V(-1, 0.05f)),
             .. Up(V(0, 0.05f), V(0, 1), V(-1, 0.05f)), .. Up(V(-1, 0.05f), V(0, 1), V(-1, 1))]),
@@ -70,11 +69,10 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
     {
         if (partition != "one-polygon") return scene.InstalledFaces(name);
         Pose pose = scene.PoseOf(name);
-        return scene.Physics is JoltPhysicsWorld
-            ? authored ? [.. SupportNeighborhoodOracle.FixtureFaces(scene[name], new BoxShape(BoxHalf), pose,
+        return authored
+            ? [.. SupportNeighborhoodOracle.FixtureFaces(scene[name], new BoxShape(BoxHalf), pose,
                 InstalledPoseOracle.NormalizedIdeal(pose.Orientation))]
-                : scene.InstalledFaces(name)
-            : SupportNeighborhoodOracle.Box(scene[name], BoxHalf, pose);
+            : scene.InstalledFaces(name);
     }
 
     static FootSupportQuery Query(Vector2 axis, float feetY) =>
@@ -101,7 +99,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
                 if (!(Math.Abs(n.Y) / length >= cosine)) continue;
                 double gx = -n.X / n.Y, gz = -n.Z / n.Y;
                 double Plane(double x, double z) => v[0].Y + gx * (x - v[0].X) + gz * (z - v[0].Z);
-                double? maximum = partition == "one-polygon" && scene.Physics is JoltPhysicsWorld && !authored
+                double? maximum = partition == "one-polygon" && !authored
                     ? SupportFootprintExactOracle.Disc(face, axis.X, axis.Y, InstalledPoseOracle.R.From(radius))?.Maximum.Middle
                     : DiscMaximum(v, axis, radius, gx, gz, Plane);
                 if (maximum is not double top) continue;
@@ -276,7 +274,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         if (reverse) (from, to) = (to, from);
         Expected origin = Oracle(scene, partition, from), expected = Oracle(scene, partition, to);
         double longitudinal = (double)to.Y + Math.Sqrt((double)FootRadius * FootRadius - (double)to.X * to.X);
-        if (partition == "one-polygon" && scene.Physics is JoltPhysicsWorld)
+        if (partition == "one-polygon")
         {
             double drift = scene.InstallationDrift(scene["a"]);
             AssertAuthoredHeight(scene, partition, from, origin.Height, drift);
@@ -606,7 +604,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         // Another selected view over the same lease is another receiver, and another thread is not the interval's.
         SupportSample viewed = Read(view, lease, targetQuery);
         Assert.Equal(target, viewed);
-        PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
             () => SupportContinuity.IsContinuous(start, from, viewed, to, CosMaxSlope));
         Exception? foreign = null;
         var thread = new Thread(() =>
@@ -734,7 +732,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
 
         using var installed = new SupportFootprintScene();
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)installed.Physics).AcquireQueryReadLease();
-        var collector = new SupportFootprintCollector();
+        var collector = new SupportFootprintProof();
         Assert.True(collector.Begin(request));
         collector.SeedMembersForTests([(west, westValue), (unresolved, eastValue)]);
         var raw = new RawFootprint();

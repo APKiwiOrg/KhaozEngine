@@ -6,10 +6,16 @@ the boxes name real types so you can jump into the code, but detail stops at the
 shared "seam + opt-in backend" rule this is one instance of, see [DEPENDENCY-SEAMS.md](DEPENDENCY-SEAMS.md).
 
 Movement, streaming and netcode use the dependency-free `KhaozEngine.Physics` seam, which provides
-`IPhysicsWorld` and value types for shapes, poses and queries. Hosts reference a backend explicitly
-and choose it once when installing a world. Bepu is the default. The Showcase's 3D world and Dungeon rooms
-accept `--physics bepu|jolt`. An explicit Jolt selection propagates the adapter's typed startup refusal.
-[Consumer setup and refusal reasons](USING-KHAOZENGINE.md#choose-a-physics-backend)
+`IPhysicsWorld` and value types for shapes, poses and queries. Hosts explicitly reference
+`KhaozEngine.Physics.Jolt` and create one world per installation. The adapter requires the matching
+native physics library and reports a typed refusal if it cannot load it.
+[Consumer setup and refusal reasons](USING-KHAOZENGINE.md#set-up-jolt)
+
+Jolt runs behind the physics C ABI, so the native core owns rigid-body simulation and scene queries. Movement
+policy stays managed. `KhaozEngine.Locomotion` decides stairs, slopes, ledges, support and water exits from seam
+queries. The adapter does not use Jolt's `CharacterVirtual`, because its own stair and floor adhesion rules would
+change movement feel, prediction, replay and navigation evidence all at once.
+[Jolt CharacterVirtual](https://github.com/jrouwe/JoltPhysics/blob/v5.7.0/Jolt/Physics/Character/CharacterVirtual.h)
 
 ## The flow
 
@@ -32,10 +38,8 @@ flowchart TD
         GEOMETRY["KhaozEngine.Physics.Geometry<br/>internal capsule, support and static evidence proofs"]
     end
 
-    BEPU["KhaozEngine.Physics.Bepu - BepuPhysicsWorld : IPhysicsWorld<br/>(the only assembly referencing BepuPhysics)"]
     JOLT["KhaozEngine.Physics.Jolt - JoltPhysicsWorld : IPhysicsWorld"]
 
-    LIB["BepuPhysics v2 2.4.0<br/>pure-managed Simulation, no native libs"]
     NATIVE["KhaozEngine.Native<br/>native physics domain with statically linked Jolt"]
 
     CC --> STEP
@@ -44,9 +48,6 @@ flowchart TD
     STEP -->|"sweep + support probe + depenetrate"| IPW
     IPW --- SHAPE
     IPW --- AUX
-    IPW --> BEPU
-    BEPU -->|"installed geometry and candidate samples"| GEOMETRY
-    BEPU --> LIB
     IPW --> JOLT
     JOLT -->|"authenticated represented geometry"| GEOMETRY
     JOLT --> NATIVE
@@ -139,6 +140,10 @@ contacts use Jolt's represented geometry.
 
 ## Evidence and certification
 
+Represented support capture is single-flight per leaf. Readers of the same cold leaf wait for the
+first capture and share the published representation. Capture computes only that leaf and takes no
+other lock.
+
 Proofs certify the geometry represented by the installed shape, including sweeps, incident faces,
 support witnesses and joins. Jolt audits installation against authored geometry, including placement
 drift in compound leaves and cylinder recentering. For primitives the reference uses the exact normalized
@@ -146,8 +151,7 @@ authored rotations. The bound encloses the displacement to both the published po
 collision transform, including residue against ideal box face planes for every authored quarter turn.
 It refuses a shape above the 1 mm installation error cap. Compare an authored surface
 value against the represented proof interval with an allowance derived from the audited spatial bound
-and the surface geometry. An exact grade comparison uses the represented slope. Bepu validates coverage
-against its own trees and preserves exact authored containment where its representation is exact.
+and the surface geometry. An exact grade comparison uses the represented slope.
 
 Jolt mesh cooking omits exact zero-area triangles and same-winding duplicates with identical vertices.
 Each retained triangle keeps its original authored triangle index, including across gaps left by omission.
@@ -158,8 +162,7 @@ must preserve its winding before publication.
 For closest mesh features, Jolt excludes strictly more distant candidates using their squared-distance
 bounds. A shared edge is decided against the represented coordinates. If the closest witness or its
 complete incidence cannot be proved, the query returns `Unresolved` without publishing an owner.
-Bepu retains its source-order reduction policy. See the
-[finite mesh proof](design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md).
+See the [finite mesh proof](design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md).
 
 Jolt's admitted evidence snapshot records three certified-sweep classes. They cover leaves that
 always refuse, leaves that require the general query domain, and leaves outside the stored
@@ -213,7 +216,7 @@ authenticated operation, the world checks the lease and selected view, then atta
 lease, origin and generation to the output. The shared snapshot proofs have no lease or receiver and
 return unstamped data. Trusted geometry and result constructors that take a receiver and lease are called
 from authenticated backend operations. Geometry helpers can run on caller-built input without minting
-current evidence. Bepu keeps its existing authenticated stamping path. This boundary prevents an
+current evidence. This boundary prevents an
 independently assembled snapshot from producing a result that passes a live view's currency check.
 
 Jolt's footprint proposal proof accepts exact closed contact with an identity-oriented box at the
@@ -221,8 +224,7 @@ proposal endpoint when the geometric witness proves it. Earlier box contact or o
 proposal. An upright probe starting at exact radial tangency to a vertical-axis cylinder with zero
 geometry error keeps its closed proposal even when the reconstructed rim contact precedes the start.
 The descending probe cannot enter the cylinder side. The raw cap proof still requires closed-disc
-membership and supplies the normal bound for the slope test. Bepu retains its existing proposal
-evaluator and can miss the box endpoint contact.
+membership and supplies the normal bound for the slope test.
 
 Jolt's stationary proposal check can select triangle candidates through the represented mesh's
 local bounds index when the installed mesh is aligned. Spatially disjoint triangles spend their
@@ -271,23 +273,21 @@ flowchart LR
 Per-prop scale is applied to the shape geometry at add time (the public `PhysicsShapeScale.Uniform` helper, which
 covers every shape kind incl. Box and Compound); each static's Y is the placement's baked terrain height. By
 default terrain height stays **analytic** (the `TerrainField`, not a physics body): the seam resolves
-props/buildings, the field resolves ground. (Bepu recenters `ConvexHull` and `Cylinder` on their centroid, so a
-base-placed prop is wrapped in a centroid-offset compound to avoid sinking; `TriangleMesh` is not recentered.)
+props and buildings, and the field resolves ground. Jolt audits the installed placement of base-aligned
+hulls and cylinders so their authored bases stay at the intended height.
 
 A game may instead **opt in** to terrain-as-physics-geometry (`Scene3DChunkSink(collideTerrain: true)`):
 `TerrainChunkCollision` extracts each streamed chunk's SURFACE (skirts dropped, winding flipped so the top face
-is collidable, `TriangleMesh` not recentered so it registers at `Pose.Identity`) and `ChunkTerrainCollision`
-adds/removes it as a static body alongside the props, so terrain, props, and buildings share one query path. The
-character then drives off `PhysicsGroundProbe` (a downward raycast) instead of the analytic delegates. This is
-additive - the analytic-delegate path is unchanged for games that leave it off. The Bepu mesh owns its
-`BufferPool` triangle buffer and `RemoveStatic` disposes it, so streaming churn keeps the pool flat.
+is collidable). `ChunkTerrainCollision` registers it at the chunk's region origin minus the physics
+origin and removes it on unload. The character uses `PhysicsGroundProbe` to resolve terrain, props
+and buildings through the same world. Games can continue to use the analytic terrain delegates.
 
 A building may instead bake a simplified **collision proxy** (`PropCollisionBake.BakeProxy`, opt-in via a
 `collisionProxy` manifest field): an authored `<id>_collision.glb` of separate convex blocks (solid body, stairs,
 standable props, thin overhangs dropped) becomes a `CompoundShape` of convex hulls, one per object. Every collision
 solid is convex (unique shortest exit), which structurally removes the wedge/pin class that a building's full
-one-sided render mesh creates - the clean alternative to accumulating resolver invariants. The Bepu factory
-flattens a compound's convex children to leaves so the broadphase sweep handles them. See
+one-sided render mesh creates. The Jolt adapter flattens compound children to installed leaves
+so collision and support proofs can identify the exact child. See
 `tools/proxy-authoring/` for the authoring workflow.
 
 **The same move resolved twice (authoritative + predicted), against the same seam:**
@@ -353,8 +353,8 @@ flowchart LR
 
 `DynamicBodyReplication.Sample` runs once per server tick AFTER `Step`, so the fresh pose lands in that
 tick's snapshot: it writes each tracked body's position into `ReplicatedPosition` (driving area-of-interest,
-same as a player) and its orientation + linear/angular velocity into `DynamicBodyState`. A body Bepu has put
-to sleep (`IsAwake` false) is not re-sampled, so a resting crate stops generating snapshot churn. The client
+same as a player) and its orientation + linear/angular velocity into `DynamicBodyState`. A sleeping body
+(`IsAwake` false) is skipped, so a resting crate stops generating snapshot churn. The client
 never simulates a dynamic body: it interpolates the replicated pose on the same fixed-delay buffer a remote
 player uses, orientation slerped between snapshots.
 
@@ -386,16 +386,40 @@ player uses, orientation slerped between snapshots.
    tops, and a **depenetration** push-out (`ComputePenetration`, iterated) to collide-and-slide. A `null`
    world means terrain-only (the analytic field still clamps Y).
 3. Everything in step 2 is expressed in `KhaozEngine.Physics` seam types (`IPhysicsWorld`, `CapsuleShape`,
-   `Pose`, `RayHit`/`SweepHit`). Nothing in `Locomotion`, `NetWorld`, or the game references BepuPhysics.
-4. The installed backend answers those queries. Bepu uses a single-threaded deterministic BepuPhysics
-   `Simulation`. Jolt runs through the shared native physics domain.
+   `Pose`, `RayHit`/`SweepHit`). Movement and netcode depend only on the seam.
+4. `JoltPhysicsWorld` answers those queries through the shared native physics domain.
 5. Static bodies got into that simulation from the bake side-flow: `ke-propbake` wrote a `.coll` shape per
    prop, `PropCollisionLoader` read them into an id -> `PhysicsShape` map, and `Scene3DChunkSink` (via
    `ChunkStatics`) called `AddStatic`/`RemoveStatic` as chunks streamed in and out. The `.coll` decode itself is
    the render-free `PropCollisionFormat` in `KhaozEngine.Physics`, so a headless authoritative server (no
    Render3D/Gpu/Windowing) loads the same shapes via `PropCollisionFormat.LoadDirectory`/`Load`. The client
-   decodes through the same code with `PropCollisionLoader.LoadAll(manifest)`. Use the same backend and
-   settings on both heads when the client predicts against the server's geometry.
+   decodes through the same code with `PropCollisionLoader.LoadAll(manifest)`. Use the same physics build
+   and settings on both heads when the client predicts against the server's geometry.
+
+## Hosted physics rebase diagnostic
+
+The separate `physics-rebase-perf.yml` CPU lane runs on `main` every Monday at 04:37 UTC and on
+`workflow_dispatch` against the ref it is started on. It checks out its event's own commit, so the summary
+always describes the commit the run names. It uses only GitHub-hosted `ubuntu-24.04`, follows the isolated
+hosted bench pattern, and is outside the solution, push/PR workflows and merge/release gates. It needs no
+GPU or paid runner. Dispatch it with `gh workflow run physics-rebase-perf.yml --ref <branch>`.
+
+`tools/Physics.Rebase.Perf.Tests` shares the warmed resident fixture with the deterministic Game.Tests guards:
+25 terrain meshes, 2,000 prop statics and 200 dynamics. It retains five interleaved samples, each one step
+followed by a rebase out and back. A scheduler burst lands near the step its rebase is compared with.
+The verdict is the median of the five per-sample rebase/step ratios, so one preempted sample cannot decide it.
+Each rebase duration is half the pair's duration. The fact writes every paired sample and the median ratio
+to the job summary before asserting. A median above 3x fails that job and retains its TRX artifact.
+Exactly 3x passes. A missing, skipped or unmatched measurement also fails. The report includes a separate
+Jolt rebase profile with native preview, inventory match, managed evidence staging, native commit,
+managed publication, allocation and GC counts.
+
+The 3x bound leaves headroom for hosted runner noise and still fails an unbounded broadphase refit.
+The deterministic rebase checks cover the published state, but extra work inside the native tree can
+produce the same state. This timing diagnostic covers that cost without gating merges.
+[#1512](https://github.com/APKiwiOrg/KhaozEngine/issues/1512)
+The perf project refuses accidental execution outside its dedicated GitHub workflow. Local verification
+builds it and tests only the pure summary/verdict logic, never the timing workload.
 
 ## Where to look in the code
 
@@ -404,7 +428,6 @@ player uses, orientation slerped between snapshots.
 | The backend seam | [`KhaozEngine.Physics/IPhysicsWorld.cs`](../KhaozEngine.Physics/IPhysicsWorld.cs), `PhysicsShape.cs`, `Pose.cs`, `Queries.cs`, `Handles.cs` |
 | Dynamic bodies | [`KhaozEngine.Physics/DynamicBodyDescription.cs`](../KhaozEngine.Physics/DynamicBodyDescription.cs) |
 | Joints / motors / servos | [`KhaozEngine.Physics/ConstraintDescription.cs`](../KhaozEngine.Physics/ConstraintDescription.cs) (`ConstraintKind`, `ConstraintMotor`, `ConstraintAttachment`, the joint factory methods), `ConstraintHandle.cs` |
-| BepuPhysics binding | [`KhaozEngine.Physics.Bepu/BepuPhysicsWorld.cs`](../KhaozEngine.Physics.Bepu/BepuPhysicsWorld.cs), `ShapeFactory.cs`, `HitHandlers.cs` |
 | Jolt binding | [`KhaozEngine.Physics.Jolt/JoltPhysicsWorld.cs`](../KhaozEngine.Physics.Jolt/JoltPhysicsWorld.cs), [native physics domain](../native/README.md#physics-domain) |
 | Movement that resolves vs the seam | [`KhaozEngine.Locomotion/CharacterMovement.cs`](../KhaozEngine.Locomotion/CharacterMovement.cs) (`Step`) |
 | Local controller / server sim / client prediction | `KhaozEngine.Game.Render3D/CharacterController3D.cs`, `KhaozEngine.NetWorld/PlayerMoveSimulator.cs`, `WorldClient.cs` |

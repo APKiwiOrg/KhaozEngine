@@ -16,7 +16,7 @@ public sealed class JoltProofIntervalTests
     private static readonly Vector3 Start = new(0, 2, 0);
     private const float Band = 0.001f;
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("sweep")]
     [InlineData("contacts")]
     [InlineData("feature")]
@@ -34,7 +34,7 @@ public sealed class JoltProofIntervalTests
         AssertProof(view, selectedLease, deck, proof, included: false);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void ContactsUseTheCurrentProbePoseAtTheSameLeaf()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -43,7 +43,7 @@ public sealed class JoltProofIntervalTests
         AssertContacts(world, deck, Pose.At(new(0.7f, 0.95f, 0)), included: false);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void RebaseCannotReviveAFootprintFromAReleasedLease()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -83,7 +83,7 @@ public sealed class JoltProofIntervalTests
         Assert.InRange(0.5 - origin.Y, members[0].DiscHeightLower, members[0].DiscHeightUpper);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("matching selection")]
     [InlineData("omitted exclusion")]
     [InlineData("previous frame")]

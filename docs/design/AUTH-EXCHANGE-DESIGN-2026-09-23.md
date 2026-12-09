@@ -107,7 +107,7 @@ game server and an admin console take the store and the ban adapter without the 
 configuration, the trusted proxy presets and the rate limits live in
 `KhaozEngine.Identity.Exchange.AspNetCore`, the second package after `KhaozEngine.Server.Admin` to take
 `Microsoft.AspNetCore.App` as a `FrameworkReference`. The name follows the third-party-named backend
-convention (`Physics.Bepu`, `Netcode.LiteNetLib`, `Catalog.AzureBlob`).
+convention (`Physics.Jolt`, `Netcode.LiteNetLib`, `Catalog.AzureBlob`).
 
 **The backends.** `KhaozEngine.Accounts.Sqlite` and `.SqlServer` sit beside the `WorldStore`, `Commerce` and
 `Catalog` provider pairs. The SQLite one opens through `SqliteStoreConnection`, like every SQLite store in the

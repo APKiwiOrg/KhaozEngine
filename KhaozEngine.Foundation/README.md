@@ -91,6 +91,6 @@ referenced directly or via `Game2D`/`Game3D`/`Server`:
 All three are overridable by setting the property in your game head.
 
 Deliberately NOT included: networking (`KhaozEngine.Netcode*`), the render/windowing/audio
-stack, and the opt-in `KhaozEngine.Physics.Bepu` backend (add it explicitly if you want a real
+stack, and the opt-in `KhaozEngine.Physics.Jolt` backend (add it explicitly if you want a real
 physics implementation behind the seam). For a game runtime use `KhaozEngine.Game2D`/`Game3D`,
 for a headless server use `KhaozEngine.Server`.

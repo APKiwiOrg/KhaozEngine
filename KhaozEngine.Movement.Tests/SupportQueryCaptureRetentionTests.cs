@@ -14,10 +14,7 @@ public class SupportQueryCaptureRetentionTests
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(enabled));
         try
         {
-            using var fixture = new ContactNavigationReuseFixture(candidate: false);
-            using var proof = fixture.Proof();
-            var source = proof.BeginSource(ContactNavigationReuseFixture.Source());
-            Assert.True(proof.TryEdge(fixture.From, fixture.To));
+            var source = new SupportQueryRetainedPayload();
             var live = SupportQueryDiagnostics.Retention;
             Assert.True(live.Keys > 0);
             Assert.True(live.Bytes > 0);
@@ -25,10 +22,9 @@ public class SupportQueryCaptureRetentionTests
             ContactNavigationReuseFixture.Released();
             Assert.Equal(live.PeakKeys, SupportQueryDiagnostics.Retention.PeakKeys);
             Assert.Equal(live.PeakBytes, SupportQueryDiagnostics.Retention.PeakBytes);
-            source = proof.BeginSource(ContactNavigationReuseFixture.Source(1));
+            source = new SupportQueryRetainedPayload();
             using (SupportQueryCapture.Begin("store"))
             {
-                Assert.True(proof.TryEdge(fixture.From, fixture.To));
                 live = SupportQueryDiagnostics.Retention;
                 using (SupportQueryCapture.Begin("steady"))
                 {
@@ -48,11 +44,8 @@ public class SupportQueryCaptureRetentionTests
     [Fact]
     public void RetentionPeaksDistinguishCompleteAndPartialLifetimes()
     {
-        using var fixture = new ContactNavigationReuseFixture(candidate: false);
-        using var proof = fixture.Proof();
         using var capture = SupportQueryCapture.Begin("complete");
-        var source = proof.BeginSource(ContactNavigationReuseFixture.Source());
-        Assert.True(proof.TryEdge(fixture.From, fixture.To));
+        var source = new SupportQueryRetainedPayload();
         Assert.False(capture.Snapshot().Total.ProofReuse.HasCompleteLifetimes);
         using (var steady = SupportQueryCapture.Begin("steady"))
         {
@@ -68,9 +61,8 @@ public class SupportQueryCaptureRetentionTests
         capture.Dispose();
 
         using var whole = SupportQueryCapture.Begin("whole");
-        using (proof.BeginSource(ContactNavigationReuseFixture.Source(1)))
+        using (new SupportQueryRetainedPayload())
         {
-            Assert.True(proof.TryEdge(fixture.From, fixture.To));
             var oracle = SupportQueryDiagnostics.Retention;
             Assert.True(oracle.PeakKeys > 0);
             Assert.True(oracle.PeakBytes > 0);

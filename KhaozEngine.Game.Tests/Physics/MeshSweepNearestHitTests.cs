@@ -9,10 +9,6 @@ namespace KhaozEngine.Tests.Physics;
 // exactly representable in binary32.
 public class MeshSweepNearestHitTests
 {
-    // The capsule's lower sphere starts at Y 0.605f - 0.005f and meets the floor after 0.4 of travel. Bepu
-    // reports an intersecting sample t1 that converged to within its convergence threshold of the true time.
-    // Simulation.Sweep sets that threshold to 1e-5 of the shape size estimate over the speed: the capsule
-    // radius 0.2 at unit speed gives 2e-6. One binary32 ulp near 0.4 (about 3e-8) covers the input rounding.
     const float FloorT = 0.4f;
     const float ConvergenceT = 1e-5f * 0.2f;
     const float Ulp = 3e-8f;
@@ -78,8 +74,6 @@ public class MeshSweepNearestHitTests
         Assert.InRange(combined.Distance, FloorT - Ulp, FloorT + ConvergenceT + Ulp);
     }
 
-    // The same Bepu child search reaches only maxDistance squared, so a lone mesh swept less than 1 is missed
-    // between that reach and the requested distance. Here the floor is 0.05 below and the sweep is 0.1.
     [Fact]
     public void ShortCapsuleSweepReachesALoneMeshWithinItsDistance()
     {

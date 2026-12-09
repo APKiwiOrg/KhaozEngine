@@ -6,19 +6,7 @@ using KhaozEngine.Physics;
 
 namespace KhaozEngine.Render3D
 {
-    /// <summary>Bakes a 3D collision shape from a <see cref="PropLoader"/>-normalized prop mesh (base y=0, XZ
-    /// centred on origin). Trees get a trunk-only <see cref="ConvexHullShape"/> tracking the lean via
-    /// <see cref="BakeTrunkHull"/> (percentile-filtered lower-trunk vertices following the leaning centreline;
-    /// <see cref="BakeTrunkCylinder"/> is the degenerate fallback); buildings (tall, non-convex: walls, doorways,
-    /// interiors) get a <see cref="TriangleMeshShape"/>; every other short solid prop (rocks, logs) gets a
-    /// <see cref="ConvexHullShape"/>. A convex hull can never trap the capsule (there is always a unique shortest
-    /// exit), unlike a one-sided non-convex triangle mesh whose conflicting per-triangle contacts can suck the
-    /// capsule through the near face and pin it inside. The hull is the TRUE minimal hull of the full deduplicated
-    /// vertex set (Bepu's hull helper discards interior points), not a stride-downsampled under-approximation, so
-    /// it is a smooth convex polytope rather than a lumpy one. The Bepu backend then builds its internal
-    /// representation from the shape seam. <see cref="PropBakePlan.For"/> single-sources the per-prop bake
-    /// decision. Offline/tooling only; the runtime reads the baked binary via
-    /// <see cref="PropCollisionLoader"/>.</summary>
+    /// <summary>Bakes a normalized prop into a trunk proxy, building mesh or convex hull.</summary>
     public static class PropCollisionBake
     {
         /// <summary>Binary magic: "KECL" (KhaozEngine Collision). Single-sourced from
@@ -33,12 +21,7 @@ namespace KhaozEngine.Render3D
         /// tuning item: a manifest hint ("collisionHint": "building") would be more reliable for complex assets.</summary>
         public const int BuildingTriangleThreshold = 60;
 
-        /// <summary>Upper bound on the point count handed to <see cref="ConvexHullShape"/>. These rocks are
-        /// low-poly (a few hundred verts), so the cap effectively never trips and the full deduplicated set is
-        /// passed; the Bepu backend then computes the true minimal hull and discards interior points. The cap is
-        /// a guard for pathologically high-poly meshes only, and when it trips it keeps the spatially-EXTREME
-        /// points (largest distance from the centroid), NEVER strided points - striding discards the very extreme
-        /// points that define the hull and made the old bake lumpy.</summary>
+        /// <summary>Maximum number of hull points, keeping the spatial extremes when capped.</summary>
         public const int MaxHullPoints = 256;
 
         /// <summary>Fraction of a tree's height taken as the trunk slice for the trunk-radius bake, capped at
@@ -129,14 +112,7 @@ namespace KhaozEngine.Render3D
             return BakeConvexHull(normalizedMesh);
         }
 
-        /// <summary>Bake a trunk-only cylinder from a tree mesh. Radius = the
-        /// <see cref="TrunkRadiusPercentile"/> percentile of the euclidean XZ radius over the bottom-slice
-        /// vertices (slice = <c>min(<see cref="TrunkSliceMaxMeters"/>, <see cref="TrunkSliceFraction"/> * height)</c>),
-        /// floored at <see cref="TrunkRadiusFloor"/>; length = the full prop height. The percentile (not the max)
-        /// rejects the sparse low foliage/branch outliers that spread far from the axis and made the old
-        /// <c>max(|x|,|z|)</c> trunk far too fat (block radius ~0.9-1.5 m for a ~0.3-0.5 m trunk). Deterministic:
-        /// a pure vertex walk plus a value sort. Placed base-aligned at runtime (the Bepu backend lifts the
-        /// cylinder +Length/2 so it spans base -> top; see ShapeFactory, unchanged).</summary>
+        /// <summary>Sizes a base-aligned trunk cylinder from the radial percentile of the lower vertices.</summary>
         static CylinderShape BakeTrunkCylinder(GltfMesh mesh)
         {
             float minY = float.MaxValue, maxY = float.MinValue;
@@ -249,15 +225,6 @@ namespace KhaozEngine.Render3D
             return true;
         }
 
-        /// <summary>Bake a TRUE convex hull from a short solid prop (a rock). Deduplicate the vertices (a 5 mm
-        /// spatial bucket) and sort them deterministically (streaming consistency: server and client must bake the
-        /// identical shape from the same mesh), then hand the FULL deduplicated set to <see cref="ConvexHullShape"/>.
-        /// Bepu's <c>ConvexHullHelper</c> computes the minimal outer hull from the points, discarding the interior
-        /// ones, so passing everything yields the true smooth hull (typically ~20-40 faces for a rock). The old bake
-        /// stride-downsampled to 64 points, which threw away the very extreme points that define the hull and left
-        /// it lumpy; this passes them all. Only when the count exceeds <see cref="MaxHullPoints"/> (a guard for
-        /// pathologically high-poly meshes - these rocks never trip it) does it cap, and then by keeping the
-        /// spatially-EXTREME points (largest distance from the centroid), never by striding.</summary>
         static ConvexHullShape BakeConvexHull(GltfMesh mesh)
         {
             var positions = new List<Vector3>(mesh.Vertices.Length);
@@ -265,12 +232,7 @@ namespace KhaozEngine.Render3D
             return HullFromPoints(positions);
         }
 
-        /// <summary>Build a TRUE convex hull from arbitrary local-space points: deduplicate (5 mm spatial bucket),
-        /// sort deterministically (streaming consistency: server and client must bake the identical shape), then hand
-        /// the FULL deduplicated set to <see cref="ConvexHullShape"/> (Bepu's hull helper discards interior points).
-        /// Only when the count exceeds <see cref="MaxHullPoints"/> (a guard for pathologically high-poly meshes) does it
-        /// cap, and then by keeping the spatially-EXTREME points (never striding). Shared by <see cref="BakeConvexHull"/>
-        /// (whole mesh) and <see cref="BakeTrunkHull"/> (filtered trunk verts).</summary>
+        /// <summary>Deduplicates and sorts points before handing them to the hull cooker.</summary>
         static ConvexHullShape HullFromPoints(IReadOnlyList<Vector3> pts)
         {
             var unique = new Dictionary<(int, int, int), Vector3>();
@@ -349,8 +311,7 @@ namespace KhaozEngine.Render3D
                 remapIdx[i] = mapped;
             }
 
-            // Preserve the source triangle winding in order: Bepu meshes are one-sided, and the outward-wound
-            // faces of the normalized prop mesh are what generate the contacts. Do NOT reverse or reorder.
+            // Keep the normalized prop mesh winding for one-sided collision.
             uint[] src = mesh.Indices32;
             var indices = new int[src.Length];
             for (int i = 0; i < src.Length; i++)

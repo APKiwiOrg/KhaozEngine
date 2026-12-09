@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 [Trait("Issue", "2086")]
 public sealed class JoltNestedLoanAllocationTests
 {
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("sweep")]
     [InlineData("contact")]
     [InlineData("footprint")]

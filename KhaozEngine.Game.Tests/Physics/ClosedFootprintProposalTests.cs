@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class ClosedFootprintProposalTests
 {
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(0.75f)]
     [InlineData(2.75f)]
     public void ADownwardProposalIncludesBothExactEndpoints(float startY)

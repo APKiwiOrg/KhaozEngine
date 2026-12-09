@@ -6,14 +6,13 @@
     <PackageId>KhaozEngine.Physics</PackageId>
     <Version>$(KhaozEngineVersion)</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <Description>Dependency-free 3D physics seam for KhaozEngine: IPhysicsWorld (static bodies + dynamic rigid bodies under gravity + Step + raycast/sweep/overlap queries), value-type shapes (sphere/capsule/box/cylinder/convex hull/triangle mesh/compound), poses, materials, and query filters. The render-free, headless contract the character controller and netcode resolve against; backends (e.g. KhaozEngine.Physics.Bepu) implement it. Depends only on System.Numerics. Authoritative + client-predicted, not lockstep.</Description>
+    <Description>Physics contracts and certified geometry queries for KhaozEngine.</Description>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.MapDoc.Physics" />
     <InternalsVisibleTo Include="KhaozEngine.MapDoc.Physics.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.MapDoc.Render3D" />
-    <InternalsVisibleTo Include="KhaozEngine.Physics.Bepu" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Tests" />

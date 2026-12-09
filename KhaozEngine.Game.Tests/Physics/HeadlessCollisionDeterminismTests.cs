@@ -10,9 +10,9 @@ namespace KhaozEngine.Tests.Physics;
 /// <summary>Checks identical queries for client-baked and headless-loaded collision shapes.</summary>
 public class HeadlessCollisionDeterminismTests
 {
-    static (bool rayHit, float rayDist, bool sweepHit, float sweepDist, bool overlap, Vector3 mtv) Query(PhysicsShape shape, Vector3 rayStart, bool candidate)
+    static (bool rayHit, float rayDist, bool sweepHit, float sweepDist, bool overlap, Vector3 mtv) Query(PhysicsShape shape, Vector3 rayStart)
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(shape, Pose.At(new Vector3(0f, 0f, 5f)));
         world.Step(1f / 60f);
         bool rayHit = world.Raycast(rayStart, Vector3.UnitZ, 100f, out RayHit rh);
@@ -30,12 +30,12 @@ public class HeadlessCollisionDeterminismTests
         return PropCollisionFormat.Read(ms);
     }
 
-    public static IEnumerable<object[]> Cases() => PhysicsBackendWorlds.WithBackends([["rock"], ["building"]]);
+    public static IEnumerable<object[]> Cases() => [["rock"], ["building"]];
 
     [Theory]
     [MemberData(nameof(Cases))]
-    [Trait("Category", "PhysicsParity")]
-    public void ClientBakedShape_AndHeadlessLoadedShape_QueryIdentically(string kind, bool candidate)
+    [Trait("Category", "NativePhysics")]
+    public void ClientBakedShape_AndHeadlessLoadedShape_QueryIdentically(string kind)
     {
         GltfMesh mesh = kind == "rock" ? TestMeshes.UnitIcosphere() : TestMeshes.BoxRoomWithDoorway();
         PhysicsShape baked = PropCollisionBake.Bake(mesh);
@@ -43,8 +43,8 @@ public class HeadlessCollisionDeterminismTests
         Assert.Equal(baked.GetType(), loaded.GetType());
 
         Vector3 rayStart = kind == "rock" ? Vector3.Zero : new Vector3(1, 1, -1);
-        var a = Query(baked, rayStart, candidate);
-        var b = Query(loaded, rayStart, candidate);
+        var a = Query(baked, rayStart);
+        var b = Query(loaded, rayStart);
         Assert.True(a.rayHit);
         Assert.Equal(a.rayHit, b.rayHit);
         Assert.Equal(a.rayDist, b.rayDist);

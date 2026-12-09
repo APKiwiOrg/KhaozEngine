@@ -117,33 +117,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(Amber, texel);
         }
 
-        /// <summary>
-        /// M-C4's STANDALONE RESOLVE, read as a texel: a multisampled attachment cleared to a colour, resolved
-        /// into a single-sample texture, and the single-sample texture holds the colour.
-        /// <para>
-        /// A UNIFORM CLEAR RESOLVES TO ITSELF at any sample count, which is what makes this a statement about the
-        /// RESOLVE rather than about a sample-averaging rule. What it separates is the two outcomes a completed
-        /// command buffer cannot: a pass whose <c>storeAction</c> stayed at the descriptor's discarding default,
-        /// and one whose <c>resolveTexture</c> was never named, both of which leave the destination holding
-        /// whatever an untouched Private texture holds.
-        /// </para>
-        /// <para>
-        /// <b>AND THE CLEAR IS A SEPARATE RECORDING, WHICH IS A FACT THIS ROW FOUND RATHER THAN A SHAPE IT
-        /// CHOSE.</b> A resolve does not flush a clear-only pass: M-A3's flush sits at the incumbent's two
-        /// forcing sites and row 12 declined to add a third at every illegal command. The incumbent's own
-        /// <c>ResolveTextureCore</c> leaves its pending clears pending for the same reason, so
-        /// clear-then-resolve-with-no-draw resolves pre-clear contents on BOTH implementations. That is parity
-        /// holding rather than a defect, no real MSAA pass produces it (a real one draws), and the body says so
-        /// at the line where it matters.
-        /// </para>
-        /// <para>
-        /// THE SOURCE IS NOT ASSERTED AFTERWARDS, deliberately. Metal's resolve store action does not also store
-        /// the multisampled attachment, so the source is undefined once this returns, and that divergence from
-        /// <c>ResolveSubresource</c> and <c>vkCmdResolveImage</c> is reproduced rather than fixed and is written
-        /// down in the package README. Asserting anything about it would be asserting the instability M-A4 rules
-        /// against everywhere else.
-        /// </para>
-        /// </summary>
+        /// <summary>Resolves a multisampled texture in a recording with no framebuffer bound.</summary>
         [GpuFact]
         public void AMultisampledTargetResolvesIntoItsSingleSampleDestination()
         {
@@ -160,15 +134,6 @@ namespace KhaozEngine.Tests.Gpu
                 GpuPixelFormat.B8G8R8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer fb = factory.CreateFramebuffer(null, multisampled);
 
-            // THE CLEAR IS ITS OWN RECORDING, AND THAT IS A FINDING RATHER THAN A CONVENIENCE. A resolve does
-            // NOT flush a clear-only pass. Row 12 decided that in as many words: M-A3's flush stays at the
-            // incumbent's TWO forcing sites, a framebuffer change and End, rather than at every command that
-            // opens a different encoder kind, because the superset costs an encoder pair the budget counts and
-            // buys one behaviour parity does not want. The incumbent's own ResolveTextureCore calls plain
-            // EnsureNoRenderPass and leaves its pending clears pending for exactly the same reason. So
-            // clear-then-resolve-with-no-draw resolves the source as it stood BEFORE the clear on both
-            // implementations, which is parity holding rather than either one being wrong, and no real MSAA pass
-            // produces it because a real one draws. Written as two recordings so this row is about the RESOLVE.
             using (IGpuCommandList clear = device.Factory.CreateCommandList())
             {
                 clear.Begin();

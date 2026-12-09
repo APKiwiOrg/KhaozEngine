@@ -425,6 +425,7 @@
         "KhaozEngine.Tests.Gpu.MsaaPostFxaaGpuTests.PostFilterRunsAfterMultisampleResolveAndPreservesColor",
         "KhaozEngine.Tests.Gpu.MsaaResolveTargetGoldenTests.Golden3D_MsaaResolvedDepthAndNormalCarryTheSameFrameTheSingleSamplePathDoes",
         "KhaozEngine.Tests.Gpu.PreservingResolveGoldenTests.GoldenMsaaPreservingResolveSurvivesFurtherDrawingAndTheFinalResolve",
+        "KhaozEngine.Tests.Gpu.PreservingResolveGoldenTests.ResolveReadsTheLatestClearWithoutDrawing",
         "KhaozEngine.Tests.Gpu.TemporalAcceptanceRigGpuTests.On_the_fence_pan_raw_flips_cannot_tell_msaa_from_aliasing_and_the_temporal_error_can",
         "KhaozEngine.Tests.Gpu.TemporalConvergedStabilityGpuTests.A_slow_pan_over_thin_geometry_flickers_less_than_Msaa4x_once_UltraPerformance_converges",
         "KhaozEngine.Tests.Gpu.TemporalConvergedStabilityGpuTests.A_slow_pan_over_thin_geometry_on_a_wall_flickers_less_than_Msaa4x_once_UltraPerformance_converges",

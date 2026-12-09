@@ -35,10 +35,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// encoder with <c>loadAction = Clear</c> and the pending value per attachment that has one, <c>Load</c> for
     /// the rest and an explicit per-attachment store action, defaulting to Store (M-A4), then emit whatever dynamic state is
     /// owed.</description></item>
-    /// <item><description><b><see cref="EndPass"/>, which <c>End</c>, <see cref="SetFramebuffer"/> and every
-    /// texture copy call.</b> Close the pass, flushing pending clears through a begin and end pair first if there
-    /// were any and no draw came (M-A3). A copy reaches it through <c>MetalCommandList.EnsureCopyEncoder</c>, so a
-    /// copy always sees a clear recorded before it.</description></item>
+    /// <item><description><see cref="EndPass"/> applies pending clears and closes the pass before ending the
+    /// list, switching the framebuffer, copying a texture or resolving.</description></item>
     /// </list>
     ///
     /// <para><b>THERE IS NO "IS A PASS OPEN" FLAG, AND ITS ABSENCE IS THE ONE STRUCTURAL DIFFERENCE FROM THE
@@ -90,12 +88,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// different encoder kind (a dispatch a compute one, a copy or a mip chain a blit one), and each of those goes
     /// through <see cref="MetalEncoderScope"/>, whose first act is to end whatever is open. So the invariant is
     /// the scope's and is already enforced for callers that have not been written yet.
-    /// <b>THE ONE EXCEPTION IS THE RESOLVE, and row 12's version of this paragraph got it wrong</b>: a resolve
-    /// opens a RENDER encoder of its own, which is the SAME kind, so the scope's Ensure short-circuits instead of
-    /// ending anything and <c>MetalCommandList.ResolveTexture</c> calls
-    /// <see cref="MetalEncoderScope.EnsureNoEncoder"/> itself. What this type owes either way is that it OBSERVES
-    /// the result rather than contradicting it, which is the no-flag rule above and which has its own device-free
-    /// row.</para>
+    /// A resolve closes the schedule and any remaining encoder because <c>EnsureRenderEncoder</c> reuses
+    /// an open render encoder.</para>
     ///
     /// <para><b>NOTHING HERE IS SYNCHRONISED</b>, on the same grounds as the list that owns it: one list records
     /// on one thread at a time and this schedule is that list's alone.</para>
@@ -380,12 +374,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         }
 
         /// <summary>
-        /// CLOSE THE PASS, FLUSHING A CLEAR-ONLY ONE FIRST (M-A3). The incumbent forced the flush at two sites,
-        /// <c>SetFramebufferCore</c> and <c>End</c>, and both call this. A third caller is
-        /// <c>MetalCommandList.EnsureCopyEncoder</c>, which every texture copy opens its blit encoder through: the
-        /// incumbent left the clear owed across a copy, so the copy read the texture from before the clear, and
-        /// Direct3D 11 and Vulkan clear at the call. The resolve keeps the incumbent's behaviour on purpose, and
-        /// mip generation is tracked in https://github.com/APKiwiOrg/KhaozEngine/issues/1432.
+        /// Applies queued clears and closes the render pass.
         /// <para>
         /// THE CLEAR-ONLY CASE IS REPRODUCED DELIBERATELY, NOT INHERITED BY ACCIDENT. A framebuffer plus a clear
         /// plus an <c>End</c> with no draw between them must still clear, because the incumbent forced exactly

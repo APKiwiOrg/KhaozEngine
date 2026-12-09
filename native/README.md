@@ -369,8 +369,8 @@ A pipeline checks the declared layout shape before native pipeline creation. Pip
 the layout covers the stages using each binding before the pipeline can be used. Command lists emit
 contiguous argument runs in each stage and namespace and use the list's captured uniform segment for buffer offsets.
 
-Color and depth targets open lazily. Clear-only passes flush before rebinding, copying an attachment or ending
-the list. The render route draws vertices and both index widths, with stream offsets and instancing.
+Color and depth targets open lazily. Clear-only passes flush before rebinding, copying an attachment, resolving
+or ending the list. The render route draws vertices and both index widths, with stream offsets and instancing.
 Private images support array and cube slices, mips, sampling and color and depth attachments. A standalone
 multisample color resolve optionally stores the source samples. Whole and subresource copies use the
 named mips and slices and the tightly packed software pitches of Shared staging buffers. A cube contributes

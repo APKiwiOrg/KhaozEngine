@@ -43,6 +43,13 @@ jobs:
       actions: read
     outputs:
       selected: ${{ steps.carry.outputs.reused == 'true' && 'false' || steps.scope.outputs.selected }}
+      skip-macos: >-
+        ${{ github.event_name == 'merge_group' && steps.scope.outputs.selected == 'true' &&
+            (steps.scope.outputs.full == 'true' ||
+             contains(fromJSON(steps.scope.outputs.segments), 'map-editor') ||
+             contains(fromJSON(steps.scope.outputs.segments), 'render') ||
+             contains(fromJSON(steps.scope.outputs.segments), 'tile-edit') ||
+             contains(fromJSON(steps.scope.outputs.segments), 'world-map-gui')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,6 +94,8 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-26.04, macos-26, windows-latest]
+        # The full Metal merge-group suite exercises both conformance fixtures on macOS.
+        exclude: ${{ fromJSON(needs.scope.outputs.skip-macos == 'true' && '[{"runner":"macos-26"}]' || '[]') }}
     env:
       RESULTS: TestResults/foliage-conformance
     steps:

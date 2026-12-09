@@ -352,9 +352,9 @@ resolved roots include this exact project, also build the offline verifier requi
 Canonical project selection uses actual file identity, never a basename match. Ordinary engine CI and
 native engine shards never run or discover the tooling suite. `tooling-validation.yml` owns its free
 three-OS validation and the prerequisite gate for separately authorized renderer campaigns.
-Its `select` job is bounded at five minutes and watches the inputs of the free tooling suites
-on main pushes. For pull requests and merge groups, Product CI Scope passes the selected suites to the callee and
-its result gate requires each caller-selected suite to succeed. A new commit on a pull request
+For pull requests, merge groups and untested main pushes, Product CI Scope passes the selected suites
+to its five-minute `select` job. The result gate requires each caller-selected suite to succeed.
+A new commit on a pull request
 cancels older runs in its PR group.
 Merge groups use their own head SHA. Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
 group, so no later event can interrupt a renderer prerequisite and a retried older run cannot cancel
@@ -441,14 +441,15 @@ ARM64 differential uses the osx-arm64 native stage. Linux and ARM64 tests that n
 or world data use same-run artifacts or parts verified by Scope, which schedules a native build when retained parts
 are unavailable. The script and hook fixtures run on full runs and
 changes that reach their inputs. `CI passed` reports the verdict. A full-scope merge group or
-full-scope PR without hold labels validates all of its lanes and records the tested tree after the full audit passes. A main push
-or nightly can reuse a compatible full pass on the exact tree. A manual Product CI run forces
+full-scope PR without hold labels validates all of its lanes and records the tested tree after the full audit passes.
+A main push can reuse a passing landing verdict, and a nightly can reuse a compatible full pass on the exact tree.
+A manual Product CI run forces
 full validation.
 
 The hosted [native correctness workflows](CROSS-PLATFORM.md#other-native-correctness-workflows)
 use the same dependency scope on pull requests, merge groups and main pushes. Scope explains a skip before
 the test jobs get runners. Staggered Sunday runs check all native cases. Product CI includes the
-selected GPU, terrain and tooling jobs for PRs and merge groups in its `CI passed` verdict.
+selected GPU, terrain and tooling jobs for PRs, merge groups and untested pushes in its `CI passed` verdict.
 
 The release workflow `ci` retains its manual and tag paths. A manual run restores, builds, tests
 and packs, executes the three SQL Server jobs and never publishes. A tag push reuses the hosted
@@ -483,10 +484,11 @@ Goldens are backend-family artifacts. A new or changed golden must be baked by t
 Plain `dotnet test` skips GPU facts. A local GPU proof sets `KE_GPU_TESTS=1` and confirms zero skipped
 render tests. [`CROSS-PLATFORM.md`](CROSS-PLATFORM.md) owns the full matrix contract.
 
-`terrain-format.yml` is a separate headless portability gate on hosted `ubuntu-26.04`, `macos-26` and
+`terrain-format.yml` is a headless portability gate on hosted `ubuntu-26.04`, `macos-26` and
 `windows-2025`. It loads the committed Mac-baked KENB 4 fixture, reconstructs every accepted terrain
-certificate and requires a byte-identical rewrite. Every main push and pull request runs the gate.
-Manual dispatch supports a task branch. It never uses a self-hosted runner or requires a GPU.
+certificate and requires a byte-identical rewrite. Product CI runs the gate when its scope selects
+terrain physics and omits the macOS row when the same run's Metal leg covers the golden. The weekly
+schedule and manual dispatch run all three OS rows.
 
 ## Version, package and release rules
 

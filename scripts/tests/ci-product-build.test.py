@@ -188,6 +188,8 @@ def check_pr_physics_routes():
             result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)
             plan = json.loads(result.stdout)
             assert plan['pr_full'] == expected and bool(plan['pr_full_skips']) == expected, (kind, labels, plan)
+            if expected:
+                assert (planner['UNSHARDED_SUITE_SKIP'] in plan['pr_full_skips']) == (event_name == 'pull_request')
 
     skips = set(planner['FULL_PR_NON_TEST_SKIPS'])
     gpu = (ROOT / '.github/workflows/cross-platform-gpu.yml').read_text()
@@ -349,13 +351,13 @@ def check_tooling_and_census_routes(matcher, rules):
     assert not problems, '\n'.join(problems)
 
 
-def product_scope_plan(decision, event, before, checkout=None):
+def product_scope_plan(decision, event, before, checkout=None, tested='false'):
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     step = workflow.split('      - name: Resolve build and test roots\n', 1)[1].split('\n      - ', 1)[0]
     assign = textwrap.dedent(step.split('        run: |\n', 1)[1]).split('\necho "$SCOPE_REASON"', 1)[0]
     env = {
         **os.environ, 'FULL': str(decision.full).lower(), 'SEGMENTS': json.dumps(decision.segments),
-        'SCOPE_REASON': decision.reason, 'SCOPE_EVENT': event, 'BASE_SHA': before,
+        'SCOPE_REASON': decision.reason, 'SCOPE_EVENT': event, 'BASE_SHA': before, 'TESTED': tested,
     }
     if checkout is not None:
         env.update(GIT_DIR=str(checkout / '.git'), GIT_WORK_TREE=str(checkout))
@@ -434,6 +436,24 @@ def check_candidate_native_plans(matcher, rules, scratch):
     assert not new_base.full and new_base.segments == ['render'], new_base
     result = product_scope_plan(new_base, 'push', before, checkout)
     assert result['candidate'] and not result['native'], result
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
+    assert {name for name, selected in result.get('pr_routes', {}).items() if selected} == {'gpu'}, result
+
+    queue_run = {**history[-1], 'event': 'merge_group', 'head_sha': current, 'id': 3}
+
+    def fetch_queue(endpoint):
+        return {'workflow_runs': [queue_run] if 'event=merge_group' in endpoint else history}
+
+    queue_workflow = workflow._replace(base_events=('push', 'merge_group'))
+    queue_scope = matcher.decide('push', {'before': before}, 'branch', (ROOT / '.github/ci-scope.txt').read_text(),
+                                 current, run_git, fetch_queue, queue_workflow)
+    assert not queue_scope.full and not queue_scope.segments and queue_scope.changed == 0, queue_scope
+    reused = product_scope_plan(queue_scope, 'push', before, checkout)
+    assert reused['reuse'] and not any(reused['pr_routes'].values()) and not reused['pr_physics_rids'], queue_scope
+    full = product_scope_plan(new_base._replace(full=True), 'push', before, checkout)
+    assert full['pr_full'] and full['pr_routes'] == dict.fromkeys(('gpu', 'terrain', 'nav', 'tooling'), True)
+    reused = product_scope_plan(new_base._replace(full=True), 'push', before, checkout, tested='true')
+    assert reused['reuse'] and not any(reused['pr_routes'].values()) and not reused['pr_physics_rids']
 
     image = change('KhaozEngine.Render.Tests/Render2D/ImageDecodeProcess.cs', 'native image test change')
     image_scope = matcher.decide('push', {'before': current}, 'branch', (ROOT / '.github/ci-scope.txt').read_text(),
@@ -441,6 +461,13 @@ def check_candidate_native_plans(matcher, rules, scratch):
     assert not image_scope.full and image_scope.segments == ['render'], image_scope
     result = product_scope_plan(image_scope, 'push', current, checkout)
     assert result['candidate'] and result['native'], result
+
+    nav = change('tools/NavCapture.Research.Tests/Fixture.cs', 'untested navigation tooling')
+    prose = change('README.md', 'unaffected prose')
+    nav_scope = matcher.decide('push', {'before': nav}, 'branch', (ROOT / '.github/ci-scope.txt').read_text(),
+                               prose, run_git, lambda _: {'workflow_runs': history}, workflow)
+    result = product_scope_plan(nav_scope, 'push', nav, checkout)
+    assert result['pr_tooling_suites'] == ['nav'] and result['pr_routes']['gpu'], result
     assert not failures, '\n'.join(failures)
 
 
@@ -578,7 +605,7 @@ def check_gpu_push_base(matcher, requested, base_events):
     # A failed relevant push followed by a green narrowed dispatch must still be visible
     # in subsequent prose diffs until an eligible run covers the changed tree.
     repo = 'owner/engine'
-    path = '.github/workflows/cross-platform-gpu.yml'
+    path = '.github/workflows/product-ci.yml'
     workflow = matcher.Workflow(repo, path, 'main', 'current', base_events)
     a, b, c, d = (letter * 40 for letter in 'abcd')
     rules = (ROOT / '.github/ci-scope.txt').read_text()
@@ -594,6 +621,8 @@ def check_gpu_push_base(matcher, requested, base_events):
     def git(args):
         if args[0] in ('cat-file', 'merge-base'):
             return 0, b''
+        if args[0] == 'rev-parse':
+            return 1, b''
         assert args[0] == 'diff', args
         return 0, changed if args[-1].startswith(a + '..') else prose
 
@@ -618,8 +647,10 @@ def check_gpu_push_base(matcher, requested, base_events):
 
 def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     workflow = (ROOT / '.github/workflows/cross-platform-gpu.yml').read_text()
-    requested, base_events = scope_inputs(workflow, rules)
-    assert base_events == ('push', 'schedule'), base_events
+    requested = sorted(runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))['GPU_SEGMENTS'])
+    product = (ROOT / '.github/workflows/product-ci.yml').read_text()
+    base_events = tuple(re.search(r'^          base-events: (.+)$', product, re.M)[1].split())
+    assert base_events == ('push', 'merge_group'), base_events
     check_gpu_push_base(matcher, requested, base_events)
     gpu_roots, use = device_tests(canonical, manifest)
     assert all(manifest[segment]['role'] == 'test' for segment in requested), requested
@@ -642,14 +673,20 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     gate, matrix_steps = golden.split('    steps:\n', 1)
     matrix_steps = matrix_steps.split('\n  gpu-full-suite:', 1)[0]
     assert re.findall(r'^    if: (.+)$', gate, re.M) == [
-        "${{ !cancelled() && needs.legs.result == 'success' && needs.legs.outputs.selected == 'true' }}"]
-    assert "selected: ${{ steps.scope.outputs.selected || 'true' }}" in selector
+        "${{ !cancelled() && needs.legs.result == 'success' }}"]
+    for name in ('cross-platform-gpu', 'terrain-format', 'tooling-validation'):
+        triggers = (ROOT / f'.github/workflows/{name}.yml').read_text().split('\non:\n', 1)[1]
+        assert re.search(r'^  workflow_call:', triggers, re.M) and not re.search(r'^  push:', triggers, re.M), name
     assert 'matrix.skip' not in matrix_steps and 'Report the GPU skip' not in matrix_steps
 
     legs_job = selector.split('\n  vulkan-stage:\n', 1)[0]
     pick = textwrap.dedent(legs_job.split('      - id: pick\n', 1)[1].split('        run: |\n', 1)[1])
     output = scratch / 'gpu-leg-output'
-    for event in ('pull_request', 'merge_group'):
+    for event, metal_shards in (
+        ('pull_request', {''}),
+        ('merge_group', {'rest', 'projects-1', 'render-1', 'render-2'}),
+        ('push', {''}),
+    ):
         output.write_text('')
         subprocess.run(
             ['bash', '-c', pick],
@@ -659,9 +696,15 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
         )
         values = dict(line.split('=', 1) for line in output.read_text().splitlines())
         rows = json.loads(values['matrix'])['include']
-        assert sorted(row['backend'] for row in rows) == ['direct3d11-native', 'metal-native', 'vulkan-native']
-        assert all(row['shard'] == '' and row['primary'] == '1' for row in rows)
-        assert values['sharded'] == '[]' and values['sync'] == '[]' and values['candidate'] == 'false'
+        metal = [row for row in rows if row['backend'] == 'metal-native']
+        software = [row for row in rows if row['backend'] != 'metal-native']
+        assert len(metal) == len(metal_shards) and {row['shard'] for row in metal} == metal_shards, event
+        assert all(row['full'] == (event != 'pull_request') for row in metal), event
+        assert {row['backend'] for row in software} == {'direct3d11-native', 'vulkan-native'}
+        assert len(software) == 2 and all(row['shard'] == '' and not row['full'] for row in software), event
+        assert [row['backend'] for row in json.loads(values['sharded'])] == (
+            ['metal-native'] if event == 'merge_group' else []), event
+        assert values['sync'] == '[]' and values['candidate'] == 'false'
         assert set(json.loads(values['physics-rids'])) == {'linux-x64', 'osx-arm64', 'win-x64'}, event
 
 
@@ -700,7 +743,19 @@ def check_native_call_sites(matcher, rules, manifest, scratch):
         else:
             expected = set(re.findall(r'\bdotnet test ([\w./-]+\.csproj)\b', workflow))
         assert expected and roots == expected, (name, roots, expected)
+        # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
+        if name == 'terrain-format':
+            product = (ROOT / '.github/workflows/product-ci.yml').read_text()
+            terrain = product.split('\n  terrain-pr:\n', 1)[1].split('\n  tooling-pr:', 1)[0]
+            assert "skip-macos: ${{ needs.scope.outputs.pr-gpu == 'true' }}" in terrain
+            assert re.search(r'^        exclude: .*inputs\.skip-macos .*"macos-26"', workflow, re.M)
         if name == 'foliage-conformance':
+            assert '      skip-macos:' in workflow
+            skip = workflow.split('      skip-macos:', 1)[1].split('\n    steps:', 1)[0]
+            gpu_segments = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))['GPU_SEGMENTS']
+            assert set(re.findall(r"steps\.scope\.outputs\.segments\), '([^']+)'", skip)) == gpu_segments
+            assert "github.event_name == 'merge_group' &&" in skip and "steps.scope.outputs.full == 'true'" in skip
+            assert re.search(r'^        exclude: .*needs\.scope\.outputs\.skip-macos .*"macos-26"', workflow, re.M)
             build = re.search(r"scripts/ci-product-build\.py false '([^']+)'", workflow)
             assert build, 'Expected a foliage solution planner call'
             build_segments = json.loads(build[1])

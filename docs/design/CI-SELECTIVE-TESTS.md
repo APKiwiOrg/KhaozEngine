@@ -223,17 +223,17 @@ or PR without a skip label selects all change validation lanes and tooling suite
 verdict. Standalone GPU runs own Vulkan sync validation. The full audit exempts only the exact skipped setup, summary and call-wrapper
 names. Held, label-removal and partial runs receive scoped verdicts.
 
-A passing full run records its tested tree. A main push or nightly can reuse a trusted, unexpired
-full pass for the same tree from Product CI, including a PR test merge or a merge group. Scope
-still checks package declarations and the project inventory, then the work below Scope skips and
-`CI passed` reports the reused verdict. A recent conflicting full failure or inconclusive lookup
-blocks reuse. Scoped runs create no full-pass marker. Product CI, foliage and Windows console can
-use their own passing merge-group run at the exact push SHA when the queue's base is also the
-workflow's last passing branch baseline. The empty diff selects no test segments. If the bases
-differ, Scope compares the push with its last passing branch baseline to include any intervening
-untested changes. Product CI still runs the Linux convention checks when it has no full-pass marker
-to reuse and the diff is empty. GPU, terrain and tooling keep their separate push selection rules.
-Manual Product CI dispatch always runs the full suite.
+A passing full run records its tested tree. A nightly can reuse a trusted, unexpired full pass on
+the same tree from Product CI. A push requires a full pass from a push or merge group, where the
+landing suites can run. Scope still checks package declarations and the project inventory before
+reusing a verdict. A recent conflicting full failure or inconclusive lookup blocks reuse. Scoped
+runs create no full-pass marker. Product CI, foliage and Windows console can use their own passing
+merge-group run at the exact push SHA when the queue's base is also the workflow's last passing
+branch baseline. Product CI skips the test jobs after that verified empty diff. If the bases differ,
+Scope compares the push with its last passing landing baseline to include intervening untested
+changes. An untested push selects its GPU, terrain and tooling calls from that scope. Product CI
+dispatch runs the full product suite. GPU and terrain retain their own weekly schedules and manual
+dispatches, and tooling retains manual dispatch and the benchmark prerequisite call.
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.
@@ -261,18 +261,21 @@ errors and dropped connections. For rate-limited 403 and 429 responses, the reso
 minute before retrying. A wait that exceeds the remaining budget fails immediately with exit 26
 and names the endpoint and wait. A verified-stage miss gives the Product CI dispatch hint.
 
-## Decision 6: cross-platform-gpu.yml touches paths only
+## Decision 6: GPU selection and landing coverage
 
-Path gates `KhaozEngine.Tests/Gpu/**` and `KhaozEngine.Tests/Imaging/**` become
-`KhaozEngine.Render.Tests/**`. Goldens move to `KhaozEngine.Render.Tests/Gpu/goldens/` (with any
-path literals in test code, recon inventories them). Legs, tiers, filters, and the weekly schedule
-are unchanged. Full-suite legs run root `dotnet test`, which this doc originally called sequential
-per assembly. It is parallel on net10 (see the Decision 2 correction), which has two consequences
-found on the 13.0.3 release itself: the dungeon seed-sweep's absolute 60s guard tripped on the
-Metal leg under cross-assembly contention (fixed by raising it to 180s, #217 closed), and the
-Vulkan one-device-at-a-time serialization is now per-assembly only, so Render.Tests and
-MapEditor.Tests device work can overlap on the full path. The first full dispatch over the split
-(run 29636574022) passed all three legs, so the overlap is tolerated so far, tracked as lead #218.
+Changes reaching `map-editor`, `render`, `tile-edit` or `world-map-gui` select GPU validation.
+The weekly GPU schedule and explicit dispatch run all three full suites. Direct3D 11 and Vulkan run
+the golden subset on pull requests, merge groups and pushes. Metal also uses the golden subset on
+pull requests. It runs the full suite in four shards on merge groups and in one job on a selected push.
+Each merge-group shard is required by the Metal `full suite` summary. See the
+[GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) for test filters.
+
+GitHub Actions runs data for 165 runs from 2026-12-07 18:00 through 2026-12-09 01:30 UTC measured a
+median 168 macOS runner minutes and 6.5 macOS jobs per passing Product CI pull request. The Metal job
+used 81 minutes, including a 69-minute test step. The renderer tooling macOS job used 36 minutes,
+including 30 minutes for its headless step. Keeping the full suites for landing saves capacity in the
+five-slot macOS pool. Sharding Metal in the merge queue reduces the estimated landing critical path
+from about 145 minutes to 108 minutes. See [#1910](https://github.com/APKiwiOrg/KhaozEngine/issues/1910).
 
 Manual Metal runs on `macos-26` can select `control`, `candidate` or `both` with
 `metalImplementation`. The candidate receipt requires a verified Product CI `osx-arm64` asset.
@@ -353,7 +356,13 @@ The ordinary Product CI jobs run normally.
 
 M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cross-platform-gpu`
 separately. This label skips only Product CI's GPU call. Merge groups, dispatches and scheduled runs
-use their usual coverage. Landing and milestone gates carry neither label and run every selected leg.
+use their usual coverage. Landing and milestone gates carry neither label and run every selected lane.
+The Metal leg covers the terrain golden whenever both lanes are selected. A merge group's full Metal
+suite also covers the macOS foliage fixtures. When Product CI calls it, the Metal leg keeps the
+contract of the macOS rows it replaces. Its TRX must show exactly one passing terrain golden row and,
+on a full suite, at least one row of each foliage fixture class, with none skipped. Sharded runs add
+the rows up in the summary job. See the
+[native correctness workflows](../CROSS-PLATFORM.md#other-native-correctness-workflows).
 
 GitHub attaches labels given at PR creation after the `opened` event, so that first run still starts
 every workflow. Label a new held PR before pushing the commit that should skip, or reopen it once
@@ -424,11 +433,12 @@ Release and local test setup use `scripts/build-release-tests.sh`. The explicit 
 process prerequisite. Other solution files acquire that prerequisite only when their resolved roots
 include this checkout's actual tooling project. Product CI includes the verifier as a compile-only
 root without calling that setup script. `tooling-validation.yml` owns test execution for the renderer
-tooling suite. Its `select` job is bounded at five minutes, and its Scope step selects suites
-independently from the changed paths. The standalone push filters are exactly the selector's
-inputs, including sources linked by `RendererPerfShared.props`. Product CI uses the same inputs
-to route its pull request tooling calls. A base commit that is missing
-from the checkout selects every tooling suite. General scripts and hooks select Product CI's tooling
+tooling suite. Its five-minute `select` job accepts the suites selected by Product CI for pull
+requests, merge groups and untested pushes. The selector watches changed paths, including sources
+linked by `RendererPerfShared.props`. A base commit that is missing from the checkout selects every
+tooling suite. The macOS pull request renderer row runs the device gates. Its headless step runs
+at landing or on explicit renderer validation, including the benchmark prerequisite call. General
+scripts and hooks select Product CI's tooling
 stage. Changes to the tooling workflow itself select every tooling suite. Manual dispatch and the
 reusable prerequisite validate the requested suite. A new commit on a pull request supersedes older
 runs in its PR group. Main pushes, manual dispatches, reusable calls, label removals and reruns use

@@ -460,8 +460,12 @@ def recorded_physics_stage(stage, rid, receipt, *, retained):
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     if event.get("action") == "checks_requested":
         event_name, head = "merge_group", event["merge_group"]["head_sha"]
-    else:
+    elif "pull_request" in event:
         event_name, head = "pull_request", event["pull_request"]["head"]["sha"]
+    elif "after" in event:
+        event_name, head = "push", event["after"]
+    else:
+        raise ValueError("Native producer lookup needs a pull request, merge group or push event")
     expected = {"id": run_id, "run_attempt": attempt, "head_sha": head,
                 "path": f".github/workflows/{WORKFLOW}", "event": event_name}
     if not all(run.get(key) == value for key, value in expected.items()) or run["repository"]["full_name"] != REPO:

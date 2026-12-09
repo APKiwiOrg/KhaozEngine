@@ -29,7 +29,7 @@ run() { # runs the plan with the remaining args, echoes the exit code
   _rc=0; python3 "$PLAN" "$@" > "$OUTFILE" 2>&1 || _rc=$?; echo "$_rc"
 }
 
-LEGS='[{"os":"macos-26","backend":"metal-native","fullSuite":"always"},{"os":"windows-latest","backend":"direct3d11-native","fullSuite":"scheduled"},{"os":"ubuntu-latest","backend":"vulkan-native","fullSuite":"scheduled"}]'
+LEGS='[{"os":"macos-26","backend":"metal-native","fullSuite":"landing"},{"os":"windows-latest","backend":"direct3d11-native","fullSuite":"scheduled"},{"os":"ubuntu-latest","backend":"vulkan-native","fullSuite":"scheduled"}]'
 
 expand() { # event, bake, render filter. Echoes "<matrix entries> <sharded backends>"
   printf '%s' "$LEGS" | EVENT=$1 BAKE=$2 RENDER_FILTER=$3 python3 "$PLAN" expand 2>/dev/null > "$OUTFILE"
@@ -42,16 +42,30 @@ primaries = {e["backend"] for e in matrix if e["primary"] == "1"}
 assert len(primaries) == 3 and sum(e["primary"] == "1" for e in matrix) == 3, "one primary entry per leg"
 assert all(e["shard"] in ("", "rest") for e in matrix if e["primary"] == "1"), "only rest is primary when sharded"
 print(len(matrix), ",".join(s["backend"] for s in sharded) or "none")
+print(",".join(sorted({e["backend"] for e in matrix if e.get("testFilter") == "Category!=LiveSocket&Category!=Diagnostic"})) or "none",
+      ",".join(sorted({e["backend"] for e in matrix if e.get("testFilter") == "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic"})) or "none",
+      len(json.loads(lines["sync"])))
 PY
 }
 
 echo "expand: which triggers shard which legs"
-check "push keeps Metal's full suite on one job" "3 none"    "$(expand push false '')"
-check "pull_request matches push"           "3 none"          "$(expand pull_request false '')"
-check "dispatch shards all three"           "23 metal-native,direct3d11-native,vulkan-native" "$(expand workflow_dispatch false '')"
-check "schedule matches dispatch"           "23 metal-native,direct3d11-native,vulkan-native" "$(expand schedule false '')"
-check "a bake shards nothing"               "3 none"          "$(expand workflow_dispatch true '')"
-check "a render filter shards nothing"      "3 none"          "$(expand workflow_dispatch false 'FullyQualifiedName~Golden')"
+# Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
+full='direct3d11-native,metal-native,vulkan-native'
+scheduled='direct3d11-native,vulkan-native'
+check "push keeps Metal's full suite on one job" "3 none
+metal-native $scheduled 0" "$(expand push false '')"
+check "pull request runs only goldens" "3 none
+none $full 0" "$(expand pull_request false '')"
+check "merge group shards Metal only" "6 metal-native
+metal-native $scheduled 0" "$(expand merge_group false '')"
+check "dispatch shards all three" "23 metal-native,direct3d11-native,vulkan-native
+$full none 1" "$(expand workflow_dispatch false '')"
+check "schedule matches dispatch" "23 metal-native,direct3d11-native,vulkan-native
+$full none 1" "$(expand schedule false '')"
+check "a bake shards nothing" "3 none
+$full none 0" "$(expand workflow_dispatch true '')"
+check "a render filter shards nothing" "3 none
+none none 1" "$(expand workflow_dispatch false 'FullyQualifiedName~Golden')"
 
 echo "expand: native renderer dispatch"
 native_matrix() {
@@ -224,6 +238,39 @@ run report metal-native rest success "$TMPROOT/results" "$TMPROOT/broken.json" >
 check "an unreadable TRX fails the shard's outcome" "unreadable TRX (success)" \
   "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["outcome"])' "$TMPROOT/broken.json")"
 
+echo "portability: Metal stands in for the dropped macOS terrain and foliage rows"
+ptrx() { # path, then class:outcome per result
+  _path=$1; shift
+  {
+    echo '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>'
+    _i=0; for _r in "$@"; do _i=$((_i+1)); echo "<UnitTestResult testId=\"p$_i\" outcome=\"${_r#*:}\" />"; done
+    echo '</Results><TestDefinitions>'
+    _i=0; for _r in "$@"; do _i=$((_i+1)); printf '<UnitTest id="p%s" storage="fixture.dll"><TestMethod className="KhaozEngine.Tests.Fixture.%s" name="Row%s" /></UnitTest>\n' "$_i" "${_r%%:*}" "$_i"; done
+    echo '</TestDefinitions></TestRun>'
+  } > "$_path"
+}
+portability() { # tier, then class:outcome per result
+  _tier=$1; shift
+  rm -rf "$TMPROOT/portability"; mkdir -p "$TMPROOT/portability"
+  ptrx "$TMPROOT/portability/rows.trx" "$@"
+  run portability "$_tier" "$TMPROOT/portability"
+}
+T=ContactTerrainGoldenTests
+F=FoliagePlatformPinsTests
+G=GroundCoverTraceTests
+check "the golden subset proves the terrain golden" 0 "$(portability golden "$T:Passed" OtherTests:Passed)"
+check "a skipped terrain golden refuses the golden subset" 1 "$(portability golden "$T:NotExecuted")"
+check "a missing terrain golden refuses the golden subset" 1 "$(portability golden OtherTests:Passed)"
+check "a second terrain golden row refuses the exact count" 1 "$(portability golden "$T:Passed" "$T:Passed")"
+check "the full suite proves terrain and both foliage fixtures" 0 "$(portability full "$T:Passed" "$F:Passed" "$F:Passed" "$G:Passed")"
+check "a skipped foliage row refuses the full suite" 1 "$(portability full "$T:Passed" "$F:Passed" "$F:NotExecuted" "$G:Passed")"
+check "a missing ground cover fixture refuses the full suite" 1 "$(portability full "$T:Passed" "$F:Passed")"
+ptrx "$TMPROOT/results/p.trx" "$T:Passed" "$G:NotExecuted"
+rm -f "$TMPROOT/results/broken.trx"
+run report metal-native rest success "$TMPROOT/results" "$TMPROOT/p.json" > /dev/null
+check "a shard report records the fixture rows" '[[1, 0], [0, 0], [0, 1]]' \
+  "$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["portability"]; print(json.dumps([p[k] for k in sys.argv[2:]]))' "$TMPROOT/p.json" "$T" "$F" "$G")"
+
 echo "summarize: the per-backend full suite check"
 S=$TMPROOT/sln
 mkdir -p "$S/A.Tests" "$S/KhaozEngine.Render.Tests" "$S/KhaozEngine.MapEditor.Tests" "$S/Lib"
@@ -264,6 +311,25 @@ reports success rest,render-1
 check "an assembly on two shards fails the backend" 1 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx")"
 reports success ''
 check "a test project that ran nowhere fails the backend" 1 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx")"
+shard_portability() { # rest rows, render-1 rows, as JSON
+  reports success rest
+  python3 - "$TMPROOT/reports" "$1" "$2" <<'PY'
+import json, sys
+out = sys.argv[1]
+for shard, rows in (("rest", sys.argv[2]), ("render-1", sys.argv[3])):
+    path = f"{out}/metal-native-{shard}.json"
+    report = json.load(open(path))
+    report["portability"] = json.loads(rows)
+    json.dump(report, open(path, "w"))
+PY
+}
+shard_portability "{\"$T\": [1, 0], \"$F\": [3, 0]}" "{\"$G\": [2, 0]}"
+check "portability adds the fixture rows across shards" 0 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx" --portability)"
+shard_portability "{\"$T\": [1, 0], \"$F\": [3, 0]}" "{\"$G\": [2, 1]}"
+check "a skipped fixture row on any shard fails portability" 1 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx" --portability)"
+shard_portability "{\"$T\": [1, 0], \"$F\": [3, 0]}" "{}"
+check "a fixture on no shard fails portability" 1 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx" --portability)"
+check "the summary without portability ignores the fixtures" 0 "$(run summarize metal-native "$TMPROOT/reports" "$S/Fixture.slnx")"
 
 echo "project shards: named projects move once, new projects stay on rest"
 python3 - "$S" <<'PY'

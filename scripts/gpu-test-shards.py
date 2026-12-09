@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Shard plan and coverage guard for the GPU matrix's full suites (#1438).
 
-Every leg's full suite runs across several hosted jobs on the schedule and workflow_dispatch, when the run
-neither bakes nor sets renderTestFilter. Those are the only triggers on which direct3d11-native and
-vulkan-native (`fullSuite: scheduled`) run their full suites at all. metal-native (`fullSuite: always`) also
-runs its full suite on push and pull_request, but as one job there (#1460): the org runs at most 5 macOS jobs
-at once. One job on push and four on the gate can run together. This file is the single source of the split,
-and .github/workflows/cross-platform-gpu.yml reads it through the subcommands below.
+Every leg shards its full suite on schedule and workflow_dispatch unless the run bakes or sets
+renderTestFilter. Metal (`fullSuite: landing`) also runs its full suite in shards on merge_group and as one
+job on push. Pull requests run the golden subset on all legs to leave macOS capacity for the landing gate.
 
 THE SPLIT. Shard `rest` runs every test project in KhaozEngine.slnx except KhaozEngine.Render.Tests and
 the named projects in PROJECT_SLICES, through a solution derived from the current one at run time, so a new
@@ -356,14 +353,17 @@ def parse_filter(text):
     return predicate
 
 
-# The triggers whose full suites are sharded: the weekly sweep and the pre-tag gate dispatch. A push or
-# pull_request full suite (metal-native only) stays one job, so it holds one macOS slot (#1460).
-SHARD_EVENTS = ("schedule", "workflow_dispatch")
+SCHEDULED_EVENTS = ("schedule", "workflow_dispatch")
+SHARD_EVENTS = (*SCHEDULED_EVENTS, "merge_group")
+FULL_FILTER = "Category!=LiveSocket&Category!=Diagnostic"
+GOLDEN_FILTER = "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic"
 
 
 def full_suite_trigger(leg, event):
-    """Whether this leg runs its full suite on this trigger, as the workflow's KE_TEST_FILTER decides it."""
-    return leg["fullSuite"] == "always" or (leg["fullSuite"] == "scheduled" and event in ("schedule", "workflow_dispatch"))
+    """Whether this leg defaults to the full test filter on this trigger."""
+    if leg["fullSuite"] == "landing":
+        return event in (*SHARD_EVENTS, "push")
+    return leg["fullSuite"] == "scheduled" and event in SCHEDULED_EVENTS
 
 
 def cmd_expand(_args):
@@ -396,6 +396,8 @@ def cmd_expand(_args):
     for leg in legs:
         vulkan = leg["backend"] == "vulkan-native"
         metal = leg["backend"] == "metal-native" and leg.get("runner") == "macos-26"
+        full = full_suite_trigger(leg, event)
+        leg = dict(leg, full=full, testFilter=render_filter or (FULL_FILTER if full else GOLDEN_FILTER))
         if renderer != "managed" and (vulkan or metal):
             native_renderers.append(dict(leg, provider="candidate", vulkanEvidence=vulkan, metalEvidence=metal,
                                          providerSuffix="-native-renderer", nativeRenderer=True, shard="",
@@ -410,9 +412,9 @@ def cmd_expand(_args):
             metal_candidate = metal_evidence and provider == "candidate"
             row = dict(leg, provider=provider, vulkanEvidence=evidence, metalEvidence=metal_evidence,
                        providerSuffix=f"-{provider}" if evidence or metal_evidence else "")
-            if vulkan and event in SHARD_EVENTS and not bake:
+            if vulkan and event in SCHEDULED_EVENTS and not bake:
                 sync.append(row)
-            sharded = (leg["backend"] in RENDER_SLICES and full_suite_trigger(leg, event)
+            sharded = (leg["backend"] in RENDER_SLICES and full
                        and event in SHARD_EVENTS and not bake and not render_filter)
             if not sharded:
                 entries.append(dict(row, shard="", primary="1", nativeContracts=False))
@@ -527,11 +529,57 @@ def trx_totals(path):
     return assembly, totals
 
 
+# The dedicated macOS terrain and foliage rows Product CI omits when its Metal suite runs the same fixtures, each
+# with the row count its dedicated row required (0 means at least one). The golden subset holds only the first.
+PORTABILITY = {"ContactTerrainGoldenTests": 1, "FoliagePlatformPinsTests": 0, "GroundCoverTraceTests": 0}
+GOLDEN_PORTABILITY = ("ContactTerrainGoldenTests",)
+
+
+def portability_rows(paths):
+    """[passed, not passed] result rows per PORTABILITY class across TRX files."""
+    counts = {name: [0, 0] for name in PORTABILITY}
+    for path in paths:
+        root = ET.parse(path).getroot()
+        classes = {}
+        for unit in root.iter(TRX + "UnitTest"):
+            method = unit.find(TRX + "TestMethod")
+            classes[unit.get("id")] = method.get("className", "") if method is not None else ""
+        for result in root.iter(TRX + "UnitTestResult"):
+            name = classes.get(result.get("testId"), "").rsplit(".", 1)[-1]
+            if name in counts:
+                counts[name][0 if result.get("outcome") == "Passed" else 1] += 1
+    return counts
+
+
+def portability_errors(counts, tier):
+    errors = []
+    for name in GOLDEN_PORTABILITY if tier == "golden" else PORTABILITY:
+        passed, other = counts.get(name, [0, 0])
+        expected = PORTABILITY[name]
+        if other:
+            errors.append(f"{name} has {other} rows that did not pass on Metal")
+        if (expected and passed != expected) or (not expected and passed == 0):
+            errors.append(f"{name} passed {passed} rows on Metal, expected {expected or 'at least one'}")
+    return errors
+
+
+def cmd_portability(args):
+    tier, results_dir = args
+    if tier not in ("golden", "full"):
+        fail(f"unknown portability tier {tier}")
+    errors = portability_errors(portability_rows(sorted(Path(results_dir).glob("*.trx"))), tier)
+    for error in errors:
+        print(f"::error title=Metal portability fixtures::{error}")
+    if errors:
+        sys.exit(1)
+
+
 def cmd_report(args):
     backend, shard, outcome, results_dir, out_path = args
-    totals = {}
+    totals, portability = {}, {}
     try:
-        for path in sorted(Path(results_dir).glob("*.trx")):
+        paths = sorted(Path(results_dir).glob("*.trx"))
+        for path in paths:
             read = trx_totals(path)
             if read is None:
                 continue
@@ -541,11 +589,12 @@ def cmd_report(args):
                     totals[assembly][key] += entry[key]
             else:
                 totals[assembly] = entry
+        portability = portability_rows(paths)
     except (ET.ParseError, ValueError) as error:
         # Recorded as the outcome, so the summary job fails the backend instead of trusting partial totals.
         print(f"::error title=GPU full-suite shards::{error}")
         totals, outcome = {}, f"unreadable TRX ({outcome})"
-    report = {"backend": backend, "shard": shard, "outcome": outcome, "assemblies": totals}
+    report = {"backend": backend, "shard": shard, "outcome": outcome, "assemblies": totals, "portability": portability}
     Path(out_path).write_text(json.dumps(report, indent=1, sort_keys=True))
     print(json.dumps(report, indent=1, sort_keys=True))
 
@@ -565,9 +614,10 @@ def solution_test_projects(solution):
 
 def cmd_summarize(args):
     backend, reports_dir, solution, *options = args
-    metal_candidate = options == ["--metal-candidate"] and backend == "metal-native"
-    if options and not metal_candidate:
-        fail("Only the Metal candidate can use the headless comparison shard census")
+    metal_candidate = "--metal-candidate" in options
+    portability = "--portability" in options
+    if set(options) - {"--metal-candidate", "--portability"} or ((metal_candidate or portability) and backend != "metal-native"):
+        fail("Only Metal can use the candidate census or the portability fixtures")
     expected_shards = [name for name in shards(backend) if not metal_candidate or not name.startswith("projects-")]
     reports = {}
     for path in sorted(Path(reports_dir).rglob("*.json")):
@@ -617,6 +667,14 @@ def cmd_summarize(args):
     for name in sorted(set(where) - set(expected)):
         print(f"::warning title=GPU full-suite shards::{name} ran on {', '.join(where[name])} but is not a "
               f"test project in {solution}")
+    if portability:
+        counts = {name: [0, 0] for name in PORTABILITY}
+        for report in reports.values():
+            for name, (passed, other) in report.get("portability", {}).items():
+                if name in counts:
+                    counts[name][0] += passed
+                    counts[name][1] += other
+        errors.extend(portability_errors(counts, "full"))
 
     rows = [f"### {backend} full suite across {len(expected_shards)} shards", "",
             "| assembly | shards | total | passed | failed | skipped |", "| --- | --- | --- | --- | --- | --- |"]
@@ -700,6 +758,7 @@ COMMANDS = {
     "check-render": cmd_check_render,
     "report": cmd_report,
     "summarize": cmd_summarize,
+    "portability": cmd_portability,
 }
 
 if __name__ == "__main__":

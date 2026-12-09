@@ -7,8 +7,8 @@
 
 namespace khaoz::render {
 
-khaoz_status recorded_frame_diagnostics::copy(recorded_diagnostics_copy output, khaoz_render_refusal& refusal,
-                                              std::span<const recorded_diagnostic_reader> readers) const noexcept {
+khaoz_status recorded_frame_diagnostics::copy(recorded_diagnostics_copy output,
+                                              khaoz_render_refusal& refusal) const noexcept {
     output.size = 0;
     refusal.descriptor_value = output.kind;
     if (!recorded) {

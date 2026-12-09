@@ -13,3 +13,5 @@ render.Cpu.RecordingSlots
 render.Cpu.OutputLayout
 render.Device.TargetPipelines
 render.Device.MaterialGenerations
+render.Cpu.RigidBindingTable
+render.Device.RecordingPass

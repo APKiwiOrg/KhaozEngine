@@ -199,6 +199,8 @@ struct texture_desc {
     uint32_t array_layers{1};
     uint32_t sample_count{1};
     bool is_array{};
+
+    bool operator==(const texture_desc&) const = default;
 };
 
 struct texture_region {
@@ -263,17 +265,23 @@ struct resource_binding {
     token resource;
     uint32_t offset{};
     uint32_t range_bytes{};
+
+    bool operator==(const resource_binding&) const = default;
 };
 
 struct vertex_stream {
     uint32_t stride;
     uint32_t instance_step{};
+
+    bool operator==(const vertex_stream&) const = default;
 };
 
 struct vertex_attribute {
     uint32_t stream;
     uint32_t offset;
     vertex_format format;
+
+    bool operator==(const vertex_attribute&) const = default;
 };
 
 using color = std::array<float, 4>;
@@ -287,6 +295,8 @@ struct color_attachment {
     blend_factor source_alpha{blend_factor::one};
     blend_factor destination_alpha{blend_factor::zero};
     blend_operation alpha_operation{blend_operation::add};
+
+    bool operator==(const color_attachment&) const = default;
 };
 
 struct depth_attachment {
@@ -294,6 +304,8 @@ struct depth_attachment {
     bool test{};
     bool write{};
     compare comparison{compare::always};
+
+    bool operator==(const depth_attachment&) const = default;
 };
 
 struct pipeline_desc {

@@ -32,32 +32,23 @@ struct pipelines_fixture {
         ok(programs.register_programs(&request, nullptr, 0, refusal));
     }
 
-    const frame_pipeline& pipeline(frame_pipeline_request request, uint32_t samples = 1) {
-        const std::array colors{gfx::color_attachment{request.output.color}};
+    const frame_pipeline& pipeline(frame_pipeline_request request, gfx::pixel_format format, uint32_t samples = 1) {
+        const std::array colors{gfx::color_attachment{format}};
         return cache.ensure(gpu, programs, resources, request, {.colors = colors, .sample_count = samples});
     }
 };
 
-struct target_bindings_fixture {
-    gfx::owned_handle<gfx::object_kind::sampler> sampler;
-    gfx::owned_handle<gfx::object_kind::buffer> buffer;
-    gfx::owned_handle<gfx::object_kind::resource_layout> tone;
-    gfx::owned_handle<gfx::object_kind::resource_layout> edge;
+gfx::framebuffer_handle scene_framebuffer(frame_targets& targets) {
+    std::array<gfx::texture_handle, frame_target_layout::max_color_count> colors{};
+    const auto attachments = targets.layout().opaque_colors();
+    std::ranges::transform(attachments, colors.begin(), [&](auto target) { return targets.attachment(target); });
+    return targets.framebuffer(std::span{colors}.first(attachments.size()), targets.attachment(frame_target::depth));
+}
 
-    explicit target_bindings_fixture(gfx::device gpu)
-        : sampler(gpu.create_sampler({})), buffer(gpu.create_buffer(16, gfx::buffer_usage::uniform)),
-          tone(gpu.create_layout(std::array{image, sampling, uniform})),
-          edge(gpu.create_layout(std::array{image, image, image, sampling, uniform})) {}
-
-    frame_target_bindings bindings() const {
-        const gfx::resource_binding data{buffer.borrow().id(), 0, 16};
-        return {tone.borrow(), edge.borrow(), tone.borrow(), data, data, data, sampler.borrow(), sampler.borrow()};
-    }
-
-    static constexpr gfx::layout_element image{gfx::resource_kind::sampled_texture, gfx::shader_stage::fragment};
-    static constexpr gfx::layout_element sampling{gfx::resource_kind::sampler, gfx::shader_stage::fragment};
-    static constexpr gfx::layout_element uniform{gfx::resource_kind::uniform_buffer, gfx::shader_stage::fragment};
-};
+gfx::framebuffer_handle scene_color_alias(frame_targets& targets) {
+    return targets.framebuffer(std::array{targets.attachment(frame_target::color)},
+                               targets.attachment(frame_target::depth));
+}
 
 auto shader_with_second_set(uint32_t slot) {
     auto words = draw_shader_words;
@@ -103,23 +94,22 @@ TEST_SUITE("RenderTargetPipelines") {
         headless host;
         {
             const gfx::device gpu{gfx::device_handle{host.id}};
-            const target_bindings_fixture sets{gpu};
             frame_target_cache cache;
-            const auto& first = cache.ensure(gpu, p1_key, sets.bindings());
+            auto& first = cache.ensure(gpu, p1_key);
             const auto generation = first.generation();
-            const auto opaque = first.opaque().id();
-            const auto alias = first.color_depth().id();
-            CHECK(cache.ensure(gpu, p1_key, sets.bindings()).opaque().id() == opaque);
+            const auto opaque = scene_framebuffer(first).id();
+            const auto alias = scene_color_alias(first).id();
+            CHECK(scene_framebuffer(cache.ensure(gpu, p1_key)).id() == opaque);
 
             auto key = p1_key;
             key.output.color = rgba8;
             key.output.motion = true;
             key.output.lit_visibility = true;
             key.output.ambient = true;
-            const auto& changed = cache.ensure(gpu, key, sets.bindings());
+            auto& changed = cache.ensure(gpu, key);
             CHECK(changed.generation() > generation);
-            CHECK(changed.opaque().id() != opaque);
-            CHECK(changed.color_depth().id() != alias);
+            CHECK(scene_framebuffer(changed).id() != opaque);
+            CHECK(scene_color_alias(changed).id() != alias);
             constexpr std::array expected{frame_target::color,  frame_target::normal,         frame_target::depth_color,
                                           frame_target::motion, frame_target::lit_visibility, frame_target::ambient};
             CHECK(std::ranges::equal(changed.layout().opaque_colors(), expected));
@@ -127,13 +117,13 @@ TEST_SUITE("RenderTargetPipelines") {
 
             const auto changed_generation = changed.generation();
             ++key.width;
-            const auto resized_generation = cache.ensure(gpu, key, sets.bindings()).generation();
+            const auto resized_generation = cache.ensure(gpu, key).generation();
             CHECK(resized_generation > changed_generation);
 
             key.output.motion = false;
             key.output.ambient = false;
             key.output.samples = 4;
-            const auto& multisample = cache.ensure(gpu, key, sets.bindings());
+            const auto& multisample = cache.ensure(gpu, key);
             CHECK(multisample.generation() > resized_generation);
             CHECK(multisample.layout().describe(frame_target::color).sample_count == 4);
             CHECK(multisample.layout().describe(frame_target::ping_a).sample_count == 1);
@@ -154,15 +144,14 @@ TEST_SUITE("RenderTargetPipelines") {
             const std::array rows{program.record, other};
             context.register_rows(rows);
 
-            frame_pipeline_request request{program.id, program.variant, {.color = rgba8}};
-            const auto first = context.pipeline(request).pipeline().id();
-            CHECK(context.pipeline(request).pipeline().id() == first);
-            CHECK(context.pipeline(request, 4).pipeline().id() != first);
+            frame_pipeline_request request{program.id, program.variant};
+            const auto first = context.pipeline(request, rgba8).pipeline().id();
+            CHECK(context.pipeline(request, rgba8).pipeline().id() == first);
+            CHECK(context.pipeline(request, rgba8, 4).pipeline().id() != first);
             request.variant = alternate;
-            CHECK(context.pipeline(request).pipeline().id() != first);
+            CHECK(context.pipeline(request, rgba8).pipeline().id() != first);
             request.variant = program.variant;
-            request.output.color = rgba16;
-            CHECK(context.pipeline(request).pipeline().id() != first);
+            CHECK(context.pipeline(request, rgba16).pipeline().id() != first);
         }
         host.verify_and_close();
     }
@@ -188,13 +177,17 @@ TEST_SUITE("RenderTargetPipelines") {
             program.record.binding_count = 2;
             context.register_rows(std::span{&program.record, 1});
 
-            const auto& pipeline = context.pipeline({program.id, program.variant, {.color = rgba8}});
+            const auto& pipeline = context.pipeline({program.id, program.variant}, rgba8);
             const auto first_buffer = context.gpu.create_buffer(16, gfx::buffer_usage::uniform);
             const auto second_buffer = context.gpu.create_buffer(16, gfx::buffer_usage::uniform);
-            const auto first_set = context.gpu.create_set(
-                pipeline.layout(0), std::array{gfx::resource_binding{first_buffer.borrow().id(), 0, 16}});
-            const auto second_set = context.gpu.create_set(
-                pipeline.layout(slot), std::array{gfx::resource_binding{second_buffer.borrow().id(), 0, 16}});
+            frame_target_cache targets;
+            auto& target_sets = targets.ensure(context.gpu, p1_key);
+            const auto first_set =
+                target_sets.resource_set("fixture.uniform", pipeline.layout(0),
+                                         std::array{gfx::resource_binding{first_buffer.borrow().id(), 0, 16}});
+            const auto second_set =
+                target_sets.resource_set("fixture.uniform", pipeline.layout(slot),
+                                         std::array{gfx::resource_binding{second_buffer.borrow().id(), 0, 16}});
             constexpr gfx::texture_desc image{3, 3, rgba8, gfx::texture_usage::render_target};
             const auto texture = context.gpu.create_texture(image);
             const auto target = context.gpu.create_framebuffer(std::array{texture.borrow()});
@@ -206,8 +199,7 @@ TEST_SUITE("RenderTargetPipelines") {
             recording.update_buffer(first_buffer.borrow(), 0, std::as_bytes(std::span{first}));
             recording.update_buffer(second_buffer.borrow(), 0, std::as_bytes(std::span{second_color}));
             recording.set_framebuffer(target.borrow());
-            const std::array sets{gfx::graphics_set_binding{0, first_set.borrow()},
-                                  gfx::graphics_set_binding{slot, second_set.borrow()}};
+            const std::array sets{gfx::graphics_set_binding{0, first_set}, gfx::graphics_set_binding{slot, second_set}};
             pipeline.bind(recording, sets);
             recording.draw(3);
             recording.end();

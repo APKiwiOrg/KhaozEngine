@@ -81,6 +81,7 @@ std::span<const std::byte> byte_span(const void* data, uint32_t bytes) {
 void asset_store::initialize() {
     supports_anisotropy_ = gpu_.supports_sampler_anisotropy();
     material_sampler_ = create_material_sampler(anisotropy_);
+    material_set_generation_ = {asset_generation_, rigid_.bindings().generation()};
 }
 
 void asset_store::abandon() noexcept {
@@ -153,7 +154,7 @@ resource_token asset_store::create_material(const khaoz_assets_material_desc& de
         albedo = require_entry(textures_, desc.albedo, KHAOZ_ASSETS_TEXTURE);
     const auto token = next_token(KHAOZ_ASSETS_MATERIAL);
     auto set = create_material_set(desc.albedo, sampler_or_linear(material_sampler_));
-    const material_generations generation{target_generation_, asset_generation_, rigid_.bindings().generation()};
+    const material_generations generation{asset_generation_, rigid_.bindings().generation()};
     materials_.emplace(token, material_entry{std::move(set), desc.albedo, desc.alpha_cutoff, generation});
     if (albedo != textures_.end())
         ++albedo->second.references;
@@ -248,12 +249,13 @@ resource_token asset_store::set_anisotropy(int32_t requested) {
         for (auto& [material, replacement] : replacements) {
             old.sets[index++] = std::move(material->set);
             material->set = std::move(replacement);
-            material->generation = {target_generation_, asset_generation_ + 1, rigid_.bindings().generation()};
+            material->generation = {asset_generation_ + 1, rigid_.bindings().generation()};
         }
     }
 
     if (changed) {
         ++asset_generation_;
+        material_set_generation_.assets = asset_generation_;
         for (auto& [_, material] : materials_)
             if (material.albedo == 0)
                 material.generation.assets = asset_generation_;

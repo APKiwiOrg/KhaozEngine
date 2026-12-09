@@ -2,7 +2,6 @@
 
 #include "asset_store.hpp"
 #include "frame_recording.hpp"
-#include "recorded_frame_diagnostics.hpp"
 
 namespace khaoz::render {
 
@@ -13,7 +12,6 @@ struct renderer_state {
     rigid_resources rigid{gpu, resources};
     asset_store assets{gpu, programs, rigid};
     frame_recording recording;
-    recorded_frame_diagnostics diagnostics;
 
     explicit renderer_state(const khaoz_render_renderer_desc& desc)
         : gpu(gfx::device_handle{desc.device}),

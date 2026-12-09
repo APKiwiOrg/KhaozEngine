@@ -262,9 +262,11 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
         const auto& shape = frame_packet_blocks[slot];
         const auto& block = ranges[slot].block;
         const auto payload = std::as_bytes(std::span{bytes + block.offset, block.size});
-        shape.read(frame, payload);
+        shape.payload.read(frame, payload);
         digest = hash_block(digest, shape.kind, payload);
     }
+    frame.results.rigid_instance_count =
+        static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));
     frame.results.packet_digest = digest;
     frame.results.block_count = header.block_count;
     return true;

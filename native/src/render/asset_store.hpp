@@ -33,7 +33,7 @@ class asset_store {
     void initialize();
     void abandon() noexcept;
     void clear_completed() noexcept;
-    void ensure_material_sets(uint64_t target_generation);
+    void ensure_material_sets();
     resource_token create_texture(const khaoz_assets_texture_desc& desc);
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
@@ -58,7 +58,6 @@ class asset_store {
     };
 
     struct material_generations {
-        uint64_t targets;
         uint64_t assets;
         uint64_t bindings;
 
@@ -103,9 +102,8 @@ class asset_store {
     rigid_resources& rigid_;
     bool supports_anisotropy_{};
     int32_t anisotropy_{16};
-    uint64_t target_generation_{};
     uint64_t asset_generation_{};
-    uint64_t material_binding_generation_{};
+    material_generations material_set_generation_{};
     sampler_owner material_sampler_;
     std::map<resource_token, texture_entry> textures_;
     std::map<resource_token, material_entry> materials_;

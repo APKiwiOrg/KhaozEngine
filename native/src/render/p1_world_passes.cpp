@@ -1,0 +1,186 @@
+#include "p1_recording_passes.hpp"
+
+#include "renderer_state.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace khaoz::render {
+namespace {
+
+using enum frame_target;
+using enum gfx::vertex_format;
+
+constexpr std::array rigid_writes{recording_target{color}, recording_target{normal}, recording_target{depth_color},
+                                  recording_target{depth}};
+constexpr std::array starfield_reads{recording_target{color}, recording_target{depth}};
+constexpr std::array starfield_writes{recording_target{color}};
+constexpr std::array scene_color{color};
+constexpr std::array rigid_streams{gfx::vertex_stream{64}, gfx::vertex_stream{128, 1}};
+constexpr std::array<gfx::vertex_attribute, 15> rigid_attributes{{
+    {0, 0, float3},
+    {0, 12, float3},
+    {0, 24, float4},
+    {0, 40, float2},
+    {0, 48, float4},
+    {1, 0, float4},
+    {1, 16, float4},
+    {1, 32, float4},
+    {1, 48, float4},
+    {1, 64, float4},
+    {1, 80, float4},
+    {1, 96, float4},
+    {1, 112, float1},
+    {1, 116, float2},
+    {1, 124, float1},
+}};
+
+void enable_depth(gfx::pipeline_desc& pipeline, gfx::compare comparison, bool write) {
+    if (!pipeline.depth)
+        throw std::invalid_argument("A depth-tested frame pipeline needs a depth attachment");
+    pipeline.depth->test = true;
+    pipeline.depth->write = write;
+    pipeline.depth->comparison = comparison;
+}
+
+} // namespace
+
+void p1_vertex_buffer::ensure(gfx::device gpu, uint32_t count) {
+    if (count <= capacity)
+        return;
+    const uint32_t limit = UINT32_MAX / stride;
+    if (count > limit)
+        throw std::length_error("The vertex data exceeds the GPU buffer size limit");
+    const auto grown = static_cast<uint32_t>(std::min(uint64_t{capacity} * 2, uint64_t{limit}));
+    const auto next = std::max({count, minimum, grown});
+    storage = gpu.create_buffer(next * stride, gfx::buffer_usage::vertex);
+    capacity = next;
+}
+
+void p1_frame_upload::prepare(pass_context& context) {
+    const auto gpu = context.renderer.gpu;
+    edge.ensure(gpu);
+    tone.ensure(gpu);
+    blit.ensure(gpu);
+    instances.ensure(gpu, static_cast<uint32_t>(context.frame.images.rigid.images.size()));
+}
+
+void p1_frame_upload::record(pass_context& context) {
+    const auto& images = context.frame.images;
+    upload(context.commands, edge.buffer(), images.edge);
+    upload(context.commands, tone.buffer(), images.tone);
+    upload(context.commands, blit.buffer(), images.final);
+    if (!images.rigid.images.empty())
+        upload(context.commands, instances.storage.borrow(), images.rigid.images);
+}
+
+void p1_frame_upload::abandon() noexcept {
+    edge.abandon();
+    tone.abandon();
+    blit.abandon();
+    instances.storage.abandon();
+}
+
+pass_access p1_opaque::access(const pass_context&) const { return {.writes = rigid_writes}; }
+
+void p1_opaque::prepare(pass_context& context) {
+    const auto& layout = context.targets.layout();
+    const frame_outputs outputs{layout, layout.opaque_colors(), true};
+    gfx::pipeline_desc desc{.streams = rigid_streams, .attributes = rigid_attributes};
+    outputs.apply(desc);
+    enable_depth(desc, gfx::compare::less_equal, true);
+    auto& renderer = context.renderer;
+    pipeline_ = &context.pipeline({"model.rigid", {}}, desc, renderer.rigid.layout(renderer.programs));
+
+    std::array<gfx::texture_handle, frame_target_layout::max_color_count> colors{};
+    std::ranges::transform(layout.opaque_colors(), colors.begin(),
+                           [&](auto kind) { return context.targets.attachment(kind); });
+    framebuffer_ = context.targets.framebuffer(std::span{colors}.first(layout.opaque_colors().size()),
+                                               context.targets.attachment(depth));
+    renderer.assets.ensure_material_sets();
+}
+
+void p1_opaque::record(pass_context& context) {
+    const auto& frame = context.frame;
+    const auto& commands = context.commands;
+    auto& result = context.result;
+    const auto& images = frame.images;
+    commands.set_framebuffer(framebuffer_);
+    const auto& clear = frame.post.clear_color;
+    const auto attachment_count = context.targets.layout().opaque_colors().size();
+    for (uint32_t attachment = 0; attachment < attachment_count; ++attachment)
+        commands.clear_color(attachment, {clear[0], clear[1], clear[2], 0.0F});
+    commands.clear_depth(1.0F);
+    upload(commands, context.renderer.rigid.frame_uniform(), images.model);
+    commands.set_pipeline(pipeline_->pipeline());
+    ++result.recorded_pass_count;
+    result.culled_rigid_instance_count = images.rigid.culled_count;
+    result.shadow_only_rigid_instance_count = images.rigid.shadow_only_count;
+    result.visible_rigid_instance_count =
+        frame.results.rigid_instance_count - images.rigid.culled_count - images.rigid.shadow_only_count;
+    result.rigid_instance_upload_bytes = static_cast<uint32_t>(images.rigid.images.size() * sizeof(rigid_image));
+    draw_rigid(context);
+    result.recorded_draw_count = result.scene_draw_count;
+}
+
+void p1_opaque::draw_rigid(pass_context& context) const {
+    const auto& instances = context.frame.images.rigid;
+    const auto& commands = context.commands;
+    auto& result = context.result;
+    for (const auto& run : instances.runs) {
+        if (run.count == 0)
+            continue;
+        const auto mesh = context.renderer.assets.mesh_for_packet(run.mesh_key);
+        if (!mesh)
+            continue;
+        const auto visible = std::span{instances.main_pass}.subspan(run.start, run.count);
+        if (std::ranges::none_of(visible, [](auto bit) { return bit != 0; }))
+            continue;
+        commands.set_resource_set(0, mesh->material_set);
+        commands.set_vertex_buffer(0, mesh->vertices);
+        commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
+        commands.set_index_buffer(mesh->indices, mesh->index_format);
+        uint32_t start = 0;
+        while (start < run.count) {
+            while (start < run.count && visible[start] == 0)
+                ++start;
+            uint32_t end = start;
+            while (end < run.count && visible[end] != 0)
+                ++end;
+            if (start != end) {
+                const auto count = end - start;
+                commands.draw_indexed(mesh->index_count, count, 0, 0, run.start + start);
+                ++result.scene_draw_count;
+                result.drawn_rigid_instance_count += count;
+                result.rigid_triangle_count += uint64_t{mesh->index_count / 3U} * count;
+            }
+            start = end;
+        }
+    }
+}
+
+pass_access p1_starfield::access(const pass_context& context) const {
+    return {starfield_reads, starfield_writes, context.frame.images.has_starfield};
+}
+
+void p1_starfield::prepare(pass_context& context) {
+    auto& targets = context.targets;
+    const frame_outputs outputs{targets.layout(), scene_color, true};
+    auto desc = post_pipeline(outputs);
+    enable_depth(desc, gfx::compare::equal, false);
+    pipeline_ = &context.pipeline({"sky.starfield", {}}, desc);
+    uniform_.ensure(context.renderer.gpu);
+    framebuffer_ = targets.framebuffer(std::array{targets.attachment(color)}, targets.attachment(depth));
+    set_ = targets.resource_set("sky.starfield", pipeline_->layout(0), std::array{uniform_.binding()});
+}
+
+void p1_starfield::record(pass_context& context) {
+    upload(context.commands, uniform_.buffer(), context.frame.images.starfield);
+    context.commands.set_framebuffer(framebuffer_);
+    fullscreen(context.commands, *pipeline_, set_);
+    ++context.result.recorded_pass_count;
+    ++context.result.recorded_draw_count;
+    ++context.result.scene_draw_count;
+}
+
+} // namespace khaoz::render

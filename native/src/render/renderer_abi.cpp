@@ -409,7 +409,7 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
             khaoz_render_refusal details{};
             details.renderer = renderer;
             details.device = entry.device;
-            const auto status = entry.state->diagnostics.copy(
+            const auto status = entry.state->recording.diagnostics().copy(
                 {.destination = destination, .capacity = capacity, .kind = kind, .size = *size}, details);
             if (status != KHAOZ_OK && refusal != nullptr)
                 *refusal = details;
@@ -454,7 +454,6 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
                 *results = entry.state->recording.record(*entry.state, entry.frame,
                                                          khaoz::render::gfx::command_handle{commands},
                                                          khaoz::render::gfx::framebuffer_handle{target});
-                entry.state->diagnostics.recorded = true;
                 return KHAOZ_OK;
             } catch (const khaoz::render::gfx::error& failure) {
                 details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;

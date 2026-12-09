@@ -5,7 +5,7 @@
 #include "program_table.hpp"
 
 #include <exception>
-#include <tuple>
+#include <list>
 
 namespace khaoz::render {
 
@@ -39,7 +39,6 @@ class frame_program_failure final : public std::exception {
 struct frame_pipeline_request {
     std::string_view id;
     std::string_view variant;
-    frame_output_signature output;
 };
 
 class frame_pipeline {
@@ -68,29 +67,22 @@ class frame_pipeline_cache {
     void abandon() noexcept;
 
   private:
-    struct key {
-        std::string id;
+    struct entry {
+        entry(gfx::device gpu, program_table& programs, const resource_registry& resources,
+              frame_pipeline_request request, const gfx::pipeline_desc& description, gfx::layout_handle set_zero);
+        [[nodiscard]] bool matches(std::string_view variant, const gfx::pipeline_desc& description,
+                                   gfx::layout_handle set_zero) const;
+
         std::string variant;
-        frame_output_signature output;
-        uint32_t samples;
+        std::vector<gfx::vertex_stream> streams;
+        std::vector<gfx::vertex_attribute> attributes;
+        std::vector<gfx::color_attachment> colors;
+        gfx::pipeline_desc description;
+        gfx::layout_handle set_zero;
+        frame_pipeline pipeline;
     };
 
-    struct key_less {
-        using is_transparent = void;
-        using key_view = std::tuple<std::string_view, std::string_view, frame_output_signature, uint32_t>;
-
-        static key_view view(const key& value) { return {value.id, value.variant, value.output, value.samples}; }
-        bool operator()(const key& left, const key& right) const { return view(left) < view(right); }
-        bool operator()(const key& left, const key_view& right) const { return view(left) < right; }
-        bool operator()(const key_view& left, const key& right) const { return left < view(right); }
-    };
-
-    std::map<key, frame_pipeline, key_less> entries_;
+    std::map<std::string, std::list<entry>, std::less<>> entries_;
 };
-
-gfx::pipeline_desc rigid_pipeline(const frame_outputs& outputs);
-gfx::pipeline_desc starfield_pipeline(const frame_outputs& outputs);
-gfx::pipeline_desc post_pipeline(const frame_outputs& outputs);
-gfx::pipeline_desc line_pipeline(const frame_outputs& outputs);
 
 } // namespace khaoz::render

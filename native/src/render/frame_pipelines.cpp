@@ -3,33 +3,11 @@
 #include "gfx/recorder.hpp"
 
 #include <algorithm>
-#include <stdexcept>
+#include <bit>
+#include <tuple>
 
 namespace khaoz::render {
 namespace {
-
-using enum gfx::vertex_format;
-
-constexpr std::array rigid_streams{gfx::vertex_stream{64}, gfx::vertex_stream{128, 1}};
-constexpr std::array<gfx::vertex_attribute, 15> rigid_attributes{{
-    {0, 0, float3},
-    {0, 12, float3},
-    {0, 24, float4},
-    {0, 40, float2},
-    {0, 48, float4},
-    {1, 0, float4},
-    {1, 16, float4},
-    {1, 32, float4},
-    {1, 48, float4},
-    {1, 64, float4},
-    {1, 80, float4},
-    {1, 96, float4},
-    {1, 112, float1},
-    {1, 116, float2},
-    {1, 124, float1},
-}};
-constexpr std::array line_streams{gfx::vertex_stream{28}};
-constexpr std::array<gfx::vertex_attribute, 2> line_attributes{{{0, 0, float3}, {0, 12, float4}}};
 
 std::vector<std::vector<gfx::layout_element>> reflect_layouts(std::span<const gfx::shader_binding> bindings) {
     constexpr uint32_t graphics_set_slots = 32;
@@ -54,12 +32,10 @@ std::vector<std::vector<gfx::layout_element>> reflect_layouts(std::span<const gf
     return sets;
 }
 
-void enable_depth(gfx::pipeline_desc& pipeline, gfx::compare comparison, bool write) {
-    if (!pipeline.depth)
-        throw std::invalid_argument("A depth-tested frame pipeline needs a depth attachment");
-    pipeline.depth->test = true;
-    pipeline.depth->write = write;
-    pipeline.depth->comparison = comparison;
+auto pipeline_settings(const gfx::pipeline_desc& desc) {
+    return std::tuple{
+        desc.depth, desc.sample_count, desc.primitives, desc.cull,
+        desc.fill,  desc.winding,      desc.depth_clip, std::bit_cast<std::array<uint32_t, 4>>(desc.blend_constant)};
 }
 
 } // namespace
@@ -137,50 +113,44 @@ void frame_pipeline::abandon() noexcept {
         layout.abandon();
 }
 
+frame_pipeline_cache::entry::entry(gfx::device gpu, program_table& programs, const resource_registry& resources,
+                                   frame_pipeline_request request, const gfx::pipeline_desc& desc,
+                                   gfx::layout_handle shared_layout)
+    : variant(request.variant), streams(desc.streams.begin(), desc.streams.end()),
+      attributes(desc.attributes.begin(), desc.attributes.end()), colors(desc.colors.begin(), desc.colors.end()),
+      description(desc), set_zero(shared_layout), pipeline(gpu, programs, resources, request, desc, shared_layout) {
+    description.program = {};
+    description.layouts = {};
+    description.streams = {};
+    description.attributes = {};
+    description.colors = {};
+}
+
+bool frame_pipeline_cache::entry::matches(std::string_view requested_variant, const gfx::pipeline_desc& desc,
+                                          gfx::layout_handle shared_layout) const {
+    return variant == requested_variant && set_zero.id() == shared_layout.id() &&
+           pipeline_settings(description) == pipeline_settings(desc) && std::ranges::equal(colors, desc.colors) &&
+           std::ranges::equal(streams, desc.streams) && std::ranges::equal(attributes, desc.attributes);
+}
+
 const frame_pipeline& frame_pipeline_cache::ensure(gfx::device gpu, program_table& programs,
                                                    const resource_registry& resources, frame_pipeline_request request,
                                                    const gfx::pipeline_desc& description, gfx::layout_handle set_zero) {
-    const key_less::key_view view{request.id, request.variant, request.output, description.sample_count};
-    const auto entry = entries_.lower_bound(view);
-    if (entry != entries_.end() && !key_less{}(view, entry->first))
-        return entry->second;
-    return entries_
-        .try_emplace(
-            entry, key{std::string{request.id}, std::string{request.variant}, request.output, description.sample_count},
-            gpu, programs, resources, request, description, set_zero)
-        ->second;
+    auto group = entries_.lower_bound(request.id);
+    if (group == entries_.end() || group->first != request.id)
+        group = entries_.try_emplace(group, std::string{request.id});
+    auto& variants = group->second;
+    const auto entry = std::ranges::find_if(
+        variants, [&](const auto& candidate) { return candidate.matches(request.variant, description, set_zero); });
+    if (entry != variants.end())
+        return entry->pipeline;
+    return variants.emplace_back(gpu, programs, resources, request, description, set_zero).pipeline;
 }
 
 void frame_pipeline_cache::abandon() noexcept {
-    for (auto& [_, pipeline] : entries_)
-        pipeline.abandon();
-}
-
-gfx::pipeline_desc rigid_pipeline(const frame_outputs& outputs) {
-    gfx::pipeline_desc description{.streams = rigid_streams, .attributes = rigid_attributes};
-    outputs.apply(description);
-    enable_depth(description, gfx::compare::less_equal, true);
-    return description;
-}
-
-gfx::pipeline_desc starfield_pipeline(const frame_outputs& outputs) {
-    auto description = post_pipeline(outputs);
-    enable_depth(description, gfx::compare::equal, false);
-    return description;
-}
-
-gfx::pipeline_desc post_pipeline(const frame_outputs& outputs) {
-    gfx::pipeline_desc description{.depth_clip = false};
-    outputs.apply(description);
-    return description;
-}
-
-gfx::pipeline_desc line_pipeline(const frame_outputs& outputs) {
-    auto description = post_pipeline(outputs);
-    description.streams = line_streams;
-    description.attributes = line_attributes;
-    description.primitives = gfx::topology::line_list;
-    return description;
+    for (auto& [_, variants] : entries_)
+        for (auto& entry : variants)
+            entry.pipeline.abandon();
 }
 
 } // namespace khaoz::render

@@ -6,24 +6,27 @@ add_library(khaoz_render_objects OBJECT
     asset_store.cpp
     assets_abi.cpp
     frame_feature_admission.cpp
-    frame_packet.cpp
-    frame_packers.cpp
     frame_output_signature.cpp
+    frame_packers.cpp
+    frame_packet.cpp
     frame_pipelines.cpp
     frame_recording.cpp
     frame_recording_passes.cpp
     frame_targets.cpp
-    rigid_packer.cpp
+    gfx/device.cpp
+    gfx/readback.cpp
+    gfx/recorder.cpp
     material_sets.cpp
+    p1_display_lines.cpp
+    p1_post_passes.cpp
+    p1_world_passes.cpp
     program_table.cpp
     recorded_frame_diagnostics.cpp
     renderer_abi.cpp
     resource_registry.cpp
     rigid_binding_table.cpp
-    rigid_resources.cpp
-    gfx/device.cpp
-    gfx/readback.cpp
-    gfx/recorder.cpp)
+    rigid_packer.cpp
+    rigid_resources.cpp)
 if(MSVC)
     set(render_packer_fp /fp:precise)
 else()
@@ -37,14 +40,17 @@ target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_rend
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE
-        "${PROJECT_SOURCE_DIR}/tests/test_render_recording_slots.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_assets.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_render_renderer.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_render_packers.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_render_programs.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_packers.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_programs.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_recording_pass.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_recording_slots.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_renderer.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_rigid_binding_table.cpp")
 
     add_executable(khaoz_render_frame_storage_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
@@ -55,7 +61,8 @@ if(BUILD_TESTING)
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
 
     khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)
-    khaoz_add_doctest(render.Cpu.OutputLayout 2 --test-suite=RenderOutputLayout)
+    khaoz_add_doctest(render.Cpu.OutputLayout 1 --test-suite=RenderOutputLayout)
+    khaoz_add_doctest(render.Cpu.RigidBindingTable 2 --test-suite=RenderRigidBindingTable)
     khaoz_add_doctest(render.Cpu.Packers 6 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
 
@@ -67,12 +74,13 @@ if(BUILD_TESTING)
 
         khaoz_add_doctest(render.Device.TargetPipelines 3 ${portable} --test-suite=RenderTargetPipelines)
         khaoz_add_doctest(render.Device.MaterialGenerations 1 ${portable} --test-suite=RenderMaterialGenerations)
-        set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations PROPERTIES LABELS gpu-driver)
+        khaoz_add_doctest(render.Device.RecordingPass 2 ${portable} --test-suite=RenderRecordingPass)
+        set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass PROPERTIES LABELS gpu-driver)
 
         khaoz_add_doctest(render.Device.Assets 11 ${portable} --test-suite=RenderAssets)
         set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
-        khaoz_add_doctest(render.Device.FramePacket 14 ${portable} --test-suite=RenderPacket)
+        khaoz_add_doctest(render.Device.FramePacket 15 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 1 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-case=DestroyReleasesPreparedFrameAllocations)
         khaoz_add_doctest(render.Device.Gfx 5 ${portable} --test-suite=RenderGfx)

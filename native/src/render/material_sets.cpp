@@ -7,9 +7,9 @@ asset_store::set_owner asset_store::create_material_set(resource_token albedo, g
     return rigid_.create_set(programs_, texture, sampler);
 }
 
-void asset_store::ensure_material_sets(uint64_t target_generation) {
-    const material_generations generation{target_generation, asset_generation_, rigid_.bindings().generation()};
-    if (target_generation_ == generation.targets && material_binding_generation_ == generation.bindings)
+void asset_store::ensure_material_sets() {
+    const material_generations generation{asset_generation_, rigid_.bindings().generation()};
+    if (material_set_generation_ == generation)
         return;
 
     const auto sampler = sampler_or_linear(material_sampler_);
@@ -23,8 +23,7 @@ void asset_store::ensure_material_sets(uint64_t target_generation) {
         std::swap(material->set, replacement);
         material->generation = generation;
     }
-    target_generation_ = target_generation;
-    material_binding_generation_ = generation.bindings;
+    material_set_generation_ = generation;
 }
 
 } // namespace khaoz::render

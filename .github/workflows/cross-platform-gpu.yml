@@ -8,7 +8,8 @@
 #
 # GitHub-hosted runners are free for this public repository. The five concurrent macOS jobs
 # shared by the org make the full Metal suite a landing gate. PR runs keep the golden subset.
-# Push fallback runs use one full Metal job. Merge groups shard only Metal.
+# Push fallback runs use one full Metal job. Merge groups shard only Metal. A merge group that reuses a PR run
+# calls this workflow with legs: metal-native, so only the four Metal shards run.
 # Schedule and dispatch shard every full leg unless the run bakes or sets renderTestFilter.
 # Each sharded leg uses rest, render slices and named project shards:
 #   metal-native        rest + MapEditor.Tests + 2 render slices = 4 jobs
@@ -196,6 +197,10 @@ on:
       pr-stage-source:
         type: string
         required: true
+      legs:
+        description: 'One backend leg, or "all". A merge group that reuses a PR run asks for metal-native alone.'
+        type: string
+        default: all
   # Weekly full suite on all backends, including both Vulkan validation tiers.
   schedule:
     - cron: '0 18 * * 0'
@@ -361,8 +366,8 @@ jobs:
       - id: pick
         shell: bash
         env:
-          # Only a dispatch can choose. Every other trigger gets the whole matrix, as before.
-          WANT: ${{ github.event_name == 'workflow_dispatch' && inputs.legs || 'all' }}
+          # A dispatch or a Product CI call can choose. The schedule gets the whole matrix.
+          WANT: ${{ inputs.legs || 'all' }}
           RENDERER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderer || 'managed' }}
           METAL_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.metalImplementation || 'control' }}
           VULKAN_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.vulkanImplementation || 'control' }}

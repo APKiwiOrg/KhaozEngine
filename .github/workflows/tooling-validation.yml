@@ -34,6 +34,10 @@ on:
         description: Current or retained Product CI navigation stage.
         type: string
         default: ''
+      renderer-platforms:
+        description: JSON array of renderer runner images, empty for every row. A reused merge group asks for macos-26.
+        type: string
+        default: '[]'
 
 permissions:
   contents: read
@@ -71,6 +75,7 @@ jobs:
           PRODUCT_PR: ${{ inputs.product-pr }}
           PRODUCT_PR_SUITES: ${{ inputs.product-pr-suites }}
           PR_STAGE_SOURCE: ${{ inputs.pr-stage-source }}
+          RENDERER_PLATFORMS: ${{ inputs.renderer-platforms || '[]' }}
           SUITE: ${{ inputs.suite || 'renderer' }}
           REQUESTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
           CALL_SHA: ${{ inputs.ref }}
@@ -100,14 +105,17 @@ jobs:
               args+=(--changed-file "$RUNNER_TEMP/tooling-changed")
             fi
           fi
+          jq -e 'type == "array" and all(.[]; type == "string")' <<< "$RENDERER_PLATFORMS" > /dev/null
           for suite in renderer items nav coverage physics-trace; do
             matrix='{"include":[]}'
+            suite_args=("${args[@]}" --suite "$suite")
+            if [[ "$suite" == renderer ]]; then suite_args+=(--platforms "$RENDERER_PLATFORMS"); fi
             if [[ "$PRODUCT_PR" == true ]]; then
               if jq -e --arg suite "$suite" 'index($suite) != null' <<< "$PRODUCT_PR_SUITES" > /dev/null; then
-                matrix=$(python3 scripts/renderer-tooling-selection.py "${args[@]}" --suite "$suite")
+                matrix=$(python3 scripts/renderer-tooling-selection.py "${suite_args[@]}")
               fi
             elif [[ "$SELECTION_EVENT" == push || "$SELECTION_EVENT" == pull_request || "$SUITE" == "$suite" ]]; then
-              matrix=$(python3 scripts/renderer-tooling-selection.py "${args[@]}" --suite "$suite")
+              matrix=$(python3 scripts/renderer-tooling-selection.py "${suite_args[@]}")
             fi
             key=matrix
             if [[ "$suite" != renderer ]]; then key=$suite-matrix; fi

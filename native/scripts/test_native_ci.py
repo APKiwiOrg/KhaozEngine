@@ -443,8 +443,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             run_managed([project], root, root)
 
     def test_every_registered_managed_project_runs_in_one_product_job(self):
-        script = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
-        managed = script["managed_projects"]
+        managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             registry = root / "native/ci/managed-tests.txt"
@@ -456,9 +455,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             registry.write_text("Long.Tests/Long.Tests.csproj phsyics\n")
             with self.assertRaises(ValueError):
                 managed(root)
-        commands = re.findall(r"run-managed-tests\.py (.+)", WORKFLOW.read_text(encoding="utf-8"))
-        jobs = [command.partition(" --job ")[2] or "build" for command in commands]
-        self.assertCountEqual(jobs, script["JOBS"])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        build, physics = workflow.split("\n  native-build:\n", 1)[1].split("\n  native-physics:\n", 1)
+        for body, expected in ((build, ["build", "physics"]), (physics, ["physics"])):
+            commands = re.findall(r"run-managed-tests\.py (.+)", body)
+            self.assertEqual([command.partition(" --job ")[2] or "build" for command in commands], expected)
 
     def test_showcase_registration_requires_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]

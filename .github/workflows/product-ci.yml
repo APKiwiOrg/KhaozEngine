@@ -47,6 +47,7 @@ jobs:
       candidate: ${{ steps.plan.outputs.candidate }}
       native-domains: ${{ steps.native-domains.outputs.domains }}
       native-matrix: ${{ steps.native-recipe.outputs.matrix }}
+      native-physics-matrix: ${{ steps.native-recipe.outputs.physics-matrix }}
       native-llvm: ${{ steps.native-recipe.outputs.llvm }}
       pr-gpu: ${{ steps.plan.outputs.pr-gpu }}
       pr-terrain: ${{ steps.plan.outputs.pr-terrain }}
@@ -172,9 +173,13 @@ jobs:
         name: Read the native build recipe
         run: |
           matrix=$(python3 -B native/scripts/native_build_recipe.py shipping)
+          physics=$(jq -c '.include |= map(select(.runner | startswith("macos") | not))' <<< "$matrix")
           llvm=$(python3 -B native/scripts/native_build_recipe.py linux_verification)
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "llvm=$llvm" >> "$GITHUB_OUTPUT"
+          {
+            echo "matrix=$matrix"
+            echo "physics-matrix=$physics"
+            echo "llvm=$llvm"
+          } >> "$GITHUB_OUTPUT"
 
   linux:
     name: Linux x64 product
@@ -608,6 +613,11 @@ jobs:
       - name: 'Test: managed native'
         shell: bash
         run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
+      - name: 'Test: native physics'
+        # Few hosted macOS jobs can run at once, so macOS keeps these suites in its build.
+        if: runner.os == 'macOS'
+        shell: bash
+        run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" --job physics
       - name: 'Test: native Metal renderer programs'
         if: runner.os == 'macOS'
         shell: bash
@@ -637,7 +647,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.scope.outputs.native-matrix) }}
+      matrix: ${{ fromJSON(needs.scope.outputs.native-physics-matrix) }}
     env:
       RID: ${{ matrix.rid }}
     steps:

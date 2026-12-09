@@ -188,10 +188,10 @@ census proof exercises their refusal to pack a census build.
 
 Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
 and unsupported RID smokes. Each build tests the linked C ABI and the managed loader against its
-native artifact. The long physics suites then run against each RID's uploaded stage, so the jobs that
-wait for the stage start sooner. The physics job needs a second runner, so a busy macOS queue can cost
-more time than the split saves. The shipping recipe lives under `native/` and is part of the stage
-identity.
+native artifact. On Linux and Windows the long physics suites then run in their own job against the
+uploaded stage, so the jobs that wait for the stage start sooner. macOS runs them in its build, because
+few hosted macOS jobs can run at once and a second one waits for a runner. The shipping recipe lives
+under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 
 Linux product builds stage a verified host part when they include a physics test or a test project

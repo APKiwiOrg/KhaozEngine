@@ -678,8 +678,18 @@ def cmd_headless_scopes(_args):
     print(f"shards={json.dumps([*shards('vulkan-native'), 'sync'], separators=(',', ':'))}")
 
 
+def cmd_diagnostic_scopes(args):
+    [selection] = args
+    render = [name for name, _ in render_slices("vulkan-native")]
+    picked = [name.strip() for name in selection.split(",")]
+    if len(set(picked)) != len(picked) or not set(picked) <= set(render):
+        fail(f"a diagnostic takes distinct Vulkan render shards from {', '.join(render)}")
+    print(f"diagnostic={json.dumps(picked, separators=(',', ':'))}")
+
+
 COMMANDS = {
     "comparison-filter": cmd_comparison_filter,
+    "diagnostic-scopes": cmd_diagnostic_scopes,
     "headless-scopes": cmd_headless_scopes,
     "managed-renderer-filter": cmd_managed_renderer_filter,
     "native-renderer-filter": cmd_native_renderer_filter,

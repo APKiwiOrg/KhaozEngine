@@ -30,15 +30,21 @@ run_suite() {
     mkdir -p "$KE_VULKAN_SUITE_EVIDENCE" || return
     selection=$("$python" -B scripts/gpu-test-shards.py comparison-filter "$selection") || return
     selection="$selection&VulkanFixture!=Window"
-    sh scripts/vulkan-suite-discover.sh "$output/discovery.jsonl" "$selection" "$target" || return
+    local blame=(--blame)
+    if [[ "$suite_scope" == diagnostic ]]; then
+        blame=(--blame-crash --blame-crash-dump-type full)
+    else
+        sh scripts/vulkan-suite-discover.sh "$output/discovery.jsonl" "$selection" "$target" || return
+    fi
     dotnet test "$target" -c Release --no-build -m:1 -p:TestTfmsInParallel=false --filter "$selection" \
-        --blame --logger trx --logger 'console;verbosity=detailed' --results-directory "$output" \
+        "${blame[@]}" --logger trx --logger 'console;verbosity=detailed' --results-directory "$output" \
         -- RunConfiguration.MaxCpuCount=1 xUnit.ParallelizeTestCollections=false \
         2>&1 | tee "$output/suite.log" || {
         local exits=("${PIPESTATUS[@]}")
         if ((exits[1])); then return "${exits[1]}"; fi
         status=${exits[0]}
     }
+    if [[ "$suite_scope" == diagnostic ]]; then return "$status"; fi
     local options=()
     if [[ "$provider" == candidate ]]; then options+=(--library "$VULKAN_SUITE_NATIVE"); fi
     if [[ "$suite_scope" != probe && "$suite_scope" != contracts ]]; then
@@ -59,6 +65,17 @@ if [[ "$scope" == reference ]]; then
     run_suite control focused "$filter" "$render" "$results/reference-control"
     git diff --exit-code HEAD -- KhaozEngine.Render.Tests/Gpu/goldens
     "$python" -B scripts/vulkan-headless-evidence.py freeze "$reference" "$results/reference-control/suite.json"
+    exit
+fi
+
+if [[ -n "${VULKAN_SUITE_DIAGNOSTIC:-}" ]]; then
+    [[ "$scope" == render-* ]] || exit 2
+    mkdir -p "$reference/grids"
+    build "$render"
+    export KE_VULKAN_GOLDEN_REFERENCE="$reference/grids" KE_VULKAN_GOLDEN_RECORD=1
+    filter="(Category!=LiveSocket&Category!=Diagnostic)&($("$python" -B scripts/gpu-test-shards.py filter vulkan-native "$scope"))"
+    if [[ -n "${VULKAN_SUITE_DIAGNOSTIC_FILTER:-}" ]]; then filter="($filter)&($VULKAN_SUITE_DIAGNOSTIC_FILTER)"; fi
+    run_suite control diagnostic "$filter" "$render" "$results/control"
     exit
 fi
 

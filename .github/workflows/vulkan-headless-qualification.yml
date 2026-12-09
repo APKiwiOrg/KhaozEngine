@@ -11,6 +11,14 @@ on:
         description: Successful Product CI dispatch run ID on this branch and commit
         type: string
         required: true
+      heap-diagnostic:
+        description: Render shards for the Windows page heap diagnostic, comma separated
+        type: string
+        default: ''
+      heap-diagnostic-filter:
+        description: Optional test filter that narrows the page heap diagnostic
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -22,6 +30,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       shards: ${{ steps.pick.outputs.shards }}
+      diagnostic: ${{ steps.pick.outputs.diagnostic }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,14 +39,86 @@ jobs:
         shell: bash
         env:
           RID: ${{ inputs.rid }}
+          DIAGNOSTIC: ${{ inputs.heap-diagnostic }}
         run: |
           case "$RID" in linux-arm64|win-x64) ;; *) exit 2 ;; esac
           python3 -B scripts/tests/vulkan-suite-evidence.test.py
           python3 -B scripts/gpu-test-shards.py headless-scopes >> "$GITHUB_OUTPUT"
+          if [[ -n "$DIAGNOSTIC" ]]; then
+            [[ "$RID" == win-x64 ]] || exit 2
+            python3 -B scripts/gpu-test-shards.py diagnostic-scopes "$DIAGNOSTIC" >> "$GITHUB_OUTPUT"
+          fi
+
+  heap-diagnostic:
+    name: 'Diagnose: page heap / ${{ matrix.scope }}'
+    needs: scope
+    if: inputs.heap-diagnostic != ''
+    runs-on: windows-latest
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: ${{ fromJSON(needs.scope.outputs.diagnostic) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Arm page heap and crash dumps for the test host
+        shell: pwsh
+        run: scripts/windows-page-heap.ps1 -Image testhost.exe -Dumps C:/ke-dumps
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Resolve the native stage by its inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stage=$(python -B scripts/resolve-native-stage.py --hosted-only --single-rid \
+            --gpu-suite-rid win-x64 --gpu-suite-qualification "$RUNNER_TEMP/diagnostic-stage.json")
+          mkdir -p "$RUNNER_TEMP/qualified" "$RUNNER_TEMP/qualified-symbols"
+          cp "$stage/lib/win-x64/"* "$RUNNER_TEMP/qualified/"
+          cp "$stage/symbols/win-x64/"* "$RUNNER_TEMP/qualified-symbols/"
+      - uses: ./.github/actions/vulkan-headless-profile
+      - name: Run the managed control under page heap
+        shell: bash
+        env:
+          SCOPE: ${{ matrix.scope }}
+          VULKAN_SUITE_DIAGNOSTIC: page-heap
+          VULKAN_SUITE_DIAGNOSTIC_FILTER: ${{ inputs.heap-diagnostic-filter }}
+        run: |
+          runtime=$(cygpath -am "$RUNNER_TEMP")
+          export VULKAN_GOLDEN_REFERENCE="$runtime/vulkan-reference"
+          export KhaozNativeLibPath="$runtime/qualified" KhaozNativeLibraryOnly=true KE_NATIVE_PHYSICS=1
+          pwsh -NoProfile -File scripts/run-vulkan-headless-windows.ps1 -Bash "$(cygpath -am "$BASH")" -Scope "$SCOPE"
+      - name: Report the first fault from each dump
+        if: '!cancelled()'
+        shell: pwsh
+        run: >-
+          scripts/windows-page-heap.ps1 -Report TestResults/page-heap -Dumps C:/ke-dumps, TestResults
+          -Symbols "$env:RUNNER_TEMP/qualified-symbols", "$env:VULKAN_SDK/Bin"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: '!cancelled()'
+        with:
+          name: vulkan-headless-page-heap-${{ matrix.scope }}
+          path: |
+            TestResults/page-heap/**
+            TestResults/**/*.log
+            TestResults/**/*.trx
+            TestResults/**/*.xml
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
   stage:
     name: Build
     needs: scope
+    if: inputs.heap-diagnostic == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -76,6 +157,7 @@ jobs:
   reference:
     name: 'Test: freeze the managed Vulkan reference'
     needs: stage
+    if: inputs.heap-diagnostic == ''
     runs-on: ${{ inputs.rid == 'win-x64' && 'windows-latest' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 70
     outputs:
@@ -138,8 +220,8 @@ jobs:
     name: 'Test: Vulkan headless ${{ inputs.rid }} / ${{ matrix.scope }}'
     needs: [scope, stage, reference]
     if: >-
-      !cancelled() && needs.scope.result == 'success' && needs.stage.result == 'success' &&
-      needs.reference.result == 'success'
+      !cancelled() && inputs.heap-diagnostic == '' && needs.scope.result == 'success' &&
+      needs.stage.result == 'success' && needs.reference.result == 'success'
     runs-on: ${{ inputs.rid == 'win-x64' && 'windows-latest' || 'ubuntu-26.04-arm' }}
     timeout-minutes: ${{ inputs.rid == 'win-x64' && startsWith(matrix.scope, 'render-') && 300 || 150 }}
     strategy:
@@ -213,7 +295,7 @@ jobs:
   verdict:
     name: CI passed
     needs: [scope, stage, reference, suites]
-    if: always()
+    if: always() && inputs.heap-diagnostic == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:

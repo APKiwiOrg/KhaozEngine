@@ -281,6 +281,11 @@ on:
         description: 'Successful Product CI dispatch run ID for either dedicated headless Vulkan route.'
         type: string
         default: ''
+      # Runs only the managed control under full page heap. It produces no qualification evidence.
+      vulkanHeapDiagnostic:
+        description: 'vulkan-headless-windows only: render shards for the page heap diagnostic, such as "render-10,render-12". renderTestFilter narrows them.'
+        type: string
+        default: ''
       renderer:
         description: 'Run the managed suite, the headless C++ candidate renderer tests, or both.'
         type: choice
@@ -411,6 +416,8 @@ jobs:
     with:
       rid: win-x64
       product-ci-run-id: ${{ inputs.productCiRunId }}
+      heap-diagnostic: ${{ inputs.vulkanHeapDiagnostic }}
+      heap-diagnostic-filter: ${{ inputs.vulkanHeapDiagnostic != '' && inputs.renderTestFilter || '' }}
 
   metal-packed-macos-15:
     if: github.event_name == 'workflow_dispatch' && inputs.legs == 'metal-packed-macos-15'

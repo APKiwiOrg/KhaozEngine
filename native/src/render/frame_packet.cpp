@@ -68,7 +68,11 @@ PIN_FIELD(rigid_instance, dissolve_complement, 168);
 PIN_FIELD(rigid_instance, flags, 172);
 
 PIN_SIZE(post_settings, 152);
-PIN_SIZE(quality_settings, 8);
+PIN_SIZE(quality_settings, 16);
+PIN_FIELD(quality_settings, render_scale, 0);
+PIN_FIELD(quality_settings, pixelated, 4);
+PIN_FIELD(quality_settings, sample_count, 8);
+PIN_FIELD(quality_settings, flags, 12);
 PIN_SIZE(required_features, 8);
 static_assert(sizeof(khaoz_render_line_vertex) == 28);
 PIN_FIELD(line_vertex, color, 12);

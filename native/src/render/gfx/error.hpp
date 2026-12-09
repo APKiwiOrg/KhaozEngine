@@ -45,7 +45,8 @@ enum class operation : uint8_t {
     frame_boundary,
     map_texture,
     unmap_texture,
-    describe_device
+    describe_device,
+    resolve_texture
 };
 
 class error final : public std::exception {

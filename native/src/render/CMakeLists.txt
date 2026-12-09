@@ -20,6 +20,7 @@ add_library(khaoz_render_objects OBJECT
     p1_display_lines.cpp
     p1_post_passes.cpp
     p1_world_passes.cpp
+    p4_output_passes.cpp
     program_table.cpp
     recorded_frame_diagnostics.cpp
     renderer_abi.cpp
@@ -61,7 +62,7 @@ if(BUILD_TESTING)
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
 
     khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)
-    khaoz_add_doctest(render.Cpu.OutputLayout 1 --test-suite=RenderOutputLayout)
+    khaoz_add_doctest(render.Cpu.OutputLayout 2 --test-suite=RenderOutputLayout)
     khaoz_add_doctest(render.Cpu.RigidBindingTable 2 --test-suite=RenderRigidBindingTable)
     khaoz_add_doctest(render.Cpu.Packers 6 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
@@ -83,7 +84,7 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.FramePacket 15 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 1 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-case=DestroyReleasesPreparedFrameAllocations)
-        khaoz_add_doctest(render.Device.Gfx 5 ${portable} --test-suite=RenderGfx)
+        khaoz_add_doctest(render.Device.Gfx 6 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)
         khaoz_add_doctest(render.Device.Resources 2 ${portable} --test-suite=RenderResources)
         set_tests_properties(render.Device.Lifetime render.Device.FramePacket render.Device.FrameStorage render.Device.Gfx
@@ -102,7 +103,7 @@ if(BUILD_TESTING)
             khaoz_add_doctest(render.Metal.Assets 3 --test-suite=RenderAssetsMetal)
             set_tests_properties(render.Metal.Assets PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
-            khaoz_add_doctest(render.Metal.Gfx 1 --test-suite=RenderGfxMetal)
+            khaoz_add_doctest(render.Metal.Gfx 2 --test-suite=RenderGfxMetal)
             set_tests_properties(render.Metal.Gfx PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
         endif()

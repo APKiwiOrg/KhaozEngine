@@ -261,9 +261,17 @@ typedef struct khaoz_render_post_settings {
     float grade_strength;
 } khaoz_render_post_settings;
 
+enum khaoz_render_quality_flags {
+    KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
+    KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE = 1u << 1u
+};
+
 typedef struct khaoz_render_quality_settings {
     uint32_t render_scale;
     uint32_t pixelated;
+    /* The device-resolved sample count. Zero defaults to one. */
+    uint32_t sample_count;
+    uint32_t flags;
 } khaoz_render_quality_settings;
 
 /* A required feature with id n occupies bit n - 1. Unknown ids are refused at record. */
@@ -449,8 +457,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* format and sample count. The GPU backend checks compatibility when the first host-target draw records. */
 /* Recording refuses the lowest unported feature before using either host token. The feature set combines the */
 /* declared bits with Sky or Atmosphere from background, LDR when HDR is disabled, ColorGrade for nonzero */
-/* grade_strength, DirectionalIndirect for directional indirect_mode, and Supersampling for MatchViewport */
-/* when the internal extent exceeds the display extent on either axis. Temporal render_scale sets the target */
+/* grade_strength, DirectionalIndirect for directional indirect_mode, MSAA for sample_count above one, */
+/* FXAA and MipDownsample for their quality flags, and Supersampling for MatchViewport when the internal */
+/* extent exceeds the display extent on either axis. Temporal render_scale sets the target */
 /* size. The caller declares the Temporal feature when temporal processing runs. */
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */

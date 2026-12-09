@@ -557,7 +557,8 @@ The workflow's `renderer` input defaults to `managed`, which runs the existing m
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
 contracts. Each candidate job requires passing results for the first native frames, their golden
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
-backend-specific frame contracts. The managed suite includes the CPU comparison tests and excludes
+backend-specific frame contracts. The output-route cases compare LDR, HDR MSAA, supersampling and
+mip-filtered downscale. The managed suite includes the CPU comparison tests and excludes
 the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
@@ -570,8 +571,9 @@ write managed, native and difference PNGs to `KE_GOLDEN_EVIDENCE_DIR` or the def
 folder. Native golden checks read the same committed grids as the managed renderer on that backend.
 
 The first native frames cover textured rigid meshes, the asymmetric scene with display lines,
-perspective edges, both outline modes and the atmosphere-off captures. Other 3D snapshot scenes
-remain in `NativeRendererRosterTests`. They refuse the first recording attempt with the specific
+perspective edges, both outline modes and the atmosphere-off captures. The LDR and HDR MSAA snapshot
+scenes run as paired output-route cases. Unported 3D snapshot scenes remain in
+`NativeRendererRosterTests`. They refuse the first recording attempt with the specific
 `NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. The
 candidate roster also verifies asset-gap refusals, main-pass culling parity and the final-frame
 snapshot's two-frame minimum. Golden bakes use

@@ -24,8 +24,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_FilledOverlay)] = Feature.DisplayFills,
         [nameof(GoldenSnapshotTests.Golden3D_GroundDecals)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Bloom,
-        [nameof(GoldenSnapshotTests.Golden3D_HdrMsaa)] = Feature.Msaa,
-        [nameof(GoldenSnapshotTests.Golden3D_HdrOff_MatchesLegacyChain)] = Feature.Ldr,
         [nameof(GoldenSnapshotTests.Golden3D_NormalRoughness)] = Feature.MaterialMaps,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
@@ -51,7 +49,8 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 && !method.Name.StartsWith("Golden2D_", StringComparison.Ordinal))
             .Select(method => method.Name);
         Assert.Equal(golden3d.Order(StringComparer.Ordinal),
-            SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes).Order(StringComparer.Ordinal));
+            SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes).Concat(NativeRendererOutputTests.GoldenScenes)
+                .Order(StringComparer.Ordinal));
     }
 
     [Trait("NativeRendererGpu", "Required")]
@@ -122,6 +121,27 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             scene.Post.Temporal.Upscale = preset;
             scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
         }, (_, _) => { }, shadows: null, Feature.Temporal);
+    }
+
+    [Trait("NativeRendererGpu", "Required")]
+    [Trait("GpuCandidate", "Required")]
+    [NativeRendererCandidateTheory]
+    [InlineData(Feature.Bloom)]
+    [InlineData(Feature.Fxaa)]
+    public void AnUnportedFilterStillRefusesOnASupportedOutputRoute(NativeRendererFeature filter)
+    {
+        VerifyRefusal(64, 48, (scene, _) =>
+        {
+            if (filter == Feature.Bloom)
+            {
+                scene.Post.Hdr.Enabled = false;
+                scene.Post.Bloom.Enabled = true;
+            }
+            else
+            {
+                scene.Post.Quality.AntiAliasing = AntiAliasing.Msaa(4, postFxaa: true);
+            }
+        }, (_, _) => { }, shadows: null, filter);
     }
 
     static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,

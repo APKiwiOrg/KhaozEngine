@@ -35,8 +35,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_FilledOverlay",
     "Golden3D_GroundDecals",
     "Golden3D_HdrEmissiveBloom",
-    "Golden3D_HdrMsaa",
-    "Golden3D_HdrOff_MatchesLegacyChain",
     "Golden3D_NormalRoughness",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
@@ -99,6 +97,20 @@ P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
     f'(releasedMesh: {released})'
     for released in ("False", "True")
+}
+P4_OUTPUT_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererOutputTests."
+P4_OUTPUT_CASES = {
+    P4_OUTPUT_CLASS + 'OutputRouteMatchesManagedPixels(fixture: "Golden3D_HdrOff_MatchesLegacyChain", '
+    'label: "scene3d_hdr_off", samples: 1)',
+    P4_OUTPUT_CLASS + 'OutputRouteMatchesManagedPixels(fixture: "Golden3D_HdrMsaa", label: "scene3d_hdr_msaa", samples: 4)',
+    P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "ssaa_hdr_edge", supersample: True, hdr: True, samples: 1)',
+    P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_ldr", supersample: False, hdr: False, samples: 1)',
+    P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_msaa_hdr_edge", supersample: False, '
+    'hdr: True, samples: 4)',
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AnUnportedFilterStillRefusesOnASupportedOutputRoute"
+    f"(filter: {feature})"
+    for feature in ("Bloom", "Fxaa")
 }
 REQUIRED = {
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
@@ -490,7 +502,8 @@ REQUIRED = {
 
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
-                                  | P1_RIGID_ROW_CASES | P1_FRAME_CASES | REQUIRED["managed-gpu-render-programs"])
+                                  | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P4_OUTPUT_CASES
+                                  | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 

@@ -21,8 +21,10 @@ internal sealed class NativeSceneRenderer : IDisposable
     }
 
     (int Width, int Height) _viewport;
+    int _preparedSamples = 1;
 
     internal ulong? LastPacketDigest { get; private set; }
+    internal int LastRecordedSampleCount { get; private set; } = 1;
 
     internal void RegisterPrograms() => _renderer.RegisterPrograms();
 
@@ -35,6 +37,7 @@ internal sealed class NativeSceneRenderer : IDisposable
         var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines, out _);
         LastPacketDigest = _renderer.Prepare(packet);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
+        _preparedSamples = (int)settings.Quality.sample_count;
     }
 
     internal void RequirePreparedViewport(bool prepared, int width, int height)
@@ -44,8 +47,12 @@ internal sealed class NativeSceneRenderer : IDisposable
                 "Prepare the native frame at the recording viewport before opening the host command list.");
     }
 
-    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target) =>
-        _renderer.Record(commands, target);
+    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target)
+    {
+        var result = _renderer.Record(commands, target);
+        if (result.Status == 0) LastRecordedSampleCount = _preparedSamples;
+        return result;
+    }
 
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);

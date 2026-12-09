@@ -9,12 +9,10 @@ frame_targets::frame_targets(gfx::device gpu, frame_target_key key, uint64_t gen
     : gpu_(gpu), layout_(key), generation_(generation) {
     using enum frame_target;
     for (const auto kind : layout_.opaque_colors()) {
-        auto desc = layout_.describe(kind);
+        const auto desc = layout_.describe(kind);
         images_.at(index(kind)) = gpu_.create_texture(desc);
-        if (desc.sample_count > 1) {
-            desc.sample_count = 1;
-            resolved_.at(index(kind)) = gpu_.create_texture(desc);
-        }
+        if (desc.sample_count > 1)
+            resolved_.at(index(kind)) = gpu_.create_texture(layout_.describe_resolved(kind));
     }
     for (const auto kind : {depth, ping_a, ping_b})
         images_.at(index(kind)) = gpu_.create_texture(layout_.describe(kind));

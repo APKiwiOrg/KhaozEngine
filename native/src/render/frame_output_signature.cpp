@@ -1,5 +1,7 @@
 #include "frame_output_signature.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <stdexcept>
 
 namespace khaoz::render {
@@ -15,26 +17,39 @@ frame_target_layout::frame_target_layout(frame_target_key key)
 }
 
 gfx::texture_desc frame_target_layout::describe(frame_target target) const {
+    return describe(target, key_.output.samples);
+}
+
+gfx::texture_desc frame_target_layout::describe_resolved(frame_target target) const {
+    return describe(target, target == frame_target::depth ? key_.output.samples : 1U);
+}
+
+gfx::texture_desc frame_target_layout::describe(frame_target target, uint32_t samples) const {
     using enum gfx::pixel_format;
     using enum gfx::texture_usage;
 
     constexpr auto sampled_target = sampled | render_target;
-    const auto& [width, height, output] = key_;
-    const auto attachment = [&](gfx::pixel_format format) {
+    const auto& [width, height, output, mip_downsample] = key_;
+    const auto attachment = [&](gfx::pixel_format format, uint32_t count, bool blit_source = false) {
+        const auto mips = count == 1 && blit_source && mip_downsample
+                              ? static_cast<uint32_t>(std::bit_width(std::max(width, height)))
+                              : 1U;
+        const auto usage = count > 1 ? render_target : sampled_target;
         return gfx::texture_desc{.width = width,
                                  .height = height,
                                  .format = format,
-                                 .usage = sampled_target,
-                                 .sample_count = output.samples};
+                                 .usage = mips > 1 ? usage | generate_mipmaps : usage,
+                                 .mip_levels = mips,
+                                 .sample_count = count};
     };
 
     switch (target) {
     case frame_target::color:
-        return attachment(output.color);
+        return attachment(output.color, samples, true);
     case frame_target::normal:
-        return attachment(rgba8_unorm);
+        return attachment(rgba8_unorm, samples);
     case frame_target::depth_color:
-        return attachment(r32_float);
+        return attachment(r32_float, samples);
     case frame_target::depth:
         return {.width = width,
                 .height = height,
@@ -42,14 +57,14 @@ gfx::texture_desc frame_target_layout::describe(frame_target target) const {
                 .usage = depth_stencil,
                 .sample_count = output.samples};
     case frame_target::motion:
-        return attachment(rg16_float);
+        return attachment(rg16_float, samples);
     case frame_target::lit_visibility:
-        return attachment(r8_unorm);
+        return attachment(r8_unorm, samples);
     case frame_target::ambient:
-        return attachment(rgba16_float);
+        return attachment(rgba16_float, samples);
     case frame_target::ping_a:
     case frame_target::ping_b:
-        return {width, height, output.color, sampled_target};
+        return attachment(output.color, 1, true);
     default:
         throw std::invalid_argument("The target does not belong to the frame output layout");
     }

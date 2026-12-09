@@ -2,7 +2,7 @@ name: Shader stage cache
 description: Restore content-addressed Slang stage outputs or save them from the main cache workflow.
 inputs:
   operation:
-    description: Restore before building or save after a successful build from a main push or dispatch.
+    description: Restore before building or save after a successful build from a main push, schedule or dispatch.
     default: restore
   root:
     description: Repository checkout path relative to the workspace.
@@ -15,7 +15,7 @@ runs:
       if: >-
         inputs.operation == 'restore' ||
         (inputs.operation == 'save' && github.ref == 'refs/heads/main' &&
-         (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+         (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
          hashFiles(format('{0}/*/obj/**/khaoz.shader-stages/.stage-cache.lock', inputs.root),
                    format('{0}/tools/*/obj/**/khaoz.shader-stages/.stage-cache.lock', inputs.root)) != '')
       shell: bash

@@ -6,6 +6,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, unlabeled]
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -19,6 +21,7 @@ concurrency:
   group: >-
     ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 &&
         format('product-ci-pr-{0}', github.event.pull_request.number) ||
+        github.event_name == 'merge_group' && format('product-ci-queue-{0}', github.event.merge_group.head_sha) ||
         format('product-ci-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 }}
 
@@ -58,20 +61,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.merge_group.head_sha }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
       - name: 'Test: shader package declarations'
         run: python3 -B scripts/check-shader-package-graph.py
       - id: scope
-        uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@b1bed5d207afb9174432e91af30548f2c1e12143
+        uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@ce344e5daf029dab507f40d6984ee9a4610d0159
+        with:
+          base-events: push schedule workflow_dispatch merge_group
       - id: tested
         if: >-
           (github.event_name == 'push' || github.event_name == 'schedule') &&
           !startsWith(steps.scope.outputs.reason, 'Full run: the last full run') &&
           !startsWith(steps.scope.outputs.reason, 'Full run: the last passing run could not be read') &&
           !startsWith(steps.scope.outputs.reason, 'Full run: cannot tell which workflow')
-        uses: APKiwiOrg/ci-workflows/.github/actions/ci-tested-tree@b1bed5d207afb9174432e91af30548f2c1e12143
+        uses: APKiwiOrg/ci-workflows/.github/actions/ci-tested-tree@ce344e5daf029dab507f40d6984ee9a4610d0159
         with:
           workflow: .github/workflows/product-ci.yml
       - name: Resolve build and test roots
@@ -82,17 +88,17 @@ jobs:
           SCOPE_REASON: ${{ steps.scope.outputs.reason }}
           TESTED: ${{ steps.tested.outputs.reuse }}
           TESTED_RUN: ${{ steps.tested.outputs.run-url }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
           SCOPE_EVENT: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
           XDG_CACHE_HOME: ${{ runner.temp }}/scope-native-cache
         run: |
           pr_args=()
-          if [[ "$SCOPE_EVENT" == pull_request ]]; then
+          if [[ "$SCOPE_EVENT" == pull_request || "$SCOPE_EVENT" == merge_group ]]; then
             pr_args=(--pr-event-file "$GITHUB_EVENT_PATH")
           fi
           plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
-            --native-base "$PR_BASE" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON" "${pr_args[@]}")
+            --native-base "$BASE_SHA" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON" "${pr_args[@]}")
           echo "$SCOPE_REASON"
           if [[ "$TESTED" != true || $(jq -r '.valid_rules' <<< "$plan") != true ]]; then
             plan=$(bash scripts/ci-product-physics-stage.sh "$RUNNER_TEMP/physics-retained" <<< "$plan")
@@ -124,8 +130,8 @@ jobs:
             jq -r '(.native_test_rids + .pr_physics_rids + (if .candidate then ["linux-x64", "osx-arm64"] else [] end)) | unique[] | "retained-\(.)=true"' <<< "$plan"
             echo "retained-proof=$(jq -r '.pr_physics_rids | length > 0' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
-          if [[ "$SCOPE_EVENT" == pull_request ]]; then
-            printf '\n### Pull request validation\n\n' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$SCOPE_EVENT" == pull_request || "$SCOPE_EVENT" == merge_group ]]; then
+            printf '\n### Change validation\n\n' >> "$GITHUB_STEP_SUMMARY"
             jq -r '.pr_reasons | to_entries[] | "- \(.key): \(.value)"' \
               <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -211,7 +217,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: APKiwiOrg/ci-workflows
-          ref: ae32b9aaede81946fdc88a02876d75e70861c728
+          ref: ce344e5daf029dab507f40d6984ee9a4610d0159
           path: obj/ci-workflows
           persist-credentials: false
           sparse-checkout: |
@@ -686,8 +692,8 @@ jobs:
       actions: read
     with:
       suite: renderer
-      ref: ${{ github.sha }}
-      trusted-ref: ${{ github.sha }}
+      ref: ${{ github.event.merge_group.head_sha || github.sha }}
+      trusted-ref: ${{ github.event.merge_group.head_sha || github.sha }}
       product-pr: true
       product-pr-suites: ${{ needs.scope.outputs.pr-tooling-suites }}
       pr-stage-source: >-
@@ -1329,7 +1335,7 @@ jobs:
           python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" || result=failure
           verdict=$(jq -c --arg result "$result" '.["prior-verdict"] = {result: $result}' <<< "$NEEDS")
           echo "needs=$verdict" >> "$GITHUB_OUTPUT"
-      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@b1bed5d207afb9174432e91af30548f2c1e12143
+      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@ce344e5daf029dab507f40d6984ee9a4610d0159
         with:
           needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}
           allow-skipped: >-
@@ -1341,16 +1347,16 @@ jobs:
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-lint native-pack native-smoke native-smoke-unsupported' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64 native-gpu-osx-arm64' || '',
-                (github.event_name == 'pull_request' && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
-                (github.event_name == 'pull_request' && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
-                (github.event_name == 'pull_request' && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
-          # Standalone events instantiate only the skipped PR call wrappers.
+                ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
+                ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
+                ((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
           allow-skipped-always: >-
-            ${{ github.event_name != 'pull_request' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
+            ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
                 needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
           full: >-
             ${{ needs.scope.outputs.reuse == 'true' && 'false' ||
-                github.event_name == 'pull_request' && (needs.scope.outputs.pr-full || 'false') || needs.scope.outputs.full }}
+                (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (needs.scope.outputs.pr-full || 'false') ||
+                needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
           scope-reason: >-
             ${{ needs.scope.outputs.reason || (github.event.action == 'unlabeled' && needs.scope.result == 'skipped' &&

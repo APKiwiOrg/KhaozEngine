@@ -738,7 +738,19 @@ def check_native_call_sites(matcher, rules, manifest, scratch):
         else:
             expected = set(re.findall(r'\bdotnet test ([\w./-]+\.csproj)\b', workflow))
         assert expected and roots == expected, (name, roots, expected)
+        # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
+        if name == 'terrain-format':
+            product = (ROOT / '.github/workflows/product-ci.yml').read_text()
+            terrain = product.split('\n  terrain-pr:\n', 1)[1].split('\n  tooling-pr:', 1)[0]
+            assert "skip-macos: ${{ needs.scope.outputs.pr-gpu == 'true' }}" in terrain
+            assert re.search(r'^        exclude: .*inputs\.skip-macos .*"macos-26"', workflow, re.M)
         if name == 'foliage-conformance':
+            assert '      skip-macos:' in workflow
+            skip = workflow.split('      skip-macos:', 1)[1].split('\n    steps:', 1)[0]
+            gpu_segments = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))['GPU_SEGMENTS']
+            assert set(re.findall(r"steps\.scope\.outputs\.segments\), '([^']+)'", skip)) == gpu_segments
+            assert "github.event_name == 'merge_group' &&" in skip and "steps.scope.outputs.full == 'true'" in skip
+            assert re.search(r'^        exclude: .*needs\.scope\.outputs\.skip-macos .*"macos-26"', workflow, re.M)
             build = re.search(r"scripts/ci-product-build\.py false '([^']+)'", workflow)
             assert build, 'Expected a foliage solution planner call'
             build_segments = json.loads(build[1])

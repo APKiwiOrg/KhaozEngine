@@ -680,6 +680,7 @@ jobs:
       actions: read
     with:
       pr-stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+      skip-macos: ${{ needs.scope.outputs.pr-gpu == 'true' }}
 
   tooling-pr:
     name: Tooling validation

@@ -6,6 +6,10 @@ on:
       pr-stage-source:
         type: string
         required: true
+      skip-macos:
+        description: The caller's Metal test leg covers the terrain golden.
+        type: boolean
+        default: false
   schedule:
     - cron: '34 18 * * 0'
   workflow_dispatch:
@@ -49,6 +53,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-26.04, macos-26, windows-2025]
+        exclude: ${{ fromJSON(inputs.skip-macos && '[{"os":"macos-26"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 23
     permissions:

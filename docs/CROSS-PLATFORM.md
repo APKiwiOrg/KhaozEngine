@@ -1347,8 +1347,12 @@ the native GPU, terrain and tooling workflows for pull requests, merge groups an
 
 ## Other native correctness workflows
 
-Foliage, terrain format and Windows console correctness use the same dependency scope as the
-GPU matrix on pull requests, merge groups and main pushes. Changes outside a workflow's inputs leave a
+Foliage, terrain format and Windows console correctness use dependency scope on pull requests, merge
+groups and main pushes. Product CI omits the terrain macOS row when it also calls the Metal leg,
+whose golden and full filters both run `ContactTerrainGoldenTests` on the same native physics stage.
+Foliage omits its macOS row when a merge group's scope selects the full Metal suite, which runs
+`FoliagePlatformPinsTests` and `GroundCoverTraceTests`. Pull request foliage keeps all three OS rows
+because the Metal golden subset omits those fixtures. Changes outside a workflow's inputs leave a
 Scope result explaining the skip. Each workflow runs its full check weekly and remains
 available by manual dispatch. For pull requests, a newer first attempt cancels the previous
 first attempt. Merge groups use their head SHA. Reruns and pushes to main each use their own run group.

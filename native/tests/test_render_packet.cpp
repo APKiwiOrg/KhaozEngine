@@ -391,12 +391,12 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        packet.blocks[0].kind = KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS;
+        packet.blocks[0].kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
-               .kind = KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS,
+               .kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS,
                .expected = 0,
-               .actual = KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS});
+               .actual = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS});
 
         --packet.blocks[0].offset;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_ALIGNMENT,

@@ -40,6 +40,7 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_KIND => NativeRendererRefusal.RecordedDiagnosticsKind,
             KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY => NativeRendererRefusal.RecordedDiagnosticsCapacity,
             KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED => NativeRendererRefusal.FrameNotRecorded,
+            KHAOZ_RENDER_REASON_SHADOW_LAYOUT => NativeRendererRefusal.ShadowLayout,
             KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED => NativeRendererRefusal.FrameNotPrepared,
             KHAOZ_RENDER_REASON_HOST_OUTPUT_DESCRIPTION => NativeRendererRefusal.HostOutputDescription,
             KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE => NativeRendererRefusal.RecordGpuFailure,
@@ -97,6 +98,8 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             RecordedDiagnosticsKind = reason is NativeRendererRefusal.FrameNotRecorded
                 or NativeRendererRefusal.RecordedDiagnosticsKind or NativeRendererRefusal.RecordedDiagnosticsCapacity
                 ? Details.descriptor_value : null,
+            RequestedShadowResolution = reason == NativeRendererRefusal.ShadowLayout ? (uint)Details.expected : null,
+            RequestedShadowCascadeCount = reason == NativeRendererRefusal.ShadowLayout ? (uint)Details.actual : null,
             Expected = carriesExpectedAndActual ? Details.expected : null,
             Actual = carriesExpectedAndActual || reason == NativeRendererRefusal.AssetDuplicateCallerKey
                 ? Details.actual : null,

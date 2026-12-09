@@ -16,6 +16,7 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class CascadeShadowGpuTests
     {
         const int W = 480, H = 320;
+        internal ShadowFixtureCapture Capture { get; init; } = ShadowFixtureSnapshots.Capture;
 
         // A wide, angled ground with a tall caster far out past the pre-cascade 16-unit map, so the cascades (outer
         // reach 130) still shadow it. Committed golden - a regression that shrinks coverage back to a single near map
@@ -24,7 +25,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Golden3D_CascadeWide()
         {
             MeshHandle floor = default, nearBox = default, farBox = default;
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture("scene3d_cascade_wide", W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(300f, 0.1f));
@@ -67,7 +68,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Golden3D_CascadeHandoff()
         {
             FlyCamera3D fly = CascadeHandoffScene.Camera();
-            byte[] rgba = CascadeHandoffScene.Capture(fly, CascadeHandoffScene.DefaultBlend);
+            byte[] rgba = CascadeHandoffScene.Capture(fly, CascadeHandoffScene.DefaultBlend, Capture);
 
             // Framing guard, before the golden compare: re-fit the cascades on the CPU exactly as
             // Scene3D.ComputeShadowCascades does and require a healthy count of visible ground points inside

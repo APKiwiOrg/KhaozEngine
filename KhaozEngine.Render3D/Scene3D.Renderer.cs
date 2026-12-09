@@ -108,9 +108,7 @@ public sealed partial class Scene3D
         _drawnSkinnedInstances = 0;
         _culledSkinnedInstances = 0;
         LastFoliageStats = new(_foliagePatchTests, 0, 0, 0, 0);
-        _shadowPassSkippedLastFrame = false;
-        _lastShadowPassDiagnostics = default;
-        _shadowCasterCandidateCount = 0;
+        PublishNativeShadowDiagnostics();
         PointShadowedLights = 0;
         PointLightClusters = _model.PointLightClusterDiagnostics(0);
         WaterVolumeClusters = default;

@@ -15,7 +15,7 @@ public sealed partial class Scene3D
         AddLightingFeatures(ref features);
         AddGeometryFeatures(ref features);
         AddEffectFeatures(ref features);
-        return (new NativeFrameSettings(Post, aa, mipDownsample), features);
+        return (CaptureNativeFrameSettings(aa, mipDownsample), features);
     }
 
     void AddPostFeatures(ref NativeFrameFeatures features, AntiAliasing aa, bool mipDownsample)

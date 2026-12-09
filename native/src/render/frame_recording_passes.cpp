@@ -1,17 +1,21 @@
 #include "frame_recording.hpp"
 
+#include "directional_shadow_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "p4_output_passes.hpp"
 
 namespace khaoz::render {
 namespace {
 
-pass_list production_passes() {
+pass_list production_passes(directional_shadow_pass*& shadows) {
     pass_list passes;
     auto upload = std::make_unique<p1_frame_upload>();
     const auto& buffers = *upload;
     passes.push_back(std::move(upload));
-    passes.push_back(std::make_unique<p1_opaque>(buffers));
+    auto shadow = std::make_unique<directional_shadow_pass>(buffers);
+    shadows = shadow.get();
+    passes.push_back(std::move(shadow));
+    passes.push_back(std::make_unique<p1_opaque>(buffers, shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
     passes.push_back(std::make_unique<p1_starfield>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
@@ -26,6 +30,12 @@ pass_list production_passes() {
 } // namespace
 
 frame_recording::frame_recording(const khaoz_render_renderer_desc& desc)
-    : frame_recording(desc, production_passes(), recorded_diagnostics_readers) {}
+    : outputs_(desc), passes_(production_passes(shadows_)), readers_(recorded_diagnostics_readers) {}
+
+void frame_recording::configure_shadow_layout(renderer_state& renderer, const khaoz_render_shadow_layout& layout) {
+    if (shadows_ == nullptr)
+        throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN};
+    shadows_->configure(renderer, layout);
+}
 
 } // namespace khaoz::render

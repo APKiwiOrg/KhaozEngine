@@ -39,6 +39,9 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     pending.scene_raster_samples = targets.raster_sample_count();
     pending.recorded = true;
     diagnostics_ = std::move(pending);
+    for (std::size_t i = 0; i < passes_.size(); ++i)
+        if (steps[i].access.active)
+            passes_[i]->publish();
     return context.result;
 }
 

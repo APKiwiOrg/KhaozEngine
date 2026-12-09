@@ -558,8 +558,9 @@ C++ providers and their own filter for paired GPU captures, the refusal roster a
 contracts. Each candidate job requires passing results for the first native frames, their golden
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
 backend-specific frame contracts. The output-route cases compare LDR, HDR MSAA, supersampling and
-mip-filtered downscale. The managed suite includes the CPU comparison tests and excludes
-the candidate renderer GPU rows.
+mip-filtered downscale. The directional cases compare shadow diagnostics and upload bytes, and
+one paired scene exercises directional shadows with 4x MSAA. The managed suite includes the CPU
+comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The
 managed run writes a frame packet for comparison and the native run returns its digest from prepare.

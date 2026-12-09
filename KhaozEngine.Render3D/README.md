@@ -53,8 +53,9 @@ Textures with other mip policies, meshes with full surface or glTF material maps
 geometry, splat and tile ground, and progressive uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
-The native frame draws opaque rigid meshes with optional albedo and uses a solid or starfield
-background. It supports HDR tonemap, LDR, scene MSAA, supersampling and optional post edges.
+The native frame draws opaque rigid meshes with optional albedo and directional cascaded shadows,
+and uses a solid or starfield background. It supports HDR tonemap, LDR, scene MSAA, supersampling
+and optional post edges.
 When mip-filtered downscale is active, the final post source generates mips before the blit.
 Display lines draw over the blit. Bloom and FXAA still require the managed renderer, including
 bloom on the LDR route and FXAA after MSAA.

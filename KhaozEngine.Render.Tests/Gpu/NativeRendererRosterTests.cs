@@ -28,11 +28,10 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ShadowBlob)] = Feature.BlobShadows,
-        [nameof(GoldenSnapshotTests.Golden3D_ShadowMap)] = Feature.KeyShadowMap,
         [nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness)] = Feature.Skinning,
         [nameof(GoldenSnapshotTests.Golden3D_Sky)] = Feature.Sky,
         [nameof(GoldenSnapshotTests.Golden3D_SkyWorldSun)] = Feature.Sky,
-        [nameof(GoldenSnapshotTests.Golden3D_SplatShadow)] = Feature.KeyShadowMap,
+        [nameof(GoldenSnapshotTests.Golden3D_SplatShadow)] = Feature.Splat,
         [nameof(GoldenSnapshotTests.Golden3D_TelegraphGroundVoid)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_TelegraphModern)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved)] = Feature.TexturedBillboards,
@@ -49,8 +48,9 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 && !method.Name.StartsWith("Golden2D_", StringComparison.Ordinal))
             .Select(method => method.Name);
         Assert.Equal(golden3d.Order(StringComparer.Ordinal),
-            SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes).Concat(NativeRendererOutputTests.GoldenScenes)
-                .Order(StringComparer.Ordinal));
+            SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes)
+                .Concat(NativeRendererOutputTests.GoldenScenes)
+                .Append(NativeDirectionalShadowTests.ShadowMapFixture).Order(StringComparer.Ordinal));
     }
 
     [Trait("NativeRendererGpu", "Required")]

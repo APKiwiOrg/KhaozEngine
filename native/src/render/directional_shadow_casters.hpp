@@ -1,0 +1,42 @@
+#pragma once
+
+#include "asset_store.hpp"
+#include "directional_cascade_math.hpp"
+#include "frame_packers.hpp"
+
+namespace khaoz::render {
+
+struct directional_caster_span {
+    uint64_t key;
+    uint32_t first;
+    uint32_t count;
+};
+
+class directional_shadow_casters {
+  public:
+    void collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused_transforms);
+    [[nodiscard]] bool changed() const noexcept { return current_ != previous_; }
+    [[nodiscard]] uint32_t candidates() const noexcept { return static_cast<uint32_t>(current_.size()); }
+    [[nodiscard]] std::span<const directional_caster_span> for_cascade(uint32_t cascade) const noexcept {
+        return cascades_[cascade];
+    }
+    void cull(const cascade_fits& fits, const khaoz_render_shadow_settings& settings,
+              const khaoz_render_shadow_capture& capture, cascade_vec origin);
+    void commit() noexcept { previous_.swap(current_); }
+
+  private:
+    struct caster {
+        uint64_t key;
+        rigid_shadow_source source;
+        mesh_shadow_bounds bounds;
+        bool operator==(const caster& rhs) const noexcept { return key == rhs.key && source == rhs.source; }
+    };
+
+    std::vector<caster> current_;
+    std::vector<caster> previous_;
+    std::vector<directional_caster_span> full_spans_;
+    std::vector<uint8_t> masks_;
+    std::array<std::vector<directional_caster_span>, KHAOZ_RENDER_MAX_CASCADES> cascades_;
+};
+
+} // namespace khaoz::render

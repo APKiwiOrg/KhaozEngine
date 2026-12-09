@@ -171,11 +171,14 @@ def check_pr_physics_routes():
             ('synchronize', ['ci/gpu-by-dispatch'], True, False),
             ('unlabeled', [], True, False),
             ('synchronize', [], False, False),
+            ('checks_requested', [], True, True),
         ):
-            event.write_text(json.dumps({'action': kind, 'label': {'name': 'ci/product-only'},
-                                         'pull_request': {'labels': [{'name': label} for label in labels]}}))
+            event_name = 'merge_group' if kind == 'checks_requested' else 'pull_request'
+            payload = ({'merge_group': {'base_sha': head, 'head_sha': head}} if event_name == 'merge_group'
+                       else {'pull_request': {'labels': [{'name': label} for label in labels]}})
+            event.write_text(json.dumps({'action': kind, 'label': {'name': 'ci/product-only'}, **payload}))
             command = [sys.executable, '-B', 'scripts/ci-product-build.py', str(full).lower(), '[]',
-                       '--native-base', head, '--scope-event', 'pull_request', '--pr-event-file', str(event)]
+                       '--native-base', head, '--scope-event', event_name, '--pr-event-file', str(event)]
             result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)
             plan = json.loads(result.stdout)
             assert plan['pr_full'] == expected and bool(plan['pr_full_skips']) == expected, (kind, labels, plan)
@@ -347,7 +350,7 @@ def product_scope_plan(decision, event, before, checkout=None):
     assign = textwrap.dedent(step.split('        run: |\n', 1)[1]).split('\necho "$SCOPE_REASON"', 1)[0]
     env = {
         **os.environ, 'FULL': str(decision.full).lower(), 'SEGMENTS': json.dumps(decision.segments),
-        'SCOPE_REASON': decision.reason, 'SCOPE_EVENT': event, 'NATIVE_BASE': before, 'PR_BASE': '',
+        'SCOPE_REASON': decision.reason, 'SCOPE_EVENT': event, 'BASE_SHA': before,
     }
     if checkout is not None:
         env.update(GIT_DIR=str(checkout / '.git'), GIT_WORK_TREE=str(checkout))
@@ -641,17 +644,20 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     legs_job = selector.split('\n  vulkan-stage:\n', 1)[0]
     pick = textwrap.dedent(legs_job.split('      - id: pick\n', 1)[1].split('        run: |\n', 1)[1])
     output = scratch / 'gpu-leg-output'
-    subprocess.run(
-        ['bash', '-c', pick],
-        env={**os.environ, 'WANT': 'all', 'EVENT': 'pull_request', 'BAKE': 'false',
-             'RENDER_FILTER': '', 'GITHUB_OUTPUT': str(output)},
-        cwd=ROOT, check=True, capture_output=True,
-    )
-    values = dict(line.split('=', 1) for line in output.read_text().splitlines())
-    rows = json.loads(values['matrix'])['include']
-    assert sorted(row['backend'] for row in rows) == ['direct3d11-native', 'metal-native', 'vulkan-native']
-    assert all(row['shard'] == '' and row['primary'] == '1' for row in rows)
-    assert values['sharded'] == '[]' and values['sync'] == '[]' and values['candidate'] == 'false'
+    for event in ('pull_request', 'merge_group'):
+        output.write_text('')
+        subprocess.run(
+            ['bash', '-c', pick],
+            env={**os.environ, 'WANT': 'all', 'EVENT': event, 'RENDERER': 'managed', 'BAKE': 'false',
+                 'RENDER_FILTER': '', 'GITHUB_OUTPUT': str(output)},
+            cwd=ROOT, check=True, capture_output=True,
+        )
+        values = dict(line.split('=', 1) for line in output.read_text().splitlines())
+        rows = json.loads(values['matrix'])['include']
+        assert sorted(row['backend'] for row in rows) == ['direct3d11-native', 'metal-native', 'vulkan-native']
+        assert all(row['shard'] == '' and row['primary'] == '1' for row in rows)
+        assert values['sharded'] == '[]' and values['sync'] == '[]' and values['candidate'] == 'false'
+        assert set(json.loads(values['physics-rids'])) == {'linux-x64', 'osx-arm64', 'win-x64'}, event
 
 
 def check_native_call_sites(matcher, rules, manifest, scratch):
@@ -675,7 +681,8 @@ def check_native_call_sites(matcher, rules, manifest, scratch):
     for name, external in files.items():
         workflow = (ROOT / f'.github/workflows/{name}.yml').read_text()
         requested, base_events = scope_inputs(workflow, rules)
-        assert not base_events, (name, base_events)
+        expected_events = () if name == 'terrain-format' else ('push', 'schedule', 'workflow_dispatch', 'merge_group')
+        assert base_events == expected_events, (name, base_events)
         assert_external_routes(matcher, rules, requested, workflow, (*shared_build, *external))
         role = 'compile' if name == 'windows-console' else 'test'
         assert all(manifest[segment]['role'] == role for segment in requested), requested

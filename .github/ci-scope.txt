@@ -1,5 +1,5 @@
 # Product CI inputs. Full wins over segments and ignore. Unknown paths also run full.
-full: scripts/ci_product_pr_routes.py scripts/native_physics_attestation.py
+full: scripts/ci_product_pr_routes.py scripts/ci-prior-pr-verdict.py scripts/github_checkout_log.py scripts/native_physics_attestation.py
 full: .github/workflows/** .github/actions/** .github/ci-scope.txt .github/ci-projects.json .github/actionlint.yaml .config/** .gitattributes .gitignore .editorconfig .filesize-baseline .testhealth-baseline LICENSE nuget.config global.json
 full: *.*proj *.props *.targets *.sln *.slnx Directory.Build.rsp
 full: build/** test-shared/** art-assets/** docs/examples/** docs/verification/** docs/CAPACITY-DEMAND.md docs/CROSS-PLATFORM.md docs/RENDERER-PERFORMANCE.md KhaozEngine.CodeHealth.Analyzers/** tools/KhaozEngine.ShaderBuild/**

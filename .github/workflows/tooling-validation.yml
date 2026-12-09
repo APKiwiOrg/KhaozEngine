@@ -18,6 +18,7 @@ on:
       - 'scripts/resolve-release-test-stage.sh'
       - 'scripts/world_data_projects.py'
       - 'scripts/resolve-native-stage.py'
+      - 'scripts/github_checkout_log.py'
       - 'scripts/native_host_stage.py'
       - 'scripts/build-native-host-windows.ps1'
       - 'native/areas.txt'
@@ -217,7 +218,7 @@ jobs:
           PRODUCT_PR_SUITES: ${{ inputs.product-pr-suites }}
           PR_STAGE_SOURCE: ${{ inputs.pr-stage-source }}
           SUITE: ${{ inputs.suite || 'renderer' }}
-          REQUESTED_SHA: ${{ github.sha }}
+          REQUESTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
           CALL_SHA: ${{ inputs.ref }}
           TRUSTED_SHA: ${{ inputs.trusted-ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -225,7 +226,8 @@ jobs:
           set -euo pipefail
           case "$SUITE" in renderer|items|nav|coverage|physics-trace) ;; *) echo 'Unknown tooling suite' >&2; exit 1 ;; esac
           if [[ "$PRODUCT_PR" == true ]]; then
-            [[ "$CALLER_EVENT" == pull_request && "$CALL_SHA" == "$REQUESTED_SHA" && "$TRUSTED_SHA" == "$REQUESTED_SHA" ]]
+            [[ ( "$CALLER_EVENT" == pull_request || "$CALLER_EVENT" == merge_group ) &&
+              "$CALL_SHA" == "$REQUESTED_SHA" && "$TRUSTED_SHA" == "$REQUESTED_SHA" ]]
             case "$PR_STAGE_SOURCE" in
               current|retained|unavailable) ;;
               *) echo 'Invalid Product CI stage source' >&2; exit 1 ;;

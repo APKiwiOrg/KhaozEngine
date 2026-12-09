@@ -1,4 +1,4 @@
-"""Route Product CI pull request calls and their current or retained stages."""
+"""Route Product CI pull request and merge group calls and their native stages."""
 
 import json
 from pathlib import Path
@@ -49,7 +49,8 @@ def select(full, segments, paths, event, labels, removed):
 
 def plan_routes(full, segments, event_path, paths):
     event = json.loads(event_path.read_text())
-    labels = {label['name'] for label in event['pull_request']['labels']}
+    labels = (set() if event['action'] == 'checks_requested' and 'merge_group' in event
+              else {label['name'] for label in event['pull_request']['labels']})
     reasons, suites = select(full, segments, paths, event['action'], labels, (event.get('label') or {}).get('name', ''))
     routes = {name: reason == 'selected' for name, reason in reasons.items()}
     rids = (['linux-x64', 'osx-arm64', 'win-x64'] if routes['gpu'] or routes['terrain']

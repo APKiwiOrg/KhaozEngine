@@ -451,6 +451,24 @@ sys.exit(main())
             rid_artifacts={f"khaoz-native-stage-{RID}": dict(id=artifact, sha256=archive)},
         ))
 
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2145
+    def test_merge_group_stage_attests_the_exact_queue_head(self):
+        job_id = self.publish(event="merge_group")[f"Build: native-{RID}"]
+        run = self.hosted / "actions_runs_42_attempts_1"
+        event = self.temp / "event.json"
+        event.write_text(json.dumps({"action": "checks_requested", "merge_group": {"head_sha": self.commit}}))
+        for name, patch, status in (("matching", {}, 0), ("different head", {"head_sha": "a" * 40}, 21)):
+            with self.subTest(name=name):
+                run.write_text(json.dumps({**json.loads(run.read_text()), **patch}))
+                stage = self.temp / name
+                receipt = stage.with_suffix(".json")
+                self.resolve("--current-physics-stage", str(stage), "--physics-qualification", str(receipt),
+                             GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_PATH=str(event), code=status)
+                if status == 0:
+                    self.assertEqual(json.loads(receipt.read_text())["producer"]["job"], job_id)
+                else:
+                    self.assertFalse(receipt.exists())
+
     def test_partial_retry_uses_only_the_same_runs_latest_rid_producer(self):
         job_id = self.publish()[f"Build: native-{RID}"]
         original = json.loads((self.hosted / "actions_runs_42_attempts_1").read_text())

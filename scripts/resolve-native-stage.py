@@ -27,6 +27,7 @@ from native_archive import canonical_entries
 from native_source import NATIVE, git_command, pack_source_identity
 from native_stage import LIBRARIES, domain_set, read_inventory, sha256, validate
 from gpu_suite_stage import qualification
+from github_checkout_log import checkout_log_sha, job_log_rows
 
 REPO = "APKiwiOrg/KhaozEngine"
 WORKFLOW = "product-ci.yml"
@@ -161,13 +162,15 @@ def trusted_run(run, native=NATIVE):
     if run["event"] in {"push", "schedule", "workflow_dispatch"}:
         return True
     head = run.get("headSha", "")
-    if run["event"] != "pull_request" or not re.fullmatch(r"[0-9a-f]{40}", head):
+    if run["event"] not in {"pull_request", "merge_group"} or not re.fullmatch(r"[0-9a-f]{40}", head):
         return False
 
     # A public pull request can change the workflow that produces its artifacts.
     git = git_command(native)
     if subprocess.run([*git, "merge-base", "--is-ancestor", head, "HEAD"], stderr=subprocess.DEVNULL).returncode == 0:
         return True
+    if run["event"] == "merge_group":
+        return False
     origin = subprocess.run([*git, "config", "--get", "remote.origin.url"], capture_output=True, text=True)
     if origin.stdout.strip().removesuffix(".git") not in {f"https://github.com/{REPO}", f"git@github.com:{REPO}"}:
         return False
@@ -287,33 +290,6 @@ def github_text(path):
     return github_api(path, "--allow-escape-sequences")
 
 
-def job_log_rows(log):
-    rows = []
-    for line in log.splitlines():
-        record = re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z (.*)", line)
-        if record:
-            rows.append(record[1])
-    return rows
-
-
-def checkout_log_sha(rows, checkout_step, next_step):
-    starts = [index for index, row in enumerate(rows) if row == f"##[group]{checkout_step}"]
-    if len(starts) != 1:
-        return None
-    start = starts[0]
-    end = next((index for index in range(start + 1, len(rows)) if rows[index].startswith("##[group]Run ")), None)
-    if end is None or rows[end] != f"##[group]{next_step}":
-        return None
-    checkout = rows[start + 1:end]
-    if f"Syncing repository: {REPO}" not in checkout:
-        return None
-    values = [checkout[index + 1] for index in range(len(checkout) - 1)
-              if checkout[index] == "[command]/usr/bin/git log -1 --format=%H"]
-    if len(values) == 1 and re.fullmatch(r"[0-9a-f]{40}", values[0]):
-        return values[0]
-    return None
-
-
 def same_repository(metadata):
     # A fork's pull request runs the fork's workflow, so its logged checkout and uploads cannot be trusted.
     head = metadata.get("head_repository") or {}
@@ -379,7 +355,7 @@ def checkout_from_job(job, rows):
             or not re.fullmatch(r"Run actions/checkout@[0-9a-f]{40}", step["name"])
             or not re.fullmatch(r"Run actions/setup-dotnet@[0-9a-f]{40}", following[0]["name"])):
         return None
-    return checkout_log_sha(rows, step["name"], following[0]["name"])
+    return checkout_log_sha(rows, step["name"], REPO, next_step=following[0]["name"])
 
 
 def rows_for_job(job):
@@ -482,8 +458,12 @@ def recorded_physics_stage(stage, rid, receipt, *, retained):
     attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
     run = github_object(f"actions/runs/{run_id}/attempts/{attempt}")
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    expected = {"id": run_id, "run_attempt": attempt, "head_sha": event["pull_request"]["head"]["sha"],
-                "path": f".github/workflows/{WORKFLOW}", "event": "pull_request"}
+    if event.get("action") == "checks_requested":
+        event_name, head = "merge_group", event["merge_group"]["head_sha"]
+    else:
+        event_name, head = "pull_request", event["pull_request"]["head"]["sha"]
+    expected = {"id": run_id, "run_attempt": attempt, "head_sha": head,
+                "path": f".github/workflows/{WORKFLOW}", "event": event_name}
     if not all(run.get(key) == value for key, value in expected.items()) or run["repository"]["full_name"] != REPO:
         raise ValueError("Native producer does not belong to the consuming Product CI run")
     name = "Scope" if retained else f"Build: native-{rid}"

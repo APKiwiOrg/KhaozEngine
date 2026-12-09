@@ -444,7 +444,7 @@ jobs:
       # job. `[]` on every run that shards nothing (push, pull_request, bake, renderTestFilter).
       sharded: ${{ steps.pick.outputs.sharded }}
     steps:
-      - if: github.event_name == 'push' || github.event_name == 'pull_request'
+      - if: github.event_name == 'push' || inputs.pr-stage-source != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -573,7 +573,7 @@ jobs:
     name: 'Build: Linux x64 native stage'
     needs: legs
     if: >-
-      needs.legs.outputs.selected == 'true' && github.event_name != 'pull_request' &&
+      needs.legs.outputs.selected == 'true' && inputs.pr-stage-source == '' &&
       (contains(fromJSON(needs.legs.outputs.physics_rids), 'linux-x64') || needs.legs.outputs.vulkan_candidate == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 13
@@ -626,7 +626,7 @@ jobs:
     name: 'Build: macOS ARM64 native stage'
     needs: legs
     if: >-
-      needs.legs.outputs.selected == 'true' && github.event_name != 'pull_request' &&
+      needs.legs.outputs.selected == 'true' && inputs.pr-stage-source == '' &&
       contains(fromJSON(needs.legs.outputs.physics_rids), 'osx-arm64')
     runs-on: ubuntu-24.04
     timeout-minutes: 13
@@ -666,7 +666,7 @@ jobs:
     name: 'Build: Windows x64 native stage'
     needs: legs
     if: >-
-      needs.legs.outputs.selected == 'true' && github.event_name != 'pull_request' &&
+      needs.legs.outputs.selected == 'true' && inputs.pr-stage-source == '' &&
       contains(fromJSON(needs.legs.outputs.physics_rids), 'win-x64')
     runs-on: ubuntu-24.04
     timeout-minutes: 13
@@ -967,7 +967,7 @@ jobs:
           # The triggers nobody is watching. A workflow_dispatch is aimed by a human who picked a tier and can
           # read the log, and the `capture` tier arms both variables by design, so a dispatch asserts nothing.
           case "$TRIGGER" in
-            push | pull_request | schedule) unattended=1 ;;
+            push | pull_request | merge_group | schedule) unattended=1 ;;
             *) unattended='' ;;
           esac
 
@@ -2189,7 +2189,7 @@ jobs:
     name: Vulkan sync workflow
     needs: [legs, vulkan-stage]
     if: >-
-      always() && github.event_name != 'pull_request' &&
+      always() && inputs.pr-stage-source == '' &&
       needs.legs.result == 'success' && needs.legs.outputs.vulkan_sync != '[]'
     uses: ./.github/workflows/gpu-vulkan-sync.yml
     permissions:

@@ -704,6 +704,29 @@ witness log. The candidate uses the qualified stage in `vulkan-headless-native-<
 Each scope agrees on the driver, loader, layer, candidate library and frozen reference identity.
 Windows render shards allow more time for the software-rendered temporal cases.
 
+#### Windows page heap diagnostic
+
+A native fault in the managed control's test host can surface far from its cause. Dispatch
+`cross-platform-gpu.yml` with `legs=vulkan-headless-windows` and `vulkanHeapDiagnostic` set to the
+render shards to examine, such as `render-10,render-12`. `renderTestFilter` narrows them. This
+dispatch runs no qualification job and produces no receipt. It needs no `productCiRunId`, because it
+takes the newest successful Product CI stage with the checkout's native inputs.
+
+Each shard runs the managed control twice, on its own runner, with the page heap armed for
+`testhost.exe` through Image File Execution Options. The `full` job gives every allocation its own
+guarded page, so the process faults at the first read or write of freed or overrun memory. It runs
+the suite many times slower. The `standard` job checks each block when it is freed and runs near
+normal speed. Both collect a full crash dump with `--blame-crash`.
+
+`scripts/windows-page-heap.ps1` then reads each dump with `cdb` and writes the report to the
+`vulkan-headless-page-heap-<heap>-<scope>` artifact and the job log. A .NET crash dump has no
+exception stream, so the script takes the fault context from the `KiUserExceptionDispatch` frame.
+The report holds the faulting native stack, the page heap's record of the faulting address when
+there is one, the automatic analysis and every thread. Read the native stack before the managed
+one. The runtime's fatal error text can name an earlier P/Invoke than the native call that faulted.
+It named `malloc` for the fault this route found, which was the managed provider resolving an entry
+point through a destroyed device inside the Vulkan loader.
+
 `metal-packed-macos-15` requires a Product CI package produced from the same integration tree.
 The smoke runner packs each managed project from its own full target framework build. Its
 receipt identifies the producer run and attempt, uploaded package and stage, Native and

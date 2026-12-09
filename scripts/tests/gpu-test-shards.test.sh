@@ -84,6 +84,12 @@ windows_legs='[{"os":"windows-latest","backend":"direct3d11-native","fullSuite":
 check "native mode refuses a selection without candidate legs" 1 \
   "$(rc=0; native_matrix native false "$windows_legs" || rc=$?; echo "$rc")"
 
+echo "page heap diagnostic scopes"
+check "a diagnostic takes named Vulkan render shards" 'diagnostic=["render-10","render-12"]' \
+  "$(python3 "$PLAN" diagnostic-scopes 'render-10, render-12' 2>/dev/null || true)"
+check "a diagnostic refuses a shard that is not a Vulkan render slice" 1 "$(run diagnostic-scopes rest)"
+check "a diagnostic refuses a repeated shard" 1 "$(run diagnostic-scopes render-10,render-10)"
+
 echo "renderer filters"
 check "Vulkan comparison excludes driver fixtures and opt-in renderer rows" \
   '(Category!=Diagnostic)&VulkanFixture!=Required&NativeRendererGpu!=Required' \

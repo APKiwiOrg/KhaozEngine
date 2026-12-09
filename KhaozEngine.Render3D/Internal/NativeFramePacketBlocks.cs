@@ -1,0 +1,193 @@
+using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render3D.Rendering;
+using static KhaozEngine.Native.Interop.khaoz_render_block_kind;
+using static KhaozEngine.Native.Interop.khaoz_render_rigid_flags;
+
+namespace KhaozEngine.Render3D.Internal;
+
+internal sealed unsafe class NativeFramePacketBlocks
+{
+    internal readonly ref struct Inputs(in FrameView view, in NativeFrameViewInputs viewport,
+        ReadOnlySpan<NativeRigidDraw> draws, in NativeFrameSettings settings, NativeFrameFeatures features,
+        ReadOnlySpan<LineRenderer.LineVertex> lines)
+    {
+        internal readonly ref readonly FrameView View = ref view;
+        internal readonly ref readonly NativeFrameViewInputs Viewport = ref viewport;
+        internal readonly ref readonly NativeFrameSettings Settings = ref settings;
+        internal readonly ReadOnlySpan<NativeRigidDraw> Draws = draws;
+        internal readonly ReadOnlySpan<LineRenderer.LineVertex> Lines = lines;
+        internal readonly NativeFrameFeatures Features = features;
+    }
+
+    private delegate int RowCount(in Inputs inputs);
+    private delegate void BlockWrite(Span<byte> payload, in Inputs inputs);
+    private delegate uint BlockRevisionRead(NativeFramePacketBlocks state, in Inputs inputs);
+
+    private readonly record struct Block(khaoz_render_block_kind Kind, int Stride, int Alignment,
+        BlockWrite Write, RowCount? Count, BlockRevisionRead? Revision)
+    {
+        internal static Block Of<T>(khaoz_render_block_kind kind, BlockWrite write, RowCount? count = null,
+            BlockRevisionRead? revision = null) where T : unmanaged =>
+            new(kind, sizeof(T), (int)KhaozNative.KHAOZ_RENDER_PACKET_ALIGNMENT, write, count, revision);
+    }
+
+    private static readonly Block[] Registry =
+    [
+        Block.Of<khaoz_render_frame_view>(KHAOZ_RENDER_BLOCK_FRAME_VIEW,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, PackView(in input.View, in input.Viewport))),
+        Block.Of<khaoz_render_post_settings>(KHAOZ_RENDER_BLOCK_POST_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.Post),
+            revision: static (NativeFramePacketBlocks state, in Inputs input) => state._postRevision.For(in input.Settings.Post)),
+        Block.Of<khaoz_render_quality_settings>(KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.Quality),
+            revision: static (NativeFramePacketBlocks state, in Inputs input) => state._qualityRevision.For(in input.Settings.Quality)),
+        Block.Of<khaoz_render_required_features>(KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES,
+            static (Span<byte> bytes, in Inputs input) =>
+                MemoryMarshal.Write(bytes, new khaoz_render_required_features { bits = input.Features.Bits })),
+        Block.Of<khaoz_render_rigid_instance>(KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, WriteRigid,
+            count: static (in Inputs input) => input.Draws.Length),
+        Block.Of<khaoz_render_line_vertex>(KHAOZ_RENDER_BLOCK_DISPLAY_LINES,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Lines).CopyTo(bytes),
+            count: static (in Inputs input) => input.Lines.Length),
+    ];
+
+    private BlockRevision<khaoz_render_post_settings> _postRevision;
+    private BlockRevision<khaoz_render_quality_settings> _qualityRevision;
+
+    internal static int BlockCount => Registry.Length;
+
+    internal static int Layout(Span<khaoz_render_packet_block> table, int payloadOffset, in Inputs input)
+    {
+        int offset = payloadOffset;
+        for (int i = 0; i < Registry.Length; i++)
+        {
+            ref readonly var entry = ref Registry[i];
+            int count = entry.Count?.Invoke(in input) ?? 1;
+            int bytes = checked(count * entry.Stride);
+            offset = checked((offset + (entry.Alignment - 1)) / entry.Alignment * entry.Alignment);
+            table[i] = new()
+            {
+                kind = (uint)entry.Kind,
+                offset = (uint)offset,
+                size = (uint)bytes,
+                count = (uint)count,
+                stride = (uint)entry.Stride,
+            };
+            offset = checked(offset + bytes);
+        }
+        return offset;
+    }
+
+    internal void Write(Span<byte> packet, Span<khaoz_render_packet_block> table, in Inputs input)
+    {
+        int end = sizeof(khaoz_render_packet_header) + table.Length * sizeof(khaoz_render_packet_block);
+        for (int i = 0; i < Registry.Length; i++)
+        {
+            ref readonly var entry = ref Registry[i];
+            ref var block = ref table[i];
+            int offset = (int)block.offset;
+            int bytes = (int)block.size;
+            packet[end..offset].Clear();
+            entry.Write(packet.Slice(offset, bytes), in input);
+            block.revision = entry.Revision?.Invoke(this, in input) ?? 0;
+            end = offset + bytes;
+        }
+    }
+
+    private static void WriteRigid(Span<byte> bytes, in Inputs input)
+    {
+        var instances = MemoryMarshal.Cast<byte, khaoz_render_rigid_instance>(bytes);
+        for (int i = 0; i < instances.Length; i++)
+            instances[i] = PackRigid(in input.Draws[i]);
+    }
+
+    private static khaoz_render_frame_view PackView(in FrameView view, in NativeFrameViewInputs inputs)
+    {
+        var packed = new khaoz_render_frame_view
+        {
+            frame_index = view.FrameIndex,
+            viewport_x = inputs.ViewportX,
+            viewport_y = inputs.ViewportY,
+            viewport_width = inputs.ViewportWidth,
+            viewport_height = inputs.ViewportHeight,
+            internal_width = view.Width,
+            internal_height = view.Height,
+            display_width = inputs.DisplayWidth,
+            display_height = inputs.DisplayHeight,
+            camera_cut = inputs.CameraCut ? 1u : 0u,
+            effect_time_seconds = inputs.EffectTimeSeconds,
+        };
+        WriteFloats(packed.absolute_view_projection, view.AbsoluteViewProjection);
+        WriteFloats(packed.view, view.View);
+        WriteFloats(packed.projection, view.Projection);
+        WriteFloats(packed.view_projection, view.ViewProjection);
+        WriteFloats(packed.render_origin, view.RenderOrigin);
+        WriteFloats(packed.jitter_pixels, view.JitterPixels);
+        WriteFloats(packed.jitter_clip, view.JitterClip);
+        WriteFloats(packed.camera_position, inputs.CameraPosition);
+        return packed;
+    }
+
+    private static khaoz_render_rigid_instance PackRigid(in NativeRigidDraw input)
+    {
+        var draw = input.Draw;
+        RenderAnchor anchor = input.Anchor.GetValueOrDefault();
+        khaoz_render_rigid_flags flags = input.Anchor.HasValue ? KHAOZ_RENDER_RIGID_ANCHORED : 0;
+        if (draw.CastsShadows) flags |= KHAOZ_RENDER_RIGID_CASTS_SHADOWS;
+        if (draw.ShadowOnly) flags |= KHAOZ_RENDER_RIGID_SHADOW_ONLY;
+        if (draw.InvertShadowDissolve) flags |= KHAOZ_RENDER_RIGID_INVERT_SHADOW_DISSOLVE;
+        if (draw.ShadowMobility == ShadowCasterMobility.Dynamic) flags |= KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW;
+        if (draw.CutInsideInteriors) flags |= KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS;
+        if (input.EarlyCulled) flags |= KHAOZ_RENDER_RIGID_EARLY_CULLED;
+        if (input.MainPassCulled) flags |= KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED;
+
+        var packed = new khaoz_render_rigid_instance
+        {
+            mesh_key = input.MeshKey,
+            motion_key = draw.Motion.Value,
+            anchor_x = anchor.X,
+            anchor_y = anchor.Y,
+            anchor_z = anchor.Z,
+            specular = draw.Material.Specular,
+            shininess = draw.Material.Shininess,
+            dissolve = draw.Dissolve,
+            dissolve_edge_width = draw.DissolveEdgeWidth,
+            dissolve_complement = draw.DissolveComplement,
+            flags = (uint)flags,
+        };
+        WriteFloats(packed.transform, draw.World);
+        WriteFloats(packed.tint, draw.Tint.ToVector4());
+        WriteFloats(packed.emissive, draw.Material.Emissive.ToVector4());
+        WriteFloats(packed.dissolve_edge_color, draw.DissolveEdgeColor.ToVector4());
+        return packed;
+    }
+
+    private static void WriteFloats<T>(Span<float> target, in T value) where T : unmanaged
+        => MemoryMarshal.Write(MemoryMarshal.AsBytes(target), in value);
+
+    private struct BlockRevision<T> where T : unmanaged
+    {
+        private T _previous;
+        private uint _revision;
+        private bool _written;
+
+        internal uint For(in T current)
+        {
+            if (!_written || !Bytes(in _previous).SequenceEqual(Bytes(in current)))
+            {
+                _written = true;
+                _previous = current;
+                _revision = unchecked(_revision + 1);
+            }
+            return _revision;
+        }
+
+        private static ReadOnlySpan<byte> Bytes(in T value) =>
+            MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(in value, 1));
+    }
+
+}

@@ -9,6 +9,7 @@ using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Native;
 using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_render_block_kind;
 using static KhaozEngine.Native.Interop.khaoz_render_rigid_flags;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
 
@@ -139,6 +140,35 @@ public sealed class NativeFramePacketTests
         }
 
         Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public unsafe void WriterEmitsTheP1BlockShapesInWireOrder()
+    {
+        var writer = new NativeFramePacketWriter();
+        var view = MakeView();
+        var output = new NativeFrameViewInputs(0, 0, 640, 360, 1280, 720, Vector3.Zero, false, 0);
+        LineRenderer.LineVertex[] lines = [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One)];
+        var packet = writer.Write(in view, in output, new NativeRigidDraw[1], out _, lines: lines);
+        var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
+        var blocks = MemoryMarshal.Cast<byte, khaoz_render_packet_block>(packet.Slice(
+            (int)header.header_size, (int)header.block_count * sizeof(khaoz_render_packet_block)));
+        (khaoz_render_block_kind Kind, uint Offset, uint Count, uint Stride)[] expected =
+        [
+            (KHAOZ_RENDER_BLOCK_FRAME_VIEW, 160, 1, 344),
+            (KHAOZ_RENDER_BLOCK_POST_SETTINGS, 504, 1, 152),
+            (KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, 656, 1, 8),
+            (KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, 664, 1, 8),
+            (KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, 672, 1, 176),
+            (KHAOZ_RENDER_BLOCK_DISPLAY_LINES, 848, 2, 28),
+        ];
+
+        Assert.Equal(expected.Length, blocks.Length);
+        for (int i = 0; i < blocks.Length; i++)
+        {
+            var block = blocks[i];
+            Assert.Equal(expected[i], ((khaoz_render_block_kind)block.kind, block.offset, block.count, block.stride));
+        }
     }
 
     [Fact]

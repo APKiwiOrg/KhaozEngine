@@ -20,36 +20,32 @@ constexpr gfx::sampler_desc wrapping(gfx::sampler_filter filter) { return {filte
 rigid_resources::rigid_resources(gfx::device gpu, resource_registry& resources) : gpu_(gpu), resources_(resources) {}
 
 void rigid_resources::initialize() {
-    const auto bind = [&](uint32_t binding, gfx::resource_kind kind, gfx::resource_binding resource) {
-        bindings_[binding] = resource;
-        binding_kinds_[binding] = kind;
-    };
-    const auto buffer = [&](uint32_t binding, uint32_t size, gfx::buffer_usage usage) {
+    using enum rigid_binding_owner;
+    const auto buffer = [&](rigid_binding_owner owner, uint32_t binding, uint32_t size, gfx::buffer_usage usage) {
         auto owned = gpu_.create_buffer(size, usage);
         const auto handle = owned.borrow();
         defaults_[binding] = resources_.add(std::move(owned));
-        const auto kind = usage == gfx::buffer_usage::uniform ? gfx::resource_kind::uniform_buffer
-                                                              : gfx::resource_kind::structured_read;
-        bind(binding, kind, {handle.id(), 0, size});
+        bindings_.publish(owner, binding, {handle.id(), 0, size});
         return handle;
     };
-    const auto image = [&](uint32_t binding, const gfx::texture_desc& desc, std::span<const std::byte> texels = {}) {
+    const auto image = [&](rigid_binding_owner owner, uint32_t binding, const gfx::texture_desc& desc,
+                           std::span<const std::byte> texels = {}) {
         auto owned = gpu_.create_texture(desc);
         const auto handle = owned.borrow();
         defaults_[binding] = resources_.add(std::move(owned));
-        bind(binding, gfx::resource_kind::sampled_texture, {handle.id()});
+        bindings_.publish(owner, binding, {handle.id()});
         if (!texels.empty())
             gpu_.upload_texture(handle, {desc.width, desc.height}, texels);
     };
-    const auto sampler = [&](uint32_t binding, const gfx::sampler_desc& desc) {
+    const auto sampler = [&](rigid_binding_owner owner, uint32_t binding, const gfx::sampler_desc& desc) {
         auto owned = gpu_.create_sampler(desc);
-        bind(binding, gfx::resource_kind::sampler, {owned.borrow().id()});
+        bindings_.publish(owner, binding, {owned.borrow().id()});
         defaults_[binding] = resources_.add(std::move(owned));
     };
 
     auto default_linear = gpu_.create_sampler(wrapping(linear));
     for (const auto binding : {6u, 18u, 19u, 21u})
-        bind(binding, gfx::resource_kind::sampler, {default_linear.borrow().id()});
+        bindings_.publish(material, binding, {default_linear.borrow().id()});
     linear_ = resources_.add(std::move(default_linear));
     point_ = resources_.add(gpu_.create_sampler(wrapping(point)));
 
@@ -65,28 +61,30 @@ void rigid_resources::initialize() {
     constexpr uint32_t light_cluster_bytes = clusters * 17u * 16u;
     constexpr uint32_t water_volume_bytes = (clusters * 33u + 4096u * 12u + 4u) * sizeof(uint32_t);
 
-    buffer(0, frame_uniform_bytes, gfx::buffer_usage::uniform);
-    buffer(1, 16u * 48u, gfx::buffer_usage::structured_read);
-    buffer(2, light_cluster_bytes, gfx::buffer_usage::structured_read);
-    image(3, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{white}));
-    image(4, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{normal}));
-    image(5, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{roughness}));
+    buffer(frame, 0, frame_uniform_bytes, gfx::buffer_usage::uniform);
+    buffer(point_lights, 1, 16u * 48u, gfx::buffer_usage::structured_read);
+    buffer(point_lights, 2, light_cluster_bytes, gfx::buffer_usage::structured_read);
+    image(material, 3, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{white}));
+    image(material, 4, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{normal}));
+    image(material, 5, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{roughness}));
     // P2 replaces this atlas. The P1 shadow strength is zero, so the shader returns before sampling it.
-    image(7, {1, 1, r32_float, render_target | sampled});
-    sampler(8, {point});
-    image(9, {1, 1, r32_float, sampled}, std::as_bytes(std::span{no_shadow}));
-    image(10, {1, 1, r32_float, sampled}, std::as_bytes(std::span{no_shadow}));
-    const auto atmosphere = buffer(11, static_cast<uint32_t>(no_atmosphere.size()), gfx::buffer_usage::uniform);
-    gpu_.upload_buffer(atmosphere, 0, no_atmosphere);
-    image(12, {192, 108, rgba16_float, render_target | sampled});
-    sampler(13, {linear, wrap});
-    image(14, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{no_cut}));
-    buffer(15, water_volume_bytes, gfx::buffer_usage::structured_read);
-    image(16, {1, 1, rgba16_float, sampled}, std::as_bytes(std::span{no_caustics}));
-    sampler(17, {linear});
-    image(20, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{white}));
-    const auto material = buffer(22, static_cast<uint32_t>(no_emissive.size()), gfx::buffer_usage::uniform);
-    gpu_.upload_buffer(material, 0, no_emissive);
+    image(cascade, 7, {1, 1, r32_float, render_target | sampled});
+    sampler(cascade, 8, {point});
+    image(point_shadows, 9, {1, 1, r32_float, sampled}, std::as_bytes(std::span{no_shadow}));
+    image(point_shadows, 10, {1, 1, r32_float, sampled}, std::as_bytes(std::span{no_shadow}));
+    const auto atmosphere_buffer =
+        buffer(atmosphere, 11, static_cast<uint32_t>(no_atmosphere.size()), gfx::buffer_usage::uniform);
+    gpu_.upload_buffer(atmosphere_buffer, 0, no_atmosphere);
+    image(atmosphere, 12, {192, 108, rgba16_float, render_target | sampled});
+    sampler(atmosphere, 13, {linear, wrap});
+    image(interior_cut, 14, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{no_cut}));
+    buffer(water, 15, water_volume_bytes, gfx::buffer_usage::structured_read);
+    image(water, 16, {1, 1, rgba16_float, sampled}, std::as_bytes(std::span{no_caustics}));
+    sampler(water, 17, {linear});
+    image(material, 20, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{white}));
+    const auto material_buffer =
+        buffer(material, 22, static_cast<uint32_t>(no_emissive.size()), gfx::buffer_usage::uniform);
+    gpu_.upload_buffer(material_buffer, 0, no_emissive);
 }
 
 gfx::layout_handle rigid_resources::layout() const { return resources_.borrow<resource_layout>(layout_); }
@@ -123,7 +121,7 @@ void rigid_resources::ensure_layout(const program_table& programs) {
         if (binding.binding >= binding_count)
             throw asset_failure{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT,
                                 "The model.rigid set zero has a binding outside the P1 range"};
-        if (binding.kind != binding_kinds_[binding.binding])
+        if (binding.kind != rigid_binding_owners.at(binding.binding).kind)
             throw asset_failure{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT,
                                 "The model.rigid set zero has a binding incompatible with its P1 resource"};
         elements[binding.binding] = {binding.kind, binding.stages};
@@ -139,12 +137,7 @@ void rigid_resources::ensure_layout(const program_table& programs) {
 gfx::owned_handle<gfx::object_kind::resource_set>
 rigid_resources::create_set(const program_table& programs, gfx::texture_handle albedo, gfx::sampler_handle sample) {
     ensure_layout(programs);
-    if (albedo.id() == 0)
-        return gpu_.create_set(layout(), bindings_);
-    auto bindings = bindings_;
-    bindings[3] = {albedo.id()};
-    bindings[6] = {sample.id()};
-    return gpu_.create_set(layout(), bindings);
+    return gpu_.create_set(layout(), bindings_.for_material(albedo, sample));
 }
 
 } // namespace khaoz::render

@@ -391,6 +391,33 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token rend
     });
 }
 
+khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_token renderer, void* destination,
+                                                               uint32_t capacity, uint32_t* size, uint32_t kind,
+                                                               khaoz_render_refusal* refusal) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        if (refusal != nullptr)
+            *refusal = {};
+        if (size == nullptr) {
+            khaoz_render_refusal details{};
+            details.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED;
+            details.renderer = renderer;
+            return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                          "A recorded diagnostics size output is required");
+        }
+        *size = 0;
+        return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
+            khaoz_render_refusal details{};
+            details.renderer = renderer;
+            details.device = entry.device;
+            const auto status = entry.state->recording.copy_diagnostics(
+                {.destination = destination, .capacity = capacity, .kind = kind, .size = *size}, details);
+            if (status != KHAOZ_OK && refusal != nullptr)
+                *refusal = details;
+            return status;
+        });
+    });
+}
+
 // The C ABI fixes the opaque handle order and validates token kinds before their use.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle commands,

@@ -27,6 +27,10 @@ public sealed partial class Scene3D
         (_nativeRenderer ?? throw new InvalidOperationException("Select the native renderer first."))
         .CopyPackedImage(kind, destination);
 
+    internal int CopyNativeRecordedDiagnostics(uint kind, Span<byte> destination) =>
+        (_nativeRenderer ?? throw new InvalidOperationException("Select the native renderer first."))
+        .CopyRecordedDiagnostics(kind, destination);
+
     NativeFrameViewInputs FramePacketInputs(int width, int height) =>
         new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds);
 

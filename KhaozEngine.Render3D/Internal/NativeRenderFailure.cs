@@ -37,6 +37,9 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             KHAOZ_RENDER_REASON_FEATURE_UNPORTED => NativeRendererRefusal.FeatureUnported,
             KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND => NativeRendererRefusal.PackedImageKind,
             KHAOZ_RENDER_REASON_PACKED_IMAGE_CAPACITY => NativeRendererRefusal.PackedImageCapacity,
+            KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_KIND => NativeRendererRefusal.RecordedDiagnosticsKind,
+            KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY => NativeRendererRefusal.RecordedDiagnosticsCapacity,
+            KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED => NativeRendererRefusal.FrameNotRecorded,
             KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED => NativeRendererRefusal.FrameNotPrepared,
             KHAOZ_RENDER_REASON_HOST_OUTPUT_DESCRIPTION => NativeRendererRefusal.HostOutputDescription,
             KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE => NativeRendererRefusal.RecordGpuFailure,
@@ -65,7 +68,7 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
         });
         bool packet = reason == NativeRendererRefusal.PacketMalformed;
         bool carriesExpectedAndActual = packet || reason is NativeRendererRefusal.ProgramBackendMismatch
-            or NativeRendererRefusal.PackedImageCapacity
+            or NativeRendererRefusal.PackedImageCapacity or NativeRendererRefusal.RecordedDiagnosticsCapacity
             || reason is >= NativeRendererRefusal.AssetDescriptorSize and <= NativeRendererRefusal.AssetInUse;
         return new NativeRendererException(reason, $"The native renderer refused the operation ({reason}).")
         {
@@ -90,6 +93,9 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             PacketBlockKind = packet && Details.block_kind != 0 ? Details.block_kind : null,
             PackedImageKind = reason is NativeRendererRefusal.PackedImageKind or NativeRendererRefusal.PackedImageCapacity
                 || (reason == NativeRendererRefusal.FrameNotPrepared && Details.descriptor_value != 0)
+                ? Details.descriptor_value : null,
+            RecordedDiagnosticsKind = reason is NativeRendererRefusal.FrameNotRecorded
+                or NativeRendererRefusal.RecordedDiagnosticsKind or NativeRendererRefusal.RecordedDiagnosticsCapacity
                 ? Details.descriptor_value : null,
             Expected = carriesExpectedAndActual ? Details.expected : null,
             Actual = carriesExpectedAndActual || reason == NativeRendererRefusal.AssetDuplicateCallerKey

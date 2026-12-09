@@ -832,16 +832,21 @@ turns a missing validator into a refusal. A `SPIRV_VAL` that names a missing fil
 ### CI
 
 The Product CI Linux job and the `ci` workflow's build job run the tool tests, so both install the distro
-`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Both jobs use the
-[`slangc-cache`](../.github/actions/slangc-cache/action.yml) action, as do the build jobs that reach a
-shader-owning project in `cross-platform-gpu.yml`, `foliage-conformance.yml`, `gpu-hosted-bench.yml` and
-`tooling-validation.yml`. The shared manual stress workflow uses the normal pinned compiler download.
-The action points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and caches it keyed on
-the download layout, runner OS, architecture and pin file hash. A job that checks the repository out below
-the workspace passes the pin file's path as `pins`, and a
-job that may check out a ref from before the shader build skips the action when the ref lacks it. In a sharded
-GPU leg only the primary shard saves the cache, so a leg's shards never race to write one key. The tool tests
-resolve the real slangc inside the default test filter, so those jobs need network on a cache miss.
+`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. The tool tests resolve the real slangc inside
+the default test filter, so those jobs need network on a compiler cache miss.
+
+Jobs that build shader bundles in this repository first use the
+[`slangc-cache`](../.github/actions/slangc-cache/action.yml) action. It sets `KHAOZ_SLANGC_CACHE` to a
+consistent folder under the runner's temp directory and keys the compiler download by layout, runner OS,
+architecture and pin file hash. The shared manual stress workflow uses the normal pinned compiler download.
+
+The [`shader-stage-cache`](../.github/actions/shader-stage-cache/action.yml) action restores
+`khaoz.shader-stages` directories from earlier jobs on the same OS and architecture with the same shader
+tool inputs. It prefers an entry from the same kind of job because jobs build different sets of bundles.
+Each stage still checks its cache context and dependency contents. The shader tool omits the checkout
+revision and Source Link so an unrelated commit preserves the tool's module version ID, locally and in CI. Stages compiled with a different workspace path, compiler path or validation mode miss.
+Successful builds from main pushes and scheduled runs publish stage entries. In a sharded GPU leg only
+the primary shard publishes, so sibling shards share a cache key without racing to write it.
 
 ## Loading a program
 

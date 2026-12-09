@@ -677,6 +677,13 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "set KE_DUMP_VISIBILITY_DXBC=1 to print the visibility DXBC",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpVisibilityDisassembly"
+      ]
+    },
+    {
       "assembly": "KhaozEngine.Server.Tests",
       "reason": "set KE_CATALOG_SQLSERVER to run",
       "methods": [

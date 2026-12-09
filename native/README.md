@@ -177,13 +177,17 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-[`khaoz_core.h`](include/khaoz/khaoz_core.h) defines the library-wide ABI version (27), fixed-width status type, Cdecl
+[`khaoz_core.h`](include/khaoz/khaoz_core.h) defines the library-wide ABI version, fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
 fallback for invalid UTF-8. C++ status-returning entry points use the ABI guard to translate
 exceptions. Domain APIs use sized, versioned descriptors and checked opaque handles owned by the
 native allocator. Core queries initialize no domain state.
+
+Changes to the public headers, export lists or area manifest require `KHAOZ_NATIVE_ABI_VERSION` to
+rise above the base. Product CI checks this on pull requests and merge groups so two changes cannot
+land with the same ABI version. The version may never decrease.
 
 Each line of `areas.txt` is an `area domain` pair. The area owns `include/khaoz/khaoz_<area>.h`,
 `exports/<area>.txt` and generated `managed/KhaozNative.<Area>.g.cs`. The umbrella

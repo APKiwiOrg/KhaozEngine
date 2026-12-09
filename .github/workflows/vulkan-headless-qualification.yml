@@ -50,7 +50,7 @@ jobs:
           fi
 
   heap-diagnostic:
-    name: 'Diagnose: page heap / ${{ matrix.scope }}'
+    name: 'Diagnose: ${{ matrix.heap }} page heap / ${{ matrix.scope }}'
     needs: scope
     if: inputs.heap-diagnostic != ''
     runs-on: windows-latest
@@ -62,6 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         scope: ${{ fromJSON(needs.scope.outputs.diagnostic) }}
+        heap: [full, standard]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,7 +71,7 @@ jobs:
           persist-credentials: false
       - name: Arm page heap and crash dumps for the test host
         shell: pwsh
-        run: scripts/windows-page-heap.ps1 -Image testhost.exe -Dumps C:/ke-dumps
+        run: scripts/windows-page-heap.ps1 -Image testhost.exe -Heap ${{ matrix.heap }} -Dumps C:/ke-dumps
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
@@ -105,7 +106,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: '!cancelled()'
         with:
-          name: vulkan-headless-page-heap-${{ matrix.scope }}
+          name: vulkan-headless-page-heap-${{ matrix.heap }}-${{ matrix.scope }}
           path: |
             TestResults/page-heap/**
             TestResults/**/*.log

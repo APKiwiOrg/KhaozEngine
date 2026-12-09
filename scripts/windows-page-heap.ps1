@@ -1,5 +1,6 @@
 param(
     [string]$Image,
+    [ValidateSet('full', 'standard')][string]$Heap = 'full',
     [string]$Report,
     [string[]]$Symbols = @(),
     [Parameter(Mandatory)][string[]]$Dumps
@@ -13,7 +14,8 @@ if ($Image) {
     $options = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$Image"
     New-Item -Path $options -Force | Out-Null
     Set-ItemProperty -Path $options -Name GlobalFlag -Type DWord -Value 0x02000000
-    Set-ItemProperty -Path $options -Name PageHeapFlags -Type DWord -Value 0x3
+    # Bit 0 guards every allocation with its own page. Without it the heap checks each block when it is freed.
+    Set-ItemProperty -Path $options -Name PageHeapFlags -Type DWord -Value ($Heap -eq 'full' ? 0x3 : 0x2)
     $folder = (New-Item -ItemType Directory -Force $Dumps[0]).FullName
     $local = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\$Image"
     New-Item -Path $local -Force | Out-Null

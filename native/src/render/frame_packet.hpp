@@ -8,6 +8,7 @@ struct prepared_frame {
     khaoz_render_frame_view view{};
     khaoz_render_post_settings post{};
     khaoz_render_quality_settings quality{};
+    khaoz_render_shadow_settings shadow{};
     khaoz_render_prepare_results results{};
     packed_frame_images images;
     uint64_t required_features{};
@@ -19,6 +20,7 @@ struct frame_packet {
     khaoz_render_frame_view view{};
     khaoz_render_post_settings post{};
     khaoz_render_quality_settings quality{};
+    khaoz_render_shadow_settings shadow{};
     khaoz_render_prepare_results results{};
     uint64_t required_features{};
     std::span<const std::byte> rigid;

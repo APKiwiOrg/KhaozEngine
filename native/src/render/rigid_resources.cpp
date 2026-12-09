@@ -67,7 +67,7 @@ void rigid_resources::initialize() {
     image(material, 3, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{white}));
     image(material, 4, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{normal}));
     image(material, 5, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{roughness}));
-    // P2 replaces this atlas. The P1 shadow strength is zero, so the shader returns before sampling it.
+    // The shader returns before sampling until the directional pass publishes an atlas.
     image(cascade, 7, {1, 1, r32_float, render_target | sampled});
     sampler(cascade, 8, {point});
     image(point_shadows, 9, {1, 1, r32_float, sampled}, std::as_bytes(std::span{no_shadow}));

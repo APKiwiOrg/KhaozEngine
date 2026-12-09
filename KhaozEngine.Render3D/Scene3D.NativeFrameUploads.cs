@@ -6,6 +6,8 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
+    internal IGpuBuffer ManagedCascadeDepthUploadBuffer => _model.ShadowMap.CascadeUniformBuffer;
+
     internal IGpuBuffer? ManagedFrameUploadBuffer(khaoz_render_image_kind kind) => kind switch
     {
         KHAOZ_RENDER_IMAGE_MODEL_FRAME => _model.SharedFrameUniforms,

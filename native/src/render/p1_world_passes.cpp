@@ -1,5 +1,6 @@
 #include "p1_recording_passes.hpp"
 
+#include "directional_shadow_pass.hpp"
 #include "renderer_state.hpp"
 
 #include <algorithm>
@@ -81,7 +82,11 @@ void p1_frame_upload::abandon() noexcept {
     instances.storage.abandon();
 }
 
-pass_access p1_opaque::access(const pass_context&) const { return {.writes = rigid_writes}; }
+pass_access p1_opaque::access(const pass_context& context) const {
+    if (shadows_ != nullptr && has_directional_shadow(context.frame.shadow))
+        return {.reads = directional_shadow_target, .writes = rigid_writes};
+    return {.writes = rigid_writes};
+}
 
 void p1_opaque::prepare(pass_context& context) {
     const auto& layout = context.targets.layout();
@@ -110,7 +115,13 @@ void p1_opaque::record(pass_context& context) {
     for (uint32_t attachment = 0; attachment < attachment_count; ++attachment)
         commands.clear_color(attachment, {clear[0], clear[1], clear[2], 0.0F});
     commands.clear_depth(1.0F);
-    upload(commands, context.renderer.rigid.frame_uniform(), images.model);
+    if (shadows_ != nullptr && has_directional_shadow(frame.shadow)) {
+        auto model = images.model;
+        std::ranges::copy(shadows_->receivers(), model.begin() + cascade_receiver_offset);
+        upload(commands, context.renderer.rigid.frame_uniform(), model);
+    } else {
+        upload(commands, context.renderer.rigid.frame_uniform(), images.model);
+    }
     commands.set_pipeline(pipeline_->pipeline());
     ++result.recorded_pass_count;
     result.culled_rigid_instance_count = images.rigid.culled_count;

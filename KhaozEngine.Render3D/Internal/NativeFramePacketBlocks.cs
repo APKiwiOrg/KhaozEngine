@@ -53,17 +53,22 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_line_vertex>(KHAOZ_RENDER_BLOCK_DISPLAY_LINES,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Lines).CopyTo(bytes),
             count: static (in Inputs input) => input.Lines.Length),
+        Block.Of<khaoz_render_shadow_settings>(KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.Shadow),
+            revision: static (NativeFramePacketBlocks state, in Inputs input) => state._shadowRevision.For(in input.Settings.Shadow)),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;
     private BlockRevision<khaoz_render_quality_settings> _qualityRevision;
+    private BlockRevision<khaoz_render_shadow_settings> _shadowRevision;
 
-    internal static int BlockCount => Registry.Length;
+    internal static int BlockCount(in Inputs input) =>
+        input.Settings.Shadow.requested_mode == (uint)ShadowMode.Off ? Registry.Length - 1 : Registry.Length;
 
     internal static int Layout(Span<khaoz_render_packet_block> table, int payloadOffset, in Inputs input)
     {
         int offset = payloadOffset;
-        for (int i = 0; i < Registry.Length; i++)
+        for (int i = 0; i < table.Length; i++)
         {
             ref readonly var entry = ref Registry[i];
             int count = entry.Count?.Invoke(in input) ?? 1;
@@ -85,7 +90,7 @@ internal sealed unsafe class NativeFramePacketBlocks
     internal void Write(Span<byte> packet, Span<khaoz_render_packet_block> table, in Inputs input)
     {
         int end = sizeof(khaoz_render_packet_header) + table.Length * sizeof(khaoz_render_packet_block);
-        for (int i = 0; i < Registry.Length; i++)
+        for (int i = 0; i < table.Length; i++)
         {
             ref readonly var entry = ref Registry[i];
             ref var block = ref table[i];

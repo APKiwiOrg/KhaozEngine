@@ -20,7 +20,7 @@ Both renderers use the `Scene3D` front end for scene submission and the frame vi
 registers the Render3D shader bundle during construction and creates each shader on first use.
 `PrepareFrame(width, height)` latches the view and writes packet v1 in a reusable pinned arena.
 The packet carries the viewport, camera and transforms, frame timing inputs, post and quality settings,
-rigid draws, display lines and required features. Native prepare validates the packet, packs the
+rigid draws, display lines, required features and the settings of an enabled shadow tier. Native prepare validates the packet, packs the
 first-frame upload images and returns a digest of each block's kind, byte size and payload. [Native render ABI](../native/README.md#render-domain)
 
 Prepare before opening the host command list. Record on the same thread with the prepared viewport
@@ -28,12 +28,14 @@ and the host's command list and framebuffer. The host owns submission. Native re
 `NativeRendererRefusal.FeatureUnported` and identifies the lowest unported feature from the
 declared requirements and the packet settings. The facade marks rigid rows that fail main-pass
 frustum culling so the native renderer can keep their instance data and record only visible spans.
-For the supported rigid scene, native recording starts with the opaque attachment clears, draws
-rigid geometry, and fills the far-depth background when starfield is enabled. HDR tonemap and
+With directional shadows active, the native recorder fits cascades and refreshes their persistent
+atlas before opaque geometry when the fit or casters change. Rigid draws read the atlas after the
+opaque attachment clears. Starfield fills the far-depth background when enabled. HDR tonemap and
 optional edge passes write the internal ping targets. The final blit and display lines write the
 host framebuffer. The facade compares the host attachments and sample count against the
 construction-time descriptor before recording. `Scene3D.LastFrameRenderer` identifies the latest
-recording attempt, including a refused attempt.
+recording attempt, including a refused attempt. `Scene3D.LastShadowPassDiagnostics` reports the
+directional atlas decision and workload for either renderer.
 
 The flow below describes the managed renderer.
 

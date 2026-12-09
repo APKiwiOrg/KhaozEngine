@@ -21,6 +21,7 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class ShadowContactGoldenTests
     {
         const int W = 720, H = 480;
+        internal ShadowFixtureCapture Capture { get; init; } = ShadowFixtureSnapshots.Capture;
 
         // Steep near-top-down camera (from +X+Z) so the caster's dark side faces foreshorten and never occlude the
         // +X ground contact line the scan reads.
@@ -45,7 +46,7 @@ namespace KhaozEngine.Tests.Gpu
             Vector3 light = Vector3.Normalize(new Vector3(MathF.Cos(MathF.PI / 4f), -MathF.Sin(MathF.PI / 4f), 0f));
 
             MeshHandle floor = default, slab = default;
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture("shadow_contact", W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(48f, 0.1f));

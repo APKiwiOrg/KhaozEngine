@@ -39,7 +39,7 @@ public sealed partial class Scene3D
         if (_managedFramePacket is not { } packet) return;
 
         var inputs = FramePacketInputs(width, height);
-        var settings = new NativeFrameSettings(Post);
+        var settings = CaptureNativeFrameSettings();
         var features = CaptureNativeFrameFeatures(width, height);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest);
@@ -74,7 +74,7 @@ public sealed partial class Scene3D
         Camera.AspectRatio = (float)width / height;
         LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
         var inputs = FramePacketInputs(width, height);
-        var settings = new NativeFrameSettings(Post);
+        var settings = CaptureNativeFrameSettings();
         var features = CaptureNativeFrameFeatures(width, height);
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts));
@@ -110,9 +110,7 @@ public sealed partial class Scene3D
         _drawnSkinnedInstances = 0;
         _culledSkinnedInstances = 0;
         LastFoliageStats = new(_foliagePatchTests, 0, 0, 0, 0);
-        _shadowPassSkippedLastFrame = false;
-        _lastShadowPassDiagnostics = default;
-        _shadowCasterCandidateCount = 0;
+        PublishNativeShadowDiagnostics();
         PointShadowedLights = 0;
         PointLightClusters = _model.PointLightClusterDiagnostics(0);
         WaterVolumeClusters = default;

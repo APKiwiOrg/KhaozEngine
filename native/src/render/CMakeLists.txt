@@ -5,6 +5,10 @@ endif()
 add_library(khaoz_render_objects OBJECT
     asset_store.cpp
     assets_abi.cpp
+    directional_cascade_images.cpp
+    directional_cascade_math.cpp
+    directional_shadow_casters.cpp
+    directional_shadow_pass.cpp
     frame_feature_admission.cpp
     frame_output_signature.cpp
     frame_packers.cpp
@@ -32,7 +36,8 @@ if(MSVC)
 else()
     set(render_packer_fp -fno-fast-math -ffp-contract=off)
 endif()
-set_source_files_properties(frame_packers.cpp rigid_packer.cpp PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
+set_source_files_properties(frame_packers.cpp rigid_packer.cpp directional_cascade_images.cpp directional_cascade_math.cpp
+    directional_shadow_casters.cpp PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
@@ -41,6 +46,7 @@ target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_rend
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_render_assets.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_directional_cascades.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
@@ -64,6 +70,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.OutputLayout 1 --test-suite=RenderOutputLayout)
     khaoz_add_doctest(render.Cpu.RigidBindingTable 2 --test-suite=RenderRigidBindingTable)
     khaoz_add_doctest(render.Cpu.Packers 6 --test-suite=RenderPackers)
+    khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
 
     function(khaoz_add_render_driver_tests)

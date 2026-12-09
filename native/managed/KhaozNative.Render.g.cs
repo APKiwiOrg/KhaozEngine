@@ -126,6 +126,171 @@ internal enum khaoz_render_rigid_flags
     KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED = ((int)(1U << 7)),
 }
 
+internal enum khaoz_render_shadow_mode
+{
+    KHAOZ_RENDER_SHADOW_OFF = 0,
+    KHAOZ_RENDER_SHADOW_BLOB = 1,
+    KHAOZ_RENDER_SHADOW_MAP = 2,
+}
+
+internal partial struct khaoz_render_shadow_settings
+{
+    [NativeTypeName("uint32_t")]
+    public uint requested_mode;
+
+    [NativeTypeName("uint32_t")]
+    public uint effective_mode;
+
+    [NativeTypeName("uint32_t")]
+    public uint resolution;
+
+    [NativeTypeName("uint32_t")]
+    public uint cascade_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint cascade_culling;
+
+    [NativeTypeName("int32_t")]
+    public int cull_merge_gap;
+
+    [NativeTypeName("uint32_t")]
+    public uint terrain_casts_shadows;
+
+    [NativeTypeName("uint32_t")]
+    public uint capture_count;
+
+    public float near_distance;
+
+    public float max_distance;
+
+    public float strength;
+
+    public float normal_offset;
+
+    public float constant_bias;
+
+    public float slope_bias;
+
+    public float blend;
+
+    public float hold_texels;
+
+    public float hold_caster_height;
+
+    [NativeTypeName("float[3]")]
+    public _camera_forward_e__FixedBuffer camera_forward;
+
+    [NativeTypeName("float[4]")]
+    public _blob_color_e__FixedBuffer blob_color;
+
+    public float blob_opacity;
+
+    public float blob_edge_softness;
+
+    public float blob_fade_height;
+
+    public float blob_ground_y_tolerance;
+
+    public float blob_ground_max_step;
+
+    [NativeTypeName("float[3]")]
+    public _capture_direction_to_light_e__FixedBuffer capture_direction_to_light;
+
+    [NativeTypeName("float[16]")]
+    public _capture_centers_and_radii_e__FixedBuffer capture_centers_and_radii;
+
+    [NativeTypeName("float[12]")]
+    public _capture_caster_mins_e__FixedBuffer capture_caster_mins;
+
+    [NativeTypeName("float[12]")]
+    public _capture_caster_maxes_e__FixedBuffer capture_caster_maxes;
+
+    [InlineArray(3)]
+    public partial struct _camera_forward_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _blob_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _capture_direction_to_light_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(16)]
+    public partial struct _capture_centers_and_radii_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(12)]
+    public partial struct _capture_caster_mins_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(12)]
+    public partial struct _capture_caster_maxes_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal enum khaoz_render_diagnostic_kind
+{
+    KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW = 1,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE = 2,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL = 3,
+}
+
+internal enum khaoz_render_shadow_pass_flags
+{
+    KHAOZ_RENDER_SHADOW_RENDERED = ((int)(1U << 0)),
+    KHAOZ_RENDER_SHADOW_HAD_PREVIOUS = ((int)(1U << 1)),
+    KHAOZ_RENDER_SHADOW_RESOLUTION_CHANGED = ((int)(1U << 2)),
+    KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED = ((int)(1U << 3)),
+    KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED = ((int)(1U << 4)),
+}
+
+internal partial struct khaoz_render_shadow_diagnostics
+{
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint cascade_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint caster_candidates;
+
+    [NativeTypeName("uint32_t")]
+    public uint rigid_draw_calls;
+
+    [NativeTypeName("int32_t[4]")]
+    public _rigid_span_counts_e__FixedBuffer rigid_span_counts;
+
+    [NativeTypeName("int32_t[4]")]
+    public _cascade_caster_counts_e__FixedBuffer cascade_caster_counts;
+
+    [InlineArray(4)]
+    public partial struct _rigid_span_counts_e__FixedBuffer
+    {
+        public int e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _cascade_caster_counts_e__FixedBuffer
+    {
+        public int e0;
+    }
+}
+
 internal partial struct khaoz_render_renderer_desc
 {
     [NativeTypeName("uint32_t")]
@@ -763,4 +928,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_NO_DEPTH 0xffffffffu")]
     public const uint KHAOZ_RENDER_NO_DEPTH = 0xffffffffU;
+
+    [NativeTypeName("#define KHAOZ_RENDER_MAX_CASCADES 4u")]
+    public const uint KHAOZ_RENDER_MAX_CASCADES = 4U;
 }

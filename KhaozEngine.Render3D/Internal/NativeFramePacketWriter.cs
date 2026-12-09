@@ -76,7 +76,7 @@ internal sealed unsafe class NativeFramePacketWriter
     {
         var input = new NativeFramePacketBlocks.Inputs(in view, in inputs, draws, in settings, features, lines);
         int headerBytes = sizeof(khaoz_render_packet_header);
-        int blockCount = NativeFramePacketBlocks.BlockCount;
+        int blockCount = NativeFramePacketBlocks.BlockCount(in input);
         Span<khaoz_render_packet_block> blocks = stackalloc khaoz_render_packet_block[blockCount];
         int tableBytes = blocks.Length * sizeof(khaoz_render_packet_block);
         int packetBytes = NativeFramePacketBlocks.Layout(blocks, headerBytes + tableBytes, in input);

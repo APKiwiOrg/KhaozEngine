@@ -140,6 +140,69 @@ enum khaoz_render_rigid_flags {
     KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED = 1u << 7u
 };
 
+enum khaoz_render_shadow_mode {
+    KHAOZ_RENDER_SHADOW_OFF = 0,
+    KHAOZ_RENDER_SHADOW_BLOB = 1,
+    KHAOZ_RENDER_SHADOW_MAP = 2
+};
+
+#define KHAOZ_RENDER_MAX_CASCADES 4u
+
+/* Capture centers and caster volumes are absolute. Only capture_count rows are present. */
+typedef struct khaoz_render_shadow_settings {
+    uint32_t requested_mode;
+    uint32_t effective_mode;
+    uint32_t resolution;
+    uint32_t cascade_count;
+    uint32_t cascade_culling;
+    int32_t cull_merge_gap;
+    uint32_t terrain_casts_shadows;
+    uint32_t capture_count;
+    float near_distance;
+    float max_distance;
+    float strength;
+    float normal_offset;
+    float constant_bias;
+    float slope_bias;
+    float blend;
+    float hold_texels;
+    float hold_caster_height;
+    float camera_forward[3];
+    float blob_color[4];
+    float blob_opacity;
+    float blob_edge_softness;
+    float blob_fade_height;
+    float blob_ground_y_tolerance;
+    float blob_ground_max_step;
+    float capture_direction_to_light[3];
+    float capture_centers_and_radii[KHAOZ_RENDER_MAX_CASCADES * 4];
+    float capture_caster_mins[KHAOZ_RENDER_MAX_CASCADES * 3];
+    float capture_caster_maxes[KHAOZ_RENDER_MAX_CASCADES * 3];
+} khaoz_render_shadow_settings;
+
+enum khaoz_render_diagnostic_kind {
+    KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW = 1,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE = 2,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL = 3
+};
+
+enum khaoz_render_shadow_pass_flags {
+    KHAOZ_RENDER_SHADOW_RENDERED = 1u << 0u,
+    KHAOZ_RENDER_SHADOW_HAD_PREVIOUS = 1u << 1u,
+    KHAOZ_RENDER_SHADOW_RESOLUTION_CHANGED = 1u << 2u,
+    KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED = 1u << 3u,
+    KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED = 1u << 4u
+};
+
+typedef struct khaoz_render_shadow_diagnostics {
+    uint32_t flags;
+    uint32_t cascade_count;
+    uint32_t caster_candidates;
+    uint32_t rigid_draw_calls;
+    int32_t rigid_span_counts[KHAOZ_RENDER_MAX_CASCADES];
+    int32_t cascade_caster_counts[KHAOZ_RENDER_MAX_CASCADES];
+} khaoz_render_shadow_diagnostics;
+
 typedef struct khaoz_render_renderer_desc {
     uint32_t size;
     uint32_t version;

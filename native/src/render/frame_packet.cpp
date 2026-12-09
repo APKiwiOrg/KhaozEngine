@@ -68,6 +68,11 @@ PIN_FIELD(rigid_instance, dissolve_complement, 168);
 PIN_FIELD(rigid_instance, flags, 172);
 
 PIN_SIZE(post_settings, 152);
+PIN_SIZE(shadow_settings, 288);
+PIN_FIELD(shadow_settings, camera_forward, 68);
+PIN_FIELD(shadow_settings, capture_centers_and_radii, 128);
+PIN_FIELD(shadow_settings, capture_caster_mins, 192);
+PIN_FIELD(shadow_settings, capture_caster_maxes, 240);
 PIN_SIZE(quality_settings, 8);
 PIN_SIZE(required_features, 8);
 static_assert(sizeof(khaoz_render_line_vertex) == 28);
@@ -280,9 +285,10 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
     frame.view = view;
     frame.post = post;
     frame.quality = quality;
+    frame.shadow = shadow;
     frame.results = results;
     frame.required_features = required_features;
-    frame.images.rigid.pack(rigid, view, cutoff);
+    frame.images.rigid.pack(rigid, view, cutoff, shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP);
     frame.images.pack_uniforms(view, post, backend);
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())

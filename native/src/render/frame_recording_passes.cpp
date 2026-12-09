@@ -1,5 +1,6 @@
 #include "frame_recording.hpp"
 
+#include "directional_shadow_pass.hpp"
 #include "p1_recording_passes.hpp"
 
 namespace khaoz::render {
@@ -10,7 +11,10 @@ pass_list production_passes() {
     auto upload = std::make_unique<p1_frame_upload>();
     const auto& buffers = *upload;
     passes.push_back(std::move(upload));
-    passes.push_back(std::make_unique<p1_opaque>(buffers));
+    auto shadow = std::make_unique<directional_shadow_pass>(buffers);
+    const auto* shadows = shadow.get();
+    passes.push_back(std::move(shadow));
+    passes.push_back(std::make_unique<p1_opaque>(buffers, shadows));
     passes.push_back(std::make_unique<p1_starfield>());
     passes.push_back(std::make_unique<p1_tonemap>(buffers));
     passes.push_back(std::make_unique<p1_edge>(buffers));

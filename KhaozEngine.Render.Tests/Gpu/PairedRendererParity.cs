@@ -2,6 +2,7 @@ using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Render3D;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -11,7 +12,8 @@ internal static class PairedRendererParity
 {
     internal static PairedPixelComparison Run(IGpuDevice device, string name, int width, int height, Func<Scene3D, Action<int>> setup,
         ITestOutputHelper output, bool compareGolden = true, int frames = 1, ShadowSettings? shadows = null,
-        RendererKind comparisonRenderer = RendererKind.Native, Action<Scene3D, uint>? verifyNativeDraws = null)
+        RendererKind comparisonRenderer = RendererKind.Native, Action<Scene3D, uint>? verifyNativeDraws = null,
+        Action<byte[]>? captureComparison = null, bool compareCascadeUploads = false)
     {
         Render3DSnapshotRunner.Validate(width, height, frames, warmupFrames: 0);
         RendererSelection.RequireManagedForGoldenBake(comparisonRenderer);
@@ -25,6 +27,9 @@ internal static class PairedRendererParity
         using var managedScene = new Scene3D(device, managedTarget.Outputs, shadows, renderer: RendererKind.Managed);
         using var comparisonScene = new Scene3D(device, comparisonTarget.Outputs, shadows, renderer: comparisonRenderer);
         using var commands = factory.CreateCommandList();
+        using var managedRecording = compareCascadeUploads
+            ? new RecordingGpuCommandList(factory.CreateCommandList()) { CapturePayloads = true }
+            : null;
         managedScene.EnableManagedFrameDigestCapture();
         if (comparisonRenderer == RendererKind.Managed)
             comparisonScene.EnableManagedFrameDigestCapture();
@@ -48,7 +53,17 @@ internal static class PairedRendererParity
                 }
                 Record(comparisonScene, comparisonTarget);
                 if (comparisonRenderer == RendererKind.Native)
+                {
                     VerifyFrameStatistics(managedScene, comparisonScene);
+                    var shadow = comparisonScene.LastShadowPassDiagnostics;
+                    if (shadow.Active)
+                        output.WriteLine($"{name} frame {frame} used {shadow.CascadeCount} cascades, " +
+                            $"rendered {shadow.Rendered}, skipped {shadow.Skipped}, " +
+                            $"{comparisonScene.ShadowCasterCandidateCount} caster candidates, " +
+                            $"{shadow.TotalRigidSpanCount} rigid spans and {shadow.RigidDrawCalls} caster draws.");
+                }
+                if (managedRecording is not null)
+                    PairedCascadeUploads.Compare(managedScene, comparisonScene, managedRecording);
                 if (comparisonRenderer == RendererKind.Managed)
                 {
                     comparisonDigest = Assert.IsType<ulong>(comparisonScene.LastManagedPacketDigest);
@@ -64,6 +79,7 @@ internal static class PairedRendererParity
                 width, height, name, GoldenCompare.GoldenBackendToken(device.Backend), GoldenCompare.EvidenceDir(), output,
                 comparisonRenderer == RendererKind.Native ? "native" : "control");
             if (compareGolden) GoldenCompare.AssertAgainstFamily(name, comparison, width, height, device.Backend);
+            captureComparison?.Invoke(comparison);
             return result;
         }
         finally
@@ -80,6 +96,14 @@ internal static class PairedRendererParity
 
         void Record(Scene3D scene, IGpuFramebuffer framebuffer)
         {
+            if (managedRecording is not null && ReferenceEquals(scene, managedScene))
+            {
+                managedRecording.Clear();
+                using (GpuRecording.Open(device, managedRecording.Inner, nameof(PairedRendererParity)))
+                    scene.RenderInternal(managedRecording, width, height, framebuffer);
+                device.Submit(managedRecording.Inner);
+                return;
+            }
             uint? nativeDraws = null;
             using (GpuRecording.Open(device, commands, nameof(PairedRendererParity)))
             {
@@ -109,6 +133,13 @@ internal static class PairedRendererParity
         Assert.Equal(managed.LastFoliageStats, native.LastFoliageStats);
         Assert.Equal(managed.ShadowPassSkippedLastFrame, native.ShadowPassSkippedLastFrame);
         Assert.Equal(ShadowWorkload(managed.LastShadowPassDiagnostics), ShadowWorkload(native.LastShadowPassDiagnostics));
+        Assert.Equal(ShadowDecision(managed.LastShadowPassDiagnostics), ShadowDecision(native.LastShadowPassDiagnostics));
+        for (int cascade = 0; cascade < managed.LastShadowPassDiagnostics.CascadeCount; cascade++)
+        {
+            Assert.Equal(managed.LastShadowPassDiagnostics.RigidSpanCount(cascade),
+                native.LastShadowPassDiagnostics.RigidSpanCount(cascade));
+            Assert.Equal(managed.ShadowCascadeCasterCount(cascade), native.ShadowCascadeCasterCount(cascade));
+        }
         Assert.Equal(managed.ShadowCasterCandidateCount, native.ShadowCasterCandidateCount);
         Assert.Equal(managed.PointShadowedLights, native.PointShadowedLights);
         Assert.Equal(managed.PointLightClusters, native.PointLightClusters);
@@ -120,4 +151,8 @@ internal static class PairedRendererParity
         int PointSlots) ShadowWorkload(in ShadowPassDiagnostics stats) =>
         (stats.Active, stats.Rendered, stats.Skipped, stats.CascadeCount, stats.TotalRigidSpanCount,
             stats.TotalDrawCalls, stats.PointFaceDrawCalls, stats.PointSlotsInUse);
+
+    static (bool HadPrevious, bool ResolutionChanged, bool LightMatrixChanged, bool CasterDataChanged)
+        ShadowDecision(in ShadowPassDiagnostics stats) =>
+        (stats.HadPrevious, stats.ResolutionChanged, stats.LightMatrixChanged, stats.CasterDataChanged);
 }

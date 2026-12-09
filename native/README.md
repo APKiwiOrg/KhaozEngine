@@ -860,6 +860,15 @@ earlier writer in the same frame. The recorder allocates the shared viewport tex
 active pass sequence, and prepares pass resources before emitting commands. Pass diagnostics are
 published after all active passes record successfully.
 
+The directional shadow pass fits cascades from the unjittered render-space camera or the fixed
+capture domain in packet block 4. It keeps its sampled R32Float atlas across frames and replaces
+its layout during frame preparation when the frame-begin profile changes. Each cascade uses a
+column scissor and a 256-byte dynamic uniform slot. Working depth and stencil are discarded after
+an atlas draw. The pass culls casters by cascade, including casters in front of the light near
+plane, and reuses the previous atlas while the fitted matrices and caster signature match.
+The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.
+Recorded diagnostics expose the pass decision, per-cascade workload and the two shadow upload images.
+
 Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
 A device drain waits on submitted work and returns the GPU ABI's completion result. A fence-specific
@@ -894,9 +903,9 @@ An unknown or stale key resolves to an absent mesh. The recorder skips its draw 
 
 Texture, material and mesh tokens are scoped to their renderer and generation. The host proves
 completion before release, then releases meshes before their materials, and materials before their
-textures. Destroying the renderer drains the device before freeing renderer resources. The P1
-cascade placeholder is a 1x1 sampled R32Float render target. With cascade strength zero, the shader
-returns before sampling it. The shadow phase supplies the full atlas when it enables cascades.
+textures. Destroying the renderer drains the device before freeing renderer resources. The 1x1
+cascade placeholder applies before the directional pass publishes its atlas. With cascade strength
+zero, the shader returns before sampling it.
 
 ## Audio and image domains
 

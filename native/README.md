@@ -186,8 +186,9 @@ exceptions. Domain APIs use sized, versioned descriptors and checked opaque hand
 native allocator. Core queries initialize no domain state.
 
 Changes to the public headers, export lists or area manifest require `KHAOZ_NATIVE_ABI_VERSION` to
-rise above the base. Product CI checks this on pull requests and merge groups so two changes cannot
-land with the same ABI version. The version may never decrease.
+rise above the base. Product CI compares each pull request and merge group commit with the commit it
+merges onto, so two changes cannot land with the same ABI version. The version may never decrease. A
+refusal names both versions and the changed surface paths.
 
 Each line of `areas.txt` is an `area domain` pair. The area owns `include/khaoz/khaoz_<area>.h`,
 `exports/<area>.txt` and generated `managed/KhaozNative.<Area>.g.cs`. The umbrella

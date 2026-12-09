@@ -1220,13 +1220,13 @@ jobs:
           persist-credentials: false
       - name: Check native ABI version against the base
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        env:
-          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
         run: |
-          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          # The tested merge commit's first parent is its exact base, also behind earlier entries in a batched group.
+          base=$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -n 1)
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base"
           fi
-          python3 -B native/scripts/check-native-abi-bump.py --base "$BASE_SHA"
+          python3 -B native/scripts/check-native-abi-bump.py --base "$base"
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: |

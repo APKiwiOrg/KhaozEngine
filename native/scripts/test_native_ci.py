@@ -552,21 +552,18 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         unlabeled = re.search(r"'(scope [a-z0-9 -]+)'", verdict)[1].split()
         self.assertEqual(sorted(unlabeled), sorted(needs))
 
-    def test_metal_renderer_programs_run_beside_the_build_on_its_macos_stage(self):
+    def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         build = self.workflow_job(workflow, "native-build")
-        metal = self.workflow_job(workflow, "native-metal-renderer")
+        metal = self.workflow_job(workflow, "native-gpu-osx-arm64")
         check = "--suite managed-gpu-render-programs"
         self.assertNotIn(check, build)
         self.assertIn(check, metal)
-        self.assertIn("needs: [scope, native-build]", metal)
-        condition = re.compile(r"^    if: (.+)$", re.M)
-        self.assertEqual(condition.search(metal)[1], condition.search(build)[1])
-        self.assertIn("runs-on: macos-26", metal)
-        self.assertIn("name: khaoz-native-stage-osx-arm64", metal)
+        step = metal.split("- name: 'Test: native Metal renderer programs'", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("if: needs.scope.outputs.native == 'true'", step)
+        self.assertIn(check, step)
+        self.assertIn("khaoz-native-stage-osx-arm64", metal)
         self.assertIn("KE_METAL_TEST_PROVIDER: candidate", metal)
-        skipped = re.search(r"&& '(native-build[a-z0-9 -]*)' \|\|", self.workflow_job(workflow, "ci-passed"))[1]
-        self.assertEqual(skipped.split(), ["native-build", "native-metal-renderer"])
 
 
 class NativeHandoffTests(unittest.TestCase):

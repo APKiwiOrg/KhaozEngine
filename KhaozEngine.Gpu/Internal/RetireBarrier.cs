@@ -50,6 +50,7 @@ namespace KhaozEngine.Gpu.Internal
         // Signaled fences handed back by the pool. Reset and reused, so a streaming session allocates a couple of
         // device fences total rather than one per drained frame.
         readonly Stack<IGpuFence> _free;
+        int _ownedFenceCount;
 
         /// <summary>Build a barrier on <paramref name="gd"/>, or null when the device cannot signal a fence on GPU
         /// completion (see <see cref="GpuCapabilities.SupportsCompletionFences"/>). Null is the whole fallback
@@ -94,7 +95,13 @@ namespace KhaozEngine.Gpu.Internal
         {
             IGpuFence fence;
             if (_free.Count > 0) { fence = _free.Pop(); fence.Reset(); }
-            else fence = _gd.Factory.CreateFence();
+            else
+            {
+                // Reserve the return slot before acquiring the fence, including when a custom valve exceeds the initial capacity.
+                _free.EnsureCapacity(checked(_ownedFenceCount + 1));
+                fence = _gd.Factory.CreateFence();
+                _ownedFenceCount++;
+            }
 
             try
             {

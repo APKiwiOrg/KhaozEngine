@@ -138,14 +138,19 @@ class ReceiptTests(unittest.TestCase):
     def test_differential_refusals_compare_typed_reason_and_ignore_runtime_message(self):
         refusal = {"type": "Example.TypedRefusal", "reason": "UnsupportedFeature",
                    "call": "Create", "identifiers": {"FeatureName": "Texture"}}
-        self.add_failed_case("control diagnostic", [[refusal]])
+        control = {**refusal, "caller": "Control.Open", "callers": ["Control.Open"]}
+        self.add_failed_case("control diagnostic", [[control]])
         first = self.receipt(differential=True)
         self.assertEqual([], first["problems"])
         output = self.results[-1].find(TRX + "Output")
         output.find(f"{TRX}ErrorInfo/{TRX}Message").text = "candidate diagnostic"
         self.assertEqual(first["case_outcomes"], self.receipt(differential=True)["case_outcomes"])
-        changed = {**refusal, "reason": "WrongResource"}
-        output.find(TRX + "StdOut").text = f"KE_VULKAN_FAILURE {json.dumps([changed])}\nKE_VULKAN_TEST_HOST 1"
+        candidate = {**refusal, "caller": "Candidate.Open", "callers": ["Candidate.Open"]}
+        stdout = output.find(TRX + "StdOut")
+        stdout.text = f"KE_VULKAN_FAILURE {json.dumps([candidate])}\nKE_VULKAN_TEST_HOST 1"
+        self.assertEqual(first["case_outcomes"], self.receipt(differential=True)["case_outcomes"])
+        changed = {**candidate, "reason": "WrongResource"}
+        stdout.text = f"KE_VULKAN_FAILURE {json.dumps([changed])}\nKE_VULKAN_TEST_HOST 1"
         self.assertNotEqual(first["case_outcomes"], self.receipt(differential=True)["case_outcomes"])
 
     def test_differential_refuses_missing_and_ambiguous_failure_boundaries(self):

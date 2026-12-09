@@ -52,8 +52,12 @@ def result_rows(paths, *, prefix="KE_VULKAN", assemblies=None):
                    "hosts": re.findall(host_pattern, stdout, re.MULTILINE), **evidence}
 
 
+def case_identity(row):
+    return row["assembly"], row["method"], row["test"], row["case_id"]
+
+
 def reconcile(expected, rows):
-    actual = Counter((row["assembly"], row["method"], row["test"], row["case_id"]) for row in rows)
+    actual = Counter(map(case_identity, rows))
     executions = Counter(row["execution"] for row in rows)
     return {"missing": sorted((expected - actual).elements()),
             "unexpected": sorted((actual - expected).elements()),

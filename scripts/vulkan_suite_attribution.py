@@ -1,6 +1,8 @@
 """Associate failed comparison results with the first typed parity refusal."""
 import json
 
+from vulkan_suite_results import case_identity
+
 
 def parity_family(refusal, rules, shared_helpers=()):
     operation = (refusal.get("call") or "").rsplit(".", 1)[-1]
@@ -45,3 +47,28 @@ def classify(rows, rules, shared_helpers=()):
         failures.append({**identity, "method": result["method"], "execution": result["execution"],
                          "case_id": result["case_id"], "family": family, "owner": owner, "first_refusal": first})
     return refusals, unattributed, failures
+
+
+def case_outcomes(rows):
+    outcomes = []
+    for row in rows:
+        outcome = row["outcome"]
+        case = {"case": case_identity(row), "outcome": outcome}
+        if outcome == "Failed":
+            if len(row["boundary"]) != 1 or not (entries := json.loads(row["boundary"][0])):
+                raise ValueError(f"Unproven failure boundary for {row['test']}")
+            case["signature"] = [
+                {name: entry[name] for name in ("type", "reason", "call", "identifiers") if name in entry}
+                for entry in entries
+            ]
+            message = row["reason"]
+            if message.startswith("golden '") and " regressed:" in message:
+                case["message"] = message.split("Evidence PNGs:", 1)[0].strip()
+            elif any(entry["type"].startswith("Xunit.Sdk.") for entry in entries):
+                case["message"] = message.strip()
+        elif outcome == "NotExecuted":
+            case["message"] = row["reason"]
+        elif outcome != "Passed":
+            raise ValueError(f"Unsupported test outcome {outcome} for {row['test']}")
+        outcomes.append(case)
+    return sorted(outcomes, key=lambda row: row["case"])

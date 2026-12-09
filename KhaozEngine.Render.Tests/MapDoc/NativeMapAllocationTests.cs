@@ -105,6 +105,7 @@ public sealed class NativeMapAllocationTests
                 }
             }
             DrawSubmit(); DrawSubmit();
+            host.Device.WaitForIdle();
             long beforeSubmissions = host.Device.Submissions;
             long warmedGpuDrawSubmissionAllocatedBytes = AllocationMeasurement.Measure("native prepared render and GPU submission", DrawSubmit);
             Assert.Equal(4, host.Device.Submissions - beforeSubmissions);

@@ -80,8 +80,11 @@ namespace KhaozEngine.Tests.Gpu
         public static void AssertOrUpdate(string name, byte[] rgba, int w, int h)
         {
             KhaozEngine.Gpu.GpuBackendKind kind = KhaozEngine.Gpu.GpuBackendSelector.Select();
+            bool qualificationBake = kind == KhaozEngine.Gpu.GpuBackendKind.VulkanNative
+                && Environment.GetEnvironmentVariable("KE_VULKAN_GOLDEN_RECORD") == "1"
+                && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KE_VULKAN_GOLDEN_REFERENCE"));
             AssertOrUpdate(name, rgba, w, h, GoldenDir(kind), EvidenceDir(), GoldenBackendToken(kind),
-                Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1",
+                qualificationBake || Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1",
                 BakeRefusal(kind, Environment.GetEnvironmentVariable(FamilyOverrideEnvVar) == "1"));
         }
 

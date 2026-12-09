@@ -8,14 +8,14 @@ probe=KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
 results=TestResults
 workspace=$PWD
 profile="$results/profile.json"
-reference=${VULKAN_WINDOWS_REFERENCE:-}
+reference=${VULKAN_GOLDEN_REFERENCE:?A hosted Vulkan run requires a managed reference directory}
 if [[ "${RUNNER_OS:-}" == Windows ]]; then
     workspace=$(cygpath -am "$workspace")
-    : "${reference:?A Windows Vulkan run requires the managed reference directory}"
 fi
 export KE_GPU_TESTS=1 KE_GRAPHICS_BACKEND=vulkan-native KE_VULKAN_DEVICE=llvmpipe KE_VULKAN_REQUIRED=1
 export KE_VULKAN_VALIDATION=strict
-unset KE_UPDATE_GOLDENS KE_VULKAN_GOLDEN_REFERENCE
+export KE_VULKAN_HEADLESS_PARITY=1
+unset KE_UPDATE_GOLDENS KE_VULKAN_GOLDEN_REFERENCE KE_VULKAN_GOLDEN_RECORD
 
 build() {
     mkdir -p local-feed
@@ -35,19 +35,27 @@ run_suite() {
     dotnet test "$target" -c Release --no-build -m:1 -p:TestTfmsInParallel=false --filter "$selection" \
         --blame --logger trx --logger 'console;verbosity=detailed' --results-directory "$output" \
         -- RunConfiguration.MaxCpuCount=1 xUnit.ParallelizeTestCollections=false \
-        2>&1 | tee "$output/suite.log" || status=$?
-    local library=()
-    if [[ "$provider" == candidate ]]; then library=(--library "$VULKAN_SUITE_NATIVE"); fi
+        2>&1 | tee "$output/suite.log" || {
+        local exits=("${PIPESTATUS[@]}")
+        if ((exits[1])); then return "${exits[1]}"; fi
+        status=${exits[0]}
+    }
+    local options=()
+    if [[ "$provider" == candidate ]]; then options+=(--library "$VULKAN_SUITE_NATIVE"); fi
+    if [[ "$suite_scope" != probe && "$suite_scope" != contracts ]]; then
+        options+=(--differential-test-exit "$status")
+        status=0
+    fi
     "$python" -B scripts/vulkan-suite-evidence.py check "$provider" "$KE_VULKAN_SUITE_EVIDENCE" "$output" \
         "$output/suite.json" --validation "$KE_VULKAN_VALIDATION" --scope "$suite_scope" \
-        --profile "$profile" --discovery "$output/discovery.jsonl" "${library[@]}" || status=$?
+        --profile "$profile" --discovery "$output/discovery.jsonl" "${options[@]}" || status=$?
     return "$status"
 }
 
 if [[ "$scope" == reference ]]; then
     mkdir -p "$reference/grids"
     build "$render"
-    export KE_VULKAN_GOLDEN_REFERENCE="$reference/grids" KE_UPDATE_GOLDENS=1
+    export KE_VULKAN_GOLDEN_REFERENCE="$reference/grids" KE_VULKAN_GOLDEN_RECORD=1
     filter=$("$python" -B scripts/vulkan-headless-evidence.py golden-filter)
     run_suite control focused "$filter" "$render" "$results/reference-control"
     git diff --exit-code HEAD -- KhaozEngine.Render.Tests/Gpu/goldens
@@ -55,14 +63,10 @@ if [[ "$scope" == reference ]]; then
     exit
 fi
 
-frozen=()
-if [[ -n "$reference" ]]; then
-    manifest_digest=${VULKAN_WINDOWS_REFERENCE_MANIFEST_SHA256:?A frozen reference requires its producer manifest digest}
-    suite_digest=${VULKAN_WINDOWS_REFERENCE_SUITE_SHA256:?A frozen reference requires its managed bake receipt digest}
-    "$python" -B scripts/vulkan-headless-evidence.py verify-reference "$reference" "$profile" "$manifest_digest" "$suite_digest"
-    export KE_VULKAN_GOLDEN_REFERENCE="$reference/grids"
-    frozen=(--reference "$reference" "$manifest_digest" "$suite_digest")
-fi
+manifest_digest=${VULKAN_GOLDEN_REFERENCE_MANIFEST_SHA256:?A frozen reference requires its producer manifest digest}
+suite_digest=${VULKAN_GOLDEN_REFERENCE_SUITE_SHA256:?A frozen reference requires its managed bake receipt digest}
+"$python" -B scripts/vulkan-headless-evidence.py verify-reference "$reference" "$profile" "$manifest_digest" "$suite_digest"
+export KE_VULKAN_GOLDEN_REFERENCE="$reference/grids"
 
 filter='Category!=LiveSocket&Category!=Diagnostic'
 target=$render
@@ -128,5 +132,5 @@ if [[ "$scope" == rest ]]; then
     contracts='Category=Native&FullyQualifiedName!~CandidateNativeAssetRefusals'
     run_suite candidate contracts "$contracts" "$probe" "$results/contracts" || status=1
 fi
-"$python" -B scripts/vulkan-headless-evidence.py pair "$results" "$scope" "${frozen[@]}" || status=1
+"$python" -B scripts/vulkan-headless-evidence.py pair "$results" "$scope" --reference "$reference" "$manifest_digest" "$suite_digest" || status=1
 exit "$status"

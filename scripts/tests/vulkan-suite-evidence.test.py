@@ -8,10 +8,12 @@ import runpy
 import shutil
 import subprocess
 import sys
+import sys
 import tempfile
 import textwrap
 import unittest
 import xml.etree.ElementTree as ET
+from zipfile import ZipFile
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 EVIDENCE = runpy.run_path(str(SCRIPTS / "vulkan-suite-evidence.py"))
@@ -600,6 +602,134 @@ class MatrixTests(unittest.TestCase):
     def test_candidate_golden_bake_is_refused(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.expand("workflow_dispatch", "candidate", bake="true")
+
+
+class HostedPackedMetalTests(unittest.TestCase):
+    script = SCRIPTS / "run-metal-packed-qualification.sh"
+
+    def test_clean_managed_packs_build_the_complete_framework_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            (checkout / "scripts").symlink_to(SCRIPTS, target_is_directory=True)
+            commands = root / "commands"
+            commands.mkdir()
+            dotnet = commands / "dotnet"
+            frameworks = {
+                "KhaozEngine.Diagnostics": ("net8.0", "net10.0"),
+                "KhaozEngine.Primitives": ("net8.0", "net10.0"),
+                "KhaozEngine.Gpu": ("net10.0",),
+                "KhaozEngine.Gpu.Metal": ("net10.0",),
+            }
+            dotnet.write_text(f"""#!{sys.executable}
+import os
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+frameworks = {frameworks!r}
+command, *args = sys.argv[1:]
+def assembly(name, tfm):
+    return Path(name) / "bin" / "Release" / tfm / (name + ".dll")
+
+def build(name, tfm):
+    file = assembly(name, tfm)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"fixture assembly")
+
+if command == "build":
+    for name in frameworks:
+        build(name, "net10.0")
+elif command == "pack":
+    name = Path(args[0]).stem
+    version = os.environ["FIXTURE_VERSION"]
+    if "--no-build" not in args:
+        for tfm in frameworks[name]:
+            build(name, tfm)
+    output = Path(args[args.index("-o") + 1])
+    with ZipFile(output / f"{{name}}.{{version}}.nupkg", "w") as package:
+        pins = f'<dependency id="KhaozEngine.Native" version="[{{version}}]"/>' if name.endswith(".Metal") else ""
+        package.writestr(name + ".nuspec", f"<package><metadata><dependencies>{{pins}}</dependencies></metadata></package>")
+        for tfm in frameworks[name]:
+            file = assembly(name, tfm)
+            if not file.is_file():
+                sys.exit("NU5026: missing " + str(file))
+            package.write(file, f"lib/{{tfm}}/{{file.name}}")
+elif command == "restore":
+    sys.exit(79)
+else:
+    sys.exit(2)
+""")
+            dotnet.chmod(0o755)
+            feed = root / "feed"
+            feed.mkdir()
+            evidence = root / "evidence"
+            evidence.mkdir()
+            version = "1.2.3"
+            native = feed / f"KhaozEngine.Native.{version}.nupkg"
+            native.write_bytes(b"qualified native fixture")
+            (evidence / "qualification.json").write_text(json.dumps({"producer": {"package": {
+                "name": native.name, "sha256": hashlib.sha256(native.read_bytes()).hexdigest()}}}))
+            result = subprocess.run(
+                ["bash", str(self.script), str(root), version], cwd=checkout, capture_output=True, text=True,
+                env={**os.environ, "PATH": str(commands) + os.pathsep + os.environ["PATH"], "FIXTURE_VERSION": version},
+            )
+            self.assertEqual(result.returncode, 79, result.stderr)
+            inventory = json.loads((evidence / "packages.json").read_text())
+            for name, tfms in frameworks.items():
+                filename = f"{name}.{version}.nupkg"
+                self.assertIn(filename, inventory)
+                with ZipFile(feed / filename) as package:
+                    self.assertEqual({entry for entry in package.namelist() if entry.startswith("lib/")},
+                                     {f"lib/{tfm}/{name}.dll" for tfm in tfms})
+
+
+class HostedParityTests(unittest.TestCase):
+    def test_pair_matches_the_control_failure_and_refuses_divergent_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            results = Path(directory)
+            key = ["Render.Tests", "Example.Test", "Example.Test(row: 1)", "case-1"]
+            device = {"device": {"Adapter": "llvmpipe"}, "instances": [{"layer_spec": 4, "layer_version": 1}],
+                      "driver": {"driver_id": 13, "driver_version": 1, "api_version": 2}}
+            failure = {"case": key, "outcome": "Failed",
+                       "signature": [{"type": "Xunit.Sdk.FailException"}],
+                       "message": "golden 'scene' regressed: cell (1,2) differs"}
+            def write_receipt(provider, rows, *, problems=()):
+                output = results / provider
+                output.mkdir(exist_ok=True)
+                (output / "discovery.jsonl").write_text(json.dumps(key) + "\n")
+                (output / "suite.json").write_text(json.dumps({
+                    "provider": provider, "tree": "tree", "native_inputs": "native",
+                    "profile": {"loader": "system"}, "validation_mode": "strict",
+                    "devices": [device], "problems": list(problems), "native_sha256": "image",
+                    "outcomes": {row["outcome"]: 1 for row in rows},
+                    "case_outcomes": rows,
+                }))
+
+            passed = {"case": key, "outcome": "Passed"}
+            write_receipt("control", [failure])
+            write_receipt("candidate", [failure])
+            HEADLESS["pair"](results, "render-1", None)
+            pair = json.loads((results / "pair.json").read_text())
+            self.assertEqual(pair["matched_failures"], [failure])
+
+            for changed in ([passed], [], [{**failure, "outcome": "NotExecuted"}],
+                            [{**failure, "signature": [{"type": "Xunit.Sdk.EqualException"}]}],
+                            [{**failure, "message": "golden 'scene' regressed: cell (3,4) differs"}]):
+                with self.subTest(changed=changed), self.assertRaises(ValueError):
+                    write_receipt("candidate", changed)
+                    HEADLESS["pair"](results, "render-1", None)
+
+            write_receipt("control", [passed])
+            write_receipt("candidate", [failure])
+            with self.assertRaises(ValueError):
+                HEADLESS["pair"](results, "render-1", None)
+
+            for provider in ("control", "candidate"):
+                write_receipt(provider, [failure], problems=["REQUIRED_FACT_MISSING"])
+            with self.assertRaises(ValueError):
+                HEADLESS["pair"](results, "render-1", None)
 
 
 class HostedReferenceTests(unittest.TestCase):

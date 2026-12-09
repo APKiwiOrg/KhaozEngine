@@ -9,9 +9,8 @@ proof="$out/evidence"
 package="$feed/KhaozEngine.Native.$version.nupkg"
 mkdir -p local-feed "$out/consumer"
 export KHAOZENGINE_FEED="$feed"
-dotnet build KhaozEngine.Gpu.Metal -c Release
 for name in KhaozEngine.Diagnostics KhaozEngine.Primitives KhaozEngine.Gpu KhaozEngine.Gpu.Metal; do
-    dotnet pack "$name/$name.csproj" -c Release --no-build -o "$feed"
+    dotnet pack "$name/$name.csproj" -c Release -o "$feed"
 done
 
 python3 -B - "$feed" "$version" "$proof" <<'PY'

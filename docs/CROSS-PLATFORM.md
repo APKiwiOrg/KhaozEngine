@@ -664,33 +664,36 @@ the dispatch commit and tree.
 
 | `legs` | Runner | Evidence |
 | --- | --- | --- |
-| `vulkan-headless-linux-arm64` | `ubuntu-26.04-arm` | Both Vulkan providers on pinned lavapipe against the committed Vulkan grids |
+| `vulkan-headless-linux-arm64` | `ubuntu-26.04-arm` | Both Vulkan providers on pinned lavapipe against an ARM64 managed reference |
 | `vulkan-headless-windows` | `windows-latest` x64 | Both Vulkan providers on pinned Windows lavapipe against a managed reference |
 | `metal-packed-macos-15` | `macos-15` ARM64 | Headless C++ Metal from the exact Product CI Native package |
 
-The routes each have their own run group. They select full qualification independently of the
-ordinary provider, bake, tier and test filter inputs. Vulkan uses the existing strict shards
-and sync subset. Each shard builds once and launches the providers in separate processes.
-The run requires both provider probes, the fixture-free candidate contracts, the exact
-discovery and TRX case census, the approved skip policy and clean validation receipts. Each
-`vulkan-headless-<rid>-<scope>` artifact carries the provider and paired receipts, audit,
-provisioning log and TRX. The receipts agree on the adapter, driver and loader and layer
-digests. The candidate uses the qualified stage in `vulkan-headless-native-<rid>`.
+The routes each have their own run group and select full qualification. Vulkan uses the existing
+strict shards and sync subset. Each shard builds the managed suite once and launches the providers
+in separate processes on the same runner. Both providers must have clean validation, a complete
+discovery and TRX census and passing required rows. The rest shard also requires the provider probes
+and candidate contracts. Each case must match the control outcome, including the approved skip
+reason or the failure type and assertion details. The failure details include failing golden cells
+with evidence paths excluded. The paired receipt lists any matched failures. A candidate-only
+failure, skip or missing row rejects qualification. The committed Vulkan grids are the Linux x64
+reference contract.
 
-The Windows reference job renders with the managed provider into a scratch directory.
-The elevated Windows loader selects the pinned lavapipe ICD and validation layer through the
-64-bit registry. The bake and each suite shard require a loader witness that observes the
-pinned driver and layer before running with the same registry selection. Each job restores the
-previous registry values after the command and archives the witness log.
+The reference job on each hosted Vulkan platform records the managed control's outcomes and writes
+a complete grid set into scratch. Both suites use the frozen grids from that platform. The reference
+keeps the actual bake receipt even when a non-required assertion fails. Each shard verifies the
+grid inventory, source tree, driver profile, manifest SHA-256 and bake receipt SHA-256 before
+comparison and again when writing the paired receipt.
 
-The `vulkan-headless-windows-reference` artifact freezes and hashes every Vulkan grid and
-identifies its source tree and driver. The bake also publishes the manifest and managed
-suite receipt digests from the original files. Each shard verifies both digests and the grids
-before comparing and rechecks them when writing its paired receipt. The Vulkan-only test
-override selects the scratch or downloaded grid directory for the bake and comparison.
+The elevated Windows loader selects the pinned ICD and validation layer through the 64-bit
+registry. The bake and each Windows suite shard require a loader witness for both manifests and
+libraries. Each job restores the previous registry values after the command and archives the
+witness log. The candidate uses the qualified stage in `vulkan-headless-native-<rid>`. The
+`vulkan-headless-<rid>-<scope>` bundles retain provider receipts, audit evidence and TRX.
+Each scope agrees on the driver, loader, layer, candidate library and frozen reference identity.
 
 `metal-packed-macos-15` requires a Product CI package produced from the same integration tree.
-Its receipt identifies the producer run and attempt, uploaded package and stage, Native and
+The smoke runner packs each managed project from its own full target framework build. Its
+receipt identifies the producer run and attempt, uploaded package and stage, Native and
 Metal nupkg digests, and the app-local dylib loaded by the candidate. The clean consumer links
 to the exact Native package, opens a validation device, compiles Metal shaders, draws a
 triangle, reads all 16 pixels as exact green RGBA8 and disposes with no device loss.

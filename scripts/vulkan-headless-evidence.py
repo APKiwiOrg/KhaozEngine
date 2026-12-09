@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Verify paired hosted Vulkan receipts and the Windows managed golden reference."""
+"""Verify paired hosted Vulkan receipts and the frozen managed golden reference."""
 
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -48,7 +49,7 @@ def golden_filter():
 
 
 def device_identity(receipt):
-    if receipt["problems"] or receipt["outcomes"].get("Failed", 0):
+    if receipt["problems"]:
         raise ValueError("Vulkan suite receipt failed")
     identities = set()
     for entry in receipt["devices"]:
@@ -67,7 +68,7 @@ def grids(root):
     expected = {path.name for path in (RENDER / "goldens").glob(GRID_PATTERN)}
     actual = {path.name for path in (root / "grids").iterdir()}
     if not expected or actual != expected:
-        raise ValueError(f"Incomplete Windows golden reference. Missing {sorted(expected - actual)}, "
+        raise ValueError(f"Incomplete hosted Vulkan golden reference. Missing {sorted(expected - actual)}, "
                          f"unexpected {sorted(actual - expected)}")
     return {name: sha256(root / "grids" / name) for name in sorted(actual)}
 
@@ -75,24 +76,50 @@ def grids(root):
 def freeze(root, receipt_path):
     receipt = read(receipt_path)
     if receipt["provider"] != "control" or receipt["validation_mode"] != "strict":
-        raise ValueError("A strict managed Vulkan receipt must produce the Windows reference")
+        raise ValueError("A strict managed Vulkan receipt must produce the hosted reference")
     write(root / "reference.json", {"tree": receipt["tree"], "profile": receipt["profile"],
                                     "device": device_identity(receipt), "grids": grids(root),
-                                    "provider": receipt["provider"], "suite_sha256": sha256(receipt_path)})
+                                    "provider": receipt["provider"], "outcomes": receipt["outcomes"],
+                                    "suite_sha256": sha256(receipt_path)})
 
 
 def verify_reference(root, runtime_profile, manifest_sha256, suite_sha256):
     manifest = root / "reference.json"
     if sha256(manifest) != manifest_sha256:
-        raise ValueError("The Windows golden reference manifest differs from the producer output")
+        raise ValueError("The hosted Vulkan golden reference manifest differs from the producer output")
     reference = read(manifest)
     if reference["suite_sha256"] != suite_sha256:
-        raise ValueError("The Windows golden reference differs from the managed bake receipt")
+        raise ValueError("The hosted Vulkan golden reference differs from the managed bake receipt")
     tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
     if (reference["tree"] != tree or reference["provider"] != "control"
             or reference["profile"] != read(runtime_profile) or reference["grids"] != grids(root)):
-        raise ValueError("The Windows golden reference differs from the qualified grid, tree or driver")
+        raise ValueError("The hosted Vulkan golden reference differs from the qualified grid, tree or driver")
     return reference
+
+
+def indexed_cases(receipt, discovery):
+    cases = receipt.get("case_outcomes", [])
+    keys = Counter(tuple(row["case"]) for row in cases)
+    if (keys != discovery or len(keys) != len(cases)
+            or Counter(row["outcome"] for row in cases) != receipt["outcomes"]):
+        raise ValueError("Vulkan differential evidence does not account for every discovered case")
+    for row in cases:
+        signature = row.get("signature")
+        if row["outcome"] not in {"Passed", "Failed", "NotExecuted"} or (row["outcome"] == "Failed" and
+                (not signature or not all(entry.get("type") for entry in signature))):
+            raise ValueError(f"Unsupported outcome or missing failure type for {row['case']}")
+    return {tuple(row["case"]): row for row in cases}
+
+
+def matched_failures(control, candidate, discovery):
+    first = indexed_cases(control, discovery)
+    second = indexed_cases(candidate, discovery)
+    differences = [key for key in first if first[key] != second[key]]
+    if differences:
+        for key in sorted(differences):
+            print(f"Vulkan parity difference {key}: control={first[key]}, candidate={second[key]}")
+        raise ValueError(f"Vulkan outcomes differ on {len(differences)} discovered cases")
+    return [first[key] for key in sorted(first) if first[key]["outcome"] == "Failed"]
 
 
 def pair(results, scope, frozen):
@@ -109,6 +136,7 @@ def pair(results, scope, frozen):
                                       for provider in ("control", "candidate"))
     if not control_cases or control_cases != candidate_cases:
         raise ValueError("Vulkan provider receipts disagree on the discovered cases")
+    failures = matched_failures(control, candidate, control_cases)
     frozen_digest = None
     if frozen:
         root, frozen_digest, suite_digest = frozen
@@ -118,6 +146,7 @@ def pair(results, scope, frozen):
     write(results / "pair.json", {"scope": scope, "validation": validation, "tree": candidate["tree"],
                                   "native_inputs": candidate["native_inputs"], "device": device,
                                   "profile": candidate["profile"], "cases": sum(control_cases.values()),
+                                  "matched_failures": failures,
                                   "outcomes": {row["provider"]: row["outcomes"] for row in (control, candidate)},
                                   "native_sha256": candidate["native_sha256"], "reference_sha256": frozen_digest})
 
@@ -132,10 +161,11 @@ def summarize(results, scopes):
             raise ValueError(f"Vulkan paired scopes disagree on {key}")
     summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
     with summary.open("a", encoding="utf-8") as stream:
-        print("\n| Scope | Matched cases | Control | Candidate |\n| --- | ---: | --- | --- |", file=stream)
+        print("\n| Scope | Matched cases | Matched failures | Control | Candidate |\n| --- | ---: | ---: | --- | --- |", file=stream)
         for row in sorted(receipts, key=lambda entry: entry["scope"]):
             outcomes = row["outcomes"]
-            print(f"| {row['scope']} | {row['cases']} | {outcomes['control']} | {outcomes['candidate']} |", file=stream)
+            print(f"| {row['scope']} | {row['cases']} | {len(row['matched_failures'])} | "
+                  f"{outcomes['control']} | {outcomes['candidate']} |", file=stream)
 
 
 def main():

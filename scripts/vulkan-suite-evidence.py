@@ -14,7 +14,7 @@ from gpu_suite_stage import check_qualification, stage_hosts as stage_gpu_hosts
 from native_source import pack_source_identity
 from vulkan_suite_findings import validation_findings
 from vulkan_suite_lifecycle import SUITE, check_lifecycle
-from vulkan_suite_attribution import classify
+from vulkan_suite_attribution import case_outcomes, classify
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 PROVIDERS = {
@@ -76,7 +76,7 @@ def observations(directory, provider, digest, validation, hosts, problems):
     return records
 
 
-def receipt(provider, directory, results, discovery, digest, validation, scope, roster):
+def receipt(provider, directory, results, discovery, digest, validation, scope, roster, *, differential=False):
     problems = []
     inventory = discoveries(discovery)
     assemblies = {row[0].casefold(): row[0] for row in inventory} if sys.platform == "win32" else None
@@ -121,7 +121,7 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     anchors = set(map(tuple, roster["positive"]))
     required.update(anchors & {(assembly, method) for assembly, method, _, _ in inventory})
     missing = {key for key in required if not outcomes.get(key)
-               or "NotExecuted" in outcomes[key] or (key in anchors and set(outcomes[key]) != {"Passed"})}
+               or "NotExecuted" in outcomes[key] or ((differential or key in anchors) and set(outcomes[key]) != {"Passed"})}
     required_cases = {
         (theory["assembly"], theory["method"], theory["method"] + suffix)
         for theory in roster.get("required_theory_rows", {}).get(scope, [])
@@ -148,7 +148,14 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
         problems.append("VALIDATION_ERRORS")
     rules = roster.get("parity_families", []) if provider == "candidate" else []
     refusals, unattributed, failures = classify(rows, rules, roster.get("shared_shader_helpers", []))
-    return {"provider": provider, "devices": devices, "control_only_hosts": consumer_hosts, "discovered": sum(inventory.values()),
+    cases = {}
+    if differential:
+        try:
+            cases["case_outcomes"] = case_outcomes(rows)
+        except (ValueError, TypeError, KeyError) as error:
+            problems.append("CASE_OUTCOME_UNPROVEN")
+            cases["case_outcome_error"] = str(error)
+    return {**cases, "provider": provider, "devices": devices, "control_only_hosts": consumer_hosts, "discovered": sum(inventory.values()),
             "executed": totals["Passed"] + totals["Failed"], "outcomes": dict(totals), "census": census,
             "required_capabilities": {"completion_fences": True, "sample_mask": 5},
             "unproven_result_hosts": missing_hosts, "missing_required": sorted(missing),
@@ -178,6 +185,7 @@ def main():
     check.add_argument("--validation", choices=["strict", "sync"], required=True)
     check.add_argument("--scope", required=True)
     check.add_argument("--profile", type=Path)
+    check.add_argument("--differential-test-exit", type=int)
     args = parser.parse_args()
     if args.command == "stage":
         if args.qualification:
@@ -190,8 +198,13 @@ def main():
     if (args.provider == "candidate") != bool(args.library):
         parser.error("A verified library is required for the candidate")
     digest = hashlib.sha256(args.library.read_bytes()).hexdigest() if args.library else None
+    test_exit = args.differential_test_exit
     result = receipt(args.provider, args.observations, args.results, args.discovery, digest,
-                     args.validation, args.scope, json.loads(ROSTER.read_text()))
+                     args.validation, args.scope, json.loads(ROSTER.read_text()), differential=test_exit is not None)
+    if test_exit is not None:
+        result["test_exit"] = test_exit
+        if test_exit != int(bool(result["outcomes"].get("Failed", 0))):
+            result["problems"].append("TEST_PROCESS_EXIT_MISMATCH")
     result["native_sha256"] = digest
     result["validation_mode"] = args.validation
     result["tree"] = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()

@@ -6,6 +6,7 @@ using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.TestKit;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Render3D;
 using Xunit;
 
@@ -34,6 +35,10 @@ public sealed class Scene3DConstructionCostGpuTests
                 Assert.Equal(vulkan.VertexModule, nextVulkan.VertexModule);
                 Assert.Equal(vulkan.FragmentModule, nextVulkan.FragmentModule);
                 break;
+            case CppGpuShaderSet candidate:
+                Assert.Equal(candidate.DiagnosticIdentity.Artifact,
+                    Assert.IsType<CppGpuShaderSet>(second.Shaders).DiagnosticIdentity.Artifact);
+                break;
             case MetalShaderSet metal:
                 Assert.Same(metal.Table, Assert.IsType<MetalShaderSet>(second.Shaders).Table);
                 break;
@@ -56,6 +61,9 @@ public sealed class Scene3DConstructionCostGpuTests
         Assert.Same(first.Program, second.Program);
         Assert.NotSame(first.Shaders, second.Shaders);
         Assert.NotSame(first.Pipeline, second.Pipeline);
+        if (first.Shaders is CppGpuShaderSet candidate)
+            Assert.Equal(candidate.DiagnosticIdentity.Artifact,
+                Assert.IsType<CppGpuShaderSet>(second.Shaders).DiagnosticIdentity.Artifact);
         if (first.Shaders is MetalShaderSet metal)
             Assert.NotSame(metal.Table, Assert.IsType<MetalShaderSet>(second.Shaders).Table);
         if (first.Shaders is D3D11ShaderSet)
@@ -81,8 +89,8 @@ public sealed class Scene3DConstructionCostGpuTests
                     device.CompiledGraphics.TryGetValue(entry.Value.ShaderSet, out var program)
                     && program.Id == ModelProgram && program.Variant.Length == 0);
                 IGpuShaderSet shaders = pipeline.Value.ShaderSet;
-                Assert.True(shaders is VulkanShaderSet or MetalShaderSet or D3D11ShaderSet,
-                    $"Scene shader reuse requires a control shader set. Received {shaders.GetType().Name}.");
+                Assert.True(shaders is VulkanShaderSet or CppGpuShaderSet or MetalShaderSet or D3D11ShaderSet,
+                    $"Scene shader reuse requires a shader set with compiled input evidence. Received {shaders.GetType().Name}.");
                 shaders.EnsureCompilationReady();
                 result = new(device.CompiledGraphics[shaders], shaders, pipeline.Key, diagnostics.GetRecords());
             });
@@ -136,7 +144,8 @@ public sealed class SceneShaderReuseControlGpuFactAttribute : FactAttribute
 
         bool candidate = GpuBackendSelector.Resolve().Backend switch
         {
-            GpuBackendKind.VulkanNative => VulkanTestProvider.ExplicitMode == "candidate",
+            GpuBackendKind.VulkanNative => VulkanTestProvider.ExplicitMode == "candidate"
+                && Environment.GetEnvironmentVariable("KE_VULKAN_HEADLESS_PARITY") != "1",
             GpuBackendKind.MetalNative => MetalTestProvider.IsCandidate,
             _ => false,
         };

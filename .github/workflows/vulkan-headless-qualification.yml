@@ -74,10 +74,9 @@ jobs:
           overwrite: true
 
   reference:
-    name: 'Test: freeze the managed Windows Vulkan reference'
+    name: 'Test: freeze the managed Vulkan reference'
     needs: stage
-    if: inputs.rid == 'win-x64'
-    runs-on: windows-latest
+    runs-on: ${{ inputs.rid == 'win-x64' && 'windows-latest' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 70
     outputs:
       manifest-sha256: ${{ steps.digests.outputs.manifest-sha256 }}
@@ -89,34 +88,48 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vulkan-headless-native-${{ inputs.rid }}
+          path: ${{ runner.temp }}/qualified
       - uses: ./.github/actions/vulkan-headless-profile
       - name: Bake into the scratch reference directory
         shell: bash
         run: |
-          export VULKAN_WINDOWS_REFERENCE
-          VULKAN_WINDOWS_REFERENCE=$(cygpath -am "$RUNNER_TEMP/windows-reference")
-          pwsh -NoProfile -File scripts/run-vulkan-headless-windows.ps1 -Bash "$(cygpath -am "$BASH")" -Scope reference
+          runtime="$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == Windows ]]; then runtime=$(cygpath -am "$runtime"); fi
+          export VULKAN_GOLDEN_REFERENCE="$runtime/vulkan-reference"
+          export KhaozNativeLibPath="$runtime/qualified" KhaozNativeLibraryOnly=true KE_NATIVE_PHYSICS=1
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pwsh -NoProfile -File scripts/run-vulkan-headless-windows.ps1 -Bash "$(cygpath -am "$BASH")" -Scope reference
+          else
+            bash scripts/run-vulkan-headless-qualification.sh reference
+          fi
       - name: Publish the reference digests
         id: digests
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          $manifest = (Get-FileHash -LiteralPath "$env:RUNNER_TEMP/windows-reference/reference.json").Hash.ToLowerInvariant()
-          $suite = (Get-FileHash -LiteralPath 'TestResults/reference-control/suite.json').Hash.ToLowerInvariant()
-          "manifest-sha256=$manifest", "suite-sha256=$suite" |
-            Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "${VULKAN_SUITE_PYTHON:-python3}" -B - "$RUNNER_TEMP/vulkan-reference/reference.json" \
+            TestResults/reference-control/suite.json <<'PY' >> "$GITHUB_OUTPUT"
+          import hashlib
+          from pathlib import Path
+          import sys
+
+          for label, file in zip(("manifest", "suite"), sys.argv[1:], strict=True):
+              print(f"{label}-sha256={hashlib.sha256(Path(file).read_bytes()).hexdigest()}")
+          PY
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: '!cancelled()'
         with:
-          name: vulkan-headless-windows-reference-evidence
+          name: vulkan-headless-${{ inputs.rid == 'win-x64' && 'windows' || inputs.rid }}-reference-evidence
           path: TestResults
           if-no-files-found: error
           retention-days: 7
           overwrite: true
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: vulkan-headless-windows-reference
-          path: ${{ runner.temp }}/windows-reference
+          name: vulkan-headless-${{ inputs.rid == 'win-x64' && 'windows' || inputs.rid }}-reference
+          path: ${{ runner.temp }}/vulkan-reference
           if-no-files-found: error
           retention-days: 7
           overwrite: true
@@ -126,7 +139,7 @@ jobs:
     needs: [scope, stage, reference]
     if: >-
       !cancelled() && needs.scope.result == 'success' && needs.stage.result == 'success' &&
-      (needs.reference.result == 'success' || inputs.rid == 'linux-arm64' && needs.reference.result == 'skipped')
+      needs.reference.result == 'success'
     runs-on: ${{ inputs.rid == 'win-x64' && 'windows-latest' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 150
     strategy:
@@ -145,25 +158,24 @@ jobs:
           name: vulkan-headless-native-${{ inputs.rid }}
           path: ${{ runner.temp }}/qualified
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: runner.os == 'Windows'
         with:
-          name: vulkan-headless-windows-reference
-          path: ${{ runner.temp }}/windows-reference
+          name: vulkan-headless-${{ inputs.rid == 'win-x64' && 'windows' || inputs.rid }}-reference
+          path: ${{ runner.temp }}/vulkan-reference
       - uses: ./.github/actions/vulkan-headless-profile
       - name: Run both Vulkan providers
         shell: bash
         env:
           SCOPE: ${{ matrix.scope }}
-          VULKAN_WINDOWS_REFERENCE_MANIFEST_SHA256: ${{ needs.reference.outputs.manifest-sha256 }}
-          VULKAN_WINDOWS_REFERENCE_SUITE_SHA256: ${{ needs.reference.outputs.suite-sha256 }}
+          VULKAN_GOLDEN_REFERENCE_MANIFEST_SHA256: ${{ needs.reference.outputs.manifest-sha256 }}
+          VULKAN_GOLDEN_REFERENCE_SUITE_SHA256: ${{ needs.reference.outputs.suite-sha256 }}
         run: |
           runtime="$RUNNER_TEMP"
           file=libkhaoz_native.so
           if [[ "$RUNNER_OS" == Windows ]]; then
             runtime=$(cygpath -am "$runtime")
             file=khaoz_native.dll
-            export VULKAN_WINDOWS_REFERENCE="$runtime/windows-reference"
           fi
+          export VULKAN_GOLDEN_REFERENCE="$runtime/vulkan-reference"
           export VULKAN_SUITE_NATIVE="$runtime/qualified/$file"
           export VULKAN_STAGE_QUALIFICATION="$runtime/qualified/qualification.json"
           export KhaozNativeLibPath="$runtime/qualified" KhaozNativeLibraryOnly=true KE_NATIVE_PHYSICS=1

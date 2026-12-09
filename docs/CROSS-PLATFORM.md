@@ -727,7 +727,8 @@ the job, and both retain the trx logger, blame sequence files and combined suite
 in run `38991082421` (2h15m of it in `Render.Tests`) and `direct3d11-native` spent 46 minutes in `Render.Tests`
 alone in run `39010325116`. The pre-tag release gate dispatches this workflow, so the slowest job sets the release
 time. Every full leg shards on `schedule` and `workflow_dispatch` when the run neither bakes nor sets
-`renderTestFilter`. A merge group shards Metal only. A selected push without queue coverage runs the full Metal
+`renderTestFilter`. A merge group shards Metal only, and a merge group that reuses a PR run runs only those Metal
+shards. A selected push without queue coverage runs the full Metal
 suite in one job. A selected pull request runs one golden job per backend. Each sharded leg runs as jobs named `<os> / <backend> / <shard>`:
 
 - `rest` runs every test project in `KhaozEngine.slnx` except `KhaozEngine.Render.Tests` and any named projects
@@ -1157,6 +1158,7 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 | -------------------------------- | ----------------------------------------------------------------------------- |
 | Selected pull request | All three backends run the golden subset as one job each |
 | Selected merge group | Metal runs four full-suite shards and publishes its suite verdict. Direct3D 11 and Vulkan run the golden subset |
+| Selected merge group reusing a PR run | Metal alone runs its four full-suite shards on the retained `osx-arm64` stage. The PR run's golden subsets stand |
 | Selected main push without queue coverage | Metal runs the full suite in one job. Direct3D 11 and Vulkan run the golden subset |
 | `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all three legs run the full suite (`vulkan-native` serialized and under `strict` validation, every leg sharded, `metal-native` across four jobs, `direct3d11-native` six and `vulkan-native` thirteen, with one `full suite` check per backend), plus the `sync` validation job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
 | `workflow_dispatch` `bake=false` | same as `schedule` (all three legs full suite, `vulkan-native` serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` job), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
@@ -1356,7 +1358,9 @@ groups and main pushes. Product CI omits the terrain macOS row when it also call
 whose golden and full filters both run `ContactTerrainGoldenTests` on the same native physics stage.
 Foliage omits its macOS row when a merge group's scope selects the full Metal suite, which runs
 `FoliagePlatformPinsTests` and `GroundCoverTraceTests`. Pull request foliage keeps all three OS rows
-because the Metal golden subset omits those fixtures. Changes outside a workflow's inputs leave a
+because the Metal golden subset omits those fixtures. A merge group whose tree and base match a PR run
+that passed reuses that run's foliage and Windows console verdicts and runs no rows, as described in
+[Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run). Changes outside a workflow's inputs leave a
 Scope result explaining the skip. Each workflow runs its full check weekly and remains
 available by manual dispatch. For pull requests, a newer first attempt cancels the previous
 first attempt. Merge groups use their head SHA. Reruns and pushes to main each use their own run group.

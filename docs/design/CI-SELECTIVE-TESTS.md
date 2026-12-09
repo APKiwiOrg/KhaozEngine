@@ -256,7 +256,9 @@ merge. Host-part lookups use the same binding. The separate water and Server job
 resolver as the non-PR GPU, terrain format, physics rebase and navigation research jobs.
 
 Each resolver invocation reserves up to three minutes for retrying GitHub rate limits, server
-errors and dropped connections. For rate-limited 403 and 429 responses, the resolver honors
+errors and dropped connections, and briefly re-reads a run's job listing that
+counts a job it does not list yet, which happens while a run is still adding jobs.
+For rate-limited 403 and 429 responses, the resolver honors
 `Retry-After` or the primary rate-limit reset when available. Without either, it waits at least a
 minute before retrying. A wait that exceeds the remaining budget fails immediately with exit 26
 and names the endpoint and wait. A verified-stage miss gives the Product CI dispatch hint.

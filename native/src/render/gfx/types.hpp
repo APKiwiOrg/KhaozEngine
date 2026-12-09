@@ -291,7 +291,7 @@ struct depth_attachment {
 };
 
 struct pipeline_desc {
-    program_handle program;
+    program_handle program{};
     std::span<const layout_handle> layouts{};
     std::span<const vertex_stream> streams{};
     std::span<const vertex_attribute> attributes{};

@@ -183,6 +183,8 @@ public sealed class FrameViewConsumerSweepTests
             "the cascade fit"),
         new(ManagedRecorder, "FrustumCulling ? FrustumPlanes.Extract(", 1, @"\babsVp\b", CpuForbidden,
             "the camera frustum every CPU cull reads"),
+        new("Scene3D.RigidCulling.cs", "FrustumPlanes.Extract(", 1, Snapshot + @"\.AbsoluteViewProjection\b", CpuForbidden,
+            "the native packet's main-pass visibility, the same unjittered frustum as the managed cull"),
         new("Scene3D.TemporalResolve.cs", "TemporalResolveMath.BuildUniforms(", 1,
             @"^(?=.*ViewInput\(current\))(?=.*ViewInput\(last\))", CpuForbidden,
             "the resolve reprojects with the unjittered views, the jitter handed separately"),

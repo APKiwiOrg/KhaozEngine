@@ -28,8 +28,14 @@ struct render_fixture {
     khaoz_renderer_token renderer{};
 
     render_fixture() {
-        const khaoz_render_renderer_desc desc{sizeof(desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, host.id,
-                                              KHAOZ_GPU_BACKEND_VULKAN};
+        const khaoz_render_renderer_desc desc{sizeof(desc),
+                                              KHAOZ_RENDER_DESCRIPTOR_VERSION,
+                                              host.id,
+                                              KHAOZ_GPU_BACKEND_VULKAN,
+                                              1,
+                                              {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
+                                              KHAOZ_RENDER_NO_DEPTH,
+                                              1};
         ok(khaoz_render_renderer_create(&desc, &renderer, nullptr));
     }
 

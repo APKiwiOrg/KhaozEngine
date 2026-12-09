@@ -30,6 +30,9 @@ public sealed class NativeBundleProgramTests
             version = KHAOZ_RENDER_DESCRIPTOR_VERSION,
             device = handle,
             backend = (uint)NativeBundlePrograms.DeclaredBackend(backend),
+            host_color_count = 1,
+            host_depth_format = KhaozNative.KHAOZ_RENDER_NO_DEPTH,
+            host_sample_count = 1,
         };
         ulong renderer;
         Assert.Equal((int)KHAOZ_OK, khaoz_render_renderer_create(&desc, &renderer, null));

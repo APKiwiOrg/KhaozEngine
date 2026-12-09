@@ -1,0 +1,54 @@
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using Xunit;
+
+namespace KhaozEngine.Tests.Native;
+
+public sealed partial class NativeLoaderTests
+{
+    [NativeFact]
+    public unsafe void AssetsBindingsMatchNativeLayout()
+    {
+        nint library = NativeLibrary.Load(AssetPath("khaoz_native_abi_layout_fixture"));
+        try
+        {
+            var native = (delegate* unmanaged[Cdecl]<uint, uint>)NativeLibrary.GetExport(library, "khaoz_test_assets_abi_layout");
+            uint member = 0;
+            CheckNativeLayout<khaoz_assets_texture_desc>(native, ref member,
+                [nameof(khaoz_assets_texture_desc.size),
+                 nameof(khaoz_assets_texture_desc.version),
+                 nameof(khaoz_assets_texture_desc.width),
+                 nameof(khaoz_assets_texture_desc.height),
+                 nameof(khaoz_assets_texture_desc.format),
+                 nameof(khaoz_assets_texture_desc.mip_policy),
+                 nameof(khaoz_assets_texture_desc.pixels),
+                 nameof(khaoz_assets_texture_desc.pixel_bytes)]);
+            CheckNativeLayout<khaoz_assets_material_desc>(native, ref member,
+                [nameof(khaoz_assets_material_desc.size),
+                 nameof(khaoz_assets_material_desc.version),
+                 nameof(khaoz_assets_material_desc.albedo),
+                 nameof(khaoz_assets_material_desc.alpha_cutoff)]);
+            CheckNativeLayout<khaoz_assets_mesh_desc>(native, ref member,
+                [nameof(khaoz_assets_mesh_desc.size),
+                 nameof(khaoz_assets_mesh_desc.version),
+                 nameof(khaoz_assets_mesh_desc.material),
+                 nameof(khaoz_assets_mesh_desc.caller_key),
+                 nameof(khaoz_assets_mesh_desc.vertex_count),
+                 nameof(khaoz_assets_mesh_desc.vertex_stride),
+                 nameof(khaoz_assets_mesh_desc.vertices),
+                 nameof(khaoz_assets_mesh_desc.vertex_bytes),
+                 nameof(khaoz_assets_mesh_desc.outline_stride),
+                 nameof(khaoz_assets_mesh_desc.outline_normals),
+                 nameof(khaoz_assets_mesh_desc.outline_bytes),
+                 nameof(khaoz_assets_mesh_desc.index_count),
+                 nameof(khaoz_assets_mesh_desc.indices),
+                 nameof(khaoz_assets_mesh_desc.index_bytes),
+                 nameof(khaoz_assets_mesh_desc.index_format)]);
+            Assert.Equal(uint.MaxValue, native(member));
+        }
+        finally
+        {
+            NativeLibrary.Free(library);
+        }
+    }
+}

@@ -93,6 +93,11 @@ internal sealed partial class ModelRenderer
         return buffer;
     }
 
+    internal bool UsesExtendedMaterial(IGpuResourceSet? set) =>
+        set is not null && _shadowSamplingBindings.TryGetValue(set, out var binding) &&
+        binding.Model is { } maps && (maps.Normal is not null || maps.Roughness is not null ||
+            maps.Emissive is not null || !ReferenceEquals(maps.Params, _zeroMaterialParams));
+
     IGpuResourceSet CreateModelMaterialSet(IGpuResourceLayout layout, ModelMaterialSlots slots)
     {
         bool rigid = ReferenceEquals(layout, _layout);

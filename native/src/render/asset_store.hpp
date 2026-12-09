@@ -1,0 +1,103 @@
+#pragma once
+
+#include "khaoz/khaoz_assets.h"
+#include "rigid_resources.hpp"
+
+#include <map>
+#include <optional>
+
+namespace khaoz::render {
+
+uint32_t asset_kind(resource_token token) noexcept;
+
+struct mesh_view {
+    gfx::buffer_handle vertices;
+    gfx::buffer_handle outline_normals;
+    gfx::buffer_handle indices;
+    uint32_t index_count;
+    gfx::index_format index_format;
+    gfx::set_handle material_set;
+    float alpha_cutoff;
+};
+
+struct texture_view {
+    gfx::texture_handle image;
+    gfx::texture_desc description;
+};
+
+class asset_store {
+  public:
+    asset_store(gfx::device gpu, program_table& programs, rigid_resources& rigid)
+        : gpu_(gpu), programs_(programs), rigid_(rigid) {}
+
+    void initialize();
+    void abandon() noexcept;
+    void clear_completed() noexcept;
+    resource_token create_texture(const khaoz_assets_texture_desc& desc);
+    resource_token create_material(const khaoz_assets_material_desc& desc);
+    resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
+    resource_token set_anisotropy(int32_t requested);
+    void unpublish_mesh(resource_token token);
+    void release(resource_token token);
+    [[nodiscard]] std::optional<mesh_view> mesh_for_packet(uint64_t caller_key) const;
+    [[nodiscard]] std::optional<mesh_view> mesh(resource_token token) const;
+    [[nodiscard]] std::optional<texture_view> texture(resource_token token) const;
+    [[nodiscard]] static gfx::sampler_desc material_sampling(int32_t requested, bool supported) noexcept;
+
+  private:
+    using image_owner = gfx::owned_handle<gfx::object_kind::texture>;
+    using buffer_owner = gfx::owned_handle<gfx::object_kind::buffer>;
+    using set_owner = gfx::owned_handle<gfx::object_kind::resource_set>;
+    using sampler_owner = gfx::owned_handle<gfx::object_kind::sampler>;
+
+    struct texture_entry {
+        image_owner image;
+        gfx::texture_desc description;
+        size_t references{};
+    };
+
+    struct material_entry {
+        set_owner set;
+        resource_token albedo;
+        float alpha_cutoff;
+        size_t references{};
+    };
+
+    struct mesh_entry {
+        buffer_owner vertices;
+        buffer_owner outline_normals;
+        buffer_owner indices;
+        resource_token material;
+        uint64_t caller_key;
+        uint32_t index_count;
+        gfx::index_format index_format;
+    };
+
+    struct sampling_retirement {
+        sampler_owner sampler;
+        std::vector<set_owner> sets;
+    };
+
+    [[nodiscard]] buffer_owner upload(gfx::buffer_usage usage, const void* bytes, uint32_t size) const;
+    [[nodiscard]] sampler_owner create_material_sampler(int32_t requested) const;
+    [[nodiscard]] gfx::sampler_handle sampler_or_linear(const sampler_owner& sampler) const;
+    void release_texture(resource_token token);
+    void release_material(resource_token token);
+    void release_mesh(resource_token token);
+    void release_sampling(resource_token token);
+    void forget_key(const mesh_entry& mesh, resource_token token);
+
+    gfx::device gpu_;
+    program_table& programs_;
+    rigid_resources& rigid_;
+    bool supports_anisotropy_{};
+    int32_t anisotropy_{16};
+    sampler_owner material_sampler_;
+    std::map<resource_token, texture_entry> textures_;
+    std::map<resource_token, material_entry> materials_;
+    std::map<resource_token, mesh_entry> meshes_;
+    std::map<uint64_t, resource_token> mesh_keys_;
+    std::map<resource_token, sampling_retirement> retired_sampling_;
+};
+
+} // namespace khaoz::render

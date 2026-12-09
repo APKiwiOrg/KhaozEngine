@@ -13,7 +13,8 @@ namespace KhaozEngine.Render3D
         MeshHandle LoadMeshInternal(GltfMesh mesh, IGpuResourceSet? material,
             IGpuResourceSet? outlineMaterial = null, int splatMaterial = -1,
             float alphaCutoff = 0f, int tileGroundMaterial = -1, Vector3[]? outlineNormals = null,
-            IGpuTexture? cutoutAlbedo = null, TileGroundProgram tileGroundProgram = TileGroundProgram.Plain)
+            IGpuTexture? cutoutAlbedo = null, TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
+            TextureHandle nativeAlbedo = default, NativeResourceGap nativeGap = NativeResourceGap.None)
         {
             var f = _gd.Factory;
             IGpuBuffer? vb = null, outlineNormalVb = null, ib = null;
@@ -32,10 +33,14 @@ namespace KhaozEngine.Render3D
                 outlineNormalVb = f.CreateBuffer(new GpuBufferDescription(
                     (uint)(upload.OutlineNormals.Length * sizeof(float) * 3), GpuBufferUsage.VertexBuffer));
                 _gd.UpdateBuffer(outlineNormalVb, 0, upload.OutlineNormals);
-                ib = CreateIndexBuffer(upload.Indices, mesh.IndexFormat);
+                ib = CreateIndexBuffer(upload.Indices, mesh.IndexFormat, out ushort[]? narrowed);
+                if (splatMaterial >= 0) nativeGap = NativeResourceGap.Splat;
+                if (tileGroundMaterial >= 0) nativeGap = NativeResourceGap.TileGround;
+                var nativeUpload = new NativeSceneAssets.MeshUpload(upload, narrowed, mesh.IndexFormat, nativeAlbedo, nativeGap);
 
                 return PublishMesh(mesh, vb, outlineNormalVb, ib, material, outlineMaterial,
-                    splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, tileGroundProgram: tileGroundProgram);
+                    splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, tileGroundProgram: tileGroundProgram,
+                    nativeUpload: nativeUpload);
             }
             catch
             {
@@ -50,8 +55,12 @@ namespace KhaozEngine.Render3D
         }
 
         /// <summary>Create and fill a GPU index buffer at the mesh's chosen index width.</summary>
-        IGpuBuffer CreateIndexBuffer(uint[] indices32, GpuIndexFormat format)
+        IGpuBuffer CreateIndexBuffer(uint[] indices32, GpuIndexFormat format) =>
+            CreateIndexBuffer(indices32, format, out _);
+
+        IGpuBuffer CreateIndexBuffer(uint[] indices32, GpuIndexFormat format, out ushort[]? narrowed)
         {
+            narrowed = null;
             var f = _gd.Factory;
             if (format == GpuIndexFormat.UInt32)
             {
@@ -65,6 +74,7 @@ namespace KhaozEngine.Render3D
             var ib16 = f.CreateBuffer(new GpuBufferDescription(
                 (uint)(i16.Length * sizeof(ushort)), GpuBufferUsage.IndexBuffer));
             _gd.UpdateBuffer(ib16, 0, i16);
+            narrowed = i16;
             return ib16;
         }
     }

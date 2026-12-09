@@ -247,3 +247,11 @@ khaoz_status program_table::create(program& entry, resource_token& token,
 }
 
 } // namespace khaoz::render
+
+std::optional<std::span<const khaoz::render::gfx::shader_binding>>
+khaoz::render::program_table::graphics_bindings(std::string_view id, std::string_view variant) const noexcept {
+    const auto found = programs_.find(key_view{id, variant});
+    if (found == programs_.end() || !found->second.fragment)
+        return std::nullopt;
+    return found->second.bindings;
+}

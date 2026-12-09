@@ -466,6 +466,106 @@ def check_candidate_native_plans(matcher, rules, scratch):
     assert not failures, '\n'.join(failures)
 
 
+def workflow_job(workflow, job):
+    return workflow.split(f'\n  {job}:\n', 1)[1].split('\n\n  ', 1)[0]
+
+
+def check_merge_group_reuse(scratch):
+    workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
+    step = workflow.split('      - name: Resolve build and test roots\n', 1)[1].split('\n      - uses: ', 1)[0]
+    script = textwrap.dedent(step.split('        run: |\n', 1)[1])
+    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    event = scratch / 'merge-group.json'
+    event.write_text(json.dumps({'action': 'checks_requested', 'merge_group': {'base_sha': head, 'head_sha': head}}))
+    resolver = scratch / 'reuse-resolver'
+    resolver.write_text(
+        '#!/bin/sh\n'
+        'if [ "$FIXTURE_RETAINED" = no ]; then exit 22; fi\n'
+        'case "$*" in\n'
+        '    "--host --rid osx-arm64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
+        '    *) exit 2 ;;\n'
+        'esac\n'
+        'printf "%s\\n" "$FIXTURE_STAGE/lib/osx-arm64"\n'
+    )
+    resolver.chmod(0o755)
+    stage = scratch / 'reuse-stage'
+    (stage / 'lib/osx-arm64').mkdir(parents=True)
+    (stage / 'inventory.json').touch()
+    url = 'https://github.com/APKiwiOrg/KhaozEngine/actions/runs/10/attempts/2'
+    tree = '2' * 40
+    reused = ['linux', 'water-arm64', 'native-build', 'native-lint', 'native-pack', 'native-smoke',
+              'native-smoke-unsupported', 'native-gpu-linux-x64', 'native-gpu-osx-arm64', 'terrain-pr']
+
+    def scope_step(full, segments, vouch_routes, *, event_name='merge_group', retained='yes'):
+        temp = Path(tempfile.mkdtemp(dir=scratch))
+        vouch = '' if vouch_routes is None else json.dumps(
+            {'run': 10, 'attempt': 2, 'url': url, 'tree': tree, 'routes': vouch_routes})
+        env = {**os.environ, 'FULL': str(full).lower(), 'SEGMENTS': json.dumps(segments),
+               'SCOPE_REASON': 'Fixture scope', 'TESTED': 'false', 'TESTED_RUN': '', 'BASE_SHA': head,
+               'SCOPE_EVENT': event_name, 'VOUCH': vouch, 'GITHUB_EVENT_PATH': str(event),
+               'GITHUB_OUTPUT': str(temp / 'output'), 'GITHUB_STEP_SUMMARY': str(temp / 'summary'),
+               'RUNNER_TEMP': str(temp), 'KE_NATIVE_STAGE_RESOLVER': str(resolver),
+               'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': retained}
+        subprocess.run(['bash', '-e', '-c', script], cwd=ROOT, env=env, check=True, capture_output=True, text=True)
+        outputs = dict(line.split('=', 1) for line in (temp / 'output').read_text().splitlines())
+        return outputs, (temp / 'summary').read_text(), temp
+
+    full_routes = ['gpu', 'nav', 'terrain', 'tooling']
+    outputs, summary, temp = scope_step(True, [], full_routes)
+    assert outputs['group-reuse'] == 'true', outputs
+    assert outputs['group-reuse-skips'].split() == reused, outputs
+    assert outputs['group-reuse-tooling'] == 'true' and outputs['native'] == 'false', outputs
+    assert outputs['candidate'] == 'false' and outputs['pr-gpu'] == 'true', outputs
+    assert outputs['retained-osx-arm64'] == 'true' and outputs['retained-proof'] == 'true', outputs
+    assert not any(outputs.get(f'retained-{rid}') for rid in ('linux-x64', 'win-x64')), outputs
+    assert (temp / 'physics-retained/osx-arm64/inventory.json').is_file()
+    assert (temp / 'physics-retained/qualification/osx-arm64.json').is_file()
+    for text in (outputs['reason'], summary):
+        assert url in text and tree in text and 'attempt 2' in text, text
+
+    for case, arguments, options in (
+        ('stage miss', (True, [], full_routes), {'retained': 'no'}),
+        ('route disagreement', (True, [], ['gpu']), {}),
+        ('no vouching run', (True, [], None), {}),
+        ('pull request', (True, [], full_routes), {'event_name': 'pull_request'}),
+    ):
+        outputs, summary, _ = scope_step(*arguments, **options)
+        assert outputs['group-reuse'] == 'false' and outputs['group-reuse-skips'] == '', (case, outputs)
+        assert outputs['native'] == 'true' and 'Merge group reuse' not in summary, (case, outputs)
+
+    outputs, _, _ = scope_step(False, ['render'], ['gpu'])
+    assert outputs['group-reuse'] == 'true' and outputs['group-reuse-tooling'] == 'false', outputs
+    assert outputs['group-reuse-skips'].split() == [*reused, 'tooling-pr'], outputs
+    outputs, _, _ = scope_step(False, ['audio'], [])
+    assert outputs['group-reuse'] == 'true' and outputs['retained-proof'] == 'false', outputs
+    assert outputs['group-reuse-skips'].split() == [*reused, 'gpu-pr', 'tooling-pr'], outputs
+
+    finish = workflow_job(workflow, 'ci-passed')
+    needs = set(re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', '))
+    assert {*reused, 'gpu-pr', 'tooling-pr'} <= needs
+    allow = finish.split('          allow-skipped: >-\n', 1)[1].split('\n          allow-skipped-always:', 1)[0]
+    assert allow.strip().startswith("${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' "
+                                    "&& needs.scope.outputs.group-reuse-skips ||"), allow
+    full = finish.split('          full: >-\n', 1)[1].split('\n          segments:', 1)[0]
+    assert full.strip().startswith("${{ (needs.scope.outputs.reuse == 'true' || "
+                                   "needs.scope.outputs.group-reuse == 'true') && 'false' ||"), full
+    for job, gate in (('linux', "group-reuse != 'true'"), ('water-arm64', "group-reuse != 'true'"),
+                      ('terrain-pr', "group-reuse != 'true'"), ('native-build', "native == 'true'"),
+                      ('native-lint', "native == 'true'"), ('native-pack', "native == 'true'"),
+                      ('native-smoke', 'needs: [scope, native-pack]'),
+                      ('native-smoke-unsupported', 'needs: [scope, native-pack]'),
+                      ('native-gpu-linux-x64', "needs.linux.result == 'success'"),
+                      ('native-gpu-osx-arm64', "needs.linux.result == 'success'")):
+        assert gate in workflow_job(workflow, job), job
+    gpu = workflow_job(workflow, 'gpu-pr')
+    assert "legs: ${{ needs.scope.outputs.group-reuse == 'true' && 'metal-native' || 'all' }}" in gpu
+    tooling = workflow_job(workflow, 'tooling-pr')
+    assert "group-reuse-tooling == 'true'" in tooling
+    assert "renderer-platforms: ${{ needs.scope.outputs.group-reuse == 'true' && '[\"macos-26\"]' || '[]' }}" in tooling
+    assert ("product-pr-suites: ${{ needs.scope.outputs.group-reuse == 'true' && '[\"renderer\"]' || "
+            "needs.scope.outputs.pr-tooling-suites }}") in tooling
+
+
 def check_native_reference_growth(matcher, rules, manifest):
     build = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))
     canonical = set(projects(ROOT / 'KhaozEngine.slnx'))
@@ -813,6 +913,7 @@ def main():
         check_pr_physics_routes()
         check_physics_load_attestation(scratch)
         check_candidate_native_plans(matcher, rules, scratch)
+        check_merge_group_reuse(scratch)
         full = plan(True, [], scratch)
         roots = projects(scratch / 'product.slnx')
         tests = projects(scratch / 'tests.slnx')

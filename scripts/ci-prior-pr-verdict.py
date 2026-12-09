@@ -281,7 +281,7 @@ def main():
     if reason:
         return refusal(args.workflow, f'{reason} {url}', 2, group)
     if group:
-        print(json.dumps(dict(run=run_id, attempt=attempt, url=url, tree=binding['tree'])))
+        print(json.dumps(dict(run=run_id, attempt=attempt, url=url, tree=binding['tree'], routes=sorted(routes))))
         return 0
     print(f'Carried successful {VERDICT_NAMES[args.workflow]} verdict from {url}.')
     return 0

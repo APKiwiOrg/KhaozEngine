@@ -221,7 +221,8 @@ CI requests its candidate gate. The foliage workflow builds the roots selected f
 The last job, `CI passed`, waits on every job and writes the run summary. A full-scope merge group
 or PR without a skip label selects all change validation lanes and tooling suites and gives a full
 verdict. Standalone GPU runs own Vulkan sync validation. The full audit exempts only the exact skipped setup, summary and call-wrapper
-names. Held, label-removal and partial runs receive scoped verdicts.
+names. Held, label-removal, partial and [reused merge group](#merge-groups-reuse-an-exact-tree-pr-run) runs
+receive scoped verdicts.
 
 A passing full run records its tested tree. A nightly can reuse a trusted, unexpired full pass on
 the same tree from Product CI. A push requires a full pass from a push or merge group, where the
@@ -276,6 +277,48 @@ used 81 minutes, including a 69-minute test step. The renderer tooling macOS job
 including 30 minutes for its headless step. Keeping the full suites for landing saves capacity in the
 five-slot macOS pool. Sharding Metal in the merge queue reduces the estimated landing critical path
 from about 145 minutes to 108 minutes. See [#1910](https://github.com/APKiwiOrg/KhaozEngine/issues/1910).
+
+### Merge groups reuse an exact-tree PR run
+
+The queue builds one group at a time, one PR per group. Before the queue, main had not moved between a
+PR's last green Product CI run and its landing in 19 of 27 landings (runs API and first-parent main
+history, 2026-12-05 to 2026-12-09). In that case the PR run had already tested the exact landing tree,
+so the group reuses it for the PR-tier lanes and runs only the per-landing extras. The design
+estimate puts a reused group near 45 minutes instead of 108.
+
+`scripts/ci-prior-pr-verdict.py --merge-group` decides whether a PR run vouches for the group. Every
+rule must hold, and any unreadable history refuses, so a lookup error never becomes a pass:
+
+- The PR number comes from `merge_group.head_ref` and must name the group's base. The PR head comes
+  from the pulls API. The PR head repository and the run's head repository must both be this
+  repository. Only `pull_request` runs of the same workflow file count, never `pull_request_target`
+  or `workflow_run`.
+- The newest completed run for that head is the only candidate, at its latest attempt. Any unfinished
+  run for the head refuses. The run must have succeeded, with `Scope` and the workflow verdict passing
+  in that attempt. The run listing is read again after the jobs to catch a retry or newer run.
+- Tree identity decides. The commit the run's `Scope` checked out, read from its checkout step log,
+  must have the group head's `^{tree}`. The Git commits API supplies the tree when the commit is not
+  in the checkout. Matching merge parents do not qualify a run with another tree.
+- The run's pull request base SHA must equal `merge_group.base_sha`, so both scopes saw the same diff.
+- Every route the group selects (GPU, terrain, tooling or nav) must have run its call wrapper in that
+  attempt, with a passing job and no failed one. A hold label skips the wrapper, so a held PR run
+  cannot vouch. Product CI also requires `Linux x64 product` to pass in that attempt, because a
+  label-removal run reruns only the lanes it releases and carries the rest from another tree.
+
+Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
+`scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product,
+ARM64 water, native build, lint, package, smoke and native GPU jobs and the terrain call are reused.
+A selected GPU route calls `cross-platform-gpu.yml` with `legs: metal-native`, which runs the Metal
+full suite in its four shards on the retained `osx-arm64` stage that Scope resolves for the tree. A
+selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`
+set to `["macos-26"]`, which runs the macOS headless suite and device gates. The other suites and rows
+are reused. A stage miss runs the group in full. `CI passed` accepts the reused skips only in reuse
+mode, fails when an extra fails, and gives a scoped verdict with no full-pass marker. Its summary and
+the Scope summary name the reused run URL, attempt and tree.
+
+The push after a reused landing reuses the group the same way as after any landing, because the
+passing merge-group run is at the pushed SHA. Pull requests, pushes, schedules and dispatches never
+use this lookup.
 
 Manual Metal runs on `macos-26` can select `control`, `candidate` or `both` with
 `metalImplementation`. The candidate receipt requires a verified Product CI `osx-arm64` asset.
@@ -356,7 +399,7 @@ The ordinary Product CI jobs run normally.
 
 M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cross-platform-gpu`
 separately. This label skips only Product CI's GPU call. Merge groups, dispatches and scheduled runs
-use their usual coverage. Landing and milestone gates carry neither label and run every selected lane.
+use their usual coverage. A held PR run cannot vouch for a merge group, so its group runs in full. Landing and milestone gates carry neither label and run every selected lane.
 The Metal leg covers the terrain golden whenever both lanes are selected. A merge group's full Metal
 suite also covers the macOS foliage fixtures. When Product CI calls it, the Metal leg keeps the
 contract of the macOS rows it replaces. Its TRX must show exactly one passing terrain golden row and,

@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import runpy
+import sys
 
 GPU_SEGMENTS = {'map-editor', 'render', 'tile-edit', 'world-map-gui'}
 PRODUCT_HOLD = 'ci/product-only'
@@ -15,6 +16,8 @@ FULL_PR_NON_TEST_SKIPS = (
     'GPU / Vulkan sync workflow', 'GPU / vulkan-window-system-probe',
 )
 UNSHARDED_SUITE_SKIP = 'GPU / ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite'
+GROUP_REUSED_JOBS = ('linux', 'water-arm64', 'native-build', 'native-lint', 'native-pack', 'native-smoke',
+                     'native-smoke-unsupported', 'native-gpu-linux-x64', 'native-gpu-osx-arm64', 'terrain-pr')
 
 
 def full_non_test_skips(event):
@@ -59,3 +62,23 @@ def plan_routes(full, segments, event_path, paths):
     rids = (['linux-x64', 'osx-arm64', 'win-x64'] if routes['gpu'] or routes['terrain']
             else ['linux-x64'] if routes['nav'] else [])
     return routes, reasons, rids, action != 'unlabeled', full_pr_verdict(full, action, labels), suites
+
+
+def group_reuse(plan, vouch):
+    """Reduce a merge group plan to the per-landing extras its vouching PR run did not run."""
+    routes = sorted(name for name, selected in plan['pr_routes'].items() if selected)
+    if plan['reuse'] or vouch.get('routes') != routes:
+        return plan
+    metal = plan['pr_routes']['gpu']
+    tooling = 'renderer' in plan['pr_tooling_suites']
+    skips = [*GROUP_REUSED_JOBS, *([] if metal else ['gpu-pr']), *([] if tooling else ['tooling-pr'])]
+    return {**plan, 'native': False, 'candidate': False, 'physics_rids': [], 'native_test_rids': [],
+            'world_data_tests': [], 'pr_physics_rids': ['osx-arm64'] if metal else [],
+            'group_reuse': {key: vouch[key] for key in ('url', 'attempt', 'tree')} | dict(
+                metal=metal, tooling=tooling, skips=skips)}
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] != ['group-reuse'] or len(sys.argv) != 3:
+        sys.exit('usage: ci_product_pr_routes.py group-reuse VOUCH_JSON < PLAN_JSON')
+    print(json.dumps(group_reuse(json.load(sys.stdin), json.loads(sys.argv[2]))))

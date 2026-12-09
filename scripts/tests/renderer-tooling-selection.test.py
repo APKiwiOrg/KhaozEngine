@@ -146,7 +146,8 @@ function dotnet {
 
     def test_non_ascii_nav_path_reaches_selection_and_verdict(self):
         product = (ROOT / '.github/workflows/product-ci.yml').read_text()
-        self.assertIn('product-pr-suites: ${{ needs.scope.outputs.pr-tooling-suites }}', product)
+        self.assertIn("product-pr-suites: ${{ needs.scope.outputs.group-reuse == 'true' && '[\"renderer\"]' || "
+                      "needs.scope.outputs.pr-tooling-suites }}", product)
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
         select = workflow.split('      - id: select\n', 1)[1].split('\n  renderer:', 1)[0]
         gate = workflow.split('      - name: Require completed tooling validation\n', 1)[1]

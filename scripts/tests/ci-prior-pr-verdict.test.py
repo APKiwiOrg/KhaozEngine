@@ -187,7 +187,8 @@ print(json.dumps(pages))
                 result = self.group_lookup(workflow=workflow, routes=routes)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(result.stdout), dict(
-                    run=10, attempt=1, tree=TREE, url=f'https://github.com/{REPO}/actions/runs/10/attempts/1'))
+                    run=10, attempt=1, tree=TREE, url=f'https://github.com/{REPO}/actions/runs/10/attempts/1',
+                    routes=sorted(routes)))
 
     def test_merge_group_refuses_a_run_that_cannot_vouch_for_its_tree(self):
         def without(name, *, attempt=1):

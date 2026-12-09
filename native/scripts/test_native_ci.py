@@ -6,6 +6,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -440,6 +441,24 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                     run_managed([project], root, root)
             names = abi + math_cases
             run_managed([project], root, root)
+
+    def test_every_registered_managed_project_runs_in_one_product_job(self):
+        script = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        managed = script["managed_projects"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            registry = root / "native/ci/managed-tests.txt"
+            registry.parent.mkdir(parents=True)
+            registry.write_text("Quick.Tests/Quick.Tests.csproj\nLong.Tests/Long.Tests.csproj physics\n")
+            self.assertEqual(managed(root, "build"), ["Quick.Tests/Quick.Tests.csproj"])
+            self.assertEqual(managed(root, "physics"), ["Long.Tests/Long.Tests.csproj"])
+            self.assertEqual(len(managed(root)), 2)
+            registry.write_text("Long.Tests/Long.Tests.csproj phsyics\n")
+            with self.assertRaises(ValueError):
+                managed(root)
+        commands = re.findall(r"run-managed-tests\.py (.+)", WORKFLOW.read_text(encoding="utf-8"))
+        jobs = [command.partition(" --job ")[2] or "build" for command in commands]
+        self.assertCountEqual(jobs, script["JOBS"])
 
     def test_showcase_registration_requires_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]

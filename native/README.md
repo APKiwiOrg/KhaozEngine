@@ -827,7 +827,21 @@ registration attempts every record and reports a token, GPU creation refusal or 
 refusal for each row. A host allocation refusal leaves that program available for a later retry.
 Shader entry points name the compiled payload's entry. Render3D passes `main` for Slang SPIR-V and
 adds the binary32 float-controls declaration to precise stages. It keeps the compiled MSL entry
-names and passes the stage precision options to Metal.
+names and passes the stage precision options to Metal. Graphics pipeline caches distinguish program,
+variant, frame output signature and pipeline sample count. Each pipeline assembles the reflected
+sets in slot order, with an empty layout for any intervening slot. Draws can bind several sets with
+their individual slot and dynamic offset.
+
+Viewport targets and their framebuffer aliases share a generation keyed by size, color and depth
+formats, sample count and optional motion, lit visibility and ambient outputs. A change replaces the
+whole generation. GPU commands retain the previous resources through submission completion. Shadow
+atlases and image history have separate lifetimes. The P1 signature uses RGBA16Float color and post
+pings, RGBA8 normals, R32Float raster depth and D32FloatS8UInt depth, all at one sample.
+
+The recorder visits frame begin, before opaque, opaque, after opaque, post chain, final blit,
+after blit, display lines and after lines in that order. Each pass declares the targets it reads
+and writes. A read requires an earlier writer in the same frame. The recorder checks the active pass
+sequence before emitting commands.
 
 Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
@@ -845,8 +859,10 @@ stream, the 12-byte outline-normal stream, the original GPU index width and thei
 
 The default `model.rigid` registration supplies the set 0 layout through its reflected bindings.
 An incompatible binding kind refuses material creation with `KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT`.
-Each material binds its albedo or the white default alongside the shared renderer buffers and
-placeholder textures. Real albedo maps use the clamped anisotropic wrap sampler where supported.
+Each of the 23 bindings has one producer responsible for its resource or its P1 fallback. Each
+material binds its albedo or the white default alongside the shared renderer buffers and placeholder
+textures. Viewport, asset sampling and shared binding generations determine when material sets are
+replaced before recording. Real albedo maps use the clamped anisotropic wrap sampler where supported.
 Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
 and returns a token for their previous sets and sampler. The host releases that token after the
 last submission that uses it completes.

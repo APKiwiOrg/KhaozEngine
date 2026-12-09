@@ -4,8 +4,6 @@
 #include "frame_pipelines.hpp"
 #include "frame_targets.hpp"
 
-#include <memory>
-
 namespace khaoz::render {
 
 struct renderer_state;
@@ -30,17 +28,24 @@ class frame_recording {
         void ensure(gfx::device gpu, uint32_t count);
     };
 
-    void ensure(renderer_state& renderer, const prepared_frame& frame);
+    struct pass_resources {
+        const frame_targets& targets;
+        const frame_pipeline& rigid;
+        const frame_pipeline& tone;
+        const frame_pipeline& edge;
+        const frame_pipeline& blit;
+        const frame_pipeline* starfield;
+        const frame_pipeline* lines;
+    };
+
+    struct pass_context;
+
+    pass_resources ensure(renderer_state& renderer, const prepared_frame& frame);
     void draw_rigid(const renderer_state& renderer, const gfx::recorder& commands,
                     const packed_rigid_instances& instances, khaoz_render_record_results& result) const;
 
     frame_outputs outputs_;
-    frame_pipeline rigid_;
-    frame_pipeline starfield_;
-    frame_pipeline tone_;
-    frame_pipeline edge_;
-    frame_pipeline blit_;
-    frame_pipeline lines_;
+    frame_pipeline_cache pipelines_;
     buffer starfield_uniform_;
     buffer tone_uniform_;
     buffer edge_uniform_;
@@ -50,7 +55,7 @@ class frame_recording {
     vertex_buffer line_vertices_{sizeof(khaoz_render_line_vertex), 256};
     set starfield_set_;
     set line_set_;
-    std::unique_ptr<frame_targets> targets_;
+    frame_target_cache targets_;
 };
 
 } // namespace khaoz::render

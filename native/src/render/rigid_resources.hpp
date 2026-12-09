@@ -1,6 +1,7 @@
 #pragma once
 
 #include "program_table.hpp"
+#include "rigid_binding_table.hpp"
 
 #include <array>
 
@@ -9,10 +10,11 @@ namespace khaoz::render {
 class rigid_resources {
   public:
     static constexpr uint32_t frame_uniform_bytes = 1536;
-    static constexpr uint32_t binding_count = 23;
+    static constexpr uint32_t binding_count = rigid_binding_owners.size();
 
     rigid_resources(gfx::device gpu, resource_registry& resources);
     void initialize();
+    [[nodiscard]] rigid_binding_table& bindings() noexcept { return bindings_; }
     [[nodiscard]] gfx::layout_handle layout() const;
     [[nodiscard]] gfx::layout_handle layout(const program_table& programs);
     [[nodiscard]] std::span<const gfx::layout_element> layout_elements() const noexcept { return elements_; }
@@ -32,8 +34,7 @@ class rigid_resources {
     resource_token linear_{};
     std::array<resource_token, binding_count> defaults_{};
     std::vector<gfx::layout_element> elements_;
-    std::array<gfx::resource_binding, binding_count> bindings_{};
-    std::array<gfx::resource_kind, binding_count> binding_kinds_{};
+    rigid_binding_table bindings_;
 };
 
 } // namespace khaoz::render

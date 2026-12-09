@@ -604,6 +604,53 @@ class MatrixTests(unittest.TestCase):
             self.expand("workflow_dispatch", "candidate", bake="true")
 
 
+class HostedLinuxProfileTests(unittest.TestCase):
+    def test_headless_profile_uses_the_signed_ports_archive_when_snapshot_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            commands = root / "commands"
+            commands.mkdir()
+            apt = commands / "sudo"
+            apt.write_text(f"""#!{sys.executable}
+from pathlib import Path
+import os
+import sys
+args = sys.argv[1:]
+sources = next(arg.split("=", 1)[1] for arg in args if arg.startswith("Dir::Etc::sourcelist="))
+index = Path(sources).read_text()
+if "snapshot.ubuntu.com" in index:
+    sys.exit(100)
+assert "https://ports.ubuntu.com/ubuntu-ports" in index
+assert "signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg" in index
+if "install" in args:
+    packages = args[args.index("--reinstall") + 1:]
+    assert set(packages) == {{
+        "libvulkan1=1.4.341.0-1",
+        "mesa-vulkan-drivers=26.2.4-1ubuntu1~26.04.1",
+        "vulkan-validationlayers=1.4.341.0-1",
+    }}, packages
+    Path(os.environ["RUNNER_TEMP"], "installed").write_text(chr(10).join(packages))
+""")
+            dpkg = commands / "dpkg"
+            dpkg.write_text("#!/bin/sh\nprintf '%s\n' arm64\n")
+            query = commands / "dpkg-query"
+            query.write_text("#!/bin/sh\nexit 0\n")
+            verify = commands / "sha256sum"
+            verify.write_text("#!/bin/sh\nexit 0\n")
+            python = commands / "python3"
+            python.write_text("#!/bin/sh\ncat >/dev/null\n")
+            for command in commands.iterdir():
+                command.chmod(0o755)
+            environment = {**os.environ, "PATH": str(commands) + os.pathsep + os.environ["PATH"],
+                           "RUNNER_TEMP": str(root), "GITHUB_ENV": str(root / "github.env")}
+            launcher = SCRIPTS.parent / "native/probes/window-system/setup-linux.sh"
+            result = subprocess.run(["bash", str(launcher), "arm64", "--headless"], cwd=SCRIPTS.parent,
+                                    env=environment, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("mesa-vulkan-drivers=26.2.4-1ubuntu1~26.04.1", (root / "installed").read_text())
+            self.assertIn("VK_DRIVER_FILES=", (root / "github.env").read_text())
+
+
 class HostedPackedMetalTests(unittest.TestCase):
     script = SCRIPTS / "run-metal-packed-qualification.sh"
 

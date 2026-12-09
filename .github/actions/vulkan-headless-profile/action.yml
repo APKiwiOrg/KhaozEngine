@@ -8,7 +8,7 @@ runs:
       shell: bash
       run: |
         mkdir -p TestResults
-        bash native/probes/window-system/setup-linux.sh arm64 | tee TestResults/provisioning.log
+        bash native/probes/window-system/setup-linux.sh arm64 --headless 2>&1 | tee TestResults/provisioning.log
     - name: Build the Linux Vulkan audit library
       if: runner.os == 'Linux'
       shell: bash

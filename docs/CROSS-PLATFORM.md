@@ -684,6 +684,10 @@ keeps the actual bake receipt even when a non-required assertion fails. Each sha
 grid inventory, source tree, driver profile, manifest SHA-256 and bake receipt SHA-256 before
 comparison and again when writing the paired receipt.
 
+The ARM64 headless job installs the pinned Vulkan runtime packages. If the Ubuntu snapshot
+cannot serve them, the installer tries the same versions from Ubuntu's signed ports archive.
+The loader, ICD, layer and original manifest hashes must match before qualification starts.
+
 The elevated Windows loader selects the pinned ICD and validation layer through the 64-bit
 registry. The bake and each Windows suite shard require a loader witness for both manifests and
 libraries. Each job restores the previous registry values after the command and archives the

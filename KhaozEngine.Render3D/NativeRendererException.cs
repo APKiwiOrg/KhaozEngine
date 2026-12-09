@@ -32,15 +32,64 @@ public enum NativeRendererRefusal
     ProgramCreation,
     ProgramBackendMismatch,
     ProgramHostAllocation,
+    PackedImageKind,
+    PackedImageCapacity,
+    AssetDescriptorSize,
+    AssetDescriptorVersion,
+    AssetDescriptorField,
+    AssetTokenStale,
+    AssetTokenKind,
+    AssetInUse,
+    AssetProgramRequired,
+    AssetProgramLayout,
+    AssetGpuFailure,
+    AssetHostAllocation,
+    AssetDuplicateCallerKey,
+    HostOutputDescription,
+    HostTargetMismatch,
+    RecordGpuFailure,
 }
 
-/// <summary>A feature identified by a native renderer refusal.</summary>
-public enum NativeRendererFeature : uint
+/// <summary>The host framebuffer field that differs from the native renderer's declaration.</summary>
+public enum NativeRendererHostTargetField
 {
-    FrameRecording = 1,
-    RigidDraws,
-    Background,
-    PostChain,
+    ColorCount = 1,
+    ColorFormat,
+    DepthFormat,
+    SampleCount,
+}
+
+/// <summary>An asset identified by a native renderer refusal.</summary>
+public enum NativeRendererAssetKind : uint
+{
+    Texture = 1,
+    Material,
+    Mesh,
+    SamplingRetirement,
+}
+
+/// <summary>A descriptor field identified by a native renderer asset refusal.</summary>
+public enum NativeRendererAssetField : uint
+{
+    Width = 1,
+    Height,
+    Format,
+    MipPolicy,
+    Pixels,
+    PixelBytes,
+    AlphaCutoff,
+    VertexStride,
+    VertexCount,
+    Vertices,
+    VertexBytes,
+    OutlineStride,
+    OutlineNormals,
+    OutlineBytes,
+    IndexFormat,
+    IndexCount,
+    Indices,
+    IndexBytes,
+    CallerKey,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>
@@ -57,11 +106,20 @@ public sealed class NativeRendererException : InvalidOperationException
     public uint? DescriptorValue { get; internal init; }
     public int? NativeStatus { get; internal init; }
     public uint? NativeReasonCode { get; internal init; }
+    public NativeRendererAssetKind? AssetKind { get; internal init; }
+    public NativeRendererAssetField? AssetField { get; internal init; }
+    public uint? AssetGpuReason { get; internal init; }
     public uint? PacketBlockIndex { get; internal init; }
+    public uint? PackedImageKind { get; internal init; }
     public uint? PacketBlockKind { get; internal init; }
     public ulong? Expected { get; internal init; }
     public ulong? Actual { get; internal init; }
     public string? HostParameter { get; internal init; }
+    public ulong HostTargetToken { get; internal init; }
+    public ulong HostCommandListToken { get; internal init; }
+    public NativeRendererHostTargetField? HostTargetField { get; internal init; }
+    public int? HostColorAttachment { get; internal init; }
+    public uint? RecordGpuReason { get; internal init; }
     public uint? ProgramIndex { get; internal init; }
     public string? ProgramId { get; internal init; }
     public string? ProgramVariant { get; internal init; }

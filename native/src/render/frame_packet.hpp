@@ -1,15 +1,32 @@
 #pragma once
 
-#include "khaoz/khaoz_render.h"
+#include "frame_packers.hpp"
 
 namespace khaoz::render {
 
 struct prepared_frame {
     khaoz_render_frame_view view{};
+    khaoz_render_post_settings post{};
+    khaoz_render_quality_settings quality{};
     khaoz_render_prepare_results results{};
+    packed_frame_images images;
+    uint64_t required_features{};
+
+    uint32_t first_unported_feature() const noexcept;
 };
 
-bool read_frame_packet(const void* packet, uint32_t size, prepared_frame& frame,
-                       khaoz_render_refusal& refusal) noexcept;
+struct frame_packet {
+    khaoz_render_frame_view view{};
+    khaoz_render_post_settings post{};
+    khaoz_render_quality_settings quality{};
+    khaoz_render_prepare_results results{};
+    uint64_t required_features{};
+    std::span<const std::byte> rigid;
+    std::span<const std::byte> lines;
+
+    void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff = {}) const;
+};
+
+bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept;
 
 } // namespace khaoz::render

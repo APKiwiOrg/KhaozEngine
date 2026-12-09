@@ -68,7 +68,7 @@ jobs:
       - name: 'Test: shader package declarations'
         run: python3 -B scripts/check-shader-package-graph.py
       - id: scope
-        uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@ce344e5daf029dab507f40d6984ee9a4610d0159
+        uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
           base-events: push schedule workflow_dispatch merge_group
       - id: tested
@@ -77,7 +77,7 @@ jobs:
           !startsWith(steps.scope.outputs.reason, 'Full run: the last full run') &&
           !startsWith(steps.scope.outputs.reason, 'Full run: the last passing run could not be read') &&
           !startsWith(steps.scope.outputs.reason, 'Full run: cannot tell which workflow')
-        uses: APKiwiOrg/ci-workflows/.github/actions/ci-tested-tree@ce344e5daf029dab507f40d6984ee9a4610d0159
+        uses: APKiwiOrg/ci-workflows/.github/actions/ci-tested-tree@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
           workflow: .github/workflows/product-ci.yml
       - name: Resolve build and test roots
@@ -217,7 +217,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: APKiwiOrg/ci-workflows
-          ref: ce344e5daf029dab507f40d6984ee9a4610d0159
+          ref: 7bc449e39fa54008b237ba5f2018ba494e4f4045
           path: obj/ci-workflows
           persist-credentials: false
           sparse-checkout: |
@@ -543,7 +543,7 @@ jobs:
           python3 -B "$build/source/native/scripts/check-native-fp-scope.py" "$build/compile_commands.json" "--domains=$DOMAINS" --tests
           python3 -B "$build/source/native/scripts/check-native-build-flags.py" "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS"
           (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -LE gpu-driver -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
-          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" "--rid=$RID"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -R '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest-cocoa.xml")
             KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/khaoz_native_tests" \
@@ -607,7 +607,8 @@ jobs:
         shell: bash
         run: |
           tar -C "$BUILD_DIR" -cf "$RUNNER_TEMP/gpu-native.tar" \
-            khaoz_native_gpu_tests khaoz_native_tests libkhaoz_gpu_wait_fixture.so gpu-ctest/CTestTestfile.cmake \
+            khaoz_native_gpu_tests khaoz_native_tests khaoz_render_frame_storage_tests \
+            libkhaoz_gpu_wait_fixture.so gpu-ctest/CTestTestfile.cmake \
             libkhaoz_gpu_partial_fixture.so libkhaoz_gpu_window_fixture.so libkhaoz_native_stale_abi_fixture.so
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: matrix.rid == 'linux-x64'
@@ -631,18 +632,6 @@ jobs:
       - name: 'Test: managed native'
         shell: bash
         run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
-      - name: 'Test: native Metal renderer programs'
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          KE_NATIVE_TESTS: '1'
-          KE_METAL_TEST_PROVIDER: candidate
-        run: |
-          tests=KhaozEngine.Render.Tests/bin/Release/net10.0/KhaozEngine.Render.Tests.dll
-          case_filter='FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms'
-          dotnet vstest "$tests" "/TestCaseFilter:$case_filter" \
-            "/ResultsDirectory:$RUNNER_TEMP" '/Logger:trx;LogFileName=render-programs-metal.trx'
-          python3 -B native/scripts/check-required-tests.py "$RUNNER_TEMP/render-programs-metal.trx" --suite managed-gpu-render-programs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: khaoz-native-stage-${{ matrix.rid }}
@@ -1180,6 +1169,14 @@ jobs:
             '/TestCaseFilter:(FullyQualifiedName~NativeSceneRendererTests.Metal|FullyQualifiedName~NativeSceneRendererTests.WarmMetal)&GpuCandidate=Required' \
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-packet.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-packet.trx" --suite managed-metal-render-packet
+      - name: 'Test: native Metal renderer programs'
+        if: needs.scope.outputs.native == 'true'
+        run: |
+          results="$RUNNER_TEMP/gpu-results"
+          dotnet vstest "$RUNNER_TEMP/gpu-render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms' \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-programs-metal.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-programs-metal.trx" --suite managed-gpu-render-programs
 
   native-lint:
     name: 'Test: native-lint'
@@ -1327,7 +1324,7 @@ jobs:
           python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" || result=failure
           verdict=$(jq -c --arg result "$result" '.["prior-verdict"] = {result: $result}' <<< "$NEEDS")
           echo "needs=$verdict" >> "$GITHUB_OUTPUT"
-      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@ce344e5daf029dab507f40d6984ee9a4610d0159
+      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
           needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}
           allow-skipped: >-

@@ -49,7 +49,7 @@ PIN_FIELD(frame_view, camera_cut, 336);
 PIN_FIELD(frame_view, effect_time_seconds, 340);
 
 PIN_SIZE(rigid_instance, 176);
-PIN_FIELD(rigid_instance, mesh_token, 0);
+PIN_FIELD(rigid_instance, mesh_key, 0);
 PIN_FIELD(rigid_instance, motion_key, 8);
 PIN_FIELD(rigid_instance, anchor_x, 16);
 PIN_FIELD(rigid_instance, anchor_y, 24);
@@ -65,14 +65,27 @@ PIN_FIELD(rigid_instance, dissolve_edge_width, 164);
 PIN_FIELD(rigid_instance, dissolve_complement, 168);
 PIN_FIELD(rigid_instance, flags, 172);
 
+PIN_SIZE(post_settings, 152);
+PIN_SIZE(quality_settings, 8);
+PIN_SIZE(required_features, 8);
+static_assert(sizeof(khaoz_render_line_vertex) == 28);
+PIN_FIELD(line_vertex, color, 12);
+
 PIN_SIZE(prepare_results, 16);
 PIN_FIELD(prepare_results, packet_digest, 0);
 PIN_FIELD(prepare_results, block_count, 8);
 PIN_FIELD(prepare_results, rigid_instance_count, 12);
 
-PIN_SIZE(record_results, 8);
+PIN_SIZE(record_results, 40);
 PIN_FIELD(record_results, recorded_pass_count, 0);
 PIN_FIELD(record_results, recorded_draw_count, 4);
+PIN_FIELD(record_results, scene_draw_count, 8);
+PIN_FIELD(record_results, drawn_rigid_instance_count, 12);
+PIN_FIELD(record_results, visible_rigid_instance_count, 16);
+PIN_FIELD(record_results, culled_rigid_instance_count, 20);
+PIN_FIELD(record_results, shadow_only_rigid_instance_count, 24);
+PIN_FIELD(record_results, rigid_instance_upload_bytes, 28);
+PIN_FIELD(record_results, rigid_triangle_count, 32);
 
 PIN_SIZE(refusal, 56);
 PIN_FIELD(refusal, reason, 0);
@@ -101,10 +114,17 @@ constexpr uint64_t block_bytes = sizeof(khaoz_render_packet_block);
 struct block_shape {
     uint32_t kind;
     uint32_t stride;
+    bool singleton{};
 };
 
-constexpr std::array block_shapes{block_shape{KHAOZ_RENDER_BLOCK_FRAME_VIEW, sizeof(khaoz_render_frame_view)},
-                                  block_shape{KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, sizeof(khaoz_render_rigid_instance)}};
+constexpr std::array block_shapes{
+    block_shape{KHAOZ_RENDER_BLOCK_FRAME_VIEW, sizeof(khaoz_render_frame_view), true},
+    block_shape{KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, sizeof(khaoz_render_rigid_instance)},
+    block_shape{KHAOZ_RENDER_BLOCK_POST_SETTINGS, sizeof(khaoz_render_post_settings), true},
+    block_shape{KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, sizeof(khaoz_render_quality_settings), true},
+    block_shape{KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, sizeof(khaoz_render_required_features), true},
+    block_shape{KHAOZ_RENDER_BLOCK_DISPLAY_LINES, sizeof(khaoz_render_line_vertex)},
+};
 
 struct block_range {
     uint32_t index{no_block};
@@ -162,8 +182,11 @@ bool validate_block(const block_range& candidate, const packet_bounds& bounds,
         const auto payload_bytes = uint64_t{block.count} * block.stride;
         if (block.size != payload_bytes)
             return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_SIZE, .expected = payload_bytes, .actual = block.size});
-        if (block.kind == KHAOZ_RENDER_BLOCK_FRAME_VIEW && block.count != 1)
+        if (shape.singleton && block.count != 1)
             return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .expected = 1, .actual = block.count});
+        if (block.kind == KHAOZ_RENDER_BLOCK_DISPLAY_LINES && block.count % 2 != 0)
+            return fail(
+                {.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .expected = block.count - 1, .actual = block.count});
         if (block.offset % alignment != 0)
             return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_ALIGNMENT, .expected = alignment, .actual = block.offset});
         if (block.offset < bounds.table_end)
@@ -185,17 +208,31 @@ bool validate_block(const block_range& candidate, const packet_bounds& bounds,
     return fail({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND, .expected = 0, .actual = block.kind});
 }
 
-uint64_t hash_block(uint64_t hash, const uint8_t* bytes, const khaoz_render_packet_block& block) noexcept {
-    const auto* payload = bytes + block.offset;
-    for (uint32_t i = 0; i < block.size; ++i)
-        hash = (hash ^ payload[i]) * UINT64_C(1099511628211);
+uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
+    for (auto value : bytes)
+        hash = (hash ^ std::to_integer<uint8_t>(value)) * UINT64_C(1099511628211);
     return hash;
+}
+
+uint64_t hash_block(uint64_t hash, const uint8_t* bytes, const khaoz_render_packet_block& block) noexcept {
+    const std::array prefix{block.kind, block.size};
+    hash = hash_bytes(hash, std::as_bytes(std::span{prefix}));
+    return hash_bytes(hash, std::as_bytes(std::span{bytes + block.offset, block.size}));
+}
+
+std::span<const std::byte> payload(const uint8_t* bytes, const block_range& range) noexcept {
+    return std::as_bytes(std::span{bytes + range.block.offset, range.block.size});
+}
+
+template <class T> void read_optional(T& record, const uint8_t* bytes, const block_range& range) noexcept {
+    record = {};
+    if (range.index != no_block)
+        std::memcpy(&record, bytes + range.block.offset, sizeof(record));
 }
 
 } // namespace
 
-bool read_frame_packet(const void* packet, uint32_t size, prepared_frame& frame,
-                       khaoz_render_refusal& refusal) noexcept {
+bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept {
     if (packet == nullptr || size < header_bytes)
         return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_PACKET_BUFFER,
                                  .expected = header_bytes,
@@ -233,22 +270,63 @@ bool read_frame_packet(const void* packet, uint32_t size, prepared_frame& frame,
             return false;
     }
 
-    const auto& [view, rigid] = ranges;
+    const auto& [view, rigid, post, quality, features, lines] = ranges;
     if (view.index == no_block)
         return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_BLOCK_MISSING,
                                  .expected = 1,
                                  .actual = 0,
                                  .kind = KHAOZ_RENDER_BLOCK_FRAME_VIEW});
 
-    std::memcpy(&frame.view, bytes + view.block.offset, sizeof(frame.view));
+    read_optional(frame.view, bytes, view);
+    read_optional(frame.post, bytes, post);
+    read_optional(frame.quality, bytes, quality);
+    khaoz_render_required_features required{};
+    read_optional(required, bytes, features);
+    frame.required_features = required.bits;
+    frame.rigid = payload(bytes, rigid);
+    frame.lines = payload(bytes, lines);
     uint64_t digest = UINT64_C(14695981039346656037);
-    if (rigid.index < view.index)
-        digest = hash_block(digest, bytes, rigid.block);
-    digest = hash_block(digest, bytes, view.block);
-    if (rigid.index > view.index && rigid.index != no_block)
-        digest = hash_block(digest, bytes, rigid.block);
+    for (uint32_t i = 0; i < header.block_count; ++i) {
+        khaoz_render_packet_block block{};
+        std::memcpy(&block, bytes + header_bytes + uint64_t{i} * block_bytes, sizeof(block));
+        digest = hash_block(digest, bytes, block);
+    }
     frame.results = {digest, header.block_count, rigid.block.count};
     return true;
+}
+
+void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff) const {
+    const auto line_count = lines.size() / sizeof(khaoz_render_line_vertex);
+    frame.images.rigid.reserve(results.rigid_instance_count);
+    frame.images.display_lines.reserve(line_count);
+
+    frame.view = view;
+    frame.post = post;
+    frame.quality = quality;
+    frame.results = results;
+    frame.required_features = required_features;
+    frame.images.rigid.pack(rigid, view, cutoff);
+    frame.images.pack_uniforms(view, post, backend);
+    frame.images.display_lines.resize(line_count);
+    if (!lines.empty())
+        std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
+}
+
+uint32_t prepared_frame::first_unported_feature() const noexcept {
+    uint64_t features = required_features;
+    const auto require = [&](khaoz_render_feature feature, bool enabled) {
+        if (enabled)
+            features |= UINT64_C(1) << (static_cast<uint32_t>(feature) - 1U);
+    };
+    require(KHAOZ_RENDER_FEATURE_SKY, post.background == KHAOZ_RENDER_BACKGROUND_SKY);
+    require(KHAOZ_RENDER_FEATURE_ATMOSPHERE, post.background == KHAOZ_RENDER_BACKGROUND_ATMOSPHERE);
+    require(KHAOZ_RENDER_FEATURE_LDR, (post.flags & KHAOZ_RENDER_POST_HDR) == 0);
+    require(KHAOZ_RENDER_FEATURE_COLOR_GRADE, post.grade_strength != 0.0F);
+    require(KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT, post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL);
+    require(KHAOZ_RENDER_FEATURE_SUPERSAMPLING,
+            quality.render_scale == KHAOZ_RENDER_SCALE_MATCH_VIEWPORT &&
+                (view.internal_width > view.display_width || view.internal_height > view.display_height));
+    return features == 0 ? 0 : static_cast<uint32_t>(std::countr_zero(features) + 1);
 }
 
 } // namespace khaoz::render

@@ -11,7 +11,7 @@ internal static class PairedRendererParity
 {
     internal static PairedPixelComparison Run(IGpuDevice device, string name, int width, int height, Func<Scene3D, Action<int>> setup,
         ITestOutputHelper output, bool compareGolden = true, int frames = 1, ShadowSettings? shadows = null,
-        RendererKind comparisonRenderer = RendererKind.Native)
+        RendererKind comparisonRenderer = RendererKind.Native, Action<Scene3D, uint>? verifyNativeDraws = null)
     {
         Render3DSnapshotRunner.Validate(width, height, frames, warmupFrames: 0);
         RendererSelection.RequireManagedForGoldenBake(comparisonRenderer);
@@ -47,6 +47,8 @@ internal static class PairedRendererParity
                     PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
                 }
                 Record(comparisonScene, comparisonTarget);
+                if (comparisonRenderer == RendererKind.Native)
+                    VerifyFrameStatistics(managedScene, comparisonScene);
                 if (comparisonRenderer == RendererKind.Managed)
                 {
                     comparisonDigest = Assert.IsType<ulong>(comparisonScene.LastManagedPacketDigest);
@@ -78,9 +80,44 @@ internal static class PairedRendererParity
 
         void Record(Scene3D scene, IGpuFramebuffer framebuffer)
         {
+            uint? nativeDraws = null;
             using (GpuRecording.Open(device, commands, nameof(PairedRendererParity)))
-                scene.RenderInternal(commands, width, height, framebuffer);
+            {
+                if (verifyNativeDraws is not null && ReferenceEquals(scene, comparisonScene))
+                {
+                    if (!scene.TryRecordNativeFrame(commands, width, height, framebuffer, out var result))
+                        throw result.ToException();
+                    nativeDraws = result.RecordResults.recorded_draw_count;
+                }
+                else
+                    scene.RenderInternal(commands, width, height, framebuffer);
+            }
             device.Submit(commands);
+            if (nativeDraws is { } count)
+                verifyNativeDraws!(scene, count);
         }
     }
+
+    static void VerifyFrameStatistics(Scene3D managed, Scene3D native)
+    {
+        Assert.Equal(managed.DrawnInstances, native.DrawnInstances);
+        Assert.Equal(managed.CulledInstances, native.CulledInstances);
+        Assert.Equal(managed.ShadowOnlyInstances, native.ShadowOnlyInstances);
+        Assert.Equal(managed.DrawnSkinnedInstances, native.DrawnSkinnedInstances);
+        Assert.Equal(managed.CulledSkinnedInstances, native.CulledSkinnedInstances);
+        Assert.Equal(managed.LastFrameStats, native.LastFrameStats);
+        Assert.Equal(managed.LastFoliageStats, native.LastFoliageStats);
+        Assert.Equal(managed.ShadowPassSkippedLastFrame, native.ShadowPassSkippedLastFrame);
+        Assert.Equal(ShadowWorkload(managed.LastShadowPassDiagnostics), ShadowWorkload(native.LastShadowPassDiagnostics));
+        Assert.Equal(managed.ShadowCasterCandidateCount, native.ShadowCasterCandidateCount);
+        Assert.Equal(managed.PointShadowedLights, native.PointShadowedLights);
+        Assert.Equal(managed.PointLightClusters, native.PointLightClusters);
+        Assert.Equal(managed.WaterVolumeClusters, native.WaterVolumeClusters);
+        Assert.Equal(managed.LastWaterStats, native.LastWaterStats);
+    }
+
+    static (bool Active, bool Rendered, bool Skipped, int Cascades, int RigidSpans, int Draws, int PointFaceDraws,
+        int PointSlots) ShadowWorkload(in ShadowPassDiagnostics stats) =>
+        (stats.Active, stats.Rendered, stats.Skipped, stats.CascadeCount, stats.TotalRigidSpanCount,
+            stats.TotalDrawCalls, stats.PointFaceDrawCalls, stats.PointSlotsInUse);
 }

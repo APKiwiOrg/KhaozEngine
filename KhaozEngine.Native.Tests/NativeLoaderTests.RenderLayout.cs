@@ -16,7 +16,9 @@ public sealed partial class NativeLoaderTests
             uint member = 0;
             CheckNativeLayout<khaoz_render_renderer_desc>(native, ref member,
                 [nameof(khaoz_render_renderer_desc.size), nameof(khaoz_render_renderer_desc.version),
-                 nameof(khaoz_render_renderer_desc.device), nameof(khaoz_render_renderer_desc.backend)]);
+                 nameof(khaoz_render_renderer_desc.device), nameof(khaoz_render_renderer_desc.backend),
+                 nameof(khaoz_render_renderer_desc.host_color_count), nameof(khaoz_render_renderer_desc.host_color_formats),
+                 nameof(khaoz_render_renderer_desc.host_depth_format), nameof(khaoz_render_renderer_desc.host_sample_count)]);
             CheckNativeLayout<khaoz_render_refusal>(native, ref member,
                 [nameof(khaoz_render_refusal.reason), nameof(khaoz_render_refusal.descriptor_value),
                  nameof(khaoz_render_refusal.device), nameof(khaoz_render_refusal.renderer),
@@ -59,7 +61,7 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_frame_view.camera_cut),
                  nameof(khaoz_render_frame_view.effect_time_seconds)]);
             CheckNativeLayout<khaoz_render_rigid_instance>(native, ref member,
-                [nameof(khaoz_render_rigid_instance.mesh_token),
+                [nameof(khaoz_render_rigid_instance.mesh_key),
                  nameof(khaoz_render_rigid_instance.motion_key),
                  nameof(khaoz_render_rigid_instance.anchor_x),
                  nameof(khaoz_render_rigid_instance.anchor_y),
@@ -80,7 +82,14 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_prepare_results.rigid_instance_count)]);
             CheckNativeLayout<khaoz_render_record_results>(native, ref member,
                 [nameof(khaoz_render_record_results.recorded_pass_count),
-                 nameof(khaoz_render_record_results.recorded_draw_count)]);
+                 nameof(khaoz_render_record_results.recorded_draw_count),
+                 nameof(khaoz_render_record_results.scene_draw_count),
+                 nameof(khaoz_render_record_results.drawn_rigid_instance_count),
+                 nameof(khaoz_render_record_results.visible_rigid_instance_count),
+                 nameof(khaoz_render_record_results.culled_rigid_instance_count),
+                 nameof(khaoz_render_record_results.shadow_only_rigid_instance_count),
+                 nameof(khaoz_render_record_results.rigid_instance_upload_bytes),
+                 nameof(khaoz_render_record_results.rigid_triangle_count)]);
             CheckNativeLayout<khaoz_render_program_key>(native, ref member,
                 [nameof(khaoz_render_program_key.id), nameof(khaoz_render_program_key.variant),
                  nameof(khaoz_render_program_key.id_bytes), nameof(khaoz_render_program_key.variant_bytes)]);

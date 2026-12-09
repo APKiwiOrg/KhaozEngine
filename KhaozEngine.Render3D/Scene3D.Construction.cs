@@ -16,7 +16,7 @@ namespace KhaozEngine.Render3D
             using var construction = new ResourceConstruction(gd.WaitForIdle);
             if (selected == RendererKind.Native)
             {
-                _nativeRenderer = construction.Own(new NativeSceneRenderer(gd));
+                _nativeRenderer = construction.Own(new NativeSceneRenderer(gd, targetOutput));
                 LitReceiverRequirements.RequireSupportedDevice(gd);
                 _nativeRenderer.RegisterPrograms();
             }
@@ -31,6 +31,7 @@ namespace KhaozEngine.Render3D
             ShadowSettings shadow0 = Post.Quality.Shadows;
             _model = construction.Own(new ModelRenderer(gd, _res.ModelFB.Outputs,
                 shadow0.ShadowMapResolution, shadow0.ResolvedCascadeCount, _retired, _atmosphere.Bindings, Post.Quality.MaterialAnisotropy));
+            _nativeRenderer?.Assets.ApplyAnisotropy(_model.MaterialAnisotropy, _retired);
             _post = construction.Own(new PixelPostProcess(gd, _res.PingAFB.Outputs, targetOutput, postShaders));
             _post.BindTargets(_res);
             _lines = construction.Own(new LineRenderer(gd, targetOutput));

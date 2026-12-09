@@ -631,7 +631,8 @@ jobs:
   native-physics:
     name: 'Test: native-physics-${{ matrix.rid }}'
     needs: [scope, native-build]
-    if: github.event.action != 'unlabeled' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    # A build failure on one RID leaves the other RIDs' stages to test.
+    if: ${{ !cancelled() && github.event.action != 'unlabeled' && needs.native-build.result != 'skipped' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:

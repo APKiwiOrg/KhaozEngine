@@ -476,9 +476,15 @@ def workflow_job(workflow, job):
 
 
 def check_carried_skips(finish, needs, scratch):
-    """A reused group or released label accepts every needed skip except Scope and the extras, new jobs included."""
-    step = finish.split('      - name: List the jobs a carried verdict covers\n', 1)[1].split('\n      - uses: ', 1)[0]
+    """A reused group or unrelated label removal accepts every needed skip but Scope and the extras, new jobs too."""
+    step = finish.split('        id: carried-skips\n', 1)[1].split('\n      - uses: ', 1)[0]
     script = step.split('        run: ', 1)[1]
+    gate = ' '.join(step.split('        if: >-\n', 1)[1].split('\n        env:', 1)[0].split())
+    allow = finish.split('          allow-skipped: >-\n', 1)[1].split('\n          allow-skipped-always:', 1)[0]
+    grouped_branch = "needs.scope.outputs.group-reuse == 'true' && steps.carried-skips.outputs.jobs ||"
+    released = re.search(r"(\(github\.event\.action == 'unlabeled' && [^)]*\)) &&\s+steps\.carried-skips\.outputs\.jobs", allow)
+    assert grouped_branch in allow and released, allow
+    assert gate == f"needs.scope.outputs.group-reuse == 'true' || {released.group(1)}", gate
     required = re.search(r"REQUIRED: \$\{\{ needs\.scope\.outputs\.group-reuse == 'true' && "
                          r"format\('scope \{0\}', needs\.scope\.outputs\.group-reuse-required\) \|\| '' \}\}", step)
     assert required, step
@@ -491,11 +497,11 @@ def check_carried_skips(finish, needs, scratch):
         subprocess.run(['bash', '-e', '-c', script], env=env, check=True)
         return output.read_text().strip().removeprefix('jobs=').split()
 
-    grouped = carried('scope gpu-pr')
-    assert 'native-added-later' in grouped and 'linux' in grouped and 'tooling-pr' in grouped, grouped
-    assert 'scope' not in grouped and 'gpu-pr' not in grouped, grouped
-    assert sorted(carried('scope ')) == sorted(set(needs) - {'scope'} | {'native-added-later'})
-    assert sorted(carried('')) == sorted({*needs, 'native-added-later'})
+    jobs = {*needs, 'native-added-later'}
+    assert set(carried('scope gpu-pr')) == jobs - {'scope', 'gpu-pr'}
+    assert set(carried('scope gpu-pr tooling-pr')) == jobs - {'scope', 'gpu-pr', 'tooling-pr'}
+    assert set(carried('scope ')) == jobs - {'scope'}
+    assert set(carried('')) == jobs
 
 
 def check_merge_group_reuse(scratch):

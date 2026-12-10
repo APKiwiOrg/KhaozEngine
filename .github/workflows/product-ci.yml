@@ -37,11 +37,15 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       full: ${{ steps.scope.outputs.full }}
       segments: ${{ steps.scope.outputs.segments }}
       reason: ${{ steps.plan.outputs.reason }}
       reuse: ${{ steps.plan.outputs.reuse }}
+      group-reuse: ${{ steps.plan.outputs.group-reuse }}
+      group-reuse-skips: ${{ steps.plan.outputs.group-reuse-skips }}
+      group-reuse-tooling: ${{ steps.plan.outputs.group-reuse-tooling }}
       build: ${{ steps.plan.outputs.build }}
       water: ${{ steps.plan.outputs.water }}
       physics: ${{ steps.plan.outputs.physics }}
@@ -94,6 +98,28 @@ jobs:
             [[ "$event" == push || "$event" == merge_group ]]; then
             echo 'reuse=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Find the PR run that passed this tree
+        id: vouch
+        if: github.event_name == 'merge_group'
+        env:
+          FULL: ${{ steps.scope.outputs.full }}
+          SEGMENTS: ${{ steps.scope.outputs.segments }}
+          SCOPE_REASON: ${{ steps.scope.outputs.reason }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          routes=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --native-base "$BASE_SHA" \
+            --scope-event merge_group --pr-event-file "$GITHUB_EVENT_PATH" |
+            jq -c '[.pr_routes | to_entries[] | select(.value) | .key]')
+          if vouch=$(python3 -B scripts/ci-prior-pr-verdict.py --merge-group "$GITHUB_EVENT_PATH" \
+            --routes "$routes" --scope-full "$FULL" --scope-reason "$SCOPE_REASON" "$GITHUB_RUN_ID" \
+            2> "$RUNNER_TEMP/vouch-refusal"); then
+            echo "vouch=$vouch" >> "$GITHUB_OUTPUT"
+          else
+            cat "$RUNNER_TEMP/vouch-refusal"
+            printf '\n### Merge group reuse\n\nNo PR run vouches for this tree, so the group runs in full. %s\n' \
+              "$(tr '\n' ' ' < "$RUNNER_TEMP/vouch-refusal")" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Resolve build and test roots
         id: plan
         env:
@@ -104,6 +130,7 @@ jobs:
           TESTED_RUN: ${{ steps.tested.outputs.run-url }}
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
           SCOPE_EVENT: ${{ github.event_name }}
+          VOUCH: ${{ steps.vouch.outputs.vouch }}
           GH_TOKEN: ${{ github.token }}
           XDG_CACHE_HOME: ${{ runner.temp }}/scope-native-cache
         run: |
@@ -114,8 +141,26 @@ jobs:
           plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
             --native-base "$BASE_SHA" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON" \
             --tested-tree "${TESTED:-false}" "${pr_args[@]}")
+          full_plan=$plan
+          if [[ "$SCOPE_EVENT" == merge_group && -n "$VOUCH" ]]; then
+            if reduced=$(python3 -B scripts/ci_product_pr_routes.py group-reuse "$VOUCH" <<< "$plan"); then
+              plan=$reduced
+            else
+              echo '::notice title=Merge group reuse::The reuse plan did not resolve, so the group runs in full.'
+            fi
+          fi
           echo "$SCOPE_REASON"
-          if [[ $(jq -r '.reuse' <<< "$plan") != true ]]; then
+          if jq -e '.group_reuse != null' <<< "$plan" > /dev/null; then
+            # A stage miss or lookup error runs the group in full, never a reused pass without its Metal stage.
+            if ! staged=$(bash scripts/ci-product-physics-stage.sh "$RUNNER_TEMP/physics-retained" <<< "$plan") ||
+              [[ $(jq -r '.native' <<< "$staged") != false ]]; then
+              echo '::notice title=Merge group reuse::The retained osx-arm64 stage did not resolve, so the group runs in full.'
+              rm -rf "$RUNNER_TEMP/physics-retained"
+              staged=$full_plan
+            fi
+            plan=$staged
+          fi
+          if [[ $(jq -r '.reuse' <<< "$plan") != true ]] && ! jq -e '.group_reuse != null' <<< "$plan" > /dev/null; then
             plan=$(bash scripts/ci-product-physics-stage.sh "$RUNNER_TEMP/physics-retained" <<< "$plan")
           fi
           jq . <<< "$plan"
@@ -127,6 +172,9 @@ jobs:
               else
                 echo "reason=$SCOPE_REASON. The passing landing run already tested this commit."
               fi
+            elif jq -e '.group_reuse != null' <<< "$plan" > /dev/null; then
+              echo "reuse=false"
+              jq -r --arg reason "$SCOPE_REASON" '.group_reuse | "reason=\($reason). Reused PR run \(.url) (attempt \(.attempt)) for tree \(.tree). Runs \([if .metal then "the full Metal suite" else empty end, if .tooling then "the macOS tooling headless row" else empty end] | if length == 0 then "no extra jobs" else join(" and ") end)."' <<< "$plan"
             else
               echo "reuse=false"
               counts=$(jq -r '"\(.build_roots | length) build roots, \(.test_roots | length) test roots, \(.outside_roots | length) outside roots"' <<< "$plan")
@@ -136,6 +184,9 @@ jobs:
               fi
               echo "reason=$SCOPE_REASON. $counts."
             fi
+            echo "group-reuse=$(jq -r '.group_reuse != null' <<< "$plan")"
+            echo "group-reuse-skips=$(jq -r '.group_reuse.skips // [] | join(" ")' <<< "$plan")"
+            echo "group-reuse-tooling=$(jq -r '.group_reuse.tooling // false' <<< "$plan")"
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
             echo "native=$(jq -r '.native' <<< "$plan")"
             echo "candidate=$(jq -r '.candidate' <<< "$plan")"
@@ -154,6 +205,8 @@ jobs:
             jq -r '.pr_reasons | to_entries[] | "- \(.key): \(.value)"' \
               <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
           fi
+          jq -r '.group_reuse // empty | "\n### Merge group reuse\n\nReused PR run \(.url), attempt \(.attempt), tree \(.tree). Skipped as reused: \(.skips | join(", "))."' \
+            <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-linux-x64 == 'true'
         with:
@@ -210,6 +263,7 @@ jobs:
     needs: [scope, native-build]
     if: >-
       ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+          needs.scope.outputs.group-reuse != 'true' &&
           (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 75
@@ -401,7 +455,7 @@ jobs:
     needs: [scope, native-build]
     if: >-
       ${{ !cancelled() && github.event.action != 'unlabeled' && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
-          needs.scope.outputs.water == 'true' &&
+          needs.scope.outputs.group-reuse != 'true' && needs.scope.outputs.water == 'true' &&
           (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: macos-26
     timeout-minutes: 30
@@ -729,12 +783,14 @@ jobs:
       actions: read
     with:
       pr-stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+      legs: ${{ needs.scope.outputs.group-reuse == 'true' && 'metal-native' || 'all' }}
 
   terrain-pr:
     name: Terrain format
     needs: [scope, native-build]
     if: >-
       !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' && needs.scope.outputs.pr-terrain == 'true' &&
+      needs.scope.outputs.group-reuse != 'true' &&
       (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
     uses: ./.github/workflows/terrain-format.yml
     permissions:
@@ -749,7 +805,8 @@ jobs:
     needs: [scope, native-build]
     if: >-
       !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
-      (needs.scope.outputs.pr-nav == 'true' || needs.scope.outputs.pr-tooling == 'true')
+      (needs.scope.outputs.pr-nav == 'true' || needs.scope.outputs.pr-tooling == 'true') &&
+      (needs.scope.outputs.group-reuse != 'true' || needs.scope.outputs.group-reuse-tooling == 'true')
     uses: ./.github/workflows/tooling-validation.yml
     permissions:
       contents: read
@@ -759,7 +816,8 @@ jobs:
       ref: ${{ github.event.merge_group.head_sha || github.sha }}
       trusted-ref: ${{ github.event.merge_group.head_sha || github.sha }}
       product-pr: true
-      product-pr-suites: ${{ needs.scope.outputs.pr-tooling-suites }}
+      product-pr-suites: ${{ needs.scope.outputs.group-reuse == 'true' && '["renderer"]' || needs.scope.outputs.pr-tooling-suites }}
+      renderer-platforms: ${{ needs.scope.outputs.group-reuse == 'true' && '["macos-26"]' || '[]' }}
       pr-stage-source: >-
         ${{ needs.scope.outputs.native == 'false' && 'retained' ||
             needs.native-build.result == 'success' && 'current' || 'unavailable' }}
@@ -1277,6 +1335,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check native ABI version against the base
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        run: |
+          # The tested merge commit's first parent is its exact base, also behind earlier entries in a batched group.
+          base=$(git cat-file commit HEAD | sed -n 's/^parent //p' | head -n 1)
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base"
+          fi
+          python3 -B native/scripts/check-native-abi-bump.py --base "$base"
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: |
@@ -1326,6 +1393,7 @@ jobs:
           sh scripts/refresh-third-party.sh --check
           python3 scripts/check-native-abi.py --source
           python3 scripts/test_native_abi.py
+          python3 scripts/test_native_abi_bump.py
           python3 -B scripts/test_native_build_flags.py
           python3 -B scripts/test_native_fp_scope.py
           python3 -B scripts/test_physics_trace_hashes.py
@@ -1406,7 +1474,8 @@ jobs:
         with:
           needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}
           allow-skipped: >-
-            ${{ (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
+            ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && needs.scope.outputs.group-reuse-skips ||
+                (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 'scope linux water-arm64 native-build native-physics native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 native-gpu-osx-arm64 gpu-pr terrain-pr tooling-pr' ||
                 needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
@@ -1421,7 +1490,7 @@ jobs:
             ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
                 needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
           full: >-
-            ${{ needs.scope.outputs.reuse == 'true' && 'false' ||
+            ${{ (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.group-reuse == 'true') && 'false' ||
                 contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && (needs.scope.outputs.pr-full || 'false') ||
                 needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Require the latest completed workflow verdict for this pull request head."""
+"""Require the latest completed workflow verdict for this pull request head, or for a merge group's tree."""
 
 import argparse
 from datetime import datetime
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -18,6 +19,16 @@ VERDICT_NAMES = {
     'foliage-conformance.yml': 'Foliage conformance passed',
     'windows-console.yml': 'Windows console regression passed',
 }
+SELECTION_STEPS = {PRODUCT: 'Resolve build and test roots'}
+NATIVE_SCOPE_STEP = 'Run ./.github/actions/native-ci-scope'
+# A label removal reruns only the lanes it releases, so its verdict carries the rest from another tree.
+GROUP_REQUIRED_JOBS = {PRODUCT: ('Linux x64 product',)}
+ROUTE_WRAPPERS = {'gpu': 'GPU', 'terrain': 'Terrain format', 'tooling': 'Tooling validation',
+                  'nav': 'Tooling validation'}
+QUEUE_REF = re.compile(r'refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-([0-9a-f]{40})')
+SHA = re.compile('[0-9a-f]{40}')
+# A full group scope from these content rules matches its PR run. Any other full scope is ci-scope's fallback.
+CONTENT_FULL = re.compile(r'Full run: .+ (?:changes shared files|matches no rule|changes the rules|changes the workflow)')
 
 
 class UnfinishedRun(Exception):
@@ -63,7 +74,7 @@ def matches_pr_head(run, number, head, current_run, workflow, base):
     if workflow == PRODUCT:
         # GitHub can omit PR associations for forks.
         return not pull_requests or any(pr['number'] == number for pr in pull_requests)
-    return any(pr['number'] == number and (pr.get('base') or {}).get('sha') == base
+    return any(pr['number'] == number and (base is None or (pr.get('base') or {}).get('sha') == base)
                and (pr.get('head') or {}).get('sha') == head for pr in pull_requests)
 
 
@@ -82,7 +93,7 @@ def latest_completed_run(listing, number, head, current_run, deadline, workflow,
     return latest
 
 
-def scoped_checkout(jobs, repo, prefix, run_id, attempt, head, deadline):
+def scoped_checkout(jobs, repo, prefix, run_id, attempt, head, deadline, workflow):
     scopes = [job for job in jobs if job['name'] == 'Scope']
     if len(scopes) != 1:
         return None
@@ -90,8 +101,9 @@ def scoped_checkout(jobs, repo, prefix, run_id, attempt, head, deadline):
     if (job['run_id'], job['run_attempt'], job['head_sha'], job['status'], job['conclusion']) != (
             run_id, attempt, head, 'completed', 'success'):
         return None
+    selection_step = SELECTION_STEPS.get(workflow, NATIVE_SCOPE_STEP)
     checkouts = [step for step in job['steps'] if re.fullmatch(r'Run actions/checkout@[0-9a-f]{40}', step['name'])]
-    selections = [step for step in job['steps'] if step['name'] == 'Run ./.github/actions/native-ci-scope']
+    selections = [step for step in job['steps'] if step['name'] == selection_step]
     if len(checkouts) != 1 or len(selections) != 1:
         return None
     checkout, = checkouts
@@ -106,20 +118,85 @@ def scoped_checkout(jobs, repo, prefix, run_id, attempt, head, deadline):
     return checkout_log_sha(job_log_rows(log), checkout['name'], repo)
 
 
-def prior_verdict(repo, number, head, current_run, workflow, base, checkout):
+def commit_tree(repo, commit, deadline):
+    local = subprocess.run(['git', 'rev-parse', '--verify', '--quiet', f'{commit}^{{tree}}'],
+                           capture_output=True, text=True, env={**os.environ, 'GIT_NO_LAZY_FETCH': '1'})
+    if local.returncode == 0 and SHA.fullmatch(local.stdout.strip()):
+        return local.stdout.strip()
+    entry = json.loads(read_api(f'repos/{repo}/git/commits/{commit}', deadline))
+    tree = entry['tree']['sha']
+    if entry['sha'] != commit or not SHA.fullmatch(tree):
+        raise ValueError('GitHub returned a different commit or tree')
+    return tree
+
+
+def same_repository(owner, repo):
+    head = owner.get('head_repository') or owner.get('head', {}).get('repo') or {}
+    base = owner.get('repository') or owner.get('base', {}).get('repo') or {}
+    return (base.get('full_name') == repo and head.get('full_name') == repo
+            and type(base.get('id')) is int and head.get('id') == base.get('id'))
+
+
+def group_run_problem(run, repo, number, head, group):
+    if not same_repository(run, repo):
+        return 'The prior run did not come from this repository.'
+    if not any(pr['number'] == number and (pr.get('base') or {}).get('sha') == group['base']
+               and (pr.get('head') or {}).get('sha') == head for pr in run['pull_requests']):
+        return f"The prior run's pull request base is not the merge group base {group['base']}."
+    return None
+
+
+def route_problem(jobs, run_id, route):
+    wrapper = ROUTE_WRAPPERS[route]
+    calls = [job for job in jobs if job['name'] == wrapper or job['name'].startswith(f'{wrapper} / ')]
+    if any(job['run_id'] != run_id for job in calls):
+        raise ValueError('Route job belongs to another run')
+    if not calls or any(job['name'] == wrapper for job in calls):
+        return f'The prior attempt skipped the {route} route this merge group selects.'
+    if (not any(job['conclusion'] == 'success' for job in calls)
+            or any((job['status'], job['conclusion']) not in (('completed', 'success'), ('completed', 'skipped'))
+                   for job in calls)):
+        return f'The prior attempt did not pass the {route} route.'
+    return None
+
+
+def group_problem(jobs, repo, prefix, run_id, attempt, head, deadline, workflow, group):
+    checkout = scoped_checkout(jobs, repo, prefix, run_id, attempt, head, deadline, workflow)
+    if checkout is None:
+        return 'The prior attempt has no successful scoped checkout.'
+    tree = commit_tree(repo, checkout, deadline)
+    if tree != group['tree']:
+        return f"The prior attempt tested tree {tree}, not the merge group tree {group['tree']}."
+    for name in GROUP_REQUIRED_JOBS.get(workflow, ()):
+        matching = [job for job in jobs if job['name'] == name]
+        if (len(matching) != 1 or (matching[0]['run_id'], matching[0]['run_attempt']) != (run_id, attempt)
+                or (matching[0]['status'], matching[0]['conclusion']) != ('completed', 'success')):
+            return f'The prior attempt did not run {name}.'
+    return next(filter(None, (route_problem(jobs, run_id, route) for route in group['routes'])), None)
+
+
+def prior_verdict(repo, number, head, current_run, workflow, base, checkout, group=None):
     deadline = monotonic() + 90
     prefix = f'repos/{repo}/actions'
     query = f'event=pull_request&head_sha={head}&per_page=100'
     listing = f'{prefix}/workflows/{workflow}/runs?{query}'
     verdict_name = VERDICT_NAMES[workflow]
+    # A merge group binds the run to its base after selecting the newest run for the head.
+    base = None if group else base
     latest = latest_completed_run(listing, number, head, current_run, deadline, workflow, base)
     if latest is None:
         return None
     run_id, attempt = latest['id'], latest['run_attempt']
     if latest['conclusion'] != 'success':
         return run_id, attempt, f"The prior {workflow} run concluded {latest['conclusion']}."
+    if group and (problem := group_run_problem(latest, repo, number, head, group)):
+        return run_id, attempt, problem
     jobs = read_rows(f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs?per_page=100', 'jobs', deadline)
-    if workflow != PRODUCT and scoped_checkout(jobs, repo, prefix, run_id, attempt, head, deadline) != checkout:
+    if group:
+        if problem := group_problem(jobs, repo, prefix, run_id, attempt, head, deadline, workflow, group):
+            return run_id, attempt, problem
+    elif workflow != PRODUCT and scoped_checkout(jobs, repo, prefix, run_id, attempt, head, deadline,
+                                                 workflow) != checkout:
         return run_id, attempt, 'The prior attempt has no successful Scope for this merge checkout.'
     refreshed = latest_completed_run(listing, number, head, current_run, deadline, workflow, base)
     if refreshed is None:
@@ -140,41 +217,79 @@ def prior_verdict(repo, number, head, current_run, workflow, base, checkout):
     return run_id, attempt, f'The prior attempt has no unique completed {verdict_name} verdict.'
 
 
-def refusal(workflow, detail, status):
-    prefix = '::error title=Prior verdict::' if workflow == PRODUCT else ''
+def merge_group_request(repo, event_path, routes):
+    """Return the PR number, PR head and group binding named by a merge group event."""
+    deadline = monotonic() + 30
+    group = json.loads(Path(event_path).read_text())['merge_group']
+    queued = QUEUE_REF.fullmatch(group['head_ref'])
+    if not queued or queued[2] != group['base_sha'] or not SHA.fullmatch(group['head_sha']):
+        raise ValueError('The merge group does not name one queued pull request on main')
+    number = int(queued[1])
+    pull = json.loads(read_api(f'repos/{repo}/pulls/{number}', deadline))
+    head = pull['head']['sha']
+    if pull['number'] != number or not SHA.fullmatch(head):
+        raise ValueError('GitHub returned a different pull request')
+    binding = dict(base=group['base_sha'], tree=commit_tree(repo, group['head_sha'], deadline), routes=routes)
+    return number, head, binding, same_repository(pull, repo)
+
+
+def refusal(workflow, detail, status, group=False):
+    prefix = '::error title=Prior verdict::' if workflow == PRODUCT and not group else ''
     print(f'{prefix}{detail}', file=sys.stderr)
     return status
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('number', type=int)
-    parser.add_argument('head')
+    parser.add_argument('number', type=int, nargs='?')
+    parser.add_argument('head', nargs='?')
     parser.add_argument('run', type=int)
     parser.add_argument('--workflow', choices=tuple(VERDICT_NAMES), default=PRODUCT)
+    parser.add_argument('--merge-group', type=Path, metavar='EVENT',
+                        help='Find the pull request run that already passed this merge group event tree')
+    parser.add_argument('--routes', default='[]', help='JSON array of the routes the merge group selects')
+    parser.add_argument('--scope-full', choices=('true', 'false'), help="Whether the merge group's scope is full")
+    parser.add_argument('--scope-reason', default='', help="The merge group scope's reason")
     args = parser.parse_args()
     repo = os.environ.get('GITHUB_REPOSITORY', '')
     base = os.environ.get('PR_BASE', '')
     checkout = os.environ.get('GITHUB_SHA', '')
-    if (args.number <= 0 or args.run <= 0 or not re.fullmatch('[0-9a-f]{40}', args.head)
-            or not re.fullmatch(r'[\w.-]+/[\w.-]+', repo, re.ASCII)):
-        parser.error('Require a repository, pull request number, full head SHA and current run ID')
-    if args.workflow != PRODUCT and not all(re.fullmatch('[0-9a-f]{40}', sha) for sha in (base, checkout)):
+    group = args.merge_group is not None
+    routes = json.loads(args.routes)
+    if (args.run <= 0 or not re.fullmatch(r'[\w.-]+/[\w.-]+', repo, re.ASCII)
+            or not isinstance(routes, list) or not set(routes) <= ROUTE_WRAPPERS.keys()
+            or (args.number is None) != group or (routes and not group) or (args.scope_full is None) == group
+            or (not group and (args.number <= 0 or not SHA.fullmatch(args.head or '')))):
+        parser.error('Require a repository, current run ID, and a pull request number and full head SHA '
+                     'or a merge group event with known routes and scope')
+    if not group and args.workflow != PRODUCT and not all(SHA.fullmatch(sha) for sha in (base, checkout)):
         parser.error('Require a full PR base SHA and merge checkout SHA for a standalone verdict')
+    binding = None
+    number, head = args.number, args.head
+    if group and args.scope_full == 'true' and not CONTENT_FULL.fullmatch(args.scope_reason):
+        return refusal(args.workflow, f'The merge group scope fell back to a full run ({args.scope_reason}), '
+                                      'so no PR run can vouch for it.', 2, group)
     try:
-        verdict = prior_verdict(repo, args.number, args.head, args.run, args.workflow, base, checkout)
+        if group:
+            number, head, binding, same = merge_group_request(repo, args.merge_group, routes)
+            if not same:
+                return refusal(args.workflow, f'PR {number} comes from a fork, so its runs cannot vouch.', 2, group)
+        verdict = prior_verdict(repo, number, head, args.run, args.workflow, base, checkout, binding)
     except UnfinishedRun as error:
         url = f'https://github.com/{repo}/actions/runs/{error.run_id}'
-        return refusal(args.workflow, f'Run {error.run_id} is unfinished. {url}', 4)
+        return refusal(args.workflow, f'Run {error.run_id} is unfinished. {url}', 4, group)
     except (AttributeError, LookupError, OSError, TypeError, ValueError, subprocess.SubprocessError):
-        return refusal(args.workflow, 'Could not read a complete run and job history.', 3)
+        return refusal(args.workflow, 'Could not read a complete run and job history.', 3, group)
     if verdict is None:
         return refusal(args.workflow,
-                       f'PR {args.number} at {args.head} has no finished {VERDICT_NAMES[args.workflow]} verdict.', 1)
+                       f'PR {number} at {head} has no finished {VERDICT_NAMES[args.workflow]} verdict.', 1, group)
     run_id, attempt, reason = verdict
     url = f'https://github.com/{repo}/actions/runs/{run_id}/attempts/{attempt}'
     if reason:
-        return refusal(args.workflow, f'{reason} {url}', 2)
+        return refusal(args.workflow, f'{reason} {url}', 2, group)
+    if group:
+        print(json.dumps(dict(run=run_id, attempt=attempt, url=url, tree=binding['tree'], routes=sorted(routes))))
+        return 0
     print(f'Carried successful {VERDICT_NAMES[args.workflow]} verdict from {url}.')
     return 0
 

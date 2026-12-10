@@ -28,6 +28,8 @@ internal static class VulkanInstanceBinding
         if (vk is null || name == VulkanGlobalEntryPoints.BootstrapName)
             return 0;
 
+        // An instance lookup also returns device commands that dispatch through the loader for its child devices.
+        // https://docs.vulkan.org/refpages/latest/refpages/source/vkGetInstanceProcAddr.html
         return name switch
         {
             VulkanInstanceVersion.EntryPoint or

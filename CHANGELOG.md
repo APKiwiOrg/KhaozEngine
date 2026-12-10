@@ -6,7 +6,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 25.0.0
 
-2026-12-07
+2026-12-10
 
 - `KhaozEngine.Native` adds the `worlddata` domain with the `worldstore` and `worldmath` ABI areas.
   The renamed `check-native-fp-scope.py` and
@@ -323,6 +323,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Native-backed managed tests](native/README.md#native-backed-managed-tests)
 - Product CI pins the SQL Server 2022 CU27 GDR2 image digest so its SQL tests can start after the moving
   `2022-latest` tag changes. [#2098](https://github.com/APKiwiOrg/KhaozEngine/issues/2098)
+- `KhaozEngine.Identity.Oidc` depends on `Microsoft.Bcl.Cryptography` 10.0.16, the patched build for
+  GHSA-jhxf-6qff-p2jg. IdentityModel 8.19.1 pulls the vulnerable 10.0.2, which fails Release restore with
+  NU1903. [#2189](https://github.com/APKiwiOrg/KhaozEngine/issues/2189)
 - The SQLite account store reports `AccountDataRefusal.UpdateReturnedNoRow` when an adopted table discards a
   whitelist change, ban or unban for an existing account. It rolls back trigger writes and returns `null` for a
   missing account. [#1718](https://github.com/APKiwiOrg/KhaozEngine/issues/1718)

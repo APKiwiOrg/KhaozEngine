@@ -22157,12 +22157,9 @@ because a resize already carries pixels. The swapchain framebuffer has no depth 
 and no MSAA, matching the incumbent as the engine drives it, and its `Outputs` are fixed at construction, so
 every pipeline built against the window survives every resize.
 
-**Two recording behaviours are worth knowing before you use it.** `ResolveTexture` ends the render pass you have
-open, because it opens a render encoder of its own, so a resolve issued mid-pass costs a full re-activation of
-the pipeline state, the argument tables, the viewport, the scissor and every vertex stream on the next draw. And
-it does NOT force out a pass that collected clears and saw no draw, so clearing a target and resolving it with
-nothing drawn resolves its pre-clear contents. Both reproduce the deleted Veldrid Metal backend's behaviour rather
-than smoothing it, and the package README carries the whole of it.
+On Metal, `ResolveTexture` finishes the current render pass and applies queued clears before resolving, including
+in a pass with no draws. The resolve opens its own render encoder, so the next draw re-emits its pipeline state,
+argument tables, viewport, scissor and vertex streams.
 
 For a preserving resolve, pass `preserveSource: true` when subsequent draws need the multisampled
 contents. The headless C++ Metal candidate uses the same standalone color resolve. Its staging texture

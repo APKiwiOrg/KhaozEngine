@@ -11,6 +11,39 @@ public sealed class PreservingResolveGoldenTests(ITestOutputHelper output)
     const int Width = 16, Height = 8;
 
     [GpuFact(RequiresFourSampleMsaa = true)]
+    [Trait("Issue", "2177")]
+    public void ResolveReadsTheLatestClearWithoutDrawing()
+    {
+        using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
+        IGpuDevice device = gpu.GpuDevice;
+        IGpuResourceFactory factory = device.Factory;
+        using IGpuTexture source = factory.CreateTexture(new GpuTextureDescription(
+            Width, Height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget, sampleCount: 4));
+        using IGpuTexture destination = Target(factory);
+        using IGpuFramebuffer framebuffer = factory.CreateFramebuffer(null, source);
+        using IGpuCommandList commands = factory.CreateCommandList();
+        using (GpuRecording.Open(device, commands, "seed multisampled color"))
+        {
+            commands.SetFramebuffer(framebuffer);
+            commands.ClearColorTarget(0, new Color(1, 0, 0));
+        }
+        device.Submit(commands);
+        device.WaitForIdle();
+
+        using (GpuRecording.Open(device, commands, "resolve clear-only pass"))
+        {
+            commands.SetFramebuffer(framebuffer);
+            commands.ClearColorTarget(0, new Color(0, 1, 0));
+            commands.ResolveTexture(source, destination);
+        }
+        device.Submit(commands);
+        device.WaitForIdle();
+
+        byte[] pixels = GpuReadback.ToRgba(device, destination, Width, Height);
+        Assert.Equal(new byte[] { 0, 255, 0, 255 }, pixels[..4]);
+    }
+
+    [GpuFact(RequiresFourSampleMsaa = true)]
     public void GoldenMsaaPreservingResolveSurvivesFurtherDrawingAndTheFinalResolve()
     {
         using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();

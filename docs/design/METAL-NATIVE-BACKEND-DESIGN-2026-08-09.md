@@ -81,7 +81,7 @@ went stale inside one release and `GpuBackendKindAppendAuditTests` records it.
 | M-R9 | Recording | A pipeline switch invalidates a recorded slot only where the incoming program's INDEX TABLE maps that slot's elements to different indices than the outgoing one did. Metal's argument tables are absolute and per encoder, so a bound resource survives a pipeline switch. Content-deduplicating the per-program index table makes the comparison a handle compare, so two pipelines sharing a table invalidate nothing. This is the Metal occupant of R5's clause 5 and V-R6, existing for a third reason again (absolute index arithmetic, not register numbering and not binding validity) | Judge, B's shape over A's index source |
 | M-A1 | Passes | `MTLRenderPassDescriptor` per pass with NATIVE `loadAction` and `storeAction`, and the begin DEFERRED to the first draw so a clear recorded after `SetFramebuffer` folds into `loadAction = Clear`. On Vulkan that was an adaptation of a general API. Here it is the API's own model | Both, converged |
 | M-A2 | Passes | **PER-ATTACHMENT clears. The incumbent's `colorAttachments[0]` collapse is a DEFECT, it is REACHED by shipped engine code, and it is not reproduced.** `KhaozEngine.Render3D/Rendering/ModelRenderer.BeginModelPass` clears three attachments of `ModelFB` and carries a comment describing the collapse. Kill switch `KE_METAL_CLEAR=attachment0` for the A/B, removed at gate 1 | B, A's premise refuted |
-| M-A3 | Passes | The clear-only case is reproduced DELIBERATELY: framebuffer plus clear plus `End` with no draw must still clear. The incumbent forces it at two sites (`SetFramebufferCore` and `End`) and a golden depends on it | Both, converged |
+| M-A3 | Passes | A queued clear with no subsequent draw is encoded when rebinding the framebuffer, copying a texture, resolving or ending the command list | Both, converged |
 | M-A4 | Passes | `storeAction` is explicit per attachment. Store is the default. A pass owner may declare dead colour, depth or stencil contents through `GpuAttachmentStoreActions`, mapped to `DontCare`. Only unread contents may be discarded (2.5) | Both, A's magnitude |
 | M-A5 | Passes | Any command illegal inside a render encoder (dispatch, blit, copy, mip generation, resolve) ENDS the encoder first. One invariant, one helper, one device-free test. On Vulkan that was a chosen discipline and here it is the API's rule | Both, converged |
 | M-A6 | Viewport | `SetFramebuffer` emits the full viewport and the full scissor ON A FRAMEBUFFER CHANGE ONLY, reproducing W6's identity guard exactly, and the scissor flush stays gated on the bound pipeline's `ScissorTestEnabled` the way the incumbent gates it, because that is the seam's own rasterizer state and D3D11 honours it too. `ClipSpaceYInverted` is false with no viewport trick at all | Both, converged |
@@ -1881,8 +1881,8 @@ stencil, and whether a render encoder is open.
   same, with the stencil attachment populated only when the depth format carries stencil, which is the
   incumbent's `FormatHelpers.IsStencilFormat` guard. Open the encoder, emit the viewport and scissor if marked,
   then the draw.
-- `End()`, or any command illegal inside a render encoder (M-A5): end the encoder, flushing pending clears
-  through a begin-and-end pair if there were any and no draw came.
+- `End()`, a texture copy or a resolve: end the render encoder, flushing pending clears through a begin-and-end
+  pair if there were any and no draw came.
 
 **Metal's render pass descriptor is what phase 3 had to reach dynamic rendering to get**, and it has carried
 load and store actions since Metal 1. `MTLRenderPassDescriptor`'s per-attachment `texture`, `loadAction`,
@@ -1904,19 +1904,9 @@ dirty bools: both are encoder state (M-R4), so a pass split by a blit and reopen
 about the framebuffer having changed, and a stamp answers that for free where a bool would need every path that
 ends an encoder to remember to set it.
 
-**Second addendum, at row 12: the flush stays at the incumbent's TWO forcing sites, not at every illegal
-command.** The fourth bullet above puts the clear-only flush on `End` "or any command illegal inside a render
-encoder", which is the Vulkan sibling's shape read across. 2.1's evidence says the incumbent forces it at
-exactly two sites, `SetFramebufferCore` and `End`, and M-A3 says the case is reproduced because a golden
-depends on it, so those two are what row 12 takes. Flushing on a dispatch or a copy as well is a SUPERSET: it
-costs an encoder pair that M-T2's budget counts, and the only observable difference it buys is for a dispatch
-that samples the attachment between a clear and the next draw, where the incumbent would read the uncleared
-contents. Parity is the bar, so the superset is not taken. M-A5's own invariant is untouched and needs no member
-on the schedule at all, which is the third thing this section did not predict: every command illegal inside a
-render encoder opens a DIFFERENT encoder kind, each of those goes through `MetalEncoderScope`, and that type
-ends whatever is open as its first act. The invariant is therefore already enforced for callers rows 13 and 14
-have not written yet, and what row 12 owes is that the schedule OBSERVES the result rather than contradicting
-it, which is the first addendum.
+Texture copies and resolves finish the render pass so they see clears in recording order. A transition to a
+different encoder kind ends the render encoder through `MetalEncoderScope`. A resolve explicitly closes the
+active encoder because it opens a fresh render encoder.
 
 **Third addendum, at row 12: a nil DESCRIPTOR and a nil ENCODER are the same outcome by two different paths.**
 M-W5's orphan case is about `renderCommandEncoderWithDescriptor:` answering nil, and the first implementation
@@ -3479,20 +3469,9 @@ texture is named.
 schedule's invariant (a pass is never both OPEN and owed a clear) survives it because the encoder is opened and
 ended inside the one call, and that invariant is only ever read at `EndPass`, by which time nothing is open.
 
-**Corrected after row 14's review: M-A5 does NOT take its ordinary course here, and the resolve has to end the
-open pass ITSELF.** The first draft of this paragraph said a resolve ends an open pass through the scope, the way
-the other four transfer members do. It does not, and the reason is the one thing that makes the resolve different
-from them: they open a BLIT encoder, which is a different kind, so `EnsureBlitEncoder` ends what is open on the
-way in. A resolve opens a RENDER encoder, the SAME kind a draw uses, so `EnsureRenderEncoder` short-circuits on
-an open pass and hands the caller's own scene encoder back with the resolve descriptor unused, and the
-`MultisampleResolve` store action is never set on anything. The pass then ends normally, the command buffer
-completes with a nil error, and the destination keeps whatever it held, which is a previous frame's contents on
-the shipped `Scene3D.ResolveDepthNormal` path, where two back-to-back resolves are issued with the pass open. So
-`ResolveTexture` calls `EnsureNoEncoder` first, before the descriptor is even built, which is the incumbent's own
-order (`EnsureNoBlitEncoder`, `EnsureNoRenderPass`, then a DIRECT encoder creation). Plain `EnsureNoEncoder`
-rather than `EndPass`, because the incumbent's `ResolveTextureCore` calls plain `EnsureNoRenderPass` and leaves a
-clear-only pass's pending clears owed across the resolve. The epoch bump is unchanged and is M-R4 taking its
-ordinary course.
+`ResolveTexture` finishes the scheduled pass to apply queued clears, then closes any remaining encoder before
+creating the resolve descriptor. `EnsureRenderEncoder` would reuse an open render encoder and ignore the new
+resolve descriptor. Closing the encoder advances the epoch, so the next draw re-emits its encoder state.
 
 An out-of-range requested sample count THROWS at texture creation rather than silently falling to 1, which is
 C4's departure inherited for C4's reason: the engine clamps upstream so nothing legitimate reaches the throw,

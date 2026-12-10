@@ -101,6 +101,7 @@ uint32_t first_word(const void* data) {
 } // namespace
 
 TEST_SUITE("GpuMetal") {
+    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2177
     TEST_CASE("MetalResolvesMultisampledColorAndPreservesTheSource") {
         const metal_fixture device;
         auto desc = record<khaoz_gpu_texture_desc>();
@@ -116,6 +117,7 @@ TEST_SUITE("GpuMetal") {
         const auto resolved = image(device, desc.usage);
         const auto resolved_again = image(device, desc.usage);
         const auto staging = image(device, staging_usage);
+        const auto staging_again = image(device, staging_usage);
         auto attachments = record<khaoz_gpu_framebuffer_desc>();
         attachments.colors = &multisampled;
         attachments.color_count = 1;
@@ -141,18 +143,25 @@ TEST_SUITE("GpuMetal") {
         resolve.destination = resolved;
         resolve.preserve_source = 1;
         ok(khaoz_gpu_commands_resolve_texture(device.owner, list, &resolve, nullptr));
+        auto clears = record<khaoz_gpu_attachment_clear_state>();
+        ok(khaoz_gpu_commands_read_attachment_clear_state(device.owner, list, &clears, nullptr));
+        CHECK(clears.consumed_batches == 1);
+        CHECK(clears.pending_color_mask == 0);
         resolve.destination = resolved_again;
         resolve.preserve_source = 0;
         ok(khaoz_gpu_commands_resolve_texture(device.owner, list, &resolve, nullptr));
-        ok(khaoz_gpu_commands_copy_texture(device.owner, list, resolved_again, staging, nullptr, nullptr));
+        ok(khaoz_gpu_commands_copy_texture(device.owner, list, resolved, staging, nullptr, nullptr));
+        ok(khaoz_gpu_commands_copy_texture(device.owner, list, resolved_again, staging_again, nullptr, nullptr));
         ok(khaoz_gpu_commands_end(device.owner, list, nullptr));
         ok(khaoz_gpu_submit(device.owner, list, nullptr, 0, nullptr));
 
-        khaoz_gpu_texture_mapping mapped{};
-        ok(khaoz_gpu_texture_try_map(device.owner, staging, 0, read_mode, &mapped, nullptr));
-        REQUIRE(mapped.data != nullptr);
-        CHECK(first_word(mapped.data) == 0xff0000ffu);
-        ok(khaoz_gpu_texture_unmap(device.owner, staging, nullptr));
+        for (const auto readback : {staging, staging_again}) {
+            khaoz_gpu_texture_mapping mapped{};
+            ok(khaoz_gpu_texture_try_map(device.owner, readback, 0, read_mode, &mapped, nullptr));
+            REQUIRE(mapped.data != nullptr);
+            CHECK(first_word(mapped.data) == 0xff00ff00u);
+            ok(khaoz_gpu_texture_unmap(device.owner, readback, nullptr));
+        }
     }
 
     TEST_CASE("MetalStagingTextureWritesAreVisibleWithPackedPitches") {

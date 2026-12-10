@@ -88,7 +88,12 @@ if args[:2] == ['run', 'list']:
 elif args[:1] == ['api']:
     if '--include' in args:
         sys.stdout.buffer.write(b'HTTP/2 200 OK\\nContent-Type: application/octet-stream\\r\\n\\r\\n')
-    sys.stdout.buffer.write((host / endpoint.replace('/', '_')).read_bytes())
+    name = endpoint.replace('/', '_')
+    reads = host / ('reads-' + name)
+    index = int(reads.read_text()) if reads.exists() else 0
+    reads.write_text(str(index + 1))
+    staged = host / f'{{name}}.read{{index}}'
+    sys.stdout.buffer.write((staged if staged.exists() else host / name).read_bytes())
 elif args[:2] == ['run', 'download'] and os.environ.get('FIXTURE_NAMED') == 'true':
     name, destination = args[-3], Path(args[-1])
     if name == 'khaoz-native-package':
@@ -474,6 +479,30 @@ sys.exit(main())
                         self.assertEqual(json.loads(receipt.read_text())["producer"]["job"], job_id)
                     else:
                         self.assertFalse(receipt.exists())
+
+    def test_recorded_stage_rereads_a_briefly_incomplete_job_listing(self):
+        job_id = self.publish()[f"Build: native-{RID}"]
+        listing = self.hosted / "actions_runs_42_attempts_1_jobs?per_page=100"
+        complete = json.loads(listing.read_text())
+        counted_early = json.dumps({**complete, "total_count": complete["total_count"] + 1})
+        event = self.temp / "event.json"
+        event.write_text(json.dumps({"ref": "refs/heads/main", "after": self.commit}))
+        for case, early_reads, status in (("complete at once", 0, 0), ("counted early twice", 2, 0),
+                                          ("never complete", 9, 21)):
+            with self.subTest(case=case):
+                for stale in self.hosted.glob("*.read*"):
+                    stale.unlink()
+                (self.hosted / ("reads-" + listing.name)).unlink(missing_ok=True)
+                for index in range(early_reads):
+                    (self.hosted / f"{listing.name}.read{index}").write_text(counted_early)
+                stage = self.temp / case
+                receipt = stage.with_suffix(".json")
+                self.resolve("--current-physics-stage", str(stage), "--physics-qualification", str(receipt),
+                             GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_PATH=str(event), code=status)
+                if status == 0:
+                    self.assertEqual(json.loads(receipt.read_text())["producer"]["job"], job_id)
+                else:
+                    self.assertFalse(receipt.exists())
 
     def test_partial_retry_uses_only_the_same_runs_latest_rid_producer(self):
         job_id = self.publish()[f"Build: native-{RID}"]

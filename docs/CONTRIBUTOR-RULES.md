@@ -312,6 +312,13 @@ merging main into their branches to retest. If the queue ejects a PR, read the f
 merge group check in the PR timeline. Fix the failure or resolve the timeout, wait for any new PR
 checks, then enqueue again.
 
+A merge group whose tree and base match a same-repository PR run that passed every route the group
+selects reuses that run. Product CI then runs only the full Metal suite and the macOS renderer tooling
+row, and foliage and Windows console run nothing. A fork PR, a held route the group selects, a
+fallback full scope, a newer failed attempt, a retained-stage miss or any lookup failure runs the group
+in full. The rules are in
+[Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
+
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
 normally while the [held validation lanes](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
 their PR jobs. M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches GPU
@@ -442,6 +449,7 @@ or world data use same-run artifacts or parts verified by Scope, which schedules
 are unavailable. The script and hook fixtures run on full runs and
 changes that reach their inputs. `CI passed` reports the verdict. A full-scope merge group or
 full-scope PR without hold labels validates all of its lanes and records the tested tree after the full audit passes.
+A merge group that reuses a PR run gives a scoped verdict and records no tree.
 A main push can reuse a passing landing verdict, and a nightly can reuse a compatible full pass on the exact tree.
 A manual Product CI run forces
 full validation.

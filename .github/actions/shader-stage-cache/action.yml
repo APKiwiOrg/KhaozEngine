@@ -1,0 +1,59 @@
+name: Shader stage cache
+description: Restore content-addressed Slang stage outputs and save them from successful main CI builds.
+inputs:
+  operation:
+    description: Restore before building or save after a successful build.
+    default: restore
+  kind:
+    description: Cache writer identity for job matrices with multiple entries per runner OS and architecture.
+  root:
+    description: Repository checkout path relative to the workspace.
+    default: .
+runs:
+  using: composite
+  steps:
+    - id: cache
+      name: Resolve the shader stage cache
+      if: >-
+        inputs.operation == 'restore' ||
+        (inputs.operation == 'save' && github.ref == 'refs/heads/main' &&
+         (github.event_name == 'push' || github.event_name == 'schedule') &&
+         hashFiles(format('{0}/*/obj/**/khaoz.shader-stages/.stage-cache.lock', inputs.root),
+                   format('{0}/tools/*/obj/**/khaoz.shader-stages/.stage-cache.lock', inputs.root)) != '')
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+        KIND: ${{ inputs.kind || github.job }}
+        TOOL_HASH: >-
+          ${{ hashFiles(format('{0}/tools/KhaozEngine.ShaderBuild/**', inputs.root),
+              format('!{0}/tools/KhaozEngine.ShaderBuild/bin/**', inputs.root),
+              format('!{0}/tools/KhaozEngine.ShaderBuild/obj/**', inputs.root),
+              format('{0}/build/KhaozEngine.Shaders.targets', inputs.root),
+              format('{0}/build/slangc.pins.json', inputs.root),
+              format('{0}/Directory.Build.props', inputs.root),
+              format('{0}/Directory.Build.targets', inputs.root),
+              format('{0}/Directory.Packages.props', inputs.root),
+              format('{0}/global.json', inputs.root)) }}
+      run: |
+        prefix="shader-stages-v1-$RUNNER_OS-$RUNNER_ARCH-$TOOL_HASH"
+        {
+          printf 'prefix=%s-\n' "$prefix"
+          printf 'kind-prefix=%s-%s-\n' "$prefix" "$KIND"
+          printf 'key=%s-%s-%s\n' "$prefix" "$KIND" "$GITHUB_RUN_ID"
+          printf 'paths<<EOF\n%s/*/obj/**/khaoz.shader-stages\n%s/tools/*/obj/**/khaoz.shader-stages\nEOF\n' "$ROOT" "$ROOT"
+        } >> "$GITHUB_OUTPUT"
+    - name: Restore shader stages
+      if: inputs.operation == 'restore'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache.outputs.paths }}
+        key: ${{ steps.cache.outputs.key }}
+        restore-keys: |
+          ${{ steps.cache.outputs.kind-prefix }}
+          ${{ steps.cache.outputs.prefix }}
+    - name: Save shader stages
+      if: inputs.operation == 'save' && steps.cache.outcome == 'success'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache.outputs.paths }}
+        key: ${{ steps.cache.outputs.key }}

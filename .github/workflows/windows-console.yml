@@ -33,8 +33,13 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
-      selected: ${{ steps.carry.outputs.reused == 'true' && 'false' || steps.scope.outputs.selected }}
+      selected: >-
+        ${{ (steps.carry.outputs.reused == 'true' || steps.group.outputs.reused == 'true') && 'false' ||
+            steps.scope.outputs.selected }}
+      reused-run: ${{ steps.group.outputs.run }}
+      reused-tree: ${{ steps.group.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,6 +70,25 @@ jobs:
         with:
           segments: '["compile-windows-console-driver", "compile-windows-console-probe"]'
           base-events: push schedule workflow_dispatch merge_group
+      - name: Look up the PR run that passed this tree
+        id: group
+        if: github.event_name == 'merge_group'
+        env:
+          SCOPE_FULL: ${{ steps.scope.outputs.full }}
+          SCOPE_REASON: ${{ steps.scope.outputs.reason }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if vouch=$(python3 -B scripts/ci-prior-pr-verdict.py --merge-group "$GITHUB_EVENT_PATH" "$GITHUB_RUN_ID" \
+            --workflow windows-console.yml --scope-full "$SCOPE_FULL" --scope-reason "$SCOPE_REASON" \
+            2> "$RUNNER_TEMP/vouch-refusal") &&
+            lines=$(jq -r '"run=\(.url)", "tree=\(.tree)"' <<< "$vouch") &&
+            note=$(jq -r '"Reused PR run \(.url), attempt \(.attempt), tree \(.tree)."' <<< "$vouch"); then
+            printf 'reused=true\n%s\n' "$lines" >> "$GITHUB_OUTPUT"
+            echo "$note" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'No PR run vouches for this tree, so the group runs in full. %s\n' \
+              "$(tr '\n' ' ' < "$RUNNER_TEMP/vouch-refusal" 2> /dev/null)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
   native-console:
     needs: scope
@@ -120,6 +144,12 @@ jobs:
             true:success|false:skipped) ;;
             *) exit 1 ;;
           esac
+      - name: Name the reused run
+        if: needs.scope.outputs.reused-run != ''
+        env:
+          REUSED_RUN: ${{ needs.scope.outputs.reused-run }}
+          REUSED_TREE: ${{ needs.scope.outputs.reused-tree }}
+        run: echo "Reused PR run $REUSED_RUN for tree $REUSED_TREE." | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check held validation
         if: needs.scope.result == 'skipped'
         env:

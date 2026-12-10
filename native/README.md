@@ -1395,7 +1395,17 @@ It runs only when the native build ran, so the Metal job adds no macOS build of 
 These jobs contribute to `CI passed`.
 
 The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest
-in containers with networking disabled. The sanitizer uses a pinned Ubuntu base and archive
+in containers with networking disabled. Each Linux RID job builds its manylinux image from scratch,
+which takes about a minute. The manylinux Dockerfile sets dnf to drop a mirror that stays at or
+below 150,000 bytes per second for 15 seconds and move to the next one. Its default only drops a
+mirror below 1,000 bytes per second, and one mirror serving 59 to 126 kB/s stretched provisioning
+to 32 minutes in
+[Product CI run 48366050666](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/48366050666).
+The setting lives in that Dockerfile rather than the shared install script because the sanitizer
+image copies the script, and any change to it rebuilds the sanitizer image from the snapshot mirror.
+The manylinux image keeps no layer cache. Landings reuse their merge group's run, so no main run
+builds it, and layers exported from a pull request or merge group ref cannot be read by other runs.
+The sanitizer uses a pinned Ubuntu base and archive
 snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
 caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
 A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,

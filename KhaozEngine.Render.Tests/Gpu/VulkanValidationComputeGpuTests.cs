@@ -27,7 +27,7 @@ public sealed unsafe class VulkanValidationComputeGpuTests(ITestOutputHelper out
         if (!VulkanDormancy.NativeDeviceAvailable()) return;
 
         using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedValidationError);
-        using Vk vk = Vk.GetApi();
+        using Vk vk = VulkanInstanceBinding.Open();
         Instance instance = CreateInstance(vk, mode);
         try
         {

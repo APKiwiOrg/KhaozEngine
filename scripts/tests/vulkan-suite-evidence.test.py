@@ -413,6 +413,14 @@ class ReceiptTests(unittest.TestCase):
         self.suite_instances = created
         self.assertIn("EXPECTED_REFUSAL_DEVICE_CREATED", self.receipt()["problems"])
 
+    def test_null_and_retired_device_lookups_reject_the_receipt(self):
+        self.assertEqual([], self.receipt()["problems"])
+        retired = next(row["handle"] for row in self.trace if row["kind"] == "destroy_device")
+        for handle in (0, retired):
+            with self.subTest(handle=handle):
+                self.suite_instances = [{"kind": "invalid_device_lookup", "handle": handle}]
+                self.assertEqual(["INVALID_VULKAN_DEVICE_LOOKUP"], self.receipt()["problems"])
+
     def test_suite_teardown_must_finish(self):
         self.pumps.append(pump(2))
         self.suite_instances = lifetime(2)

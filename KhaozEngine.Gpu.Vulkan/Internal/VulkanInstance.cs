@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Diagnostics;
+using Silk.NET.Core.Loader;
 using Silk.NET.Core.Native;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.EXT;
@@ -35,7 +36,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // The process-wide refcount. The bookkeeping lives in VulkanInstanceRefCount, over an injected factory,
         // which is what makes the create-and-destroy-many-devices lifecycle testable without a loader.
         static readonly VulkanInstanceRefCount<VulkanInstance> _shared =
-            new(CreateNative, static instance => instance.Dispose());
+            new(static key => CreateNative(key), static instance => instance.Dispose());
 
         bool _disposed;
 
@@ -96,11 +97,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             if (_disposed) return;
             _disposed = true;
 
-            // The messenger is a child of the instance, so it goes FIRST. Destroying the instance with a live
-            // messenger on it is undefined behaviour, and it is also how a late callback finds a torn-down sink.
-            Messenger?.Dispose();
-            Api.DestroyInstance(Handle, null);
-            Api.Dispose();
+            try
+            {
+                DestroyNative(Api, Handle, Messenger);
+            }
+            finally
+            {
+                Api.Dispose();
+            }
         }
 
         // Fault injection takes only the loader failure and delegates to the native catch's refusal.
@@ -117,14 +121,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         }
 
 
-        // The native creation, in the order the loader wants it: version, then what is actually installed, then
-        // the request built from the intersection, then the messenger.
-        static VulkanInstance CreateNative(VulkanInstanceKey key)
+        internal static VulkanInstance CreateNative(VulkanInstanceKey key, LibraryLoader? loader = null)
         {
             Vk vk;
             try
             {
-                vk = Vk.GetApi();
+                vk = VulkanInstanceBinding.Open(loader);
             }
             catch (Exception ex)
             {
@@ -133,22 +135,23 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 throw;
             }
 
-            uint apiVersion;
-            VulkanGlobalEntryPoints globals;
-            delegate* unmanaged<uint*, LayerProperties*, Result> enumerateLayers;
             try
             {
-                apiVersion = VulkanInstanceVersion.Require(vk);
-                if (!VulkanGlobalEntryPoints.TryLoad(vk, out var loaded, out string? missing))
-                    throw VulkanBackendProvider.ThisMachineCannot(missing);
-                globals = loaded;
-                enumerateLayers = VulkanGlobalEntryPoints.RequireLayerEnumerator(vk);
+                return CreateBound(vk, key);
             }
             catch
             {
                 vk.Dispose();
                 throw;
             }
+        }
+
+        static VulkanInstance CreateBound(Vk vk, VulkanInstanceKey key)
+        {
+            uint apiVersion = VulkanInstanceVersion.Require(vk);
+            if (!VulkanGlobalEntryPoints.TryLoad(vk, out var globals, out string? missing))
+                throw VulkanBackendProvider.ThisMachineCannot(missing);
+            var enumerateLayers = VulkanGlobalEntryPoints.RequireLayerEnumerator(vk);
 
             VulkanValidationMode validation = key.Validation;
             IReadOnlyList<string> wantedExtensions = key.Windowed
@@ -175,6 +178,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             VulkanDebugMessenger? messenger = null;
             try
             {
+                vk.CurrentInstance = handle;
                 messenger = VulkanValidation.WantsMessenger(validation)
                     && Array.IndexOf(extensions, ExtDebugUtils.ExtensionName) >= 0
                         ? VulkanDebugMessenger.TryCreate(vk, handle, validation)
@@ -190,10 +194,20 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             }
             catch
             {
-                messenger?.Dispose();
-                vk.DestroyInstance(handle, null);
-                vk.Dispose();
+                DestroyNative(vk, handle, messenger);
                 throw;
+            }
+        }
+
+        static void DestroyNative(Vk vk, Instance handle, VulkanDebugMessenger? messenger)
+        {
+            try
+            {
+                messenger?.Dispose();
+            }
+            finally
+            {
+                vk.DestroyInstance(handle, null);
             }
         }
 

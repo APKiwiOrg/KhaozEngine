@@ -717,8 +717,8 @@ dispatch runs no qualification job and produces no receipt. It needs no `product
 takes the newest successful Product CI stage with the checkout's native inputs.
 
 Each shard runs the managed control twice, each time on its own runner, with the page heap armed
-for `testhost.exe` through Image File Execution Options. The `full` job gives every allocation its
-own guarded page, so the process faults at the first read or write of freed or overrun memory. The
+for `testhost.exe` through Image File Execution Options. The `full` job puts an inaccessible page
+at the allocation boundary. A memory access faults when it reaches a protected page. The
 `standard` job checks each block when the block is freed, so it reports an overrun late and can miss
 a read of freed memory. Both collect a full crash dump with `--blame-crash`.
 
@@ -731,6 +731,8 @@ instead. Read the native stack before the managed one. The runtime's fatal error
 earlier P/Invoke than the native call that faulted. It named `malloc` for the fault this route
 found, which was the managed provider resolving an entry point through a destroyed device inside
 the Vulkan loader.
+
+#### Packed Metal smoke
 
 `metal-packed-macos-15` requires a Product CI package produced from the same integration tree.
 The smoke runner packs each managed project from its own full target framework build. Its
@@ -751,7 +753,9 @@ for the committed native inputs. Golden bakes use the control.
 
 The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
 their test process and must match that process's provider, device and native library proof. The
-audit redirects Vulkan library resolution. It records
+audit redirects Vulkan library resolution. Unexported commands force loader fallback. The audit
+records and refuses device entry point lookups made with a null or retired device, and such an
+event rejects the qualification receipt. It also records
 each instance's validation layer and synchronization feature, the device's driver version and
 the active validation messenger's mode and subscription masks. The receipt matches each suite
 pump to its messenger, instance and devices through teardown. The messenger must subscribe to

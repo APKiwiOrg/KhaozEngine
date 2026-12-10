@@ -56,6 +56,14 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.OceanFftGoldenTests.CompiledSurfaceSamplesTheActiveFftArray"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.VulkanBootstrapFixtureTests.LoaderReferencesAreReleasedAcrossBootstrapExits"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.VulkanSharedEntryPointGpuTests.LateEntryPointLookupsSurviveDeviceReplacement"
       ]
     ],
     "render-11": [

@@ -222,7 +222,7 @@ on:
         description: 'Successful Product CI dispatch run ID for either dedicated headless Vulkan route.'
         type: string
         default: ''
-      # Runs only the managed control under full page heap. It produces no qualification evidence.
+      # Runs only the managed control under full and standard page heap. It produces no qualification evidence.
       vulkanHeapDiagnostic:
         description: 'vulkan-headless-windows only: render shards for the page heap diagnostic, such as "render-10,render-12". renderTestFilter narrows them.'
         type: string

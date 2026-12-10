@@ -7,8 +7,7 @@ internal static unsafe class VulkanDeviceEntryPoint
 {
     internal const string CreateName = "vkCreateDevice";
 
-    // Silk's CreateDevice makes the new device the resolver of every later lookup on its Vk, and one Vk
-    // serves each device of the instance, so a lookup after that device's destruction reads freed memory.
+    // Silk's CreateDevice switches the entry point table shared by every device on the instance.
     internal static Result Create(Vk vk, Instance instance, PhysicalDevice physicalDevice,
         in DeviceCreateInfo info, out Device device)
     {

@@ -8,8 +8,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -25,6 +27,10 @@ namespace {
 thread_local int purpose;
 thread_local int mode;
 thread_local int64_t session;
+thread_local uint32_t invalid_device_lookups;
+thread_local bool refuse_instance_creation;
+std::mutex devices_mutex;
+std::unordered_set<VkDevice> live_devices;
 std::atomic_uint64_t next_teardown{1};
 
 #if defined(_WIN32)
@@ -79,6 +85,14 @@ FILE* receipt() {
     const auto file = std::filesystem::path(path) / ("vulkan-" + std::to_string(getpid()) + ".jsonl");
     return std::fopen(file.c_str(), "a");
 #endif
+}
+
+void record_invalid_device_lookup(VkDevice device) {
+    ++invalid_device_lookups;
+    if (FILE* log = receipt()) {
+        std::fprintf(log, "{\"kind\":\"invalid_device_lookup\",\"handle\":%" PRIuPTR "}\n", id(device));
+        std::fclose(log);
+    }
 }
 
 template<class T> T instance_symbol(VkInstance instance, const char* name) {
@@ -191,8 +205,17 @@ AUDIT_EXPORT void VKAPI_CALL ke_vulkan_audit_set_context(int intent, int pump_mo
     session = pump_session;
 }
 
+AUDIT_EXPORT uint32_t VKAPI_CALL ke_vulkan_audit_invalid_device_lookups() {
+    return invalid_device_lookups;
+}
+
+AUDIT_EXPORT void VKAPI_CALL ke_vulkan_audit_refuse_instance_creation(int refuse) {
+    refuse_instance_creation = refuse != 0;
+}
+
 AUDIT_EXPORT VkResult VKAPI_CALL vkCreateInstance(const VkInstanceCreateInfo* info,
     const VkAllocationCallbacks* allocator, VkInstance* instance) {
+    if (refuse_instance_creation) return VK_ERROR_INCOMPATIBLE_DRIVER;
     const auto next = system_symbol<PFN_vkCreateInstance>("vkCreateInstance");
     if (next == nullptr) return VK_ERROR_INITIALIZATION_FAILED;
     const auto result = next(info, allocator, instance);
@@ -205,7 +228,13 @@ AUDIT_EXPORT VkResult VKAPI_CALL vkCreateDevice(VkPhysicalDevice physical, const
     const auto next = system_symbol<PFN_vkCreateDevice>("vkCreateDevice");
     if (next == nullptr) return VK_ERROR_INITIALIZATION_FAILED;
     const auto result = next(physical, info, allocator, device);
-    if (result == VK_SUCCESS) record_driver(physical, *device);
+    if (result == VK_SUCCESS) {
+        {
+            const std::lock_guard lock(devices_mutex);
+            live_devices.insert(*device);
+        }
+        record_driver(physical, *device);
+    }
     return result;
 }
 
@@ -254,6 +283,10 @@ AUDIT_EXPORT void VKAPI_CALL vkDestroyDebugUtilsMessengerEXT(VkInstance instance
 AUDIT_EXPORT void VKAPI_CALL vkDestroyDevice(VkDevice device, const VkAllocationCallbacks* allocator) {
     const auto next = system_symbol<PFN_vkDestroyDevice>("vkDestroyDevice");
     if (next == nullptr) return;
+    {
+        const std::lock_guard lock(devices_mutex);
+        live_devices.erase(device);
+    }
     const auto token = begin_destroy("destroy_device", id(device));
     next(device, allocator);
     end_destroy(token);
@@ -268,6 +301,11 @@ AUDIT_EXPORT void VKAPI_CALL vkDestroyInstance(VkInstance instance, const VkAllo
 }
 
 AUDIT_EXPORT PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char* name) {
+    const std::lock_guard lock(devices_mutex);
+    if (!live_devices.contains(device)) {
+        record_invalid_device_lookup(device);
+        return nullptr;
+    }
     const auto next = system_symbol<PFN_vkGetDeviceProcAddr>("vkGetDeviceProcAddr");
     if (next == nullptr) return nullptr;
     const auto address = next(device, name);

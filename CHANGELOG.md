@@ -97,9 +97,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Two staging textures copy as one texel stream whatever sample counts they declare.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
-- The managed Vulkan provider resolves its entry points through the instance. A destroyed device stayed
-  the lookup device of the table every device on the instance shares, so the first use of an entry point
-  after it read freed memory in the loader. On Windows lavapipe that crashed the process.
+- The managed Vulkan provider uses loader exports and resolves missing dispatchable commands through
+  the live instance. Device extension lookups use their owning live device. Probe and failed instance
+  creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
   The new `KhaozEngine.Native` package supplies ABI 29 binaries for Linux x64 and arm64, macOS arm64

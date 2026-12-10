@@ -46,6 +46,11 @@ class SelectionTests(unittest.TestCase):
             direct = self.select('--event', event, '--ref', A, '--unknown-diff')['include']
             self.assertEqual(len(direct), 3)
             self.assertTrue(all(row['controls_required'] for row in direct))
+        macos = self.select('--event', 'workflow_call', '--suite', 'renderer', '--ref', A, '--trusted-ref', A,
+                            '--platforms', '["macos-26"]')['include']
+        self.assertEqual([(row['os'], row['backend']) for row in macos], [('macos-26', 'metal-native')])
+        self.select('--event', 'workflow_call', '--suite', 'renderer', '--ref', A, '--trusted-ref', A,
+                    '--platforms', '["macos-15"]', success=False)
 
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
     def test_only_the_macos_pull_request_headless_step_is_skipped(self):
@@ -141,7 +146,8 @@ function dotnet {
 
     def test_non_ascii_nav_path_reaches_selection_and_verdict(self):
         product = (ROOT / '.github/workflows/product-ci.yml').read_text()
-        self.assertIn('product-pr-suites: ${{ needs.scope.outputs.pr-tooling-suites }}', product)
+        self.assertIn("product-pr-suites: ${{ needs.scope.outputs.group-reuse == 'true' && '[\"renderer\"]' || "
+                      "needs.scope.outputs.pr-tooling-suites }}", product)
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
         select = workflow.split('      - id: select\n', 1)[1].split('\n  renderer:', 1)[0]
         gate = workflow.split('      - name: Require completed tooling validation\n', 1)[1]
@@ -185,7 +191,7 @@ function dotnet {
             shutil.copyfile(ROOT / props, repo / props)
             output = repo / 'output'
             env = dict(os.environ, SUITE='renderer', CALLER_EVENT='pull_request', BASE_SHA=base,
-                       PR_STAGE_SOURCE='retained', REQUESTED_SHA=head,
+                       PR_STAGE_SOURCE='retained', RENDERER_PLATFORMS='[]', REQUESTED_SHA=head,
                        CALL_SHA=head, TRUSTED_SHA=head, RUNNER_TEMP=directory, GITHUB_OUTPUT=str(output),
                        PRODUCT_PR_SUITES=json.dumps(suites), REQUIRED='false', SELECT_RESULT='success',
                        RENDERER_RESULT='skipped', SELECTED='{}', RESULTS='{"nav":{"result":"skipped"}}')
@@ -291,7 +297,8 @@ function dotnet {
         for path in ('build/WorldDataTestStage.targets', 'scripts/world_data_projects.py',
                      'scripts/resolve-release-test-stage.sh', 'scripts/resolve-native-stage.py',
                      'scripts/native_host_stage.py', 'native/scripts/build-qualified.py',
-                     'native/scripts/check-native-abi.py', '.github/actions/physics-test-stage/action.yml',
+                     'native/scripts/check-native-abi.py', 'native/scripts/check-native-abi-bump.py',
+                     '.github/actions/physics-test-stage/action.yml',
                      'scripts/gpu_suite_stage.py', 'native/scripts/check-stage.py',
                      'native/scripts/compile_commands.py', 'native/scripts/native_archive.py',
                      'native/scripts/native_isa.py', 'native/scripts/native_notices.py',
@@ -347,19 +354,20 @@ function dotnet {
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / 'output'
             roster = {'renderer', 'items', 'nav', 'coverage', 'physics-trace'}
-            for event, suite, source, caller_suites in (
-                ('workflow_dispatch', 'items', '', []),
-                ('workflow_dispatch', 'nav', '', []),
-                ('workflow_dispatch', 'coverage', '', []),
-                ('workflow_call', 'coverage', '', []),
-                ('workflow_dispatch', 'physics-trace', '', []),
-                ('workflow_call', 'physics-trace', '', []),
-                ('workflow_dispatch', 'renderer', '', []),
-                ('workflow_call', 'renderer', '', []),
-                ('pull_request', 'renderer', 'current', sorted(roster)),
-                ('pull_request', 'renderer', 'unavailable', ['items', 'coverage']),
-                ('merge_group', 'renderer', 'current', ['renderer', 'nav']),
-                ('push', 'renderer', 'retained', ['coverage', 'nav']),
+            for event, suite, source, caller_suites, platforms in (
+                ('workflow_dispatch', 'items', '', [], []),
+                ('workflow_dispatch', 'nav', '', [], []),
+                ('workflow_dispatch', 'coverage', '', [], []),
+                ('workflow_call', 'coverage', '', [], []),
+                ('workflow_dispatch', 'physics-trace', '', [], []),
+                ('workflow_call', 'physics-trace', '', [], []),
+                ('workflow_dispatch', 'renderer', '', [], []),
+                ('workflow_call', 'renderer', '', [], []),
+                ('pull_request', 'renderer', 'current', sorted(roster), []),
+                ('pull_request', 'renderer', 'unavailable', ['items', 'coverage'], []),
+                ('merge_group', 'renderer', 'current', ['renderer', 'nav'], []),
+                ('push', 'renderer', 'retained', ['coverage', 'nav'], []),
+                ('merge_group', 'renderer', 'retained', ['renderer', 'nav'], ['macos-26']),
             ):
                 output.write_text('')
                 product_pr = bool(caller_suites)
@@ -368,6 +376,7 @@ function dotnet {
                                                  SUITE=suite, CALLER_EVENT=event,
                                                  PRODUCT_PR=str(product_pr).lower(), PRODUCT_PR_SUITES=json.dumps(caller_suites),
                                                  PR_STAGE_SOURCE=source, BASE_SHA='', REQUESTED_SHA=A,
+                                                 RENDERER_PLATFORMS=json.dumps(platforms),
                                                  CALL_SHA=A if product_pr else B,
                                                  TRUSTED_SHA=A if product_pr or event == 'workflow_call' else '',
                                                  GITHUB_OUTPUT=str(output)), check=False)
@@ -379,11 +388,25 @@ function dotnet {
                     self.assertEqual(fields[other], 'false')
                     other_matrix = 'matrix' if other == 'renderer' else other + '-matrix'
                     self.assertEqual(json.loads(fields[other_matrix]), {'include': []})
+                if 'renderer' in selected:
+                    rows = json.loads(fields['matrix'])['include']
+                    self.assertEqual({row['os'] for row in rows},
+                                     set(platforms) or {'ubuntu-26.04', 'windows-latest', 'macos-26'})
+                if 'nav' in selected:
+                    self.assertEqual({row['os'] for row in json.loads(fields['nav-matrix'])['include']},
+                                     {'ubuntu-26.04'})
             result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
                                     env=dict(os.environ, SELECTION_EVENT='workflow_call', SUITE='unknown',
                                              PRODUCT_PR='', PRODUCT_PR_SUITES='[]', PR_STAGE_SOURCE='',
+                                             RENDERER_PLATFORMS='[]',
                                              REQUESTED_SHA=A, CALL_SHA=B, TRUSTED_SHA=A,
                                              GITHUB_OUTPUT=str(output)), check=False)
+            self.assertNotEqual(result.returncode, 0)
+            result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
+                                    env=dict(os.environ, SELECTION_EVENT='workflow_dispatch', SUITE='renderer',
+                                             PRODUCT_PR='', PRODUCT_PR_SUITES='[]', PR_STAGE_SOURCE='',
+                                             RENDERER_PLATFORMS='"macos-26"', REQUESTED_SHA=A, CALL_SHA=B,
+                                             TRUSTED_SHA='', GITHUB_OUTPUT=str(output)), check=False)
             self.assertNotEqual(result.returncode, 0)
 
     def test_nav_trx_gate_requires_every_named_pass_without_skips(self):

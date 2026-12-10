@@ -48,6 +48,9 @@ jobs:
           dotnet-version: '10.0.x'
 
       - uses: ./.github/actions/slangc-cache
+      - uses: ./.github/actions/shader-stage-cache
+        with:
+          kind: gpu-vulkan-sync${{ matrix.providerSuffix }}
 
       # local-feed is git-ignored (dev inner-loop), so create it for the nuget.config 'local' source to resolve.
       - run: mkdir -p local-feed
@@ -78,6 +81,10 @@ jobs:
           provider: ${{ matrix.provider }}
           validation: sync
           native-digest: ${{ inputs.native-digest }}
+      - uses: ./.github/actions/shader-stage-cache
+        with:
+          operation: save
+          kind: gpu-vulkan-sync${{ matrix.providerSuffix }}
 
       # The same lavapipe install and the same ICD lookup as the matrix job, for the same reasons.
       - name: Install software Vulkan (lavapipe)

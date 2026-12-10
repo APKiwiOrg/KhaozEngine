@@ -97,6 +97,7 @@ public partial class ArchitectureTests
         // OIDC identity backend.
         ["Microsoft.IdentityModel.Protocols.OpenIdConnect"] = new[] { "Identity.Oidc" },
         ["Microsoft.IdentityModel.JsonWebTokens"] = new[] { "Identity.Oidc" },
+        ["Microsoft.Bcl.Cryptography"] = new[] { "Identity.Oidc" }, // patched transitive override
         // The localization analyzer and the file-size ratchet analyzer are both Roslyn analyzers
         // (netstandard2.0), so both carry Roslyn.
         ["Microsoft.CodeAnalysis.CSharp"] = new[] { "Localization.Analyzers", "CodeHealth.Analyzers" },

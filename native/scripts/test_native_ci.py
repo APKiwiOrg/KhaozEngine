@@ -548,8 +548,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         verdict = self.workflow_job(workflow, "ci-passed")
         needs = re.search(r"^    needs: \[([^\]]*)\]$", verdict, re.M)[1].split(", ")
         self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "ci-passed"))
-        unlabeled = re.search(r"'(scope [a-z0-9 -]+)'", verdict)[1].split()
-        self.assertEqual(sorted(unlabeled), sorted(needs))
+        released = re.search(r"'ci/gpu-by-dispatch'\) &&\s+(\S+) \|\|", verdict)
+        self.assertEqual(released[1], "steps.carried-skips.outputs.jobs")
 
     def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

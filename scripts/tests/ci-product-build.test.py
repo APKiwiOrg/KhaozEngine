@@ -475,6 +475,35 @@ def workflow_job(workflow, job):
     return workflow.split(f'\n  {job}:\n', 1)[1].split('\n\n  ', 1)[0]
 
 
+def check_carried_skips(finish, needs, scratch):
+    """A reused group or unrelated label removal accepts every needed skip but Scope and the extras, new jobs too."""
+    step = finish.split('        id: carried-skips\n', 1)[1].split('\n      - uses: ', 1)[0]
+    script = step.split('        run: ', 1)[1]
+    gate = ' '.join(step.split('        if: >-\n', 1)[1].split('\n        env:', 1)[0].split())
+    allow = finish.split('          allow-skipped: >-\n', 1)[1].split('\n          allow-skipped-always:', 1)[0]
+    grouped_branch = "needs.scope.outputs.group-reuse == 'true' && steps.carried-skips.outputs.jobs ||"
+    released = re.search(r"(\(github\.event\.action == 'unlabeled' && [^)]*\)) &&\s+steps\.carried-skips\.outputs\.jobs", allow)
+    assert grouped_branch in allow and released, allow
+    assert gate == f"needs.scope.outputs.group-reuse == 'true' || {released.group(1)}", gate
+    required = re.search(r"REQUIRED: \$\{\{ needs\.scope\.outputs\.group-reuse == 'true' && "
+                         r"format\('scope \{0\}', needs\.scope\.outputs\.group-reuse-required\) \|\| '' \}\}", step)
+    assert required, step
+    results = {job: {'result': 'skipped', 'outputs': {}} for job in (*needs, 'native-added-later')}
+    results['scope']['result'] = 'success'
+
+    def carried(required_jobs):
+        output = Path(tempfile.mkdtemp(dir=scratch)) / 'output'
+        env = {**os.environ, 'NEEDS': json.dumps(results), 'REQUIRED': required_jobs, 'GITHUB_OUTPUT': str(output)}
+        subprocess.run(['bash', '-e', '-c', script], env=env, check=True)
+        return output.read_text().strip().removeprefix('jobs=').split()
+
+    jobs = {*needs, 'native-added-later'}
+    assert set(carried('scope gpu-pr')) == jobs - {'scope', 'gpu-pr'}
+    assert set(carried('scope gpu-pr tooling-pr')) == jobs - {'scope', 'gpu-pr', 'tooling-pr'}
+    assert set(carried('scope ')) == jobs - {'scope'}
+    assert set(carried('')) == jobs
+
+
 def check_merge_group_reuse(scratch):
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     step = workflow.split('      - name: Resolve build and test roots\n', 1)[1].split('\n      - uses: ', 1)[0]
@@ -498,8 +527,6 @@ def check_merge_group_reuse(scratch):
     (stage / 'inventory.json').touch()
     url = 'https://github.com/APKiwiOrg/KhaozEngine/actions/runs/10/attempts/2'
     tree = '2' * 40
-    reused = ['linux', 'water-arm64', 'native-build', 'native-lint', 'native-pack', 'native-smoke',
-              'native-smoke-unsupported', 'native-gpu-linux-x64', 'native-gpu-osx-arm64', 'terrain-pr']
 
     def scope_step(full, segments, vouch_routes, *, event_name='merge_group', retained='yes'):
         temp = Path(tempfile.mkdtemp(dir=scratch))
@@ -518,7 +545,7 @@ def check_merge_group_reuse(scratch):
     full_routes = ['gpu', 'nav', 'terrain', 'tooling']
     outputs, summary, temp = scope_step(True, [], full_routes)
     assert outputs['group-reuse'] == 'true', outputs
-    assert outputs['group-reuse-skips'].split() == reused, outputs
+    assert outputs['group-reuse-required'].split() == ['gpu-pr', 'tooling-pr'], outputs
     assert outputs['group-reuse-tooling'] == 'true' and outputs['native'] == 'false', outputs
     assert outputs['candidate'] == 'false' and outputs['pr-gpu'] == 'true', outputs
     assert outputs['retained-osx-arm64'] == 'true' and outputs['retained-proof'] == 'true', outputs
@@ -535,22 +562,24 @@ def check_merge_group_reuse(scratch):
         ('pull request', (True, [], full_routes), {'event_name': 'pull_request'}),
     ):
         outputs, summary, _ = scope_step(*arguments, **options)
-        assert outputs['group-reuse'] == 'false' and outputs['group-reuse-skips'] == '', (case, outputs)
+        assert outputs['group-reuse'] == 'false' and outputs['group-reuse-required'] == '', (case, outputs)
         assert outputs['native'] == 'true' and 'Merge group reuse' not in summary, (case, outputs)
 
     outputs, _, _ = scope_step(False, ['render'], ['gpu'])
     assert outputs['group-reuse'] == 'true' and outputs['group-reuse-tooling'] == 'false', outputs
-    assert outputs['group-reuse-skips'].split() == [*reused, 'tooling-pr'], outputs
+    assert outputs['group-reuse-required'].split() == ['gpu-pr'], outputs
     outputs, _, _ = scope_step(False, ['audio'], [])
     assert outputs['group-reuse'] == 'true' and outputs['retained-proof'] == 'false', outputs
-    assert outputs['group-reuse-skips'].split() == [*reused, 'gpu-pr', 'tooling-pr'], outputs
+    assert outputs['group-reuse-required'] == '', outputs
 
     finish = workflow_job(workflow, 'ci-passed')
     needs = set(re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', '))
-    assert {*reused, 'gpu-pr', 'tooling-pr'} <= needs
+    assert {'scope', 'gpu-pr', 'tooling-pr'} <= needs
     allow = finish.split('          allow-skipped: >-\n', 1)[1].split('\n          allow-skipped-always:', 1)[0]
     assert allow.strip().startswith("${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' "
-                                    "&& needs.scope.outputs.group-reuse-skips ||"), allow
+                                    "&& steps.carried-skips.outputs.jobs ||"), allow
+    assert "'ci/gpu-by-dispatch') &&\n                steps.carried-skips.outputs.jobs ||" in allow, allow
+    check_carried_skips(finish, needs, scratch)
     full = finish.split('          full: >-\n', 1)[1].split('\n          segments:', 1)[0]
     assert full.strip().startswith("${{ (needs.scope.outputs.reuse == 'true' || "
                                    "needs.scope.outputs.group-reuse == 'true') && 'false' ||"), full

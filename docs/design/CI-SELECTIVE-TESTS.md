@@ -317,9 +317,13 @@ A selected GPU route calls `cross-platform-gpu.yml` with `legs: metal-native`, w
 full suite in its four shards on the retained `osx-arm64` stage that Scope resolves for the tree. A
 selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`
 set to `["macos-26"]`, which runs the macOS headless suite and device gates. The other suites and rows
-are reused. A stage miss runs the group in full. `CI passed` accepts the reused skips only in reuse
-mode, fails when an extra fails, and gives a scoped verdict with no full-pass marker. Its summary and
-the Scope summary name the reused run URL, attempt and tree. Foliage conformance and Windows console
+are reused. A stage miss runs the group in full. In reuse mode `CI passed` requires Scope and the
+selected extras, which Scope names in `group-reuse-required`, and accepts a skip of every other job
+it needs. It reads that list from its own `needs`, so a job added to Product CI later is covered. A
+hand-kept list would fail a reused group in the queue, and only there, whenever a new job was
+missing from it. A released label carries the earlier verdict the same way for every needed job. `CI passed` fails when an extra
+fails and gives a scoped verdict with no full-pass marker. Its summary and the Scope summary name the
+reused run URL, attempt and tree. Foliage conformance and Windows console
 apply the same lookup to their own workflow and verdict. Their PR runs ran every row, so a reused
 group skips selection and tests and names the run and tree in its Scope and verdict summaries.
 

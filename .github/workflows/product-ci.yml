@@ -44,7 +44,7 @@ jobs:
       reason: ${{ steps.plan.outputs.reason }}
       reuse: ${{ steps.plan.outputs.reuse }}
       group-reuse: ${{ steps.plan.outputs.group-reuse }}
-      group-reuse-skips: ${{ steps.plan.outputs.group-reuse-skips }}
+      group-reuse-required: ${{ steps.plan.outputs.group-reuse-required }}
       group-reuse-tooling: ${{ steps.plan.outputs.group-reuse-tooling }}
       build: ${{ steps.plan.outputs.build }}
       water: ${{ steps.plan.outputs.water }}
@@ -184,7 +184,7 @@ jobs:
               echo "reason=$SCOPE_REASON. $counts."
             fi
             echo "group-reuse=$(jq -r '.group_reuse != null' <<< "$plan")"
-            echo "group-reuse-skips=$(jq -r '.group_reuse.skips // [] | join(" ")' <<< "$plan")"
+            echo "group-reuse-required=$(jq -r '.group_reuse.required // [] | join(" ")' <<< "$plan")"
             echo "group-reuse-tooling=$(jq -r '.group_reuse.tooling // false' <<< "$plan")"
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
             echo "native=$(jq -r '.native' <<< "$plan")"
@@ -204,7 +204,7 @@ jobs:
             jq -r '.pr_reasons | to_entries[] | "- \(.key): \(.value)"' \
               <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
           fi
-          jq -r '.group_reuse // empty | "\n### Merge group reuse\n\nReused PR run \(.url), attempt \(.attempt), tree \(.tree). Skipped as reused: \(.skips | join(", "))."' \
+          jq -r '.group_reuse // empty | "\n### Merge group reuse\n\nReused PR run \(.url), attempt \(.attempt), tree \(.tree). Still runs \(if (.required | length) == 0 then "no extra jobs" else (.required | join(", ")) end), and every other job rests on that run."' \
             <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-linux-x64 == 'true'
@@ -1433,13 +1433,24 @@ jobs:
           python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" || result=failure
           verdict=$(jq -c --arg result "$result" '.["prior-verdict"] = {result: $result}' <<< "$NEEDS")
           echo "needs=$verdict" >> "$GITHUB_OUTPUT"
+      # A reused merge group must still run only Scope and its extras, and a released label carries a whole verdict.
+      # Listing every other needed job from needs itself keeps a newly added job from failing either verdict.
+      - name: List the jobs a carried verdict covers
+        id: carried-skips
+        if: >-
+          needs.scope.outputs.group-reuse == 'true' ||
+          (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch')
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          REQUIRED: ${{ needs.scope.outputs.group-reuse == 'true' && format('scope {0}', needs.scope.outputs.group-reuse-required) || '' }}
+        run: echo "jobs=$(jq -r --arg required "$REQUIRED" '($required | split(" ")) as $r | keys - $r | join(" ")' <<< "$NEEDS")" >> "$GITHUB_OUTPUT"
       - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
           needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}
           allow-skipped: >-
-            ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && needs.scope.outputs.group-reuse-skips ||
+            ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && steps.carried-skips.outputs.jobs ||
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
-                'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 native-gpu-osx-arm64 gpu-pr terrain-pr tooling-pr' ||
+                steps.carried-skips.outputs.jobs ||
                 needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',

@@ -498,7 +498,7 @@ def check_merge_group_reuse(scratch):
     (stage / 'inventory.json').touch()
     url = 'https://github.com/APKiwiOrg/KhaozEngine/actions/runs/10/attempts/2'
     tree = '2' * 40
-    reused = ['linux', 'water-arm64', 'native-build', 'native-lint', 'native-pack', 'native-smoke',
+    reused = ['linux', 'water-arm64', 'native-build', 'native-physics', 'native-lint', 'native-pack', 'native-smoke',
               'native-smoke-unsupported', 'native-gpu-linux-x64', 'native-gpu-osx-arm64', 'terrain-pr']
 
     def scope_step(full, segments, vouch_routes, *, event_name='merge_group', retained='yes'):
@@ -556,6 +556,7 @@ def check_merge_group_reuse(scratch):
                                    "needs.scope.outputs.group-reuse == 'true') && 'false' ||"), full
     for job, gate in (('linux', "group-reuse != 'true'"), ('water-arm64', "group-reuse != 'true'"),
                       ('terrain-pr', "group-reuse != 'true'"), ('native-build', "native == 'true'"),
+                      ('native-physics', "needs.native-build.result != 'skipped'"),
                       ('native-lint', "native == 'true'"), ('native-pack', "native == 'true'"),
                       ('native-smoke', 'needs: [scope, native-pack]'),
                       ('native-smoke-unsupported', 'needs: [scope, native-pack]'),

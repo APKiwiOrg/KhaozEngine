@@ -193,7 +193,10 @@ census proof exercises their refusal to pack a census build.
 
 Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
 and unsupported RID smokes. Each build tests the linked C ABI and the managed loader against its
-native artifact. The shipping recipe lives under `native/` and is part of the stage identity.
+native artifact. On Linux and Windows the long physics suites then run in their own job against the
+uploaded stage, so the jobs that wait for the stage start sooner. macOS runs them in its build, because
+few hosted macOS jobs can run at once and a second one waits for a runner. The shipping recipe lives
+under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 
 Linux product builds stage a verified host part when they include a physics test or a test project
@@ -312,7 +315,7 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
 `scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product,
-ARM64 water, native build, lint, package, smoke and native GPU jobs and the terrain call are reused.
+ARM64 water, native build and physics, lint, package, smoke and native GPU jobs and the terrain call are reused.
 A selected GPU route calls `cross-platform-gpu.yml` with `legs: metal-native`, which runs the Metal
 full suite in its four shards on the retained `osx-arm64` stage that Scope resolves for the tree. A
 selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`

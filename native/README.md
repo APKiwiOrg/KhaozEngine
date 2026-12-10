@@ -1274,9 +1274,12 @@ refusal also runs against the staged shipping library. The capture replay uses S
 dummy driver, which supports relative mouse mode.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Every listed project runs against the job's staged shipping library.
-Each native RID job runs its selected projects against the staged shipping library.
-It sets `KE_NATIVE_TESTS=1` and uses the filter
+project path per line. Each RID's native build runs the listed projects against its staged shipping
+library. On Linux and Windows a path followed by `physics` runs in the `native-physics` job instead,
+against the uploaded stage. Use the label for long physics suites, because every job that needs the
+stage waits for the native build. Leave it off a suite that needs test-only fixtures, which the stage
+omits, or references Render3D, whose shaders the second job would compile again.
+Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The staged Jolt canary must pass. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan

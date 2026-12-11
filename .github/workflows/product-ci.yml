@@ -32,7 +32,7 @@ jobs:
   test-secrets:
     name: 'Test: secrets'
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:

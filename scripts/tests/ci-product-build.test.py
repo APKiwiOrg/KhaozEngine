@@ -480,6 +480,7 @@ def check_secret_scan():
     scan = workflow_job(workflow, 'test-secrets')
     assert not re.search(r'^    (if|needs):', scan, re.M), scan
     assert re.search(r'^    runs-on: ubuntu-26\.04$', scan, re.M), scan
+    assert re.search(r'^    timeout-minutes: 20$', scan, re.M), scan
     assert re.search(r'^    permissions:\n      contents: read\n    steps:', scan, re.M), scan
     assert re.search(r'^      - uses: actions/checkout@[0-9a-f]{40} .*\n'
                      r'        with:\n          fetch-depth: 0\n          persist-credentials: false$', scan, re.M), scan

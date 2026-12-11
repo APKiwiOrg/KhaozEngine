@@ -478,7 +478,10 @@ def workflow_job(workflow, job):
 def check_secret_scan():
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     scan = workflow_job(workflow, 'test-secrets')
-    assert not re.search(r'^    (if|needs):', scan, re.M), scan
+    # A label removal carries the prior verdict for the same head, so the scan skips only there, like Scope.
+    scope_if = re.search(r'^    if: (.*)$', workflow_job(workflow, 'scope'), re.M).group(1)
+    assert re.findall(r'^    if: (.*)$', scan, re.M) == [scope_if], scan
+    assert not re.search(r'^    needs:', scan, re.M), scan
     assert re.search(r'^    runs-on: ubuntu-26\.04$', scan, re.M), scan
     assert re.search(r'^    timeout-minutes: 20$', scan, re.M), scan
     assert re.search(r'^    permissions:\n      contents: read\n    steps:', scan, re.M), scan
@@ -490,7 +493,9 @@ def check_secret_scan():
     needs = re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', ')
     assert 'test-secrets' in needs, needs
     skip_policy = finish.split('          allow-skipped:', 1)[1].split('          full:', 1)[0]
-    assert 'test-secrets' not in skip_policy and 'Test: secrets' not in skip_policy, skip_policy
+    carried = re.search(r"'(scope [a-z0-9 -]+)'", skip_policy).group(1)
+    assert 'test-secrets' in carried.split(), carried
+    assert 'test-secrets' not in skip_policy.replace(carried, '') and 'Test: secrets' not in skip_policy, skip_policy
 
 
 def check_merge_group_reuse(scratch):

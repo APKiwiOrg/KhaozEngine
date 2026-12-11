@@ -30,6 +30,7 @@ permissions:
 
 jobs:
   test-secrets:
+    if: github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch'
     name: 'Test: secrets'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -1452,7 +1453,7 @@ jobs:
           allow-skipped: >-
             ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && needs.scope.outputs.group-reuse-skips ||
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
-                'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 native-gpu-osx-arm64 gpu-pr terrain-pr tooling-pr' ||
+                'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 native-gpu-osx-arm64 gpu-pr terrain-pr tooling-pr test-secrets' ||
                 needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',

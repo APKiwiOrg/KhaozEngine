@@ -469,7 +469,10 @@ manual path and publishes. See [CI selection and release design](design/CI-SELEC
 The whole-tree convention checks are `scripts/check-dashes.sh`, `scripts/check-prose.sh`,
 `scripts/check-file-size.sh`, `scripts/check-agent-instructions.sh`, `scripts/check-scratch.sh`,
 `scripts/check-home-paths.sh` and `scripts/check-fp-control-tests.sh`, each run with `--tree`. The pre-commit hook
-runs the staged checks.
+runs the staged checks and scans the index with gitleaks so a credential can be caught before it
+enters Git history. Install gitleaks on macOS with `brew install gitleaks`. The hook refuses commits
+on macOS without it. On other platforms it warns and leaves the scan to Product CI.
+See [Repository secret scanning](SECURITY-BASELINE.md#repository-secret-scanning) for handling findings.
 The home-path guard checks added staged lines by default and all tracked text with `--tree`, including
 escaped Windows paths and memory project identifiers. Use repo-relative paths, or `~/` for paths
 outside the repo. Generic `runner`, `Shared` and angle-bracket placeholder names pass. Exceptional

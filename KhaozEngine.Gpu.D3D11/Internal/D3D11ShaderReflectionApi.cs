@@ -10,7 +10,7 @@ using Vortice.Direct3D11.Shader;
 namespace KhaozEngine.Gpu.D3D11.Internal;
 
 [SupportedOSPlatform("windows")]
-internal sealed class D3D11ShaderReflectionApi : ID3D11ShaderReflectionApi
+internal sealed class D3D11ShaderReflectionApi : ID3D11ShaderReflectionApi // gitleaks:allow The match is a shader reflection interface name.
 {
     CompilerObservation? _compiler;
     sealed record CompilerObservation(string Description, ImmutableArray<GpuDiagnosticFailure> Failures);

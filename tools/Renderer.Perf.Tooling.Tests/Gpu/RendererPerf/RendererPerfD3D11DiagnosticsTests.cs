@@ -88,7 +88,7 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
         Assert.False(new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false).Invocations);
     }
 
-    internal sealed class ReflectionApi : ID3D11ShaderReflectionApi
+    internal sealed class ReflectionApi : ID3D11ShaderReflectionApi // gitleaks:allow The match is a shader reflection interface name.
     {
         internal int Reads;
         internal Exception? Failure;

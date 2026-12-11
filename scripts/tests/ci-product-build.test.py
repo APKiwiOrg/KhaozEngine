@@ -475,6 +475,23 @@ def workflow_job(workflow, job):
     return workflow.split(f'\n  {job}:\n', 1)[1].split('\n\n  ', 1)[0]
 
 
+def check_secret_scan():
+    workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
+    scan = workflow_job(workflow, 'test-secrets')
+    assert not re.search(r'^    (if|needs):', scan, re.M), scan
+    assert re.search(r'^    runs-on: ubuntu-26\.04$', scan, re.M), scan
+    assert re.search(r'^    permissions:\n      contents: read\n    steps:', scan, re.M), scan
+    assert re.search(r'^      - uses: actions/checkout@[0-9a-f]{40} .*\n'
+                     r'        with:\n          fetch-depth: 0\n          persist-credentials: false$', scan, re.M), scan
+    assert re.search(r'^      - uses: APKiwiOrg/ci-workflows/\.github/actions/ci-secret-scan@[0-9a-f]{40} ', scan, re.M), scan
+
+    finish = workflow_job(workflow, 'ci-passed')
+    needs = re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', ')
+    assert 'test-secrets' in needs, needs
+    skip_policy = finish.split('          allow-skipped:', 1)[1].split('          full:', 1)[0]
+    assert 'test-secrets' not in skip_policy and 'Test: secrets' not in skip_policy, skip_policy
+
+
 def check_merge_group_reuse(scratch):
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     step = workflow.split('      - name: Resolve build and test roots\n', 1)[1].split('\n      - uses: ', 1)[0]
@@ -892,6 +909,7 @@ def main():
     check_tooling_and_census_routes(matcher, rules)
     check_resolver_checkout_history()
     check_native_reference_growth(matcher, rules, manifest)
+    check_secret_scan()
 
     for path in ('README.md', 'docs/CONTRIBUTOR-RULES.md'):
         assert matcher.select(rules, [path])[:2] == (False, []), path

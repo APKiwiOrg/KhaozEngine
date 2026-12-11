@@ -107,7 +107,7 @@ public sealed class ReportRedactorTests
     public void Provider_tokens_are_masked()
     {
         Assert.Equal(Mask, NoHome.Redact("ghp_" + new string('a', 36)));
-        Assert.Equal("key " + Mask + " end", NoHome.Redact("key AKIAABCDEFGHIJKLMNOP end"));
+        Assert.Equal("key " + Mask + " end", NoHome.Redact("key AKIAABCDEFGHIJKLMNOP end")); // gitleaks:allow The synthetic access key exercises redaction.
         Assert.Equal(Mask, NoHome.Redact("xoxb-1234567890-abcdef"));
         Assert.Equal(Mask, NoHome.Redact("sk-" + new string('Z', 24)));
         Assert.Equal(Mask, NoHome.Redact("github_pat_" + new string('1', 22)));
@@ -117,7 +117,7 @@ public sealed class ReportRedactorTests
     public void Pem_block_is_masked()
     {
         const string pem =
-            "-----BEGIN RSA PRIVATE KEY-----\n" +
+            "-----BEGIN RSA PRIVATE KEY-----\n" + // gitleaks:allow The truncated PEM fixture exercises multiline redaction.
             "MIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n" +
             "KUpRKfFLfRYC9AIKjbJTWit+CqvjWYzvQwECAwEAAQ==\n" +
             "-----END RSA PRIVATE KEY-----";
@@ -125,7 +125,7 @@ public sealed class ReportRedactorTests
         Assert.Equal("key:\n" + Mask + "\ndone", NoHome.Redact("key:\n" + pem + "\ndone"));
         Assert.Equal(
             Mask,
-            NoHome.Redact("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"));
+            NoHome.Redact("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----")); // gitleaks:allow The tiny PEM fixture exercises redaction between newlines.
     }
 
     [Fact]
@@ -303,12 +303,12 @@ public sealed class ReportRedactorTests
             "https://x/cb?code=abc123#state",
             "?TOKEN=a&Signature=b&api_key=c&id_token=d&refresh_token=e&client_secret=f&password=g",
             "?signature&sig=&key=?k",
-            "key AKIAABCDEFGHIJKLMNOP end",
+            "key AKIAABCDEFGHIJKLMNOP end", // gitleaks:allow The synthetic access key exercises redaction idempotence.
             "ghp_" + new string('a', 36),
             "xoxb-1234567890-abcdef",
             "sk-" + new string('Z', 24) + " sk-short",
             "github_pat_" + new string('1', 22),
-            "key:\n-----BEGIN RSA PRIVATE KEY-----\nMIIBOg+/=\n-----END RSA PRIVATE KEY-----\ndone",
+            "key:\n-----BEGIN RSA PRIVATE KEY-----\nMIIBOg+/=\n-----END RSA PRIVATE KEY-----\ndone", // gitleaks:allow The dummy PEM block exercises redaction idempotence.
             "-----BEGIN PRIVATE KEY-----A-----END PRIVATE KEY",
             "Loaded 12 tiles in 3.2 ms from /Users/anna with tokenizer=fast",
             Repeat("password=", 2_000),

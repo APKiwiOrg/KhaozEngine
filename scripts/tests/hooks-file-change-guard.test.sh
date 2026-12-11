@@ -84,6 +84,44 @@ for test_name in check-agent-instructions hooks-file-change-guard hooks-filesize
   if grep -q "scripts/tests/$test_name.test.sh" "$ROOT/.github/workflows/ci.yml"; then ok; else bad "CI $test_name test registration"; fi
 done
 
+HOOK_BIN="$TMPROOT/hook-bin"
+mkdir "$HOOK_BIN"
+ln -s "$(command -v git)" "$HOOK_BIN/git"
+ln -s "$(command -v grep)" "$HOOK_BIN/grep"
+HOOK_SHELL=$(command -v sh)
+cat > "$HOOK_BIN/uname" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$HOOK_OS"
+EOF
+chmod +x "$HOOK_BIN/uname"
+
+expect_pre_commit() {
+  label=$1 os=$2 scanner_exit=$3 expected=$4
+  rc=0
+  out=$(cd "$FIXTURE" && PATH="$HOOK_BIN" HOOK_OS="$os" GITLEAKS_EXIT="$scanner_exit" \
+    GITLEAKS_ARGS="$TMPROOT/gitleaks-args" "$HOOK_SHELL" "$ROOT/.githooks/pre-commit" 2>&1) || rc=$?
+  if [ "$rc" -eq "$expected" ]; then ok; else bad "$label expected exit $expected, got $rc"; fi
+}
+
+expect_pre_commit "pre-commit requires gitleaks on macOS" Darwin 0 1
+case "$out" in *"brew install gitleaks"*) ok ;; *) bad "macOS gitleaks install hint" ;; esac
+expect_pre_commit "pre-commit allows other platforms without gitleaks" Linux 0 0
+case "$out" in *"warning:"*"CI scans the full Git history"*) ok ;; *) bad "missing gitleaks warning" ;; esac
+
+cat > "$HOOK_BIN/gitleaks" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$GITLEAKS_ARGS"
+exit "$GITLEAKS_EXIT"
+EOF
+chmod +x "$HOOK_BIN/gitleaks"
+expect_pre_commit "pre-commit accepts a clean scan" Darwin 0 0
+if [ "$(cat "$TMPROOT/gitleaks-args")" = 'git --pre-commit --staged --redact --no-banner --verbose' ]; then
+  ok
+else
+  bad "pre-commit scans the index with findings redacted"
+fi
+expect_pre_commit "pre-commit refuses a failed scan" Linux 1 1
+
 payload_codex() {
   jq -n --arg command "$1" '{tool_name:"apply_patch",tool_input:{command:$command}}'
 }

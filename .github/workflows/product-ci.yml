@@ -29,6 +29,19 @@ permissions:
   contents: read
 
 jobs:
+  test-secrets:
+    name: 'Test: secrets'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-secret-scan@f976db62de5f33425430f53d5bac92b369ef7a0b # ci-workflows main
+
   scope:
     if: github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch'
     name: Scope
@@ -1393,7 +1406,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
+    needs: [test-secrets, scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5

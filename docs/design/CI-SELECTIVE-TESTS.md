@@ -191,6 +191,11 @@ The Linux `Test: tooling` stage runs the script and hook fixtures on full runs a
 reach their inputs. Package wrappers and their shared policy scripts force a full run because the
 census proof exercises their refusal to pack a census build.
 
+`Test: secrets` scans the full checkout history with gitleaks on every Product CI run. It runs
+independently of scope and prior-verdict reuse because the same tree can have different histories.
+`CI passed` requires the scan to succeed. See
+[Repository secret scanning](../SECURITY-BASELINE.md#repository-secret-scanning) for handling findings.
+
 Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
 and unsupported RID smokes. Each build tests the linked C ABI and the managed loader against its
 native artifact. The shipping recipe lives under `native/` and is part of the stage identity.

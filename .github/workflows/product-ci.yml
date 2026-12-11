@@ -186,7 +186,14 @@ jobs:
               fi
             elif jq -e '.group_reuse != null' <<< "$plan" > /dev/null; then
               echo "reuse=false"
-              jq -r --arg reason "$SCOPE_REASON" '.group_reuse | "reason=\($reason). Reused PR run \(.url) (attempt \(.attempt)) for tree \(.tree). Runs \([if .metal then "the full Metal suite" else empty end, if .tooling then "the macOS tooling headless row" else empty end] | if length == 0 then "no extra jobs" else join(" and ") end)."' <<< "$plan"
+              jq -r --arg reason "$SCOPE_REASON" '
+                .group_reuse | [
+                  "Test: secrets",
+                  (if .metal then "the full Metal suite" else empty end),
+                  (if .tooling then "the macOS renderer tooling row" else empty end)
+                ] as $lanes
+                | "reason=\($reason). Reused PR run \(.url) (attempt \(.attempt)) for tree \(.tree). Runs \($lanes | join(", "))."
+              ' <<< "$plan"
             else
               echo "reuse=false"
               counts=$(jq -r '"\(.build_roots | length) build roots, \(.test_roots | length) test roots, \(.outside_roots | length) outside roots"' <<< "$plan")
@@ -217,7 +224,7 @@ jobs:
             jq -r '.pr_reasons | to_entries[] | "- \(.key): \(.value)"' \
               <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
           fi
-          jq -r '.group_reuse // empty | "\n### Merge group reuse\n\nReused PR run \(.url), attempt \(.attempt), tree \(.tree). Skipped as reused: \(.skips | join(", "))."' \
+          jq -r '.group_reuse // empty | "\n### Merge group reuse\n\nReused PR run \(.url), attempt \(.attempt), tree \(.tree). Skipped as reused: \(.skips | join(", ")). Test: secrets runs on every group."' \
             <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-linux-x64 == 'true'

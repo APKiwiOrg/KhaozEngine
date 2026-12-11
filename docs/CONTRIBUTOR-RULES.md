@@ -313,8 +313,9 @@ merge group check in the PR timeline. Fix the failure or resolve the timeout, wa
 checks, then enqueue again.
 
 A merge group whose tree and base match a same-repository PR run that passed every route the group
-selects reuses that run. Product CI then runs only the full Metal suite and the macOS renderer tooling
-row, and foliage and Windows console run nothing. A fork PR, a held route the group selects, a
+selects reuses that run. `Test: secrets` scans history on every Product CI run, including a reused tree.
+The full Metal suite and the macOS renderer tooling row run when their routes are selected. Foliage
+and Windows console skip their test jobs on reuse. A fork PR, a held route the group selects, a
 fallback full scope, a newer failed attempt, a retained-stage miss or any lookup failure runs the group
 in full. The rules are in
 [Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).

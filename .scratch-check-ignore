@@ -1,2 +1,0 @@
-# Gitleaks fingerprints identify committed diffs, including paths since removed from the tree.
-.gitleaksignore

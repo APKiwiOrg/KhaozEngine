@@ -545,6 +545,7 @@ def check_merge_group_reuse(scratch):
     assert (temp / 'physics-retained/qualification/osx-arm64.json').is_file()
     for text in (outputs['reason'], summary):
         assert url in text and tree in text and 'attempt 2' in text, text
+        assert 'Test: secrets' in text, text
 
     for case, arguments, options in (
         ('stage miss', (True, [], full_routes), {'retained': 'no'}),
@@ -559,9 +560,11 @@ def check_merge_group_reuse(scratch):
     outputs, _, _ = scope_step(False, ['render'], ['gpu'])
     assert outputs['group-reuse'] == 'true' and outputs['group-reuse-tooling'] == 'false', outputs
     assert outputs['group-reuse-skips'].split() == [*reused, 'tooling-pr'], outputs
-    outputs, _, _ = scope_step(False, ['audio'], [])
+    outputs, summary, _ = scope_step(False, ['audio'], [])
     assert outputs['group-reuse'] == 'true' and outputs['retained-proof'] == 'false', outputs
     assert outputs['group-reuse-skips'].split() == [*reused, 'gpu-pr', 'tooling-pr'], outputs
+    assert 'Runs Test: secrets.' in outputs['reason'], outputs
+    assert 'Test: secrets' in summary, summary
 
     finish = workflow_job(workflow, 'ci-passed')
     needs = set(re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', '))

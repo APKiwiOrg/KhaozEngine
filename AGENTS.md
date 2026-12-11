@@ -157,9 +157,10 @@ the rest alone.
   program state under docs/programs/.
 - Specs, plans, subagent ledgers, briefs, reports, receipts and sourced scripts are work files. They live in
   the work folder `~/.local/share/agent-work/<repo>/<key>/` from the moment they are written, never only in
-  `/tmp` or a worktree. They are never committed, and no tracked file names a file inside `docs/superpowers/`
-  or `.superpowers/`, whatever a skill says. `scripts/check-scratch.sh` enforces this. Regenerable output
-  such as captures, frames, CI downloads and logs goes in `/tmp/<repo>-<key>/` with mode 0700. Details are in
+  `/tmp` or a worktree. Keep them out of Git. `scripts/check-scratch.sh` rejects tracked references to files
+  inside `docs/superpowers/` or `.superpowers/`. Complete fingerprints in the root `.gitleaksignore` may
+  name paths from historical commits. Regenerable output such as captures, frames, CI downloads and logs
+  goes in `/tmp/<repo>-<key>/` with mode 0700. Details are in
   [docs/programs/README.md](docs/programs/README.md).
 - A branch is not done until the docs describe its behaviour and every ruling, reason or gotcha from its
   plan that still applies is in a doc or in the program's decisions in force.

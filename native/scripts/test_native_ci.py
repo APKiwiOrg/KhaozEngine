@@ -450,16 +450,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, [case], skipped=case), suite)
 
-    def test_worlddata_requires_both_math_cases_in_the_managed_run(self):
+    def test_worlddata_requires_math_and_terrain_cases_in_the_managed_run(self):
         run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
         project = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
         abi = [
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip",
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         ]
-        math_cases = [
+        worlddata_cases = [
             "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
             "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+            "KhaozEngine.Tests.WorldData.TerrainTraceTests.TerrainTraceMatchesGolden",
         ]
 
         def write_report(args, **kwargs):
@@ -469,11 +470,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
         with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
             root = Path(temp)
-            for missing in math_cases:
-                names = abi + [case for case in math_cases if case != missing]
+            for missing in worlddata_cases:
+                names = abi + [case for case in worlddata_cases if case != missing]
                 with self.subTest(missing=missing), self.assertRaises(ValueError):
                     run_managed([project], root, root)
-            names = abi + math_cases
+            names = abi + worlddata_cases
             run_managed([project], root, root)
 
     def test_portable_trig_witnesses_must_appear_in_the_registered_project_results(self):
@@ -499,6 +500,24 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                         runner["run_managed_tests"]([project], root, root)
                 names = cases
                 runner["run_managed_tests"]([project], root, root)
+
+    def test_every_registered_managed_project_runs_in_one_product_job(self):
+        managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            registry = root / "native/ci/managed-tests.txt"
+            registry.parent.mkdir(parents=True)
+            registry.write_text("Quick.Tests/Quick.Tests.csproj\nLong.Tests/Long.Tests.csproj physics\n")
+            self.assertEqual(managed(root, "build"), ["Quick.Tests/Quick.Tests.csproj"])
+            self.assertEqual(managed(root, "physics"), ["Long.Tests/Long.Tests.csproj"])
+            self.assertEqual(len(managed(root)), 2)
+            registry.write_text("Long.Tests/Long.Tests.csproj phsyics\n")
+            with self.assertRaises(ValueError):
+                managed(root)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        for job, expected in (("native-build", ["build", "physics"]), ("native-physics", ["physics"])):
+            commands = re.findall(r"run-managed-tests\.py (.+)", self.workflow_job(workflow, job))
+            self.assertEqual([command.partition(" --job ")[2] or "build" for command in commands], expected)
 
     def test_showcase_registration_requires_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
@@ -583,8 +602,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         verdict = self.workflow_job(workflow, "ci-passed")
         needs = re.search(r"^    needs: \[([^\]]*)\]$", verdict, re.M)[1].split(", ")
         self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "ci-passed"))
-        unlabeled = re.search(r"'(scope [a-z0-9 -]+)'", verdict)[1].split()
-        self.assertEqual(sorted(unlabeled), sorted(needs))
+        released = re.search(r"'ci/gpu-by-dispatch'\) &&\s+(\S+) \|\|", verdict)
+        self.assertEqual(released[1], "steps.carried-skips.outputs.jobs")
 
     def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

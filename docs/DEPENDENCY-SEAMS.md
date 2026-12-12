@@ -1196,14 +1196,17 @@ R9 input, R10 complete verbs and R11 actual import remain separate gates.
 The selectable [`worlddata` domain](../native/README.md#world-data-domain) exposes document leases,
 changes and product stamps to other native domains through
 [`khaoz/worlddata/read.hpp`](../native/src/worlddata/include/khaoz/worlddata/read.hpp).
-The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h) and
-[`worldmath`](../native/include/khaoz/khaoz_worldmath.h) areas are its C ABI.
+The renderer reads terrain chunk samples through this C++ interface.
+The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
+[`worldmath`](../native/include/khaoz/khaoz_worldmath.h) and
+[`terrain`](../native/include/khaoz/khaoz_terrain.h) areas are its C ABI.
+`KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling and document edits.
 CORE-MATH, yyjson and fast_float are vendored in the native build.
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 `KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
-references MapDoc and TileWorld for their production JSON options in the managed fixture oracle.
+references MapDoc and TileWorld for their production JSON options and Terrain for public sampling parity.
 
 ### Optional native map rendering
 

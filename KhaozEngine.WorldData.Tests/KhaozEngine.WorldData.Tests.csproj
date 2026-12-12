@@ -7,12 +7,14 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="../native/tests/fixtures/json/*" Link="Fixtures/json/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/terrain/*" Link="Fixtures/terrain/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Goldens/math.trace.sha256" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
+    <ProjectReference Include="../KhaozEngine.Terrain/KhaozEngine.Terrain.csproj" />
     <ProjectReference Include="../KhaozEngine.MapDoc/KhaozEngine.MapDoc.csproj" />
     <ProjectReference Include="../KhaozEngine.TileWorld/KhaozEngine.TileWorld.csproj" />
   </ItemGroup>

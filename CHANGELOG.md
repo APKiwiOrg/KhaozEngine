@@ -12,6 +12,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   The renamed `check-native-fp-scope.py` and
   `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
   and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
+- `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
+  ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
 - Tile placement, collision box and collider orientations, steep material checks, and rendered steep-band
   and triplanar cosines use correctly rounded trigonometry across all four supported RIDs.
   `KhaozEngine.TileWorld` now loads `khaoz_native`.
@@ -102,7 +104,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 27 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 28 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)

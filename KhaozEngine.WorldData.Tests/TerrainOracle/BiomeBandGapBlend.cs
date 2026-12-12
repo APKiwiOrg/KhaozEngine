@@ -1,8 +1,7 @@
 using System;
 
-namespace KhaozEngine.Terrain
+namespace KhaozEngine.Tests.WorldData.TerrainOracle
 {
-    /// <summary>The two band shares used when no ordinary band blend covers a world Z coordinate.</summary>
     internal readonly struct BiomeBandGapBlend
     {
         BiomeBandGapBlend(int firstBand, float firstWeight, int secondBand, float secondWeight, int dominantBand)
@@ -19,9 +18,6 @@ namespace KhaozEngine.Terrain
         public int SecondBand { get; }
         public float SecondWeight { get; }
         public int DominantBand { get; }
-
-        /// <summary>Blends between the nearest effective support edges. A missing side uses the nearest band
-        /// alone. Equal shares choose the earlier band in the source array.</summary>
         public static BiomeBandGapBlend At(ReadOnlySpan<BiomeBand> bands, float blend, float z)
         {
             int left = -1, right = -1;

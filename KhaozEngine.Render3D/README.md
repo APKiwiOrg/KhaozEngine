@@ -32,6 +32,9 @@ slot and generation. The facade supplies main-pass visibility using the scene's 
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
 Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
+Native rigid draws support clustered point lights through both HDR and LDR. An enabled point-shadow
+request still receives the feature refusal. `PointLightClusters` reports the last recorded grid on
+either renderer.
 Prepare packs shader upload images for the native ABI's [packed image diagnostics](../native/README.md#render-domain).
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,

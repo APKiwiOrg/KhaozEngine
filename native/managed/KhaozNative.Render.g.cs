@@ -114,6 +114,8 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES = 9,
     KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10,
     KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11,
+    KHAOZ_RENDER_BLOCK_POINT_LIGHTS = 12,
+    KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -335,6 +337,139 @@ internal partial struct khaoz_render_shadow_diagnostics
     {
         public int e0;
     }
+}
+
+internal enum khaoz_render_point_light_flags
+{
+    KHAOZ_RENDER_POINT_LIGHT_ANCHORED = ((int)(1U << 0)),
+}
+
+internal enum khaoz_render_point_shadow_mode
+{
+    KHAOZ_RENDER_POINT_SHADOW_NONE = 0,
+    KHAOZ_RENDER_POINT_SHADOW_STATIC = 1,
+    KHAOZ_RENDER_POINT_SHADOW_DYNAMIC = 2,
+}
+
+internal partial struct khaoz_render_point_light
+{
+    [NativeTypeName("float[4]")]
+    public _position_radius_e__FixedBuffer position_radius;
+
+    [NativeTypeName("float[4]")]
+    public _color_intensity_e__FixedBuffer color_intensity;
+
+    [NativeTypeName("int64_t")]
+    public long anchor_x;
+
+    [NativeTypeName("int64_t")]
+    public long anchor_y;
+
+    [NativeTypeName("int64_t")]
+    public long anchor_z;
+
+    [NativeTypeName("int64_t")]
+    public long shadow_key;
+
+    [NativeTypeName("float[3]")]
+    public _exclusion_min_e__FixedBuffer exclusion_min;
+
+    [NativeTypeName("float[3]")]
+    public _exclusion_max_e__FixedBuffer exclusion_max;
+
+    public float near_radius;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint shadow_mode;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(4)]
+    public partial struct _position_radius_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _color_intensity_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _exclusion_min_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _exclusion_max_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_point_cluster_view
+{
+    [NativeTypeName("float[16]")]
+    public _inverse_raster_view_projection_e__FixedBuffer inverse_raster_view_projection;
+
+    [NativeTypeName("float[3]")]
+    public _camera_forward_e__FixedBuffer camera_forward;
+
+    [NativeTypeName("uint32_t")]
+    public uint has_inverse;
+
+    [NativeTypeName("uint32_t")]
+    public uint fused_transforms;
+
+    [NativeTypeName("uint32_t")]
+    public uint shadows_enabled;
+
+    [InlineArray(16)]
+    public partial struct _inverse_raster_view_projection_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _camera_forward_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal enum khaoz_render_point_cluster_projection
+{
+    KHAOZ_RENDER_POINT_CLUSTER_INVALID = 0,
+    KHAOZ_RENDER_POINT_CLUSTER_ORTHOGRAPHIC = 1,
+    KHAOZ_RENDER_POINT_CLUSTER_PERSPECTIVE = 2,
+}
+
+internal partial struct khaoz_render_point_cluster_diagnostics
+{
+    [NativeTypeName("uint32_t")]
+    public uint submitted_light_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint cluster_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint light_reference_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint overflowed_cluster_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint projection;
+
+    public float near_depth;
+
+    public float far_depth;
 }
 
 internal partial struct khaoz_render_renderer_desc
@@ -762,6 +897,8 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_STARFIELD = 6,
     KHAOZ_RENDER_IMAGE_DISPLAY_VIEW_PROJECTION = 7,
     KHAOZ_RENDER_IMAGE_DISPLAY_LINES = 8,
+    KHAOZ_RENDER_IMAGE_POINT_LIGHTS = 9,
+    KHAOZ_RENDER_IMAGE_POINT_CLUSTERS = 10,
 }
 
 internal enum khaoz_render_diagnostic_kind
@@ -770,6 +907,7 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE = 2,
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL = 3,
     KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS = 5,
 }
 
 internal partial struct khaoz_render_prepare_results

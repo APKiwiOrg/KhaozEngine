@@ -1,5 +1,6 @@
 #pragma once
 
+#include "frame_math.hpp"
 #include "khaoz/khaoz_render.h"
 
 #include <array>
@@ -7,13 +8,9 @@
 
 namespace khaoz::render {
 
-using cascade_vec = std::array<float, 3>;
+using cascade_vec = frame_vec3;
 using cascade_matrix = std::array<float, 16>;
 inline constexpr cascade_matrix cascade_matrix_identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-
-cascade_vec operator+(cascade_vec a, cascade_vec b) noexcept;
-cascade_vec operator-(cascade_vec a, cascade_vec b) noexcept;
-cascade_vec operator*(cascade_vec vector, float scale) noexcept;
 
 float cascade_length(cascade_vec vector) noexcept;
 cascade_vec cascade_transform(cascade_vec point, const cascade_matrix& matrix, bool fused) noexcept;

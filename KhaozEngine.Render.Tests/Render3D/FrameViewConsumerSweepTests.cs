@@ -130,6 +130,8 @@ public sealed class FrameViewConsumerSweepTests
             "native capture dependency acquisition and renderer cascade fitting share this frozen domain"),
         new("Scene3D.NativeDirectionalShadows.cs", "NativeShadowMath.Write(", 1, Snapshot + @"\.ViewProjection\b",
             CpuForbidden, "native shadow packet unprojection uses the unjittered render-space camera"),
+        new("Scene3D.NativePointLights.cs", "GpuClip.Correct(", 1, Snapshot + @"\.JitteredViewProjection\b",
+            RasterForbidden, "the native cluster view uses the backend-corrected raster matrix"),
         new(ManagedRecorder, "_model.SetFrameUniforms(", 1, @"\bvp\b", RasterForbidden,
             "the frame block the model, splat, tile ground, foliage and skinned pipelines rasterise with"),
         new(ManagedRecorder, "RecordWaterCausticsAndLightClusters(", 1, @"\bvp\b", RasterForbidden,

@@ -134,6 +134,19 @@ P2_DIRECTIONAL_SHADOW_CASES = {
 COMBINED_RENDERER_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.MsaaPreservesDirectionalShadows(samples: 4)',
 }
+P2_POINT_LIGHT_CASES = {
+    f"KhaozEngine.Tests.Gpu.NativePointLightTests.{case}(hdr: {hdr})"
+    for case in (
+        "SmallQueuesMatchManagedLightingAndClearOnBegin",
+        "RigidClustersMatchAcrossGrowthOrbitOverflowAndFallback",
+    )
+    for hdr in ("True", "False")
+} | {
+    "KhaozEngine.Tests.Gpu.NativePointLightTests.AnchoredLocalLightsMatchTheManagedUploadAtLargeOrigins"
+    "(coordinate: 16777216)",
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowRequestsStillRefuseAfterPointLightAdmission"
+    "(mode: Dynamic)",
+}
 REQUIRED = {
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
@@ -525,7 +538,7 @@ REQUIRED = {
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES
-                                  | COMBINED_RENDERER_CASES
+                                  | P2_POINT_LIGHT_CASES | COMBINED_RENDERER_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

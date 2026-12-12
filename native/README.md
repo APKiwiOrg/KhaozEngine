@@ -788,6 +788,12 @@ The native packet registry defines accepted kinds and their shapes. The managed 
 the version 1 blocks in wire order.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
 
+Frames with point lights carry the submission-ordered 104-byte light rows and an 88-byte cluster
+view. Anchored positions and exclusion bounds stay local to signed integer anchors. The cluster
+view carries the managed inverse of the backend-corrected raster view-projection and the runtime's
+fused-arithmetic policy. An absent inverse or invalid grid selects the complete submitted light list.
+An enabled point-shadow request requires feature 17 and receives the unported-feature refusal.
+
 Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
 record count and an FNV-1a digest of the blocks in table order. For each block, the digest hashes
 the 32-bit little-endian kind and byte size followed by the payload. Offsets, gaps and revisions
@@ -810,6 +816,12 @@ mips when requested, then blits to the host framebuffer. Display lines blend ove
 GPU recordings retain the internal resources they use until completion, including when a target
 generation changes.
 
+Before the opaque pass, native recording uploads the used cluster prefix and the complete light
+records at offset zero. Set 0 bindings 1 and 2 feed the 48-byte records and the 16 × 9 × 24 grid.
+Growth publishes the new light record buffer before material sets refresh. Headers follow Z, Y, X
+order and hold the offset and count for indices in submission order. A cluster above 64 lights
+stores header 255 and uses the full light list. Empty queues skip both uploads and disable the grid.
+
 `khaoz_render_copy_packed_image` is a diagnostic on the creating thread. It copies one CPU image
 from the last successful prepare. Pass a null destination and zero capacity to query its size.
 An inactive image has size zero. A short destination returns the capacity refusal, the image
@@ -822,7 +834,9 @@ creating thread. A null destination and zero capacity query the size. A known ki
 in that record has size zero. Before any successful record the call reports `FRAME_NOT_RECORDED`.
 After recording it refuses unknown kinds, and a short destination reports the requested kind and
 the required and supplied byte counts. The scene raster sample count is one little-endian
-`uint32_t` from the target generation used by the last successful record.
+`uint32_t` from the target generation used by the last successful record. Point cluster diagnostics
+report the submitted count, stored or accepted references, overflow count, projection and depth
+range. The prepared point image kinds expose the record bytes and padded cluster prefix.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live

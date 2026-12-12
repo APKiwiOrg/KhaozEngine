@@ -19,6 +19,8 @@ class rigid_resources {
     [[nodiscard]] gfx::layout_handle layout(const program_table& programs);
     [[nodiscard]] std::span<const gfx::layout_element> layout_elements() const noexcept { return elements_; }
     [[nodiscard]] gfx::buffer_handle frame_uniform() const;
+    [[nodiscard]] gfx::buffer_handle initial_point_lights() const;
+    [[nodiscard]] gfx::buffer_handle point_clusters() const;
     [[nodiscard]] gfx::sampler_handle point_sampler() const;
     [[nodiscard]] gfx::sampler_handle linear_sampler() const;
     [[nodiscard]] gfx::texture_handle placeholder(uint32_t binding) const;

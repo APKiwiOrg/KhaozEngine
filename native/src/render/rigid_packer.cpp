@@ -1,5 +1,7 @@
 #include "frame_packers.hpp"
 
+#include "frame_math.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -15,10 +17,6 @@ khaoz_render_rigid_instance read_instance(std::span<const std::byte> records, st
     khaoz_render_rigid_instance instance{};
     std::memcpy(&instance, records.subspan(index * stride, stride).data(), stride);
     return instance;
-}
-
-float anchor_relative(int64_t anchor, float origin, float local) noexcept {
-    return static_cast<float>((static_cast<double>(anchor) - static_cast<double>(origin)) + static_cast<double>(local));
 }
 
 rigid_image pack_instance(const khaoz_render_rigid_instance& source, const khaoz_render_frame_view& view, float cutoff,

@@ -173,6 +173,7 @@ public sealed class NativeRendererPackedImageTests(ITestOutputHelper output)
             KHAOZ_RENDER_IMAGE_STARFIELD => Starfield ? 32 : 0,
             KHAOZ_RENDER_IMAGE_DISPLAY_VIEW_PROJECTION => LineVertices > 0 ? 64 : 0,
             KHAOZ_RENDER_IMAGE_DISPLAY_LINES => LineVertices * 28,
+            KHAOZ_RENDER_IMAGE_POINT_LIGHTS or KHAOZ_RENDER_IMAGE_POINT_CLUSTERS => 0,
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
         };
     }

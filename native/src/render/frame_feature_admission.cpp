@@ -12,6 +12,14 @@ namespace {
 
 constexpr std::array frame_feature_rules{
     frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_POINT_LIGHTS,
+        .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.point_lights.records.empty(); },
+        .producer = "Point light records and clusters"},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_POINT_SHADOWS,
+        .implied_by =
+            [](const prepared_frame& frame) noexcept { return frame.images.point_lights.requests_point_shadows; }},
+    frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_KEY_SHADOW_MAP,
         .implied_by =
             [](const prepared_frame& frame) noexcept { return frame.shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP; },

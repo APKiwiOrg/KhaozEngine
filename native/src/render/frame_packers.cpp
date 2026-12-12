@@ -123,6 +123,12 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
     case KHAOZ_RENDER_IMAGE_DISPLAY_LINES:
         bytes = std::as_bytes(std::span{display_lines});
         return true;
+    case KHAOZ_RENDER_IMAGE_POINT_LIGHTS:
+        bytes = std::as_bytes(std::span{point_lights.records});
+        return true;
+    case KHAOZ_RENDER_IMAGE_POINT_CLUSTERS:
+        bytes = std::as_bytes(point_lights.clusters.image());
+        return true;
     default:
         return false;
     }

@@ -208,6 +208,53 @@ public sealed class NativeFramePacketTests
     }
 
     [Fact]
+    public void PointLightRowsCarryAnchoredShadowRequestsInSubmissionOrder()
+    {
+        var writer = new NativeFramePacketWriter();
+        var view = MakeView();
+        var output = new NativeFrameViewInputs(0, 0, 640, 360, 640, 360, Vector3.Zero, false, 0);
+        Vector3 local = new(.25f, 2f, -.375f);
+        var shadow = LightShadow.Static(-42, .5f).WithExclusionBox(-Vector3.One, Vector3.One);
+        ModelRenderer.PointLightData[] submitted =
+        [
+            new() { PosRadius = new(1, 2, 3, 4), ColorIntensity = new(.5f, .25f, 1, 2) },
+            new() { PosRadius = new(16777216, 2, 0, 5), ColorIntensity = new(0, .25f, .5f, 3),
+                Anchor = new RenderAnchor(16777217, -9, 12), LocalPosition = local, LocalShadow = shadow },
+        ];
+        var cluster = new khaoz_render_point_cluster_view { has_inverse = 1, fused_transforms = 1, shadows_enabled = 1 };
+        cluster.camera_forward[2] = -1;
+        cluster.inverse_raster_view_projection[0] = -2;
+
+        var packet = writer.Write(in view, in output, [], out ulong digest, lights: submitted, pointClusterView: in cluster);
+        var stream = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_POINT_LIGHTS);
+        var clusterBlock = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW);
+        Assert.Equal((2u, 104u, 208u), (stream.count, stream.stride, stream.size));
+        Assert.Equal((1u, 88u), (clusterBlock.count, clusterBlock.stride));
+        var lights = MemoryMarshal.Cast<byte, khaoz_render_point_light>(packet.Slice((int)stream.offset, (int)stream.size));
+        Assert.Equal(submitted[0].PosRadius, MemoryMarshal.Read<Vector4>(MemoryMarshal.AsBytes<float>(lights[0].position_radius)));
+        Assert.Equal(submitted[0].ColorIntensity, MemoryMarshal.Read<Vector4>(MemoryMarshal.AsBytes<float>(lights[0].color_intensity)));
+        Assert.Equal(0u, lights[0].flags);
+        Assert.Equal(new Vector4(local, 5), MemoryMarshal.Read<Vector4>(MemoryMarshal.AsBytes<float>(lights[1].position_radius)));
+        Assert.Equal((16777217L, -9L, 12L), (lights[1].anchor_x, lights[1].anchor_y, lights[1].anchor_z));
+        Assert.Equal(1u, lights[1].flags);
+        Assert.Equal(-42L, lights[1].shadow_key);
+        Assert.Equal((uint)LightShadowMode.Static, lights[1].shadow_mode);
+        Assert.Equal(.5f, lights[1].near_radius);
+        Assert.Equal(shadow.ExclusionMin, MemoryMarshal.Read<Vector3>(MemoryMarshal.AsBytes<float>(lights[1].exclusion_min)));
+        Assert.Equal(shadow.ExclusionMax, MemoryMarshal.Read<Vector3>(MemoryMarshal.AsBytes<float>(lights[1].exclusion_max)));
+        var packedView = MemoryMarshal.Read<khaoz_render_point_cluster_view>(packet[(int)clusterBlock.offset..]);
+        Assert.Equal(1u, packedView.has_inverse);
+        Assert.Equal(1u, packedView.shadows_enabled);
+        Assert.Equal(1u, packedView.fused_transforms);
+        Assert.Equal(-2f, packedView.inverse_raster_view_projection[0]);
+        Assert.Equal(-1f, packedView.camera_forward[2]);
+
+        Array.Reverse(submitted);
+        writer.Write(in view, in output, [], out ulong reversed, lights: submitted, pointClusterView: in cluster);
+        Assert.NotEqual(digest, reversed);
+    }
+
+    [Fact]
     public void WarmWriterAllocatesNoManagedBytes()
     {
         var writer = new NativeFramePacketWriter();

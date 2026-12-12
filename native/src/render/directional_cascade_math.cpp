@@ -9,34 +9,9 @@
 namespace khaoz::render {
 namespace {
 
-using vector4 = std::array<float, 4>;
-
-float dot(cascade_vec a, cascade_vec b) noexcept { return (a[0] * b[0] + a[1] * b[1]) + (a[2] * b[2] + 0.0F); }
-
-cascade_vec cross(cascade_vec a, cascade_vec b) noexcept {
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-}
-
 cascade_vec read_vec(std::span<const float> lanes) noexcept { return {lanes[0], lanes[1], lanes[2]}; }
 
-cascade_vec divide(cascade_vec vector, float divisor) noexcept {
-    return {vector[0] / divisor, vector[1] / divisor, vector[2] / divisor};
-}
-
-cascade_vec normalize(cascade_vec vector) noexcept { return divide(vector, cascade_length(vector)); }
-
-vector4 transform(vector4 point, const cascade_matrix& matrix, bool fused) noexcept {
-    // System.Numerics MultiplyAddEstimate uses the caller runtime's FMA support.
-    vector4 result{};
-    for (std::size_t lane = 0; lane < result.size(); ++lane) {
-        float value = matrix[lane] * point[0];
-        for (std::size_t row = 1; row < point.size(); ++row)
-            value = fused ? std::fma(matrix[row * 4 + lane], point[row], value)
-                          : matrix[row * 4 + lane] * point[row] + value;
-        result[lane] = value;
-    }
-    return result;
-}
+cascade_vec normalize(cascade_vec vector) noexcept { return vector / cascade_length(vector); }
 
 cascade_matrix multiply(const cascade_matrix& left, const cascade_matrix& right, bool fused) noexcept {
     cascade_matrix result{};
@@ -146,14 +121,6 @@ slice_sphere slice_bounds(const std::array<cascade_vec, 8>& corners, float near,
 
 } // namespace
 
-cascade_vec operator+(cascade_vec a, cascade_vec b) noexcept { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
-
-cascade_vec operator-(cascade_vec a, cascade_vec b) noexcept { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
-
-cascade_vec operator*(cascade_vec vector, float scale) noexcept {
-    return {vector[0] * scale, vector[1] * scale, vector[2] * scale};
-}
-
 float cascade_length(cascade_vec vector) noexcept { return std::sqrt(dot(vector, vector)); }
 
 cascade_vec cascade_transform(cascade_vec point, const cascade_matrix& matrix, bool fused) noexcept {
@@ -203,7 +170,7 @@ cascade_frustum_corners(const khaoz_render_shadow_settings& settings) noexcept {
                       inv, fused);
         if (std::abs(point[3]) < 1e-9F)
             return std::nullopt;
-        corners[i] = divide(read_vec(point), point[3]);
+        corners[i] = read_vec(point) / point[3];
     }
     return corners;
 }

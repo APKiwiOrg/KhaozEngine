@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.MapDoc;
@@ -142,6 +143,17 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 scene.Post.Quality.AntiAliasing = AntiAliasing.Msaa(4, postFxaa: true);
             }
         }, (_, _) => { }, shadows: null, filter);
+    }
+
+    [Trait("NativeRendererGpu", "Required")]
+    [Trait("GpuCandidate", "Required")]
+    [NativeRendererCandidateTheory]
+    [InlineData(LightShadowMode.Dynamic)]
+    public void PointShadowRequestsStillRefuseAfterPointLightAdmission(LightShadowMode mode)
+    {
+        VerifyRefusal(64, 48, (scene, _) => scene.Post.Quality.Shadows.PointShadows.Enabled = true,
+            (scene, _) => scene.AddLight(Vector3.UnitY, Color.White, 3f, 1f, new LightShadow(mode, 0)),
+            shadows: null, Feature.PointShadows);
     }
 
     static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,

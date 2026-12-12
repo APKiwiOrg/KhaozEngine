@@ -18,6 +18,8 @@ public sealed partial class Scene3D
         KHAOZ_RENDER_IMAGE_STARFIELD => _starfield.UniformBuffer,
         KHAOZ_RENDER_IMAGE_DISPLAY_VIEW_PROJECTION => _lines.ViewProjectionBuffer,
         KHAOZ_RENDER_IMAGE_DISPLAY_LINES => _lines.VertexBuffer,
+        KHAOZ_RENDER_IMAGE_POINT_LIGHTS => _model.PointLightBuffer,
+        KHAOZ_RENDER_IMAGE_POINT_CLUSTERS => _model.PointLightClusterBuffer,
         _ => null,
     };
 }

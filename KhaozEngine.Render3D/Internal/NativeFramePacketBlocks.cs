@@ -13,13 +13,16 @@ internal sealed unsafe class NativeFramePacketBlocks
 {
     internal readonly ref struct Inputs(in FrameView view, in NativeFrameViewInputs viewport,
         ReadOnlySpan<NativeRigidDraw> draws, in NativeFrameSettings settings, NativeFrameFeatures features,
-        ReadOnlySpan<LineRenderer.LineVertex> lines)
+        ReadOnlySpan<LineRenderer.LineVertex> lines, ReadOnlySpan<ModelRenderer.PointLightData> lights,
+        in khaoz_render_point_cluster_view pointClusterView)
     {
         internal readonly ref readonly FrameView View = ref view;
         internal readonly ref readonly NativeFrameViewInputs Viewport = ref viewport;
         internal readonly ref readonly NativeFrameSettings Settings = ref settings;
         internal readonly ReadOnlySpan<NativeRigidDraw> Draws = draws;
         internal readonly ReadOnlySpan<LineRenderer.LineVertex> Lines = lines;
+        internal readonly ReadOnlySpan<ModelRenderer.PointLightData> Lights = lights;
+        internal readonly ref readonly khaoz_render_point_cluster_view PointClusterView = ref pointClusterView;
         internal readonly NativeFrameFeatures Features = features;
     }
 
@@ -61,6 +64,13 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_shadow_capture>(KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.ShadowCapture),
             present: static (in Inputs input) => input.Settings.ShadowCapture.count != 0),
+        Block.Of<khaoz_render_point_light>(KHAOZ_RENDER_BLOCK_POINT_LIGHTS,
+            static (Span<byte> bytes, in Inputs input) => NativePointLightPacket.Write(bytes, input.Lights),
+            count: static (in Inputs input) => input.Lights.Length,
+            present: static (in Inputs input) => !input.Lights.IsEmpty),
+        Block.Of<khaoz_render_point_cluster_view>(KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.PointClusterView),
+            present: static (in Inputs input) => !input.Lights.IsEmpty),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

@@ -41,7 +41,8 @@ public sealed partial class Scene3D
         var inputs = FramePacketInputs(width, height);
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
-            features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest);
+            features, CollectionsMarshal.AsSpan(_lineVerts), out ulong digest, CollectionsMarshal.AsSpan(_lights),
+            CaptureNativePointClusterView());
         LastManagedPacketDigest = digest;
     }
 
@@ -75,7 +76,8 @@ public sealed partial class Scene3D
         var inputs = FramePacketInputs(width, height);
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
-            features, CollectionsMarshal.AsSpan(_lineVerts));
+            features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
+            CaptureNativePointClusterView());
         _cameraCutRequested = false;
         _framePrepared = true;
     }
@@ -110,7 +112,7 @@ public sealed partial class Scene3D
         LastFoliageStats = new(_foliagePatchTests, 0, 0, 0, 0);
         PublishNativeShadowDiagnostics();
         PointShadowedLights = 0;
-        PointLightClusters = _model.PointLightClusterDiagnostics(0);
+        PublishNativePointLightDiagnostics();
         WaterVolumeClusters = default;
     }
 }

@@ -13,6 +13,7 @@ namespace khaoz::render {
 struct recorded_frame_diagnostics;
 
 static_assert(sizeof(khaoz_render_shadow_diagnostics) == 48);
+static_assert(sizeof(khaoz_render_point_cluster_diagnostics) == 28);
 
 struct recorded_diagnostic_reader {
     uint32_t kind;
@@ -47,6 +48,7 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS>,
     {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
      [](const recorded_frame_diagnostics& diagnostics) noexcept {
          return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.scene_raster_samples, 1})};

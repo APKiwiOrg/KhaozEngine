@@ -3,6 +3,7 @@
 #include "directional_shadow_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "p4_output_passes.hpp"
+#include "point_light_pass.hpp"
 
 namespace khaoz::render {
 namespace {
@@ -15,6 +16,7 @@ pass_list production_passes(directional_shadow_pass*& shadows) {
     auto shadow = std::make_unique<directional_shadow_pass>(buffers);
     shadows = shadow.get();
     passes.push_back(std::move(shadow));
+    passes.push_back(std::make_unique<point_light_pass>());
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
     passes.push_back(std::make_unique<p1_starfield>());

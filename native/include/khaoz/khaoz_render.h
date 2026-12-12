@@ -126,7 +126,9 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS = 8,
     KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES = 9,
     KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10,
-    KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11
+    KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11,
+    KHAOZ_RENDER_BLOCK_POINT_LIGHTS = 12,
+    KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13
 };
 
 enum khaoz_render_rigid_flags {
@@ -213,6 +215,55 @@ typedef struct khaoz_render_shadow_diagnostics {
     int32_t rigid_span_counts[KHAOZ_RENDER_MAX_CASCADES];
     int32_t cascade_caster_counts[KHAOZ_RENDER_MAX_CASCADES];
 } khaoz_render_shadow_diagnostics;
+
+enum khaoz_render_point_light_flags { KHAOZ_RENDER_POINT_LIGHT_ANCHORED = 1u << 0u };
+
+enum khaoz_render_point_shadow_mode {
+    KHAOZ_RENDER_POINT_SHADOW_NONE = 0,
+    KHAOZ_RENDER_POINT_SHADOW_STATIC = 1,
+    KHAOZ_RENDER_POINT_SHADOW_DYNAMIC = 2
+};
+
+/* Position and exclusion corners are absolute, or local to the signed integer anchor when flagged. */
+typedef struct khaoz_render_point_light {
+    float position_radius[4];
+    float color_intensity[4];
+    int64_t anchor_x;
+    int64_t anchor_y;
+    int64_t anchor_z;
+    int64_t shadow_key;
+    float exclusion_min[3];
+    float exclusion_max[3];
+    float near_radius;
+    uint32_t flags;
+    uint32_t shadow_mode;
+    uint32_t reserved;
+} khaoz_render_point_light;
+
+/* Inverse of the backend-corrected raster view-projection. An absent inverse selects complete-list fallback. */
+typedef struct khaoz_render_point_cluster_view {
+    float inverse_raster_view_projection[16];
+    float camera_forward[3];
+    uint32_t has_inverse;
+    uint32_t fused_transforms;
+    uint32_t shadows_enabled;
+} khaoz_render_point_cluster_view;
+
+enum khaoz_render_point_cluster_projection {
+    KHAOZ_RENDER_POINT_CLUSTER_INVALID = 0,
+    KHAOZ_RENDER_POINT_CLUSTER_ORTHOGRAPHIC = 1,
+    KHAOZ_RENDER_POINT_CLUSTER_PERSPECTIVE = 2
+};
+
+typedef struct khaoz_render_point_cluster_diagnostics {
+    uint32_t submitted_light_count;
+    uint32_t cluster_count;
+    uint32_t light_reference_count;
+    uint32_t overflowed_cluster_count;
+    uint32_t projection;
+    float near_depth;
+    float far_depth;
+} khaoz_render_point_cluster_diagnostics;
 
 typedef struct khaoz_render_renderer_desc {
     uint32_t size;
@@ -367,7 +418,9 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_FINAL = 5,
     KHAOZ_RENDER_IMAGE_STARFIELD = 6,
     KHAOZ_RENDER_IMAGE_DISPLAY_VIEW_PROJECTION = 7,
-    KHAOZ_RENDER_IMAGE_DISPLAY_LINES = 8
+    KHAOZ_RENDER_IMAGE_DISPLAY_LINES = 8,
+    KHAOZ_RENDER_IMAGE_POINT_LIGHTS = 9,
+    KHAOZ_RENDER_IMAGE_POINT_CLUSTERS = 10
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -375,7 +428,8 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE = 2,
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL = 3,
     /* One uint32_t with the allocated scene raster attachment sample count. */
-    KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4
+    KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS = 5
 };
 
 typedef struct khaoz_render_prepare_results {
@@ -545,6 +599,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* Shadow effective_mode KHAOZ_RENDER_SHADOW_MAP implies KeyShadowMap (14). Native supports it when */
 /* resolution is at least 256, cascade_count is 1 to 4, their product fits in uint32_t, and the */
 /* optional shadow capture count is at most 4. */
+/* A nonempty point-light block implies PointLights (16). With point shadows enabled in the cluster-view */
+/* block, a nonzero shadow mode implies PointShadows (17), which native refuses. */
 /* Temporal render_scale sets the target size. The caller declares the Temporal feature when it runs. */
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */

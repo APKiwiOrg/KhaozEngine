@@ -805,7 +805,7 @@ from that attempt. It checks each artifact ID and transport digest against its s
 producer's job log. It compares the assembled stage with the pack job's inventory and validates
 the uploaded `KhaozEngine.Native` nupkg and archive receipt against that stage. The cumulative
 pack runs once in a clean snapshot of the same commit with an explicit private `KHAOZENGINE_FEED`.
-Use the same .NET SDK as the pack job to reproduce the Native package contents.
+Use the same .NET SDK as the pack job to reproduce the overlapping package contents.
 
 The output publishes only after all checks pass. It contains one nupkg per engine package at
 the pinned version, the four-RID `inventory.json` and a `manifest.json`. The manifest records
@@ -815,11 +815,18 @@ artifact's upload job, ID and transport digest, and the ID, version, filename, S
 origin of every nupkg. The Native entry uses the uploaded Product CI bytes. Managed entries
 come from the cumulative pack and have no separate upload IDs.
 
-The manifest also records both Native nupkg digests. If their ZIP bytes differ, the producer
-compares the uncompressed contents by entry path. It accepts byte differences in the ZIP
-container when every entry and its contents match. It refuses differences in members or their
-contents. The GPU adapters must both pin the exact Native version, and every in-engine
-dependency must be present at the feed's version.
+Manifest schema 2 records the uploaded and cumulative-pack nupkg digests and comparison
+outcomes for Native, Physics and Physics.Jolt under `package_comparisons`. If the ZIP bytes
+differ, the producer compares the uncompressed contents by entry path. It accepts ZIP
+container differences when every entry and its contents match. It refuses differences in
+members or their contents. Physics and Physics.Jolt in the feed come from the cumulative
+pack, with their Product CI digests retained in the comparison records.
+
+The feed requires the Metal and Vulkan adapters, Gpu, Windowing, Render3D, the packaged Jolt
+smoke root and their engine dependency packages even when no produced nuspec names one of
+those packages. The required set is declared in the producer. Each required package must
+carry its named managed assembly under `lib/net10.0/`. The GPU adapters must both pin
+the exact Native version, and every in-engine dependency must be present at the feed's version.
 
 On refusal, the command exits 21 and writes a final JSON diagnostic with `reason` and
 `identifiers` to stderr. A wrong attempt (`KHAOZ_FEED_WRONG_ATTEMPT`), mixed run
@@ -828,8 +835,10 @@ tree (`KHAOZ_FEED_STALE_TREE`) identifies the selected and observed provenance. 
 (`KHAOZ_FEED_WRONG_RID`), partial stage (`KHAOZ_FEED_PARTIAL_STAGE`) and extra assets
 (`KHAOZ_FEED_EXTRA_ASSETS`) identify the affected RIDs, jobs or paths. A same-version
 substitution (`KHAOZ_FEED_SAME_VERSION_SUBSTITUTION`) identifies the package, archive digests
-and differing members when the repack contents differ. An existing output path is refused
-with `KHAOZ_FEED_OUTPUT_EXISTS`.
+and differing members when the repack contents differ. Missing required packages or
+assemblies report `KHAOZ_FEED_MISSING_ASSETS`. An output inside the checkout or either
+`local-feed` reports `KHAOZ_FEED_PRIVATE_FEED`. An existing output path reports
+`KHAOZ_FEED_OUTPUT_EXISTS`.
 
 ### Vulkan provider comparison
 

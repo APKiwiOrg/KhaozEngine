@@ -28,6 +28,25 @@ REPOSITORY = "APKiwiOrg/KhaozEngine"
 NATIVE = "KhaozEngine.Native"
 ADAPTERS = ("KhaozEngine.Gpu.Metal", "KhaozEngine.Gpu.Vulkan")
 PHYSICS = ("KhaozEngine.Physics", "KhaozEngine.Physics.Jolt")
+DESKTOP_DEPENDENCIES = {
+    NATIVE: (),
+    PHYSICS[0]: (),
+    PHYSICS[1]: (PHYSICS[0], NATIVE),
+    "KhaozEngine.Collision": (),
+    "KhaozEngine.Diagnostics": (),
+    "KhaozEngine.Gpu": ("KhaozEngine.Diagnostics", "KhaozEngine.Primitives"),
+    "KhaozEngine.Gpu.D3D11": ("KhaozEngine.Diagnostics", "KhaozEngine.Gpu"),
+    **{adapter: ("KhaozEngine.Diagnostics", "KhaozEngine.Gpu", NATIVE) for adapter in ADAPTERS},
+    "KhaozEngine.Imaging": ("KhaozEngine.Primitives",),
+    "KhaozEngine.Platform": (),
+    "KhaozEngine.Primitives": (),
+    "KhaozEngine.Render2D": ("KhaozEngine.Gpu", "KhaozEngine.Imaging", NATIVE,
+                             "KhaozEngine.Primitives", "KhaozEngine.Windowing"),
+    "KhaozEngine.Render3D": ("KhaozEngine.Collision", "KhaozEngine.Diagnostics", "KhaozEngine.Gpu", NATIVE,
+                             PHYSICS[0], "KhaozEngine.Primitives", "KhaozEngine.Render2D", "KhaozEngine.Windowing"),
+    "KhaozEngine.Windowing": ("KhaozEngine.Gpu", "KhaozEngine.Gpu.D3D11", *ADAPTERS, NATIVE,
+                              "KhaozEngine.Platform", "KhaozEngine.Primitives"),
+}
 PACKAGE_JOB = "Package: native"
 PACKAGE_ARTIFACT = "khaoz-native-package"
 PARTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
@@ -37,7 +56,6 @@ TEST_JOBS = ("Scope", "Linux x64 product", "macOS ARM64 water", "Test: native-li
              *(f"Test: native-smoke-{rid}" for rid in LIBRARIES))
 TARGET_RID = "linux-arm64"
 TARGET_PART = f"khaoz-native-stage-{TARGET_RID}"
-NATIVE_DLL = "lib/net10.0/KhaozEngine.Native.dll"
 
 
 def git(repo, *args):
@@ -62,6 +80,10 @@ def filename(package):
     return f"{package}.{VERSION}.nupkg"
 
 
+def managed_asset(package):
+    return f"lib/net10.0/{package}.dll"
+
+
 def package_files(package, source, stage, dependencies):
     metadata = ET.Element("metadata")
     for name, text in (("id", package), ("version", VERSION), ("authors", "Fixture"),
@@ -75,7 +97,7 @@ def package_files(package, source, stage, dependencies):
     nuspec = ET.Element("package")
     nuspec.append(metadata)
     files = {f"{package}.nuspec": ET.tostring(nuspec), "README.md": b"Qualification fixture",
-             f"lib/net10.0/{package}.dll": b"fixture assembly"}
+             managed_asset(package): b"fixture assembly"}
     if package == NATIVE:
         files.update({"lib/net10.0/KhaozEngine.Native.xml": b"<doc/>",
                       "_rels/.rels": b"<Relationships/>", "[Content_Types].xml": b"<Types/>",
@@ -127,12 +149,11 @@ class ProductFixture:
         (self.repo / "Directory.Build.props").write_text(
             f"<Project>\n<PropertyGroup>\n<KhaozEngineVersion>{VERSION}</KhaozEngineVersion>\n"
             "</PropertyGroup>\n</Project>\n")
-        (self.repo / ".gitignore").write_text("local-feed/\n")
+        (self.repo / ".gitignore").write_text("local-feed/\nignored-output/\n")
         self.commit()
         self.hosted_receipt({
             name: package_files(name, self.source, self.stage, dependencies)
-            for name, dependencies in ((NATIVE, ()), (PHYSICS[0], ()), (PHYSICS[1], (PHYSICS[0], NATIVE)),
-                                       *((adapter, (NATIVE,)) for adapter in ADAPTERS))
+            for name, dependencies in DESKTOP_DEPENDENCIES.items()
         })
 
     def hosted_receipt(self, packages):
@@ -151,8 +172,20 @@ class ProductFixture:
         (self.package / "receipt.json").write_text(json.dumps(
             {"archive": native.name, "sha256": sha256(native), "source": self.source}))
 
+    def change_repack(self, package, *, assembly=None):
+        path = self.repack / filename(package)
+        with ZipFile(path) as archive:
+            files = {name: archive.read(name) for name in archive.namelist()}
+        asset = managed_asset(package)
+        if assembly is None:
+            del files[asset]
+        else:
+            files[asset] = assembly
+        write_archive(path, files)
+
     def serve(self, fault):
         jobs, responses = [], {}
+        self.uploads = {}
         commit = self.source["commit"]
         expected = {"id": RUN, "head_sha": commit, "head_branch": BRANCH, "event": "workflow_dispatch",
                     "path": ".github/workflows/product-ci.yml", "status": "completed", "conclusion": "success"}
@@ -194,6 +227,7 @@ class ProductFixture:
             transport = self.artifacts / f"{artifact_id}.zip"
             directory_archive(directory, transport)
             digest = sha256(transport)
+            self.uploads[artifact] = {"job": job_id, "id": artifact_id, "sha256": digest}
             branch = "other-branch" if fault == "wrong-branch" and artifact == TARGET_PART else BRANCH
             responses[f"actions/artifacts/{artifact_id}"] = {
                 "id": artifact_id, "name": artifact, "expired": False, "digest": f"sha256:{digest}",
@@ -218,12 +252,15 @@ class ProductFixture:
         responses[f"actions/runs/{RUN}/attempts/{ATTEMPT}/jobs?per_page=100"] = {
             "total_count": len(jobs), "jobs": jobs}
         (self.artifacts / "responses.json").write_text(json.dumps(responses))
-        if fault == "same-version-substitution":
-            files = package_files(NATIVE, self.source, self.stage, ())
-            files[NATIVE_DLL] = b"another managed assembly with the same identity"
-            write_archive(self.repack / filename(NATIVE), files)
+        if fault in {"same-version-substitution", "managed-substitution"}:
+            package = NATIVE if fault == "same-version-substitution" else PHYSICS[1]
+            self.change_repack(package, assembly=b"another managed assembly with the same identity")
+        if fault == "missing-adapter-dll":
+            self.change_repack(ADAPTERS[0])
+        if fault == "missing-consumer-root":
+            (self.repack / filename("KhaozEngine.Render3D")).unlink()
 
-    def qualify(self, *, real_dotnet=False, attempt=ATTEMPT):
+    def qualify(self, *, real_dotnet=False, attempt=ATTEMPT, output=None):
         if real_dotnet:
             (self.bin / "dotnet").unlink()
         env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
@@ -231,7 +268,7 @@ class ProductFixture:
                "KE_FEED_FIXTURE": str(self.root)}
         return subprocess.run([sys.executable, "-B", "scripts/qualify-desktop-feed.py",
                                "--run", str(RUN), "--attempt", str(attempt), "--branch", BRANCH,
-                               "--output", str(self.root / "output")],
+                               "--output", str(output if output is not None else self.root / "output")],
                               cwd=self.repo, env=env, text=True, capture_output=True)
 
 
@@ -274,7 +311,13 @@ class DesktopFeedTests(unittest.TestCase):
             "stale-tree": ("STALE_TREE", {"rid": TARGET_RID, "actual": {"tree": "d" * 40}}),
             "extra-assets": ("EXTRA_ASSETS", {"extra": ["tools/extra.dll"]}),
             "same-version-substitution": ("SAME_VERSION_SUBSTITUTION", {
-                "id": NATIVE, "version": VERSION, "changed": [NATIVE_DLL]}),
+                "id": NATIVE, "version": VERSION, "changed": [managed_asset(NATIVE)]}),
+            "managed-substitution": ("SAME_VERSION_SUBSTITUTION", {
+                "id": PHYSICS[1], "version": VERSION, "changed": [managed_asset(PHYSICS[1])]}),
+            "missing-adapter-dll": ("MISSING_ASSETS", {
+                "id": ADAPTERS[0], "missing": [managed_asset(ADAPTERS[0])]}),
+            "missing-consumer-root": ("MISSING_ASSETS", {"missing": ["KhaozEngine.Render3D"]}),
+            "checkout-output": ("PRIVATE_FEED", {}),
         }
         for fault, (reason, fields) in cases.items():
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
@@ -282,8 +325,8 @@ class DesktopFeedTests(unittest.TestCase):
                 fixture = ProductFixture(root)
                 fixture.scaffold_fake_pack()
                 fixture.serve(fault)
-                result = fixture.qualify(attempt=ATTEMPT + (fault == "nonexistent-attempt"))
-                output = root / "output"
+                output = fixture.repo / "ignored-output" if fault == "checkout-output" else root / "output"
+                result = fixture.qualify(attempt=ATTEMPT + (fault == "nonexistent-attempt"), output=output)
                 if reason:
                     self.assertEqual(result.returncode, 21, result.stderr)
                     problem = json.loads(result.stderr.splitlines()[-1])
@@ -293,29 +336,49 @@ class DesktopFeedTests(unittest.TestCase):
                         if isinstance(value, dict):
                             actual = {key: actual[key] for key in value}
                         self.assertEqual(actual, value)
+                    identifiers = problem["identifiers"]
+                    if fault in {"mixed-run", "wrong-branch"}:
+                        self.assertEqual(identifiers["job"], fixture.uploads[TARGET_PART]["job"])
+                    if fault in {"same-version-substitution", "managed-substitution"}:
+                        archive = filename(fields["id"])
+                        self.assertEqual(identifiers["product_ci_sha256"], sha256(fixture.package / "feed" / archive))
+                        self.assertEqual(identifiers["repack_sha256"], sha256(fixture.repack / archive))
+                    if fault == "checkout-output":
+                        self.assertEqual(identifiers["output"], str(output.resolve()))
                     self.assertFalse(output.exists())
                     continue
                 self.assertEqual(result.returncode, 0, result.stderr)
                 manifest = json.loads((output / "manifest.json").read_text())
+                self.assertEqual(manifest["schema"], 2)
                 self.assertEqual(manifest["source"], fixture.source)
                 self.assertEqual(manifest["producer"]["run"], RUN)
                 self.assertEqual(manifest["producer"]["attempt"], ATTEMPT)
                 self.assertEqual(set(manifest["producer"]["rid_artifacts"]), set(LIBRARIES))
                 self.assertEqual(manifest["inventory_sha256"], sha256(output / "inventory.json"))
                 self.assertEqual(read_inventory(output), read_inventory(fixture.stage))
-                self.assertEqual({entry["id"] for entry in manifest["packages"]}, {NATIVE, *PHYSICS, *ADAPTERS})
+                self.assertEqual({entry["id"] for entry in manifest["packages"]}, set(DESKTOP_DEPENDENCIES))
                 self.assertEqual({item.name for item in output.iterdir()},
-                                 {"manifest.json", "inventory.json", *(filename(id) for id in (NATIVE, *PHYSICS, *ADAPTERS))})
+                                 {"manifest.json", "inventory.json", *(filename(id) for id in DESKTOP_DEPENDENCIES)})
                 for entry in manifest["packages"]:
                     self.assertEqual(entry["version"], VERSION)
                     self.assertEqual(entry["sha256"], sha256(output / entry["archive"]))
-                native = output / filename(NATIVE)
-                self.assertEqual(sha256(native), sha256(fixture.package / "feed" / native.name))
-                self.assertNotEqual(sha256(native), sha256(fixture.repack / native.name))
-                self.assertEqual(manifest["native_repack"]["comparison"], "identical-content")
+                    hosted = entry["id"] == NATIVE
+                    self.assertEqual(entry["origin"], "product-ci" if hosted else "cumulative-pack")
+                    directory = fixture.package / "feed" if hosted else fixture.repack
+                    self.assertEqual(entry["sha256"], sha256(directory / entry["archive"]))
+                comparisons = manifest["package_comparisons"]
+                self.assertEqual(set(comparisons), {NATIVE, *PHYSICS})
+                for id in (NATIVE, *PHYSICS):
+                    archive = filename(id)
+                    self.assertEqual(comparisons[id], {
+                        "comparison": "identical-content",
+                        "product_ci_sha256": sha256(fixture.package / "feed" / archive),
+                        "repack_sha256": sha256(fixture.repack / archive),
+                    })
                 again = fixture.qualify()
                 self.assertEqual(again.returncode, 21, again.stderr)
                 self.assertEqual(json.loads(again.stderr.splitlines()[-1])["reason"], "KHAOZ_FEED_OUTPUT_EXISTS")
+                native = output / filename(NATIVE)
                 self.assertEqual(sha256(native), sha256(fixture.package / "feed" / native.name))
 
 

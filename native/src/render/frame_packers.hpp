@@ -38,14 +38,25 @@ struct rigid_image {
 
 static_assert(sizeof(rigid_image) == 128);
 
+struct rigid_shadow_source {
+    std::array<float, 16> transform;
+    std::array<int64_t, 3> anchor;
+    bool anchored;
+    bool casts;
+
+    bool operator==(const rigid_shadow_source&) const = default;
+};
+
 class packed_rigid_instances {
   public:
     void reserve(uint32_t count);
-    void pack(std::span<const std::byte> records, const khaoz_render_frame_view& view, mesh_cutoff_lookup cutoff);
+    void pack(std::span<const std::byte> records, const khaoz_render_frame_view& view, mesh_cutoff_lookup cutoff,
+              bool collect_shadows = false);
 
     std::vector<rigid_run> runs;
     std::vector<rigid_image> images;
     std::vector<uint8_t> main_pass;
+    std::vector<rigid_shadow_source> shadow_sources;
     uint32_t culled_count{};
     uint32_t shadow_only_count{};
 

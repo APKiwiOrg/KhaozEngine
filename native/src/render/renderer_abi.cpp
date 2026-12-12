@@ -1,5 +1,6 @@
 #include "abi/abi_guard.hpp"
 #include "asset_failure.hpp"
+#include "directional_shadow_pass.hpp"
 #include "frame_packet.hpp"
 
 #include "gfx/error.hpp"
@@ -468,6 +469,39 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
             } catch (const khaoz::render::asset_failure& failure) {
                 details.reason = failure.reason;
                 return refuse(refusal, failure.status, details, failure.what());
+            }
+        });
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_render_configure_shadow_layout(khaoz_renderer_token renderer,
+                                                             const khaoz_render_shadow_layout* layout,
+                                                             khaoz_render_refusal* refusal) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        if (refusal != nullptr)
+            *refusal = {};
+        return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
+            if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
+                return status;
+            khaoz_render_refusal details{};
+            details.device = entry.device;
+            details.renderer = renderer;
+            if (layout == nullptr || !khaoz::render::valid_shadow_layout(*layout)) {
+                details.reason = KHAOZ_RENDER_REASON_SHADOW_LAYOUT;
+                if (layout != nullptr) {
+                    details.expected = layout->resolution;
+                    details.actual = layout->cascade_count;
+                }
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                              "The directional shadow layout is invalid");
+            }
+            try {
+                entry.state->recording.configure_shadow_layout(*entry.state, *layout);
+                return KHAOZ_OK;
+            } catch (const khaoz::render::gfx::error& failure) {
+                details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
+                details.descriptor_value = failure.refusal.reason;
+                return refuse(refusal, failure.status, details, "The GPU refused the directional shadow layout");
             }
         });
     });

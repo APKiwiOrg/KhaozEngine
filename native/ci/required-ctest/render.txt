@@ -1,5 +1,6 @@
 render.Abi.Descriptors
 render.Cpu.Packers
+render.Cpu.DirectionalCascades
 render.Device.Lifetime
 render.Device.FramePacket
 render.Device.FrameStorage

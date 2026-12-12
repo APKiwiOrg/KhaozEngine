@@ -98,7 +98,8 @@ namespace KhaozEngine.Render3D
         /// unloaded issues no draw, so draws can sit below this count: see
         /// <see cref="ShadowPassDiagnostics.RigidDrawCalls"/> for the issued-draw number. Diagnostics.</summary>
         public int ShadowCascadeSpanCount(int cascade)
-            => (uint)cascade < (uint)_cascadeCasterSpans.Length ? _cascadeCasterSpans[cascade].Count : 0;
+            => (uint)cascade >= (uint)_cascadeCasterSpans.Length ? 0
+                : _nativeRenderer is not null ? _nativeCascadeSpanCounts[cascade] : _cascadeCasterSpans[cascade].Count;
 
         /// <summary>
         /// Test every caster sphere against every cascade in ONE pass, writing a bitmask per instance (bit

@@ -37,6 +37,7 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class LowSunShadowGoldenTests
     {
         const int W = 480, H = 320;
+        internal ShadowFixtureCapture Capture { get; init; } = ShadowFixtureSnapshots.Capture;
 
         /// <summary>Sun elevation above the horizon. Low enough that a tall caster overruns the near cascade's
         /// <c>2 r sin(e)</c> height budget by a wide margin.</summary>
@@ -117,7 +118,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle floor = default, caster = default;
             var fly = MakeCamera();
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture("low_sun", W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(160f, 0.1f));

@@ -24,6 +24,10 @@ class rigid_resources {
     [[nodiscard]] gfx::texture_handle placeholder(uint32_t binding) const;
     [[nodiscard]] gfx::owned_handle<gfx::object_kind::resource_set>
     create_set(const program_table& programs, gfx::texture_handle albedo, gfx::sampler_handle sampler);
+    [[nodiscard]] gfx::owned_handle<gfx::object_kind::resource_set> create_set(const program_table& programs,
+                                                                               gfx::texture_handle albedo,
+                                                                               gfx::sampler_handle sampler,
+                                                                               const rigid_binding_table& bindings);
 
   private:
     void ensure_layout(const program_table& programs);

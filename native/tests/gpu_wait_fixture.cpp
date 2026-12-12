@@ -137,6 +137,7 @@ bool observe_shader_modes{};
 bool hold_descriptor_allocation{};
 bool descriptor_allocation_entered{};
 bool fail_descriptor_free{};
+bool fail_descriptor_allocation{};
 bool limit_next_pipeline_descriptors{};
 bool limit_pipeline_descriptors{};
 bool hold_compute_recording{};
@@ -602,6 +603,8 @@ VKAPI_ATTR VkResult VKAPI_CALL allocate_descriptors(VkDevice device, const VkDes
                                                     VkDescriptorSet* sets) {
     {
         std::unique_lock lock(control);
+        if (std::exchange(fail_descriptor_allocation, false))
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
         if (hold_descriptor_allocation) {
             descriptor_allocation_entered = true;
             changed.notify_all();
@@ -668,6 +671,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
         std::lock_guard lock(control);
         fail_next_image_creation = false;
         fail_next_buffer_creation = false;
+        fail_descriptor_allocation = false;
         if (std::exchange(fail_instance_creation, false))
             return VK_ERROR_INITIALIZATION_FAILED;
     }
@@ -1517,6 +1521,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::fail_next_buffer_creation:
         fail_next_buffer_creation = true;
+        break;
+    case gpu_fixture_command::fail_next_descriptor_allocation:
+        fail_descriptor_allocation = true;
         break;
     case gpu_fixture_command::witness_recorded_commands:
         recorded_commands.arm(true);

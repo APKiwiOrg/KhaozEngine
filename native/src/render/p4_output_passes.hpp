@@ -1,0 +1,40 @@
+#pragma once
+
+#include "recording_pass.hpp"
+
+namespace khaoz::render {
+
+inline constexpr recording_target ms_scene_color{std::string_view{"scene.msaa.color"}};
+inline constexpr recording_target ms_scene_normal{std::string_view{"scene.msaa.normal"}};
+inline constexpr recording_target ms_scene_depth_color{std::string_view{"scene.msaa.depth-color"}};
+
+enum class scene_resolve_stage : uint8_t { depth_normal, color };
+
+class p4_scene_resolve final : public recording_pass {
+  public:
+    explicit p4_scene_resolve(scene_resolve_stage stage)
+        : recording_pass(recording_slot::after_opaque), stage_(stage) {}
+
+    [[nodiscard]] pass_access access(const pass_context& context) const override;
+    void prepare(pass_context&) override {}
+    void record(pass_context& context) override;
+    void abandon() noexcept override {}
+
+  private:
+    scene_resolve_stage stage_;
+};
+
+class p4_downsample final : public recording_pass {
+  public:
+    p4_downsample() : recording_pass(recording_slot::final_blit) {}
+
+    [[nodiscard]] pass_access access(const pass_context& context) const override;
+    void prepare(pass_context&) override {}
+    void record(pass_context& context) override;
+    void abandon() noexcept override {}
+};
+
+[[nodiscard]] frame_target final_post_source(const prepared_frame& frame) noexcept;
+[[nodiscard]] std::span<const recording_target> post_source_access(frame_target source) noexcept;
+
+} // namespace khaoz::render

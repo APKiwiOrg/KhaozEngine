@@ -1,5 +1,7 @@
 #include "p1_recording_passes.hpp"
 
+#include "directional_shadow_pass.hpp"
+#include "p4_output_passes.hpp"
 #include "renderer_state.hpp"
 
 #include <algorithm>
@@ -13,8 +15,11 @@ using enum gfx::vertex_format;
 
 constexpr std::array rigid_writes{recording_target{color}, recording_target{normal}, recording_target{depth_color},
                                   recording_target{depth}};
+constexpr std::array ms_rigid_writes{ms_scene_color, ms_scene_normal, ms_scene_depth_color, recording_target{depth}};
 constexpr std::array starfield_reads{recording_target{color}, recording_target{depth}};
 constexpr std::array starfield_writes{recording_target{color}};
+constexpr std::array ms_starfield_reads{ms_scene_color, recording_target{depth}};
+constexpr std::array ms_starfield_writes{ms_scene_color};
 constexpr std::array scene_color{color};
 constexpr std::array rigid_streams{gfx::vertex_stream{64}, gfx::vertex_stream{128, 1}};
 constexpr std::array<gfx::vertex_attribute, 15> rigid_attributes{{
@@ -81,7 +86,12 @@ void p1_frame_upload::abandon() noexcept {
     instances.storage.abandon();
 }
 
-pass_access p1_opaque::access(const pass_context&) const { return {.writes = rigid_writes}; }
+pass_access p1_opaque::access(const pass_context& context) const {
+    const auto& writes = context.targets.layout().key().output.samples > 1 ? ms_rigid_writes : rigid_writes;
+    if (shadows_ != nullptr && has_directional_shadow(context.frame.shadow))
+        return {.reads = directional_shadow_target, .writes = writes};
+    return {.writes = writes};
+}
 
 void p1_opaque::prepare(pass_context& context) {
     const auto& layout = context.targets.layout();
@@ -110,7 +120,13 @@ void p1_opaque::record(pass_context& context) {
     for (uint32_t attachment = 0; attachment < attachment_count; ++attachment)
         commands.clear_color(attachment, {clear[0], clear[1], clear[2], 0.0F});
     commands.clear_depth(1.0F);
-    upload(commands, context.renderer.rigid.frame_uniform(), images.model);
+    if (shadows_ != nullptr && has_directional_shadow(frame.shadow)) {
+        auto model = images.model;
+        std::ranges::copy(shadows_->receivers(), model.begin() + cascade_receiver_offset);
+        upload(commands, context.renderer.rigid.frame_uniform(), model);
+    } else {
+        upload(commands, context.renderer.rigid.frame_uniform(), images.model);
+    }
     commands.set_pipeline(pipeline_->pipeline());
     ++result.recorded_pass_count;
     result.culled_rigid_instance_count = images.rigid.culled_count;
@@ -159,6 +175,8 @@ void p1_opaque::draw_rigid(pass_context& context) const {
 }
 
 pass_access p1_starfield::access(const pass_context& context) const {
+    if (context.targets.layout().key().output.samples > 1)
+        return {ms_starfield_reads, ms_starfield_writes, context.frame.images.has_starfield};
     return {starfield_reads, starfield_writes, context.frame.images.has_starfield};
 }
 

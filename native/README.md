@@ -782,7 +782,8 @@ generation. A stale key keeps its instance row and skips its draws. An early-cul
 from the upload, while its mesh retains its first-seen run position. A main-pass culled row keeps its
 upload slot and breaks the visible draw span. Display lines carry pairs of 28-byte render-relative vertices and use the
 view's unjittered matrix. The post and quality blocks carry lighting, background, tone, edge and
-blit settings. Their producer revisions advance when the corresponding payload bytes change.
+blit settings. Quality carries the frame's resolved sample count, FXAA choice and mip downsample choice.
+Their producer revisions advance when the corresponding payload bytes change.
 The native packet registry defines accepted kinds and their shapes. The managed writer registry emits
 the version 1 blocks in wire order.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
@@ -797,11 +798,17 @@ any GPU commands. The native admission table lists settings that imply a feature
 producer for each supported id. A raw caller must declare requirements the packet settings cannot express.
 Feature id 1 is reserved.
 
-Native recording clears the opaque color, normal, depth color and depth-stencil attachments, then
-draws rigid instances and the optional far-depth starfield. It tonemaps HDR color into ping A and
-runs optional post edges into ping B before blitting to the host framebuffer. Display lines blend
-over the blit. GPU recordings retain the internal resources they use until completion, including
-when a size change replaces their targets and sets.
+Native recording prepares the single-sample directional shadow atlas before the opaque pass. The
+opaque pass clears the scene attachments and draws rigid instances that sample the atlas while
+writing the scene's single-sample or multisample attachments. MSAA resolves raster depth color
+and normals before the optional far-depth starfield, then resolves scene color after the last
+scene color writer. Each resolve allows its
+multisampled color source to be discarded after the last use. Hardware depth stays
+multisampled. HDR runs tonemap into ping A and optional post edges into ping B. LDR skips tonemap
+and reads scene color directly for optional edges into ping A. The final color source generates
+mips when requested, then blits to the host framebuffer. Display lines blend over the blit.
+GPU recordings retain the internal resources they use until completion, including when a target
+generation changes.
 
 `khaoz_render_copy_packed_image` is a diagnostic on the creating thread. It copies one CPU image
 from the last successful prepare. Pass a null destination and zero capacity to query its size.
@@ -814,7 +821,8 @@ use identity clip correction, with Vulkan's negative-height viewport matching Me
 creating thread. A null destination and zero capacity query the size. A known kind with no payload
 in that record has size zero. Before any successful record the call reports `FRAME_NOT_RECORDED`.
 After recording it refuses unknown kinds, and a short destination reports the requested kind and
-the required and supplied byte counts.
+the required and supplied byte counts. The scene raster sample count is one little-endian
+`uint32_t` from the target generation used by the last successful record.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live
@@ -848,7 +856,7 @@ host output description from the renderer descriptor. Each pipeline assembles th
 intervening slot. Draws can bind several sets with their individual slot and dynamic offset.
 
 Viewport targets, framebuffer aliases and resource sets share a generation keyed by size, color and
-depth formats, sample count and optional motion, lit visibility and ambient outputs. Passes request
+depth formats, sample count, mip allocation and optional motion, lit visibility and ambient outputs. Passes request
 framebuffers by attachment handles and sets by name, pipeline layout and bindings. A pass can also
 declare named targets sized from the viewport. Its target descriptions stay fixed for that generation.
 A generation change replaces these resources, and GPU commands retain the previous resources through
@@ -864,6 +872,20 @@ target accesses, preparation and recording in its own type, then joins the pass 
 earlier writer in the same frame. The recorder allocates the shared viewport textures, checks the
 active pass sequence, and prepares pass resources before emitting commands. Pass diagnostics are
 published after all active passes record successfully.
+
+The directional shadow pass fits cascades from the unjittered render-space camera or the fixed
+capture domain in packet block 11. Packet block 4 carries the shadow settings and the camera and
+light inverses computed by the host's numerics runtime. The pass keeps its sampled R32Float atlas
+across frames. A frame-begin layout request commits the atlas and replacement receiver sets
+together, so a failed allocation leaves the previous profile and bindings usable. Raw callers
+apply replacements through `khaoz_render_configure_shadow_layout` before preparing the frame.
+Each cascade uses a column scissor and a 256-byte dynamic uniform slot. Working depth and stencil
+are discarded after an atlas draw. The pass culls casters by cascade, including casters in front of the light near
+plane, and reuses the previous atlas while the fitted matrices and caster signature match.
+The recorder publishes the reuse state after the entire recording succeeds, so a refused
+recording leaves its depth work pending for the retry.
+The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.
+Recorded diagnostics expose the pass decision, per-cascade workload and the two shadow upload images.
 
 Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
@@ -899,9 +921,9 @@ An unknown or stale key resolves to an absent mesh. The recorder skips its draw 
 
 Texture, material and mesh tokens are scoped to their renderer and generation. The host proves
 completion before release, then releases meshes before their materials, and materials before their
-textures. Destroying the renderer drains the device before freeing renderer resources. The P1
-cascade placeholder is a 1x1 sampled R32Float render target. With cascade strength zero, the shader
-returns before sampling it. The shadow phase supplies the full atlas when it enables cascades.
+textures. Destroying the renderer drains the device before freeing renderer resources. The 1x1
+cascade placeholder applies before the directional pass publishes its atlas. With cascade strength
+zero, the shader returns before sampling it.
 
 ## Audio and image domains
 

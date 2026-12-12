@@ -693,6 +693,14 @@ the window when a connected display has a different backing scale.
   library digest and ABI, GPU registry ID, and Metal debug device. Keep the console output with
   the receipt for API validation. An aborted or timed-out run leaves the last failed checkpoint.
 
+For timestamp diagnostics, pass `cpp present-times RECEIPT_DIRECTORY` or use `managed` to compare
+the control. The probe waits for an occlusion-visible window on a screen, then attempts 12 presents
+and records a callback or timeout for each. Add `--validation-off` and unset `MTL_DEBUG_LAYER` to
+compare without API validation. The receipt reports the actual device class and the layer's
+configuration. Acquire and enqueue samples come from AppKit main. A callback away from AppKit main
+carries the latest timestamped owner sample and its own observation time. Display IDs identify
+the screens, and a refresh rate of zero means the display mode supplied no rate.
+
 ### Vulkan window-system qualification
 
 The dispatch-only [window-system probe](../.github/workflows/vulkan-window-system-probe.yml) pins the

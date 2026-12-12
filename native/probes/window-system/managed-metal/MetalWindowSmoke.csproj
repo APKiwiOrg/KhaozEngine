@@ -14,7 +14,7 @@
           Inputs="$(MSBuildProjectDirectory)/CocoaWindowWitness.mm"
           Outputs="$(TargetDir)libcocoa_window_witness.dylib">
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
-          Command="xcrun clang++ -std=c++20 -fobjc-arc -Wall -Wextra -Werror -mmacosx-version-min=15.0 -dynamiclib -framework AppKit -framework Metal -framework QuartzCore CocoaWindowWitness.mm -o &quot;$(TargetDir)libcocoa_window_witness.dylib&quot;" />
+          Command="xcrun clang++ -std=c++20 -fobjc-arc -Wall -Wextra -Werror -mmacosx-version-min=15.0 -dynamiclib -framework AppKit -framework CoreGraphics -framework Metal -framework QuartzCore CocoaWindowWitness.mm -o &quot;$(TargetDir)libcocoa_window_witness.dylib&quot;" />
     <ItemGroup>
       <FileWrites Include="$(TargetDir)libcocoa_window_witness.dylib" />
     </ItemGroup>

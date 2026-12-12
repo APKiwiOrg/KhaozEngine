@@ -1,7 +1,19 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Text.Json.Serialization;
 
 namespace KhaozEngine.Probes.MetalWindow;
+
+[StructLayout(LayoutKind.Sequential)]
+readonly record struct CocoaPresentationState(ulong OcclusionState, double SampledAt, uint Sampled, uint OcclusionVisible,
+    uint HasScreen, uint DisplayId, uint AppActive, uint KeyWindow, uint WindowVisible)
+{
+    internal bool CanObservePresentation => Sampled != 0 && OcclusionVisible != 0 && HasScreen != 0;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+readonly record struct CocoaLayerConfiguration(ulong MaximumDrawableCount, ulong PixelFormat, double RefreshRateHz,
+    uint DisplayId, uint DisplaySyncEnabled, uint FramebufferOnly, uint PresentsWithTransaction, uint Opaque);
 
 [StructLayout(LayoutKind.Sequential)]
 readonly record struct CocoaWindowState(double PointWidth, double PointHeight, double Scale,
@@ -21,7 +33,10 @@ readonly record struct CocoaControlDrain(CocoaWindowState Before, CocoaWindowSta
 
 [StructLayout(LayoutKind.Sequential)]
 readonly record struct CocoaDrawableState(ulong Serial, ulong Drawable, ulong ReportedDrawable, ulong Width, ulong Height,
-    double PresentedTime, uint Called, uint Held, uint Completed, uint DrainReleased, uint Alive)
+    [property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)] double PresentedTime,
+    uint Called, uint Held, uint Completed, uint DrainReleased, uint Alive,
+    CocoaPresentationState AtAcquire = default, CocoaPresentationState AtPresent = default, CocoaPresentationState AtHandler = default,
+    double HandlerObservedAt = 0, uint HandlerOnMainThread = 0)
 {
     internal bool MatchesPresentation => Called != 0 && ReportedDrawable == Drawable;
     internal bool Retired => Completed != 0 && (MatchesPresentation || Alive == 0);
@@ -38,6 +53,8 @@ sealed partial class CocoaWindowWitness : IDisposable
     }
 
     internal CocoaWindowState Window { get { ReadWindow(_handle, out var state); return state; } }
+    internal CocoaPresentationState Presentation { get { ReadWindowPresentation(_handle, out var state); return state; } }
+    internal CocoaLayerConfiguration LayerConfiguration { get { ReadLayerConfiguration(_handle, out var state); return state; } }
     internal CocoaDrawableState Drawable { get { ReadDrawable(_handle, out var state); return state; } }
     internal CocoaControlDrain ControlDrain { get { ReadControlDrain(_handle, out var state); return state; } }
     internal ulong RegistryId => DeviceId(_handle);
@@ -58,6 +75,12 @@ sealed partial class CocoaWindowWitness : IDisposable
 
     [LibraryImport(Library, EntryPoint = "smoke_read_window")]
     private static partial void ReadWindow(nint handle, out CocoaWindowState state);
+
+    [LibraryImport(Library, EntryPoint = "smoke_read_window_presentation")]
+    private static partial void ReadWindowPresentation(nint handle, out CocoaPresentationState state);
+
+    [LibraryImport(Library, EntryPoint = "smoke_read_layer_configuration")]
+    private static partial void ReadLayerConfiguration(nint handle, out CocoaLayerConfiguration state);
 
     [LibraryImport(Library, EntryPoint = "smoke_read_drawable")]
     private static partial void ReadDrawable(nint handle, out CocoaDrawableState state);

@@ -23,7 +23,7 @@ sealed class MetalWindow : IDisposable
     internal IGpuDevice Device => App.GpuDevice;
     internal bool Candidate => Device is CppMetalWindowDevice;
 
-    internal MetalWindow(SmokeReceipt receipt)
+    internal MetalWindow(SmokeReceipt receipt, bool requireDebugDevice = true)
     {
         App = new("Metal window qualification", 320, 240, PresentMode.Vsync, FrameCap.Auto, GpuBackendKind.MetalNative);
         try
@@ -54,7 +54,8 @@ sealed class MetalWindow : IDisposable
             receipt.RegistryId = Witness.RegistryId;
             receipt.DeviceClass = Witness.DeviceClass;
             receipt.DebugDevice = receipt.DeviceClass?.Contains("Debug", StringComparison.Ordinal) == true;
-            Require(receipt.DebugDevice && receipt.RegistryId != 0, "The Cocoa layer did not use a Metal debug device.");
+            if (requireDebugDevice)
+                Require(receipt.DebugDevice && receipt.RegistryId != 0, "The Cocoa layer did not use a Metal debug device.");
             _source.SwapchainCopySourceRequested = true;
             if (!Candidate) Device.Present();
             App.Show();
@@ -79,7 +80,7 @@ sealed class MetalWindow : IDisposable
         }, $"acquire and copy the {phase} drawable");
 
         var pixels = captured.Pixels ?? throw new InvalidOperationException("The capture produced no pixels.");
-        observe(captured.Drawable);
+        observe(Witness.Drawable);
         var present = AwaitDrawable(captured.Drawable, frame => frame.Called != 0, $"presented callback for {phase}");
         observe(present);
         var width = App.FramebufferWidth;
@@ -132,9 +133,7 @@ sealed class MetalWindow : IDisposable
         Witness.ClearDrawable();
         var sequence = (Device as CppMetalWindowDevice)?.ReadPresentation().sequence;
         using var commands = Device.Factory.CreateCommandList();
-        commands.Begin();
-        commands.SetFramebuffer(_framebuffer);
-        commands.ClearColorTarget(0, color);
+        BeginClear(commands, color);
         var drawable = Witness.Drawable;
         if (drawable.Serial == 0 || !_source.SwapchainCopyable)
         {
@@ -167,14 +166,39 @@ sealed class MetalWindow : IDisposable
 
     internal void Until(Func<bool> condition, string operation)
     {
+        if (!TryUntil(condition, TimeSpan.FromSeconds(10)))
+            throw new TimeoutException($"Timed out waiting to {operation}.");
+    }
+
+    internal bool TryUntil(Func<bool> condition, TimeSpan timeout)
+    {
         var clock = Stopwatch.StartNew();
         do
         {
             App.SilkWindow.DoEvents();
             CocoaWindowWitness.Pump();
-            if (condition()) return;
-        } while (clock.Elapsed < TimeSpan.FromSeconds(10));
-        throw new TimeoutException($"Timed out waiting to {operation}.");
+            if (condition()) return true;
+        } while (clock.Elapsed < timeout);
+        return false;
+    }
+
+    internal void PresentDiagnosticFrame(Color color, bool first)
+    {
+        Witness.ClearDrawable();
+        if (first && Candidate)
+            Device.Present();
+        using var commands = Device.Factory.CreateCommandList();
+        BeginClear(commands, color);
+        commands.End();
+        Device.Submit(commands);
+        Device.Present();
+    }
+
+    void BeginClear(IGpuCommandList commands, Color color)
+    {
+        commands.Begin();
+        commands.SetFramebuffer(_framebuffer);
+        commands.ClearColorTarget(0, color);
     }
 
     internal static void Require(bool condition, string message)

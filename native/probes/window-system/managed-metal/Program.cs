@@ -25,12 +25,16 @@ sealed class SmokeReceipt(string provider, string scenario)
     public string? DebugSetting { get; } = Environment.GetEnvironmentVariable("MTL_DEBUG_LAYER");
     public string? DeviceClass { get; set; }
     public bool DebugDevice { get; set; }
+    public CocoaLayerConfiguration? LayerConfiguration { get; set; }
     public bool Passed { get; set; }
     public string Stage { get; set; } = "startup";
     public string? Error { get; set; }
     public string? BackingTransition { get; set; }
+    public CocoaPresentationState? VisibilityGateSample { get; set; }
     public CocoaDrawableState? LastObservedDrawable { get; set; }
     public List<FrameObservation> Frames { get; } = [];
+    public List<PresentTimeFrame> PresentTimes { get; } = [];
+    public string? DiagnosticCloseError { get; set; }
     public List<object> Close { get; } = [];
 }
 
@@ -38,9 +42,14 @@ static class Program
 {
     static int Main(string[] args)
     {
-        if (args is not ["cpp" or "managed", "retina-resize" or "in-flight-close", { Length: > 0 }])
+        if (!SmokeArguments.TryParse(args, out var options))
         {
-            Console.Error.WriteLine("Usage: MetalWindowSmoke cpp|managed retina-resize|in-flight-close RECEIPT_DIRECTORY");
+            Console.Error.WriteLine("Usage: MetalWindowSmoke cpp|managed retina-resize|in-flight-close|present-times RECEIPT_DIRECTORY [--validation-off (present-times only)]");
+            return 2;
+        }
+        if (options.ValidationOff && !options.MatchesValidationSetting(Environment.GetEnvironmentVariable("MTL_DEBUG_LAYER")))
+        {
+            Console.Error.WriteLine("Unset MTL_DEBUG_LAYER before running present-times with --validation-off.");
             return 2;
         }
         if (!OperatingSystem.IsMacOS())
@@ -48,15 +57,15 @@ static class Program
             Console.Error.WriteLine("The Metal window smoke requires physical macOS.");
             return 2;
         }
-        return Run(args[0], args[1], args[2]);
+        return Run(options);
     }
 
     [SupportedOSPlatform("macos")]
-    static int Run(string provider, string scenario, string directory)
+    static int Run(SmokeArguments options)
     {
-        Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, $"metal-{provider}-{scenario}.json");
-        var receipt = new SmokeReceipt(provider, scenario);
+        Directory.CreateDirectory(options.Directory);
+        string path = Path.Combine(options.Directory, options.ReceiptName);
+        var receipt = new SmokeReceipt(options.Provider, options.Scenario);
         ReceiptFile.Save(path, receipt);
         using var timeout = new Timer(_ =>
         {
@@ -66,22 +75,28 @@ static class Program
         try
         {
             using var pool = ObjCAutoreleasePool.Enter();
-            MetalWindow.Require(receipt.DebugSetting == "1", "MTL_DEBUG_LAYER=1 must be armed before launch.");
+            MetalWindow.Require(options.MatchesValidationSetting(receipt.DebugSetting), "MTL_DEBUG_LAYER=1 must be armed before launch.");
             MetalWindow.Require(Environment.GetEnvironmentVariable("KE_WINDOW_PROVIDER") == "silk",
                 "Select the stock Silk window with KE_WINDOW_PROVIDER=silk.");
             receipt.LoadedNative = NativeImage.Read();
-            if (provider == "cpp")
+            if (options.Provider == "cpp")
                 GpuBackendProviders.Register(GpuBackendKind.MetalNative, new CppMetalProvider());
             else
                 KhaozEngineMetal.Register();
 
-            var smoke = new MetalWindowScenarios(receipt, stage =>
+            void Checkpoint(string stage)
             {
                 receipt.Stage = stage;
                 ReceiptFile.Save(path, receipt);
-            });
-            if (scenario == "retina-resize") smoke.RetinaResize();
-            else smoke.InFlightClose();
+            }
+            if (options.IsDiagnostic)
+                MetalPresentTimes.Run(receipt, Checkpoint);
+            else
+            {
+                var smoke = new MetalWindowScenarios(receipt, Checkpoint);
+                if (options.Scenario == "retina-resize") smoke.RetinaResize();
+                else smoke.InFlightClose();
+            }
             receipt.Stage = "complete";
             receipt.Passed = true;
             return 0;

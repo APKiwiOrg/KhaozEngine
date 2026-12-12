@@ -29,6 +29,20 @@ permissions:
   contents: read
 
 jobs:
+  test-secrets:
+    if: github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch'
+    name: 'Test: secrets'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-secret-scan@f976db62de5f33425430f53d5bac92b369ef7a0b # ci-workflows main
+
   scope:
     if: github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch'
     name: Scope
@@ -54,6 +68,7 @@ jobs:
       candidate: ${{ steps.plan.outputs.candidate }}
       native-domains: ${{ steps.native-domains.outputs.domains }}
       native-matrix: ${{ steps.native-recipe.outputs.matrix }}
+      native-physics-matrix: ${{ steps.native-recipe.outputs.physics-matrix }}
       native-llvm: ${{ steps.native-recipe.outputs.llvm }}
       pr-gpu: ${{ steps.plan.outputs.pr-gpu }}
       pr-terrain: ${{ steps.plan.outputs.pr-terrain }}
@@ -173,7 +188,14 @@ jobs:
               fi
             elif jq -e '.group_reuse != null' <<< "$plan" > /dev/null; then
               echo "reuse=false"
-              jq -r --arg reason "$SCOPE_REASON" '.group_reuse | "reason=\($reason). Reused PR run \(.url) (attempt \(.attempt)) for tree \(.tree). Runs \([if .metal then "the full Metal suite" else empty end, if .tooling then "the macOS tooling headless row" else empty end] | if length == 0 then "no extra jobs" else join(" and ") end)."' <<< "$plan"
+              jq -r --arg reason "$SCOPE_REASON" '
+                .group_reuse | [
+                  "Test: secrets",
+                  (if .metal then "the full Metal suite" else empty end),
+                  (if .tooling then "the macOS renderer tooling row" else empty end)
+                ] as $lanes
+                | "reason=\($reason). Reused PR run \(.url) (attempt \(.attempt)) for tree \(.tree). Runs \($lanes | join(", "))."
+              ' <<< "$plan"
             else
               echo "reuse=false"
               counts=$(jq -r '"\(.build_roots | length) build roots, \(.test_roots | length) test roots, \(.outside_roots | length) outside roots"' <<< "$plan")
@@ -204,7 +226,7 @@ jobs:
             jq -r '.pr_reasons | to_entries[] | "- \(.key): \(.value)"' \
               <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
           fi
-          jq -r '.group_reuse // empty | "\n### Merge group reuse\n\nReused PR run \(.url), attempt \(.attempt), tree \(.tree). Still runs \(if (.required | length) == 0 then "no extra jobs" else (.required | join(", ")) end), and every other job rests on that run."' \
+          jq -r '.group_reuse // empty | "\n### Merge group reuse\n\nReused PR run \(.url), attempt \(.attempt), tree \(.tree). Still runs \(.required | join(", ")), and every other job rests on that run."' \
             <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-linux-x64 == 'true'
@@ -249,9 +271,13 @@ jobs:
         name: Read the native build recipe
         run: |
           matrix=$(python3 -B native/scripts/native_build_recipe.py shipping)
+          physics=$(jq -c '.include |= map(select(.runner | startswith("macos") | not))' <<< "$matrix")
           llvm=$(python3 -B native/scripts/native_build_recipe.py linux_verification)
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "llvm=$llvm" >> "$GITHUB_OUTPUT"
+          {
+            echo "matrix=$matrix"
+            echo "physics-matrix=$physics"
+            echo "llvm=$llvm"
+          } >> "$GITHUB_OUTPUT"
 
   linux:
     name: Linux x64 product
@@ -375,10 +401,6 @@ jobs:
             printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
             exit 1
           fi
-      - uses: ./.github/actions/shader-stage-cache
-        if: steps.build.outcome == 'success'
-        with:
-          operation: save
       - name: Archive native GPU test output
         if: needs.scope.outputs.candidate == 'true'
         run: |
@@ -506,7 +528,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.native-matrix) }}
@@ -723,9 +745,11 @@ jobs:
       - name: 'Test: managed native'
         shell: bash
         run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
-      - uses: ./.github/actions/shader-stage-cache
-        with:
-          operation: save
+      - name: 'Test: native physics'
+        # Few hosted macOS jobs can run at once, so macOS keeps these suites in its build.
+        if: runner.os == 'macOS'
+        shell: bash
+        run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" --job physics
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: khaoz-native-stage-${{ matrix.rid }}
@@ -733,6 +757,33 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
+
+  native-physics:
+    name: 'Test: native-physics-${{ matrix.rid }}'
+    needs: [scope, native-build]
+    # A build failure on one RID leaves the other RIDs' stages to test.
+    if: ${{ !cancelled() && github.event.action != 'unlabeled' && needs.native-build.result != 'skipped' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.native-physics-matrix) }}
+    env:
+      RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: khaoz-native-stage-${{ matrix.rid }}
+          path: ${{ runner.temp }}/native-stage
+      - name: 'Test: native physics'
+        shell: bash
+        run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" --job physics
 
   gpu-pr:
     name: GPU
@@ -1400,7 +1451,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
+    needs: [test-secrets, scope, linux, water-arm64, native-build, native-physics, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1455,7 +1506,7 @@ jobs:
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-lint native-pack native-smoke native-smoke-unsupported' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-pack native-smoke native-smoke-unsupported' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64 native-gpu-osx-arm64' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',

@@ -465,6 +465,24 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             names = abi + math_cases
             run_managed([project], root, root)
 
+    def test_every_registered_managed_project_runs_in_one_product_job(self):
+        managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            registry = root / "native/ci/managed-tests.txt"
+            registry.parent.mkdir(parents=True)
+            registry.write_text("Quick.Tests/Quick.Tests.csproj\nLong.Tests/Long.Tests.csproj physics\n")
+            self.assertEqual(managed(root, "build"), ["Quick.Tests/Quick.Tests.csproj"])
+            self.assertEqual(managed(root, "physics"), ["Long.Tests/Long.Tests.csproj"])
+            self.assertEqual(len(managed(root)), 2)
+            registry.write_text("Long.Tests/Long.Tests.csproj phsyics\n")
+            with self.assertRaises(ValueError):
+                managed(root)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        for job, expected in (("native-build", ["build", "physics"]), ("native-physics", ["physics"])):
+            commands = re.findall(r"run-managed-tests\.py (.+)", self.workflow_job(workflow, job))
+            self.assertEqual([command.partition(" --job ")[2] or "build" for command in commands], expected)
+
     def test_showcase_registration_requires_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
         project = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"

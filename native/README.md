@@ -374,8 +374,8 @@ A pipeline checks the declared layout shape before native pipeline creation. Pip
 the layout covers the stages using each binding before the pipeline can be used. Command lists emit
 contiguous argument runs in each stage and namespace and use the list's captured uniform segment for buffer offsets.
 
-Color and depth targets open lazily. Clear-only passes flush before rebinding, copying an attachment or ending
-the list. The render route draws vertices and both index widths, with stream offsets and instancing.
+Color and depth targets open lazily. Clear-only passes flush before rebinding, copying an attachment, resolving
+or ending the list. The render route draws vertices and both index widths, with stream offsets and instancing.
 Private images support array and cube slices, mips, sampling and color and depth attachments. A standalone
 multisample color resolve optionally stores the source samples. Whole and subresource copies use the
 named mips and slices and the tightly packed software pitches of Shared staging buffers. A cube contributes
@@ -1274,9 +1274,12 @@ refusal also runs against the staged shipping library. The capture replay uses S
 dummy driver, which supports relative mouse mode.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Every listed project runs against the job's staged shipping library.
-Each native RID job runs its selected projects against the staged shipping library.
-It sets `KE_NATIVE_TESTS=1` and uses the filter
+project path per line. Each RID's native build runs the listed projects against its staged shipping
+library. On Linux and Windows a path followed by `physics` runs in the `native-physics` job instead,
+against the uploaded stage. Use the label for long physics suites, because every job that needs the
+stage waits for the native build. Leave it off a suite that needs test-only fixtures, which the stage
+omits, or references Render3D, whose shaders the second job would compile again.
+Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
 The staged Jolt canary must pass. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
@@ -1400,7 +1403,17 @@ It runs only when the native build ran, so the Metal job adds no macOS build of 
 These jobs contribute to `CI passed`.
 
 The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest
-in containers with networking disabled. The sanitizer uses a pinned Ubuntu base and archive
+in containers with networking disabled. Each Linux RID job builds its manylinux image from scratch,
+which takes about a minute. The manylinux Dockerfile sets dnf to drop a mirror that stays at or
+below 150,000 bytes per second for 15 seconds and move to the next one. Its default only drops a
+mirror below 1,000 bytes per second, and one mirror serving 59 to 126 kB/s stretched provisioning
+to 32 minutes in
+[Product CI run 48366050666](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/48366050666).
+The setting lives in that Dockerfile rather than the shared install script because the sanitizer
+image copies the script, and any change to it rebuilds the sanitizer image from the snapshot mirror.
+The manylinux image keeps no layer cache. Landings reuse their merge group's run, so no main run
+builds it, and layers exported from a pull request or merge group ref cannot be read by other runs.
+The sanitizer uses a pinned Ubuntu base and archive
 snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
 caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
 A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,

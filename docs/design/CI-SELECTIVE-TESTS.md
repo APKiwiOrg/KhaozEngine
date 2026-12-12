@@ -191,9 +191,17 @@ The Linux `Test: tooling` stage runs the script and hook fixtures on full runs a
 reach their inputs. Package wrappers and their shared policy scripts force a full run because the
 census proof exercises their refusal to pack a census build.
 
+`Test: secrets` scans the full checkout history with gitleaks on every Product CI run. It runs
+independently of scope and prior-verdict reuse because the same tree can have different histories.
+`CI passed` requires the scan to succeed. See
+[Repository secret scanning](../SECURITY-BASELINE.md#repository-secret-scanning) for handling findings.
+
 Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
 and unsupported RID smokes. Each build tests the linked C ABI and the managed loader against its
-native artifact. The shipping recipe lives under `native/` and is part of the stage identity.
+native artifact. On Linux and Windows the long physics suites then run in their own job against the
+uploaded stage, so the jobs that wait for the stage start sooner. macOS runs them in its build, because
+few hosted macOS jobs can run at once and a second one waits for a runner. The shipping recipe lives
+under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 
 Linux product builds stage a verified host part when they include a physics test or a test project
@@ -234,7 +242,9 @@ branch baseline. Product CI skips the test jobs after that verified empty diff. 
 Scope compares the push with its last passing landing baseline to include intervening untested
 changes. An untested push selects its GPU, terrain and tooling calls from that scope. Product CI
 dispatch runs the full product suite. GPU and terrain retain their own weekly schedules and manual
-dispatches, and tooling retains manual dispatch and the benchmark prerequisite call.
+dispatches, and tooling retains manual dispatch and the benchmark prerequisite call. The
+[shader stage cache](../SHADERS.md#ci) has its own main workflow so it can publish even when
+Product CI reuses the landing verdict.
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.
@@ -312,16 +322,17 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
 `scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product,
-ARM64 water, native build, lint, package, smoke and native GPU jobs and the terrain call are reused.
+ARM64 water, native build and physics, lint, package, smoke and native GPU jobs and the terrain call are reused.
 A selected GPU route calls `cross-platform-gpu.yml` with `legs: metal-native`, which runs the Metal
 full suite in its four shards on the retained `osx-arm64` stage that Scope resolves for the tree. A
 selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`
 set to `["macos-26"]`, which runs the macOS headless suite and device gates. The other suites and rows
 are reused. A stage miss runs the group in full. In reuse mode `CI passed` requires Scope and the
-selected extras, which Scope names in `group-reuse-required`, and accepts a skip of every other job
-it needs, because the vouching PR run already validated those jobs on the same tree. It reads that
-list from its own `needs`, so a job added to Product CI later is covered. A hand-kept list would
-fail a reused group in the queue, and only there, whenever a new job was missing from it. A new
+jobs Scope names in `group-reuse-required`, and accepts a skip of every other job it needs, because
+the vouching PR run already validated those jobs on the same tree. It reads that list from its own
+`needs`, so a job added to Product CI later is covered. A hand-kept list would fail a reused group in
+the queue, and only there, whenever a new job was missing from it. `group-reuse-required` holds
+`Test: secrets`, since the group's history differs from the PR run's, and the selected extras. A new
 per-landing job is the exception and joins the extras in `group_reuse`. Removing a label other than
 `ci/product-only` or `ci/gpu-by-dispatch` carries the earlier verdict for every needed job in the
 same way. Removing either of those two runs Scope and the lanes it releases, under the scoped skip

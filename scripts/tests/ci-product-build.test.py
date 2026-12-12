@@ -498,10 +498,31 @@ def check_carried_skips(finish, needs, scratch):
         return output.read_text().strip().removeprefix('jobs=').split()
 
     jobs = {*needs, 'native-added-later'}
-    assert set(carried('scope gpu-pr')) == jobs - {'scope', 'gpu-pr'}
-    assert set(carried('scope gpu-pr tooling-pr')) == jobs - {'scope', 'gpu-pr', 'tooling-pr'}
-    assert set(carried('scope ')) == jobs - {'scope'}
+    assert set(carried('scope test-secrets gpu-pr')) == jobs - {'scope', 'test-secrets', 'gpu-pr'}
+    assert set(carried('scope test-secrets gpu-pr tooling-pr')) == jobs - {'scope', 'test-secrets', 'gpu-pr', 'tooling-pr'}
+    assert set(carried('scope test-secrets')) == jobs - {'scope', 'test-secrets'}
     assert set(carried('')) == jobs
+
+
+def check_secret_scan():
+    workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
+    scan = workflow_job(workflow, 'test-secrets')
+    # A label removal carries the prior verdict for the same head, so the scan skips only there, like Scope.
+    scope_if = re.search(r'^    if: (.*)$', workflow_job(workflow, 'scope'), re.M).group(1)
+    assert re.findall(r'^    if: (.*)$', scan, re.M) == [scope_if], scan
+    assert not re.search(r'^    needs:', scan, re.M), scan
+    assert re.search(r'^    runs-on: ubuntu-26\.04$', scan, re.M), scan
+    assert re.search(r'^    timeout-minutes: 20$', scan, re.M), scan
+    assert re.search(r'^    permissions:\n      contents: read\n    steps:', scan, re.M), scan
+    assert re.search(r'^      - uses: actions/checkout@[0-9a-f]{40} .*\n'
+                     r'        with:\n          fetch-depth: 0\n          persist-credentials: false$', scan, re.M), scan
+    assert re.search(r'^      - uses: APKiwiOrg/ci-workflows/\.github/actions/ci-secret-scan@[0-9a-f]{40} ', scan, re.M), scan
+
+    finish = workflow_job(workflow, 'ci-passed')
+    needs = re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', ')
+    assert 'test-secrets' in needs, needs
+    skip_policy = finish.split('          allow-skipped:', 1)[1].split('          full:', 1)[0]
+    assert 'test-secrets' not in skip_policy and 'Test: secrets' not in skip_policy, skip_policy
 
 
 def check_merge_group_reuse(scratch):
@@ -545,7 +566,7 @@ def check_merge_group_reuse(scratch):
     full_routes = ['gpu', 'nav', 'terrain', 'tooling']
     outputs, summary, temp = scope_step(True, [], full_routes)
     assert outputs['group-reuse'] == 'true', outputs
-    assert outputs['group-reuse-required'].split() == ['gpu-pr', 'tooling-pr'], outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr', 'tooling-pr'], outputs
     assert outputs['group-reuse-tooling'] == 'true' and outputs['native'] == 'false', outputs
     assert outputs['candidate'] == 'false' and outputs['pr-gpu'] == 'true', outputs
     assert outputs['retained-osx-arm64'] == 'true' and outputs['retained-proof'] == 'true', outputs
@@ -554,6 +575,7 @@ def check_merge_group_reuse(scratch):
     assert (temp / 'physics-retained/qualification/osx-arm64.json').is_file()
     for text in (outputs['reason'], summary):
         assert url in text and tree in text and 'attempt 2' in text, text
+    assert 'Test: secrets' in outputs['reason'] and 'test-secrets' in summary, (outputs['reason'], summary)
 
     for case, arguments, options in (
         ('stage miss', (True, [], full_routes), {'retained': 'no'}),
@@ -567,10 +589,12 @@ def check_merge_group_reuse(scratch):
 
     outputs, _, _ = scope_step(False, ['render'], ['gpu'])
     assert outputs['group-reuse'] == 'true' and outputs['group-reuse-tooling'] == 'false', outputs
-    assert outputs['group-reuse-required'].split() == ['gpu-pr'], outputs
-    outputs, _, _ = scope_step(False, ['audio'], [])
+    assert outputs['group-reuse-required'].split() == ['test-secrets', 'gpu-pr'], outputs
+    outputs, summary, _ = scope_step(False, ['audio'], [])
     assert outputs['group-reuse'] == 'true' and outputs['retained-proof'] == 'false', outputs
-    assert outputs['group-reuse-required'] == '', outputs
+    assert outputs['group-reuse-required'].split() == ['test-secrets'], outputs
+    assert 'Runs Test: secrets.' in outputs['reason'], outputs
+    assert 'test-secrets' in summary, summary
 
     finish = workflow_job(workflow, 'ci-passed')
     needs = set(re.search(r'^    needs: \[(.*)\]$', finish, re.M).group(1).split(', '))
@@ -585,6 +609,7 @@ def check_merge_group_reuse(scratch):
                                    "needs.scope.outputs.group-reuse == 'true') && 'false' ||"), full
     for job, gate in (('linux', "group-reuse != 'true'"), ('water-arm64', "group-reuse != 'true'"),
                       ('terrain-pr', "group-reuse != 'true'"), ('native-build', "native == 'true'"),
+                      ('native-physics', "needs.native-build.result != 'skipped'"),
                       ('native-lint', "native == 'true'"), ('native-pack', "native == 'true'"),
                       ('native-smoke', 'needs: [scope, native-pack]'),
                       ('native-smoke-unsupported', 'needs: [scope, native-pack]'),
@@ -921,6 +946,7 @@ def main():
     check_tooling_and_census_routes(matcher, rules)
     check_resolver_checkout_history()
     check_native_reference_growth(matcher, rules, manifest)
+    check_secret_scan()
 
     for path in ('README.md', 'docs/CONTRIBUTOR-RULES.md'):
         assert matcher.select(rules, [path])[:2] == (False, []), path

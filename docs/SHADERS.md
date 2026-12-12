@@ -840,13 +840,24 @@ Jobs that build shader bundles in this repository first use the
 consistent folder under the runner's temp directory and keys the compiler download by layout, runner OS,
 architecture and pin file hash. The shared manual stress workflow uses the normal pinned compiler download.
 
-The [`shader-stage-cache`](../.github/actions/shader-stage-cache/action.yml) action restores
-`khaoz.shader-stages` directories from earlier jobs on the same OS and architecture with the same shader
-tool inputs. It prefers an entry from the same kind of job because jobs build different sets of bundles.
-Each stage still checks its cache context and dependency contents. The shader tool omits the checkout
-revision and Source Link so an unrelated commit preserves the tool's module version ID, locally and in CI. Stages compiled with a different workspace path, compiler path or validation mode miss.
-Successful builds from main pushes and scheduled runs publish stage entries. In a sharded GPU leg only
-the primary shard publishes, so sibling shards share a cache key without racing to write it.
+The [Shader stage cache workflow](../.github/workflows/shader-stage-cache.yml) builds stages for
+every shader project and publishes the cache on main when shader build inputs change. A manual
+dispatch on main can seed the cache. Queue landings reuse the merge group's verdict and skip the
+shader build on main. GitHub scopes caches saved on pull request and merge-queue refs to those
+refs, so the dedicated workflow supplies the cache other jobs can restore. It also runs daily,
+because a .NET SDK update changes the shader tool's module version ID with no push. On Linux x64
+it publishes SPIR-V stages both with and without `spirv-val`, since Product CI's Linux job
+validates and the other Linux jobs do not. A build prunes the entries it did not use, so the
+writer sets the unvalidated entries aside during the validated build and merges them back. Jobs
+that add a validator elsewhere, such as the Windows window-system probe with the Vulkan SDK,
+compile their SPIR-V stages.
+
+The [`shader-stage-cache`](../.github/actions/shader-stage-cache/action.yml) action restores the
+newest `khaoz.shader-stages` directories for the same runner OS, architecture and shader tool
+inputs. Each stage still checks its cache context and dependency contents. The shader tool omits
+the checkout revision and Source Link so an unrelated commit preserves the tool's module version
+ID, locally and in CI. Stages compiled with a different workspace path, compiler path or validation
+mode miss.
 
 ## Loading a program
 

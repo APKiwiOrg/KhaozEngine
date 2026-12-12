@@ -120,7 +120,7 @@ public sealed partial class CandidateTests
     public static int Main(string[] args)
     {
         if (args is ["qualification", var scenario]) return VerifyQualificationRefusal(scenario);
-        if (args is ["qualification-headless"]) return VerifyQualificationHeadless();
+        if (args is ["qualification-headless", var validation]) return VerifyQualificationHeadless(validation == "on");
         if (args.Length != 1) return 2;
         if (args[0].StartsWith("version-", StringComparison.Ordinal))
             return VerifyInstanceVersion(args[0]);

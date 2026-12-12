@@ -746,21 +746,27 @@ Use `OpenHeadless()` for a headless device or pass the normal hidden `AppWindow`
 `OpenWindow()`. Both take the ordinary environment-pinned creation route. The window mode enables
 Vulkan presentation and uses Metal's borrowed Cocoa route with `KE_WINDOW_PROVIDER=silk`.
 
-[`DesktopGpuStartupSmoke`](../native/smoke/gpu-startup/DesktopGpuStartupSmoke.csproj) accepts
+[`DesktopGpuStartupSmoke`](../native/gpu-smoke/startup/DesktopGpuStartupSmoke.csproj) accepts
 `headless` or `window` followed by the JSON report path. A qualified start exits 0 after checking
 the registered provider object, exact device type, managed and native API, and environment selection. The report
 records the managed assembly identities, runtime mode, adapter identity and reported capabilities.
+It records the Vulkan layer's armed state and startup error count. Metal reports the actual device class and
+validation arming. The Metal runtime reports validation diagnostics through its own output, so the startup
+receipt leaves its error count empty. A validation profile that fails its startup check writes the evidence
+and exits 1.
 It gets the native module path from the validated handle on Windows and the ABI export address
 on Unix, resolves the canonical path and reports the image's SHA-256 and both ABI versions.
 A typed creation refusal exits 2 and reports its exception family, reason and identifiers, including
-the native loader cause when present.
+the native loader cause when present. An offscreen driver with no presentation handles reports
+`NativeWindowHandleException` with `NoNativeHandles`.
 
-[`check-hosted-startup.py`](../native/smoke/gpu-startup/check-hosted-startup.py) runs each startup in
+[`check-hosted-startup.py`](../native/gpu-smoke/startup/check-hosted-startup.py) runs each startup in
 a fresh process. `unsupported-rid` checks the Vulkan wrapper and native gate on `linux-musl-x64`.
 `d3d11-only` opens the Windows WARP control and checks the specific Vulkan refusal under the same
 host setup. `presentation` first opens the headless adapter, then checks its presentation refusal,
 window kind and per-adapter findings in a separate window process. `vulkan-window` verifies the
-positive presentation route for the requested window kind.
+positive presentation route for the requested window kind. It requires zero validation errors and
+checks the armed state against `KE_VULKAN_VALIDATION` or an explicit `--validation` setting.
 
 ### Dedicated hosted headless qualification
 

@@ -84,6 +84,10 @@ def d3d11_only(args):
 
 def vulkan_window(args):
     environment = {"KE_GRAPHICS_BACKEND": "vulkan-native", "KE_WINDOW_PROVIDER": "silk"}
+    if args.validation is not None:
+        environment["KE_VULKAN_VALIDATION"] = args.validation
+    validation = args.validation or os.environ.get("KE_VULKAN_VALIDATION", "off")
+    expects_layer = validation.strip().lower() not in ("", "0", "false", "no", "off")
     started = vulkan_report(launch(args, "vulkan-window.json", "window", environment, 0), "started")
     require(started["selectionSource"] == "EnvironmentOverride" and started["windowKind"] == args.window_kind
             and started["provider"]["type"].endswith(".CppVulkanProvider")
@@ -91,6 +95,10 @@ def vulkan_window(args):
             and started["adapter"]["nativeBackend"] == "VulkanNative"
             and started["adapter"]["vulkan"]["presentation"] is not None,
             "The Vulkan window did not open the registered candidate and report its actual presentation device")
+    evidence = started.get("validation")
+    require(isinstance(evidence, dict) and evidence.get("apiArmed") is expects_layer
+            and type(evidence.get("errorCount")) is int and evidence["errorCount"] == 0,
+            f"The Vulkan window did not report the {validation} validation profile with zero errors")
 
 
 def presentation(args):
@@ -129,6 +137,7 @@ def main():
     warp.set_defaults(check=d3d11_only)
     opened = cases.add_parser("vulkan-window")
     opened.add_argument("--window-kind", choices=("Win32", "X11", "Wayland"), required=True)
+    opened.add_argument("--validation", choices=("off", "on", "strict", "sync"), help="Defaults to KE_VULKAN_VALIDATION")
     opened.set_defaults(check=vulkan_window)
     window = cases.add_parser("presentation")
     window.add_argument("--window-kind", choices=("Win32", "X11", "Wayland"), required=True)

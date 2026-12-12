@@ -36,7 +36,10 @@ internal static class Program
     {
         using var file = File.Create(path);
         report.Write(file);
-        return report.Started is not null ? 0 : 2;
+        if (report.Started is not { } started) return 2;
+        if (started.Validation.MeetsRequest) return 0;
+        Console.Error.WriteLine("The graphics startup did not meet the requested validation profile.");
+        return 1;
     }
 
     static int WriteWarpControl(string path)

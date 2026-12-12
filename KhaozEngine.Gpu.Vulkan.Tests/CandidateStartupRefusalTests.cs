@@ -16,15 +16,18 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
-    [NativeFact]
-    public Task PinnedVulkanHeadlessStartupReportsTheAdapter()
+    [NativeTheory]
+    [InlineData("on")]
+    [InlineData("off")]
+    public Task PinnedVulkanHeadlessStartupReportsTheAdapter(string validation)
         => NativeTestProcess.Run(typeof(CandidateTests).Assembly, new Dictionary<string, string?>
         {
             [GpuBackendSelector.EnvVarName] = "vulkan-native",
+            ["KE_VULKAN_VALIDATION"] = validation,
             ["KHAOZ_NATIVE_VULKAN_LOADER"] = Environment.GetEnvironmentVariable("KE_GPU_FIXTURE_SYSTEM_LOADER"),
-        }, null, "qualification-headless");
+        }, null, "qualification-headless", validation);
 
-    static int VerifyQualificationHeadless()
+    static int VerifyQualificationHeadless(bool validationRequested)
     {
         using var result = CandidateStartup.RegisterPinned().OpenHeadless();
         var device = Assert.IsType<CppGpuDevice>(result.Host?.GpuDevice);
@@ -36,6 +39,9 @@ public sealed partial class CandidateTests
         Assert.Equal(GpuBackendSource.EnvironmentOverride, started.SelectionSource);
         Assert.Equal(typeof(CppVulkanProvider).FullName, started.Provider.Type);
         Assert.Equal(typeof(CppGpuDevice).FullName, started.Device.Type);
+        Assert.Equal(validationRequested, started.Validation.ApiRequested);
+        Assert.Equal(validationRequested, started.Validation.ApiArmed);
+        Assert.Equal(0u, started.Validation.ErrorCount);
         Assert.Equal(device.Capabilities.DeviceName, started.Adapter.Name);
         Assert.Equal(device.DiagnosticConfiguration.AdapterKey, started.Adapter.Vulkan!.AdapterKey);
         Assert.Equal(device.DiagnosticConfiguration.Driver, started.Adapter.Vulkan.Driver);
@@ -104,7 +110,8 @@ public sealed partial class CandidateTests
         using var fixture = command is not null ? new CandidateFixture() : null;
         if (command is { } value) fixture!.Invoke(value);
 
-        using var result = CandidateStartup.RegisterPinned().OpenHeadless();
+        var startup = CandidateStartup.RegisterPinned();
+        using var result = startup.OpenHeadless();
         var report = RoundTrip(result.Report);
         Assert.Null(result.Host);
         Assert.Null(report.Started);
@@ -124,17 +131,27 @@ public sealed partial class CandidateTests
                 Assert.Equal(VulkanBackendCreationRefusal.PhysicalDevicesMissing, refusal.Reason);
                 Assert.Equal(0u, refusal.PhysicalDeviceCount);
                 break;
-            case "all-devices-rejected":
-                Assert.Equal(nameof(VulkanBackendCreationStateException), refusal.Family);
-                Assert.Equal(VulkanBackendCreationRefusal.EligibleDeviceMissing, refusal.Reason);
-                Assert.NotEmpty(refusal.CandidateNames!);
-                Assert.Equal(refusal.CandidateNames!.Count, refusal.CandidateCount);
-                Assert.Equal(refusal.CandidateCount, refusal.CandidateRejections!.Count);
-                Assert.All(refusal.CandidateRejections, Assert.NotNull);
-                break;
+            case "all-devices-rejected": VerifyRejectedDevices(startup, refusal); break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
         }
         return 0;
+    }
+
+    static void VerifyRejectedDevices(CandidateStartup startup, VulkanStartupRefusal refusal)
+    {
+        Assert.Equal(nameof(VulkanBackendCreationStateException), refusal.Family);
+        Assert.Equal(VulkanBackendCreationRefusal.EligibleDeviceMissing, refusal.Reason);
+        var names = Assert.IsAssignableFrom<IReadOnlyList<string>>(refusal.CandidateNames);
+        var rejections = Assert.IsAssignableFrom<IReadOnlyList<string?>>(refusal.CandidateRejections);
+        Assert.NotEmpty(names);
+        Assert.Equal(names.Count, refusal.CandidateCount);
+        Assert.Equal(names.Count, rejections.Count);
+        Assert.All(names, name => Assert.False(string.IsNullOrWhiteSpace(name)));
+        Assert.All(rejections, rejection => Assert.False(string.IsNullOrWhiteSpace(rejection)));
+
+        using var witness = startup.OpenHeadless();
+        var device = Assert.IsType<CppGpuDevice>(witness.Host?.GpuDevice);
+        Assert.Contains(device.Capabilities.DeviceName, names);
     }
 
     static StartupReport RoundTrip(StartupReport report)

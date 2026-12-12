@@ -18,19 +18,22 @@ internal enum FullscreenReply
 
 internal static class PlatformReplayProcess
 {
-    internal static Task<string> Run(string scenario, string driver = "offscreen", bool fixture = true) =>
-        NativeTestProcess.Run(typeof(PlatformReplayProcess).Assembly,
-            new Dictionary<string, string?>
-            {
-                ["KE_WINDOW_PROVIDER"] = "native",
-                ["SDL_VIDEO_DRIVER"] = driver,
-                ["KE_WINDOW_MONITOR"] = null,
-                ["KE_WINDOW_FOCUS"] = "0",
-                ["KE_MAX_FRAMES"] = null,
-            },
+    internal static Task<string> Run(string scenario, string driver = "offscreen", bool fixture = true, string? backendPin = null)
+    {
+        var environment = new Dictionary<string, string?>
+        {
+            ["KE_WINDOW_PROVIDER"] = "native",
+            ["SDL_VIDEO_DRIVER"] = driver,
+            ["KE_WINDOW_MONITOR"] = null,
+            ["KE_WINDOW_FOCUS"] = "0",
+            ["KE_MAX_FRAMES"] = null,
+        };
+        if (backendPin is not null) environment[GpuBackendSelector.EnvVarName] = backendPin;
+        return NativeTestProcess.Run(typeof(PlatformReplayProcess).Assembly, environment,
             fixture ? Path.Combine(AppContext.BaseDirectory, "PlatformTestAssets",
                 NativeTestProcess.LibraryFile("khaoz_native_platform_fixture")) : null,
             "window-platform", scenario);
+    }
 
     internal static int MainScenario(string scenario)
     {
@@ -75,6 +78,7 @@ internal static class PlatformReplayProcess
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
             case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(); break;
+            case "qualification-handles": QualificationStartupTests.VerifyOffscreenHandleRefusal(); break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
         }
         return 0;

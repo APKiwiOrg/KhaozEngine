@@ -320,7 +320,8 @@ REQUIRED = {
             'PinnedStartupReportsLibraryAndDriverRefusals(scenario: "missing-pipeline-export")',
             'PinnedStartupReportsLibraryAndDriverRefusals(scenario: "missing-driver-loader")',
             'PinnedStartupReportsLibraryAndDriverRefusals(scenario: "no-compatible-driver")',
-            "PinnedVulkanHeadlessStartupReportsTheAdapter",
+            'PinnedVulkanHeadlessStartupReportsTheAdapter(validation: "on")',
+            'PinnedVulkanHeadlessStartupReportsTheAdapter(validation: "off")',
         )
     },
     "managed-gpu-wait": {

@@ -26,7 +26,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../KhaozEngine.TestSupport.Gpu/VulkanSuiteTestHost.cs" Link="VulkanSuiteTestHost.cs" />
-    <ProjectReference Include="../native/smoke/gpu-qualification/KhaozEngine.Gpu.Qualification.csproj" />
+    <ProjectReference Include="../native/gpu-smoke/qualification/KhaozEngine.Gpu.Qualification.csproj" />
     <Compile Include="../native/probes/window-system/managed/SmokeClose.cs" Link="Gpu/SmokeClose.cs" />
     <Compile Include="../native/probes/window-system/managed/SmokeRun.cs" Link="Gpu/SmokeRun.cs" />
     <RenderShaderFixture Include="Gpu/Shaders/**/*.slang;Gpu/Shaders/**/programs.json">

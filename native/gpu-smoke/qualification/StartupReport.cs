@@ -27,13 +27,14 @@ public sealed record StartupReport(int Schema, string Pin, GpuBackendKind Backen
 public sealed record StartupSuccess(GpuBackendSource SelectionSource, GpuWindowKind? WindowKind,
     StartupAssemblyIdentity Provider, StartupAssemblyIdentity Device, NativeModuleIdentity NativeModule,
     StartupDeviceIdentity Adapter, StartupAssemblyIdentity GpuAssembly, StartupAssemblyIdentity? WindowingAssembly,
-    StartupAssemblyIdentity NativeAssembly, StartupAssemblyIdentity QualificationAssembly)
+    StartupAssemblyIdentity NativeAssembly, StartupAssemblyIdentity QualificationAssembly, StartupValidation Validation)
 {
     internal static StartupSuccess Read(IGpuBackendProvider provider, IGpuDevice device, GpuBackendSelection selection,
         GpuWindowKind? window) => new(selection.Source, window, StartupAssemblyIdentity.Read(provider.GetType()),
         StartupAssemblyIdentity.Read(device.GetType()), NativeModuleIdentity.Read(), StartupDeviceIdentity.Read(device),
         StartupAssemblyIdentity.Read(typeof(GpuDeviceContext)), window.HasValue ? StartupAssemblyIdentity.Read(typeof(AppWindow)) : null,
-        StartupAssemblyIdentity.Read(typeof(KhaozNative)), StartupAssemblyIdentity.Read(typeof(CandidateStartup)));
+        StartupAssemblyIdentity.Read(typeof(KhaozNative)), StartupAssemblyIdentity.Read(typeof(CandidateStartup)),
+        StartupValidation.Read(device));
 }
 
 public sealed record StartupAssemblyIdentity(string Type, string Assembly)

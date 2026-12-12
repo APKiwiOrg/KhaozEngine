@@ -852,6 +852,7 @@
       "assembly": "KhaozEngine.Render.Tests",
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
+        "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedStartupReportsMissingPresentationHandles",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.BoundedDecodeMatchesManagedAtTheDeclaredAllowance",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.BoundedHeaderRejectionDoesNotEnterTheNativePixelPath",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.ComposedStartupIconAndWorkerDecodeShareTheFrozenProvider",

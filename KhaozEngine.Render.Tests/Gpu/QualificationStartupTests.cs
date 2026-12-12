@@ -10,6 +10,7 @@ using KhaozEngine.Gpu.Qualification;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
+using KhaozEngine.Tests.Windowing;
 using KhaozEngine.Windowing;
 using Xunit;
 
@@ -34,12 +35,25 @@ public sealed class QualificationStartupTests
     public Task PinnedCandidateStartsOnTheBorrowedCocoaWindow()
         => Run("metal-native", "cocoa", Environment.GetEnvironmentVariable("KE_METAL_WINDOW_PRODUCT_LIBRARY"));
 
+    [NativeFact]
+    public Task PinnedStartupReportsMissingPresentationHandles()
+        => PlatformReplayProcess.Run("qualification-handles", fixture: false, backendPin: "metal-native");
+
     static Task Run(string pin, string scenario, string? image = null)
-        => NativeTestProcess.Run(typeof(QualificationStartupTests).Assembly, new Dictionary<string, string?>
+    {
+        var environment = new Dictionary<string, string?>
         {
             [GpuBackendSelector.EnvVarName] = pin,
             ["KE_WINDOW_PROVIDER"] = "silk",
-        }, image, "gpu-qualification", scenario);
+        };
+        if (scenario == "cocoa")
+        {
+            environment["KE_METAL_VALIDATION"] = "on";
+            environment["MTL_DEBUG_LAYER"] = "1";
+            environment["MTL_CAPTURE_ENABLED"] = "0";
+        }
+        return NativeTestProcess.Run(typeof(QualificationStartupTests).Assembly, environment, image, "gpu-qualification", scenario);
+    }
 
     internal static int RunScenario(string scenario)
     {
@@ -73,15 +87,16 @@ public sealed class QualificationStartupTests
         var device = Assert.IsType<CppMetalWindowDevice>(result.Host?.GpuDevice);
         Assert.NotNull(device.SwapchainFramebuffer);
 
-        using var json = new MemoryStream();
-        result.Report.Write(json);
-        json.Position = 0;
-        var report = Assert.IsType<StartupReport>(JsonSerializer.Deserialize(json, StartupJson.Default.StartupReport));
+        var report = RoundTrip(result.Report);
         Assert.Null(report.Refusal);
         Assert.Equal(StartupRuntimeMode.Jit, report.RuntimeMode);
         Assert.Equal(GpuBackendKind.MetalNative, report.Backend);
         Assert.Equal("metal-native", report.Pin);
         var success = Assert.IsType<StartupSuccess>(report.Started);
+        Assert.True(success.Validation.ApiRequested);
+        Assert.True(success.Validation.ApiArmed);
+        Assert.False(string.IsNullOrWhiteSpace(success.Validation.DeviceClass));
+        Assert.Null(success.Validation.ErrorCount);
         Assert.Equal(GpuBackendKind.MetalNative, success.Adapter.NativeBackend);
         Assert.Equal(GpuBackendSource.EnvironmentOverride, success.SelectionSource);
         Assert.Equal(GpuWindowKind.Cocoa, success.WindowKind);
@@ -99,6 +114,27 @@ public sealed class QualificationStartupTests
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(file)), success.NativeModule.Sha256);
         Assert.Equal(KhaozNative.KHAOZ_NATIVE_ABI_VERSION, success.NativeModule.ExpectedAbi);
         Assert.Equal(KhaozNative.KHAOZ_NATIVE_ABI_VERSION, success.NativeModule.ActualAbi);
+    }
+
+    internal static void VerifyOffscreenHandleRefusal()
+    {
+        GpuBackendProviders.Unregister(GpuBackendKind.MetalNative);
+        using var result = CandidateStartup.RegisterPinned().OpenWindow(() => new AppWindow("offscreen", 64, 48));
+        Assert.Null(result.Host);
+        var report = RoundTrip(result.Report);
+        Assert.Null(report.Started);
+        Assert.Equal(GpuBackendKind.MetalNative, report.Backend);
+        var refusal = Assert.IsType<WindowHandleStartupRefusal>(report.Refusal);
+        Assert.Equal(nameof(NativeWindowHandleException), refusal.Family);
+        Assert.Equal(NativeWindowHandleFailureReason.NoNativeHandles, refusal.Reason);
+    }
+
+    static StartupReport RoundTrip(StartupReport report)
+    {
+        using var json = new MemoryStream();
+        report.Write(json);
+        json.Position = 0;
+        return Assert.IsType<StartupReport>(JsonSerializer.Deserialize(json, StartupJson.Default.StartupReport));
     }
 
     sealed class CustomProvider : IGpuBackendProvider

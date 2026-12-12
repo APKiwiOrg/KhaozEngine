@@ -13,6 +13,7 @@ namespace KhaozEngine.Gpu.Qualification;
 [JsonDerivedType(typeof(MetalStartupRefusal), "metalCreation")]
 [JsonDerivedType(typeof(NativeStartupRefusal), "nativeLibrary")]
 [JsonDerivedType(typeof(WindowStartupRefusal), "nativeWindow")]
+[JsonDerivedType(typeof(WindowHandleStartupRefusal), "nativeWindowHandle")]
 public abstract record StartupRefusal(string Family)
 {
     internal static StartupRefusal? From(Exception error) => error switch
@@ -54,6 +55,7 @@ public abstract record StartupRefusal(string Family)
         },
         NativeLibraryUnavailableException e => NativeStartupRefusal.Read(e),
         NativeWindowException e => new WindowStartupRefusal(e.Reason, NativeCause(e)),
+        NativeWindowHandleException e => new WindowHandleStartupRefusal(e.Reason),
         _ => null,
     };
 
@@ -122,3 +124,6 @@ public sealed record NativeStartupRefusal(NativeStartupReason Reason, string Run
 
 public sealed record WindowStartupRefusal(WindowPlatformFailureReason Reason, NativeStartupRefusal? Cause)
     : StartupRefusal(nameof(NativeWindowException));
+
+public sealed record WindowHandleStartupRefusal(NativeWindowHandleFailureReason Reason)
+    : StartupRefusal(nameof(NativeWindowHandleException));

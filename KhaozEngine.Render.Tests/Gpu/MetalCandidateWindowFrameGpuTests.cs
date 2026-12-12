@@ -12,7 +12,10 @@ using KhaozEngine.Gpu.Metal.Internal.ObjC;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Native;
+using KhaozEngine.Tests.Windowing;
 using KhaozEngine.Windowing;
+using KhaozEngine.Windowing.Rumble;
+using Silk.NET.Input;
 using Silk.NET.Windowing;
 using Silk.NET.Windowing.Glfw;
 using Xunit;
@@ -50,6 +53,10 @@ public sealed class MetalCandidateWindowFrameGpuTests
     public Task AppWindowRetainsTheHostUntilNativeCloseFinishes() => Run("appwindow-close");
 
     [MetalWindowFixtureFact]
+    [Trait("Issue", "2151")]
+    public Task AppWindowReportsDeviceLossAheadOfCleanupAfterCloseRetry() => Run("appwindow-close-cleanup");
+
+    [MetalWindowFixtureFact]
     public Task CloseDrainCanRetryAWindowedDevice() => Run("close-drain-windowed");
 
     [MetalWindowFixtureFact]
@@ -79,6 +86,7 @@ public sealed class MetalCandidateWindowFrameGpuTests
             case "vsync-reenable": VerifyVsyncReenable(host); break;
             case "appwindow-resize": VerifyAppWindowResize(host); break;
             case "appwindow-close": VerifyAppWindowClose(host); break;
+            case "appwindow-close-cleanup": VerifyAppWindowClose(host, cleanupFails: true); break;
             case "close-drain-windowed": VerifyCloseDrain(host, windowed: true); break;
             case "close-drain-headless": VerifyCloseDrain(host, windowed: false); break;
             case "close-drain-loss": VerifyCloseDrainLoss(host); break;
@@ -388,12 +396,17 @@ public sealed class MetalCandidateWindowFrameGpuTests
     }
 
     [SupportedOSPlatform("macos")]
-    static void VerifyAppWindowClose(MetalWindowFrameFixture fixture)
+    static void VerifyAppWindowClose(MetalWindowFrameFixture fixture, bool cleanupFails = false)
     {
         using var device = fixture.Open();
         var silk = DispatchProxy.Create<IWindow, CloseHost>();
         var host = (CloseHost)(object)silk;
-        var app = new AppWindow(silk, device);
+        bool cleanupReached = false;
+        var app = cleanupFails ? CreateWindowWithSubmission(silk, device, () =>
+        {
+            cleanupReached = true;
+            throw new InvalidOperationException("Injected submission cleanup failure.");
+        }) : new AppWindow(silk, device);
         const int deviceFailure = 7;
         fixture.Fault(device, deviceFailure);
         fixture.RefuseRegistryDetach();
@@ -407,16 +420,32 @@ public sealed class MetalCandidateWindowFrameGpuTests
         Assert.Equal(deviceFailure, pending.DeviceLossCode);
         Assert.True(host.Alive);
         Assert.False(host.Visible);
+        if (cleanupFails) Assert.True(cleanupReached);
 
-        var transport = Assert.Throws<GpuDiagnosticFailureException>(app.Dispose);
-        var closed = Assert.Single(transport.Failures);
-        Assert.Equal("gpu.context.dispose.native", closed.Stage);
-        var loss = Assert.IsType<MetalQueueException>(closed.Error);
-        Assert.Equal(MetalQueueRefusal.DeviceLost, loss.Reason);
-        Assert.Equal(deviceFailure, loss.DriverErrorCode);
+        var terminal = Record.Exception(app.Dispose);
         Assert.False(host.Alive);
         Assert.Equal(khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE, NativePresentationStatus(device.Identity));
+        using var reopened = fixture.Open();
+        var loss = Assert.IsType<MetalQueueException>(terminal);
+        Assert.Equal(MetalQueueRefusal.DeviceLost, loss.Reason);
+        Assert.Equal(deviceFailure, loss.DriverErrorCode);
+        Assert.Equal(nameof(IGpuCloseDrain.DrainForClose), loss.Command);
         app.Dispose();
+    }
+
+    static AppWindow CreateWindowWithSubmission(IWindow host, CppMetalDevice device, Action release)
+    {
+        var context = new GpuDeviceContext(device, null, null,
+            new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
+        var commands = device.Factory.CreateCommandList();
+        var frame = new Frame { Commands = commands };
+        frame.BeginSubmission(device);
+        Assert.True(frame.Submission.TryRetain(new AppWindowDisposalTests.ThrowingConsumer(release, () => false), out _));
+        commands.Begin();
+        commands.End();
+        frame.Submission.Submit(commands);
+        return AppWindow.CreateForTests(frame, context, commands, NoopRumble.Instance,
+            AppWindowDisposalTests.DisposalProxy.Create<IInputContext>(() => { }), host);
     }
 
     public class CloseHost : DispatchProxy

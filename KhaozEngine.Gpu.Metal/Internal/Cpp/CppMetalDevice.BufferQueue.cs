@@ -11,15 +11,13 @@ namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
 internal unsafe partial class CppMetalDevice
 {
-    void IGpuCloseDrain.DrainForClose() => DrainForClose(ulong.MaxValue, deferDeviceLoss: _presentation is not null);
+    void IGpuCloseDrain.DrainForClose() => DrainForClose(ulong.MaxValue);
 
-    internal void DrainForClose(ulong timeoutNanoseconds, bool deferDeviceLoss = false)
+    internal void DrainForClose(ulong timeoutNanoseconds)
     {
         khaoz_gpu_refusal refusal;
-        int status = khaoz_gpu_device_drain_for_close(RequireHandle(), timeoutNanoseconds, &refusal);
-        // Definitive Cocoa close reports the latched device fault after restoring the host.
-        if (!deferDeviceLoss || !IsLost(in refusal))
-            Check(status, in refusal, nameof(IGpuCloseDrain.DrainForClose));
+        Check(khaoz_gpu_device_drain_for_close(RequireHandle(), timeoutNanoseconds, &refusal), in refusal,
+            nameof(IGpuCloseDrain.DrainForClose));
     }
 
     public void WaitForIdle()

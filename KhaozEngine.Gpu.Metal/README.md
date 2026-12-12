@@ -112,8 +112,9 @@ the drawable without resizing the swapchain. While a drawable is unavailable, th
 render into a private target and submit. Only the present is skipped.
 The headless and windowed candidates provide a close drain for already submitted GPU commands.
 It uses the same budget as Cocoa close and leaves ownership intact. A pending command gives the
-owner a retryable close outcome. A direct drain reports a device fault as the ordinary queue refusal.
-During window disposal, definitive Cocoa close reports the latched fault after returning the host lease.
+owner a retryable close outcome. The drain reports a latched device fault as a `MetalQueueException`.
+During window disposal, `AppWindow` saves that failure ahead of managed cleanup and reports it once
+after definitive Cocoa close returns the lease and the window is destroyed.
 `WaitForIdle` waits for submitted render, transfer and setup commands. Definitive close also
 waits for the scheduled present buffers and drawable retirement.
 The typed presentation refusals carry the affected token when available. A stale frame includes

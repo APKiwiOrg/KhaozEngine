@@ -175,7 +175,7 @@ public sealed partial class AppWindowDisposalTests
         Assert.False(hostAlive);
     }
 
-    sealed class ThrowingConsumer(Action release, Func<bool> query) : IGpuFrameCompletionConsumer
+    internal sealed class ThrowingConsumer(Action release, Func<bool> query) : IGpuFrameCompletionConsumer
     {
         public bool HasPending(IGpuFence completion) => query();
         public void ReleaseCompleted(IGpuFence completion) => release();

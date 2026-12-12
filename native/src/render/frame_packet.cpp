@@ -331,8 +331,11 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
 }
 
-void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff) {
+void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff,
+                                     bool grade_resolved) {
     packet.pack(staging_, backend, cutoff);
+    if (!grade_resolved)
+        staging_.images.tone[3] = 0.0F;
     static_assert(std::is_nothrow_swappable_v<prepared_frame>);
     std::swap(live_, staging_);
 }

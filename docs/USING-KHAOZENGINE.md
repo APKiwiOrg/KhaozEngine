@@ -637,8 +637,11 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 `Render3DSurface` constructor. An explicit choice overrides `KE_RENDERER=managed|native`, and the
 default is managed. On the C++ candidate GPU devices, the native path records opaque rigid models with
 optional albedo textures, directional cascaded shadows and clustered point lights, a solid or starfield background,
-optional post edges and display lines.
-It supports HDR tonemapping, LDR, MSAA, supersampling and mip-filtered downscale.
+optional post edges and display lines. HDR orders bloom, tonemap with optional grade, palette with
+optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA. FXAA can follow MSAA
+or replace unsupported MSAA. The native path also supports supersampling and mip-filtered downscale.
+A failed grade lookup or optional resource build keeps ordinary tonemap. Read
+`Scene3D.ColorGradeFailure` for a refused build.
 Frames that require an unsupported feature raise `NativeRendererException`
 with `NativeRendererRefusal.FeatureUnported` and the feature identifier. Enabled point-shadow
 requests receive the feature 17 refusal. The [native packet contract](../native/README.md#render-domain)

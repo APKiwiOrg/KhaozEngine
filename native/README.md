@@ -829,11 +829,13 @@ color source generates mips when requested, then blits to the host framebuffer w
 vertical orientation corrected. Display lines blend over the blit.
 
 Bloom allocates two single-mip targets in the chain color format at ceil-half resolution.
-It releases the pair and dependent bindings when disabled. The Post block carries the bright-pass
+The bright pass reads mip zero because only that level contains the current scene. It releases
+the pair and dependent bindings when disabled. The Post block carries the bright-pass
 settings, intensity, clamped radius and Gaussian taps. Render3D computes the taps with the managed
 packer so the native blur uniforms preserve the runtime's float exponential results on every RID.
 The optional Palette block carries up to 64 RGBA float rows at 16 bytes per row. The palette
-shader applies dithering when requested.
+shader applies dithering when requested. Explicit post requirements must match the active flags,
+and grading requires HDR, a caller key and positive strength at most one. An empty palette is valid.
 GPU recordings retain the internal resources they use until completion, including when a target
 generation changes.
 
@@ -928,17 +930,21 @@ A device drain waits on submitted work and returns the GPU ABI's completion resu
 blocking wait requires GPU ABI support.
 The explicit frame-boundary operation follows GPU ABI support, which currently covers Vulkan.
 RGBA readback takes the source description from the caller. Submit writes to the single-level,
-single-sample RGBA8 source before calling it between recordings. The helper copies to a staging
+single-sample RGBA8 or RGBA16F source before calling it between recordings. The helper copies to a staging
 texture and returns packed top-left-origin rows.
 
 The `assets` ABI area mirrors textures, materials, meshes and grade looks into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
-Tonemap selects its grade variant when the key resolves to a live look. An absent key selects
-ordinary tonemap. Unpublishing revokes the key immediately, and the host retires the asset token after
-the last submission that could sample it. The atlas diagnostic reads the GPU texture through a
-staging copy.
- RGBA8 textures
+Tonemap selects its grade variant when the key resolves to a live look and the optional program,
+pipeline and bindings are ready. A missing key or failed grade preparation selects ordinary tonemap
+with zero grade strength. A refused grade request stays latched until it changes. The recorded grade
+failure diagnostic reports its native status and reason. The packed tone diagnostic keeps the strength
+resolved at the last successful prepare, even after the look is unpublished. Unpublishing revokes the
+key immediately, and the host retires the asset token after the last submission that could sample it.
+The atlas diagnostic reads the GPU texture through a staging copy.
+
+RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
 on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex
 stream, the 12-byte outline-normal stream, the original GPU index width and their material token.

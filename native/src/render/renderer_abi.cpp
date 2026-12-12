@@ -340,7 +340,14 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
                     const auto mesh = static_cast<const khaoz::render::asset_store*>(context)->mesh_for_packet(key);
                     return mesh ? mesh->alpha_cutoff : 0.0F;
                 }};
-            entry.frames.prepare(frame, backend, cutoff);
+            const auto grade_key = khaoz::render::requests_color_grade(frame.post) ? frame.post.grade_look_key : 0;
+            auto& grade = entry.state->grade;
+            const bool changed_grade = grade_key != grade.look_key;
+            const bool grade_resolved =
+                (changed_grade || !grade.failure) && entry.state->assets.grade_atlas(grade_key).id() != 0;
+            entry.frames.prepare(frame, backend, cutoff, grade_resolved);
+            if (changed_grade)
+                grade = {.look_key = grade_key};
             *results = entry.frames.current().results;
             return KHAOZ_OK;
         });
@@ -375,12 +382,6 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token rend
             if (!frame.images.image(kind, image)) {
                 details.reason = KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The packed image kind is unknown");
-            }
-            auto tone = frame.images.tone;
-            if (!image.empty() && kind == KHAOZ_RENDER_IMAGE_TONE &&
-                entry.state->assets.grade_atlas(frame.post.grade_look_key).id() == 0) {
-                tone[3] = 0.0F;
-                image = std::as_bytes(std::span{tone});
             }
             *size = static_cast<uint32_t>(image.size());
             if (destination == nullptr && capacity == 0)

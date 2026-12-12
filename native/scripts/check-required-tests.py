@@ -113,6 +113,9 @@ P4_POST_CASES = {
     f'(effect: "{effect}")'
     for effect in ("hdr_bloom", "ldr_bloom", "grade", "palette", "dither", "fxaa", "msaa_fxaa", "msaa_fallback",
                    "combined", "ldr_combined")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererPostTests."
+    "BloomReadsTheCurrentFrameBeforeMipDownsample(internalWidth: 128, internalHeight: 96)",
 }
 P2_DIRECTIONAL_SHADOW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.DirectionalShadowsMatchManagedPixelsAndWorkload'

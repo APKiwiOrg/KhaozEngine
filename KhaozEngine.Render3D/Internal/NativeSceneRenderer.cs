@@ -64,10 +64,14 @@ internal sealed class NativeSceneRenderer : IDisposable
                 "Prepare the native frame at the recording viewport before opening the host command list.");
     }
 
-    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target)
+    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, GpuRetireQueue retire)
     {
         var result = _renderer.Record(commands, target);
-        _hasRecordedFrame |= result.Status == 0;
+        if (result.Status == 0)
+        {
+            _hasRecordedFrame = true;
+            Assets.ObserveGradeFailure(retire);
+        }
         return result;
     }
 

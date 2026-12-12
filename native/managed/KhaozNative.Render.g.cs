@@ -991,6 +991,7 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL = 3,
     KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS = 5,
+    KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE = 6,
 }
 
 internal partial struct khaoz_render_prepare_results
@@ -1003,6 +1004,18 @@ internal partial struct khaoz_render_prepare_results
 
     [NativeTypeName("uint32_t")]
     public uint rigid_instance_count;
+}
+
+internal partial struct khaoz_render_grade_failure
+{
+    [NativeTypeName("khaoz_status")]
+    public int status;
+
+    [NativeTypeName("uint32_t")]
+    public uint reason;
+
+    [NativeTypeName("uint32_t")]
+    public uint gpu_reason;
 }
 
 internal partial struct khaoz_render_record_results

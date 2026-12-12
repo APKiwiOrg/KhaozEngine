@@ -20,6 +20,7 @@ struct pass_context {
     frame_pipeline_cache& pipelines;
     recorded_frame_diagnostics& diagnostics;
     khaoz_render_record_results result{};
+    bool grade_applied{};
 
     [[nodiscard]] const frame_pipeline& pipeline(frame_pipeline_request request, const gfx::pipeline_desc& description,
                                                  gfx::layout_handle set_zero = {}) const;

@@ -12,6 +12,11 @@ namespace khaoz::render {
 
 enum class post_filter : uint8_t { bloom, tone, palette, edge, fxaa };
 
+constexpr bool requests_color_grade(const khaoz_render_post_settings& post) noexcept {
+    return (post.flags & KHAOZ_RENDER_POST_HDR) != 0 && post.grade_look_key != 0 && post.grade_strength > 0.0F &&
+           post.grade_strength <= 1.0F;
+}
+
 struct post_hop {
     post_filter filter;
     frame_target source;

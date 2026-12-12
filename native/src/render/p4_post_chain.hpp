@@ -36,6 +36,8 @@ class p4_post_chain final : public recording_pass {
   private:
     void prepare_hop(pass_context& context, const post_hop& hop);
     void prepare_bloom(pass_context& context, const post_hop& hop);
+    void prepare_tone(pass_context& context, gfx::texture_handle output,
+                      const std::array<gfx::resource_binding, 3>& bindings);
     void add_draw(pass_context& context, frame_pipeline_request program, std::string_view set_name,
                   gfx::texture_handle output, std::span<const gfx::resource_binding> bindings);
 
@@ -44,6 +46,10 @@ class p4_post_chain final : public recording_pass {
         gfx::framebuffer_handle target;
         gfx::set_handle set;
     };
+
+    [[nodiscard]] static draw prepare_draw(pass_context& context, frame_pipeline_request program,
+                                           std::string_view set_name, gfx::framebuffer_handle target,
+                                           std::span<const gfx::resource_binding> bindings);
 
     const post_uniform_upload& uniforms_;
     std::array<draw, 8> draws_{};

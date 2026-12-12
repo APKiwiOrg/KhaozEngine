@@ -463,7 +463,8 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL = 3,
     /* One uint32_t with the allocated scene raster attachment sample count. */
     KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4,
-    KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS = 5
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS = 5,
+    KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE = 6
 };
 
 typedef struct khaoz_render_prepare_results {
@@ -471,6 +472,13 @@ typedef struct khaoz_render_prepare_results {
     uint32_t block_count;
     uint32_t rigid_instance_count;
 } khaoz_render_prepare_results;
+
+/* Optional grade preparation failure from a successful record that fell back to plain tonemap. */
+typedef struct khaoz_render_grade_failure {
+    khaoz_status status;
+    uint32_t reason;     /* khaoz_render_reason for program lookup or khaoz_assets_reason for creation. */
+    uint32_t gpu_reason; /* Nested khaoz_gpu_reason, or zero. */
+} khaoz_render_grade_failure;
 
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
@@ -594,7 +602,12 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 
 /* The packet and each block start must satisfy PACKET_ALIGNMENT. Version 1 requires one frame view and */
 /* permits post, quality, feature, directional shadow settings and shadow capture records, rigid and display */
-/* line streams, point-light rows (kind 12) and one cluster-view record (kind 13). PointLights (16) requires */
+/* line streams, point-light rows (kind 12), one cluster-view record (kind 13) and an optional palette (kind 14). */
+/* The palette has up to 64 RGBA float rows at stride 16, used only with POST_QUANTIZE. POST_DITHER requires */
+/* quantization. Bloom uses POST_BLOOM and FXAA uses QUALITY_FXAA. A grade request carries HDR, a nonzero look */
+/* caller key and strength in (0, 1]. An unresolved key or refused optional grade preparation selects plain */
+/* tonemap. An explicit post requirement without matching settings is refused at record. */
+/* PointLights (16) requires */
 /* a nonempty light stream. Supply the backend-corrected raster inverse, the camera forward and the fused */
 /* policy in kind 13. For perspective supply log(far / near) and 23 interior split depths. An absent inverse */
 /* selects complete-list lighting. Kind 13 owns shadows_enabled. A nonzero light shadow mode with that flag */
@@ -633,9 +646,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* The host retains its command list and target. The target must match the declared color formats, depth */
 /* format and sample count. The GPU backend checks compatibility when the first host-target draw records. */
 /* Recording refuses the lowest unported feature before using either host token. The feature set combines the */
-/* declared bits with Sky or Atmosphere from background, LDR when HDR is disabled, ColorGrade for nonzero */
-/* grade_strength, DirectionalIndirect for directional indirect_mode, MSAA for sample_count above one, */
-/* FXAA and MipDownsample for their quality flags, and Supersampling for MatchViewport when the internal */
+/* declared bits with Sky or Atmosphere from background, LDR when HDR is disabled, the active post */
+/* filters, DirectionalIndirect for directional indirect_mode, MSAA for sample_count above one, */
+/* MipDownsample for its quality flag, and Supersampling for MatchViewport when the internal */
 /* extent exceeds the display extent on either axis. */
 /* Shadow effective_mode KHAOZ_RENDER_SHADOW_MAP implies KeyShadowMap (14). Native supports it when */
 /* resolution is at least 256, cascade_count is 1 to 4, their product fits in uint32_t, and the */

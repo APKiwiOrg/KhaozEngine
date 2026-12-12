@@ -36,7 +36,8 @@ struct frame_packet {
 
 class prepared_frame_storage {
   public:
-    void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff = {});
+    void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff = {},
+                 bool grade_resolved = false);
     [[nodiscard]] const prepared_frame& current() const noexcept { return live_; }
 
   private:

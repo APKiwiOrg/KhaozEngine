@@ -92,7 +92,7 @@ public sealed partial class Scene3D
         native.RequireOwnerThread();
         native.RequirePreparedViewport(_framePrepared, width, height);
         LastFrameRenderer = RendererKind.Native;
-        failure = native.Record(commands, target);
+        failure = native.Record(commands, target, _retired);
         if (failure.Status != 0) return false;
         PublishNativeFrameStats(failure.RecordResults);
         return true;

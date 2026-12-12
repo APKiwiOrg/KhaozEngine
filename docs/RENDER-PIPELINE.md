@@ -21,15 +21,16 @@ registers the Render3D shader bundle during construction and creates each shader
 `PrepareFrame(width, height)` latches the view and writes packet v1 in a reusable pinned arena.
 The packet carries the viewport, camera and transforms, frame timing inputs, post settings, resolved
 quality, rigid draws, display lines, required features, optional shadow settings and capture
-domain, and point-light rows with a cluster view (kinds 12 and 13). Native prepare validates the
-packet, then publishes the upload images and the digest of each block's kind, byte size and payload
+domain, point-light rows with a cluster view (kinds 12 and 13), and up to 64 palette rows (kind 14).
+Native prepare validates the packet, then publishes the upload images and the digest of each block's kind, byte size and payload
 after packing succeeds. Raw callers supply the raster inverse and perspective slice data as
 described in the [native packet contract](../native/README.md#render-domain).
 
 Prepare before opening the host command list. Record on the same thread with the prepared viewport
 and the host's command list and framebuffer. The host owns submission. Native record refuses with
 `NativeRendererRefusal.FeatureUnported` and identifies the lowest unported feature from the
-declared requirements and the packet settings. The facade marks rigid rows that fail main-pass
+declared requirements and the packet settings. An explicit filter requirement needs the matching Post
+or Quality inputs. The facade marks rigid rows that fail main-pass
 frustum culling so the native renderer can keep their instance data and record only visible spans.
 With directional shadows active, the native recorder fits cascades and refreshes their persistent
 single-sample atlas before opaque geometry when the fit or casters change. Opaque geometry reads
@@ -37,9 +38,12 @@ the atlas and writes the scene attachments at the resolved sample count. With MS
 color and normals resolve before the optional starfield, and scene color resolves after it.
 Clusters use the complete submitted light list when the raster inverse is absent. A point-shadow
 request with the cluster-view enable flag set receives the feature 17 refusal.
-HDR tonemap and optional edge passes write internal ping targets. LDR routes scene color directly
-to optional edges or the final blit. Supersampling increases internal size, and mip-filtered
-downscale generates mips on the final color source before the blit. The blit and display lines
+HDR runs bloom from current scene color, tonemap with optional grade, palette with optional dither,
+edges and FXAA. LDR runs palette, edges, bloom and FXAA. Each active filter writes the free internal
+ping. FXAA runs after MSAA when selected and replaces unsupported MSAA. A grade request carries the
+look key and live strength. A missing key uses plain tonemap, and a grade-specific resource failure
+also latches `Scene3D.ColorGradeFailure` until the look changes or grading is bypassed. Supersampling
+increases internal size, and mip-filtered downscale generates mips on the final color source before the blit. The blit and display lines
 write the host framebuffer. The facade compares the host attachments and sample count against the
 construction-time descriptor before recording. `Scene3D.LastFrameRenderer` identifies the latest
 recording attempt, including a refused attempt. `Scene3D.LastShadowPassDiagnostics` reports the

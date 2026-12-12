@@ -1,6 +1,9 @@
 #include "p4_post_chain.hpp"
 
+#include "gfx/error.hpp"
 #include "renderer_state.hpp"
+
+#include <new>
 
 namespace khaoz::render {
 namespace {
@@ -14,12 +17,6 @@ constexpr std::string_view grade_set = "post.tonemap.grade";
 constexpr std::array scene_input{recording_target{color}};
 constexpr std::array edge_inputs{recording_target{color}, recording_target{normal}, recording_target{depth_color}};
 constexpr std::array ping_outputs{recording_target{ping_a}, recording_target{ping_b}};
-
-gfx::texture_handle grade_atlas(const pass_context& context) {
-    return context.frame.post.grade_strength != 0.0F
-               ? context.renderer.assets.grade_atlas(context.frame.post.grade_look_key)
-               : gfx::texture_handle{};
-}
 
 } // namespace
 
@@ -61,8 +58,7 @@ void post_uniform_upload::record(pass_context& context) {
             break;
         case post_filter::tone: {
             auto data = images.tone;
-            if (grade_atlas(context).id() == 0)
-                data[3] = 0.0F;
+            data[3] = context.grade_applied ? context.frame.post.grade_strength : 0.0F;
             upload(context.commands, tone.buffer(), data);
             break;
         }
@@ -106,7 +102,7 @@ void p4_post_chain::prepare(pass_context& context) {
         context.targets.release_pass_texture(bloom_a);
         context.targets.release_pass_texture(bloom_b);
     }
-    if (!context.frame.images.has_tone || grade_atlas(context).id() == 0)
+    if (!context.frame.images.has_tone)
         context.targets.release_resource_sets(grade_set);
     for (const auto& hop : context.frame.images.filters.route.hops())
         prepare_hop(context, hop);
@@ -123,13 +119,7 @@ void p4_post_chain::prepare_hop(pass_context& context, const post_hop& hop) {
         prepare_bloom(context, hop);
         break;
     case post_filter::tone:
-        if (const auto grade = grade_atlas(context); grade.id() != 0) {
-            add_draw(context, {"post.tonemap", "grade"}, grade_set, output,
-                     std::array{input, linear, uniforms_.tone.binding(), binding{grade.id()}});
-        } else {
-            add_draw(context, {"post.tonemap", {}}, "post.tonemap", output,
-                     std::array{input, linear, uniforms_.tone.binding()});
-        }
+        prepare_tone(context, output, {input, linear, uniforms_.tone.binding()});
         break;
     case post_filter::palette:
         add_draw(context, {"post.palette", {}}, "post.palette", output,
@@ -144,6 +134,40 @@ void p4_post_chain::prepare_hop(pass_context& context, const post_hop& hop) {
         add_draw(context, {"post.fxaa", {}}, "post.fxaa", output, std::array{input, linear, uniforms_.fxaa.binding()});
         break;
     }
+}
+
+void p4_post_chain::prepare_tone(pass_context& context, gfx::texture_handle output,
+                                 const std::array<binding, 3>& bindings) {
+    auto& targets = context.targets;
+    const auto target = targets.framebuffer(std::array{output});
+    auto& grade = context.renderer.grade;
+    const auto atlas = context.renderer.assets.grade_atlas(grade.look_key);
+    if (atlas.id() != 0 && !grade.failure) {
+        try {
+            const auto prepared = prepare_draw(context, {"post.tonemap", "grade"}, grade_set, target,
+                                               std::array{bindings[0], bindings[1], bindings[2], binding{atlas.id()}});
+            draws_.at(draw_count_++) = prepared;
+            context.grade_applied = true;
+            return;
+        } catch (const frame_program_failure& error) {
+            const auto gpu_reason = error.refusal.gpu_refusal.reason;
+            if (gpu_reason == KHAOZ_GPU_REASON_DEVICE_LOST)
+                throw;
+            grade.failure.emplace(error.status, error.refusal.render.reason, gpu_reason);
+        } catch (const gfx::error& error) {
+            if (error.refusal.reason == KHAOZ_GPU_REASON_DEVICE_LOST)
+                throw;
+            grade.failure.emplace(error.status, static_cast<uint32_t>(KHAOZ_ASSETS_REASON_GPU_FAILURE),
+                                  error.refusal.reason);
+        } catch (const std::bad_alloc&) {
+            grade.failure.emplace(KHAOZ_ERROR_OUT_OF_MEMORY, static_cast<uint32_t>(KHAOZ_ASSETS_REASON_HOST_ALLOCATION),
+                                  0u);
+        }
+    }
+
+    targets.release_resource_sets(grade_set);
+    context.diagnostics.grade_failure = grade.failure;
+    draws_.at(draw_count_++) = prepare_draw(context, {"post.tonemap", {}}, "post.tonemap", target, bindings);
 }
 
 void p4_post_chain::prepare_bloom(pass_context& context, const post_hop& hop) {
@@ -168,11 +192,17 @@ void p4_post_chain::prepare_bloom(pass_context& context, const post_hop& hop) {
 
 void p4_post_chain::add_draw(pass_context& context, frame_pipeline_request program, std::string_view set_name,
                              gfx::texture_handle output, std::span<const gfx::resource_binding> bindings) {
+    const auto target = context.targets.framebuffer(std::array{output});
+    draws_.at(draw_count_++) = prepare_draw(context, program, set_name, target, bindings);
+}
+
+p4_post_chain::draw p4_post_chain::prepare_draw(pass_context& context, frame_pipeline_request program,
+                                                std::string_view set_name, gfx::framebuffer_handle target,
+                                                std::span<const gfx::resource_binding> bindings) {
     auto& targets = context.targets;
     const frame_outputs outputs{targets.layout(), std::array{ping_a}, false};
     const auto& pipeline = context.pipeline(program, post_pipeline(outputs));
-    draws_.at(draw_count_++) = {&pipeline, targets.framebuffer(std::array{output}),
-                                targets.resource_set(set_name, pipeline.layout(0), bindings)};
+    return {&pipeline, target, targets.resource_set(set_name, pipeline.layout(0), bindings)};
 }
 
 void p4_post_chain::record(pass_context& context) {

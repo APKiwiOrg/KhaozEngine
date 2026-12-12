@@ -101,6 +101,42 @@ public sealed class NativeRendererPostTests(ITestOutputHelper output)
         if (gpu.GpuDevice is CppGpuDevice validated) Assert.Equal(0u, validated.ValidationState.Errors);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData(128, 96)]
+    public void BloomReadsTheCurrentFrameBeforeMipDownsample(int internalWidth, int internalHeight)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        if (gpu.GpuDevice is CppGpuDevice vulkan) Assert.True(vulkan.ValidationState.Armed);
+
+        var result = PairedRendererParity.Run(gpu.GpuDevice, "bloom_mip_toggle", 64, 48, scene =>
+        {
+            var post = scene.Post;
+            post.UseSmoothPreset();
+            post.Background = BackgroundMode.Solid;
+            post.RenderScale = RenderScale.FixedInternal;
+            post.RenderWidth = internalWidth;
+            post.RenderHeight = internalHeight;
+            post.MipFilterFixedInternalDownscale = true;
+            post.Hdr.Enabled = false;
+            post.Quality.AntiAliasing = AntiAliasing.Off;
+            post.Bloom.Threshold = .2f;
+            post.Bloom.Knee = 0;
+            post.Bloom.Radius = 0;
+            post.Bloom.Intensity = 1;
+
+            return frame =>
+            {
+                post.Bloom.Enabled = frame == 1;
+                float level = frame == 0 ? .8f : .4f;
+                post.BackgroundColor = new Color(level, level, level, 1f);
+            };
+        }, output, compareGolden: false, frames: 2, compareEveryFrame: true,
+            captureComparison: rgba => Assert.Equal((byte)204, rgba[(24 * 64 + 32) * 4]));
+
+        Assert.Equal(0, result.MaxChannelDifference);
+        if (gpu.GpuDevice is CppGpuDevice validated) Assert.Equal(0u, validated.ValidationState.Errors);
+    }
+
     static void ComparePostUploads(IGpuDevice device, Scene3D managed, Scene3D native, RecordingGpuCommandList trace,
         bool fxaa)
     {

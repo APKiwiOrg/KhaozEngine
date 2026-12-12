@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 
@@ -57,6 +58,27 @@ internal sealed unsafe partial class NativeRendererHandle
         RequireAssetOwner();
         khaoz_render_refusal refusal;
         CheckAssetCall(KhaozNative.khaoz_assets_grade_look_unpublish(Token, look, &refusal), refusal);
+    }
+
+    internal NativeRendererException? ReadRecordedGradeFailure()
+    {
+        khaoz_render_grade_failure failure = default;
+        var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref failure, 1));
+        var kind = (uint)khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE;
+        int size = CopyRecordedDiagnostics(kind, bytes);
+        if (size == 0) return null;
+        if (size != bytes.Length)
+            throw new InvalidOperationException("The native renderer returned an invalid colour grade diagnostic.");
+        var refusal = new khaoz_render_refusal
+        {
+            renderer = Token,
+            device = _deviceToken,
+            reason = failure.reason,
+            descriptor_value = failure.gpu_reason,
+            block_kind = (uint)khaoz_assets_kind.KHAOZ_ASSETS_GRADE_LOOK,
+        };
+        return new NativeRenderFailure(failure.status, refusal, Backend).ToException(
+            programId: PostProgramIds.Tonemap, programVariant: PostProgramIds.TonemapGradeVariant);
     }
 
     internal void ReadGradeAtlas(ulong look, Span<byte> atlas)

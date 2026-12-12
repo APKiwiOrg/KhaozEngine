@@ -26,9 +26,9 @@ another provider with `Native` selected raises `NativeRendererException` with
 `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
 
 The native path sends a frame packet with the view, internal and display sizes, rigid draws,
-display lines, post and quality settings, required features, and optional point-light and cluster-view blocks.
-Settings blocks
-have independent revisions that change with their bytes. The packet identifies meshes by scene
+display lines, post and quality settings, required features, optional point-light and cluster-view blocks,
+and a bounded palette stream when quantization uses colors. Settings blocks have independent revisions
+that change with their bytes. The packet identifies meshes by scene
 slot and generation. The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
@@ -59,11 +59,14 @@ geometry, splat and tile ground, and progressive uploads still load through thei
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
 The native frame draws opaque rigid meshes with optional albedo and directional cascaded shadows,
-and uses a solid or starfield background. It supports HDR tonemap, LDR, scene MSAA, supersampling
-and optional post edges.
-When mip-filtered downscale is active, the final post source generates mips before the blit.
-Display lines draw over the blit. Bloom and FXAA still require the managed renderer, including
-bloom on the LDR route and FXAA after MSAA.
+and uses a solid or starfield background. HDR orders bloom, tonemap with optional display colour grade,
+palette with optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA.
+The native path supports scene MSAA and supersampling. FXAA can run after MSAA or replace an
+unsupported MSAA request. The final post source generates mips before the blit when mip-filtered
+downscale is active. Display lines draw over the blit.
+An unresolved grade key or failed optional grade resource uses ordinary tonemap. Read
+`Scene3D.ColorGradeFailure` for the reported failure. A failed look is retried after a different look
+is requested or grading is bypassed and enabled again.
 The host framebuffer must match the color formats, depth format and sample count declared when
 the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismatch` before
 recording and identifies the field and host target token.

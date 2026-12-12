@@ -385,10 +385,10 @@ internal static class SupportCostArtifact
             LeadingRow = samples.All(sample => sample.Operation != SupportCostVerdict.DiscardedLeadingOperation) ? null
                 : $"One flat box Find recorded as {SupportCostVerdict.DiscardedLeadingOperation} runs the same protocol before the first measured row and is discarded. No verdict or host scale reads it.",
             ColdJit = "First use may include optimized JIT. The second invocation primes hit-only paths outside measurement before the warm sample. ColdBytes measures managed allocation, not JIT code memory.",
-            ColdScratch = "Scene construction excluded. Each new scene has its own backend scratch. FootSupport thread scratch is shared across rows.",
-            Scratch = "High-water retained managed array payload in support scratch, every constructed query scratch and privately owned installed local geometry, plus each query scratch's native Bepu pool capacity. Excludes object headers.",
+            ColdScratch = "Scene construction is excluded from operation allocation samples.",
+            Scratch = "Retained scratch payload is unmeasured.",
             HostScale = 1,
-            Backend = "Bepu, selected query view, empty static exclusions, one authenticated lease per operation",
+            Backend = "Jolt, selected query view, empty static exclusions, one authenticated lease per operation",
             Tuning = SupportGateCostScenes.Tuning,
             ExplicitScope = "Physics frame at the origin, bounds (-1500, -30, -30) to (1500, 30, 30), MaxRise 20 and MaxDrop 20. Controller inputs stay within the released 512 m local radius.",
             Counters = "IntervalFallbacks counts unresolved interval signs. ExactFallbacks counts dyadic predicate entries only. JoinPairs includes broadphase-pruned pairs. Proposals counts attempted sweeps even without a contact.",

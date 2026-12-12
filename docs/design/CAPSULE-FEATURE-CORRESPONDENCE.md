@@ -4,7 +4,7 @@ Status: implemented optional Physics query. This reference describes finite geom
 not locomotion support or a swept-path certificate.
 
 `IPhysicsCapsuleFeatures` in `KhaozEngine.Physics` exposes `QueryCapsuleFeature` and
-`AssertFeatureCurrent`. The Bepu world and its restricted query view implement it. The dependency-free
+`AssertFeatureCurrent`. The Jolt world and its restricted query view implement it. The dependency-free
 contract exposes no backend shape and leaves existing ray, sweep and contact APIs unchanged.
 
 ## Ownership and atomic output

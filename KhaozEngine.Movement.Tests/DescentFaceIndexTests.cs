@@ -33,6 +33,17 @@ public class DescentFaceIndexTests
         Assert.Equal(PhysicsNavDescentEvidenceReason.IndexStorageExceeded, refusal.Reason);
         Assert.Equal(88, refusal.RequestedIndexBytes);
         Assert.Equal(87, refusal.MaximumIndexBytes);
+        Assert.Null(refusal.ColumnX);
+        Assert.Null(refusal.ColumnZ);
+
+        var atColumn = refusal.AtColumn(3, 17);
+        Assert.Same(refusal, atColumn.InnerException);
+        Assert.Equal(PhysicsNavDescentEvidenceReason.IndexStorageExceeded, atColumn.Reason);
+        Assert.Equal(PhysicsEvidenceStatus.CapacityExceeded, atColumn.Status);
+        Assert.Equal(88, atColumn.RequestedIndexBytes);
+        Assert.Equal(87, atColumn.MaximumIndexBytes);
+        Assert.Equal(3, atColumn.ColumnX);
+        Assert.Equal(17, atColumn.ColumnZ);
     }
     static DescentFace Face(int id, PhysicsEvidencePoint[] points) => new(new("source", id, 0), new("world", "owner"),
         false, PhysicsEvidenceKind.Triangle, points, default, 0, 0);

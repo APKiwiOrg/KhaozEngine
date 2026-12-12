@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 
 public sealed class JoltStaticEvidenceCapacityTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void AuthoredBoundsWidenOnlyTheLeafThatCanTouchTheAperture()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -33,10 +33,10 @@ public sealed class JoltStaticEvidenceCapacityTests
         Assert.Equal(0, count);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void ExcludingARemoteUnboundedLeafPreservesBranchPruning() => CheckPruning(0, true);
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void ExcludedLeafPreservesFiveVisitsAroundTheThirdLeaf(bool unbounded) => CheckPruning(2, unbounded);
@@ -65,7 +65,7 @@ public sealed class JoltStaticEvidenceCapacityTests
             { AuthoredDriftMetres = drift }, box);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public unsafe void AnExcludedUnboundedDriftLeafDoesNotRefuseTheView()
     {
         StaticHandle remote = default;
@@ -99,7 +99,7 @@ public sealed class JoltStaticEvidenceCapacityTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(18, PhysicsEvidenceStatus.Complete)]
     [InlineData(17, PhysicsEvidenceStatus.CapacityExceeded)]
     public void OneCellCaptureIncludesTheFullRegionMeshBoundary(int limit, PhysicsEvidenceStatus expectedStatus)
@@ -136,6 +136,33 @@ public sealed class JoltStaticEvidenceCapacityTests
             Assert.Equal(PhysicsEvidenceKind.Triangle, face.Kind);
             Assert.Equal(3, vertices.Length);
             Assert.True(visited.Add(face.Feature));
+            return true;
+        }
+    }
+
+    [Fact, Trait("Category", "Native")]
+    public void MapCaptureReturnsEveryFaceAcrossElevenCompleteRegions()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        const int side = 64, regions = 11, facesPerRegion = side * side * 2;
+        var mesh = RegionMesh(side);
+        var owners = new HashSet<StaticHandle>();
+        for (int region = 0; region < regions; region++)
+            owners.Add(world.AddStatic(mesh, Pose.At(new(region * side, 0, 0))));
+        using var lease = world.AcquireQueryReadLease();
+        var captured = new HashSet<(StaticHandle Owner, int Feature)>();
+
+        Assert.Equal(PhysicsEvidenceStatus.Complete, world.CaptureStaticEvidence(lease, new(0, -1, 0),
+            new(regions * side, 1, side), regions * facesPerRegion, Visit));
+        Assert.Equal(regions * facesPerRegion, captured.Count);
+
+        bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+        {
+            Assert.Contains(face.Static, owners);
+            Assert.Equal(0, face.Leaf);
+            Assert.Equal(PhysicsEvidenceKind.Triangle, face.Kind);
+            Assert.InRange(face.Feature, 0, facesPerRegion - 1);
+            Assert.True(captured.Add((face.Static, face.Feature)));
             return true;
         }
     }

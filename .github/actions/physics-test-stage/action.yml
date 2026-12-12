@@ -16,9 +16,6 @@ inputs:
   allow-host-build:
     description: Qualify the runner's own host library if no hosted stage can be verified.
     default: 'false'
-  enable-physics:
-    description: Enable native physics tests as well as staging the host library.
-    default: 'true'
   checkout:
     description: Checkout to verify when this action comes from a separate tooling revision.
     default: ''
@@ -51,7 +48,6 @@ runs:
         STAGE_ROOT: ${{ inputs.stage }}
         WORLD_DATA: ${{ inputs.world-data }}
         ALLOW_HOST_BUILD: ${{ inputs.allow-host-build }}
-        ENABLE_PHYSICS: ${{ inputs.enable-physics }}
         STAGE_CHECKOUT: ${{ inputs.checkout }}
         STAGE_DOWNLOAD: ${{ runner.temp }}/physics-test-stage
         STAGE_ATTEST: ${{ inputs.attest }}
@@ -100,5 +96,4 @@ runs:
         {
           echo "KhaozNativeLibPath=$library"
           echo "KhaozNativeLibraryOnly=true"
-          if [[ "$ENABLE_PHYSICS" == true ]]; then echo "KE_NATIVE_PHYSICS=1"; fi
         } >> "$GITHUB_ENV"

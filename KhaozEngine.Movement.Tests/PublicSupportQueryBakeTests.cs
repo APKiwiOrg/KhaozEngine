@@ -12,16 +12,15 @@ namespace KhaozEngine.Tests.Movement;
 
 public class PublicSupportQueryBakeTests
 {
-    public static IEnumerable<object[]> CaptureBackends => PhysicsBackendWorlds.WithBackends([[1], [3]]);
-
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(CaptureBackends))]
-    public void PublicCaptureCollectsEveryJoinedWorkerUnderItsBodyLabel(int degree, bool candidate)
+    [Theory, Trait("Category", "NativePhysics")]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void PublicCaptureCollectsEveryJoinedWorkerUnderItsBodyLabel(int degree)
     {
-        using var scene = new ContactNavigationReuseFixture(candidate: candidate);
+        using var scene = new ContactNavigationReuseFixture();
         var selected = Assert.IsAssignableFrom<IPhysicsWorldQueryView>(scene.Context.MovementQueries);
         bool supportsReuse = selected is IPhysicsSupportFootprintReuseSource;
-        Assert.Equal(!candidate, supportsReuse);
+        Assert.False(supportsReuse);
         Assert.Equal(supportsReuse, scene.Scene.World is IPhysicsSupportFootprintReuseSource);
         byte[] disabled = Bake(scene, degree);
         var oracle = new BakeOracle("player");
@@ -36,18 +35,9 @@ public class PublicSupportQueryBakeTests
             SupportQueryCounter.PhysicsLeases, SupportQueryCounter.MovementLeases,
             SupportQueryCounter.InitialHoldReuseHits })
             Assert.True(result.Total[counter] > 0, counter.ToString());
-        if (supportsReuse)
-        {
-            Assert.True(result.Total[SupportQueryCounter.FootprintReuseHits] > 0);
-            Assert.True(result.Total.ProofReuse.PeakKeys > 0);
-            Assert.True(result.Total.ProofReuse.PeakBytes > 0);
-        }
-        else
-        {
-            Assert.Equal(0, result.Total[SupportQueryCounter.FootprintReuseHits]);
-            Assert.Equal(0, result.Total.ProofReuse.PeakKeys);
-            Assert.Equal(0, result.Total.ProofReuse.PeakBytes);
-        }
+        Assert.Equal(0, result.Total[SupportQueryCounter.FootprintReuseHits]);
+        Assert.Equal(0, result.Total.ProofReuse.PeakKeys);
+        Assert.Equal(0, result.Total.ProofReuse.PeakBytes);
         Assert.True(result.Total.ProofReuse.HasCompleteLifetimes);
     }
 

@@ -39,8 +39,9 @@ def restored_test_requires_stage(assets):
     return bool(dependencies & world_data_projects(ROOT))
 
 
-def test_projects(roots, root=ROOT):
-    domains = world_data_projects(root)
+def test_projects(roots, root=ROOT, *, domains=None):
+    if domains is None:
+        domains = world_data_projects(root)
 
     @cache
     def references(project):
@@ -92,6 +93,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", type=Path, nargs="*")
     parser.add_argument("--restored-assets", type=Path, help="Read the project closure of a restored test project")
+    parser.add_argument("--physics", action="store_true", help="Find tests that reference the Jolt adapter")
     args = parser.parse_args()
     if bool(args.target) == bool(args.restored_assets):
         parser.error("Pass build targets or a restored assets file")
@@ -99,7 +101,9 @@ if __name__ == "__main__":
         if args.restored_assets:
             print(str(restored_test_requires_stage(args.restored_assets)).lower())
         else:
-            for test in test_projects(root for target in args.target for root in build_roots(target.resolve())):
+            roots = (root for target in args.target for root in build_roots(target.resolve()))
+            domains = {ROOT / "KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj"} if args.physics else None
+            for test in test_projects(roots, domains=domains):
                 print(test.relative_to(ROOT) if test.is_relative_to(ROOT) else test)
     except (OSError, ValueError, KeyError, ET.ParseError) as error:
         parser.error(str(error))

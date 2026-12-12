@@ -83,22 +83,23 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot, bo
         leaf.Certified && leaf.ErrorMetres <= MaximumError;
 
     internal static PhysicsEvidenceStatus Collect(PhysicsEvidenceSnapshot? snapshot, in PhysicsAabb queryBounds,
-        in PhysicsSelection selection, Span<int> leaves, out int required)
+        in PhysicsSelection selection, Span<int> leaves, out int required, bool useSweepBounds = false)
     {
         required = 0;
-        return snapshot?.Index.Collect(queryBounds, selection, leaves, out required) ?? PhysicsEvidenceStatus.Unresolved;
+        return snapshot?.Index.Collect(queryBounds, selection, leaves, out required, useSweepBounds) ??
+            PhysicsEvidenceStatus.Unresolved;
     }
 
     internal PhysicsEvidenceStatus Collect(in PhysicsAabb queryBounds, in PhysicsSelection selection,
-        Span<int> leaves, out int required)
+        Span<int> leaves, out int required, bool useSweepBounds = false)
     {
         using var scan = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedCandidateScan);
         bool indexed = IsIndexed && !queryBounds.IsUnbounded;
-        var status = Collect(queryBounds, selection, leaves, out required, indexed);
+        var status = Collect(queryBounds, selection, leaves, out required, indexed, useSweepBounds);
         if (t_audit is { } audit)
         {
             Span<int> linear = stackalloc int[Math.Min(snapshot.Leaves.Length, Math.Min(leaves.Length, MaximumWork))];
-            var expected = CollectLinear(queryBounds, selection, linear, out int linearRequired);
+            var expected = Collect(queryBounds, selection, linear, out int linearRequired, indexed: false, useSweepBounds);
             audit(snapshot.Leaves, indexed,
                 new(status, required, leaves[..(status == PhysicsEvidenceStatus.Complete ? required : 0)]),
                 new(expected, linearRequired, linear[..(expected == PhysicsEvidenceStatus.Complete ? linearRequired : 0)]));
@@ -107,7 +108,8 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot, bo
     }
 
     internal PhysicsEvidenceStatus CollectLinear(in PhysicsAabb queryBounds, in PhysicsSelection selection,
-        Span<int> leaves, out int required) => Collect(queryBounds, selection, leaves, out required, indexed: false);
+        Span<int> leaves, out int required) =>
+        Collect(queryBounds, selection, leaves, out required, indexed: false, useSweepBounds: false);
 
     internal PhysicsEvidenceStatus CollectStaticEvidence(in PhysicsAabb bounds, in PhysicsSelection selection,
         Span<int> candidates, ref int remaining, out int count)
@@ -128,7 +130,7 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot, bo
         _tree!.AdmitsStaticEvidence(snapshot.Leaves, selection, ref remaining);
 
     private PhysicsEvidenceStatus Collect(in PhysicsAabb queryBounds, in PhysicsSelection selection,
-        Span<int> leaves, out int required, bool indexed)
+        Span<int> leaves, out int required, bool indexed, bool useSweepBounds)
     {
         required = 0;
         if (selection.Generation != snapshot.Generation ||
@@ -144,7 +146,7 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot, bo
         if (indexed)
         {
             if (!_tree!.Admits(installed, selection) ||
-                !_tree.TrySelect(installed, queryBounds, selection, selected, limit, out count))
+                !_tree.TrySelect(installed, queryBounds, selection, selected, limit, out count, useSweepBounds))
                 return PhysicsEvidenceStatus.Unresolved;
         }
         else
@@ -155,7 +157,8 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot, bo
                 ref readonly var leaf = ref installed[i];
                 if (!selection.Allows(leaf)) continue;
                 if (!IsAdmissible(leaf)) return PhysicsEvidenceStatus.Unresolved;
-                if (!queryBounds.Intersects(leaf.Bounds)) continue;
+                if (!queryBounds.Intersects(useSweepBounds ? CapsuleSweepAperture.LeafBounds(leaf) : leaf.Bounds))
+                    continue;
                 if (count < selected.Length) selected[count] = i;
                 count++;
             }

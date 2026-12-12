@@ -90,7 +90,7 @@ Full reasoning for the `Navigation -> Physics` non-edge and the `INavSurfaceProv
 GAME implements the provider over its own `IPhysicsWorld` and hands it to `BakeOverworldSteps`) is
 canonical in `docs/DEPENDENCY-SEAMS.md`'s "Surface-source seam" section, not here. Two points that
 section does not carry: the edge would have been LEGAL in the layering (Physics is a dependency-free
-Foundation leaf, would not drag in the opt-in `Physics.Bepu`), just unnecessary, and the shape mirrors
+Foundation leaf, would not drag in the opt-in `Physics.Jolt`), just unnecessary, and the shape mirrors
 the existing Navigation stance of taking agent radius and slope as plain floats rather than
 referencing `Locomotion`.
 

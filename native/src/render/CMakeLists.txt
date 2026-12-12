@@ -1,0 +1,113 @@
+if(NOT "gpu" IN_LIST KHAOZ_NATIVE_DOMAINS)
+    message(FATAL_ERROR "The render native domain requires the gpu domain")
+endif()
+
+add_library(khaoz_render_objects OBJECT
+    asset_store.cpp
+    assets_abi.cpp
+    frame_feature_admission.cpp
+    frame_output_signature.cpp
+    frame_packers.cpp
+    frame_packet.cpp
+    frame_pipelines.cpp
+    frame_recording.cpp
+    frame_recording_passes.cpp
+    frame_targets.cpp
+    gfx/device.cpp
+    gfx/readback.cpp
+    gfx/recorder.cpp
+    material_sets.cpp
+    p1_display_lines.cpp
+    p1_post_passes.cpp
+    p1_world_passes.cpp
+    program_table.cpp
+    recorded_frame_diagnostics.cpp
+    renderer_abi.cpp
+    resource_registry.cpp
+    rigid_binding_table.cpp
+    rigid_packer.cpp
+    rigid_resources.cpp)
+if(MSVC)
+    set(render_packer_fp /fp:precise)
+else()
+    set(render_packer_fp -fno-fast-math -ffp-contract=off)
+endif()
+set_source_files_properties(frame_packers.cpp rigid_packer.cpp PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
+set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
+target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_render_objects> Threads::Threads)
+
+if(BUILD_TESTING)
+    target_sources(khaoz_native_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_render_assets.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_packers.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_programs.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_recording_pass.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_recording_slots.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_renderer.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_rigid_binding_table.cpp")
+
+    add_executable(khaoz_render_frame_storage_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_frame_storage.cpp")
+    set_target_properties(khaoz_render_frame_storage_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_include_directories(khaoz_render_frame_storage_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_render_frame_storage_tests PRIVATE
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+
+    khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)
+    khaoz_add_doctest(render.Cpu.OutputLayout 1 --test-suite=RenderOutputLayout)
+    khaoz_add_doctest(render.Cpu.RigidBindingTable 2 --test-suite=RenderRigidBindingTable)
+    khaoz_add_doctest(render.Cpu.Packers 6 --test-suite=RenderPackers)
+    khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
+
+    function(khaoz_add_render_driver_tests)
+        set(portable)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            set(portable PORTABLE "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake")
+        endif()
+
+        khaoz_add_doctest(render.Device.TargetPipelines 3 ${portable} --test-suite=RenderTargetPipelines)
+        khaoz_add_doctest(render.Device.MaterialGenerations 2 ${portable} --test-suite=RenderMaterialGenerations)
+        khaoz_add_doctest(render.Device.RecordingPass 3 ${portable} --test-suite=RenderRecordingPass)
+        set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass PROPERTIES LABELS gpu-driver)
+
+        khaoz_add_doctest(render.Device.Assets 11 ${portable} --test-suite=RenderAssets)
+        set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)
+        khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
+        khaoz_add_doctest(render.Device.FramePacket 15 ${portable} --test-suite=RenderPacket)
+        khaoz_add_doctest(render.Device.FrameStorage 1 ${portable} TARGET khaoz_render_frame_storage_tests
+            --test-case=DestroyReleasesPreparedFrameAllocations)
+        khaoz_add_doctest(render.Device.Gfx 5 ${portable} --test-suite=RenderGfx)
+        khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)
+        khaoz_add_doctest(render.Device.Resources 2 ${portable} --test-suite=RenderResources)
+        set_tests_properties(render.Device.Lifetime render.Device.FramePacket render.Device.FrameStorage render.Device.Gfx
+            render.Device.Programs render.Device.Resources PROPERTIES LABELS gpu-driver)
+        if(UNIX)
+            khaoz_add_doctest(render.Device.Loss 1 ${portable} --test-suite=RenderDeviceLoss)
+            khaoz_add_doctest(render.Device.Destroy 1 ${portable} --test-suite=RenderDeviceDestroy)
+            set_tests_properties(render.Device.Loss render.Device.Destroy PROPERTIES LABELS gpu-driver
+                ENVIRONMENT "KHAOZ_NATIVE_VULKAN_LOADER=$<TARGET_FILE:khaoz_gpu_wait_fixture>")
+            if(portable)
+                file(APPEND "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake"
+                    "set_tests_properties(render.Device.Loss render.Device.Destroy PROPERTIES ENVIRONMENT \"KHAOZ_NATIVE_VULKAN_LOADER=./libkhaoz_gpu_wait_fixture.so\")\n")
+            endif()
+        endif()
+        if(APPLE)
+            khaoz_add_doctest(render.Metal.Assets 3 --test-suite=RenderAssetsMetal)
+            set_tests_properties(render.Metal.Assets PROPERTIES ENVIRONMENT
+                "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
+            khaoz_add_doctest(render.Metal.Gfx 1 --test-suite=RenderGfxMetal)
+            set_tests_properties(render.Metal.Gfx PROPERTIES ENVIRONMENT
+                "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
+        endif()
+    endfunction()
+
+    # The GPU domain initializes the portable CTest roster before other domains can append.
+    cmake_language(DEFER DIRECTORY "${PROJECT_SOURCE_DIR}" CALL khaoz_add_render_driver_tests)
+endif()

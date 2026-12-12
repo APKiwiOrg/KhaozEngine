@@ -17,39 +17,34 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void CurvedTiltedUncertifiedSourceFamilyRefusesAtomicallyAtCellBound(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void CurvedTiltedUncertifiedSourceFamilyRefusesAtomicallyAtCellBound()
     {
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         var shape = new CylinderShape(0.25f, 1);
         var pose = new Pose(new(0.08349365f, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6));
-        StaticHandle owner = candidate ? scene.Physics.AddStatic(shape, pose) : scene.InstallCurvedFixture(shape, pose);
-        Proof.InstalledPart source;
-        if (scene.Physics is JoltPhysicsWorld placed)
-        {
-            var basis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
-            Pose centre = SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis);
-            // Real Jolt bounds certify this tilt below the cell bound, so inflate the placement to reach capacity refusal.
-            float enclosure = shape.Radius + shape.Length * 0.5f;
-            var bounds = new PhysicsAabb(centre.Position - new Vector3(enclosure), centre.Position + new Vector3(enclosure));
-            Assert.True(bounds.Upper.Y < 1.75f);
-            Assert.True(placed.ReplaceProofPlacementForTests(owner, 0, centre, bounds));
-            source = Proof.Parts(owner, shape, centre, basis.Y)[0];
-        }
-        else source = scene.CurvedParts(owner)[0];
+        StaticHandle owner = scene.Physics.AddStatic(shape, pose);
+        var placed = (JoltPhysicsWorld)scene.Physics;
+        var basis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
+        Pose centre = SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis);
+        // The native placement needs a wider bound to reach the refusal under test.
+        float enclosure = shape.Radius + shape.Length * 0.5f;
+        var bounds = new PhysicsAabb(centre.Position - new Vector3(enclosure), centre.Position + new Vector3(enclosure));
+        Assert.True(bounds.Upper.Y < 1.75f);
+        Assert.True(placed.ReplaceProofPlacementForTests(owner, 0, centre, bounds));
+        var source = Proof.Parts(owner, shape, centre, basis.Y)[0];
         var part = source.Tangent;
         double u = Math.Sqrt(part.Axis.X * part.Axis.X + part.Axis.Z * part.Axis.Z);
         var cap = part.Centre + part.Axis * part.HalfLength;
         var crest = cap + new OracleVector(-part.Axis.Y * part.Axis.X / u, u,
             -part.Axis.Y * part.Axis.Z / u) * part.Radius;
         var request = Request(x: (float)(crest.X + 0.2f), lower: -2, upper: 2, cosine: 0.4f);
-        if (candidate)
-            request = request with
-            {
-                AxisProposal = request.AxisProposal with { Distance = 0.25f },
-                FootProposal = request.FootProposal with { Distance = 0.25f },
-            };
+        request = request with
+        {
+            AxisProposal = request.AxisProposal with { Distance = 0.25f },
+            FootProposal = request.FootProposal with { Distance = 0.25f },
+        };
         var expected = SupportFootprintOracle.Curved(part, request);
         Assert.NotNull(expected);
         Assert.True(expected.Admitted);
@@ -76,19 +71,18 @@ public partial class SupportFootprintTests
         using var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
         var footprint = Capability(scene.Physics);
         JoltFootprintCompletion? completion = null;
-        if (scene.Physics is JoltPhysicsWorld jolt)
-            jolt.ObserveFootprintForTests = new((_, entering, snapshot) =>
-            {
-                if (!entering) completion = snapshot;
-            });
+        placed.ObserveFootprintForTests = new((_, entering, snapshot) =>
+        {
+            if (!entering) completion = snapshot;
+        });
         var members = MemberSentinels(256); var before = (SupportFootprintMember[])members.Clone();
         var joins = Enumerable.Repeat(73UL, 1024).ToArray();
         var result = footprint.QuerySupportFootprint(lease, request, members, joins);
-        _output.WriteLine(candidate ? completion.ToString() : TiltedStatistics(scene.World));
+        _output.WriteLine(completion.ToString());
         Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
         Assert.Equal(before, members);
         Assert.All(joins, word => Assert.Equal(73UL, word));
-        var observation = candidate ? completion!.Value.Tilted : TiltedObservation(scene.World);
+        var observation = completion!.Value.Tilted;
         Assert.True(observation.RootCapacityRefused || observation.AdmissionCapacityRefused);
         SupportFootprintResult warm = default;
         long allocation = AllocationMeasurement.Measure(nameof(CurvedTiltedUncertifiedSourceFamilyRefusesAtomicallyAtCellBound), () =>
@@ -98,17 +92,17 @@ public partial class SupportFootprintTests
         Assert.Equal(before, members);
         Assert.All(joins, word => Assert.Equal(73UL, word));
 
-        var refused = candidate ? completion!.Value.Tilted : TiltedObservation(scene.World);
+        var refused = completion!.Value.Tilted;
         var clear = footprint.QuerySupportFootprint(lease, Request(x: 10), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, clear.Status);
         Assert.True(refused.RootCapacityRefused || refused.AdmissionCapacityRefused);
     }
 
-    [NativeFact]
-    [Trait("Category", "PhysicsParity")]
+    [Fact, Trait("Category", "Native")]
+    [Trait("Category", "NativePhysics")]
     public void InvertedCompoundUsesTheLocalBottomCapForItsCrest()
     {
-        using var scene = new SupportFootprintScene(candidate: true);
+        using var scene = new SupportFootprintScene();
         var cylinder = new CylinderShape(0.25f, 0.5f);
         var child = new Pose(new(0.125f, 0.25f, -0.25f),
             Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6));
@@ -150,15 +144,15 @@ public partial class SupportFootprintTests
         lease.AssertCurrent();
     }
 
-    public static IEnumerable<object[]> TiltedStrata() => PhysicsBackendWorlds.WithBackends(
-        [["capsule"], ["finite-end"], ["cap-boundary"], ["hidden"], ["compound"], ["inverted"]]);
+    public static IEnumerable<object[]> TiltedStrata() =>
+        [["capsule"], ["finite-end"], ["cap-boundary"], ["hidden"], ["compound"], ["inverted"]];
 
     [Theory, MemberData(nameof(TiltedStrata))]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [Trait("Issue", "2086")]
-    public void CurvedTiltedQueryEnclosesEveryIndependentPart(string stratum, bool candidate)
+    public void CurvedTiltedQueryEnclosesEveryIndependentPart(string stratum)
     {
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6);
         PhysicsShape shape = stratum == "capsule" ? new CapsuleShape(0.3f, 2) : new CylinderShape(0.3f, 2);
         Pose pose = new(new(0, -0.25f, 0), tilt);
@@ -168,9 +162,8 @@ public partial class SupportFootprintTests
             shape = new CompoundShape([new(shape, pose)]);
             pose = new(new(0.1f, 0, -0.1f), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.4f));
         }
-        StaticHandle owner = candidate ? scene.Physics.AddStatic(shape, pose) : scene.InstallCurvedFixture(shape, pose);
-        var parts = candidate ? SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, shape, pose)
-            : scene.CurvedParts(owner);
+        StaticHandle owner = scene.Physics.AddStatic(shape, pose);
+        var parts = SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, shape, pose);
         var request = Request(z: 0.1f, lower: -2, upper: 2, cosine: 0.4f);
         if (stratum is "finite-end" or "cap-boundary")
         {
@@ -198,11 +191,9 @@ public partial class SupportFootprintTests
         var capability = Capability(scene.Physics);
         var result = capability.QuerySupportFootprint(lease, request, members, joins);
         var actual = members.Take(result.Members).Where(m => m.Static == owner).ToArray();
-        string coldStatistics = candidate ? "" : TiltedStatistics(scene.World);
         SupportFootprintResult warm = default;
         long bytes = AllocationMeasurement.Measure($"{nameof(CurvedTiltedQueryEnclosesEveryIndependentPart)} {stratum}", () =>
             warm = capability.QuerySupportFootprint(lease, request, members, joins));
-        _output.WriteLine($"{stratum} status={result.Status} {coldStatistics}");
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         Assert.Equal(expected.Length, actual.Length);
         for (int i = 0; i < actual.Length; i++)
@@ -217,10 +208,8 @@ public partial class SupportFootprintTests
             }
             CheckTiltedMember(actual[i], expected[i], source, request);
         }
-        _output.WriteLine($"{stratum} {coldStatistics}");
         Assert.Equal(CapsuleFeatureStatus.Complete, warm.Status);
-        if (candidate)
-            Assert.Equal(actual, members.Take(warm.Members).Where(member => member.Static == owner));
+        Assert.Equal(actual, members.Take(warm.Members).Where(member => member.Static == owner));
         Assert.Equal(0, bytes);
     }
 
@@ -290,14 +279,4 @@ public partial class SupportFootprintTests
             SupportFootprintCurvedProofOracle.Publish(new(lower, upper)).Upper,
             new(R.From(reading.Lower), R.From(reading.Upper)));
     }
-
-    static string TiltedStatistics(object world)
-    {
-        var observation = TiltedObservation(world);
-        return $"root cells={observation.RootCellCount} frontier={observation.RootLiveHighWater} terminal={observation.RootTerminalHighWater} " +
-            $"admission cells={observation.AdmissionTotalCells} frontier={observation.AdmissionFrontierHighWater}";
-    }
-
-    static KhaozEngine.Physics.Geometry.SupportTiltedCurvedObservation TiltedObservation(object world) =>
-        FootprintScratch((KhaozEngine.Physics.Bepu.BepuPhysicsWorld)world).TiltedObservationForTests;
 }

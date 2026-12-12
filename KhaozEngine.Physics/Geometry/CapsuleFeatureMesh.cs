@@ -174,7 +174,7 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
         int[] face = Faces[id];
         FeaturePoint ab = EdgeDirection(face[0], face[1]);
         FeaturePoint ac = EdgeDirection(face[0], face[2]);
-        // Bepu 2.4 Triangle.RayTest defines the front as Cross(ac, ab).
+        // The engine mesh front is Cross(ac, ab).
         Normals[id] = FeaturePoint.Cross(ac, ab);
         return FeaturePoint.Dot(Normals[id], Normals[id]).Sign == GeometrySign.Positive;
     }

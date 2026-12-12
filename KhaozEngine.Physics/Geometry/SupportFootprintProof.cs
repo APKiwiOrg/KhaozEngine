@@ -324,14 +324,11 @@ internal partial class SupportFootprintProof
                     SupportQueryDiagnostics.Record(SupportQueryCounter.JoinsPruned);
                     continue;
                 }
-                // The reference proves every meeting geometrically.
-                bool topology = !SupportReferenceEvaluation.Active && SupportNeighborhoodJoins.TopologyMeets(a, b);
                 GeometrySign joined = SupportNeighborhoodJoins.Joined(a, b, _request.ContactBand, Kernel,
-                    _incidence, first, second, topology);
+                    _incidence, first, second);
                 if (joined == GeometrySign.Unresolved) return Refused(CapsuleFeatureStatus.Unsupported);
                 if (joined != GeometrySign.Positive) continue;
-                SupportQueryDiagnostics.Record(
-                    topology ? SupportQueryCounter.TopologyJoins : SupportQueryCounter.JoinsProved);
+                SupportQueryDiagnostics.Record(SupportQueryCounter.JoinsProved);
                 matrix[first * stride + second / 64] |= 1UL << (second % 64);
                 matrix[second * stride + first / 64] |= 1UL << (first % 64);
             }

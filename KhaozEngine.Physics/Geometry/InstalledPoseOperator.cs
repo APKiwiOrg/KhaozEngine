@@ -73,23 +73,6 @@ internal readonly struct InstalledPoseOperator
         Vector3 translation, FeaturePoint representedX, FeaturePoint representedY, FeaturePoint representedZ) =>
         new(x, y, z, translation, representedX, representedY, representedZ);
 
-    // Real coefficients use the same polynomial as Matrix3x3.cs:279-304. FeatureNumber's bounded
-    // equalities may certify a real coefficient exactly, but a finite Matrix3x3 alone never can.
-    internal static void RealCoefficients(Quaternion q, out FeaturePoint basisX, out FeaturePoint basisY,
-        out FeaturePoint basisZ)
-    {
-        FeatureNumber x = FeatureNumber.Exact(q.X), y = FeatureNumber.Exact(q.Y);
-        FeatureNumber z = FeatureNumber.Exact(q.Z), w = FeatureNumber.Exact(q.W);
-        FeatureNumber x2 = x.Add(x), y2 = y.Add(y), z2 = z.Add(z);
-        FeatureNumber xx = x2.Multiply(x), yy = y2.Multiply(y), zz = z2.Multiply(z);
-        FeatureNumber xy = x2.Multiply(y), xz = x2.Multiply(z), xw = x2.Multiply(w);
-        FeatureNumber yz = y2.Multiply(z), yw = y2.Multiply(w), zw = z2.Multiply(w);
-        FeatureNumber one = FeatureNumber.Exact(1);
-        basisX = new(one.Subtract(yy).Subtract(zz), xy.Add(zw), xz.Subtract(yw));
-        basisY = new(xy.Subtract(zw), one.Subtract(xx).Subtract(zz), yz.Add(xw));
-        basisZ = new(xz.Add(yw), yz.Subtract(xw), one.Subtract(xx).Subtract(yy));
-    }
-
     internal static bool TryCreateRepresented(in Pose pose, in RepresentedBasis basis, out InstalledPoseOperator result)
     {
         result = default;
@@ -116,11 +99,6 @@ internal readonly struct InstalledPoseOperator
         InstalledPoseOperations.Dot(world, RepresentedX.Bounds),
         InstalledPoseOperations.Dot(world, RepresentedY.Bounds),
         InstalledPoseOperations.Dot(world, RepresentedZ.Bounds));
-
-    internal GeometryVector RoundedDirection(GeometryVector local) => new(
-        InstalledPoseOperations.Dot(local, new(RepresentedX.X.Bounds, RepresentedY.X.Bounds, RepresentedZ.X.Bounds)),
-        InstalledPoseOperations.Dot(local, new(RepresentedX.Y.Bounds, RepresentedY.Y.Bounds, RepresentedZ.Y.Bounds)),
-        InstalledPoseOperations.Dot(local, new(RepresentedX.Z.Bounds, RepresentedY.Z.Bounds, RepresentedZ.Z.Bounds)));
 
     internal static bool Contains(GeometryInterval bounds, double value) => bounds.IsResolved &&
         double.IsFinite(value) && bounds.Lower <= value && bounds.Upper >= value;

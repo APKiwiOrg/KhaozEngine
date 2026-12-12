@@ -74,7 +74,6 @@ public sealed class ConcurrentQueryParityTests
 
     static StaticHandle Install(IPhysicsWorld world)
     {
-        // A two-triangle floor whose diagonal seam exercises Bepu's mesh boundary smoothing.
         Vector3[] floor = [new(-4f, 0f, -4f), new(-4f, 0f, 4f), new(4f, 0f, 4f), new(4f, 0f, -4f)];
         world.AddStatic(new TriangleMeshShape(floor, [0, 2, 1, 0, 3, 2]), Pose.Identity);
         BoxShape cube = new(new Vector3(0.5f));

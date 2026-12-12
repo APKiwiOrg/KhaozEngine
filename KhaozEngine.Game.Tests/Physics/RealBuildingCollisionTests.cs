@@ -41,9 +41,9 @@ public class RealBuildingCollisionTests
     // Drive a jumping capsule from a grid of starts around the building, pressing toward its centre, and collect
     // any start that ends PINNED: airborne, elevated, with vertical velocity railing toward terminal (the capsule
     // wants to fall but the resolver won't let its position move).
-    static List<string> PinnedStarts(bool candidate, out int total)
+    static List<string> PinnedStarts(out int total)
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(PorchBuilding(), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
         CapsuleShape cap = CharacterMovement.CapsuleFor(Tuning);
@@ -73,22 +73,20 @@ public class RealBuildingCollisionTests
         return pinned;
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void JumpingAroundAComplexBuilding_NeverPinsTheCapsuleMidAir(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void JumpingAroundAComplexBuilding_NeverPinsTheCapsuleMidAir()
     {
-        List<string> pinned = PinnedStarts(candidate, out int total);
-        if (candidate) Assert.Equal(216, total);
+        List<string> pinned = PinnedStarts(out int total);
+        Assert.Equal(216, total);
         Assert.True(pinned.Count == 0,
             $"capsule pinned mid-air at {pinned.Count}/{total} jump starts around the building (a one-sided mesh must " +
             $"never hold the capsule up against gravity): {string.Join("  ", pinned)}");
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void FallingCapsuleAtThePorchCornerDropsOnTheNextTick(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void FallingCapsuleAtThePorchCornerDropsOnTheNextTick()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(PorchBuilding(), Pose.Identity);
         const float dt = 1f / 60f;
         world.Step(dt);
@@ -154,11 +152,10 @@ public class RealBuildingCollisionTests
         return true;
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void ScanningInsideAndAroundTheBlacksmithProxy_FindsNoWedges(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void ScanningInsideAndAroundTheBlacksmithProxy_FindsNoWedges()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(BlacksmithProxy(), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 
@@ -184,11 +181,10 @@ public class RealBuildingCollisionTests
             $"expected an elevated standable surface on the proxy (building top / furniture), max settled y={maxStandY:F2}");
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void StandingOnTheSolidBlacksmithBody_HoldsTheCapsule_NoFallThrough(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void StandingOnTheSolidBlacksmithBody_HoldsTheCapsule_NoFallThrough()
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(BlacksmithProxy(), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 

@@ -267,6 +267,14 @@ the Vulkan loader on lavapipe and was fixed by serialising creation process-wide
 device creation stops touching that path after the first device. Bet MV7 tests that on the CI leg, and the
 process-wide creation gate stays on regardless, so the bet costs nothing if it loses.
 
+**One shared entry point table per instance.** The engine supplies the Silk binding's resolver. It checks
+the loader's native exports first. Global queries use `vkGetInstanceProcAddr` with a null instance.
+Unexported dispatchable commands resolve through `vkGetInstanceProcAddr` with the live instance, so each
+pointer dispatches on the handle passed to it. Device creation leaves the shared table unbound to a device.
+Swapchain and executable-diagnostics extension bindings resolve through their owning live device and are
+limited to its lifetime. The support probe uses its own binding and instance. It releases both on exit,
+and a refused instance creation releases its binding before the refusal reaches the caller.
+
 **One graphics queue.** No transfer queue and no async compute. The graphics family must also present on the
 windowed path, and a device whose graphics family cannot present is refused with a named reason and routed
 through the reported fallback.
@@ -1802,9 +1810,9 @@ The Vulkan binding is **`Silk.NET.Vulkan`** plus `Silk.NET.Vulkan.Extensions.KHR
 pin** (decision V-P2, argued in full in section 3.1 of the design). The short version: the Silk.NET family is
 already trusted and already load-bearing in this engine, a Vulkan binding off the same generated line adds a
 package rather than a vendor, shares `Silk.NET.Core` with what is already in the graph, and rides an upgrade
-the engine already performs in lockstep. It also carries the per-instance and per-device function-pointer
-acquisition (`Vk.GetApi`, `TryGetInstanceExtension`, `TryGetDeviceExtension`) that a hand-rolled binding has to
-invent, and loader discipline is exactly what the lavapipe race punished this engine for. `Vortice.Vulkan`,
+the engine already performs in lockstep. Its generated API accepts the engine's native context and supports
+per-instance and per-device extension bindings (`TryGetInstanceExtension` and `TryGetDeviceExtension`).
+`Vortice.Vulkan`,
 hand-rolled P/Invoke, TerraFX and vendoring Veldrid's own `Vulkan.*` namespace are each argued and rejected
 there.
 
@@ -2148,6 +2156,7 @@ Both creation paths report `MachineUnsupported` if the loader lacks `vkGetInstan
 or if the version check succeeds and the loader lacks `vkCreateInstance`,
 `vkEnumerateInstanceExtensionProperties` or `vkEnumerateInstanceLayerProperties`.
 `MissingRequirement` names the missing command. The support probes are independent of layer enumeration.
+The managed provider reports the same refusal when the instance cannot resolve `vkCreateDevice`.
 
 | Exception and reason | What it refuses | Identifiers |
 |---|---|---|

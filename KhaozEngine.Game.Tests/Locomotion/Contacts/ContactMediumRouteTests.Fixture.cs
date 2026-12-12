@@ -13,8 +13,6 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public partial class ContactMediumRouteTests
 {
-    // Exact plane/slab coverage with real Bepu solids. These synthetic region certificates exercise the
-    // controller's admission rules, independently of a consumer's water producer.
     sealed class RouteScene : IDisposable
     {
         public readonly IPhysicsWorld World = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);

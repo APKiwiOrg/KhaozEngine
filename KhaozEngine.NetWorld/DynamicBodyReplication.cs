@@ -8,28 +8,7 @@ using KhaozEngine.Sharding;
 
 namespace KhaozEngine.NetWorld;
 
-/// <summary>
-/// Server-side glue that samples authoritative dynamic rigid bodies out of an <see cref="IPhysicsWorld"/> into the
-/// replication components clients interpolate. It keys each body's <see cref="DynamicBodyHandle"/> by the
-/// <see cref="Replication.NetId"/> of a server-owned entity (spawn one with <c>WorldServer.SpawnEntity</c> /
-/// <c>ShardedWorldServer.SpawnEntity</c>, then <see cref="Track"/> it against the body's handle), and each tick,
-/// AFTER <see cref="IPhysicsWorld.Step"/>, writes the body's <see cref="Pose"/> into a <see cref="ReplicatedPosition"/>
-/// (position, which drives area-of-interest) plus a <see cref="DynamicBodyState"/> (orientation + velocity). Drive
-/// <see cref="Sample"/> from the server's <c>OnBeforeTick</c> (having stepped the physics world yourself first), so the
-/// fresh pose reaches the SAME tick's snapshot.
-/// </summary>
-/// <remarks>
-/// <para><b>Sleep gating.</b> A body Bepu has put to sleep (<see cref="IPhysicsWorld.IsAwake"/> false) is not
-/// re-sampled: its <see cref="ReplicatedPosition"/> / <see cref="DynamicBodyState"/> keep their last written values, so
-/// a resting crate stops generating snapshot churn exactly as a still remote player need not stream. The pose written
-/// on the LAST awake tick is the resting pose, so the client's final interpolation converges to the true rest pose and
-/// then holds it (no further samples arrive, the fixed-delay buffer clamps at the newest). If a sleeping body is later
-/// woken (a collision, <see cref="IPhysicsWorld.SetDynamicVelocity"/>), <see cref="Sample"/> resumes writing it. A body
-/// that is asleep on the very first <see cref="Sample"/> is written once regardless, so it is never invisible.</para>
-/// <para>This type owns no netId allocation and no physics lifetime: the caller spawns the entity and the body, calls
-/// <see cref="Track"/> to pair them, and <see cref="Untrack"/> (or <c>Despawn</c> + <see cref="IPhysicsWorld.RemoveDynamic"/>)
-/// when the body is gone. Removing the entity server-side propagates to clients as a normal AoI despawn.</para>
-/// </remarks>
+/// <summary>Replicates tracked body poses after each physics tick, keeping the last sample until a sleeping body wakes.</summary>
 public sealed class DynamicBodyReplication
 {
     private readonly World world;

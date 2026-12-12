@@ -9,7 +9,7 @@ git-committed in the game repo. GPU-free.
 
 Native format-9 documents and GPU-free prefab, interior and foliage preparation arrive through
 `KhaozEngine.Foundation`, including its `Game2D`, `Game3D` and `Server` consumers. Add
-`KhaozEngine.MapDoc.Physics` and a physics backend such as `KhaozEngine.Physics.Bepu` explicitly when
+`KhaozEngine.MapDoc.Physics` and `KhaozEngine.Physics.Jolt` explicitly when
 colliders are needed. `KhaozEngine.MapEditor` and the `ke-mapedit` tool stay outside every umbrella.
 See the [consumer contract](../docs/USING-KHAOZENGINE.md#free-buildings-and-effective-resources) and the
 [native foliage consumer contract](#native-foliage-consumer-contract) for preparation and runtime boundaries.

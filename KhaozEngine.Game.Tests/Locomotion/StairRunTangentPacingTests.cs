@@ -11,16 +11,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
 
-// Regression for the RUN-up-stairs stutter (engine 10.68). The paced step-climb caps the per-tick VERTICAL rise at
-// MaxStepClimbSpeed, which implicitly caps forward stair speed at MaxStepClimbSpeed/grade. A walk stays under that
-// cap and climbs smoothly; a RUN exceeds it, and the excess used to become a freeze/jump stutter: the capsule's XZ
-// raced ahead of the paced height, strobing forward advance between a frozen 0 and a full-tread catch-up, plowing
-// sustained ~metre-deep penetration into the risers, lurching ~0.8 m on the first mount, and (angled) wagging the
-// facing with big lateral jumps. The fix co-paces the horizontal along the stair tangent so a runner glides up at the
-// honest grade-limited speed. These drive CharacterMovement.Step against a real Bepu-collided box staircase on an
-// ANALYTIC flat approach (Ground=0, no physics floor - as a placed staircase sits on the consumer's analytic terrain),
-// and pin the smooth glide. Tuning mirrors the consumer that surfaced it (walk 3 / run 6): run 6 > the 0.30/0.40 stair
-// cap 4.67, so run is paced and walk is not.
 public class StairRunTangentPacingTests
 {
     // Consumer tuning (the reference consumer): walk 3, run 6, radius 0.4, half-height 0.9, StepHeight 0.4, climb 3.5.

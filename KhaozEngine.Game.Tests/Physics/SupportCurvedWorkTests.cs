@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -19,7 +18,6 @@ public class SupportCurvedWorkTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new SupportCurvedWork(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new SupportCurvedWork(-1));
         Assert.Throws<ArgumentOutOfRangeException>(() => new SupportCurvedWork(1048577));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new SupportFootprintCollector(0));
     }
 
     [Fact]

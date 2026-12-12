@@ -548,6 +548,36 @@ The Sunday 18:00 UTC schedule still runs all backends in full, including both Vu
 tiers. The standalone workflow calls the Vulkan sync validation workflow when that tier is
 selected. PRs instantiate only the control matrix, which contributes to the Product CI verdict.
 
+### Native 3D renderer checks
+
+The workflow's `renderer` input defaults to `managed`, which runs the existing matrix selection.
+`native` runs the focused renderer tests on the selected C++ Vulkan (lavapipe) and C++ Metal legs.
+`both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
+`renderTestFilter` still apply to the managed suite selection. The native renderer jobs use the
+C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
+contracts. Each candidate job requires passing results for the first native frames, their golden
+checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
+backend-specific frame contracts. The managed suite includes the CPU comparison tests and excludes
+the candidate renderer GPU rows.
+
+Paired parity uses one candidate device and two instances of the same scene in one process. The
+managed run writes a frame packet for comparison and the native run returns its digest from prepare.
+Each frame must match digests before native recording and full-resolution RGBA8 comparison.
+The packed-image cases compare native prepare output against the managed renderer's actual uploads.
+The harness also compares two managed captures on the same device to verify both readbacks and the pixel bar. The
+initial bar is 2/255 per channel with at most 0.1% of pixels above 1/255. Failures of the pixel bar
+write managed, native and difference PNGs to `KE_GOLDEN_EVIDENCE_DIR` or the default golden evidence
+folder. Native golden checks read the same committed grids as the managed renderer on that backend.
+
+The first native frames cover textured rigid meshes, the asymmetric scene with display lines,
+perspective edges, both outline modes and the atmosphere-off captures. Other 3D snapshot scenes
+remain in `NativeRendererRosterTests`. They refuse the first recording attempt with the specific
+`NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. The
+candidate roster also verifies asset-gap refusals, main-pass culling parity and the final-frame
+snapshot's two-frame minimum. Golden bakes use
+`renderer=managed`. A 3D bake with the native
+renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
+
 ### Metal provider comparison
 
 Set `legs=metal-native` and `metalImplementation=control`, `candidate` or `both` for a hosted comparison
@@ -557,12 +587,16 @@ Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-nat
 The candidate runs the headless Render and TileEdit comparison cases declared in
 `scripts/metal-suite-roster.json`.
 
+The render shards require the bundled Fine history, frozen resolve history, gather and load bits,
+materialized visibility, lock arithmetic and precise vertex cases for both providers. The roster pins
+the theory rows so a matching discovery and execution census still fails if a required case disappears.
+
 For the first textured checker, use `renderTestFilter=FullyQualifiedName~Golden3D_TexturedMesh` with
 `bake=false`. The checker uses its regular two frames, readback and 0.01 tolerance.
 The candidate reports failures at the operations it still refuses.
 
 The stage job selects a successful same-repository Product CI producer and attempt for the same native
-inputs. CI uses its verified `osx-arm64` library for the managed build and the native physics canary.
+inputs. CI stages its verified `osx-arm64` library for the managed build and the mandatory Jolt physics canary.
 The candidate staging step places that same library in the test hosts' RID directories. No-build
 test runs use those staged copies. The receipt matches the loaded image's path, RID, ABI and digest
 to the qualified asset. It reconciles discovery with the TRX and checks independently declared
@@ -672,6 +706,89 @@ change colour, F11 to toggle borderless fullscreen and Escape to close. Move the
 monitors or change the display's refresh or scaling while it runs. Record the active driver, adapter and
 validation state with the receipt. [Vulkan host lease and support boundary](../KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
 
+### Dedicated hosted headless qualification
+
+Dispatch Product CI on the integration branch first. When it succeeds, dispatch these
+`cross-platform-gpu.yml` routes on the same branch and commit. Set `productCiRunId` to the
+successful Product CI dispatch run ID for both headless Vulkan routes. The Vulkan stage job
+authenticates that run and attempt, then requires the package checkout and RID stage to match
+the dispatch commit and tree.
+
+| `legs` | Runner | Evidence |
+| --- | --- | --- |
+| `vulkan-headless-linux-arm64` | `ubuntu-26.04-arm` | Both Vulkan providers on pinned lavapipe against an ARM64 managed reference |
+| `vulkan-headless-windows` | `windows-latest` x64 | Both Vulkan providers on pinned Windows lavapipe against a managed reference |
+| `metal-packed-macos-15` | `macos-15` ARM64 | Headless C++ Metal from the exact Product CI Native package |
+
+The routes each have their own run group and select full qualification. Vulkan uses the existing
+strict shards and sync subset. Each shard builds the managed suite once and launches the providers
+in separate processes on the same runner. Both providers must have clean validation, a complete
+discovery and TRX census and passing required rows. The rest shard also requires the provider probes
+and candidate contracts. Each case must match the control outcome, including the approved skip
+reason or the failure type and assertion details. The failure details include failing golden cells
+with evidence paths excluded. A roster entry can approve a provider-specific skip by assembly,
+method and reason when the other provider passes. Required rows must pass on both providers.
+The paired receipt lists matched failures and approved provider skips. A candidate-only failure,
+unapproved skip or missing row rejects qualification. The committed Vulkan grids are the Linux x64
+reference contract.
+
+The reference job on each hosted Vulkan platform records the managed control's outcomes and writes
+a complete grid set into scratch. Both suites use the frozen grids from that platform. The reference
+keeps the actual bake receipt even when a non-required assertion fails. Each shard verifies the
+grid inventory, source tree, driver profile, manifest SHA-256 and bake receipt SHA-256 before
+comparison and again when writing the paired receipt. For Vulkan tests, `KE_VULKAN_GOLDEN_REFERENCE`
+points to the grid directory. The reference job sets `KE_VULKAN_GOLDEN_RECORD=1` with that directory
+to write the scratch grids. The paired suite uses the directory for comparison with recording disabled.
+
+The ARM64 headless job installs the pinned Vulkan runtime packages. If the Ubuntu snapshot
+cannot serve them, the installer tries the same versions from Ubuntu's signed ports archive.
+The loader, ICD, layer and original manifest hashes must match before qualification starts.
+
+The elevated Windows loader selects the pinned ICD and validation layer through the 64-bit
+registry. The bake and each Windows suite shard require a loader witness for both manifests and
+libraries. Each job restores the previous registry values after the command and archives the
+witness log. The candidate uses the qualified stage in `vulkan-headless-native-<rid>`. The
+`vulkan-headless-<rid>-<scope>` bundles retain provider receipts, audit evidence and TRX.
+Each scope agrees on the driver, loader, layer, candidate library and frozen reference identity.
+Windows render shards take the hosted maximum of 360 minutes, because the slowest one, render-4, measured
+291 minutes for both providers on the software rasterizer.
+Each test host writes its validation pump record when its test assembly finishes. The test platform
+ends the host process soon after the session closes, and on Windows a record written at process exit
+was lost in some shards, which the receipt reported as missing validation teardown.
+
+#### Windows page heap diagnostic
+
+A native fault in the managed control's test host can surface far from its cause. Dispatch
+`cross-platform-gpu.yml` with `legs=vulkan-headless-windows` and `vulkanHeapDiagnostic` set to the
+render shards to examine, such as `render-10,render-12`. `renderTestFilter` narrows them. This
+dispatch runs no qualification job and produces no receipt. It needs no `productCiRunId`, because it
+takes the newest successful Product CI stage with the checkout's native inputs.
+
+Each shard runs the managed control twice, each time on its own runner, with the page heap armed
+for `testhost.exe` through Image File Execution Options. The `full` job puts an inaccessible page
+at the allocation boundary. A memory access faults when it reaches a protected page. The
+`standard` job checks each block when the block is freed, so it reports an overrun late and can miss
+a read of freed memory. Both collect a full crash dump with `--blame-crash`.
+
+`scripts/windows-page-heap.ps1` then reads each dump with `cdb` and writes the report to the
+`vulkan-headless-page-heap-<heap>-<scope>` artifact and the job log. A .NET crash dump has no
+exception stream, so the script takes the fault context from the `KiUserExceptionDispatch` frame.
+The report holds the exception record, the registers and the native stack of the fault, then every
+thread and the loaded modules. A dump with no such frame gets the debugger's automatic analysis
+instead. Read the native stack before the managed one. The runtime's fatal error text can name an
+earlier P/Invoke than the native call that faulted. It named `malloc` for the fault this route
+found, which was the managed provider resolving an entry point through a destroyed device inside
+the Vulkan loader.
+
+#### Packed Metal smoke
+
+`metal-packed-macos-15` requires a Product CI package produced from the same integration tree.
+The smoke runner packs each managed project from its own full target framework build. Its
+receipt identifies the producer run and attempt, uploaded package and stage, Native and
+Metal nupkg digests, and the app-local dylib loaded by the candidate. The clean consumer links
+to the exact Native package, opens a validation device, compiles Metal shaders, draws a
+triangle, reads all 16 pixels as exact green RGBA8 and disposes with no device loss.
+
 ### Vulkan provider comparison
 
 For Vulkan comparison, set `vulkanImplementation` to `control`, `candidate` or `both`.
@@ -684,7 +801,9 @@ for the committed native inputs. Golden bakes use the control.
 
 The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
 their test process and must match that process's provider, device and native library proof. The
-audit redirects Vulkan library resolution. It records
+audit redirects Vulkan library resolution. Unexported commands force loader fallback. The audit
+records and refuses device entry point lookups made with a null or retired device, and such an
+event rejects the qualification receipt. It also records
 each instance's validation layer and synchronization feature, the device's driver version and
 the active validation messenger's mode and subscription masks. The receipt matches each suite
 pump to its messenger, instance and devices through teardown. The messenger must subscribe to
@@ -697,11 +816,13 @@ Discovery records each assembly, test method, full xUnit name and VSTest case ID
 The receipt matches those fields against the TRX and requires distinct execution IDs. Theories
 use serializable discovery arguments, including stable case names for fixtures built during execution.
 The WorldMap GUI consumer tests use stock registration in both arms and the receipt lists them as
-control-only. The comparison roster names required GPU facts and exact assembly, method and
-reason triples for permitted skips, including the candidate's 4x MSAA skips and its scene shader
-reuse checks, which read control shader caches the C++ candidates do not expose. A filed control
-validation finding is reported against its issue only for the named test and VUID within the recorded
-count limit. An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
+control-only. Both Vulkan providers must report completion fences and 4x MSAA on the pinned adapter.
+The render-8 roster declares all four steady temporal allocation cases. Each provider must discover
+and pass every case, with the same VSTest case ID in its discovery and TRX. The comparison roster
+names the exact assembly, method and reason triples for permitted skips. The candidate's scene
+shader reuse skips cover checks that read control shader caches. A filed control validation finding
+is reported against its issue only for the named test and VUID within the recorded count limit.
+An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
 census fails the receipt and the shard check. The failed test boundary preserves typed refusals
 through exception wrappers and MapEditor render results. Each candidate failure records its first
 typed refusal and wrapper chain. The roster uses the first producer after skipping declared
@@ -744,11 +865,9 @@ the job, and both retain the trx logger, blame sequence files and combined suite
 ([#1438](https://github.com/APKiwiOrg/KhaozEngine/issues/1438)).** On one runner each, `vulkan-native` took 2h40m
 in run `38991082421` (2h15m of it in `Render.Tests`) and `direct3d11-native` spent 46 minutes in `Render.Tests`
 alone in run `39010325116`. The pre-tag release gate dispatches this workflow, so the slowest job sets the release
-time, and once those two legs were split that job was the unsharded Metal leg (a 26-minute test step in run
-`39022823501`). A leg is sharded when it runs its full suite on the `schedule` or a `workflow_dispatch` and the
-run neither bakes nor sets `renderTestFilter`. `metal-native` also runs its full suite on `push` and
-`pull_request`, as one `macos-26 / metal-native` job ([#1460](https://github.com/APKiwiOrg/KhaozEngine/issues/1460),
-below). Each sharded leg runs as jobs named `<os> / <backend> / <shard>`:
+time. Every full leg shards on `schedule` and `workflow_dispatch` when the run neither bakes nor sets
+`renderTestFilter`. A merge group shards Metal only. A selected push without queue coverage runs the full Metal
+suite in one job. A selected pull request runs one golden job per backend. Each sharded leg runs as jobs named `<os> / <backend> / <shard>`:
 
 - `rest` runs every test project in `KhaozEngine.slnx` except `KhaozEngine.Render.Tests` and any named projects
   taken by another shard, through a solution derived at run time. A new test project defaults to `rest` with
@@ -820,17 +939,10 @@ caches. PR runs restore the entry `main` saved. The
 output sharing.
 
 So a default-input dispatch expands to 4 Metal, 6 Windows and 13 Linux jobs plus the `sync` job.
-The org's Team plan
-allows 60 concurrent hosted jobs and 5 concurrent macOS jobs
-([GitHub Actions limits](https://docs.github.com/en/actions/reference/limits)), so the 24 jobs of the dispatch
-and the 4 of the `ci` dispatch the pre-tag gate runs beside it all start at once. The macOS cap is the one that
-binds: every selected `push` and `pull_request` runs the Metal full suite too, so overlapping runs share 5 macOS slots.
-While Metal was sharded on every trigger, a push run on `main` that started 18
-seconds before the gate dispatch held 3 slots, and the dispatch's `render-1` shard queued for 13 minutes (run
-`39041795759` took 27.3 minutes against 21.3 uncontended at the same commit). The `push` and `pull_request`
-triggers run Metal's full suite as one job ([#1460](https://github.com/APKiwiOrg/KhaozEngine/issues/1460)).
-A four-shard gate and one push use all five slots. Additional automatic Metal jobs queue because main
-pushes keep distinct groups.
+The org shares five concurrent hosted macOS slots
+([GitHub Actions limits](https://docs.github.com/en/actions/reference/limits)). Sharding the complete Metal
+suite in the merge queue shortens the estimated landing critical path from about 145 to 108 minutes.
+Pull request runs keep one Metal golden job to leave slots for the landing gate.
 
 Every shard keeps its leg's instruments: `strict` validation and full serialisation on Vulkan, the pool watch on
 Windows, the debug layer and the device-evidence detector on Metal. **Coverage is guarded twice.** Before it runs
@@ -846,47 +958,28 @@ legs' push path, a bake dispatch and a `renderTestFilter` dispatch stay one job 
 The suite each leg runs is split by trigger, from measured hosted-runner cost
 (`KE_GPU_TESTS=1`, `fail-fast: false`).
 
-**The tiers were re-decided at the delete, against measured FULL-suite durations, and they did not move.** Run
-`32579723071` was a full-matrix `workflow_dispatch`, so every leg ran the whole suite:
-
-| leg | runner | full suite |
-| --- | --- | --- |
-| `metal-native` | `macos-26` | 4m31s |
-| `metal` (deleted) | `macos-26` | 3m56s |
-| `direct3d11-native` | `windows-latest` | 25m43s |
-| `direct3d11` (deleted) | `windows-latest` | 37m41s |
-| `vulkan-native` | `ubuntu-latest` | 26m36s (serialized collections, strict validation) |
-| `vulkan` (deleted) | `ubuntu-latest` | 21m45s |
-| `vulkan-native` sync job | `ubuntu-latest` | 4m36s |
-
-`metal-native` keeps `always`: the whole suite on a real GPU costs four and a half minutes, cheaper than the
-other legs' golden subsets, and it is the strongest net in the program. The two software legs keep
-`scheduled`: their full suites are about 26 minutes each, six times the Metal leg, and almost all of that is
-pipeline creation on a software rasterizer rather than engine work. Promoting either to `always` would take the
-push gate from roughly 8 minutes to roughly 26 for the one trigger whose job is fast feedback, and what it
-would newly catch is a behavioural regression visible ONLY under WARP or lavapipe, the rarest failure this
-matrix has produced. The delete also shortened the matrix's own wall clock (slowest leg 37m41s → 26m36s) and
-dropped about 63 minutes of runner time from a full dispatch.
+Metal uses the `landing` tier. Direct3D 11 and Vulkan use the `scheduled` tier because full software-rendered
+suites spend much of their time compiling pipelines. On selected pull requests the three backend jobs use
+`(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic`.
 
 - **GitHub-hosted Metal NATIVE leg (`macos-26`)**: the engine's own `KhaozEngine.Gpu.Metal` backend
   (`KE_GRAPHICS_BACKEND=metal-native`) on the WHOLE test suite
-  (`--filter "Category!=LiveSocket&Category!=Diagnostic"`) on every trigger - every gating `[GpuFact]`
-  test (golden and behavioral) plus the headless suite, matching `ci.yml`'s exclusions. LiveSocket tests
+  (`--filter "Category!=LiveSocket&Category!=Diagnostic"`) on merge groups, selected pushes, schedule and
+  dispatch. This includes every gating `[GpuFact]` and the headless suite, matching `ci.yml`'s exclusions.
+  LiveSocket tests
   need a live network peer. Tests marked `[Trait("Category", "Diagnostic")]` report instead of gating
   and run on demand by setting the dispatch input `renderTestFilter` to `Category=Diagnostic`, optionally
   narrowed with `&FullyQualifiedName~<probe-class>`. This includes the 39 renderer report-only probes.
   The four retained atlas, hold cadence, bounded cascade and FFT checks stay in the default filter,
   as described in [the renderer performance reference](RENDERER-PERFORMANCE.md#default-correctness-and-on-demand-probes).
   Capability gates and software-adapter refusals still apply, so software runs establish no hardware
-  performance evidence. Since
-  [#1438](https://github.com/APKiwiOrg/KhaozEngine/issues/1438) that suite runs across three jobs on schedules
-  and default-input dispatches. Pushes and pull requests use one job, as described above. Metal ran
+  performance evidence. The full suite runs across four jobs on merge groups, schedules and default-input
+  dispatches. Metal ran
   on the dev Mac until [#552](https://github.com/APKiwiOrg/KhaozEngine/issues/552) moved it to a hosted runner,
   and the runner is pinned to `macos-26` by number rather than to `macos-latest` so an image promotion cannot
   move the GPU under a golden gate. It OWNS the `metal-native` golden family since `17.41.0`, exactly as the
   other two legs own theirs, so it verifies the committed `.metal-native.txt` grids on the same real GPU and
-  bakes them on a bake dispatch. **This is the strongest regression net in the program**: the other two legs
-  run golden-only on push, on software rasterizers, and this one runs everything on a real GPU every time.
+  bakes them on a bake dispatch.
   `ComputeTimestampGpuTests` logs the timestamp counter-set, stage and blit boundary probes, trial-buffer
   success, branch and calibrated period. Apple Paravirtual may report unsupported, which must execute
   the negative pool-creation branch and leaves that GPU gate unmeasurable. Supported real Apple GPUs
@@ -1023,7 +1116,7 @@ dropped about 63 minutes of runner time from a full dispatch.
   Invalid disjoint data and zero frequency never produce measured time. The native correctness test drains
   once because Submit and resolve never flush. Use one disjoint batch per frame or less.
 - **GitHub-hosted Vulkan native leg (1x)**: the engine's own `KhaozEngine.Gpu.Vulkan` backend
-  (`KE_GRAPHICS_BACKEND=vulkan-native`), golden tests only on `push`/`pull_request` and the WHOLE suite on the
+  (`KE_GRAPHICS_BACKEND=vulkan-native`), golden tests only on `push`, `pull_request` and `merge_group` and the WHOLE suite on the
   weekly `schedule` and on `workflow_dispatch`, sharded across thirteen jobs as described above, with every
   full-suite shard serializing xUnit test collections (`-- xUnit.ParallelizeTestCollections=false`, one live
   device at a time on each runner). It OWNS the `vulkan-native` golden
@@ -1122,8 +1215,8 @@ were submitted, and native cache tests cover the DXBC and Vulkan pipeline caches
 Historically the test step filtered every leg to `FullyQualifiedName~Golden`, so any `[GpuFact]` class
 without "Golden" in its name never ran on ANY backend (`Scene3DTextureUnloadTests`, `WaterQueueTests`,
 `RenderServiceTests`, and dozens of other classes were never exercised on Metal/D3D11/Vulkan). Every GPU
-test now runs on `metal-native` (every trigger), `direct3d11-native` and `vulkan-native` (weekly and
-dispatch) regardless of what it is called. The name is not a CI contract, and neither is the directory: `[GpuFact]` classes live across
+test runs on the full Metal landing suite and on all three backends on schedule and dispatch regardless
+of what it is called. The name is not a CI contract, and neither is the directory: `[GpuFact]` classes live across
 many namespaces (Render3D, Terrain, MapEditor, MapEditTool, ParticlesRender3D, Snapshot, and more, some
 25 files outside `KhaozEngine.Render.Tests/Gpu` alone), so a path or name filter is not a coverage contract
 either. The first full-suite sweeps surfaced 13 real Windows portability bugs, a dispose-before-submit
@@ -1201,8 +1294,10 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 
 | trigger                          | behaviour                                                                     |
 | -------------------------------- | ----------------------------------------------------------------------------- |
-| Selected push to `main` or pull request | **verify**: `metal-native` runs the full suite as one `macos-26 / metal-native` job, unsharded so a push run leaves the gate dispatch its macOS slots ([#1460](https://github.com/APKiwiOrg/KhaozEngine/issues/1460)). `direct3d11-native` and `vulkan-native` run the golden tests only. The only validation tier that runs is Metal's debug layer, which the Metal leg arms on every trigger, and it arms it ALONE: `MTL_CAPTURE_ENABLED` would displace the `MTLDebugDevice` that does the validating ([#614](https://github.com/APKiwiOrg/KhaozEngine/issues/614)) |
-| `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all three legs run the full suite (`vulkan-native` serialized and under `strict` validation, every leg sharded, `metal-native` across three jobs, `direct3d11-native` six and `vulkan-native` thirteen, with one `full suite` check per backend), plus the `sync` validation job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
+| Selected pull request | All three backends run the golden subset as one job each |
+| Selected merge group | Metal runs four full-suite shards and publishes its suite verdict. Direct3D 11 and Vulkan run the golden subset |
+| Selected main push without queue coverage | Metal runs the full suite in one job. Direct3D 11 and Vulkan run the golden subset |
+| `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all three legs run the full suite (`vulkan-native` serialized and under `strict` validation, every leg sharded, `metal-native` across four jobs, `direct3d11-native` six and `vulkan-native` thirteen, with one `full suite` check per backend), plus the `sync` validation job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
 | `workflow_dispatch` `bake=false` | same as `schedule` (all three legs full suite, `vulkan-native` serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` job), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
 | `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on all three legs, each writing its own family, uploaded as per-backend goldens. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
 
@@ -1250,7 +1345,7 @@ fixed rather than escaped from.
 
 ### Per-backend golden flow
 
-1. **Push / PR = verify.** Each leg verifies the committed goldens of its own FAMILY (`.metal-native.txt`,
+1. **Push, pull request and merge group verify.** Each leg verifies the committed goldens of its own FAMILY (`.metal-native.txt`,
    `.direct3d11-native.txt`, `.vulkan-native.txt`). Since `17.41.0` every leg owns the family it verifies. A family with no committed goldens **fails with
    "golden ... missing ... bake it"**.
 2. **Generate a new backend's goldens:** run the workflow manually with `bake = true`. Every leg renders
@@ -1390,16 +1485,20 @@ contains VSTest process diagnostics, any mini crash dumps, and the host's OOM-ki
 and after the suite. A kernel kill can leave no dump, so use the VSTest exit code and the counter
 alongside the existing blame sequence to investigate a missing test host.
 
-[Product CI](../.github/workflows/product-ci.yml) is the inner-loop check for dependency-selected builds and
-headless tests. The native GPU matrix runs in its own workflow.
+[Product CI](../.github/workflows/product-ci.yml) selects dependency-based builds and headless tests and calls
+the native GPU, terrain and tooling workflows for pull requests, merge groups and untested pushes.
 
 ## Other native correctness workflows
 
-Foliage, terrain format and Windows console correctness use the same dependency scope as the
-GPU matrix on pull requests and main pushes. Changes outside a workflow's inputs leave a
+Foliage, terrain format and Windows console correctness use dependency scope on pull requests, merge
+groups and main pushes. Product CI omits the terrain macOS row when it also calls the Metal leg,
+whose golden and full filters both run `ContactTerrainGoldenTests` on the same native physics stage.
+Foliage omits its macOS row when a merge group's scope selects the full Metal suite, which runs
+`FoliagePlatformPinsTests` and `GroundCoverTraceTests`. Pull request foliage keeps all three OS rows
+because the Metal golden subset omits those fixtures. Changes outside a workflow's inputs leave a
 Scope result explaining the skip. Each workflow runs its full check weekly and remains
 available by manual dispatch. For pull requests, a newer first attempt cancels the previous
-first attempt. Reruns and pushes to main each use their own run group.
+first attempt. Merge groups use their head SHA. Reruns and pushes to main each use their own run group.
 
 | Workflow | Sunday UTC | Hosted check |
 | --- | --- | --- |
@@ -1522,7 +1621,7 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   `docs/DEPENDENCY-SEAMS.md`'s "ONE uniform buffer per pipeline" section is the full history and the
   measurement.
 - **A new render feature needs a pixel-READBACK assertion, not just "it did not throw".** Any `[GpuFact]` test
-  runs on `metal-native` (every trigger) and on the other two legs (weekly and dispatch) regardless of its name,
+  runs on the full Metal landing suite and on all three backends on schedule and dispatch, regardless of its name,
   so this is no longer a naming trap, but the underlying lesson stands: the original splat tests asserted no
   throw with no pixel readback, so the D3D11 leg ran them and still let the white-terrain bug through.
 

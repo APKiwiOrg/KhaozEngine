@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 [Trait("Issue", "2086")]
 public sealed class JoltDenseFootprintTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void CapacityRefusalReleasesDenseProposalPolygons()
     {
         // Stay within the query candidate budget so this scene reaches the footprint output limit.
@@ -44,7 +44,7 @@ public sealed class JoltDenseFootprintTests
         Assert.InRange(world.RetainedFootprintPolygons, 0, SupportFootprintResult.MaximumElements);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void CapacityRefusalRetainsBoundedStorageOnAnUncachedKinematicMesh()
     {
         const int side = 16, stride = side + 1;

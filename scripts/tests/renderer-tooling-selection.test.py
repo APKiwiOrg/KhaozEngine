@@ -2,7 +2,6 @@
 """Run the selector against controlled diffs and immutable call inputs."""
 import fnmatch
 import json
-import importlib.util
 import os
 import pathlib
 import re
@@ -47,6 +46,16 @@ class SelectionTests(unittest.TestCase):
             direct = self.select('--event', event, '--ref', A, '--unknown-diff')['include']
             self.assertEqual(len(direct), 3)
             self.assertTrue(all(row['controls_required'] for row in direct))
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
+    def test_only_the_macos_pull_request_headless_step_is_skipped(self):
+        workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
+        for step in ('headless', 'fft', 'controls'):
+            with self.subTest(step=step):
+                block = workflow.split(f"      - name: 'Test: renderer-{step}'\n", 1)[1].split('\n      - ', 1)[0]
+                conditions = re.findall(r'^        if: (.+)$', block, re.M)
+                self.assertEqual(conditions, ["github.event_name != 'pull_request' || matrix.os != 'macos-26'"]
+                                 if step == 'headless' else [])
 
     def test_renderer_control_gate_respects_checked_out_authorization_capability(self):
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
@@ -157,7 +166,7 @@ function dotnet {
             git('add', 'tools')
             git('commit', '-qm', 'Change navigation research')
             head = git('rev-parse', 'HEAD')
-            diff = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))['pull_request_paths']
+            diff = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))['changed_paths']
             diff.__globals__['ROOT'] = repo
             paths = diff(base)
             self.assertEqual(paths, [changed.relative_to(repo).as_posix()])
@@ -349,9 +358,11 @@ function dotnet {
                 ('workflow_call', 'renderer', '', []),
                 ('pull_request', 'renderer', 'current', sorted(roster)),
                 ('pull_request', 'renderer', 'unavailable', ['items', 'coverage']),
+                ('merge_group', 'renderer', 'current', ['renderer', 'nav']),
+                ('push', 'renderer', 'retained', ['coverage', 'nav']),
             ):
                 output.write_text('')
-                product_pr = event == 'pull_request'
+                product_pr = bool(caller_suites)
                 result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
                                         env=dict(os.environ, SELECTION_EVENT='workflow_call' if product_pr else event,
                                                  SUITE=suite, CALLER_EVENT=event,
@@ -403,20 +414,6 @@ function dotnet {
                 result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', commands],
                                         cwd=directory, capture_output=True, text=True, check=False)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
-
-    def test_standalone_push_filters_are_exactly_the_selector_inputs(self):
-        spec = importlib.util.spec_from_file_location('selector', SCRIPT)
-        selector = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(selector)
-        workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
-        push = workflow.split('  push:\n', 1)[1].split('  workflow_dispatch:\n', 1)[0]
-        inputs = set()
-        for suite in ['renderer', 'items', 'nav', 'coverage', 'physics-trace']:
-            watched = set(selector.watched_paths(suite))
-            self.assertTrue(watched, suite)
-            inputs |= watched
-        paths = re.findall(r"^      - '(.+)'$", push, flags=re.M)
-        self.assertEqual(sorted(paths), sorted(inputs))
 
     def test_coverage_selects_headless_tools_and_runtime_dependencies_only(self):
         for path in ['build/FloatUlp.cs', 'build/FloatUlp.targets',

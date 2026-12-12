@@ -14,7 +14,7 @@ public sealed class RigidBodyRebaseTests
     private const float Dt = 1f / 60f;
     private static readonly BoxShape Box = new(new Vector3(0.5f));
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void RebaseKeepsImpendingSleepAndActiveContact()
     {
         using JoltPhysicsWorld control = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -79,7 +79,7 @@ public sealed class RigidBodyRebaseTests
     private static void AssertPosition(Vector3 expected, Vector3 actual)
         => Assert.InRange(Vector3.Distance(expected, actual), 0, 0.001f);
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void RebaseBeforeSleepMatchesUnshiftedControl()
     {
         Vector3 shift = new(96, 0, -96);
@@ -95,7 +95,7 @@ public sealed class RigidBodyRebaseTests
         Assert.InRange(Vector3.Distance(control.AnchorRelative, rebased.AnchorRelative), 0, 0.001f);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void MutationLeaseRefusesUseAfterOriginChanges()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -113,7 +113,7 @@ public sealed class RigidBodyRebaseTests
         Assert.Equal(new Vector3(32, 0, 0), read.Origin);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void InvalidRebaseDoesNotPublishOriginOrGeometry(bool finiteTarget)
@@ -150,7 +150,7 @@ public sealed class RigidBodyRebaseTests
         Assert.Equal(hitBefore, hitAfter);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     [Trait("Issue", "2117")]
@@ -208,7 +208,7 @@ public sealed class RigidBodyRebaseTests
         Assert.Equal(live, completed);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void WinchExtendsFromCoincidentAnchorsWithoutGravity()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
@@ -223,7 +223,7 @@ public sealed class RigidBodyRebaseTests
         Assert.InRange(((IPhysicsWorld)world).GetDynamicPose(load).Position.Length(), 0.95f, 1.05f);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void KinematicBodiesHaveNonstaticQueryMobility(bool mesh)

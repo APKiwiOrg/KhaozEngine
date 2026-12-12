@@ -156,18 +156,10 @@ public class FilteredTileNavigationTests
     }
 
     [Fact]
-    public void AllTrueCaptureMatchesDefaultAndHistoricalBytes()
+    public void AllTrueCaptureMatchesDefaultBakeBytes()
     {
-        byte[] defaultNavigationBytes = TileInstallationCompatibilityTests.NavigationFile(includeAll: false, candidate: false);
-        byte[] allTrueNavigationBytes = TileInstallationCompatibilityTests.NavigationFile(includeAll: true, candidate: false);
-        using Stream fixture = typeof(TileInstallationCompatibilityTests).Assembly.GetManifestResourceStream(
-            "KhaozEngine.Tests.Fixtures.TileInstallationBaseline.navbake")
-            ?? throw new InvalidOperationException("The frozen navigation fixture is missing.");
-        using var copy = new MemoryStream();
-        fixture.CopyTo(copy);
-        byte[] frozenNavigationBytes = copy.ToArray();
-        Assert.Equal(frozenNavigationBytes, TileInstallationCompatibilityTests.NormalizeNavigationFile(defaultNavigationBytes));
-        Assert.Equal(frozenNavigationBytes, TileInstallationCompatibilityTests.NormalizeNavigationFile(allTrueNavigationBytes));
+        byte[] defaultNavigationBytes = TileInstallationCompatibilityTests.NavigationFile(includeAll: false);
+        byte[] allTrueNavigationBytes = TileInstallationCompatibilityTests.NavigationFile(includeAll: true);
         Assert.Equal(defaultNavigationBytes, allTrueNavigationBytes);
     }
 

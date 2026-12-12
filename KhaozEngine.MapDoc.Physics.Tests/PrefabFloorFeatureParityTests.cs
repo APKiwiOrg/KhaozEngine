@@ -10,13 +10,12 @@ namespace KhaozEngine.Tests.MapDoc.Physics;
 
 public class PrefabFloorFeatureParityTests
 {
-    [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void RaySelectedPrefabFloorPublishesAnAuthenticatedIncidentFace(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void RaySelectedPrefabFloorPublishesAnAuthenticatedIncidentFace()
     {
         var map = PrefabPhysicsFixtures.Build(PrefabFixtures.Create("support-resource"));
-        using var physics = PhysicsBackendWorlds.Create(candidate);
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var registration = MapPhysicsRegistration.Register(map, physics);
         Assert.True(physics.Raycast(new(2, 2, -2), -Vector3.UnitY, 4, out var hit));
         Assert.NotNull(hit.Body);

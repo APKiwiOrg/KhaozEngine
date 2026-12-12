@@ -12,17 +12,11 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Game;
 
-// E5 end-to-end: drive the REAL CharacterMovement.Step over Bepu geometry through the REAL ClientPrediction into the REAL
-// ReplicatedCharacterAnimators, and pin the whole chain on an isolated building doorstep: the SIM commits the step (its
-// authoritative feet pop up), the mesh EASES (the drawn feet do not pop), the authoritative motion is UNCHANGED, and the
-// ease is applied EXACTLY ONCE even under reconciliation. This is the engine mirror of the consumer doorstep-popup probe.
 public class StepOffsetEndToEndTests
 {
     static MoveTuning Tuning() => MoveTuning.Default with { WalkSpeed = 3f, RunSpeed = 6f, CapsuleRadius = 0.4f };
     const float Dt = 1f / 30f;
 
-    // A wrapper making CharacterMovement.Step an ITickSimulator so ClientPrediction can predict/replay it (the same shape
-    // the game heads use). Deterministic over a fixed Bepu world.
     sealed class PlayerStepSim : ITickSimulator<PlayerMoveState, MoveCommand>
     {
         readonly IPhysicsWorld _world; readonly MoveTuning _t;

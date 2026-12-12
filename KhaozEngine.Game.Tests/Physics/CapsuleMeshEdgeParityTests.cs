@@ -9,22 +9,20 @@ namespace KhaozEngine.Tests.Physics;
 
 public class CapsuleMeshEdgeParityTests
 {
-    [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void APerpendicularContactOnANonDyadicMeshSeamIsComplete(bool candidate) =>
-        AssertPerpendicularSeam(candidate, 3, new(0.625f, 0), Pose.At(new(1, 0.5625f, 1)),
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void APerpendicularContactOnANonDyadicMeshSeamIsComplete() =>
+        AssertPerpendicularSeam(3, new(0.625f, 0), Pose.At(new(1, 0.5625f, 1)),
             static normal => Assert.Equal(Vector3.UnitY, normal));
 
-    [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void APerpendicularSegmentInteriorContactOnAMeshSeamIsComplete(bool candidate) =>
-        AssertPerpendicularSeam(candidate, 4, new(0.625f, 3),
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void APerpendicularSegmentInteriorContactOnAMeshSeamIsComplete() =>
+        AssertPerpendicularSeam(4, new(0.625f, 3),
             new Pose(new(1.5f, 0.5625f, 2), new(0.5f, 0.5f, 0.5f, 0.5f)),
             static normal => Assert.True(normal.Y > 0.9999f));
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(1f)]
     [InlineData(-2f)]
     public void ObliqueSeamHasOnlyFaceNormalContacts(float rise)
@@ -36,7 +34,7 @@ public class CapsuleMeshEdgeParityTests
             new(0.5f, 0.5f, 0.5f, 0.5f), Quaternion.Identity);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void ObliqueCapsuleAxisOnAnObliqueSeam(bool tilted)
@@ -73,10 +71,10 @@ public class CapsuleMeshEdgeParityTests
         });
     }
 
-    private static void AssertPerpendicularSeam(bool candidate, float side, CapsuleShape capsule, Pose pose,
+    private static void AssertPerpendicularSeam(float side, CapsuleShape capsule, Pose pose,
         Action<Vector3> assertDirection)
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3[] points = [Vector3.Zero, new(0, 0, side), new(side, 0, side), new(side, 0, 0)];
         world.AddStatic(new TriangleMeshShape(points, [0, 2, 1, 0, 3, 2]), Pose.Identity);
         var contacts = (IPhysicsCapsuleContacts)world;
@@ -93,12 +91,11 @@ public class CapsuleMeshEdgeParityTests
         });
     }
 
-    [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void FlatSeamHasOnlyFloorNormalsAndExposedEdgeRetainsItsNormal(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void FlatSeamHasOnlyFloorNormalsAndExposedEdgeRetainsItsNormal()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3[] vertices = [new(-4, 0, -4), new(-4, 0, 4), new(4, 0, 4), new(4, 0, -4)];
         world.AddStatic(new TriangleMeshShape(vertices, [0, 2, 1, 0, 3, 2]), Pose.Identity);
         var contacts = (IPhysicsCapsuleContacts)world;

@@ -49,9 +49,7 @@ probes retained as proposals and refusal guards.** Do not add a second probe bel
 Its new first hit can hide a third layer. Ignoring the first static misses a lower face of the same
 mesh or compound. A finite stack of such retries proves neither completeness nor partition independence.
 
-The current defect is at `KhaozEngine.Locomotion/Contacts/FootSupport.cs:133`, `:148` and `:149`.
-The backend enumerates only elements near that one contact pose. Its collector's membership test is
-at `KhaozEngine.Physics.Bepu/SupportNeighborhoodCollector.cs:150`. The new query enumerates geometry
+A neighborhood around the first contact can hide support elsewhere in the disc. The footprint query enumerates geometry
 throughout the footprint's possible support volume, regardless of what stopped either probe.
 It also certifies the two contact neighborhoods in that same operation. It returns their proposal
 verdicts separately from the complete in-band contributions. No extra first-contact query remains.
@@ -74,8 +72,8 @@ contact band and `B = [L, U]` for the inclusive contribution band (`L = FeetY - 
 outward. For `c = 0` no finite expansion exists and the query returns Unsupported. Never substitute a
 chosen maximum slope. Every shell-valid tuning has `c > 0`.
 
-The query requires `r >= AxisProbeRadius` (0.01 m, `FootSupport.cs:21`), which is also the backend's
-proven minimum probe radius (`BepuPhysicsWorld.SupportNeighborhood.cs:57`). Below it, the backend cannot
+The query requires `r >= AxisProbeRadius` (0.01 m, `FootSupport.cs:21`), which is the
+minimum admitted footprint radius. Below it, the backend cannot
 certify the foot probe's neighborhood whenever that neighborhood is requested. Some smaller queries work
 today, those on analytic terrain alone and those whose foot sweep misses everything, and this design
 deliberately rejects them too, as SG-23 class 6 records. `FootSupportQuery` validation and the ground and shell tuning validators
@@ -199,9 +197,7 @@ from that geometry. Cost if wrong: the owner meant curved props to keep round-bo
 alternative is a per-leaf virtual probe contact, which would keep the released curved results and
 fix occlusion. It requires a new owner ruling before implementation.
 
-Reusable captured owners exist at `SupportNeighborhoodPolyhedra.cs:59`,
-`SupportNeighborhoodMesh.cs:32` and `SupportNeighborhoodCurved.cs:36`, `:115` under
-`KhaozEngine.Physics.Bepu/`. Cost if wrong: polygon or curved boundary support floats, sinks or disappears
+Cost if wrong: polygon or curved boundary support floats, sinks or disappears
 behind another primitive. A passing crate row alone cannot close #1347.
 
 **Ruling SG-5. Add a separate optional footprint capability and keep the released neighborhood API.**
@@ -222,7 +218,7 @@ Keep plane evaluation and walkable/steep selection in locomotion. The backend ow
 disc intersection, extrema, contacts and joins. It must not know walk/climb pacing rules.
 
 Use new types for the changed witness semantics. Do not add a required method to
-`IPhysicsSupportNeighborhood` or change `QueryCapsuleFeature`. Bepu and its restricted query view
+`IPhysicsSupportNeighborhood` or change `QueryCapsuleFeature`. Jolt and its restricted query views
 implement the new optional capability. Contact-controller callers require it and refuse its absence.
 There is no fallback to incomplete first-contact support. Share captured geometry and certified
 predicates between queries, not a second implementation of box, hull or mesh installation.
@@ -275,8 +271,7 @@ guards. Only relevant raw members count against 256. Above-band members remain b
 them into the band. The below-band fan stays `None`, while a fan joined to an in-band slope can still
 exceed capacity and refuse. Selection, caps, suppression and guards match the full member set.
 
-The existing atomic owner is `KhaozEngine.Physics.Bepu/SupportNeighborhoodCollector.cs:169`, `:177`,
-`:201`. The public cap is `KhaozEngine.Physics/SupportNeighborhoodQuery.cs:27`.
+The proof publishes the selected payload atomically. The public cap lives in `SupportFootprintQuery.cs`.
 A refused start remains Held. A refused target blocks the attempted move. A leased failure retains
 whole-tick hold mapping. Optional signal samples retain their current omission behavior.
 Cost if wrong: dense or refused content intermittently picks a lower floor, and partitioning changes that floor.
@@ -297,8 +292,7 @@ Binding still validates the new witness and certified height within the caller's
 For unusual slopes, a required cap or witness outside the certified scope refuses. The new backend
 cannot call an entire-world column under the old small envelope. Expanded normal scenes need a
 headless explicit proof with an adequately acquired scope, not merely a dry-controller result.
-Evidence: `BepuPhysicsWorld.CapsuleFeatures.cs:20`, `BepuPhysicsWorld.QueryView.cs:76` under
-`KhaozEngine.Physics.Bepu/`, and `KhaozEngine.Locomotion/MovementQueryLease.ContactSupport.cs:90`.
+Jolt authenticates the exact lease and receiver before evaluating the footprint.
 Cost if wrong: dry tests pass while explicit movement reads geometry or owners outside its admitted space.
 
 ## Cost gate
@@ -446,16 +440,14 @@ Cost if wrong: these per-operation limits may still exceed a real multi-actor se
 
 **Ruling SG-13. Account for the 208-byte ReadLease allocation without reactivating stale leases.**
 #1334 and phase 4a report 208 bytes per warm dry tick before signals. The controller acquires once
-at `KhaozEngine.Locomotion/Contacts/ContactController.cs:48`. The backend constructs a fresh
-ReadLease at `KhaozEngine.Physics.Bepu/BepuPhysicsWorld.QueryLease.cs:25`.
+at `KhaozEngine.Locomotion/Contacts/ContactController.cs:48`. That figure reflects the original Bepu measurement. Jolt also creates a fresh read lease.
 Measure acquisition/disposal alone and full ticks to attribute that total on current code and each runtime.
 Do not assume the entire reported 208 bytes equals the object size of ReadLease.
 
 Retain the unique, one-use lease for this gate. SG-12 explicitly permits that fixed overhead, rather
 than claiming the whole tick is allocation-free. Reusing the same interface object is unsafe: an old
 reference would become current again after reacquisition even with unchanged geometry generation.
-The current disposed/current-owner/thread checks are at `BepuPhysicsWorld.QueryLease.cs:89`, `:98`,
-`:108`. A future allocation-free value-token API would need an immutable acquisition serial captured
+The lease checks disposal, owner and acquiring thread. A future allocation-free value-token API would need an immutable acquisition serial captured
 by every token/result, authenticated issuance, copy/disposal rules and changed query contracts.
 That design is not replaced by resetting `_disposed` on a pooled object.
 
@@ -473,7 +465,7 @@ server path, so its per-actor garbage multiplies with actor count. A warm explic
 and disposal included, measured on the real acquisition route and never on a borrowed lease, may
 allocate only one-use lifetime tokens whose reuse would revive a stale reference: the composed
 `MovementQueryLease` with its release binding (`MovementEnvironmentContext.cs:81`), the physics
-`ReadLease` (`BepuPhysicsWorld.QueryLease.cs:25`) and the producer pin token. Their combined bytes are
+`IPhysicsQueryLease` and the producer pin token. Their combined bytes are
 constant in Find, shell and sample count, are named in the artifact, and are the ceiling. Every other
 per-tick allocation is removed:
 
@@ -517,37 +509,21 @@ lower a cap, so its cap calculation may be skipped without coalescing the two ra
 Do not replace pairwise incidence with graph connectivity or mesh adjacency alone. Split statics,
 non-manifold geometry, intersecting planes and convex versus concave creases still need geometry.
 
-Anchors: `KhaozEngine.Physics.Bepu/SupportNeighborhoodCollector.cs:184` and
-`SupportNeighborhoodJoins.cs:13`, `:15`, `:19`, `:35`. Preserve the released neighborhood's full
+Preserve the released neighborhood's full
 join matrix. Fast paths must prove the same verdict, including interval uncertainty and refusal.
 Compare optimized old queries against their old equivalence fixture. New complete queries instead
 compare against the full-volume oracle. Their extra members intentionally change hidden-support rows.
 Cost if wrong: an apex speedup joins a nearby crack, suppresses a steep face or picks an owner's normal by accident.
 
-**Ruling SG-15. Cache immutable installed geometry only if the new measurements still require it.**
-Start with reused bounded scratch and the shared join fast paths. They are required by the known fan
-hotspot. If the 50 us ordinary limit still fails, capture immutable local shape geometry once at
-installation, then apply the certified live installed pose under the lease. Cache keys include owner,
-shape installation identity and the world's static-geometry version (RX). Static installation and
-removal advance it. Shape, pose and description replacements use that same removal/installation seam.
-A changed rebase advances it, while physics steps, dynamic mutations and unchanged static operations do
-not. Query/result authentication still uses the lease's global geometry generation. Evict on removal,
-handle reuse, shape replacement or changed rebase. Receiver exclusions are applied per query.
-World-space materialization must match the
-uncached arithmetic and ordering, not use a separately rounded transform.
+**Ruling SG-15. Cache immutable installed geometry under its placement version.**
+Jolt publishes the represented support form once per cold leaf. Concurrent readers of that leaf
+wait and share the result. Capture performs a leaf-local computation without entering another
+lock. The selected view applies exclusions per query. Rebase publishes new placed evidence while
+the static installation revision keeps its authored meaning. Per-query scratch holds materialized
+geometry and is separate from the immutable cache.
 
-Do not cache selected support across axes, ticks, bodies or reconciles. No rounded-position key,
-previous winner, cached refusal or static-partition-dependent early exit is allowed. An exact repeat
-request within one interval may eventually be memoized with all request bits and view identity, but
-it is not needed to close either gate. Begin with no result cache. An optimized query must return the
-same result with cold scratch, warm scratch, interleaved queries and a rebuilt world.
-
-The current scratch is deliberately not retained geometry (`BepuPhysicsWorld.SupportNeighborhood.cs:81`
-under `KhaozEngine.Physics.Bepu/`). Raw element order is in `SupportNeighborhoodCollector.cs:172`.
-Invariant 1 applies to replay bits on identical installed inputs. Invariant 9 applies to certified
-support geometry across equivalent static partitions. Raw local handle values naturally differ
-between partitions and must not be forged into a shared owner.
-Cost if wrong: a successful hot-path cache masks stale geometry or makes replay depend on query history.
+Support selection and certification still run for the current request and lease. Source-local
+raw handle values can differ across equivalent static partitions.
 
 ## Suite and execution
 
@@ -632,8 +608,7 @@ against code and tests before integration. No local repeated timing is delegated
     limits and the docs index. No release, tag or pin.
 
 Expected production owners include proposed `KhaozEngine.Physics/SupportFootprintQuery.cs`,
-`KhaozEngine.Physics.Bepu/BepuPhysicsWorld.SupportFootprint.cs`, new footprint geometry types,
-existing `SupportNeighborhoodJoins.cs`/capture owners, `BepuPhysicsWorld.QueryView.cs`,
+`KhaozEngine.Physics.Jolt/JoltPhysicsWorld.Proofs.cs`, the shared footprint geometry proofs,
 `KhaozEngine.Locomotion/Contacts/FootSupport.cs`, `SupportCertification.cs`, `ContactQueryContext.cs`,
 and `KhaozEngine.Locomotion/MovementQueryLease.ContactQueries.cs`/`.ContactSupport.cs`.
 Use new cohesive files for the new concern. Do not grow a collector into a body/controller owner.

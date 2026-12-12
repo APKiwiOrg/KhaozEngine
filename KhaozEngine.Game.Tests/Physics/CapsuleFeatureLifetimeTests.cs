@@ -28,9 +28,9 @@ public class CapsuleFeatureLifetimeTests
         using var scene = new Scene();
         IPhysicsCapsuleFeatures owner = Capability(scene.World), other = Capability(scene.Excluded);
         CapsuleFeatureResult result = scene.Result(scene.View);
-        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
             () => owner.AssertFeatureCurrent(result, scene.Lease));
-        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
             () => other.AssertFeatureCurrent(result, scene.Lease));
     }
 
@@ -71,7 +71,7 @@ public class CapsuleFeatureLifetimeTests
         Assert.Equal(result.GeometryGeneration, next.GeometryGeneration);
         Assert.Equal(result.Origin, next.Origin);
         Assert.Same(result.SourceWorld, next.SourceWorld);
-        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongLease,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongLease,
             () => capability.AssertFeatureCurrent(result, next));
     }
 
@@ -194,7 +194,7 @@ public class CapsuleFeatureLifetimeTests
     {
         using var scene = new Scene();
         IPhysicsCapsuleFeatures capability = Capability(scene.View);
-        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.IncompleteResult,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.IncompleteResult,
             () => capability.AssertFeatureCurrent(default, scene.Lease));
     }
 

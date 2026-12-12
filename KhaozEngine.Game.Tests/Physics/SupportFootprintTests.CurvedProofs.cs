@@ -3,7 +3,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using Bounds = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
 using Point = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Point;
@@ -97,11 +96,8 @@ public partial class SupportFootprintTests
         }
         // Inverting local Y makes the independent bottom cap the upward-facing raw part.
         if (kind == 4) pose = pose with { Orientation = Quaternion.Multiply(rotation, new Quaternion(1, 0, 0, 0)) };
-        // The rotated compound cylinder's inner lift retains the backend's original binary32 centre.
-        bool rawCompoundCylinder = kind >= 3 && tilted && compound;
-        StaticHandle owner = rawCompoundCylinder ? scene.Install(shape, pose) : scene.InstallCurvedFixture(shape, pose);
-        var parts = rawCompoundCylinder && scene.Physics is BepuPhysicsWorld control
-            ? Proof.Installed(control, owner) : scene.CurvedParts(owner);
+        StaticHandle owner = scene.InstallCurvedFixture(shape, pose);
+        var parts = scene.CurvedParts(owner);
         Proof.InstalledPart part = parts.Single(p => kind switch
         {
             3 => p.Tangent.Surface == OracleSurface.CylinderTop,

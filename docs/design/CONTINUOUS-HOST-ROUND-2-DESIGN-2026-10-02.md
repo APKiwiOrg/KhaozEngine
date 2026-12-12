@@ -85,7 +85,7 @@ the same movement policy and physics-to-nav glue this round is meant to move int
 ## 1. Package and dependency edges
 
 `KhaozEngine.Movement` is an explicit composition package, in no umbrella initially. It references
-only `KhaozEngine.Locomotion`, `KhaozEngine.Navigation` and `KhaozEngine.Physics`. No Bepu, TileWorld,
+only `KhaozEngine.Locomotion`, `KhaozEngine.Navigation` and `KhaozEngine.Physics`. No physics backend, TileWorld,
 NetWorld, ECS, render, input or game package. Physics remains a zero-project-reference seam.
 Navigation keeps exactly its Primitives, Collision and Terrain references.
 
@@ -105,7 +105,7 @@ the body and target snapshot before calling it. NPC server composition publishes
 tick, not once per render update plus once per prediction update.
 
 Create `KhaozEngine.Movement.Tests`, `IsPackable=false`, namespace `KhaozEngine.Tests.Movement`.
-It references Movement and Physics.Bepu. Synthetic TileWorld bridge acceptance lives in
+It references Movement and Physics.Jolt. Synthetic TileWorld bridge acceptance lives in
 `KhaozEngine.TileWorld.Physics.Tests`, which references Movement for those tests. Navigation and
 Locomotion unit tests remain in their current `KhaozEngine.Game.Tests` areas. The actual client/server
 command-path acceptance lives in `KhaozEngine.Server.Tests`, with an explicit Movement reference.

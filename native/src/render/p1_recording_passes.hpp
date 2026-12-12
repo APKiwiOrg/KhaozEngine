@@ -1,0 +1,160 @@
+#pragma once
+
+#include "recording_pass.hpp"
+
+namespace khaoz::render {
+
+struct p1_vertex_buffer {
+    uint32_t stride;
+    uint32_t minimum;
+    gfx::owned_handle<gfx::object_kind::buffer> storage{};
+    uint32_t capacity{};
+    void ensure(gfx::device gpu, uint32_t count);
+};
+
+template <uint32_t Bytes> class pass_uniform {
+  public:
+    void ensure(gfx::device gpu) {
+        if (buffer_.borrow().id() == 0)
+            buffer_ = gpu.create_buffer(Bytes, gfx::buffer_usage::uniform);
+    }
+
+    void abandon() noexcept { buffer_.abandon(); }
+    [[nodiscard]] gfx::buffer_handle buffer() const noexcept { return buffer_.borrow(); }
+    [[nodiscard]] gfx::resource_binding binding() const noexcept { return {buffer().id(), 0, Bytes}; }
+
+  private:
+    gfx::owned_handle<gfx::object_kind::buffer> buffer_;
+};
+
+struct p1_frame_upload final : recording_pass {
+    p1_frame_upload() : recording_pass(recording_slot::frame_begin) {}
+
+    pass_access access(const pass_context&) const override { return {}; }
+    void prepare(pass_context& context) override;
+    void record(pass_context& context) override;
+    void abandon() noexcept override;
+
+    pass_uniform<sizeof(packed_frame_images::tone)> tone;
+    pass_uniform<sizeof(packed_frame_images::edge)> edge;
+    pass_uniform<sizeof(packed_frame_images::final)> blit;
+    p1_vertex_buffer instances{sizeof(rigid_image), 64};
+};
+
+class p1_opaque final : public recording_pass {
+  public:
+    explicit p1_opaque(const p1_frame_upload& buffers) : recording_pass(recording_slot::opaque), buffers_(buffers) {}
+
+    pass_access access(const pass_context& context) const override;
+    void prepare(pass_context& context) override;
+    void record(pass_context& context) override;
+    void abandon() noexcept override {}
+
+  private:
+    void draw_rigid(pass_context& context) const;
+
+    const p1_frame_upload& buffers_;
+    gfx::framebuffer_handle framebuffer_;
+    const frame_pipeline* pipeline_{};
+};
+
+class p1_starfield final : public recording_pass {
+  public:
+    p1_starfield() : recording_pass(recording_slot::after_opaque) {}
+
+    pass_access access(const pass_context& context) const override;
+    void prepare(pass_context& context) override;
+    void record(pass_context& context) override;
+    void abandon() noexcept override { uniform_.abandon(); }
+
+  private:
+    pass_uniform<sizeof(packed_frame_images::starfield)> uniform_;
+    gfx::framebuffer_handle framebuffer_;
+    const frame_pipeline* pipeline_{};
+    gfx::set_handle set_;
+};
+
+class p1_tonemap final : public recording_pass {
+  public:
+    explicit p1_tonemap(const p1_frame_upload& buffers)
+        : recording_pass(recording_slot::post_chain), buffers_(buffers) {}
+
+    pass_access access(const pass_context&) const override;
+    void prepare(pass_context& context) override;
+    void record(pass_context& context) override;
+    void abandon() noexcept override {}
+
+  private:
+    const p1_frame_upload& buffers_;
+    gfx::framebuffer_handle framebuffer_;
+    const frame_pipeline* pipeline_{};
+    gfx::set_handle set_;
+};
+
+class p1_edge final : public recording_pass {
+  public:
+    explicit p1_edge(const p1_frame_upload& buffers) : recording_pass(recording_slot::post_chain), buffers_(buffers) {}
+
+    pass_access access(const pass_context& context) const override;
+    void prepare(pass_context& context) override;
+    void record(pass_context& context) override;
+    void abandon() noexcept override {}
+
+  private:
+    const p1_frame_upload& buffers_;
+    gfx::framebuffer_handle framebuffer_;
+    const frame_pipeline* pipeline_{};
+    gfx::set_handle set_;
+};
+
+class p1_blit final : public recording_pass {
+  public:
+    explicit p1_blit(const p1_frame_upload& buffers) : recording_pass(recording_slot::final_blit), buffers_(buffers) {}
+
+    pass_access access(const pass_context& context) const override;
+    void prepare(pass_context& context) override;
+    void record(pass_context& context) override;
+    void abandon() noexcept override {}
+
+  private:
+    const p1_frame_upload& buffers_;
+    const frame_pipeline* pipeline_{};
+    gfx::set_handle set_;
+};
+
+class p1_lines final : public recording_pass {
+  public:
+    p1_lines() : recording_pass(recording_slot::display_lines) {}
+
+    pass_access access(const pass_context& context) const override;
+    void prepare(pass_context& context) override;
+    void record(pass_context& context) override;
+    void abandon() noexcept override;
+
+  private:
+    pass_uniform<sizeof(packed_frame_images::display_view_projection)> uniform_;
+    p1_vertex_buffer vertices_{sizeof(khaoz_render_line_vertex), 256};
+    const frame_pipeline* pipeline_{};
+    gfx::set_handle set_;
+};
+
+void upload(const gfx::recorder& commands, gfx::buffer_handle destination, const auto& data) {
+    commands.update_buffer(destination, 0, std::as_bytes(std::span{data}));
+}
+
+inline void bind(const gfx::recorder& commands, const frame_pipeline& pipeline, gfx::set_handle set) {
+    pipeline.bind(commands, std::array{gfx::graphics_set_binding{0, set}});
+}
+
+inline void fullscreen(const gfx::recorder& commands, const frame_pipeline& pipeline, gfx::set_handle set) {
+    bind(commands, pipeline, set);
+    commands.draw(3);
+}
+
+inline gfx::pipeline_desc post_pipeline(const frame_outputs& outputs) {
+    gfx::pipeline_desc description{.depth_clip = false};
+    outputs.apply(description);
+    return description;
+}
+
+} // namespace khaoz::render

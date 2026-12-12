@@ -129,9 +129,6 @@ public class PhysicsGroundProbeTests
     public void Raycast_QueryMobility_SelectsStaticsVsDynamics()
     {
         using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
-        // Add the crate FIRST so the terrain's seam handle is not id 0: this still exercises a dynamic sitting at
-        // the id BepuPhysicsWorld's shared _nextId counter hands out first, on top of Body's own null sentinel
-        // (see #145) that no longer depends on this ordering for correctness.
         world.AddDynamic(new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)), Pose.At(new Vector3(10f, 8f, 10f)),
             DynamicBodyDescription.WithMass(1f));
         StaticHandle terrain = world.AddStatic(FlatTerrain(height: 2f), Pose.Identity);

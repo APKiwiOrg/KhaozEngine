@@ -71,10 +71,12 @@ internal unsafe partial class CppGpuDevice
     }
 }
 
-internal sealed class CppGpuPresentationFramebuffer : IGpuFramebuffer
+internal sealed class CppGpuPresentationFramebuffer : IGpuFramebuffer, INativeGpuToken
 {
     readonly CppGpuDevice _owner;
     readonly ulong _handle;
+
+    ulong INativeGpuToken.NativeToken => _owner.IsDisposed ? 0 : _handle;
 
     internal CppGpuPresentationFramebuffer(CppGpuDevice owner, in khaoz_gpu_presentation_snapshot snapshot)
     {

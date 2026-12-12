@@ -275,10 +275,9 @@ In this repository:
   test project's fixtures. Process-global state still needs a `DisableParallelization` collection (see
   above).
 
-Mark both-backend physics theories with `[Trait("Category", "PhysicsParity")]` and use
-`test-shared/PhysicsBackendWorlds.cs` for Bepu and Jolt rows. Set `KE_NATIVE_PHYSICS=1` after
-the Release build stages native physics. It adds Jolt rows at discovery, and a Jolt test fails with
-a typed loader refusal if loading the library fails. Runs with the flag unset exercise Bepu.
+Mark headless physics conformance cases that must run on every shipping native RID with
+`[Trait("Category", "NativePhysics")]`, and build their worlds through `test-shared/PhysicsBackendWorlds.cs`,
+which always creates Jolt. A missing native library fails with the loader's typed refusal, never a skip.
 [Native managed-test staging](../native/README.md#native-backed-managed-tests)
 
 ## Dependencies and package structure
@@ -300,6 +299,19 @@ id is `KhaozEngine.Sharding`, not `KhaozEngine.World`, because a World package s
 
 ## Build and CI
 
+Changes to main land through the GitHub merge queue. Require the GitHub Actions checks
+`CI passed`, `Foliage conformance passed` and `Windows console regression passed`.
+After review, use T3's auto-merge option or run `gh pr merge N --merge --auto`, where `N` is
+the PR number. Auto-merge adds the PR to the queue once its checks pass. For an already green PR,
+the [`enqueuePullRequest` mutation](https://docs.github.com/en/graphql/reference/pulls#enqueuepullrequestinput)
+is the fallback and takes the expected head SHA. The queue runs PR code with the repository token,
+so only maintainers may enqueue PRs.
+
+The queue tests the combined changes at the current target branch tip. Lanes can enqueue without
+merging main into their branches to retest. If the queue ejects a PR, read the failed or timed-out
+merge group check in the PR timeline. Fix the failure or resolve the timeout, wait for any new PR
+checks, then enqueue again.
+
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
 normally while the [held validation lanes](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
 their PR jobs. M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches GPU
@@ -310,15 +322,15 @@ Run from the repository root:
 ```sh
 mkdir -p local-feed
 sh scripts/build-release-tests.sh KhaozEngine.slnx
-KE_NATIVE_PHYSICS=1 dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
+dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
 ```
 
-The Release wrapper resolves the host native library before building. Test projects that reach
-Terrain, TileWorld or MapDoc through project references require the `worlddata` domain of
-`khaoz_native`. Use the wrapper or set `KhaozNativeLibPath` to a verified host library directory
-for a direct build. A qualified local fallback builds physics and world data for these tests.
-Other projects can still build on a staging refusal. Use their Bepu test route by omitting
-`KE_NATIVE_PHYSICS`. Library-only staging keeps the managed image comparator for ordinary source tests.
+The Release wrapper stages a verified host `khaoz_native` library before building. Physics tests
+require the `physics` domain. Test projects that reach Terrain, TileWorld or MapDoc through project
+references also require `worlddata`. Use the wrapper or set `KhaozNativeLibPath` to a verified host
+library directory for a direct build. A qualified local fallback builds the required domains.
+The wrapper fails when it cannot stage a required library. Library-only staging keeps the managed
+image comparator for ordinary source tests.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a
@@ -340,11 +352,11 @@ resolved roots include this exact project, also build the offline verifier requi
 Canonical project selection uses actual file identity, never a basename match. Ordinary engine CI and
 native engine shards never run or discover the tooling suite. `tooling-validation.yml` owns its free
 three-OS validation and the prerequisite gate for separately authorized renderer campaigns.
-Its `select` job is bounded at five minutes and watches the inputs of the free tooling suites
-on main pushes. For pull requests, Product CI Scope passes the selected suites to the callee and
-its result gate requires each caller-selected suite to succeed. A new commit on a pull request
+For pull requests, merge groups and untested main pushes, Product CI Scope passes the selected suites
+to its five-minute `select` job. The result gate requires each caller-selected suite to succeed.
+A new commit on a pull request
 cancels older runs in its PR group.
-Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
+Merge groups use their own head SHA. Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
 group, so no later event can interrupt a renderer prerequisite and a retried older run cannot cancel
 the current commit's run. Before publishing a Product CI label-removal verdict, `CI passed` checks
 the newest completed run for the same pull request and head. That run and its latest attempt's
@@ -420,7 +432,7 @@ The default CI filter is `Category!=LiveSocket&Category!=Diagnostic`. LiveSocket
 network peer, and Diagnostic tests report on demand rather than gate. A `.testhealth-baseline` change
 forces a FULL selective CI run.
 
-`Product CI` handles main pushes, pull requests into main, the nightly schedule and manual
+`Product CI` handles main pushes, pull requests into main, merge groups, the nightly schedule and manual
 validation. Its dependency map selects Release build roots and the corresponding headless, live SQL
 Server and water tests. The Linux job runs convention and doc-version guards even on a prose-only
 change. It shares its build with the selected tests. Both the Linux x64 and macOS ARM64 water legs run on
@@ -428,15 +440,16 @@ full runs and changes that reach the water inputs. A change to ignored prose omi
 ARM64 differential uses the osx-arm64 native stage. Linux and ARM64 tests that need native physics
 or world data use same-run artifacts or parts verified by Scope, which schedules a native build when retained parts
 are unavailable. The script and hook fixtures run on full runs and
-changes that reach their inputs. `CI passed` reports the verdict. A label-free, full-scope PR
-validates all of its lanes and records the tested tree after the full audit passes. A main push
-or nightly can reuse a compatible full pass on the exact tree. A manual Product CI run forces
+changes that reach their inputs. `CI passed` reports the verdict. A full-scope merge group or
+full-scope PR without hold labels validates all of its lanes and records the tested tree after the full audit passes.
+A main push can reuse a passing landing verdict, and a nightly can reuse a compatible full pass on the exact tree.
+A manual Product CI run forces
 full validation.
 
 The hosted [native correctness workflows](CROSS-PLATFORM.md#other-native-correctness-workflows)
-use the same dependency scope on pull requests and main pushes. Scope explains a skip before
+use the same dependency scope on pull requests, merge groups and main pushes. Scope explains a skip before
 the test jobs get runners. Staggered Sunday runs check all native cases. Product CI includes the
-selected PR GPU, terrain and tooling jobs in its `CI passed` verdict.
+selected GPU, terrain and tooling jobs for PRs, merge groups and untested pushes in its `CI passed` verdict.
 
 The release workflow `ci` retains its manual and tag paths. A manual run restores, builds, tests
 and packs, executes the three SQL Server jobs and never publishes. A tag push reuses the hosted
@@ -471,10 +484,11 @@ Goldens are backend-family artifacts. A new or changed golden must be baked by t
 Plain `dotnet test` skips GPU facts. A local GPU proof sets `KE_GPU_TESTS=1` and confirms zero skipped
 render tests. [`CROSS-PLATFORM.md`](CROSS-PLATFORM.md) owns the full matrix contract.
 
-`terrain-format.yml` is a separate headless portability gate on hosted `ubuntu-26.04`, `macos-26` and
+`terrain-format.yml` is a headless portability gate on hosted `ubuntu-26.04`, `macos-26` and
 `windows-2025`. It loads the committed Mac-baked KENB 4 fixture, reconstructs every accepted terrain
-certificate and requires a byte-identical rewrite. Every main push and pull request runs the gate.
-Manual dispatch supports a task branch. It never uses a self-hosted runner or requires a GPU.
+certificate and requires a byte-identical rewrite. Product CI runs the gate when its scope selects
+terrain physics and omits the macOS row when the same run's Metal leg covers the golden. The weekly
+schedule and manual dispatch run all three OS rows.
 
 ## Version, package and release rules
 

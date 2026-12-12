@@ -26,7 +26,7 @@ No ordering repairs it, because the cells step in the same tick.
 
 Section 3 is re-scored with a criterion the first scoring did not have (physics-space coherence), and the
 model changes. Sections 6, 9 and 11 follow it. Sections 2, 5, 7 and 12 are amended. The exactness lemma
-(section 8), the Bepu probe (section 5) and the DIM analysis (section 5) survived review intact and are
+(section 8), the physics-local rebase seam (section 5) and the DIM analysis (section 5) survived review intact and are
 unchanged except where they gained detail.
 
 **A second pass then verified the revision against the cited lines rather than against its own reasoning, and
@@ -411,48 +411,18 @@ which has no working sim frame until per-cell physics lands with it, section 5).
 
 ## 5. Decision 3: physics
 
-### Bepu feasibility, verified by compiling and running against BepuPhysics 2.4.0
+### Rebase publication
 
-The issue's survey said `IPhysicsWorld` has no pose setter and no bulk rebase, and that rebasing live bodies
-needs new API or remove-and-re-add. The first half is right. The second half's pessimistic branch is wrong,
-and the difference decides this section, so it was checked by building a probe against the real package
-rather than by reading the XML docs.
+`JoltPhysicsWorld` stages represented leaf evidence for the target origin under its exclusive
+writer gate. It previews native translations and reuses placement information when the installed
+inventory, orientations and outward bounds still qualify. The native commit shifts bodies,
+statics and broadphase state and reads back the published bodies and contacts. The world publishes
+the new origin and query geometry generation with that evidence. Its static installation revision
+stays stable because the authored source and membership did not change.
 
-| Probe | Result |
-|---|---|
-| `sim.Bodies[h].Pose.Position += delta` | Compiles. `BodyReference.Pose` is a ref-returning property. The write takes effect. |
-| `sim.Statics[h].Pose.Position += delta` | Same. `StaticReference.Pose` is also ref-returning. |
-| `BodyReference.UpdateBounds()`, `Statics.UpdateBounds(handle)` | Refit the broadphase for the new pose without waking anything. |
-| Direct pose write on a SLEEPING body (set index 1, an inactive island) | Body stays asleep. `Awake` stays false across 60 further steps and it moves exactly 0.000000 m. |
-| Enumeration | `Bodies.Sets[s].IndexToHandle` over every allocated set covers active AND sleeping bodies. `Statics.IndexToHandle` covers statics. |
-| A settled 4-box contact stack translated 100 km mid-simulation | Survives. Max drift 0.365 mm on the top box after 60 steps, residual velocity 2.5e-5 m/s. No impulse, no explosion, no lost contacts. |
-
-So a bulk translate is O(n) direct pose writes plus O(n) broadphase refits, with **no remove-and-re-add, no
-shape rebuild, no lost sleep state, and no lost contacts**.
-
-One implementation landmine the probe surfaced. `Statics.ApplyDescription` is the obvious API and it is the
-wrong one: its own doc says it forces every sleeping body whose bounds overlap the old or new collidable
-active. Using it for a rebase would wake the entire sleeping population of the world on every shift, which is
-the single most expensive thing a rebase could possibly do. The direct pose write plus `Statics.UpdateBounds`
-does not.
-
-### What the probe did NOT test, and why it is the case that matters
-
-The probe settled a stack of dynamic boxes and translated everything. The real terrain case is different in a
-way the probe never exercised: a **sleeping dynamic body resting on a STATIC**, with both translated in the
-same rebase. That is a crate asleep on a terrain collision mesh, which is the overwhelmingly common shape in
-a streamed world, and it is exactly where a broadphase refit ordering bug would show up as the crate waking,
-sinking or being ejected.
-
-Two further gaps, stated as gaps rather than smuggled in as results:
-
-- **The 136 m small-frame shift was asserted, not measured.** The claim "a shift into a 136 m frame has no
-  such term" is a sound inference from the 100 km destination magnitude being the source of the 0.365 mm
-  drift, but it was never run. Run it.
-- **No cost budget was computed.** A rebase is O(statics + bodies) pose writes plus broadphase refits on the
-  main thread between two steps.
-
-All three become plan items in section 12 (tests 7a, 8a and the budget below).
+A rebase preserves sleep, velocities, contacts and joint relationships because it shifts the
+coordinate frame between physics steps. An authored joint endpoint attached to world space shifts
+with the same frame. [Jolt rebase contract](../../KhaozEngine.Physics.Jolt/README.md)
 
 ### The rebase cost budget
 
@@ -463,26 +433,9 @@ seconds and the straight-line case is one per 21.3 seconds.
 The work per rebase is bounded by the resident collider population, which the streaming ring bounds directly.
 For the reference consumer's shape (a 60 m chunk grid, a gameplay ring of radius 2 plus a decor ring, terrain collision on
 the gameplay ring only) that is order 25 terrain statics, a few thousand prop statics and a few hundred
-dynamics. At Bepu's measured refit cost that is single-digit milliseconds, once every ten seconds or more,
-on a head that is already doing a full physics step every tick.
-
-**The budget is split between deterministic acceptance and a hosted timing diagnostic.** Section 12 test 8b
-gates one engine refit call per body and static, zero managed allocation and no `Statics.ApplyDescription`.
-It cannot count extra native tree visits inside Bepu. The separate
-[hosted rebase lane](../RENDERER-PERFORMANCE.md#hosted-physics-rebase-diagnostic) fails its own job above a
-median 3x step ratio from five interleaved samples on the same world, and never gates merges. The old
-`Rebase < Step` gate and its later isolated 3x form both failed on scheduler noise (#1512).
-If a consumer exceeds the diagnostic bound, the two levers are bounding the ring (the streaming radius is already a config knob) or
-amortizing the refit across ticks, and the second one is a real design change that is explicitly NOT in this
-program (filed).
-
-### Constraints are already translation-invariant
-
-`ConstraintFactory` converts world poses into body-LOCAL offsets at build time
-(`KhaozEngine.Physics.Bepu/ConstraintFactory.cs:191`, `Vector3.Transform(r.PoseB.Position - r.PoseA.Position,
-invA)`), so a uniform translate of both ends preserves every joint exactly. World-space anchor ends are
-shapeless kinematic BODIES created in `BepuPhysicsWorld.ResolveEnd`, which means a full sweep over
-`Bodies.Sets` already covers them. Nothing constraint-specific is needed.
+dynamics. The hosted rebase diagnostic measures whether this work stays bounded at that resident scale. Deterministic tests
+check outcomes and evidence, while the diagnostic can expose extra traversal inside the native tree.
+[Hosted timing method](../RENDERER-PERFORMANCE.md#hosted-physics-rebase-diagnostic)
 
 ### Decision: the physics world carries its own origin, and rebasing targets an origin rather than a delta
 
@@ -526,7 +479,7 @@ existing consumer implementation keeps compiling and correctly reports that it c
 already uses this exact pattern to evolve a public interface: `IPredictedState<TSelf>` grew `Vertical`,
 `TeleportEpoch` and `StepDeltaY` as DIMs.
 
-`BepuPhysicsWorld` overrides all three. `CanRebase => true`.
+`JoltPhysicsWorld` overrides all three. `CanRebase => true`.
 
 ### The seam this API exists to close: everything that speaks absolute to a rebased world
 
@@ -617,30 +570,13 @@ than smuggled in as a routing detail.
 Deferring per-cell physics is not an option the way the first draft framed it ("deferred, not precluded").
 Without it the sharded head has no working sim frame at all, so it is a **release 3 prerequisite**.
 
-### The gotcha the survey missed: baked world-space collision vertices defeat the rebase
+### Chunk-local collision vertices preserve precision
 
-`TerrainChunkCollision.Build` copies ABSOLUTE world-space vertex positions into the `TriangleMeshShape` and
-`ChunkTerrainCollision.Add` registers it at `Pose.Identity`, because a Bepu mesh is not recentred
-(`KhaozEngine.Terrain.Render3D/ChunkTerrainCollision.cs:29`). A rebase moves the POSE, so the chunk does
-move. But the mesh's own triangle vertices are still 100 km numbers, so every triangle test inside Bepu still
-runs at 100 km magnitude, and the rebase buys terrain collision nothing.
-
-The source is upstream, in `TerrainChunkBuilder.Build`
-(`KhaozEngine.Terrain.Render3D/TerrainChunkBuilder.cs:34-40`), which writes
-`new Vector3(region.OriginX + fraction * region.Size, h, ...)` into the vertex. At 100 km those grid
-positions quantize to the 7.8 mm float32 lattice at BAKE time, in the render mesh and in the collision mesh
-built from it.
-
-Fix, in `TerrainChunkBuilder`: keep sampling the field at absolute `(x, z)` (the field is authored in world
-space and must stay that way), but STORE the vertex chunk-local, `x - region.OriginX`, and carry
-`region.OriginX/OriginZ` in the transform (render) and the static pose (collision). A chunk 100 km out then
-has vertices of magnitude at most `Size` (60 m by default), exactly as precise as a chunk at the origin, and
-is invariant under rebase because only its pose moves.
-
-**This fix needs no sim frame and no physics rebase.** It works on both heads, at any distance, with
-`FrameAnchoring` off, which is why section 11 makes it release 2's headline rather than an appendix to it.
-Bepu transforms a query into a mesh's local space using the static's pose, so the triangle test runs at
-`<= 60 m` magnitude while the caller keeps passing whatever coordinates the world speaks.
+Terrain samples the field at absolute coordinates and stores chunk-local vertices. The render
+transform and physics static pose carry the chunk origin. At 100 km, storing the old absolute values
+would quantize mesh vertices to the 7.8 mm binary32 lattice before installation. A later rebase
+cannot recover the lost detail. Jolt packs the chunk-local mesh, while the installation pose
+subtracts the current physics origin.
 
 ### The public API break the terrain bake causes, enumerated
 
@@ -1720,7 +1656,7 @@ weaker half. The guarantee is both halves:
 ### Release 2, minor: terrain precision, the physics rebase API, and a FLAT-head frame behind a flag
 
 `WorldFrame` in `Primitives`. `IPhysicsWorld.Origin`/`CanRebase`/`Rebase` as DIMs plus the
-`BepuPhysicsWorld` implementation and the seam conversions (`ChunkStatics`, `ChunkDynamics`,
+the original backend implementation and the seam conversions (`ChunkStatics`, `ChunkDynamics`,
 `ChunkTerrainCollision`, `FollowCamera3D`). `TerrainChunkBuilder` chunk-local vertices with the placement in
 the transform and the static pose, and `TerrainChunkCollision`/`ChunkTerrainCollision`/`TerrainScene3D`/
 `Scene3DChunkSink`/`RoomNet` following (the API break list in section 5), **including
@@ -1730,8 +1666,7 @@ region origin (section 9, blocker 5) in the same change as the bake. An island f
 
 **The headline is the terrain bake, and it needs no frame at all.** Chunk-local vertices plus a per-chunk
 model matrix (release 1 subtracts its translation column) give precise terrain GEOMETRY at 100 km. Chunk-local
-collision vertices plus a chunk-origin static pose give precise terrain COLLISION at 100 km, because Bepu
-transforms a query into the mesh's local space using the static's pose, so the triangle test runs at 60 m
+collision vertices plus a chunk-origin static pose give precise terrain COLLISION at 100 km, because the mesh stores local coordinates.
 magnitude while the caller keeps passing whatever coordinates the world speaks. **Both work on both heads,
 with `FrameAnchoring` off, with no wire change, and with no client change.** That is a real, unconditional,
 zero-risk improvement and it is why this release exists in this shape.
@@ -2009,7 +1944,7 @@ if (worstPlanar > WorldFrame.MaxLocalRadius)
 ### The acceptance test for the whole feature
 
 Mirrors the reference consumer's `FarFromOriginPrecisionTests` in shape, with one correction: it carries its own ground
-truth. Lands in `KhaozEngine.Server.Tests` (it references `Locomotion`, `Physics.Bepu` and `NetWorld`).
+truth. Lands in `KhaozEngine.Server.Tests` (it references `Locomotion`, `Physics.Jolt` and `NetWorld`).
 
 > Run the same 600-tick command stream at 30 Hz three ways over identically shaped terrain: (a) a
 > **double-precision reference** trajectory, the same step arithmetic widened to `double`, which is the ground
@@ -2052,7 +1987,7 @@ measures the difference of two errors. The double reference removes the ambiguit
    10 mm budget, asserted from the constants rather than from a comment, so a future budget change cannot
    leave the ceiling stale.
 
-### Physics tests, `KhaozEngine.Server.Tests` (references `Physics.Bepu`)
+### Physics tests, `KhaozEngine.Server.Tests` (references `Physics.Jolt`)
 
 7. **Rebase round trip.** Build a world, record every pose, `Rebase(o)`, `Rebase(Vector3.Zero)`, assert poses
    are bit-identical and `Origin` is back to zero.
@@ -2066,11 +2001,9 @@ measures the difference of two errors. The double reference removes the ambiguit
    100 km destination and attributed it to the destination magnitude. Rebase the same stack into a 136 m
    frame and assert the drift is at least an order of magnitude smaller, which converts an inference into a
    measurement.
-8b. **The rebase cost budget.** At the resident scale (25 terrain meshes, 2,000 prop statics, 200 dynamics),
-   gate zero managed allocation over two warmed rebases. Pin the engine loops and refit call sites so each body
-   and static gets exactly one refit, and prohibit `Statics.ApplyDescription`. Separately, the hosted perf job
-   reports five interleaved step/rebase ratios and fails above a median 3x. Native Bepu traversal cost remains
-   observable only through that non-gating timing diagnostic. See section 5 for the split and rationale.
+8b. **The rebase cost budget.** Deterministic tests cover publication and bounded evidence work.
+   The separate hosted diagnostic compares the median of five paired rebase and step samples against
+   3x. See section 5 for the rationale.
 9. **Constraints survive.** A hinge and a slider, one end a world anchor, `Rebase`, assert the joint still
    holds and the anchor moved with it.
 10. **Statics move.** Raycast down onto a static, `Rebase`, raycast at the translated coordinate, assert the
@@ -2167,11 +2100,12 @@ Checked against the code rather than assumed. The issue's survey is accurate on 
 exceptions. Items 8 to 10 are premises of the FIRST DRAFT of this document rather than of the issue, kept
 here because a design that was wrong once about its own head is worth recording.
 
-1. **"Rebasing live bodies needs new API on `IPhysicsWorld` and `BepuPhysicsWorld`, or remove-and-re-add.
-   This is the hard half."** The API half is right. The "hard half" framing is not. `BodyReference.Pose` and
+1. **Historical Bepu feasibility probe.** "Rebasing live bodies needs new API on `IPhysicsWorld` and `BepuPhysicsWorld`, or remove-and-re-add.
+   This is the hard half." The API half is right. The "hard half" framing is not. `BodyReference.Pose` and
    `StaticReference.Pose` are ref-returning in Bepu 2.4, `UpdateBounds` refits the broadphase without waking
-   anything, and a probe compiled against the real package shows a sleeping body rebased in place stays
-   asleep and motionless, and a settled contact stack survives a 100 km translate with 0.365 mm of drift. The
+   anything, and the [July 2026 probe](https://github.com/APKiwiOrg/KhaozEngine/issues/337) recorded zero motion
+   over 60 steps for a sleeping body. A four-box contact stack translated 100 km drifted at most
+   0.365 mm after 60 steps, with residual velocity of 2.5e-5 m/s. The
    implementation is a loop over `Bodies.Sets` and `Statics.IndexToHandle`, not a rebuild. **Physics is the
    easy half. The netcode and reconciliation half is harder.**
 

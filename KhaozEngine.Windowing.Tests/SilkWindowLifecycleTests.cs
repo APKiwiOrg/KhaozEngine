@@ -69,6 +69,55 @@ public sealed class SilkWindowLifecycleTests
     }
 
     [Fact]
+    [Trait("Issue", "2151")]
+    public void InconclusiveDrainKeepsTheSilkWindowAndItsResourcesForRetry()
+    {
+        var pending = new PendingCloseException();
+        var host = new Host { RenderOneFrame = true, ResizeWhileHiding = true, DrainFailure = pending };
+        var window = host.Open();
+        window.RendererInitializesSwapchain = true;
+        window.BackgroundThrottle = BackgroundThrottlePolicy.Disabled;
+        window.Run(frame =>
+        {
+            Assert.False(frame.RenderSuppressed);
+            window.Close();
+        });
+
+        var drawable = host.Drawable;
+        var thrown = Assert.Throws<PendingCloseException>(window.Dispose);
+        Assert.Same(pending, thrown);
+        Assert.Contains(nameof(IGpuCloseDrain.DrainForClose), thrown.StackTrace);
+        Assert.True(host.Alive);
+        Assert.False(host.Visible);
+        Assert.True(host.InputAlive);
+        Assert.True(host.CommandsAlive);
+        Assert.True(host.GpuHoldsWindow);
+        Assert.Equal(drawable, host.Drawable);
+
+        host.CanDrain = true;
+        window.Dispose();
+        Assert.False(host.InputAlive);
+        Assert.False(host.CommandsAlive);
+        Assert.False(host.GpuHoldsWindow);
+        Assert.False(host.Alive);
+    }
+
+    [Fact]
+    [Trait("Issue", "2151")]
+    public void TerminalDrainFailureSurfacesAfterTheSilkWindowIsDestroyed()
+    {
+        var failure = new InvalidOperationException();
+        var host = new Host { DrainFailure = failure };
+        var window = host.Open();
+
+        Assert.Same(failure, Record.Exception(window.Dispose));
+        Assert.False(host.InputAlive);
+        Assert.False(host.CommandsAlive);
+        Assert.False(host.GpuHoldsWindow);
+        Assert.False(host.Alive);
+    }
+
+    [Fact]
     public void FailedSilkDestroyCanBeRetriedAfterGpuClose()
     {
         var failure = new InvalidOperationException();
@@ -194,15 +243,17 @@ public sealed class SilkWindowLifecycleTests
         Assert.Equal((480, 360), (window.WindowWidth, window.WindowHeight));
     }
 
-    sealed class Host : IGpuDevice
+    sealed class Host : IGpuDevice, IGpuCloseDrain
     {
         bool _closing;
+        bool _closeDrainCompleted;
         bool _inRenderLoop;
         bool _refreshing;
         Action? _loopStep;
         Action<double>? _render;
         Action<Vector2D<int>>? _framebufferResize;
         internal bool Alive { get; private set; } = true;
+        internal bool InputAlive { get; private set; } = true;
         internal bool GpuHoldsWindow { get; private set; } = true;
         internal bool CommandsAlive { get; private set; } = true;
         internal bool Visible { get; private set; }
@@ -211,24 +262,30 @@ public sealed class SilkWindowLifecycleTests
 
         internal GpuBackendKind Backend { get; init; } = GpuBackendKind.VulkanNative;
         internal bool HideFails { get; init; }
+        internal bool ResizeWhileHiding { get; init; }
         internal bool RenderOneFrame { get; init; }
         internal bool RefreshDuringEvents { get; init; }
         internal bool RefreshReturned { get; private set; }
         internal WindowState State { get; set; }
         internal Exception? GpuCloseFailure { get; set; }
+        internal Exception? DrainFailure { get; init; }
+        internal bool CanDrain { get; set; }
         internal Exception? WindowDestroyFailure { get; set; }
         internal AppWindow Open() => new(CallbackProxy.Create<IWindow>(WindowCall), this,
             CallbackProxy.Create<IInputContext>(InputCall));
 
         internal void ResizeFramebuffer(int width, int height) => _framebufferResize?.Invoke(new(width, height));
 
-        static object? InputCall(string member, object?[] args) => member switch
+        object? InputCall(string member, object?[] args)
         {
-            "get_Mice" => Array.Empty<IMouse>(),
-            "get_Gamepads" => Array.Empty<IGamepad>(),
-            "Dispose" => null,
-            _ => throw new InvalidOperationException(member),
-        };
+            switch (member)
+            {
+                case "get_Mice": return Array.Empty<IMouse>();
+                case "get_Gamepads": return Array.Empty<IGamepad>();
+                case "Dispose": InputAlive = false; return null;
+                default: throw new InvalidOperationException(member);
+            }
+        }
 
         object? WindowCall(string member, object?[] args)
         {
@@ -244,6 +301,7 @@ public sealed class SilkWindowLifecycleTests
                     bool visible = (bool)args[0]!;
                     if (!visible && HideFails) throw new InvalidOperationException();
                     if (visible || State != WindowState.Fullscreen) Visible = visible;
+                    if (!visible && ResizeWhileHiding) ResizeFramebuffer(800, 600);
                     return null;
                 case "Run":
                     _loopStep = (Action)args[0]!;
@@ -316,7 +374,17 @@ public sealed class SilkWindowLifecycleTests
         void IGpuDevice.Submit(IGpuCommandList commands) { }
         void IGpuDevice.Submit(IGpuCommandList commands, IGpuFence fence) => throw new NotSupportedException();
         void IGpuDevice.Present() { }
-        void IGpuDevice.WaitForIdle() { }
+        void IGpuCloseDrain.DrainForClose()
+        {
+            if (!CanDrain && DrainFailure is not null) throw DrainFailure;
+            _closeDrainCompleted = true;
+        }
+
+        void IGpuDevice.WaitForIdle()
+        {
+            if (!_closeDrainCompleted && DrainFailure is IGpuCloseOutcome { CloseInconclusive: true })
+                throw new InvalidOperationException("An unbounded wait reached a pending GPU submission.");
+        }
         void IGpuDevice.UpdateBuffer<T>(IGpuBuffer buffer, uint offset, ReadOnlySpan<T> data) => throw new NotSupportedException();
         void IGpuDevice.UpdateBuffer<T>(IGpuBuffer buffer, uint offset, T[] data) => throw new NotSupportedException();
         void IGpuDevice.UpdateBuffer<T>(IGpuBuffer buffer, uint offset, in T data) => throw new NotSupportedException();

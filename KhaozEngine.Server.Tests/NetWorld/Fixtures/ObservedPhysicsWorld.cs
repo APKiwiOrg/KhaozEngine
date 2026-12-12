@@ -5,7 +5,7 @@ using KhaozEngine.Physics;
 
 namespace KhaozEngine.Tests.NetWorld.Fixtures;
 
-// Counts lifetimes while forwarding every geometry query to real Bepu certificates.
+// Counts lifetimes while forwarding every geometry query to physics certificates.
 internal sealed partial class ObservedPhysicsWorld : PhysicsForwarder, IPhysicsQueryLeaseSource,
     IPhysicsStaticGeometrySource, IPhysicsCapsuleContacts, IPhysicsCapsuleSweep, IPhysicsSupportFootprint
 {

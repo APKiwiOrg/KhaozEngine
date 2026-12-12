@@ -206,7 +206,7 @@ What the rule cannot see:
 - A step or `Epsilon` reached by name without a bound symbol, such as through reflection, `UnsafeAccessor` or
   emitted IL.
 - Generated code and hidden source regions that Roslyn excludes from analysis.
-- Constants inside BCL or third-party code, such as Bepu, that the JIT inlines into the calling method.
+- Constants inside BCL or third-party managed code that the JIT inlines into the calling method.
 - A generic defined in another assembly, including the BCL, that steps or reads `Epsilon` on its type parameter
   and is instantiated with `float` here.
 - Calls to `MathF`, `BitConverter` or `Unsafe` on a target whose core library, the assembly that defines

@@ -2,13 +2,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Physics;
 
-/// <summary>The mass/inertia and initial-motion knobs for a dynamic body added via
-/// <see cref="IPhysicsWorld.AddDynamic"/>. Kept a small value type so the seam stays backend-agnostic:
-/// the backend derives the full inertia tensor from the body's shape and this <see cref="Mass"/>.
-/// A body with <see cref="Mass"/> &lt;= 0 is treated as having infinite mass (unaffected by gravity or
-/// impacts, but still moved by <see cref="LinearVelocity"/>/<see cref="AngularVelocity"/>) - a kinematic
-/// body. <see cref="SleepThreshold"/> lets Bepu-style backends sleep a body that has come to rest so it
-/// stops consuming solver time; a negative value keeps the backend default.</summary>
+/// <summary>Mass, sleep policy and initial velocities for an authoritative physics body.</summary>
 public readonly record struct DynamicBodyDescription
 {
     /// <summary>Body mass in kilograms. The backend computes the inertia tensor from the shape and this

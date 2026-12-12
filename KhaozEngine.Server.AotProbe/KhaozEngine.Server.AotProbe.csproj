@@ -21,9 +21,4 @@
     <ProjectReference Include="../KhaozEngine.Sharding/KhaozEngine.Sharding.csproj" />
     <ProjectReference Include="../KhaozEngine.NetWorld/KhaozEngine.NetWorld.csproj" />
   </ItemGroup>
-  <!-- No rd.xml: unlike the Physics probe (Bepu's Solver.Register<T> needs Activator.CreateInstance
-       rooted), every path here is reflection-free - ReplicationRegistry.Register<T> and the ECS generic
-       component API close over T statically, world save/load goes through a source-generated envelope
-       context + the generic column-factory seam, and the NetWorld DTOs use source-generated contexts, so
-       nothing here needs a runtime-type root. -->
 </Project>

@@ -6,7 +6,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
@@ -16,50 +15,44 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    public static IEnumerable<object[]> CylinderEndAdmissionRows() => PhysicsBackendWorlds.WithBackends(
-        new object[][] { new object[] { 0xbf333332u }, new object[] { 0xbf333333u }, new object[] { 0xbf333334u } });
+    public static IEnumerable<object[]> CylinderEndAdmissionRows() =>
+        [[0xbf333332u], [0xbf333333u], [0xbf333334u]];
 
-    [Theory, MemberData(nameof(CylinderEndAdmissionRows)), Trait("Category", "PhysicsParity")]
-    public void CylinderEndTangencyHasAnAttainedFiniteAdmissionWitness(uint bits, bool candidate)
+    [Theory, MemberData(nameof(CylinderEndAdmissionRows)), Trait("Category", "NativePhysics")]
+    public void CylinderEndTangencyHasAnAttainedFiniteAdmissionWitness(uint bits)
     {
         float x = BitConverter.Int32BitsToSingle(unchecked((int)bits));
-        var interior = ContactFollowupEndWorkTests.Observe(false, -0.25f, candidate);
-        var row = ContactFollowupEndWorkTests.Observe(false, x, candidate);
+        var interior = ContactFollowupEndWorkTests.Observe(false, -0.25f);
+        var row = ContactFollowupEndWorkTests.Observe(false, x);
         _output.WriteLine($"interior x=-0.25 {interior.Work}");
         long bound = 10L * ContactFollowupEndWorkTests.PreAdmissionWitnessInteriorConsumed;
         _output.WriteLine($"cylinder bits={bits:x8} {row.Work} bound={bound}");
         foreach (bool capsule in new[] { false, true })
-            AssertCylinderAdmissionPayload(capsule, x, candidate,
-                () => CylinderAdmissionSnapshot.Before(capsule, bits));
+            AssertCylinderAdmissionPayload(capsule, x);
         Assert.Equal(SupportStatus.Walkable, interior.Sample.Status);
-        Assert.Equal(ContactFollowupEndWorkTests.EndStatus(x, candidate), row.Sample.Status);
+        Assert.Equal(ContactFollowupEndWorkTests.EndStatus(x), row.Sample.Status);
         Assert.Equal(CapsuleFeatureStatus.Complete, row.Work.FootprintStatus);
         Assert.Equal(SupportCurvedWorkFailure.None, row.Work.Failure);
         Assert.Equal(CapsuleFeatureStatus.Complete, interior.Work.FootprintStatus);
         Assert.Equal(SupportCurvedWorkFailure.None, interior.Work.Failure);
-        long interiorBound = candidate ? ContactFollowupEndWorkTests.JoltInteriorConsumed
-            : ContactFollowupEndWorkTests.PreAdmissionWitnessInteriorConsumed;
+        long interiorBound = ContactFollowupEndWorkTests.JoltInteriorConsumed;
         Assert.InRange(interior.Work.Consumed, 1, interiorBound);
         Assert.True(row.Work.Consumed <= bound, $"seam {row.Work.Consumed} exceeds fixed interior bound {bound}");
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void CylinderAdmissionWitnessKeepsTheInteriorPublicResult(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void CylinderAdmissionWitnessKeepsTheInteriorPublicResult()
     {
-        AssertCylinderAdmissionPayload(false, -0.25f, candidate, CylinderAdmissionSnapshot.InteriorBefore);
-        Assert.Equal(SupportStatus.Walkable, ContactFollowupEndWorkTests.Observe(false, -0.25f, candidate).Sample.Status);
+        AssertCylinderAdmissionPayload(false, -0.25f);
+        Assert.Equal(SupportStatus.Walkable, ContactFollowupEndWorkTests.Observe(false, -0.25f).Sample.Status);
     }
 
-    void AssertCylinderAdmissionPayload(bool capsule, float axis, bool candidate, Func<string> frozen)
+    void AssertCylinderAdmissionPayload(bool capsule, float axis)
     {
-        string bits = CylinderAdmissionSnapshot.Read(capsule, axis, candidate);
-        if (candidate)
-        {
-            Assert.Equal(bits, CylinderAdmissionSnapshot.Read(capsule, axis, candidate));
-            _output.WriteLine($"Jolt capsule {capsule}, axis {axis:R}, SHA256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(bits)))}");
-        }
-        else Assert.Equal(frozen(), bits);
+        string bits = CylinderAdmissionSnapshot.Read(capsule, axis);
+        Assert.Equal(bits, CylinderAdmissionSnapshot.Read(capsule, axis));
+        _output.WriteLine($"Jolt capsule {capsule}, axis {axis:R}, SHA256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(bits)))}");
     }
 
     [Theory]
@@ -162,18 +155,20 @@ public partial class SupportFootprintTests
     [InlineData(true, true)]
     public void CylinderAdmissionWitnessNeverCertifiesTheWrongInstalledQuarterTurnPart(bool aboutX, bool inverted)
     {
-        using var scene = new SupportFootprintScene(candidate: false);
-        float angle = inverted ? MathF.BitIncrement(MathF.PI / 2) : MathF.PI / 2;
-        StaticHandle owner = InstallLyingLog(scene, false, 0.3f,
-            Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, angle));
-        var part = scene.CurvedParts(owner)[0];
+        using var scene = new SupportFootprintScene();
+        var shape = new CylinderShape(0.3f, 1);
+        var rotation = AdjacentQuarterTurn(aboutX, inverted);
+        var pose = new Pose(new Vector3(0, 0.3f, 0) - Vector3.Transform(new Vector3(0, 0.5f, 0), rotation), rotation);
+        StaticHandle owner = scene.InstallCurvedFixture(shape, pose);
+        var part = SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, shape, pose)
+            .Single(value => value.Tangent.Surface == OracleSurface.CylinderSide);
         int ySign = inverted ? -1 : 1;
         Assert.True(ySign > 0 ? part.Axis.Y.Lower > R.Zero : part.Axis.Y.Upper < R.Zero);
         B along = aboutX ? part.Axis.Z : part.Axis.X;
         int alongSign = along.Lower > R.Zero ? 1 : -1;
         B u = (B)new R(alongSign, 1) * along;
         var geometry = new SupportTiltedCurvedGeometry(NewCurvedWork());
-        Assert.True(geometry.Begin(CrownLeaf(scene, owner), 0, 0, 0.01));
+        Assert.True(geometry.Begin(JoltPlacedCurvedLeaf(shape, pose), 0, 0, 0.01));
         foreach (int end in new[] { -1, 1 })
         {
             B t = new R(end, 1) * part.Half;

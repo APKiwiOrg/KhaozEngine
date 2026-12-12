@@ -11,8 +11,7 @@ using static KhaozEngine.Tests.TileWorld.Physics.TileWorldPhysicsTestData;
 
 namespace KhaozEngine.Tests.TileWorld.Physics;
 
-/// <summary>The colliders registered in a real Bepu world: rays straight down land where the floor sampler says the
-/// ground is, in a rebased world too, and removal takes every static out exactly once.</summary>
+/// <summary>Checks installed terrain queries and removal across physics origins.</summary>
 public class TileWorldPhysicsQueryTests
 {
     const float Millimetre = 1e-3f;
@@ -71,7 +70,7 @@ public class TileWorldPhysicsQueryTests
         return (rays, skipped);
     }
 
-    // Ruling B14: a ray exactly on an outer edge of the drawn ground may miss. Bepu's ray against a triangle treats
+    // Ruling B14: a ray exactly on an outer edge of the drawn ground may miss. The triangle ray intersection treats
     // its edges as half-open, so of two meshes meeting at a seam one always owns the shared line, but on the loaded
     // world's boundary nothing lies across, and a ray exactly on that line can fall through. The same holds beside
     // an undrawn tile, which the worlds here do not have. Every offset sits in [0, 1) of its tile, so the sweep never

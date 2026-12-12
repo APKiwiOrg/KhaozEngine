@@ -4,7 +4,7 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement.Research;
@@ -41,7 +41,7 @@ public sealed class NavCaptureSnapshotTests
                 writer.Write(BitConverter.UInt32BitsToSingle(0x3f800001));
                 writer.Write(0xffffffffu);
             }
-            using var world = new KhaozEngine.Physics.Bepu.BepuPhysicsWorld();
+            using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
             using var context = new GroundMoveContext((_, _) => throw new InvalidOperationException(), physics: world,
                 medium: (_, _, _) => throw new InvalidOperationException());
             using PhysicsNavBake restored = NavCaptureSnapshot.Restore(new(world, context, options,
@@ -84,7 +84,7 @@ public sealed class NavCaptureSnapshotTests
         string path = Path.GetTempFileName();
         try
         {
-            using var world = new BepuPhysicsWorld();
+            using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
             world.AddStatic(new BoxShape(new Vector3(3f, 0.1f, 3f)), Pose.At(new Vector3(0f, -0.1f, 0f)));
             using var context = new GroundMoveContext((_, _) => 0f, physics: world);
             var options = new PhysicsNavBakeOptions(-1f, -1f, 1f, 1f, 1f, 2f, 3f, 0.8f, 4, 4);

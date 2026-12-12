@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class JoltSurvivorScratchTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     [Trait("Issue", "2086")]
     public void SelectedCompoundSweepSurvivesReentryAndReturnsEveryLoanAfterAnException()
     {

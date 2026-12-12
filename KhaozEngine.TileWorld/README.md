@@ -81,6 +81,7 @@ through a tmp plus rename, and clears `Dirty` only once the manifest naming thos
 strictly canonical, so `r_+1_2.json` is not region (1, 2) and the stale sweep will not delete a file the
 manifest never named. A torn write is DETECTED, not rolled back: bytes are replaced in place, so an interrupted
 save leaves what it already wrote, and the next load refuses the world with `RegionHashMismatch`.
+On Windows, the same process serializes file replacement so concurrent writers can publish complete files.
 `TileWorldException.SourceName` identifies the first disagreeing file, `Region` identifies its coordinate,
 and `ExpectedHash` and `ActualHash` carry the manifest and file-byte hashes.
 

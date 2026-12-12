@@ -15,7 +15,6 @@ internal sealed class CapsuleFeatureCaptureScratch
     readonly List<CapsuleFeaturePolyhedron> _leaves = [];
     int _leavesUsed;
 
-    internal List<Vector3> HullVertices { get; } = [];
     internal Dictionary<int, int> HullIds { get; } = [];
     internal HashSet<Vector3> Positions { get; } = [];
     internal HashSet<int> FaceVertices { get; } = [];

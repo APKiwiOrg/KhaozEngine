@@ -1,0 +1,174 @@
+using System.Runtime.InteropServices;
+
+namespace KhaozEngine.Native.Interop;
+
+internal enum khaoz_assets_kind
+{
+    KHAOZ_ASSETS_TEXTURE = 1,
+    KHAOZ_ASSETS_MATERIAL = 2,
+    KHAOZ_ASSETS_MESH = 3,
+    KHAOZ_ASSETS_SAMPLING_RETIREMENT = 4,
+}
+
+internal enum khaoz_assets_field
+{
+    KHAOZ_ASSETS_WIDTH = 1,
+    KHAOZ_ASSETS_HEIGHT = 2,
+    KHAOZ_ASSETS_FORMAT = 3,
+    KHAOZ_ASSETS_MIP_POLICY = 4,
+    KHAOZ_ASSETS_PIXELS = 5,
+    KHAOZ_ASSETS_PIXEL_BYTES = 6,
+    KHAOZ_ASSETS_ALPHA_CUTOFF = 7,
+    KHAOZ_ASSETS_VERTEX_STRIDE = 8,
+    KHAOZ_ASSETS_VERTEX_COUNT = 9,
+    KHAOZ_ASSETS_VERTICES = 10,
+    KHAOZ_ASSETS_VERTEX_BYTES = 11,
+    KHAOZ_ASSETS_OUTLINE_STRIDE = 12,
+    KHAOZ_ASSETS_OUTLINE_NORMALS = 13,
+    KHAOZ_ASSETS_OUTLINE_BYTES = 14,
+    KHAOZ_ASSETS_INDEX_FORMAT = 15,
+    KHAOZ_ASSETS_INDEX_COUNT = 16,
+    KHAOZ_ASSETS_INDICES = 17,
+    KHAOZ_ASSETS_INDEX_BYTES = 18,
+    KHAOZ_ASSETS_CALLER_KEY = 19,
+}
+
+internal enum khaoz_assets_reason
+{
+    KHAOZ_ASSETS_REASON_DESCRIPTOR_SIZE = 64,
+    KHAOZ_ASSETS_REASON_DESCRIPTOR_VERSION = 65,
+    KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD = 66,
+    KHAOZ_ASSETS_REASON_STALE = 67,
+    KHAOZ_ASSETS_REASON_KIND = 68,
+    KHAOZ_ASSETS_REASON_IN_USE = 69,
+    KHAOZ_ASSETS_REASON_PROGRAM_REQUIRED = 70,
+    KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT = 71,
+    KHAOZ_ASSETS_REASON_GPU_FAILURE = 72,
+    KHAOZ_ASSETS_REASON_HOST_ALLOCATION = 73,
+    KHAOZ_ASSETS_REASON_DUPLICATE_KEY = 74,
+}
+
+internal enum khaoz_assets_mip_policy
+{
+    KHAOZ_ASSETS_MIPS_FULL = 0,
+    KHAOZ_ASSETS_MIPS_NONE = 1,
+}
+
+internal unsafe partial struct khaoz_assets_texture_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint width;
+
+    [NativeTypeName("uint32_t")]
+    public uint height;
+
+    [NativeTypeName("uint32_t")]
+    public uint format;
+
+    [NativeTypeName("uint32_t")]
+    public uint mip_policy;
+
+    [NativeTypeName("const void *")]
+    public void* pixels;
+
+    [NativeTypeName("uint32_t")]
+    public uint pixel_bytes;
+}
+
+internal partial struct khaoz_assets_material_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("khaoz_render_resource_token")]
+    public ulong albedo;
+
+    public float alpha_cutoff;
+}
+
+internal unsafe partial struct khaoz_assets_mesh_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("khaoz_render_resource_token")]
+    public ulong material;
+
+    [NativeTypeName("uint64_t")]
+    public ulong caller_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_stride;
+
+    [NativeTypeName("const void *")]
+    public void* vertices;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint outline_stride;
+
+    [NativeTypeName("const void *")]
+    public void* outline_normals;
+
+    [NativeTypeName("uint32_t")]
+    public uint outline_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+
+    [NativeTypeName("const void *")]
+    public void* indices;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_format;
+}
+
+internal static unsafe partial class KhaozNative
+{
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_texture_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_texture_desc *")] khaoz_assets_texture_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* texture, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_material_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_material_desc *")] khaoz_assets_material_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* material, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_mesh_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_mesh_desc *")] khaoz_assets_mesh_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* mesh, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_set_anisotropy([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("int32_t")] int requested, [NativeTypeName("khaoz_render_resource_token *")] ulong* retired, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_mesh_unpublish([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong mesh, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_release([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong resource, khaoz_render_refusal* refusal);
+
+    [NativeTypeName("#define KHAOZ_ASSETS_DESCRIPTOR_VERSION 1u")]
+    public const uint KHAOZ_ASSETS_DESCRIPTOR_VERSION = 1U;
+}

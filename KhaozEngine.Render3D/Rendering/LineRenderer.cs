@@ -23,6 +23,8 @@ namespace KhaozEngine.Render3D.Rendering
         }
 
         readonly OverlayRenderer<LineVertex> _overlay;
+        internal IGpuBuffer ViewProjectionBuffer => _overlay.ViewProjectionBuffer;
+        internal IGpuBuffer? VertexBuffer => _overlay.VertexBuffer;
 
         public LineRenderer(IGpuDevice gd, GpuOutputDescription targetOutput)
         {

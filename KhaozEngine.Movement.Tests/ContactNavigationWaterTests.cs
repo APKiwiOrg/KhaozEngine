@@ -5,7 +5,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;

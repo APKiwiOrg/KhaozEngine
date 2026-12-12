@@ -11,7 +11,7 @@ public sealed class JoltRebaseDriftTests
 {
     private static readonly Vector3 FarOrigin = new(65536, 0, 0);
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     [Trait("Issue", "2116")]
     public void TiltedCylinderDriftEnclosesItsRebasedCentreDisplacement()
     {
@@ -43,7 +43,7 @@ public sealed class JoltRebaseDriftTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     [Trait("Issue", "2116")]

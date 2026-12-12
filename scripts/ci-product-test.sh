@@ -15,7 +15,7 @@ run_test() {
 case "$mode" in
   product)
     dotnet test obj/ci-product/tests.slnx -c Release --no-build --no-restore \
-      --filter 'Category!=LiveSocket&Category!=Diagnostic' --logger trx --results-directory "$results"
+      --filter 'Category!=LiveSocket&Category!=Diagnostic&NativeRendererGpu!=Required' --logger trx --results-directory "$results"
     jq -r '.test_roots[] | split("/")[-1] | sub("\\.csproj$"; "")' "$selection" > "$RUNNER_TEMP/product-ci-test-assemblies"
     mapfile -t assemblies < "$RUNNER_TEMP/product-ci-test-assemblies"
     python3 -B scripts/ci-product-trx.py "$results" "${assemblies[@]}"

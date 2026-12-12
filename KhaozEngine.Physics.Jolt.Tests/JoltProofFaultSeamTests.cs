@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 
 public sealed class JoltProofFaultSeamTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void BoundedCompoundSweepDiscardsAnEarlierChildHit()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -33,7 +33,7 @@ public sealed class JoltProofFaultSeamTests
         Assert.True(all.Exhausted);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void ReplacedPlacementRebuildsTheWarmFormUnderTheSameGeneration()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -66,7 +66,7 @@ public sealed class JoltProofFaultSeamTests
         Assert.Equal(original.generation, live.generation);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void MissedPublicationStaysUnavailableAfterUnrelatedRegistration()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -84,7 +84,7 @@ public sealed class JoltProofFaultSeamTests
         CapsuleSweepResult Read() => world.SweepCapsuleCertified(capsule, Pose.At(new(-2, 0, 0)), new(4, 0, 0));
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void MeshCountUsesTheAuthenticatedSelectedLeafAndNativeToken()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

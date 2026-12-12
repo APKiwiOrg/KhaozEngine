@@ -4,11 +4,11 @@ Turns an authored [KhaozEngine.TileWorld](../KhaozEngine.TileWorld) world into s
 [KhaozEngine.Physics](../KhaozEngine.Physics) world, plus a floor sampler and a water medium sampler for
 [KhaozEngine.Locomotion](../KhaozEngine.Locomotion).
 
-It references exactly those three packages and has no renderer. The caller supplies the `IPhysicsWorld` using
-[Bepu](../KhaozEngine.Physics.Bepu) by default or the opt-in [Jolt](../KhaozEngine.Physics.Jolt) backend.
+It references those three packages. The host supplies the `IPhysicsWorld` by referencing the opt-in
+[Jolt backend](../KhaozEngine.Physics.Jolt/README.md).
 
 The package is opt-in and in no umbrella. A tile world needs no physics to walk, render or serve.
-Add it explicitly when a game needs physics under its tile world, together with its chosen backend.
+Add it explicitly when a game needs physics under its tile world, together with Jolt.
 
 The [water prism census](../test-shared/WaterPrismCensus/README.md) supplies fixed Contact workloads,
 opt-in exact-work counters and an indicative timing command for nonuniform beds.
@@ -16,8 +16,10 @@ opt-in exact-work counters and an indicative timing command for nonuniform beds.
 ## Use
 
 ```csharp
+using KhaozEngine.Physics.Jolt;
+
 TileWorldColliders colliders = TileWorldColliders.Build(document, catalogs);   // options default when omitted
-using var fullWorld = new BepuPhysicsWorld();
+using var fullWorld = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 using TileColliderRegistration registration = colliders.AddTo(fullWorld);
 using IPhysicsWorldQueryView movementView = registration.CreateMovementQueryView();
 
@@ -249,7 +251,7 @@ set, so omitted ground supplies no capture floor even though the analytic sample
 Keep the source alive through contexts, leases and capture, and unchanged within each read interval. The ordinary
 registration remains bound to its exact source. Equal handle values in another world cannot authenticate it.
 Raw static mutation invalidates authentication. Sanctioned runtime batches publish their own provenance and live
-revision while retaining authored identity. Bepu steps and supported rebases preserve static provenance.
+revision while retaining authored identity. Jolt steps and rebases preserve static provenance.
 Keep navigation capture authored-only and fixed throughout its reads. Removing any selected baked handle prohibits new
 movement registration from that installation. Dispose contexts and views before removing the registration,
 then dispose the source last. Rollback can still advance source generation history.

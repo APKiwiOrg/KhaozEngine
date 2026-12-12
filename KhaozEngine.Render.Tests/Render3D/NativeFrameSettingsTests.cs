@@ -1,0 +1,109 @@
+using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
+using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_render_block_kind;
+
+namespace KhaozEngine.Tests.Render3D;
+
+public sealed class NativeFrameSettingsTests
+{
+    [Fact]
+    public void SettingsTrackIndependentByteRevisions()
+    {
+        using var harness = new MotionTestScene();
+        var scene = harness.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        scene.Post.LightDirection = new Vector3(3, -4, 0);
+        scene.Post.FillLightDirection = new Vector3(0, 0, -12);
+        scene.Post.OutlineColor = new Color(.25f, .5f, .75f, 1f);
+        scene.Post.CelBands = 6;
+        scene.Post.Hdr.Exposure = .25f;
+
+        ReadOnlySpan<byte> packet = Capture(scene);
+        var post = Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS);
+        var quality = Block(packet, KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS);
+        var settings = MemoryMarshal.Read<khaoz_render_post_settings>(packet[(int)post.offset..]);
+        Assert.Equal(.6f, settings.key_direction[0]);
+        Assert.Equal(-.8f, settings.key_direction[1]);
+        Assert.Equal(-1f, settings.fill_direction[2]);
+        Assert.Equal(.75f, settings.outline_color[2]);
+        Assert.Equal(6, settings.cel_bands);
+        Assert.Equal(.25f, settings.exposure);
+        Assert.Equal((uint)RenderScale.FixedInternal,
+            MemoryMarshal.Read<khaoz_render_quality_settings>(packet[(int)quality.offset..]).render_scale);
+
+        packet = Capture(scene);
+        Assert.Equal(post.revision, Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS).revision);
+        Assert.Equal(quality.revision, Block(packet, KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS).revision);
+
+        scene.Post.Hdr.Exposure = .5f;
+        packet = Capture(scene);
+        Assert.Equal(post.revision + 1, Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS).revision);
+        Assert.Equal(quality.revision, Block(packet, KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS).revision);
+
+        scene.Post.Pixelated = true;
+        packet = Capture(scene);
+        var updated = Block(packet, KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS);
+        Assert.Equal(post.revision + 1, Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS).revision);
+        Assert.Equal(quality.revision + 1, updated.revision);
+        Assert.Equal(1u, MemoryMarshal.Read<khaoz_render_quality_settings>(packet[(int)updated.offset..]).pixelated);
+    }
+
+    [Fact]
+    public void DisplayLinesRetainRenderRelativeEndpointsAndSeparateDisplaySize()
+    {
+        using var harness = new MotionTestScene();
+        var scene = harness.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        scene.RenderOrigin = new Vector3(128, 0, -128);
+        scene.Begin();
+        var color = new Color(.25f, .5f, .75f, .5f);
+        scene.DebugLine(new Vector3(129, 2, -125), new Vector3(132, 5, -122), color);
+        scene.LatchFrameView(480, 320);
+        var packet = scene.LastManagedFramePacket;
+
+        var view = Block(packet, KHAOZ_RENDER_BLOCK_FRAME_VIEW);
+        var frame = MemoryMarshal.Read<khaoz_render_frame_view>(packet[(int)view.offset..]);
+        Assert.Equal(1600, frame.internal_width);
+        Assert.Equal(900, frame.internal_height);
+        Assert.Equal(480, frame.display_width);
+        Assert.Equal(320, frame.display_height);
+
+        var block = Block(packet, KHAOZ_RENDER_BLOCK_DISPLAY_LINES);
+        Assert.Equal(28u, block.stride);
+        var lines = MemoryMarshal.Cast<byte, LineRenderer.LineVertex>(
+            packet.Slice((int)block.offset, (int)block.size));
+        Assert.Equal(2, lines.Length);
+        Assert.Equal(new Vector3(1, 2, 3), lines[0].Position);
+        Assert.Equal(new Vector3(4, 5, 6), lines[1].Position);
+        Assert.Equal(color.ToVector4(), lines[0].Color);
+        Assert.Equal(color.ToVector4(), lines[1].Color);
+        Assert.Equal(0u, Block(Capture(scene), KHAOZ_RENDER_BLOCK_DISPLAY_LINES).count);
+    }
+
+    internal static khaoz_render_packet_block Block(ReadOnlySpan<byte> packet, khaoz_render_block_kind kind)
+    {
+        unsafe
+        {
+            var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
+            var blocks = MemoryMarshal.Cast<byte, khaoz_render_packet_block>(packet.Slice(
+                (int)header.header_size, (int)header.block_count * sizeof(khaoz_render_packet_block)));
+            foreach (var block in blocks)
+                if (block.kind == (uint)kind) return block;
+        }
+        throw new InvalidOperationException($"Missing frame block {kind}.");
+    }
+
+    private static ReadOnlySpan<byte> Capture(Scene3D scene)
+    {
+        scene.Begin();
+        scene.LatchFrameView(480, 320);
+        return scene.LastManagedFramePacket;
+    }
+}

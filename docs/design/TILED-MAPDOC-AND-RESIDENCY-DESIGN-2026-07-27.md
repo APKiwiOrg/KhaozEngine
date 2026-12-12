@@ -1460,7 +1460,7 @@ retain more. Its nav boot still builds a separate fully folded field, so documen
 not bound that bake. The original assumption above does not describe the current boot path.
 
 A controlled headless re-measure used the same terrain-to-physics sequence as the consumer's nav build:
-`TerrainChunkBuilder.Build`, `TerrainChunkCollision.Build`, and `BepuPhysicsWorld.AddStatic`. It held the
+`TerrainChunkBuilder.Build`, `TerrainChunkCollision.Build`, and the then-current `BepuPhysicsWorld.AddStatic`. It held the
 sampled rect fixed at 448 m square, used 32 m chunks at LOD 2 and 4 m sculpt cells, and varied only the
 resident sculpt dictionary. It excluded props and the later nav-column bake so those cannot obscure
 sampling cost. Release medians on the development Mac, seven measured builds after three warmups:

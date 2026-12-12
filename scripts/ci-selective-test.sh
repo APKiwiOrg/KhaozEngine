@@ -33,7 +33,7 @@ HEAD=${2-}
 
 SLNX="KhaozEngine.slnx"
 ZERO_SHA="0000000000000000000000000000000000000000"
-DEFAULT_TEST_FILTER="Category!=LiveSocket&Category!=Diagnostic"
+DEFAULT_TEST_FILTER="Category!=LiveSocket&Category!=Diagnostic&NativeRendererGpu!=Required"
 FOUNDATION_TESTS="KhaozEngine.Foundation.Tests/KhaozEngine.Foundation.Tests.csproj"
 FLOATING_POINT_TESTS="KhaozEngine.FloatingPoint.Tests/KhaozEngine.FloatingPoint.Tests.csproj"
 FLOATING_POINT_DETERMINISM="FullyQualifiedName~DeterministicFp|FullyQualifiedName~FannedOutDeterminism"

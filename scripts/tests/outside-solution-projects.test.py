@@ -23,7 +23,6 @@ ROSTER = [
     'KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj',
     'KhaozEngine.MapDoc.OracleHarness.Tests/KhaozEngine.MapDoc.OracleHarness.Tests.csproj',
     'KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj',
-    'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj',
     'native/KhaozEngine.Native.csproj',
     'native/probes/window-system/managed/VulkanWindowSmoke.csproj',
     'native/smoke/NativeSmoke.csproj',

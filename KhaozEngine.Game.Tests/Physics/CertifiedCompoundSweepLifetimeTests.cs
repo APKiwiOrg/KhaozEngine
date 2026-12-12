@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using System.Threading;
-using BepuPhysics.Collidables;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
 using static KhaozEngine.Tests.Physics.CertifiedCompoundSweepTests;
@@ -19,42 +18,35 @@ public sealed class CertifiedCompoundSweepLifetimeTests
     [Fact]
     public void CompoundMutationAndConcurrentScratchKeepInstallationLifetime()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        var fault = new JoltSweepPlacementFault();
+        using var world = fault.CreateWorld();
         var shape = new CompoundShape(Pair());
         var handle = world.AddStatic(shape, Pose.Identity);
         HitContains(Read(world, Start, Delta), 1.625, 1.625);
-        var old = Static(world, handle);
-        var oldCapture = Geometry(world, handle);
+        StaticHandle original = handle;
+        var originalPlacement = Leaf(original.Value);
         world.Rebase(new(16, 8, -16));
         world.Rebase(world.Origin);
         HitContains(Read(world, Start - world.Origin, Delta), 1.625, 1.625);
         world.RemoveStatic(handle);
         handle = world.AddStatic(shape, Pose.At(-world.Origin));
-        var replacement = Static(world, handle);
-        Assert.Equal(old.Handle, replacement.Handle);
-        Assert.Equal(old.Shape, replacement.Shape);
-        Assert.NotSame(oldCapture, Geometry(world, handle));
-        var captures = world.InstalledSweepStaticsForTests;
-        var current = captures[handle.Value]!;
-        world.ReplaceStaticSweepCaptureForTests(handle, oldCapture);
-        Refused(Read(world, Start - world.Origin, Delta));
-        world.ReplaceStaticSweepCaptureForTests(handle, current);
-        HitContains(Read(world, Start - world.Origin, Delta), 1.625, 1.625);
-        // Keep native geometry, root pose and registration id current. The independent
-        // installation generation must reject a copied capture carrying an old generation.
-        current.RegistrationIdForTests = handle.Value - 1;
-        Refused(Read(world, Start - world.Origin, Delta));
-        current.RegistrationIdForTests = handle.Value;
-        long generation = current.InstallationGenerationForTests;
-        current.InstallationGenerationForTests = oldCapture.InstallationGenerationForTests;
-        Refused(Read(world, Start - world.Origin, Delta));
-        current.InstallationGenerationForTests = generation;
-        HitContains(Read(world, Start - world.Origin, Delta), 1.625, 1.625);
+        Assert.NotEqual(original, handle);
+        var replacement = Leaf(handle.Value);
+        Assert.NotEqual(originalPlacement.shape, replacement.shape);
+        Func<CapsuleSweepResult> readStatic = () => Read(world, Start - world.Origin, Delta);
+        HitContains(readStatic(), 1.625, 1.625);
+        fault.StalePlacement = (originalPlacement.logical_id, originalPlacement.shape, originalPlacement.generation);
+        fault.RequireRefusal(world, (ulong)handle.Value, 0, readStatic);
+        HitContains(readStatic(), 1.625, 1.625);
+        fault.StalePlacement = ((ulong)original.Value, replacement.shape, replacement.generation);
+        fault.RequireRefusal(world, (ulong)handle.Value, 0, readStatic);
+        HitContains(readStatic(), 1.625, 1.625);
+        fault.StalePlacement = (replacement.logical_id, replacement.shape, originalPlacement.generation);
+        fault.RequireRefusal(world, (ulong)handle.Value, 0, readStatic);
+        HitContains(readStatic(), 1.625, 1.625);
 
         var body = world.AddDynamic(shape, Pose.At(new(40, 0, 0)), new DynamicBodyDescription(1));
-        var bodies = world.DynamicHandlesForTests;
-        Mutate(world, sim => { var reference = sim.Bodies[bodies[body.Value].Handle]; reference.Awake = false; });
-        Assert.False(world.IsAwake(body));
+        StepUntilSleeping(world, body);
         HitContains(Read(world, new(38, 0, 0), Delta, filter: QueryFilter.DynamicsOnly), 1.625, 1.625);
         world.SetDynamicVelocity(body, Vector3.UnitX, Vector3.Zero);
         Assert.True(world.IsAwake(body));
@@ -68,18 +60,19 @@ public sealed class CertifiedCompoundSweepLifetimeTests
         world.SetConstraintTarget(joint, 0.5f);
         HitContains(Read(world, Start - world.Origin, Delta, filter: QueryFilter.StaticsOnly), 1.625, 1.625);
         world.RemoveConstraint(joint);
-        var dynamicCaptures = world.InstalledSweepDynamicsForTests;
-        var oldDynamicCapture = dynamicCaptures[body.Value];
-        var oldDynamic = bodies[body.Value];
+        DynamicBodyHandle oldBody = body;
+        var oldDynamic = Leaf(oldBody.Value);
         Pose replacementPose = world.GetDynamicPose(body);
         world.RemoveDynamic(body);
         body = world.AddDynamic(shape, replacementPose, new DynamicBodyDescription(1));
-        Assert.Equal(oldDynamic, bodies[body.Value]);
-        var currentDynamicCapture = dynamicCaptures[body.Value];
-        world.ReplaceDynamicSweepCaptureForTests(body, oldDynamicCapture);
-        Refused(Read(world, replacementPose.Position + Start, Delta, filter: QueryFilter.DynamicsOnly));
-        world.ReplaceDynamicSweepCaptureForTests(body, currentDynamicCapture);
-        HitContains(Read(world, replacementPose.Position + Start, Delta, filter: QueryFilter.DynamicsOnly), 1.625, 1.625);
+        Assert.NotEqual(oldBody, body);
+        Assert.NotEqual(oldDynamic.shape, Leaf(body.Value).shape);
+        Func<CapsuleSweepResult> readDynamic =
+            () => Read(world, replacementPose.Position + Start, Delta, filter: QueryFilter.DynamicsOnly);
+        HitContains(readDynamic(), 1.625, 1.625);
+        fault.StalePlacement = (oldDynamic.logical_id, oldDynamic.shape, oldDynamic.generation);
+        fault.RequireRefusal(world, (ulong)body.Value, 0, readDynamic);
+        HitContains(readDynamic(), 1.625, 1.625);
         world.RemoveDynamic(body);
 
         using (var excluded = world.CreateQueryViewExcludingStatics([handle]))
@@ -90,7 +83,7 @@ public sealed class CertifiedCompoundSweepLifetimeTests
             Pose query = Pose.At(Start - world.Origin);
             Clear(((IPhysicsCapsuleGeometryQueries)excluded).SweepCapsuleCertified(dimensions, query, Delta), 8);
             HitContains(((IPhysicsCapsuleGeometryQueries)included).SweepCapsuleCertified(dimensions, query, Delta), 1.625, 1.625);
-            using var foreign = new BepuPhysicsWorld(Vector3.Zero);
+            using var foreign = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
             Assert.Same(world, lease.SourceWorld);
             Assert.NotSame(foreign, lease.SourceWorld);
             var wrongThread = BoundedThread.Start(() => Assert.Throws<InvalidOperationException>(() => lease.AssertCurrent()));
@@ -103,74 +96,46 @@ public sealed class CertifiedCompoundSweepLifetimeTests
         disposedView.Dispose();
         Assert.Throws<ObjectDisposedException>(() => ((IPhysicsCapsuleGeometryQueries)disposedView)
             .SweepCapsuleCertified(new(0.25f, 1), Pose.At(Start - world.Origin), Delta));
-        using var barrier = new Barrier(2);
-        var results = new CapsuleSweepResult[2];
-        BoundedThread Reader(int index) => BoundedThread.Start(() =>
-        {
-            using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-            BoundedThread.Arrive(barrier);
-            results[index] = world.SweepCapsuleCertified(new CapsuleQueryDimensions(0.25f, 1), Pose.At(Start - world.Origin), Delta);
-            BoundedThread.Arrive(barrier);
-            lease.AssertCurrent();
-        });
-        var a = Reader(0); var b = Reader(1);
-        a.Join(); b.Join();
-        HitContains(results[0], 1.625, 1.625);
-        SameBits(results[0], results[1]);
-        QueryScratch[] readers = ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed();
-        Assert.True(readers.Length >= 2);
-        Assert.NotSame(readers[0].GeneralSweeps.Idle, readers[1].GeneralSweeps.Idle);
+        CertifiedSweepLifetimeTests.AssertConcurrentSweepLoans(world,
+            owner => owner.SweepCapsuleCertified(new CapsuleQueryDimensions(0.25f, 1), Pose.At(Start - world.Origin), Delta), 1.625);
         world.RemoveStatic(handle);
         Clear(Read(world, Start - world.Origin, Delta), 8);
+
+        khaoz_leaf_bounds Leaf(int id) => Assert.Single(world.CopyLiveLeafBounds(), row => row.logical_id == (ulong)id && row.leaf_id == 0);
     }
 
     [Fact]
     public void CompoundWarmDimensionAndRefusalQueriesAllocateNothing()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        var fault = new JoltSweepPlacementFault();
+        using var world = fault.CreateWorld();
         var handle = world.AddStatic(new CompoundShape(Pair()), Pose.Identity);
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
         foreach ((float radius, float length) in new[] { (0.4f, 0.59999996f), (0.40000007f, 0.6000001f), (0.25f, 1f) })
         {
             var shape = new CapsuleShape(radius, length);
-            var dimensions = new CapsuleQueryDimensions(radius, length);
             Pose pose = Pose.At(Start);
             var expected = world.SweepCapsuleCertified(shape, pose, Delta);
             HitContains(expected, 2d - 0.125 - radius, 2d - 0.125 - radius);
-            SameBits(expected, world.SweepCapsuleCertified(dimensions, pose, Delta));
-            QueryScratch retained = ConcurrentReadGateTests.Gate(world).ScratchPool.Constructed()[0];
-            var scratch = retained.GeneralSweeps.Idle;
-            int capacity = retained.SweepCandidates.Idle!.Capacity;
-            CapsuleSweepResult a = default, b = default;
-            long bytes = AllocationMeasurement.Measure(nameof(CompoundWarmDimensionAndRefusalQueriesAllocateNothing), () =>
-            {
-                a = world.SweepCapsuleCertified(shape, pose, Delta);
-                b = world.SweepCapsuleCertified(dimensions, pose, Delta);
-            });
-            Assert.Equal(0, bytes);
-            SameBits(expected, a); SameBits(expected, b);
-            Assert.Same(scratch, retained.GeneralSweeps.Idle);
-            Assert.Equal(capacity, retained.SweepCandidates.Idle!.Capacity);
+            CertifiedSweepAllocationTests.AssertWarmSweepOverloads(world, shape, pose, Delta, expected);
         }
-        // Corrupt only the second supported child's proof after an all-supported Hit(0).
+
         Pose overlap = Pose.Identity;
-        var queryDimensions = new CapsuleQueryDimensions(0.25f, 1);
-        HitContains(world.SweepCapsuleCertified(queryDimensions, overlap, Vector3.UnitX), 0, 0);
-        var geometry = Geometry(world, handle);
-        var children = geometry.Children;
-        Assert.NotNull(children);
-        var child = children[1];
-        Assert.True(child.TryPose(child.ParentPose, out var saved));
-        var invalid = saved.WithXForTests(new FeaturePoint(FeatureNumber.Exact(double.Epsilon), FeatureNumber.Exact(0), FeatureNumber.Exact(0)));
-        child.PublishPose(child.ParentPose, child.LeafPose, invalid);
-        Refused(world.SweepCapsuleCertified(queryDimensions, overlap, Vector3.UnitX));
-        CapsuleSweepResult refusal = default;
-        long refusalBytes = AllocationMeasurement.Measure(nameof(CompoundWarmDimensionAndRefusalQueriesAllocateNothing) + "_late", () =>
-            refusal = world.SweepCapsuleCertified(queryDimensions, overlap, Vector3.UnitX));
-        Assert.Equal(0, refusalBytes);
-        Refused(refusal);
-        child.PublishPose(child.ParentPose, child.LeafPose, saved);
-        HitContains(world.SweepCapsuleCertified(queryDimensions, overlap, Vector3.UnitX), 0, 0);
-        lease.AssertCurrent();
+        var probe = new CapsuleShape(0.25f, 1);
+        HitContains(world.SweepCapsuleCertified(probe, overlap, Vector3.UnitX), 0, 0);
+        fault.LogicalId = (ulong)handle.Value;
+        fault.Leaf = 1;
+        try
+        {
+            world.InvalidateProofCaptureForTests();
+            Refused(world.SweepCapsuleCertified(probe, overlap, Vector3.UnitX));
+            Assert.True(fault.Observed);
+            CertifiedSweepAllocationTests.AssertWarmSweepOverloads(world, probe, overlap, Vector3.UnitX, default);
+        }
+        finally
+        {
+            fault.LogicalId = null;
+            world.InvalidateProofCaptureForTests();
+        }
+        HitContains(world.SweepCapsuleCertified(probe, overlap, Vector3.UnitX), 0, 0);
     }
 }

@@ -58,8 +58,6 @@
          of it. Server-side here. A client head references the package by id, exactly as a client head already
          references NetWorld (Game3D carries no networking). -->
     <ProjectReference Include="../KhaozEngine.TileWorld.Netcode/KhaozEngine.TileWorld.Netcode.csproj" />
-    <!-- physics seam only; the BepuPhysics backend (KhaozEngine.Physics.Bepu) is an opt-in sibling
-         package, not bundled here - matching the WorldStore.Sqlite/.SqlServer pattern above -->
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
     <!-- File-size ratchet analyzer: packs as a dependency so it flows to any consumer of this umbrella.
          PrivateAssets="none" keeps the Analyzers+Build assets in the packed dependency (the

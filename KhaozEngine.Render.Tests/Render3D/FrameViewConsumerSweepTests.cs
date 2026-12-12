@@ -109,6 +109,8 @@ public sealed class FrameViewConsumerSweepTests
     /// <summary>One matrix-carrying call, how many there are, what its arguments must and must not contain, and why.</summary>
     internal readonly record struct Site(string File, string Call, int Count, string Required, string Forbidden, string Why);
 
+    const string ManagedRecorder = "Scene3D.ManagedRecorder.cs";
+
     /// <summary>The snapshot as a Scene3D partial names it: the backing field, or the by-value getter.</summary>
     const string Snapshot = @"\b(?:_c|C)urrentFrameView";
     const string RasterForbidden = @"\bdisplayVp\b|" + Snapshot + @"\.ViewProjection\b|" + Snapshot + @"\.Projection\b|ActiveCamera";
@@ -126,21 +128,21 @@ public sealed class FrameViewConsumerSweepTests
         // R-GPU-1 and T8-R1. Exactly one CPU unprojection of the frozen, unjittered native capture camera.
         new("ShadowCaptureDomain.cs", "ShadowMapMath.FrustumCornersWorld(", 1, @"^\s*viewProjection,\s*corners\s*$", CpuForbidden,
             "native capture dependency acquisition and renderer cascade fitting share this frozen domain"),
-        new("Scene3D.cs", "_model.SetFrameUniforms(", 1, @"\bvp\b", RasterForbidden,
+        new(ManagedRecorder, "_model.SetFrameUniforms(", 1, @"\bvp\b", RasterForbidden,
             "the frame block the model, splat, tile ground, foliage and skinned pipelines rasterise with"),
-        new("Scene3D.cs", "RecordWaterCausticsAndLightClusters(", 1, @"\bvp\b", RasterForbidden,
+        new(ManagedRecorder, "RecordWaterCausticsAndLightClusters(", 1, @"\bvp\b", RasterForbidden,
             "the cluster grid a lit fragment indexes through the frame block's jittered ViewProj"),
         new("Scene3D.WaterCaustics.cs", "_waterCausticPlan.Build(", 1,
             @"^(?=.*" + Snapshot + @"\.ViewProjection\b)(?=.*" + Snapshot + @"\.Projection\b)", CpuForbidden,
             "the caustic window on the unjittered view, so it does not shake with the temporal sequence"),
-        new("Scene3D.cs", "_decalRenderer.Draw(", 2, @"\bvp\b", RasterForbidden, "blob shadows and ground decals"),
-        new("Scene3D.cs", "DrawOverlayMeshes(", 1, @"\bvp\b", RasterForbidden, "overlay meshes in the model target"),
-        new("Scene3D.cs", "DrawSilhouettes(", 1, @"\bvp\b", RasterForbidden, "silhouette hulls in the model target"),
+        new(ManagedRecorder, "_decalRenderer.Draw(", 2, @"\bvp\b", RasterForbidden, "blob shadows and ground decals"),
+        new(ManagedRecorder, "DrawOverlayMeshes(", 1, @"\bvp\b", RasterForbidden, "overlay meshes in the model target"),
+        new(ManagedRecorder, "DrawSilhouettes(", 1, @"\bvp\b", RasterForbidden, "silhouette hulls in the model target"),
         new("Scene3D.Atmosphere.cs", "_atmosphere.Record(", 1, @"^(?=.*" + Snapshot + @"\.View\b)(?=.*" + Snapshot + @"\.JitteredProjection\b)",
             RasterForbidden, "the sky's camera rays use the jittered projection to match TAA-jittered geometry, as the sky pass does"),
         new("Scene3D.TemporalResolve.cs", "_sky.Draw(", 1, @"^(?=.*" + Snapshot + @"\.View\b)(?=.*" + Snapshot + @"\.JitteredProjection\b)",
             RasterForbidden, "the sky, which rebuilds NDC from gl_FragCoord through the projection"),
-        new("Scene3D.cs", "DrawWaterWithColumnInputs(", 1, @"^(?=.*\bvp\b)(?=.*\bdisplayVp\b)", @"\babsVp\b|Jittered|ActiveCamera",
+        new(ManagedRecorder, "DrawWaterWithColumnInputs(", 1, @"^(?=.*\bvp\b)(?=.*\bdisplayVp\b)", @"\babsVp\b|Jittered|ActiveCamera",
             "water delegation forwards the jittered raster matrix and unjittered CPU routing matrix"),
         new("Scene3D.WaterColumnLight.cs", "RenderWater(", 1, @"^\s*cl,\s*vp,\s*displayVp,", @"\babsVp\b|Jittered|ActiveCamera",
             "the water helper receives the jittered raster matrix before the unjittered CPU routing matrix"),
@@ -161,26 +163,28 @@ public sealed class FrameViewConsumerSweepTests
         new("Rendering/WaterRenderer.Bounded.cs", "var ubo = PackUbo(", 1,
             @"^\s*GpuClip\.Correct\(vp,\s*_gd\.Capabilities\),\s*vp,", RasterForbidden,
             "bounded water rasterisation and depth reconstruction use the same jittered view"),
-        new("Scene3D.cs", "_particleRenderer.Draw(", 1, @"\bvp\b", RasterForbidden, "particles"),
-        new("Scene3D.cs", "_depthLines.Draw(", 1, @"\bvp\b", RasterForbidden, "depth-tested wire volumes before post"),
+        new(ManagedRecorder, "_particleRenderer.Draw(", 1, @"\bvp\b", RasterForbidden, "particles"),
+        new(ManagedRecorder, "_depthLines.Draw(", 1, @"\bvp\b", RasterForbidden, "depth-tested wire volumes before post"),
         new("Scene3D.cs", "_texBillboards.SetViewProj(", 1, Snapshot + @"\.JitteredViewProjection\b", RasterForbidden,
             "textured billboards in the model target"),
         new("Scene3D.cs", "_beams.SetFrameUniforms(", 1, Snapshot + @"\.JitteredViewProjection\b", RasterForbidden,
             "beams in the model target"),
         new("Scene3D.cs", "_trails.SetFrameUniforms(", 1, Snapshot + @"\.JitteredViewProjection\b", RasterForbidden,
             "trails in the model target"),
-        new("Scene3D.cs", "_distortionRenderer.Draw(", 1, @"\bdisplayVp\b", DisplayForbidden,
+        new(ManagedRecorder, "_distortionRenderer.Draw(", 1, @"\bdisplayVp\b", DisplayForbidden,
             "the distortion field, applied after the temporal resolve"),
-        new("Scene3D.cs", "DrawTargetOutlines(", 1, @"\bdisplayVp\b", DisplayForbidden, "target outlines after post"),
-        new("Scene3D.cs", "_fills.Draw(", 1, @"\bdisplayVp\b", DisplayForbidden, "filled overlays after post"),
-        new("Scene3D.cs", "_lines.Draw(", 1, @"\bdisplayVp\b", DisplayForbidden, "debug lines after post"),
-        new("Scene3D.cs", "_billboards.Draw(", 2, @"\bdisplayVp\b", DisplayForbidden, "legacy overlay billboards after post"),
-        new("Scene3D.cs", "ExtractCameraDepth(", 1, Snapshot + @"\.Projection\b", CpuForbidden,
+        new(ManagedRecorder, "DrawTargetOutlines(", 1, @"\bdisplayVp\b", DisplayForbidden, "target outlines after post"),
+        new(ManagedRecorder, "_fills.Draw(", 1, @"\bdisplayVp\b", DisplayForbidden, "filled overlays after post"),
+        new(ManagedRecorder, "_lines.Draw(", 1, @"\bdisplayVp\b", DisplayForbidden, "debug lines after post"),
+        new(ManagedRecorder, "_billboards.Draw(", 2, @"\bdisplayVp\b", DisplayForbidden, "legacy overlay billboards after post"),
+        new(ManagedRecorder, "ExtractCameraDepth(", 1, Snapshot + @"\.Projection\b", CpuForbidden,
             "the edge pass depth convention"),
         new("Scene3D.ShadowCascadeFit.cs", "FrustumCornersWorld(", 1, Snapshot + @"\.ViewProjection\b", CpuForbidden,
             "the cascade fit"),
-        new("Scene3D.cs", "FrustumCulling ? FrustumPlanes.Extract(", 1, @"\babsVp\b", CpuForbidden,
+        new(ManagedRecorder, "FrustumCulling ? FrustumPlanes.Extract(", 1, @"\babsVp\b", CpuForbidden,
             "the camera frustum every CPU cull reads"),
+        new("Scene3D.RigidCulling.cs", "FrustumPlanes.Extract(", 1, Snapshot + @"\.AbsoluteViewProjection\b", CpuForbidden,
+            "the native packet's main-pass visibility, the same unjittered frustum as the managed cull"),
         new("Scene3D.TemporalResolve.cs", "TemporalResolveMath.BuildUniforms(", 1,
             @"^(?=.*ViewInput\(current\))(?=.*ViewInput\(last\))", CpuForbidden,
             "the resolve reprojects with the unjittered views, the jitter handed separately"),
@@ -221,14 +225,14 @@ public sealed class FrameViewConsumerSweepTests
     [Fact]
     public void TheFrameLocalsComeFromTheirSideOfTheSnapshot()
     {
-        string text = SourceSweep.Render3DSource("Scene3D.cs");
+        string text = SourceSweep.Render3DSource(ManagedRecorder);
         Assert.Matches(@"Matrix4x4 vp = " + Snapshot + @"\.JitteredViewProjection\b", text);
         Assert.Matches(@"\babsVp = " + Snapshot + @"\.AbsoluteViewProjection\b", text);
         Assert.Matches(@"Matrix4x4 displayVp = " + Snapshot + @"\.ViewProjection\b", text);
         Assert.Single(Regex.Matches(text, @"\bMatrix4x4 vp\b"));
     }
 
-    /// <summary>The frame's three matrix locals, which only Scene3D.cs declares.</summary>
+    /// <summary>The frame's three matrix locals in the managed recorder.</summary>
     const string FrameLocal = @"\b(?:vp|displayVp|absVp)\b";
     const string SnapshotMatrix = Snapshot
         + @"\.(?:View|Projection|ViewProjection|AbsoluteViewProjection|JitteredProjection|JitteredViewProjection)\b";
@@ -264,7 +268,7 @@ public sealed class FrameViewConsumerSweepTests
             if (file == "Scene3D.FrameView.cs") continue;   // the latch fills the snapshot
             var matches = Regex.Matches(text, SnapshotMatrix).ToList();
             var declarators = new HashSet<int>();
-            if (file == "Scene3D.cs")
+            if (file == ManagedRecorder)
             {
                 matches.AddRange(Regex.Matches(text, FrameLocal));
                 foreach (Match declarator in Regex.Matches(text, FrameLocalDeclarator))

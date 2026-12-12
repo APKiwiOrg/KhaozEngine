@@ -31,7 +31,7 @@ and #1344 small bodies.
 
 ## Reproduction retained as RED evidence
 
-A real identity-oriented Bepu box forms a 0.25 m bank beginning at X=1. A capsule with radius
+The original Bepu fixture installed an identity-oriented box forming a 0.25 m bank beginning at X=1. A capsule with radius
 0.25 m and half-height 0.75 m approaches at 4 m/s, 30 Hz, with StepHeight 0.4 m. The current
 centre-column producer and shared resolver stop at X=0.74805236. The following target centre is
 about X=0.88139, still outside the tread's column. The large-displacement step tests do not exercise
@@ -61,8 +61,7 @@ at the axis from the certified bank-top plane.
 
 The old F3 alternative would have used tangent-plane feet Y=0.1856 with corner-normal Y=0.879,
 placing the lower sphere centre at Y=0.4699. That round-bottom route is superseded, not a fallback.
-Do not fork shared arithmetic, relax XZ equality or add another ground-step resolver. Shared Bepu
-QueryView edits remain serialized between the owning lanes.
+Do not fork shared arithmetic, relax XZ equality or add another ground-step resolver.
 
 ## Lane decision, 2026-10-10
 

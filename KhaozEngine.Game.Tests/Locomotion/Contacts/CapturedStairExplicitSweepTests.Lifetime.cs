@@ -14,15 +14,15 @@ public sealed partial class CapturedStairExplicitSweepTests
     public static IEnumerable<object[]> LifetimeFaults()
     {
         foreach (string fault in new[] { "remove", "reuse", "registration", "expired", "disposed", "scope" })
-            foreach (object[] row in PhysicsBackendWorlds.WithBackends([[false, fault], [true, fault]]))
-                yield return row;
+            foreach (bool compound in new[] { false, true })
+                yield return [compound, fault];
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(LifetimeFaults))]
-    public void CapturedStairRegistrationAndLeaseFailuresHoldAtomically(bool compound, string fault, bool candidate)
+    public void CapturedStairRegistrationAndLeaseFailuresHoldAtomically(bool compound, string fault)
     {
-        using var fixture = Fixture(compound, candidate: candidate);
+        using var fixture = Fixture(compound);
         fixture.RecordBindings = true;
         var input = fixture.StateAtFeet(new(0, 0.5f, -0.25f));
         var capture = new TickCapture(fixture);
@@ -33,7 +33,6 @@ public sealed partial class CapturedStairExplicitSweepTests
 
         if (fault is "remove" or "reuse")
         {
-            var oldNative = candidate ? default : CertifiedGeneralSweepFixture.Static(fixture.Scene.World, selected);
             long generation = fixture.StaticGeneration;
             fixture.World.RemoveStatic(selected);
             if (fault == "reuse")
@@ -43,11 +42,6 @@ public sealed partial class CapturedStairExplicitSweepTests
                 Vector3 top = (corners[0] + corners[2]) * 0.5f;
                 StaticHandle replacement = fixture.World.AddStatic(tread, Pose.Identity);
                 AssertReplacementTop(fixture, selected, replacement, top);
-                if (!candidate)
-                {
-                    var reused = CertifiedGeneralSweepFixture.Static(fixture.Scene.World, replacement);
-                    Assert.Equal(oldNative.Handle.Value, reused.Handle.Value);
-                }
                 Assert.NotEqual(selected, replacement);
             }
             Assert.True(fixture.StaticGeneration > generation);
@@ -105,15 +99,15 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Null(result.State.Selection);
     }
 
-    public static IEnumerable<object[]> WarmAcquisitionLayouts() => PhysicsBackendWorlds.WithBackends([[false], [true]]);
-
-    [Theory, MemberData(nameof(WarmAcquisitionLayouts)), Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Issue", "2086")]
-    public void CapturedStairWarmAcquisitionRetainsOnlyNamedTokenBytes(bool compound, bool candidate)
+    public void CapturedStairWarmAcquisitionRetainsOnlyNamedTokenBytes(bool compound)
     {
-        var tokens = ContactLifetimeAllocationTests.Inventory(candidate);
+        var tokens = ContactLifetimeAllocationTests.Inventory();
         long ceiling = tokens.Movement + tokens.Physics + tokens.Pin;
-        using var fixture = Fixture(compound, candidate: candidate);
+        using var fixture = Fixture(compound);
         var input = fixture.StateAtFeet(new(0, 0.5f, -0.25f));
         var cold = fixture.StepTowards(input, Vector2.UnitY, Dt);
         var prime = fixture.StepTowards(input, Vector2.UnitY, Dt);

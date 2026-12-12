@@ -86,11 +86,11 @@ Create the gitignored local source before restore:
 ```sh
 mkdir -p local-feed
 sh scripts/build-release-tests.sh KhaozEngine.slnx
-KE_NATIVE_PHYSICS=1 dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
+dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
 ```
 
-The Release wrapper requires a `khaoz_native` stage for test projects that reach Terrain, TileWorld
-or MapDoc. For other builds, omit `KE_NATIVE_PHYSICS` if staging fails.
+The Release wrapper requires a staged `khaoz_native` library with the physics domain for physics
+tests and the worlddata domain for tests that reach Terrain, TileWorld or MapDoc.
 
 Also run the checks appropriate to the files changed. Repository governance changes run at least:
 

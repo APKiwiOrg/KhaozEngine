@@ -15,7 +15,7 @@ public sealed class JoltEvidenceTests
     private static readonly CapsuleShape Probe = new(0.25f, 0.5f);
     private static readonly Vector3 RayOrigin = new(0, 2, 0);
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [Trait("Issue", "2106")]
     [InlineData(false)]
     [InlineData(true)]
@@ -59,7 +59,7 @@ public sealed class JoltEvidenceTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(0.5f, -2f, 4f, 1.25)]
     [InlineData(0.03125f, -2f, 4f, 1.71875)]
     [InlineData(0.5f, -0.75f, -1f, 0)]
@@ -82,7 +82,7 @@ public sealed class JoltEvidenceTests
         Assert.Equal(default, sweep.SweepCapsuleCertified(capsule, pose, new(float.NaN, 0, 0)));
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void StreamedStaticPublishesExactlyOneSelectionChange()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -126,7 +126,7 @@ public sealed class JoltEvidenceTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void UnresolvedOrShortEvidenceLeavesBufferUntouched()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -198,7 +198,7 @@ public sealed class JoltEvidenceTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void ContactFeaturesStayOnTheRequestedSubnormalAxis()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -228,7 +228,7 @@ public sealed class JoltEvidenceTests
         Assert.All(contacts, contact => Assert.Equal(interior.FeatureId, contact.FeatureId));
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false, 0.375f, -0.375f)]
     [InlineData(true, 0.6875f, -0.0625f)]
     public void AnalyticContactRetainsTheSignedDepthOfTheClosestBoundary(bool cylinder, float x, float separation)
@@ -246,7 +246,7 @@ public sealed class JoltEvidenceTests
         Assert.InRange(MathF.Abs(contacts[0].Separation - separation), 0, result.CertifiedErrorMetres);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void ContactOnAnUncachedBoxIncludesTheClosestEdgeInterior()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -263,7 +263,7 @@ public sealed class JoltEvidenceTests
         Assert.InRange(Vector3.Distance(Vector3.Normalize(offset), contact.Normal), 0, 0.000001f);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("missing")]
     [InlineData("inward")]
     [InlineData("stale")]
@@ -309,7 +309,7 @@ public sealed class JoltEvidenceTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void SweepDomainChecksOnlySelectedLeaves(bool moving)
@@ -334,7 +334,7 @@ public sealed class JoltEvidenceTests
         Assert.InRange(1, result.ClearThroughDistance, result.ImpactDistance!.Value);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     [Trait("Issue", "2128")]
     public void WarmSweepEligibilityWorkIsIndependentOfUnrelatedInstalledStatics()
     {
@@ -364,7 +364,7 @@ public sealed class JoltEvidenceTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     [Trait("Issue", "2128")]
     public void RepublishedSweepsUseTheNewInventoryWhenBothSnapshotBuffersAreReused()
     {
@@ -386,7 +386,7 @@ public sealed class JoltEvidenceTests
         Assert.Equal(expected, Sweep());
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void InstalledIndexMatchesExhaustiveClosedBoxSelection()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -415,7 +415,7 @@ public sealed class JoltEvidenceTests
         Assert.Equal(expected, candidates[..count].ToArray());
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void SurfaceEvidenceUsesItsSelectedReceiverAndOriginalLease()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -493,7 +493,7 @@ public sealed class JoltEvidenceTests
             Assert.Throws<PhysicsEvidenceCurrentnessException>(() => supports.AssertFootprintCurrent(footprint, current)).Reason);
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void NeighborhoodRefusesThe257thRelevantElementAtomically()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

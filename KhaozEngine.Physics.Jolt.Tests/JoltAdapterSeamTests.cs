@@ -14,7 +14,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 [Collection("AllocSensitive")]
 public sealed class JoltAdapterSeamTests
 {
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("registration")]
     [InlineData("generation")]
     [InlineData("inward bound")]
@@ -72,7 +72,7 @@ public sealed class JoltAdapterSeamTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     [Trait("Issue", "2086")]
     public void ReentrantSweepUsesPrivateScratchAndReturnsItsWarmLoan()
     {
@@ -138,7 +138,7 @@ public sealed class JoltAdapterSeamTests
             new(0, -2, 0), QueryFilter.StaticsOnly);
     }
 
-    [NativeFact(Timeout = 120_000)]
+    [Fact(Timeout = 120_000), Trait("Category", "Native")]
     [Trait("Issue", "2086")]
     public async Task ConcurrentWorldAndViewSweepsHavePrivateScratch()
     {

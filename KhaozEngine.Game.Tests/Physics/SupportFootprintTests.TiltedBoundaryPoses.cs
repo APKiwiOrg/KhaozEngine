@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -23,11 +22,10 @@ public partial class SupportFootprintTests
         using var scene = new SupportFootprintScene();
         var orientation = new Quaternion(0.6f, 0, 0.3741657f, 0.70710677f);
         Vector3 centre = new(0, -0.25f, 0);
-        BepuPhysics.Collidables.Compound.GetWorldPose(new(new Vector3(0, 0.5f, 0), Quaternion.Identity),
-            new(Vector3.Zero, orientation), out BepuPhysics.RigidPose lift);
-        Vector3 position = capsule ? centre : centre - lift.Position;
-        StaticHandle owner = scene.InstallCurvedFixture(capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1),
-            new(position, orientation));
+        PhysicsShape shape = capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1);
+        var lifted = Assert.Single(JoltCurvedInstallationOracle.Place([new(shape, Pose.Identity)],
+            new(Vector3.Zero, orientation)));
+        StaticHandle owner = scene.InstallCurvedFixture(shape, new(centre - lifted.Position, orientation));
         var request = Request(z: z, lower: -2, upper: 2, cosine: cosine);
         var source = scene.CurvedParts(owner)[0];
         Assert.Equal(0, source.Centre.X.Middle);
@@ -36,7 +34,6 @@ public partial class SupportFootprintTests
         using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, new ulong[1024]);
-        if (scene.Physics is BepuPhysicsWorld control) _output.WriteLine(TiltedStatistics(control));
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         var member = Assert.Single(members.Take(result.Members));
         Assert.Equal(owner, member.Static);
@@ -68,8 +65,6 @@ public partial class SupportFootprintTests
             .OfType<FootprintOracleMember>().ToArray();
         Assert.NotEmpty(expected);
         var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, new ulong[1024]);
-        if (scene.Physics is BepuPhysicsWorld control)
-            _output.WriteLine($"capsule={capsule} horizontal={horizontal} {TiltedStatistics(control)}");
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         var actual = members.Take(result.Members).ToArray();
         Assert.Equal(expected.Length, actual.Length);

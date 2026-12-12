@@ -4,7 +4,15 @@ Status: source-only peer assessment. No API, fallback, anchor implementation or 
 Reviewed current engine main `e34cd884be10c22bee10b82b76aacc7a3514dd17` and swimming
 `997739a134b45529f955ab91d32e9c6156b8cd46`. Pivot owns the #1270 repair and owner decision.
 
-## Existing capabilities do not establish the required relation
+## Current correspondence boundary
+
+Use `IPhysicsCapsuleFeatures` on the selected Jolt world or view under its live lease to certify
+a closest finite feature and complete incidence. A regular nearest hit cannot establish incidence
+or certify the sweep path. Static evidence rays also carry an installed leaf and, for a mesh, a
+triangle address, which binds the observed surface for capture.
+[Capsule feature contract](CAPSULE-FEATURE-CORRESPONDENCE.md)
+
+## Historical review of the original capabilities
 
 - `KhaozEngine.Physics/Queries.cs` returns distance, point, normal and nullable static handle for rays
   and sweeps. Neither result identifies a geometric face or expresses correspondence uncertainty.

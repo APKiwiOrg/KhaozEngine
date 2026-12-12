@@ -84,12 +84,10 @@ public class FootSupportFootprintTests
     {
         using var scene = new FootSupportScene(SceneVariant.Mesh);
         float halfWidth = 0.001f;
-        if (scene.Physics is JoltPhysicsWorld jolt)
-        {
-            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt,
-                () => scene.Flat("ring", 0.20004f, 0.20006f, -halfWidth, halfWidth, 0)["ring"]);
-            halfWidth = 0.1f;
-        }
+        var jolt = (JoltPhysicsWorld)scene.Physics;
+        JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt,
+            () => scene.Flat("ring", 0.20004f, 0.20006f, -halfWidth, halfWidth, 0)["ring"]);
+        halfWidth = 0.1f;
         scene.Flat("ring", 0.20004f, 0.20006f, -halfWidth, halfWidth, 0);
         Assert.Equal(SupportStatus.None, FootSupport.Find(null, null, scene.Physics, scene.Lease, Query).Status);
     }
@@ -107,17 +105,14 @@ public class FootSupportFootprintTests
             new SupportFootprintBounds(new(-2, -2, -2), new(2, 2, 2)));
         Assert.Equal(SupportStatus.Walkable, sample.Status);
         double highest = -0.05f;
-        if (scene.Physics is JoltPhysicsWorld)
-        {
-            var vertices = scene.InstalledFaces("ramp").SelectMany(SupportFootprintExactOracle.Vertices).ToArray();
-            var height = vertices.Select(v => v.Y).Aggregate((a, b) => a >= b ? a : b);
-            var edge = vertices.Where(v => v.Y == height).ToArray();
-            Assert.Contains(edge, v => v.Z < InstalledPoseOracle.R.Zero);
-            Assert.Contains(edge, v => v.Z > InstalledPoseOracle.R.Zero);
-            Assert.All(edge, v => Assert.Equal(edge[0].X, v.X));
-            Assert.True(edge[0].X.Square() <= InstalledPoseOracle.R.From(Query.FootRadius).Square());
-            highest = SupportFootprintExactOracle.AsDouble(height);
-        }
+        var vertices = scene.InstalledFaces("ramp").SelectMany(SupportFootprintExactOracle.Vertices).ToArray();
+        var height = vertices.Select(v => v.Y).Aggregate((a, b) => a >= b ? a : b);
+        var edge = vertices.Where(v => v.Y == height).ToArray();
+        Assert.Contains(edge, v => v.Z < InstalledPoseOracle.R.Zero);
+        Assert.Contains(edge, v => v.Z > InstalledPoseOracle.R.Zero);
+        Assert.All(edge, v => Assert.Equal(edge[0].X, v.X));
+        Assert.True(edge[0].X.Square() <= InstalledPoseOracle.R.From(Query.FootRadius).Square());
+        highest = SupportFootprintExactOracle.AsDouble(height);
         Assert.True(Math.Abs(sample.Height - highest) <= sample.HeightError, $"{sample}");
     }
 

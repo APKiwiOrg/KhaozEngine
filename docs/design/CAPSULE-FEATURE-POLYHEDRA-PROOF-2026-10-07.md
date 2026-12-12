@@ -17,44 +17,10 @@ capacities, exact-arithmetic work caps and output ceilings are unchanged.
 
 ## Installed authority and read interval
 
-The owner authenticates its own live read lease before acquiring the query monitor. Its existing
-target lookup, mobility filter and exact selected-view exclusions run before geometry capture.
-The private core receives the actual owner or selected receiver. No public lease/view signature
-changes. A successful value records that receiver, the original lease instance and its owner,
-origin and generation.
-
-Capture reads `Statics.GetDescription`, its current `TypedIndex` and the installed registry under
-that same interval. A box uses the installed half dimensions. A hull uses every actual face's
-`HullVertexIndex` and `GetPoint`, never bundled point-buffer padding or a source descriptor. The
-source index remains the vertex identity. Distinct source indices with equal represented positions
-refuse rather than silently merging an alias.
-
-The pinned `ConvexHullHelper.CreateShape` preserves the source face order and derives each outward
-bounding-plane normal by summing `Cross(previousOffset, offset)` in that order. Capture preserves the
-same order for its identical cross-product convention. The separate `ConvexHullTriangleSource`
-inertia adapter reverses indices, but its comment does not define this finite-face validator's
-orientation. The first combined proof exposed the incorrect copied reversal as an Ambiguous hull
-refusal. Correcting that conversion retains every strict supporting-plane and polygon-winding
-check. Per-face repair of inconsistent winding is not performed.
-
-A flattened `Compound` uses its installed child indices and `LocalPose`, including hull centroid
-offsets already folded into those poses. `Compound.GetWorldPose` supplies the exact backend's
-represented composition. The captured leaf retains its shape index, installed local pose and
-composed world pose. The composed represented pose is the authority, not an ideal composition of
-caller descriptors. Root, child and composed poses must each pass the rigid numerical gate.
-
-The implementation is intentionally uncached. All managed snapshots and work arrays are bounded
-and local to this call. Removal, shape-slot reuse and disposal cannot leave an adjacency cache.
-Rebase is observed by reading the current static pose again. Capture does not mutate generation or
-the registry. Existing mutation fencing remains unchanged.
-
-Pinned primary source inspected for this implementation:
-
-- [ConvexHullHelper 2.4.0](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Collidables/ConvexHullHelper.cs)
-- [ConvexHull 2.4.0](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Collidables/ConvexHull.cs)
-- [Compound 2.4.0](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Collidables/Compound.cs)
-- [Box 2.4.0](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Collidables/Box.cs)
-- [Matrix3x3 2.4.0](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuUtilities/Matrix3x3.cs)
+Jolt reads the installed convex leaf and the represented placement from its authenticated geometry
+snapshot. It retains the native hull's vertex and face topology, including the placement that
+accounts for the backend's centre of mass. The selected view and live read lease identify the
+source and generation, so a removed or replaced shape cannot authorize a feature result.
 
 ## Admitted numerical subset
 
@@ -83,7 +49,7 @@ eight, contradicting `4^k`. Thus `k` is zero or one. The components are a single
 or four signed halves. The pinned conversion polynomial is exact binary32 arithmetic for these
 values. This is an operation-domain gate, not box/hull or fixture-coordinate recognition.
 
-The matrix is obtained from Bepu. The existing feature expression adapter applies its row-basis
+The represented matrix comes from the admitted leaf. The feature expression adapter applies its row-basis
 dot products and installed translation without substituting a binary32 point proposal. Its exact
 certificates and outward intervals describe the real affine image of the installed local vertex.
 The shared `RepresentedGeometryTransforms.PosePoint` still checks the approved domain and supplies

@@ -10,7 +10,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 [Trait("Issue", "2086")]
 public sealed class JoltMeshFeatureReferenceTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void ReferenceMeshFeatureCapturesTheRebasedPlacementIndependently()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

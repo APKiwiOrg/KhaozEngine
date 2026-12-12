@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 
 public sealed class JoltFootprintProposalTests
 {
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void AProposalStartingInsideASelectedSurfaceIsInvalid()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -26,7 +26,41 @@ public sealed class JoltFootprintProposalTests
         Assert.Equal(SupportProposalStatus.InvalidStart, result.FootVerdict.Status);
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
+    [InlineData(0.01f, 0f, false, true)]
+    [InlineData(2f, 8f, false, true)]
+    [InlineData(0.005f, 1f, false, false)]
+    [InlineData(2.01f, 1f, false, false)]
+    [InlineData(0.25f, -0.01f, false, false)]
+    [InlineData(0.25f, 8.01f, false, false)]
+    [InlineData(0.25f, 1f, true, false)]
+    public void FootprintProposalAdmissionEnforcesTheDomainBeforeCandidateWork(
+        float radius, float length, bool rotateFootProposal, bool admitted)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(new BoxShape(new(0.5f)), Pose.At(new(20, 0, 0)));
+        using var lease = world.AcquireQueryReadLease();
+        var start = Pose.At(new(0, 6, 0));
+        var legal = new SupportFootprintProposal(new CapsuleShape(0.25f, 1), start, 2);
+        var axis = rotateFootProposal ? legal : legal with { Probe = new CapsuleShape(radius, length) };
+        var foot = rotateFootProposal ? legal with { Start = new Pose(start.Position, new Quaternion(0, 1, 0, 0)) } : legal;
+        var request = new SupportFootprintRequest(Vector2.Zero, 0.25f, -1, 1, 0.8f, 0.0001f, axis, foot);
+
+        var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
+        try
+        {
+            var result = world.QuerySupportFootprint(lease, request, [], [], QueryFilter.StaticsOnly);
+
+            Assert.Equal(admitted ? CapsuleFeatureStatus.Complete : CapsuleFeatureStatus.Unsupported, result.Status);
+            Assert.Equal(admitted ? 1 : 0, SupportQueryDiagnostics.Snapshot().Volumes);
+        }
+        finally
+        {
+            SupportQueryDiagnostics.Exchange(prior);
+        }
+    }
+
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void ARepresentedNearMissDoesNotHideTheNextFootprintContact(bool includeLowerSurface)

@@ -5,7 +5,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Locomotion.Contacts;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
 using P = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Point;
@@ -24,12 +23,12 @@ public partial class SupportFootprintTests
                     yield return [capsule, radius, aboutX];
     }
 
-    public static IEnumerable<object[]> LyingLogCrestBackendRows() => LyingLogRepresentations(LyingLogCrestRows());
+    public static IEnumerable<object[]> LyingLogCrestPoseRows() => LyingLogRepresentations(LyingLogCrestRows());
 
-    [Theory, MemberData(nameof(LyingLogCrestBackendRows)), Trait("Category", "PhysicsParity")]
-    public void LyingLogCrestRegionSupportsWithInstalledPoseOracle(bool capsule, float radius, bool aboutX, bool candidate, bool horizontal)
+    [Theory, MemberData(nameof(LyingLogCrestPoseRows)), Trait("Category", "NativePhysics")]
+    public void LyingLogCrestRegionSupportsWithInstalledPoseOracle(bool capsule, float radius, bool aboutX, bool horizontal)
     {
-        using var scene = new SupportFootprintScene(candidate);
+        using var scene = new SupportFootprintScene();
         scene.Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
         StaticHandle owner = InstallLyingLog(scene, capsule, radius,
             ContactFollowupScenes.LogRotation(aboutX, horizontal));

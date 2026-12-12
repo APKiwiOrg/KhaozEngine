@@ -95,6 +95,7 @@ refusal differences. `WaterBoundaryCertificateMovementParityTests` compares move
 `WaterBoundaryCertificateWorkTests` pins seven coverage traces a clean grounded moving step without the certificate
 and none with it, on the steep bank in both directions, the flat shelf and dry ground. `WaterBoundaryScopeTests`
 pins that serial, parallel, Drop and terrain Drop bakes never consult the certificate and that runtime steps do.
-`ContactTileWaterNavigationBaselineTests` pins 45 serial Contact bakes over the tile sampler to the files the commit
-before the certificate wrote. The 15 with terrain Drops are pinned per platform, one file set for macOS and one for
-Linux on both Arm64 and x64, because a bake payload carries the baking machine's float decisions.
+`ContactTileWaterNavigationBaselineTests` pins 45 serial Jolt Contact bakes over the tile sampler and records the
+historical Bepu hashes from before the certificate. The 15 terrain Drop payloads carry physical evidence affected by
+platform floating-point decisions. Those rows use the macOS pins on macOS and the Linux pins on other platforms.
+The other 30 rows share one set of pins.

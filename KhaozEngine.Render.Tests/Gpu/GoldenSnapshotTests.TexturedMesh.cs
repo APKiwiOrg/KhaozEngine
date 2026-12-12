@@ -27,7 +27,7 @@ namespace KhaozEngine.Tests.Gpu
 
             MeshHandle plane = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture3D(W, H,
                 setup: scene =>
                 {
                     // Texture API: a valid handle textures the mesh; an invalid/default handle falls back to

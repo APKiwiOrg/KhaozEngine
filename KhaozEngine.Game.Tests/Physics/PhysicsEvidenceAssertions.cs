@@ -7,10 +7,9 @@ namespace KhaozEngine.Tests.Physics;
 
 internal static class PhysicsEvidenceAssertions
 {
-    internal static void Refuses(IPhysicsWorld owner, PhysicsEvidenceCurrentnessFailure reason, Action check)
+    internal static void Refuses(PhysicsEvidenceCurrentnessFailure reason, Action check)
     {
-        var refusal = Assert.ThrowsAny<InvalidOperationException>(check);
-        if (owner is JoltPhysicsWorld)
-            Assert.Equal(reason, Assert.IsType<PhysicsEvidenceCurrentnessException>(refusal).Reason);
+        var refusal = Assert.Throws<PhysicsEvidenceCurrentnessException>(check);
+        Assert.Equal(reason, refusal.Reason);
     }
 }

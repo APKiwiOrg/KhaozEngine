@@ -9,7 +9,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 2026-12-07
 
 - `KhaozEngine.Native` adds the `worlddata` domain with the `worldstore` and `worldmath` ABI areas.
-  The native ABI rises to 24. The renamed `check-native-fp-scope.py` and
+  The renamed `check-native-fp-scope.py` and
   `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
   and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
 - **Breaking.** GPU factories accept compiled shader programs. Removed `CreateShadersFromSpirv`,
@@ -29,8 +29,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `MetalHelperBufferUnnumbered`, `MetalProgramStageShapeInvalid`, `MetalResourceUseListMissing`,
   `MetalSetIndexInvalid`, `ReflectionResourceKindUnsupported`, `ReflectionVertexFormatUnsupported` and
   `PreciseMslHelperUnsupported`. Surviving reasons keep their numeric values. Also removed
-  `D3D11ShaderPlatformException` and `D3D11ShaderPlatformRefusal.FxcUnavailableOnPlatform`, and
-  `MetalCandidateOperationRefusal.GraphicsShaderNotImplemented`.
+  `D3D11ShaderPlatformException` and `D3D11ShaderPlatformRefusal.FxcUnavailableOnPlatform`.
 - ShaderBuild reports `ShaderBuildFailure.ResourceKindUnsupported` and
   `ShaderBuildFailure.VertexInputFormatUnsupported` for unsupported resource kinds and vertex attribute
   formats. The failures identify the program, variant and offending input or resource.
@@ -45,8 +44,19 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   bundles with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
   An internal command-list hook restores managed scissor handling after native GPU recording on that list.
   Game and tool registration continues to select Objective-C Metal.
+- **Breaking.** Removed the unused `MetalCandidateOperationUnsupportedException` and its
+  `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
+- Added the opt-in native 3D renderer for the C++ Vulkan and Metal candidate devices.
+  Select it with `RendererKind` through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
+  or set `KE_RENDERER=native`. It records rigid albedo meshes, the starfield or solid background, the
+  HDR tonemap, the edge pass, the final blit and display debug lines natively, matching the managed
+  renderer's output on both candidates. Textures and meshes loaded while it is selected also live
+  natively. A frame that needs any other feature raises `NativeRendererException` with
+  `NativeRendererRefusal.FeatureUnported` and the `NativeRendererFeature` it needs, before any command
+  reaches the list. `Scene3D.LastFrameRenderer` identifies the most recent recording attempt.
+  Render3D references `KhaozEngine.Native` for the render and assets ABI.
 - Managed Vulkan disables swapchain clipping when capture is granted, so captures include defined pixels
   in obscured regions.
 - Managed Vulkan synchronizes the first use of acquired images and completes pending presents before releasing swapchain resources. [#2120](https://github.com/APKiwiOrg/KhaozEngine/issues/2120)
@@ -54,8 +64,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   path. The native presentation observation reports the selected queues and the most recent present call
   separately from any acquire or recreation that follows it.
 - Silk and SDL retain windows when GPU close is inconclusive and retry on the owner thread after `Run()`
-  returns. Closing an exclusive fullscreen Silk window minimizes it when GPU close remains pending.
+  returns. A backend with a bounded close drain checks submitted commands before window or game
+  teardown and retains all resources if the drain is inconclusive. Closing an exclusive fullscreen Silk
+  window minimizes it when GPU close remains pending.
   `GameApp` runs each cleanup step once and keeps the single-instance lock until window destruction.
+  It refuses cleanup during an active window disposal and reports terminal drain errors ahead of
+  later cleanup failures.
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture
@@ -83,11 +97,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Two staging textures copy as one texel stream whatever sample counts they declare.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
+- The managed Vulkan provider uses loader exports and resolves missing dispatchable commands through
+  the live instance. Device extension lookups use their owning live device. Probe and failed instance
+  creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
+  [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 24 binaries for Linux x64 and arm64, macOS arm64
-  and Windows x64, with GPU, audio, image, platform and physics areas. Public GPU refusals identify unavailable
-  native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
-  results and validation sink reentry. [Native package](native/README.md)
+  The new `KhaozEngine.Native` package supplies ABI 29 binaries for Linux x64 and arm64, macOS arm64
+  and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
+  Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
+  invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
+- The public `khaoz_gpu_device_describe_v4` call reports the owning Vulkan or Metal backend and the
+  v3 device capabilities in a sized record. [Native device description](native/README.md#gpu-domain)
 - The C++ Metal candidate checks Cocoa attachment admission on the AppKit main thread and restores the host on exit.
   Refusals identify the thread, content view or layer that prevented admission. [Metal provider](KhaozEngine.Gpu.Metal/README.md)
 - Compute dispatches above a backend's workgroup count limit now report the rejected axis and count
@@ -191,12 +211,28 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [#1265](https://github.com/APKiwiOrg/KhaozEngine/issues/1265)
 - Ground-only route following checks the water at the predicted landing. A wading body holds on shore when the
   next step would put it in swimming depth. [#1281](https://github.com/APKiwiOrg/KhaozEngine/issues/1281)
-- Bepu's capsule witness, sweep and support proofs live in an internal geometry layer in `KhaozEngine.Physics`,
-  so a second physics backend can share them. Bepu query results are unchanged. [Physics pipeline](docs/PHYSICS-PIPELINE.md)
-- Hosts can opt into Jolt for 3D rigid bodies and collision queries. Bepu stays the default.
-  An unavailable Jolt runtime raises `PhysicsBackendUnavailableException` with a reason, runtime
-  identifier and ABI details. Product CI qualifies the Jolt CPU library with profiling and debug rendering
-  disabled. [Backend selection](docs/USING-KHAOZENGINE.md#choose-a-physics-backend)
+- The capsule witness, sweep and support proofs live in an internal geometry layer in `KhaozEngine.Physics`, which
+  the Jolt adapter certifies against. [Physics pipeline](docs/PHYSICS-PIPELINE.md)
+- **Breaking.** Jolt is the only 3D physics backend. `KhaozEngine.Physics.Bepu` and its `BepuPhysics` dependency
+  are removed. Reference `KhaozEngine.Physics.Jolt` and create worlds with
+  `JoltPhysicsWorld.Create(JoltWorldOptions.Default)`, which loads the `KhaozEngine.Native` library for the host
+  RID. An unavailable runtime raises `PhysicsBackendUnavailableException` with a reason, runtime identifier and ABI
+  details. The Bepu constructor's `substepCount` and `velocityIterationCount` have no Jolt option, because Jolt runs
+  four collision steps per tick. Product CI qualifies the Jolt CPU library with profiling and debug rendering disabled. The NativeAOT probe
+  publishes the Jolt head only, and the Showcase drops its `--physics` option.
+  [Migrate from Bepu](docs/USING-KHAOZENGINE.md#migrate-from-bepu)
+  [#2046](https://github.com/APKiwiOrg/KhaozEngine/issues/2046)
+- Release test builds require a staged host `khaoz_native` library, and `KE_NATIVE_PHYSICS` is gone. Physics tests
+  construct Jolt and a missing library fails with the typed loader refusal. Cases that must run on every shipping
+  native RID carry `[Trait("Category", "NativePhysics")]`.
+- Jolt support neighborhoods walk the represented triangle index of a selected mesh and skip subtrees proved out of
+  the probe's reach and inside the capture domain, so a small neighborhood on a large mesh completes. Triangles that
+  cannot be proved that way still count against the work budget. The selected meshes may hold up to 65,536
+  represented triangles in total, checked before any index is built.
+  [#2159](https://github.com/APKiwiOrg/KhaozEngine/issues/2159)
+- Jolt certified capsule sweeps admit exact identity boxes by their exact outward enclosure instead of their padded
+  published bounds, so a dense fringe of boxes the query cannot reach no longer exhausts the candidate budget.
+  [#2160](https://github.com/APKiwiOrg/KhaozEngine/issues/2160)
 - Jolt creation reports `PhysicsBackendUnavailableReason.MissingEvidenceRecords` when a native library
   with the matching ABI version fails the probe for required leaf evidence or live origin records.
 - `JoltWorldOptions.Default` reserves 65,536 bodies instead of 4,096, so a tile world that installs one body per
@@ -214,6 +250,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   drift of a shared edge takes the incident triangle most opposed to the ray. Hit points and distances are unchanged,
   and static evidence rays agree. [#2141](https://github.com/APKiwiOrg/KhaozEngine/issues/2141)
   [#2142](https://github.com/APKiwiOrg/KhaozEngine/issues/2142)
+- Jolt static evidence capture scales its geometry work allowance with the requested feature limit, up to the index
+  limit, so a full-world navigation descent capture completes (Grimhollow's Hollowmere has 280,860 static faces).
+  `PhysicsNavDescentEvidenceException` names its reason and status, and `ColumnX` and `ColumnZ` give the failing
+  column. [#2149](https://github.com/APKiwiOrg/KhaozEngine/issues/2149)
 - `khaoz_physics_read` adds `KHAOZ_RECORD_LEAF_EVIDENCE`, `KHAOZ_RECORD_LIVE_LEAF_EVIDENCE`,
   `KHAOZ_RECORD_REBASE_LEAF_EVIDENCE` and `KHAOZ_RECORD_LIVE_ORIGIN`. The leaf selectors return
   `khaoz_leaf_evidence` rows. Rebase preview takes a `khaoz_rebase_evidence` request with the target origin

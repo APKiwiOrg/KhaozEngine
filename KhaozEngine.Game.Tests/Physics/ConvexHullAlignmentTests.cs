@@ -4,10 +4,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-// Regression: a ConvexHullShape static must be BASE-aligned to its pose, not sunk by its centroid.
-// BepuPhysics recenters a ConvexHull on its centre of mass, so a hull added at Pose.At(p) was placed with
-// its CENTROID at p, sinking a base-at-y=0 prop collider ~centroid-height into the ground (the character
-// then sank into rocks). The backend wraps the hull in a base-aligning compound; these tests pin that.
 public class ConvexHullAlignmentTests
 {
     // A tall, off-centre-peaked hull: base at y=0, peak ~y=2 at (0.6, 2, 0). Centroid is well above y=0,

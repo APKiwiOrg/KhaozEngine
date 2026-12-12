@@ -95,7 +95,7 @@ The editor runtime library:
 - Editor cameras: a new fly cam (WASD, right-drag look, wheel speed), the existing orbit
   controller, and a top-down orthographic mode.
 - Picking via the existing `ScreenToRay` plus terrain raymarch and prop AABB tests. No
-  Bepu/physics dependency: the editor must not require native physics.
+  physics backend dependency: the editor must not require native physics.
 - Gizmos (XZ translate constrained to terrain, yaw ring, uniform scale) drawn through the
   `Scene3D` overlay path (`CollisionShapeOverlay` precedent).
 - Undo/redo as a command stack over document mutations. Save validates before writing.

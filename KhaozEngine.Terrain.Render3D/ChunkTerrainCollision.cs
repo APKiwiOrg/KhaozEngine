@@ -4,22 +4,10 @@ using KhaozEngine.Physics;
 
 namespace KhaozEngine.Terrain
 {
-    /// <summary>Render-free helper mirroring <see cref="ChunkStatics"/>/<see cref="ChunkDynamics"/> for the TERRAIN
-    /// SURFACE of a chunk: registers the chunk's collision mesh as one static <see cref="StaticHandle"/> in an
-    /// <see cref="IPhysicsWorld"/> when the chunk streams in and removes it on stream-out. Extracted so the
-    /// lifecycle is headless-testable without a GPU context.
-    /// <para>Memory discipline: the Bepu backend's mesh takes ownership of a <c>BufferPool</c> triangle buffer;
-    /// <see cref="IPhysicsWorld.RemoveStatic"/> disposes it (<c>RecursivelyRemoveAndDispose</c>), so a register on
-    /// load paired with a remove on unload leaves the pool flat across thousands of streaming cycles. The churn
-    /// test pins this against the real backend.</para></summary>
+    /// <summary>Registers and removes collision with the streamed terrain chunk.</summary>
     internal static class ChunkTerrainCollision
     {
-        /// <summary>Build the chunk's surface collision mesh and, if it has any surface triangles, add it as a
-        /// static body at the chunk's REGION ORIGIN. The mesh vertices are chunk-local (a Bepu mesh is not
-        /// recentered, so they are used verbatim) and the pose supplies the placement, which is what keeps every
-        /// triangle test at chunk magnitude however far out the chunk sits. The handle is returned so the caller can
-        /// record it for removal. <paramref name="handle"/> is set and the method returns true when a body was
-        /// added, and it returns false (and sets no handle) for an empty chunk with no surface triangles.</summary>
+        /// <summary>Installs the chunk surface at its region origin in the current physics frame.</summary>
         internal static bool Add(IPhysicsWorld physics, TerrainChunkMesh chunk, out StaticHandle handle)
         {
             if (physics is null) throw new ArgumentNullException(nameof(physics));

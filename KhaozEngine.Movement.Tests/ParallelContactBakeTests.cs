@@ -2,12 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement.Fixtures;
 using KhaozEngine.Tests.Physics;
 using Xunit;
@@ -18,40 +16,35 @@ namespace KhaozEngine.Tests.Movement;
 
 public class ParallelContactBakeTests
 {
-    public static IEnumerable<object[]> Fixtures =>
-        PhysicsBackendWorlds.WithBackends(Hashes.Keys.Select(fixture => new object[] { fixture }));
+    public static IEnumerable<object[]> Fixtures => ContactNavigationBaselineTests.Baselines
+        .Select(row => new object[] { row[0] });
 
-    static Dictionary<string, string> Hashes => ContactNavigationBaselineTests.Baselines
-        .ToDictionary(row => (string)row[0], row => (string)row[1]);
-
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(Fixtures))]
-    public void EveryDegreeMatchesTheSerialBaseline(string fixture, bool candidate)
+    public void EveryDegreeMatchesTheSerialBaseline(string fixture)
     {
-        BaselineBake serial = BuildFixture(fixture, candidate: candidate);
+        BaselineBake serial = BuildFixture(fixture);
         foreach (int degree in new[] { 1, 2, 3, 8 })
-            AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(degree), candidate), candidate);
+            AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(degree)));
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void DegreeAboveTheRowCountMatchesTheBaseline(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void DegreeAboveTheRowCountMatchesTheBaseline()
     {
         const string fixture = "multi-layer-row-bands";
-        BaselineBake serial = BuildFixture(fixture, candidate: candidate);
+        BaselineBake serial = BuildFixture(fixture);
         Assert.True(serial.Bake.GetProfile("player").Space.Layers[0].Height < 16);
-        AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(16), candidate), candidate);
+        AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(16)));
     }
 
-    static void AssertMatchesBaseline(string fixture, BaselineBake serial, BaselineBake parallel, bool candidate)
+    static void AssertMatchesBaseline(string fixture, BaselineBake serial, BaselineBake parallel)
     {
         Assert.Equal(serial.Bake.ProfileNames, parallel.Bake.ProfileNames);
         foreach (string name in serial.Bake.ProfileNames)
             SameGraphBits(serial.Bake.GetProfile(name), parallel.Bake.GetProfile(name));
         AssertFixture(fixture, parallel);
         byte[] bytes = NormalizeFile(parallel);
-        if (candidate) Assert.Equal(NormalizeFile(serial), bytes);
-        else Assert.Equal(Hashes[fixture], Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        Assert.Equal(NormalizeFile(serial), bytes);
     }
 
     [Fact]
@@ -81,8 +74,7 @@ public class ParallelContactBakeTests
 
             int workers = serial.Space.Layers[0].Height;
             Assert.Equal(workers, workerRecorders.Count(recorder => recorder is not null));
-            if (scene.Physics is BepuPhysicsWorld) Assert.True(serialCounts.WorldFormBuilds > 0);
-            else Assert.Equal(0, serialCounts.WorldFormBuilds);
+            Assert.Equal(0, serialCounts.WorldFormBuilds);
             Assert.Equal(0, parallelCounts.WorldFormBuilds);
             Assert.Equal(serialCounts with { PhysicsLeases = 0, MovementLeases = 0, ProducerPins = 0, WorldFormBuilds = 0 },
                 parallelCounts with { PhysicsLeases = 0, MovementLeases = 0, ProducerPins = 0 });

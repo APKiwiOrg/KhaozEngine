@@ -1,0 +1,63 @@
+#include "frame_feature_admission.hpp"
+
+#include "frame_packet.hpp"
+
+#include <array>
+#include <bit>
+
+namespace khaoz::render {
+
+namespace {
+
+constexpr std::array frame_feature_rules{
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_SKY,
+        .implied_by =
+            [](const prepared_frame& frame) noexcept { return frame.post.background == KHAOZ_RENDER_BACKGROUND_SKY; }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_ATMOSPHERE,
+                       .implied_by =
+                           [](const prepared_frame& frame) noexcept {
+                               return frame.post.background == KHAOZ_RENDER_BACKGROUND_ATMOSPHERE;
+                           }},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_LDR,
+        .implied_by =
+            [](const prepared_frame& frame) noexcept { return (frame.post.flags & KHAOZ_RENDER_POST_HDR) == 0; }},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_COLOR_GRADE,
+        .implied_by = [](const prepared_frame& frame) noexcept { return frame.post.grade_strength != 0.0F; }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT,
+                       .implied_by =
+                           [](const prepared_frame& frame) noexcept {
+                               return frame.post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
+                           }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SUPERSAMPLING,
+                       .implied_by =
+                           [](const prepared_frame& frame) noexcept {
+                               return frame.quality.render_scale == KHAOZ_RENDER_SCALE_MATCH_VIEWPORT &&
+                                      (frame.view.internal_width > frame.view.display_width ||
+                                       frame.view.internal_height > frame.view.display_height);
+                           }},
+};
+
+} // namespace
+
+uint32_t first_unported_feature(const prepared_frame& frame, std::span<const frame_feature_rule> rules) noexcept {
+    uint64_t required = frame.required_features;
+    uint64_t supported = 0;
+    for (const auto& rule : rules) {
+        const auto bit = UINT64_C(1) << (static_cast<uint32_t>(rule.feature) - 1U);
+        if (rule.implied_by != nullptr && rule.implied_by(frame))
+            required |= bit;
+        if (!rule.producer.empty())
+            supported |= bit;
+    }
+    const auto unsupported = required & ~supported;
+    return unsupported == 0 ? 0 : static_cast<uint32_t>(std::countr_zero(unsupported) + 1);
+}
+
+uint32_t prepared_frame::first_unported_feature() const noexcept {
+    return render::first_unported_feature(*this, frame_feature_rules);
+}
+
+} // namespace khaoz::render

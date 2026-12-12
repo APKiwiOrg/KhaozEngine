@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 [Trait("Issue", "2086")]
 public sealed class JoltStaticEvidenceAllocationTests
 {
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData("empty", 0)]
     [InlineData("mesh", 2)]
     [InlineData("box", 6)]
@@ -59,7 +59,7 @@ public sealed class JoltStaticEvidenceAllocationTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void SmallerCaptureMatchesColdPayloadAfterAThrow(bool reentrant)

@@ -35,7 +35,6 @@ internal static partial class SupportQueryDiagnostics
     [ThreadStatic] static SupportGroundObservation t_ground;
     [ThreadStatic] static Action<SupportFindObservation>? t_find;
     [ThreadStatic] static SupportRouteCounts t_routes;
-    [ThreadStatic] static Action<SupportCurvedWorkObservation>? t_curvedWork;
 
     [ThreadStatic] static string? t_measurementLabel;
     [ThreadStatic] static bool t_hasCompleteLifetimes;
@@ -47,11 +46,6 @@ internal static partial class SupportQueryDiagnostics
     internal static void ObserveFind(in SupportFindObservation observation)
     {
         if (t_enabled) t_find?.Invoke(observation);
-    }
-    internal static void SetCurvedWorkObserver(Action<SupportCurvedWorkObservation>? observer) => t_curvedWork = observer;
-    internal static void ObserveCurvedWork(in SupportCurvedWorkObservation observation)
-    {
-        if (t_enabled) t_curvedWork?.Invoke(observation);
     }
     internal static void MediumRetryMaximum(int count)
     {
@@ -95,19 +89,19 @@ internal static partial class SupportQueryDiagnostics
     /// <summary>Every thread-local counter, observation and callback of one thread.</summary>
     internal readonly record struct ThreadState(bool Enabled, long[]? Counts, Action? Begin, Action? End,
         SupportGroundObservation Ground, Action<SupportFindObservation>? Find, SupportRouteCounts Routes,
-        Action<SupportCurvedWorkObservation>? CurvedWork = null, SupportProofReuseRetention Retention = default,
+        SupportProofReuseRetention Retention = default,
         string? MeasurementLabel = null, bool HasCompleteLifetimes = true)
     {
         /// <summary>An empty recorder with the given enablement and no callbacks.</summary>
         internal static ThreadState Fresh(bool enabled) =>
-            new(enabled, enabled ? new long[CounterCount] : null, null, null, default, null, default, null,
+            new(enabled, enabled ? new long[CounterCount] : null, null, null, default, null, default,
                 new(t_retention.Keys, t_retention.Bytes, 0, 0), null, t_retention.Keys == 0 && t_retention.Bytes == 0);
     }
 
     /// <summary>Installs <paramref name="next"/> on this thread and returns the state it replaced.</summary>
     internal static ThreadState Exchange(in ThreadState next)
     {
-        var prior = new ThreadState(t_enabled, t_counts, t_begin, t_end, t_ground, t_find, t_routes, t_curvedWork, t_retention,
+        var prior = new ThreadState(t_enabled, t_counts, t_begin, t_end, t_ground, t_find, t_routes, t_retention,
             t_measurementLabel, t_hasCompleteLifetimes);
         t_enabled = next.Enabled;
         t_counts = next.Counts;
@@ -115,7 +109,6 @@ internal static partial class SupportQueryDiagnostics
         t_end = next.End;
         t_ground = next.Ground;
         t_find = next.Find;
-        t_curvedWork = next.CurvedWork;
         t_routes = next.Routes;
         t_retention = next.Retention;
         t_measurementLabel = next.MeasurementLabel;

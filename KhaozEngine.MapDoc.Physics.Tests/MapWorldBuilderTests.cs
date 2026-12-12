@@ -151,6 +151,39 @@ public class MapWorldBuilderTests
     }
 
     [Fact]
+    [Trait("Category", "NativePhysics")]
+    [Trait("Issue", "2131")]
+    public void LegacyTerrainSupport_PinsGroundSnappedColliderPose()
+    {
+        const uint ridgeSampleZBits = 0x3B7F7FFBu;
+        // The legacy ridge exponential rounds differently in the macOS math library.
+        uint expectedYBits = OperatingSystem.IsMacOS() ? 0x3F7FFF80u : 0x3F7FFF81u;
+        var fixture = NativeWorldFixtures.LegacyCrate();
+        var placement = Assert.Single(fixture.Document.Placements);
+        placement.Y = null;
+        placement.Z = BitConverter.UInt32BitsToSingle(ridgeSampleZBits);
+        fixture.Document.Terrain.GentleAmplitude = 0f;
+        fixture.Document.Terrain.Features.Add(new RidgeFeatureDoc { Height = 1f, Width = 1f });
+        var field = MapRuntime.BuildField(fixture.Document, MapDocRegistry.CreateDefault());
+
+        var world = MapWorldBuilder.Build(fixture.Document, fixture.Assets, NativeWorldFixtures.Options() with
+        {
+            Resolve = NativeWorldFixtures.LegacyResolveOptions,
+            LegacySupportHeight = field.SampleHeight,
+        });
+
+        var collider = Assert.Single(world.Statics);
+        Assert.Equal(MapStaticKind.Placement, collider.Kind);
+        Assert.Equal("crate", collider.OwnerId);
+        Assert.Equal(0u, BitConverter.SingleToUInt32Bits(collider.Position.X));
+        Assert.Equal(expectedYBits, BitConverter.SingleToUInt32Bits(collider.Position.Y));
+        Assert.Equal(ridgeSampleZBits, BitConverter.SingleToUInt32Bits(collider.Position.Z));
+        Assert.Equal((0u, 0u, 0u, 0x3F800000u),
+            (BitConverter.SingleToUInt32Bits(collider.Orientation.X), BitConverter.SingleToUInt32Bits(collider.Orientation.Y),
+                BitConverter.SingleToUInt32Bits(collider.Orientation.Z), BitConverter.SingleToUInt32Bits(collider.Orientation.W)));
+    }
+
+    [Fact]
     public void LegacyWorld_KeepsAnalyticTerrainAndIdentifiesItsSculpt()
     {
         Func<float, float, float> height = (_, _) => 0f;

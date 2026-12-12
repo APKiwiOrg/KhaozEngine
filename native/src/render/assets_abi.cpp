@@ -1,0 +1,129 @@
+#include "abi/abi_guard.hpp"
+#include "asset_failure.hpp"
+#include "gfx/error.hpp"
+#include "renderer_state.hpp"
+
+namespace {
+using namespace khaoz::render;
+
+khaoz_status fail(khaoz_render_refusal* refusal, khaoz_render_refusal details, const asset_failure& error) {
+    details.reason = error.reason;
+    details.expected = error.values.expected;
+    details.actual = error.values.actual;
+    details.block_index = error.values.field;
+    if (refusal != nullptr)
+        *refusal = details;
+    khaoz::abi::set_last_error(error.what());
+    return error.status;
+}
+
+struct asset_request {
+    khaoz_renderer_token renderer;
+    uint32_t kind;
+};
+
+template <class Action> khaoz_status with_assets(asset_request request, khaoz_render_refusal* refusal, Action action) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        if (refusal != nullptr)
+            *refusal = {};
+        renderer_state* state{};
+        if (const auto status = resolve_renderer(request.renderer, state, refusal); status != KHAOZ_OK)
+            return status;
+        khaoz_render_refusal details{};
+        details.renderer = request.renderer;
+        details.device = state->gpu.borrow().id();
+        details.block_kind = request.kind;
+        try {
+            action(state->assets);
+            return KHAOZ_OK;
+        } catch (const asset_failure& error) {
+            return fail(refusal, details, error);
+        } catch (const gfx::error& error) {
+            details.descriptor_value = error.refusal.reason;
+            return fail(
+                refusal, details,
+                {KHAOZ_ERROR_FAULTED, KHAOZ_ASSETS_REASON_GPU_FAILURE, "The GPU refused a renderer asset operation"});
+        } catch (const std::bad_alloc&) {
+            return fail(refusal, details,
+                        {KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_ASSETS_REASON_HOST_ALLOCATION,
+                         "The renderer could not allocate an asset or its token"});
+        }
+    });
+}
+
+khaoz_status output_required(khaoz_renderer_token renderer, khaoz_render_refusal* refusal) {
+    if (refusal != nullptr) {
+        *refusal = {};
+        refusal->renderer = renderer;
+        refusal->reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED;
+    }
+    khaoz::abi::set_last_error("A renderer asset output pointer is required");
+    return KHAOZ_ERROR_INVALID_ARGUMENT;
+}
+
+template <class Desc>
+khaoz_status create(khaoz_renderer_token renderer, khaoz_assets_kind kind, const Desc* desc, resource_token* output,
+                    khaoz_render_refusal* refusal, resource_token (asset_store::*operation)(const Desc&)) {
+    if (output == nullptr)
+        return output_required(renderer, refusal);
+    *output = 0;
+    return with_assets({renderer, static_cast<uint32_t>(kind)}, refusal, [&](asset_store& assets) {
+        if (desc == nullptr || desc->size != sizeof(Desc))
+            throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
+                                KHAOZ_ASSETS_REASON_DESCRIPTOR_SIZE,
+                                "Unexpected renderer asset descriptor size",
+                                {sizeof(Desc), desc == nullptr ? 0 : desc->size}};
+        if (desc->version != KHAOZ_ASSETS_DESCRIPTOR_VERSION)
+            throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
+                                KHAOZ_ASSETS_REASON_DESCRIPTOR_VERSION,
+                                "Unsupported renderer asset descriptor version",
+                                {KHAOZ_ASSETS_DESCRIPTOR_VERSION, desc->version}};
+        *output = (assets.*operation)(*desc);
+    });
+}
+} // namespace
+
+khaoz_status KHAOZ_CALL khaoz_assets_texture_create(khaoz_renderer_token renderer,
+                                                    const khaoz_assets_texture_desc* desc,
+                                                    khaoz_render_resource_token* texture,
+                                                    khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_TEXTURE, desc, texture, refusal, &asset_store::create_texture);
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_material_create(khaoz_renderer_token renderer,
+                                                     const khaoz_assets_material_desc* desc,
+                                                     khaoz_render_resource_token* material,
+                                                     khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_MATERIAL, desc, material, refusal, &asset_store::create_material);
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_mesh_create(khaoz_renderer_token renderer, const khaoz_assets_mesh_desc* desc,
+                                                 khaoz_render_resource_token* mesh, khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_MESH, desc, mesh, refusal, &asset_store::create_mesh);
+}
+
+// The public C ABI fixes the argument order and representation.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_set_anisotropy(khaoz_renderer_token renderer, int32_t requested,
+                                                    khaoz_render_resource_token* retired,
+                                                    khaoz_render_refusal* refusal) {
+    if (retired == nullptr)
+        return output_required(renderer, refusal);
+    *retired = 0;
+    return with_assets({renderer, KHAOZ_ASSETS_SAMPLING_RETIREMENT}, refusal,
+                       [&](asset_store& assets) { *retired = assets.set_anisotropy(requested); });
+}
+
+// The public C ABI fixes the argument order and representation.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_mesh_unpublish(khaoz_renderer_token renderer, khaoz_render_resource_token mesh,
+                                                    khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_MESH}, refusal,
+                       [&](asset_store& assets) { assets.unpublish_mesh(mesh); });
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer, khaoz_render_resource_token resource,
+                                             khaoz_render_refusal* refusal) {
+    return with_assets({renderer, khaoz::render::asset_kind(resource)}, refusal,
+                       [&](asset_store& assets) { assets.release(resource); });
+}

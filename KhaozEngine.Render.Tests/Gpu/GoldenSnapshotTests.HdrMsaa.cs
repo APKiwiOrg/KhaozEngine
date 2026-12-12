@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.Gpu
             int samples = 0;
             MeshHandle cube = default, sphere = default;
 
-            Render3DSnapshot.CaptureSequence(W, H,
+            Capture3DSequence(W, H,
                 setup: scene =>
                 {
                     rendered = scene;

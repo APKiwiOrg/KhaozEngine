@@ -3707,7 +3707,8 @@ that is routinely edited to match reality stops being a gate.
 re-binds every vertex stream on every draw (2.1). The native backend binds a stream only when it changed, so
 its per-draw marginal is strictly lower, and the budget test freezes the LOWER number.
 
-**CI (M-T6), and the cost conversation has changed twice in this program's life.** A `metal-native` matrix leg
+**CI at the initial rollout (M-T6).** For the current landing tier, see the
+[GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml). The design started with a `metal-native` matrix leg
 on hosted `macos-26` with `KE_GRAPHICS_BACKEND=metal-native`, `KE_GPU_TESTS=1`, `KE_METAL_REQUIRED=1` and
 `MTL_DEBUG_LAYER=1`, running the FULL suite on every trigger, matching the incumbent Metal leg's
 `fullSuite: always` tier exactly. It is a GUEST in the `metal` family, so `KE_UPDATE_GOLDENS` stays empty on it
@@ -3772,21 +3773,13 @@ run the suite again after standing the last one down. #621 is that lesson arrivi
 arming the layer on the INCUMBENT, where the first three had already been stood down, and it cost a bisection
 rather than a reading because nothing in the abort names a test.
 
-**Tier two costs a second thing M-T7 does not mention, and it is not validation errors: it moves TIMING and it
-forbids a capture.** Two rows fell out of the first armed deep-tier run and neither is a defect.
+The counter wiring test in `MetalCountersAndHeaderGpuTests` holds command completion on a shared event until
+the uniform ring wraps and starts its segment wait. The device write defers patches across that same held
+submission window, so the backpressure and deferral counters have discriminating values under every tier.
 
-- `MetalCountersAndHeaderGpuTests` provokes a CPU-versus-GPU race on purpose, because the four identity
-  assertions on the backpressure pair only discriminate once that pair has MOVED. Under in-shader bounds
-  checking, 512 recordings never make a single claim wait: the GPU retires every buffer before the CPU wraps
-  onto its segment. The row then fails on its own provocation rather than on the wiring it exists to check,
-  which is the least useful shape a failure can take, so it stands down for the shader rung alone and runs on
-  every other trigger.
-- **A GPU-trace capture and in-shader validation cannot share a process**, which is measured here and is not
-  written down anywhere Apple says so. With `MTL_CAPTURE_ENABLED=1` alone, and with it beside
-  `MTL_DEBUG_LAYER=1`, `startCapture` succeeds and the bundle is written. Add `MTL_SHADER_VALIDATION=1` and
-  `MTLCaptureManager` still reports the GPU-trace destination as SUPPORTED while `startCapture` returns false,
-  which is exactly the guard-versus-start disagreement that row's assertion exists to catch, fired by a
-  platform fact.
+**A GPU-trace capture and in-shader validation cannot share a process.** With `MTL_CAPTURE_ENABLED=1` alone or
+with `MTL_DEBUG_LAYER=1`, `startCapture` writes the bundle. Adding `MTL_SHADER_VALIDATION=1` leaves
+`MTLCaptureManager` reporting the GPU-trace destination as supported, but `startCapture` returns false.
 
 **So the capture variable's trigger is the INVERSE of tier two's rather than the same one**, which also
 corrects the reason row 16 gave for restricting it: cost. There is none to speak of. The full assembly runs
@@ -3869,10 +3862,9 @@ measurement rather than the defect**: a suite with one systemic failure reports 
 only becomes visible once the first is removed or routed around, which is an argument for running a broken
 suite a second way rather than fixing it once and believing the number.
 
-**The naming contract is load-bearing and unchanged.** `cross-platform-gpu.yml` selects golden-only tiers with
-`--filter FullyQualifiedName~Golden`. The Metal legs run the full suite on every trigger so the filter does not
-bind for them, and every device-free test above deliberately does NOT carry the substring so it runs on the
-cheap legs rather than inside the golden filter.
+**The naming contract controls golden-only coverage.** The device-free tests above have no `Golden`
+suffix and run on the full-suite tiers. See the
+[GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) for the current filters.
 
 ---
 

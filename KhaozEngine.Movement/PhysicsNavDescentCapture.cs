@@ -136,117 +136,8 @@ internal static class PhysicsNavDescentCapture
         {
             for (int x = 0; x < width; x++)
             {
-                int cell = z * width + x;
-                starts[cell] = refs.Count;
-                double left = options.MinX + x * (double)options.CellSize, bottom = options.MinZ + z * (double)options.CellSize;
-                if (left + options.CellSize > options.MaxX || bottom + options.CellSize > options.MaxZ)
-                { coverage[cell] = DescentCoverage.OutOfBounds; continue; }
-                coverage[cell] = DescentCoverage.Complete;
-                ReadOnlySpan<int> candidates = index.Query(left, bottom, left + options.CellSize, bottom + options.CellSize);
-                foreach (int f in candidates)
-                {
-                    var face = faces[f];
-                    if (face.Points.Length < 3)
-                    {
-                        double extent = face.Radius + face.HalfLength;
-                        if (face.Pose.Position.X + extent >= left && face.Pose.Position.X - extent <= left + options.CellSize &&
-                            face.Pose.Position.Z + extent >= bottom && face.Pose.Position.Z - extent <= bottom + options.CellSize)
-                            AddReference(starts[cell], f, bake.Classifier(face.Pose.Position));
-                        continue;
-                    }
-                    var clipped = DescentGeometry.Cell(face.Points, left, bottom, options.CellSize);
-                    if (DescentGeometry.Area2(clipped).Sign == 0)
-                    {
-                        double minX = double.PositiveInfinity, maxX = double.NegativeInfinity, minZ = minX, maxZ = maxX;
-                        foreach (var p in face.Points) { minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X); minZ = Math.Min(minZ, p.Z); maxZ = Math.Max(maxZ, p.Z); }
-                        if (!face.Analytic && minX <= left + options.CellSize && maxX >= left && minZ <= bottom + options.CellSize && maxZ >= bottom)
-                            AddReference(starts[cell], f, bake.Classifier(new((float)face.Points[0].X, (float)face.Points[0].Y, (float)face.Points[0].Z)));
-                        continue;
-                    }
-                    var point = clipped[0];
-                    if (face.Normal.Y != 0)
-                    {
-                        DescentNumber cx = default, cz = default;
-                        foreach (var p in clipped) { cx += p.X; cz += p.Z; }
-                        point = new(cx / new DescentNumber(clipped.Count), cz / new DescentNumber(clipped.Count));
-                    }
-                    double y = face.Normal.Y == 0 ? face.Points[0].Y : DescentGeometry.Height(face.Points, point).Value;
-                    AddReference(starts[cell], f, bake.Classifier(new((float)point.X.Value, (float)y, (float)point.Z.Value)));
-                    if (!mixed && refs.Count > options.MaxLayerCells) throw Refuse(PhysicsNavDescentEvidenceReason.CapacityExceeded);
-                }
-                if (!mixed && refs.Count > options.MaxLayerCells) throw Refuse(PhysicsNavDescentEvidenceReason.CapacityExceeded);
-                if (refs.Count == starts[cell]) coverage[cell] = DescentCoverage.KnownEmpty;
-                observer.Hits.Clear();
-                float ax = options.MinX + (x + 0.5f) * options.CellSize, az = options.MinZ + (z + 0.5f) * options.CellSize;
-                int count = probe.Sample(ax - lease.Origin.X, az - lease.Origin.Z, output);
-                var originals = bake.Columns.GetColumn(x, z);
-                if (count != originals.Length) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
-                for (int ordinal = 0; ordinal < count; ordinal++)
-                {
-                    int bits = BitConverter.SingleToInt32Bits(originals[ordinal].Height);
-                    if (bits != BitConverter.SingleToInt32Bits(output[ordinal].Height + lease.Origin.Y))
-                        throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
-                    var hits = observer.Hits.Where(h => BitConverter.SingleToInt32Bits(h.Result.Point.Y + lease.Origin.Y) == bits && h.Result.Distance > 0).ToArray();
-                    if (hits.Length != 1 || hits[0].Result.Body is not { } body) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
-                    var hit = hits[0];
-                    bool hasFeature = mixed && hit.Feature >= 0;
-                    if (hasFeature && hit.Leaf < 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
-                    int selected = -1;
-                    if (!hasFeature && rayAddresses.TryGetValue((body, hit.Leaf, -1), out int primitive))
-                    {
-                        if (primitive < 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
-                        raw.Add(new(x, z, ordinal, bits, primitive));
-                        continue;
-                    }
-                    DescentNumber witnessHeight = default;
-                    var axis = new Vector2(hit.Result.Point.X + lease.Origin.X, hit.Result.Point.Z + lease.Origin.Z);
-                    // Float anchors can leave the double cell bounds, and rebasing can shift the returned ray axis.
-                    candidates = index.Query(axis.X, axis.Y, axis.X, axis.Y);
-                    if (hasFeature)
-                    {
-                        if (!rayAddresses.TryGetValue((body, hit.Leaf, hit.Feature), out selected) ||
-                            selected < 0 || faces[selected].Normal.Y <= 0)
-                            throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
-                        witnessHeight = DescentGeometry.Height(faces[selected].Points, new(axis.X, axis.Y));
-                    }
-                    else
-                    {
-                        foreach (int f in candidates)
-                        {
-                            var face = faces[f];
-                            if (observed[f].Static != body || hit.Leaf >= 0 && observed[f].Address.Leaf != hit.Leaf ||
-                                face.Normal.Y <= 0 || !DescentGeometry.Contains(face.Points, axis.X, axis.Y)) continue;
-                            var y = DescentGeometry.Height(face.Points, new(axis.X, axis.Y));
-                            bool mixedTriangle = mixed && face.Kind == PhysicsEvidenceKind.Triangle;
-                            if (mixedTriangle ? !InsideCast(hit, lease.Origin.Y, y) : y > new DescentNumber(hit.Origin.Y + lease.Origin.Y))
-                                continue;
-                            if (selected >= 0 && mixed && (mixedTriangle || faces[selected].Kind == PhysicsEvidenceKind.Triangle))
-                                throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
-                            if (selected < 0 || y > witnessHeight) { selected = f; witnessHeight = y; }
-                        }
-                        if (selected < 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
-                    }
-                    incident.Clear();
-                    foreach (int f in candidates)
-                    {
-                        if (faces[f].Normal.Y <= 0 || !DescentGeometry.Contains(faces[f].Points, axis.X, axis.Y)) continue;
-                        var sameHeight = DescentGeometry.Height(faces[f].Points, new(axis.X, axis.Y));
-                        if (sameHeight.CompareTo(witnessHeight) != 0) continue;
-                        incident.Add(f);
-                    }
-                    // The backend can select a boundary triangle just outside exact containment at the rounded ray point.
-                    if (hasFeature && !incident.Contains(selected)) incident.Add(selected);
-                    MovementSurfaceFeatureKey? canonicalKey = null;
-                    if (paths is not null && faces[selected].Analytic)
-                    {
-                        var (key, address) = paths.Select(faces, authored!, incident, axis, index, maximumAudit);
-                        int canonical = incident.FindIndex(f => DescentPathCandidateCapture.SameAddress(observed[f].Address, address));
-                        if (canonical >= 0) selected = incident[canonical];
-                        else canonicalKey = key;
-                    }
-                    else selected = DescentIncidentFan.Select(faces, incident, source, axis);
-                    raw.Add(new(x, z, ordinal, bits, selected) { CanonicalKey = canonicalKey });
-                }
+                try { CaptureColumn(x, z); }
+                catch (PhysicsNavDescentEvidenceException failure) { throw failure.AtColumn(x, z); }
             }
             hooks?.Progress?.Invoke(ContactTerrainCaptureStage.Columns, z + 1, height);
         }
@@ -258,6 +149,121 @@ internal static class PhysicsNavDescentCapture
         hooks?.Progress?.Invoke(ContactTerrainCaptureStage.Adjacency, faces.Length, faces.Length);
         lease.AssertCurrent();
         return evidence;
+
+        void CaptureColumn(int x, int z)
+        {
+            int cell = z * width + x;
+            starts[cell] = refs.Count;
+            double left = options.MinX + x * (double)options.CellSize, bottom = options.MinZ + z * (double)options.CellSize;
+            if (left + options.CellSize > options.MaxX || bottom + options.CellSize > options.MaxZ)
+            { coverage[cell] = DescentCoverage.OutOfBounds; return; }
+            coverage[cell] = DescentCoverage.Complete;
+            ReadOnlySpan<int> candidates = index.Query(left, bottom, left + options.CellSize, bottom + options.CellSize);
+            foreach (int f in candidates)
+            {
+                var face = faces[f];
+                if (face.Points.Length < 3)
+                {
+                    double extent = face.Radius + face.HalfLength;
+                    if (face.Pose.Position.X + extent >= left && face.Pose.Position.X - extent <= left + options.CellSize &&
+                        face.Pose.Position.Z + extent >= bottom && face.Pose.Position.Z - extent <= bottom + options.CellSize)
+                        AddReference(starts[cell], f, bake.Classifier(face.Pose.Position));
+                    continue;
+                }
+                var clipped = DescentGeometry.Cell(face.Points, left, bottom, options.CellSize);
+                if (DescentGeometry.Area2(clipped).Sign == 0)
+                {
+                    double minX = double.PositiveInfinity, maxX = double.NegativeInfinity, minZ = minX, maxZ = maxX;
+                    foreach (var p in face.Points) { minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X); minZ = Math.Min(minZ, p.Z); maxZ = Math.Max(maxZ, p.Z); }
+                    if (!face.Analytic && minX <= left + options.CellSize && maxX >= left && minZ <= bottom + options.CellSize && maxZ >= bottom)
+                        AddReference(starts[cell], f, bake.Classifier(new((float)face.Points[0].X, (float)face.Points[0].Y, (float)face.Points[0].Z)));
+                    continue;
+                }
+                var point = clipped[0];
+                if (face.Normal.Y != 0)
+                {
+                    DescentNumber cx = default, cz = default;
+                    foreach (var p in clipped) { cx += p.X; cz += p.Z; }
+                    point = new(cx / new DescentNumber(clipped.Count), cz / new DescentNumber(clipped.Count));
+                }
+                double y = face.Normal.Y == 0 ? face.Points[0].Y : DescentGeometry.Height(face.Points, point).Value;
+                AddReference(starts[cell], f, bake.Classifier(new((float)point.X.Value, (float)y, (float)point.Z.Value)));
+                if (!mixed && refs.Count > options.MaxLayerCells) throw Refuse(PhysicsNavDescentEvidenceReason.CapacityExceeded);
+            }
+            if (!mixed && refs.Count > options.MaxLayerCells) throw Refuse(PhysicsNavDescentEvidenceReason.CapacityExceeded);
+            if (refs.Count == starts[cell]) coverage[cell] = DescentCoverage.KnownEmpty;
+            observer.Hits.Clear();
+            float ax = options.MinX + (x + 0.5f) * options.CellSize, az = options.MinZ + (z + 0.5f) * options.CellSize;
+            int count = probe.Sample(ax - lease.Origin.X, az - lease.Origin.Z, output);
+            var originals = bake.Columns.GetColumn(x, z);
+            if (count != originals.Length) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+            for (int ordinal = 0; ordinal < count; ordinal++)
+            {
+                int bits = BitConverter.SingleToInt32Bits(originals[ordinal].Height);
+                if (bits != BitConverter.SingleToInt32Bits(output[ordinal].Height + lease.Origin.Y))
+                    throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                var hits = observer.Hits.Where(h => BitConverter.SingleToInt32Bits(h.Result.Point.Y + lease.Origin.Y) == bits && h.Result.Distance > 0).ToArray();
+                if (hits.Length != 1 || hits[0].Result.Body is not { } body) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                var hit = hits[0];
+                bool hasFeature = mixed && hit.Feature >= 0;
+                if (hasFeature && hit.Leaf < 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                int selected = -1;
+                if (!hasFeature && rayAddresses.TryGetValue((body, hit.Leaf, -1), out int primitive))
+                {
+                    if (primitive < 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                    raw.Add(new(x, z, ordinal, bits, primitive));
+                    continue;
+                }
+                DescentNumber witnessHeight = default;
+                var axis = new Vector2(hit.Result.Point.X + lease.Origin.X, hit.Result.Point.Z + lease.Origin.Z);
+                // Float anchors can leave the double cell bounds, and rebasing can shift the returned ray axis.
+                candidates = index.Query(axis.X, axis.Y, axis.X, axis.Y);
+                if (hasFeature)
+                {
+                    if (!rayAddresses.TryGetValue((body, hit.Leaf, hit.Feature), out selected) ||
+                        selected < 0 || faces[selected].Normal.Y <= 0)
+                        throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                    witnessHeight = DescentGeometry.Height(faces[selected].Points, new(axis.X, axis.Y));
+                }
+                else
+                {
+                    foreach (int f in candidates)
+                    {
+                        var face = faces[f];
+                        if (observed[f].Static != body || hit.Leaf >= 0 && observed[f].Address.Leaf != hit.Leaf ||
+                            face.Normal.Y <= 0 || !DescentGeometry.Contains(face.Points, axis.X, axis.Y)) continue;
+                        var y = DescentGeometry.Height(face.Points, new(axis.X, axis.Y));
+                        bool mixedTriangle = mixed && face.Kind == PhysicsEvidenceKind.Triangle;
+                        if (mixedTriangle ? !InsideCast(hit, lease.Origin.Y, y) : y > new DescentNumber(hit.Origin.Y + lease.Origin.Y))
+                            continue;
+                        if (selected >= 0 && mixed && (mixedTriangle || faces[selected].Kind == PhysicsEvidenceKind.Triangle))
+                            throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                        if (selected < 0 || y > witnessHeight) { selected = f; witnessHeight = y; }
+                    }
+                    if (selected < 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                }
+                incident.Clear();
+                foreach (int f in candidates)
+                {
+                    if (faces[f].Normal.Y <= 0 || !DescentGeometry.Contains(faces[f].Points, axis.X, axis.Y)) continue;
+                    var sameHeight = DescentGeometry.Height(faces[f].Points, new(axis.X, axis.Y));
+                    if (sameHeight.CompareTo(witnessHeight) != 0) continue;
+                    incident.Add(f);
+                }
+                // The backend can select a boundary triangle just outside exact containment at the rounded ray point.
+                if (hasFeature && !incident.Contains(selected)) incident.Add(selected);
+                MovementSurfaceFeatureKey? canonicalKey = null;
+                if (paths is not null && faces[selected].Analytic)
+                {
+                    var (key, address) = paths.Select(faces, authored!, incident, axis, index, maximumAudit);
+                    int canonical = incident.FindIndex(f => DescentPathCandidateCapture.SameAddress(observed[f].Address, address));
+                    if (canonical >= 0) selected = incident[canonical];
+                    else canonicalKey = key;
+                }
+                else selected = DescentIncidentFan.Select(faces, incident, source, axis);
+                raw.Add(new(x, z, ordinal, bits, selected) { CanonicalKey = canonicalKey });
+            }
+        }
     }
 
     static bool InsideCast(PhysicsColumnEvidenceProbe.Hit hit, float originY, DescentNumber y)

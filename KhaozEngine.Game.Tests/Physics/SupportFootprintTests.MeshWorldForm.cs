@@ -1,11 +1,9 @@
 using System;
-using System.Collections;
 using System.Linq;
 using System.Numerics;
-using System.Threading;
+using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
@@ -13,167 +11,6 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    [Fact]
-    public void WarmMeshFindCapturesNoTriangles()
-    {
-        using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat mesh"));
-        using IPhysicsQueryLease lease = scene.AcquireLease();
-        SupportQueryDiagnostics.Reset();
-        scene.Find(lease);
-        SupportQueryCounts cold = SupportQueryDiagnostics.Snapshot();
-        Assert.Equal(2, cold.WorldFormBuilds);
-        Assert.Equal(2, cold.MeshTriangleCaptures);
-        SupportQueryDiagnostics.Reset();
-        scene.Find(lease);
-        SupportQueryCounts warm = SupportQueryDiagnostics.Snapshot();
-        Assert.Equal(0, warm.MeshTriangleCaptures);
-        Assert.Equal(cold with { WorldFormBuilds = 0, MeshTriangleCaptures = 0 }, warm);
-        long bytes = AllocationMeasurement.Measure(nameof(WarmMeshFindCapturesNoTriangles), () => scene.Find(lease));
-        Assert.Equal(0, bytes);
-        SupportQueryDiagnostics.Reset();
-        using (SupportReferenceEvaluation.Begin()) scene.Find(lease);
-        Assert.Equal(2, SupportQueryDiagnostics.Snapshot().MeshTriangleCaptures);
-        Assert.Equal(0, SupportQueryDiagnostics.Snapshot().WorldFormBuilds);
-    }
-
-    [Theory]
-    [InlineData(0.1f, 0.2f)]
-    [InlineData(-0.1f, 0.2f)]
-    public void WarmMeshFindAcrossACoplanarNeighbourAllocatesNothing(float x, float z)
-    {
-        using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat mesh"));
-        using IPhysicsQueryLease lease = scene.AcquireLease();
-        var query = new FootSupportQuery(new(x, z), 0, 0.2f, 0.4f, 0.4f, MathF.Cos(MathF.PI / 4));
-        SupportSample expected = SupportFootprintEquivalence.AssertMatchesReference(
-            () => FootSupport.Find(null, scene.Target, lease, query));
-        FootSupport.Find(null, scene.Target, lease, query);
-        SupportQueryDiagnostics.Reset();
-        SupportSample warm = default;
-        long bytes = AllocationMeasurement.Measure(nameof(WarmMeshFindAcrossACoplanarNeighbourAllocatesNothing), () =>
-            warm = FootSupport.Find(null, scene.Target, lease, query));
-        Assert.Equal(expected, warm);
-        Assert.Equal(0, bytes);
-        Assert.Equal(0, SupportQueryDiagnostics.Snapshot().MeshTriangleCaptures);
-        Assert.Equal(0, SupportQueryDiagnostics.Snapshot().WorldFormBuilds);
-    }
-
-    [Fact]
-    public void MeshWorldFormMatchesReferenceOnEveryCostScene()
-    {
-        using var counters = new WorldFormCounters();
-        long meshBuilds = 0;
-        foreach (var row in CostRows())
-        {
-            using var scene = new WorldFormScene(row);
-            scene.Checked($"{row.Name} cold", out long builds);
-            if (row.Name == "flat mesh") meshBuilds += builds;
-            scene.Checked($"{row.Name} warm", out _);
-            scene.CheckedFootprint($"{row.Name} raw");
-            if (row.Name.StartsWith("flat ", StringComparison.Ordinal) ||
-                row.Name.StartsWith("stairs ", StringComparison.Ordinal))
-                scene.CheckedSubstep($"{row.Name} substep");
-        }
-        Assert.Equal(2, meshBuilds);
-    }
-
-    [Fact]
-    public void ChangedMeshPoseRebuildsTheForm()
-    {
-        using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat mesh"));
-        var before = scene.Checked("mesh before", out _);
-        scene.World.Rebase(new(0, 0.125f, 0));
-        var after = scene.Checked("mesh moved", out long builds);
-        Assert.Equal(2, builds);
-        Assert.Equal(before.Height - 0.125f, after.Height);
-        scene.Checked("mesh moved warm", out builds);
-        Assert.Equal(0, builds);
-    }
-
-    [Fact]
-    public void MeshWorldFormStaysWithinCapacity()
-    {
-        using var counters = new WorldFormCounters();
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        int patches = InstalledSupportMeshWorldCache.PerStaticTriangleCapacity / 2 + 1;
-        var vertices = new Vector3[patches * 4];
-        var indices = new int[patches * 6];
-        for (int patch = 0; patch < patches; patch++)
-        {
-            vertices[patch * 4] = new(patch - 0.3f, 0, -0.3f);
-            vertices[patch * 4 + 1] = new(patch - 0.3f, 0, 0.3f);
-            vertices[patch * 4 + 2] = new(patch + 0.3f, 0, 0.3f);
-            vertices[patch * 4 + 3] = new(patch + 0.3f, 0, -0.3f);
-            new[] { 0, 2, 1, 0, 3, 2 }.Select(i => i + patch * 4).ToArray().CopyTo(indices, patch * 6);
-        }
-        int staticCount = InstalledSupportMeshWorldCache.GlobalTriangleCapacity /
-            InstalledSupportMeshWorldCache.PerStaticTriangleCapacity + 1;
-        StaticHandle[] owners = [.. Enumerable.Range(0, staticCount)
-            .Select(slot => world.AddStatic(new TriangleMeshShape(vertices, indices), Pose.At(new(0, 0, slot * 4))))];
-        InstalledSupportMeshWorldCache cache = MeshForms(world);
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        int maximum = 0;
-        for (int slot = 0; slot < owners.Length; slot++)
-        {
-            for (int patch = 0; patch < patches; patch++)
-            {
-                MeshFind(world, lease, new(patch, slot * 4));
-                Assert.InRange(cache.TriangleCountFor(owners[slot]), 1,
-                    InstalledSupportMeshWorldCache.PerStaticTriangleCapacity);
-                maximum = Math.Max(maximum, cache.TriangleCount);
-                Assert.InRange(cache.TriangleCount, 1, InstalledSupportMeshWorldCache.GlobalTriangleCapacity);
-            }
-            Assert.Equal(InstalledSupportMeshWorldCache.PerStaticTriangleCapacity, cache.TriangleCountFor(owners[slot]));
-            SupportQueryDiagnostics.Reset();
-            MeshFind(world, lease, new(0, slot * 4));
-            // The first two triangles were evicted, and the reference independently captures both again.
-            Assert.Equal(2, SupportQueryDiagnostics.Snapshot().WorldFormBuilds);
-            Assert.Equal(4, SupportQueryDiagnostics.Snapshot().MeshTriangleCaptures);
-        }
-        Assert.Equal(InstalledSupportMeshWorldCache.GlobalTriangleCapacity, maximum);
-        Assert.Equal(0, cache.TriangleCountFor(owners[0]));
-        MeshFind(world, lease, Vector2.Zero);
-        Assert.Equal(2, cache.TriangleCountFor(owners[0]));
-    }
-
-    [Fact]
-    public void ManySmallMeshStaticsStayWarmWithinTheGlobalTriangleBudget()
-    {
-        using var counters = new WorldFormCounters();
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        var triangle = new TriangleMeshShape([new(-2, 0, -2), new(2, 0, -2), new(0, 0, 2)], [0, 1, 2]);
-        for (int i = 0; i < 32; i++) world.AddStatic(triangle, Pose.Identity);
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        MeshFind(world, lease, Vector2.Zero);
-        Assert.Equal(32, MeshForms(world).TriangleCount);
-        Assert.Equal(32, SupportQueryDiagnostics.Snapshot().WorldFormBuilds);
-        SupportQueryDiagnostics.Reset();
-        FootSupport.Find(null, world, lease, CostRows().Single(row => row.Name == "flat mesh").Query);
-        Assert.Equal(0, SupportQueryDiagnostics.Snapshot().WorldFormBuilds);
-        Assert.Equal(0, SupportQueryDiagnostics.Snapshot().MeshTriangleCaptures);
-    }
-
-    [Fact]
-    public void OversizedMeshQueryUsesScratchWithoutChurningTheCache()
-    {
-        using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "grid 100"));
-        using IPhysicsQueryLease lease = scene.AcquireLease();
-        SupportQueryDiagnostics.Reset();
-        SupportSample cold = scene.Find(lease);
-        SupportQueryCounts coldCounts = SupportQueryDiagnostics.Snapshot();
-        Assert.Equal(SupportStatus.Refused, cold.Status);
-        Assert.Equal(20000, coldCounts.MeshTriangleCaptures);
-        Assert.Equal(0, coldCounts.WorldFormBuilds);
-        Assert.Equal(0, MeshForms(scene.World).TriangleCount);
-        SupportQueryDiagnostics.Reset();
-        Assert.Equal(cold, scene.Find(lease));
-        Assert.Equal(coldCounts, SupportQueryDiagnostics.Snapshot());
-        Assert.Equal(0, MeshForms(scene.World).TriangleCount);
-    }
-
     [Fact]
     public void CoplanarNeighbourCertificateMatchesKernel()
     {
@@ -240,132 +77,72 @@ public partial class SupportFootprintTests
                 Represented(0, 0.01f, 0), 0.25f, 0.0001f));
     }
 
-    [Fact]
-    public void MeshReferenceDoesNotPopulateOrBindTheFormAndPoseBitsRefuseReuse()
+    [Theory]
+    [InlineData(-0.125f)]
+    [InlineData(0.125f)]
+    public void WarmJoltMeshFootprintAcrossACoplanarSeamMatchesTheReference(float x)
     {
-        using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat mesh"));
-        InstalledSupportMeshWorldCache cache = MeshForms(scene.World);
-        using (SupportReferenceEvaluation.Begin()) scene.Find();
-        Assert.Equal(0, cache.TriangleCount);
-        scene.Checked("mesh published", out long builds);
-        Assert.Equal(2, builds);
-        StaticHandle owner = scene.Owners().Single();
-        object first = MeshForm(cache, owner, 0);
-        scene.SetPose(owner, pose => pose with { Position = pose.Position with { X = -0f } });
-        Assert.Equal(int.MinValue, BitConverter.SingleToInt32Bits(scene.StaticPose(owner).Position.X));
-        using (IPhysicsQueryLease lease = scene.AcquireLease())
-        {
-            SupportQueryDiagnostics.Reset();
-            scene.Find(lease);
-            Assert.Equal(2, SupportQueryDiagnostics.Snapshot().MeshTriangleCaptures);
-            Assert.Equal(0, SupportQueryDiagnostics.Snapshot().WorldFormBuilds);
-        }
-        scene.Checked("mesh signed zero", out builds);
-        Assert.Equal(0, builds);
-        Assert.Same(first, MeshForm(cache, owner, 0));
-        scene.SetPose(owner, pose => pose with { Position = pose.Position with { Y = -0.125f } });
-        SupportSample moved = scene.Checked("mesh skipped version writer", out builds);
-        Assert.Equal(0, builds);
-        Assert.True(moved.Height + moved.HeightError >= -0.125f && moved.Height - moved.HeightError <= -0.125f);
-        Assert.Same(first, MeshForm(cache, owner, 0));
-    }
+        using var scene = new SupportFootprintScene();
+        var mesh = new TriangleMeshShape([new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1), new(1, 0, 1)],
+            [0, 1, 2, 1, 3, 2]);
+        StaticHandle owner = SupportFootprintSourceFixture.InstallPolyhedron(scene, mesh, Pose.Identity);
+        using var lease = scene.AcquireQueryReadLease();
+        var query = new FootSupportQuery(new(x, 0), 0, 0.2f, 0.4f, 0.4f, 0.8f);
+        var request = FootSupport.DescribeFootprint(query);
+        var footprint = Capability(scene.Physics);
+        var members = new SupportFootprintMember[256];
+        var joins = new ulong[1024];
+        var cold = SupportFootprintEquivalence.AssertMatchesReference(footprint, lease, request);
+        Assert.Equal(CapsuleFeatureStatus.Complete, cold.Status);
+        Assert.Equal(2, cold.Members);
+        var expected = SupportFootprintEquivalence.AssertMatchesReference(Find);
+        Assert.Equal(SupportStatus.Walkable, expected.Status);
+        Assert.Equal(owner, expected.Static);
+        Assert.Equal(0, expected.Height);
+        var captured = footprint.QuerySupportFootprint(lease, request, members, joins);
+        Assert.Equal(cold, captured);
+        Assert.Equal(new[] { 0, 1 }, members.Take(captured.Members).Select(member => member.ElementId));
+        Assert.Equal(2UL, joins[0]);
+        Assert.Equal(1UL, joins[captured.JoinWordsPerRow]);
 
-    [Fact]
-    public void ConcurrentMeshMissesPublishFirstWinsAndExactCounters()
-    {
-        const int readers = 3;
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat mesh"));
-        var results = new SupportSample[readers];
-        var counts = new SupportQueryCounts[readers];
-        using var barrier = new Barrier(readers);
-        BoundedThread[] threads = [.. Enumerable.Range(0, readers).Select(slot => BoundedThread.Start(() =>
+        int recaptures = 0;
+        var prior = ContactAllocationDiagnostics.Exchange((phase, entering) =>
         {
-            using var counters = new WorldFormCounters();
-            using IPhysicsQueryLease lease = scene.AcquireLease();
-            ContactAllocationDiagnostics.SetObserver((phase, entering) =>
-            {
-                // All readers finish building each cold triangle before any can publish it. Duplicate builds
-                // are intentional when construction holds no shared lock, and only the first publication stays.
-                if (phase == ContactAllocationPhase.SupportMaterialization) BoundedThread.Arrive(barrier);
-            });
-            try
-            {
-                SupportQueryDiagnostics.Reset();
-                results[slot] = scene.Find(lease);
-                counts[slot] = SupportQueryDiagnostics.Snapshot();
-            }
-            finally { ContactAllocationDiagnostics.SetObserver(null); }
-        }))];
-        JoinMeshReaders(threads);
-        Assert.All(counts, count => Assert.Equal(2, count.WorldFormBuilds));
-        Assert.All(counts, count => Assert.Equal(2, count.MeshTriangleCaptures));
-        Assert.Equal(2, MeshForms(scene.World).TriangleCount);
-        SupportSample reference;
-        using (SupportReferenceEvaluation.Begin()) reference = scene.Find();
-        Assert.All(results, result => Assert.Equal(reference, result));
-        using var serialCounters = new WorldFormCounters();
-        using IPhysicsQueryLease serialLease = scene.AcquireLease();
-        SupportQueryDiagnostics.Reset();
-        scene.Find(serialLease);
-        SupportQueryCounts serial = SupportQueryDiagnostics.Snapshot();
-        Assert.Equal(0, serial.MeshTriangleCaptures);
-        Assert.Equal(0, serial.WorldFormBuilds);
-        Assert.All(counts, c => Assert.Equal(serial, c with { WorldFormBuilds = 0, MeshTriangleCaptures = 0 }));
-    }
-
-    [Fact]
-    public void ObservedMeshConstructionPublishesFirstWinsAndThrowPublishesNothing()
-    {
-        using var counters = new WorldFormCounters();
-        using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "flat mesh"));
-        InstalledSupportMeshWorldCache cache = MeshForms(scene.World);
-        StaticHandle owner = scene.Owners().Single();
-        ContactAllocationDiagnostics.SetObserver((phase, entering) =>
-        {
-            if (phase == ContactAllocationPhase.SupportMaterialization && entering)
-                throw new InvalidOperationException("Mesh observer failure.");
+            if (entering && phase == ContactAllocationPhase.RepresentedSupportCapture) recaptures++;
         });
-        try { Assert.Throws<InvalidOperationException>(() => scene.Find()); }
-        finally { ContactAllocationDiagnostics.SetObserver(null); }
-        Assert.Equal(0, cache.TriangleCount);
-        SupportSample? nested = null;
-        object? first = null;
-        using (IPhysicsQueryLease lease = scene.AcquireLease())
+        try
         {
-            ContactAllocationDiagnostics.SetObserver((phase, entering) =>
-            {
-                if (nested is not null || phase != ContactAllocationPhase.SupportMaterialization || !entering) return;
-                nested = default(SupportSample);
-                nested = scene.Find(lease);
-                first = MeshForm(cache, owner, 0);
-            });
-            SupportSample outer;
-            try { outer = scene.Find(lease); }
-            finally { ContactAllocationDiagnostics.SetObserver(null); }
-            Assert.Equal(nested, outer);
+            SupportSample warm = default;
+            long allocated = AllocationMeasurement.Measure(nameof(WarmJoltMeshFootprintAcrossACoplanarSeamMatchesTheReference), () =>
+                warm = Find());
+            SupportFootprintEquivalence.AssertSame(expected, warm);
+            Assert.Equal(0, allocated);
+            Assert.Equal(0, recaptures);
         }
-        Assert.NotNull(first);
-        Assert.Same(first, MeshForm(cache, owner, 0));
-        Assert.Equal(3, SupportQueryDiagnostics.Snapshot().WorldFormBuilds);
-        Assert.Equal(3, SupportQueryDiagnostics.Snapshot().MeshTriangleCaptures);
-        scene.Checked("mesh warm after nested", out long builds);
-        Assert.Equal(0, builds);
+        finally { ContactAllocationDiagnostics.SetObserver(prior); }
+
+        SupportSample Find() => FootSupport.Find(null, scene.Physics, lease, query);
     }
 
-    static object MeshForm(InstalledSupportMeshWorldCache cache, StaticHandle owner, int id) =>
-        cache.PublishedFormForTests(owner, id);
-
-    static InstalledSupportMeshWorldCache MeshForms(BepuPhysicsWorld world) =>
-        (world.InstalledSupportGeometryForTests)
-        .MeshWorldForms;
-
-    static void MeshFind(BepuPhysicsWorld world, IPhysicsQueryLease lease, Vector2 axis)
+    [Theory]
+    [InlineData("flat mesh")]
+    [InlineData("stairs mesh")]
+    public void JoltMeshCostSubstepsKeepTheirReferencePayloads(string name)
     {
-        var query = new FootSupportQuery(axis, 0, 0.2f, 0.4f, 0.4f, MathF.Cos(MathF.PI / 4));
-        SupportSample sample = SupportFootprintEquivalence.AssertMatchesReference(
-            () => FootSupport.Find(null, world, lease, query), $"mesh capacity {axis}");
-        Assert.Equal(SupportStatus.Walkable, sample.Status);
-        Assert.True(sample.Height - sample.HeightError <= 0 && sample.Height + sample.HeightError >= 0);
+        var row = CostRows().Single(candidate => candidate.Name == name);
+        using var scene = SupportGateCostScenes.Build(row);
+        using var view = scene.Physics.CreateQueryViewExcludingStatics([]);
+        using var lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
+        var footprint = Capability(view);
+        var request = FootSupport.DescribeFootprint(row.Query);
+        var cold = SupportFootprintEquivalence.AssertMatchesReference(footprint, lease, request, name);
+        var warm = SupportFootprintEquivalence.AssertMatchesReference(footprint, lease, request, name);
+        Assert.Equal(CapsuleFeatureStatus.Complete, cold.Status);
+        Assert.Equal(cold, warm);
+
+        MoveTuning tuning = SupportGateCostScenes.Tuning;
+        SupportFootprintEquivalence.AssertMatchesReference(() => GroundCore.Step(row.Feet,
+            row.Direction * tuning.WalkSpeed * row.Dt, row.Dt, tuning, new(),
+            DryQueries.For(null, null, view, lease, tuning)), name);
     }
 }

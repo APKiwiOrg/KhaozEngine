@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using KhaozEngine.Gpu.Internal;
@@ -12,8 +11,10 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_device_feature;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, IGpuDeviceDiagnosticConfiguration, IGpuWindowHostClose, IGpuCloseDrain
+internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, IGpuDeviceDiagnosticConfiguration, IGpuWindowHostClose, IGpuCloseDrain, INativeGpuToken
 {
+    ulong INativeGpuToken.NativeToken => HandleOrZero;
+
     readonly object _lifetime = new();
     ulong _handle;
     bool _fencePollTerminal;
@@ -84,13 +85,6 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
         }
     }
     public IGpuResourceFactory Factory { get; }
-    internal MetalCandidateOperationUnsupportedException Unsupported(MetalCandidateOperationRefusal reason,
-        [CallerMemberName] string command = "")
-    {
-        RequireLive();
-        return new(reason, command);
-    }
-
     internal void RequireLive() => _ = RequireHandle();
 
     public void Dispose() => Dispose(null);

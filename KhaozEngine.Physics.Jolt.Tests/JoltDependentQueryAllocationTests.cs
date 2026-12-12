@@ -13,7 +13,7 @@ public sealed class AllocSensitiveCollection;
 [Collection("AllocSensitive")]
 public sealed class JoltDependentQueryAllocationTests
 {
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [Trait("Issue", "2086")]
     [InlineData("feature", false)]
     [InlineData("feature", true)]
@@ -60,7 +60,7 @@ public sealed class JoltDependentQueryAllocationTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [Trait("Issue", "2031")]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -110,7 +110,7 @@ public sealed class JoltDependentQueryAllocationTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [Trait("Issue", "2031")]
     [InlineData(false)]
     [InlineData(true)]
@@ -158,7 +158,7 @@ public sealed class JoltDependentQueryAllocationTests
         }
     }
 
-    [NativeTheory]
+    [Theory, Trait("Category", "Native")]
     [InlineData(false)]
     [InlineData(true)]
     public void WarmPublicationAndDependentQueriesDoNotAllocate(bool movingBody)
@@ -208,7 +208,7 @@ public sealed class JoltDependentQueryAllocationTests
         }
     }
 
-    [NativeFact]
+    [Fact, Trait("Category", "Native")]
     public void InstalledFootprintFormsFollowRemovalAndRebase()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

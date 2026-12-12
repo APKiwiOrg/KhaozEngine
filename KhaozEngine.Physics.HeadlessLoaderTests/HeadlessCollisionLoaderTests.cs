@@ -7,7 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-/// <summary>Checks headless collision loading through each enabled physics backend.</summary>
+/// <summary>Checks headless collision loading through the default physics world.</summary>
 public class HeadlessCollisionLoaderTests : IDisposable
 {
     // A unit cube hull centred on the origin (centroid = origin, so a static pose places it directly).
@@ -36,9 +36,9 @@ public class HeadlessCollisionLoaderTests : IDisposable
     }
 
     // Run the standard query battery a server/client uses, so two shapes can be compared bit-for-bit.
-    static (bool rayHit, float rayDist, bool sweepHit, float sweepDist, bool overlap, Vector3 mtv) Query(PhysicsShape shape, bool candidate)
+    static (bool rayHit, float rayDist, bool sweepHit, float sweepDist, bool overlap, Vector3 mtv) Query(PhysicsShape shape)
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(shape, Pose.At(new Vector3(0f, 0f, 5f)));
         world.Step(1f / 60f);
 
@@ -49,10 +49,9 @@ public class HeadlessCollisionLoaderTests : IDisposable
         return (rayHit, rh.Distance, sweepHit, sh.Distance, overlap, mtv);
     }
 
-    [Theory]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void LoadDirectory_LoadsBakedColl_AndBuildsAQueryableWorld(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void LoadDirectory_LoadsBakedColl_AndBuildsAQueryableWorld()
     {
         // Bake-equivalent: write shapes straight from the seam (no Render3D mesh path needed to PRODUCE a .coll).
         WriteColl(Path.Combine(_dir, "rock.coll"), UnitCubeHull());
@@ -64,7 +63,7 @@ public class HeadlessCollisionLoaderTests : IDisposable
         Assert.IsType<ConvexHullShape>(shapes["rock"]);
         Assert.IsType<CylinderShape>(shapes["tree"]);
 
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(shapes["rock"], Pose.At(new Vector3(0f, 0f, 5f)));
         world.Step(1f / 60f);
 
@@ -91,17 +90,12 @@ public class HeadlessCollisionLoaderTests : IDisposable
         Assert.IsType<ConvexHullShape>(shapes["boulder_01"]);
     }
 
-    public static IEnumerable<object[]> AllShapeKinds() => PhysicsBackendWorlds.WithBackends(
-    [
-        ["hull"],
-        ["cylinder"],
-        ["mesh"],
-    ]);
-
     [Theory]
-    [MemberData(nameof(AllShapeKinds))]
-    [Trait("Category", "PhysicsParity")]
-    public void HeadlessLoadedShape_ProducesByteIdenticalQueries_ToInMemoryShape(string kind, bool candidate)
+    [InlineData("hull")]
+    [InlineData("cylinder")]
+    [InlineData("mesh")]
+    [Trait("Category", "NativePhysics")]
+    public void HeadlessLoadedShape_ProducesByteIdenticalQueries_ToInMemoryShape(string kind)
     {
         PhysicsShape original = kind switch
         {
@@ -119,8 +113,8 @@ public class HeadlessCollisionLoaderTests : IDisposable
         PhysicsShape loaded = PropCollisionFormat.LoadDirectory(_dir)[kind];
         Assert.Equal(original.GetType(), loaded.GetType());
 
-        var a = Query(original, candidate);
-        var b = Query(loaded, candidate);
+        var a = Query(original);
+        var b = Query(loaded);
 
         Assert.Equal(a.rayHit, b.rayHit);
         Assert.Equal(a.rayDist, b.rayDist);       // exact, not approximate

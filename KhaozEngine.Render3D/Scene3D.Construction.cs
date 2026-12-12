@@ -6,10 +6,20 @@ namespace KhaozEngine.Render3D
 {
     public sealed partial class Scene3D
     {
-        internal Scene3D(IGpuDevice gd, GpuOutputDescription targetOutput, ShadowSettings? initialShadows = null, KhaozEngine.Diagnostics.ILogger? shadowReconfigureLogger = null, bool requestLitVisibility = false)
+        internal Scene3D(IGpuDevice gd, GpuOutputDescription targetOutput, ShadowSettings? initialShadows = null, KhaozEngine.Diagnostics.ILogger? shadowReconfigureLogger = null, bool requestLitVisibility = false, RendererKind? renderer = null)
         {
-            _gd = LitReceiverRequirements.RequireSupportedDevice(gd); _requestLitVisibility = requestLitVisibility;
+            RendererKind selected = RendererSelection.Resolve(renderer);
+            if (selected == RendererKind.Managed)
+                LitReceiverRequirements.RequireSupportedDevice(gd);
+            _gd = gd;
+            _requestLitVisibility = requestLitVisibility;
             using var construction = new ResourceConstruction(gd.WaitForIdle);
+            if (selected == RendererKind.Native)
+            {
+                _nativeRenderer = construction.Own(new NativeSceneRenderer(gd, targetOutput));
+                LitReceiverRequirements.RequireSupportedDevice(gd);
+                _nativeRenderer.RegisterPrograms();
+            }
             var postShaders = construction.Own(PreparedPostShaders.Create(gd.Factory));
             _alphaCutoffLookup = AlphaCutoffFor;
             _shadowReconfigureLogger = shadowReconfigureLogger ?? KhaozEngine.Diagnostics.Log.For<Scene3D>();
@@ -21,6 +31,7 @@ namespace KhaozEngine.Render3D
             ShadowSettings shadow0 = Post.Quality.Shadows;
             _model = construction.Own(new ModelRenderer(gd, _res.ModelFB.Outputs,
                 shadow0.ShadowMapResolution, shadow0.ResolvedCascadeCount, _retired, _atmosphere.Bindings, Post.Quality.MaterialAnisotropy));
+            _nativeRenderer?.Assets.ApplyAnisotropy(_model.MaterialAnisotropy, _retired);
             _post = construction.Own(new PixelPostProcess(gd, _res.PingAFB.Outputs, targetOutput, postShaders));
             _post.BindTargets(_res);
             _lines = construction.Own(new LineRenderer(gd, targetOutput));

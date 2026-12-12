@@ -83,7 +83,7 @@ Facts at `ec20a2b61`, from code.
   hashes a fixed foot fraction (`:55`). The explicit kernel requires positive gravity, fall speed and swim-enter
   fraction (`ExplicitCharacterMovement.Queries.cs:46-57`), which `GroundMoveContext` does not check (`:111`, `:129`).
 - Ordinary heads hold an `IPhysicsWorld`. The leased capabilities live on a query view
-  (`BepuPhysicsWorld.QueryView.cs:25`), created by `IPhysicsWorld.CreateQueryViewExcludingStatics`
+  created by `IPhysicsWorld.CreateQueryViewExcludingStatics`
   (`IPhysicsWorld.cs:88`), which may throw. Certified sweeps need `IPhysicsCapsuleSweep`
   (`MovementQueryLease.Sweeps.cs:25`).
 - The public explicit read scope comes from a game callback given the basis and frame (`ExplicitPlayerMovement.cs:14`).

@@ -23,7 +23,7 @@ namespace KhaozEngine.Tests.Gpu
     /// covered, and the test that uses it says so.
     /// </para>
     /// </summary>
-    internal sealed class FakeGpuDevice : IGpuDevice
+    internal class FakeGpuDevice : IGpuDevice
     {
         readonly FakeGpuResourceFactory _factory;
 
@@ -45,7 +45,7 @@ namespace KhaozEngine.Tests.Gpu
         public GpuBackendKind Backend { get; }
         public GpuCapabilities Capabilities { get; }
         public IGpuResourceFactory Factory => _factory;
-        public IGpuFramebuffer? SwapchainFramebuffer
+        public virtual IGpuFramebuffer? SwapchainFramebuffer
         {
             get
             {

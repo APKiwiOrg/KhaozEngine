@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Showcase;
 using KhaozEngine.Tests.Native;
@@ -12,62 +11,33 @@ namespace KhaozEngine.Tests.Showcase;
 
 public sealed class ShowcaseBackendSelectionTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void BepuIsTheDefaultAndCanBeSelectedExplicitly(bool explicitlySelected)
-    {
-        using IPhysicsWorld world = ShowcasePhysicsBackend.Parse(explicitlySelected ? ["--physics", "bepu"] : [])
-            .CreateWorld();
-
-        Assert.IsType<BepuPhysicsWorld>(world);
-    }
-
-    [PhysicsNativeAssetFact(staged: true)]
+    [Fact]
     [Trait("Category", "Native")]
-    public void ExplicitJoltSelectionConstructsAJoltWorld()
+    public void DefaultSelectionConstructsAJoltWorld()
     {
-        using IPhysicsWorld world = ShowcasePhysicsBackend.Parse(["--physics", "jolt"]).CreateWorld();
+        using IPhysicsWorld world = ShowcasePhysics.CreateWorld();
 
         Assert.IsType<JoltPhysicsWorld>(world);
     }
 
-    [PhysicsNativeAssetFact(staged: false)]
-    public void ExplicitJoltSelectionRefusesAMissingLibrary()
+    [MissingPhysicsLibraryFact]
+    public void DefaultSelectionRefusesAMissingLibrary()
     {
-        var backend = ShowcasePhysicsBackend.Parse(["--physics", "jolt"]);
-
         var refusal = Assert.Throws<PhysicsBackendUnavailableException>(() =>
         {
-            using IPhysicsWorld world = backend.CreateWorld();
+            using IPhysicsWorld world = ShowcasePhysics.CreateWorld();
         });
         Assert.Equal(PhysicsBackendUnavailableReason.LoadFailed, refusal.Reason);
         Assert.Equal(RuntimeInformation.RuntimeIdentifier, refusal.RuntimeIdentifier);
         Assert.Equal(NativeTestAbi.Current, refusal.ExpectedAbi);
         Assert.Null(refusal.ActualAbi);
     }
-
-    [Theory]
-    [InlineData("--physics")]
-    [InlineData("--physics", "unknown")]
-    [InlineData("--physics", "bepu", "--physics", "jolt")]
-    public void InvalidPhysicsOptionsAreRejected(params string[] args)
-    {
-        Assert.Throws<ArgumentException>(() => ShowcasePhysicsBackend.Parse(args));
-    }
 }
 
-internal sealed class PhysicsNativeAssetFactAttribute : FactAttribute
+internal sealed class MissingPhysicsLibraryFactAttribute : FactAttribute
 {
-    public PhysicsNativeAssetFactAttribute(bool staged)
+    public MissingPhysicsLibraryFactAttribute()
     {
-        if (staged)
-        {
-            if (Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") != "1")
-                Skip = "Set KE_NATIVE_PHYSICS=1 with a staged physics library.";
-            return;
-        }
-
         string rid = RuntimeInformation.RuntimeIdentifier;
         string? library = rid switch
         {

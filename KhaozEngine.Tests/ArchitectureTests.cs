@@ -72,7 +72,6 @@ public partial class ArchitectureTests
         ["NVorbis"] = new[] { "Audio" },
         ["NLayer"] = new[] { "Audio" },
         // 3D physics seam backend.
-        ["BepuPhysics"] = new[] { "Physics.Bepu" },
         // Netcode transport seam backend.
         ["LiteNetLib"] = new[] { "Netcode.LiteNetLib" },
         // Persistence + commerce SQL backends. Managed provider plus the bundled native sqlite engine.
@@ -442,12 +441,10 @@ public partial class ArchitectureTests
         IReadOnlyDictionary<string, Project> graph = LoadGraph();
         HashSet<string> actual = graph["KhaozEngine.Render3D"].ProjectRefs.Select(Short).ToHashSet(StringComparer.Ordinal);
 
-        // Render3D talks to simulation only through dependency-free seams (Collision, Physics), never a backend.
-        // Ecs is not in the set: the ECS binder lives in the Render3D.Ecs arm (#199). Diagnostics is a pure .NET leaf
-        // with no references of its own, used for count-only capacity demand at the decode gates.
+        // Native supplies the frame-packet ABI layouts. Collision and Physics supply the simulation seams.
         var allowed = new HashSet<string>(StringComparer.Ordinal)
         {
-            "Windowing", "Gpu", "Primitives", "Render2D", "Collision", "Physics", "Diagnostics",
+            "Windowing", "Gpu", "Primitives", "Render2D", "Collision", "Physics", "Diagnostics", "Native",
         };
         string[] extra = actual.Where(a => !allowed.Contains(a)).OrderBy(a => a, StringComparer.Ordinal).ToArray();
         bool withinSeams = extra.Length == 0;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
@@ -217,11 +218,11 @@ public class WallContactOwnColumnTests
     const int MaxAirborne = 70;
     const float MaxCreepPerTick = 3e-5f;
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(RidesWithWorlds))]
-    public void A_bank_ride_holds_its_ceiling_without_oscillating(float bend, float lean, bool run, float hz, bool? candidate)
+    public void A_bank_ride_holds_its_ceiling_without_oscillating(float bend, float lean, bool run, float hz, bool usePhysics)
     {
-        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        using var world = usePhysics ? PhysicsBackendWorlds.CreateDefault() : null;
         Ride r = WalkAlong(Tuning, new Bank(bend, 1), lean, run, hz, world);
         _out.WriteLine(r.Measured);
 
@@ -292,11 +293,11 @@ public class WallContactOwnColumnTests
     const float LoConcaveEfficiency = 0.90f;
     const float HiConcaveEfficiency = 1.06f;
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(ConcaveRidesWithWorlds))]
-    public void A_concave_bank_ride_is_left_exactly_as_it_was(float bend, float lean, bool run, float hz, bool? candidate)
+    public void A_concave_bank_ride_is_left_exactly_as_it_was(float bend, float lean, bool run, float hz, bool usePhysics)
     {
-        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        using var world = usePhysics ? PhysicsBackendWorlds.CreateDefault() : null;
         Ride r = WalkAlong(Tuning, new Bank(bend, -1), lean, run, hz, world);
         _out.WriteLine(r.Measured);
 
@@ -357,11 +358,11 @@ public class WallContactOwnColumnTests
     // red on five of the thirty-two rows.
     const float MaxGullyClimb = 3e-3f;
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(GullyRidesWithWorlds))]
-    public void An_asymmetric_gully_still_refuses_rather_than_seating(float startZ, float lean, bool run, float hz, bool? candidate)
+    public void An_asymmetric_gully_still_refuses_rather_than_seating(float startZ, float lean, bool run, float hz, bool usePhysics)
     {
-        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        using var world = usePhysics ? PhysicsBackendWorlds.CreateDefault() : null;
         MoveTuning t = Tuning;
         float dt = 1f / hz;
         int ticks = (int)MathF.Round(10f * hz);
@@ -402,13 +403,15 @@ public class WallContactOwnColumnTests
     // goes from a dead stop to full travel is the single clearest statement this fix makes and a reader looking
     // for it should not have to find it inside a sixty-row theory.
     public static IEnumerable<object[]> LadderRowsWithWorlds() =>
-        PhysicsBackendWorlds.WithBackends([[5f], [10f], [20f], [30f]], includeTerrainOnly: true);
+        from lean in new[] { 5f, 10f, 20f, 30f }
+        from usePhysics in new[] { false, true }
+        select new object[] { lean, usePhysics };
 
-    [Theory, Trait("Category", "PhysicsParity")]
+    [Theory, Trait("Category", "NativePhysics")]
     [MemberData(nameof(LadderRowsWithWorlds))]
-    public void The_ladder_coverage_ceiling_no_longer_parks_the_walker(float lean, bool? candidate)
+    public void The_ladder_coverage_ceiling_no_longer_parks_the_walker(float lean, bool usePhysics)
     {
-        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        using var world = usePhysics ? PhysicsBackendWorlds.CreateDefault() : null;
         Ride r = WalkAlong(Tuning, new Bank(8f, 1), lean, run: true, hz: 15f, world);
         _out.WriteLine(r.Measured);
         Assert.True(r.LongestStall == 0, $"the 8 m bend at a run at 15 Hz still parks: {r.Measured}");
@@ -545,11 +548,11 @@ public class WallContactOwnColumnTests
     }
 
     public static IEnumerable<object[]> RidesWithWorlds() =>
-        PhysicsBackendWorlds.WithBackends(Rides(), includeTerrainOnly: true);
+        Rides().SelectMany(row => new object[][] { [.. row, false], [.. row, true] });
 
     public static IEnumerable<object[]> ConcaveRidesWithWorlds() =>
-        PhysicsBackendWorlds.WithBackends(ConcaveRides(), includeTerrainOnly: true);
+        ConcaveRides().SelectMany(row => new object[][] { [.. row, false], [.. row, true] });
 
     public static IEnumerable<object[]> GullyRidesWithWorlds() =>
-        PhysicsBackendWorlds.WithBackends(GullyRides(), includeTerrainOnly: true);
+        GullyRides().SelectMany(row => new object[][] { [.. row, false], [.. row, true] });
 }

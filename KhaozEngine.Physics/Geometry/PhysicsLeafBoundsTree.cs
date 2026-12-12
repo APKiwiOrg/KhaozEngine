@@ -7,6 +7,7 @@ internal sealed class PhysicsLeafBoundsTree(bool indexAuthoredBounds)
 {
     private Node[] _nodes = [];
     private PhysicsAabb[] _authoredBounds = [];
+    private PhysicsAabb[] _sweepBounds = [];
     private ColliderLeafKey[] _keys = [];
     private Entry[] _entries = [];
     private int[] _inadmissible = [];
@@ -42,6 +43,7 @@ internal sealed class PhysicsLeafBoundsTree(bool indexAuthoredBounds)
         Array.Resize(ref _entries, count);
         Array.Resize(ref _inadmissible, count);
         Array.Resize(ref _nodes, 2 * count - 1);
+        Array.Resize(ref _sweepBounds, _nodes.Length);
         if (indexAuthoredBounds) Array.Resize(ref _authoredBounds, _nodes.Length);
     }
 
@@ -100,6 +102,8 @@ internal sealed class PhysicsLeafBoundsTree(bool indexAuthoredBounds)
             ref var node = ref _nodes[i];
             var bounds = node.Leaf >= 0 ? leaves[node.Leaf].Bounds : Union(_nodes[i + 1].Bounds, _nodes[node.Right].Bounds);
             node = node with { Bounds = bounds };
+            _sweepBounds[i] = node.Leaf >= 0 ? CapsuleSweepAperture.LeafBounds(leaves[node.Leaf]) :
+                Union(_sweepBounds[i + 1], _sweepBounds[node.Right]);
             if (i < authoredCount)
                 _authoredBounds[i] = node.Leaf >= 0 ? AuthoredBounds(leaves[node.Leaf]) :
                     Union(_authoredBounds[i + 1], _authoredBounds[node.Right]);
@@ -135,17 +139,18 @@ internal sealed class PhysicsLeafBoundsTree(bool indexAuthoredBounds)
         _inadmissibleCount <= CapsuleGeneralSweepPolicy.MaximumUnproved && ExcludesUnproved(leaves, selection);
 
     internal bool TrySelect(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds, in PhysicsSelection selection,
-        Span<int> candidates, int limit, out int count)
+        Span<int> candidates, int limit, out int count, bool useSweepBounds)
     {
         count = 0;
+        ReadOnlySpan<PhysicsAabb> alternateBounds = useSweepBounds ? _sweepBounds : default;
         var work = new TraversalWork(CapsuleGeneralSweepPolicy.MaximumNodes, CapsuleGeneralSweepPolicy.MaximumCallbacks);
         if (_staticRoot >= 0 && selection.Filter.Mobility != QueryMobility.Dynamics &&
-            !Visit(_staticRoot, leaves, bounds, selection, candidates, limit, ref count, ref work, _nodes))
+            !Visit(_staticRoot, leaves, bounds, selection, candidates, limit, ref count, ref work, _nodes, alternateBounds))
             return false;
 
         work.Nodes = 0;
         return _dynamicRoot < 0 || selection.Filter.Mobility == QueryMobility.Statics || selection.StaticTarget is not null ||
-            Visit(_dynamicRoot, leaves, bounds, selection, candidates, limit, ref count, ref work, _nodes);
+            Visit(_dynamicRoot, leaves, bounds, selection, candidates, limit, ref count, ref work, _nodes, alternateBounds);
     }
 
     internal bool AdmitsStaticEvidence(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsSelection selection,
@@ -181,12 +186,12 @@ internal sealed class PhysicsLeafBoundsTree(bool indexAuthoredBounds)
 
     private bool Visit(int index, ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds,
         in PhysicsSelection selection, Span<int> candidates, int limit, ref int count, ref TraversalWork work,
-        ReadOnlySpan<Node> nodes, ReadOnlySpan<PhysicsAabb> authoredBounds = default)
+        ReadOnlySpan<Node> nodes, ReadOnlySpan<PhysicsAabb> alternateBounds = default)
     {
         if (work.Nodes == work.MaximumNodes) return false;
         work.Nodes++;
         ref readonly var node = ref nodes[index];
-        var indexed = authoredBounds.IsEmpty ? node.Bounds : authoredBounds[index];
+        var indexed = alternateBounds.IsEmpty ? node.Bounds : alternateBounds[index];
         if (!indexed.Intersects(bounds)) return true;
         if (node.Leaf >= 0)
         {
@@ -197,8 +202,8 @@ internal sealed class PhysicsLeafBoundsTree(bool indexAuthoredBounds)
             count++;
             return true;
         }
-        return Visit(index + 1, leaves, bounds, selection, candidates, limit, ref count, ref work, nodes, authoredBounds) &&
-            Visit(node.Right, leaves, bounds, selection, candidates, limit, ref count, ref work, nodes, authoredBounds);
+        return Visit(index + 1, leaves, bounds, selection, candidates, limit, ref count, ref work, nodes, alternateBounds) &&
+            Visit(node.Right, leaves, bounds, selection, candidates, limit, ref count, ref work, nodes, alternateBounds);
     }
 
     private bool Matches(ReadOnlySpan<AdmittedColliderLeaf> leaves)

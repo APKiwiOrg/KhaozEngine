@@ -50,9 +50,15 @@ internal sealed class CapturedStairSweepFixture : IDisposable
     internal MovementAvailability LastAcquisitionStatus;
     internal MovementQueryLease? LastLease;
 
-    internal CapturedStairSweepFixture(bool compound, Quaternion yaw, Vector3 origin, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal CapturedStairSweepFixture(bool compound, Quaternion yaw, Vector3 origin)
+        : this(compound, yaw, origin, new SupportFootprintScene())
     {
-        Scene = new(candidate);
+    }
+
+
+    CapturedStairSweepFixture(bool compound, Quaternion yaw, Vector3 origin, SupportFootprintScene scene)
+    {
+        Scene = scene;
         this.yaw = yaw;
         using JsonDocument capture = ReadCapture();
         var hulls = capture.RootElement.GetProperty("parts").EnumerateArray()

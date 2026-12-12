@@ -46,11 +46,25 @@ namespace KhaozEngine.Render3D
         /// </summary>
         public void UnloadMesh(MeshHandle h)
         {
+            UnpublishNativeMeshForUnload(h);
+            UnloadMeshCore(h);
+        }
+
+        void UnpublishNativeMeshForUnload(MeshHandle h)
+        {
+            if (_nativeRenderer is { } native && !_disposalComplete &&
+                _slots.IsValid(h.Index, h.Generation) && !_publishedResourceMeshes.Contains(h))
+                native.Assets.UnpublishMesh(h);
+        }
+
+        void UnloadMeshCore(MeshHandle h)
+        {
             if (_disposalComplete) return;
             if (_publishedResourceMeshes.Contains(h))
                 throw new System.InvalidOperationException("A published resource mesh is borrowed. Use ReleaseResource.");
             if (h.Generation == 0) return;          // default handle: no-op
             _slots.Free(h.Index, h.Generation);     // throws on stale/invalid
+            _nativeRenderer?.Assets.RetireMesh(h, _retired);
             _coverageUploads.Remove((h.Index, h.Generation));
             ForgetWaterAndInteriorRelevance(h);
             _silhouetteRelevance.Forget(h);
@@ -121,6 +135,7 @@ namespace KhaozEngine.Render3D
         {
             if (!h.IsValid || h.ListIndex >= _textures.Count) return;
             int i = h.ListIndex;
+            _nativeRenderer?.Assets.RetireTexture(i, _retired);
             // The 1-mip LoadTexture path returns with its UpdateTexture staging copy still queued on the device
             // (the mips>1 path already flushes via Submit+WaitForIdle). Destroying the texture while that copy is
             // in flight is a use-after-free the driver may survive silently (hardware) or crash on (Mesa lavapipe's

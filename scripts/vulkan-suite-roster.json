@@ -40,6 +40,10 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.ManyPointLightsGpuTests.AnOverflowedClusterFallsBackToTheCompleteQueueWithoutLosingLight"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests.ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt"
       ]
     ],
     "render-9": [
@@ -52,6 +56,14 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.OceanFftGoldenTests.CompiledSurfaceSamplesTheActiveFftArray"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.VulkanBootstrapFixtureTests.LoaderReferencesAreReleasedAcrossBootstrapExits"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.VulkanSharedEntryPointGpuTests.LateEntryPointLookupsSurviveDeviceReplacement"
       ]
     ],
     "render-11": [
@@ -127,6 +139,20 @@
       ]
     ]
   },
+  "required_theory_rows": {
+    "render-8": [
+      {
+        "assembly": "KhaozEngine.Render.Tests",
+        "method": "KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests.ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt",
+        "suffixes": [
+          "(gpuSkinning: False, resolve: False)",
+          "(gpuSkinning: False, resolve: True)",
+          "(gpuSkinning: True, resolve: False)",
+          "(gpuSkinning: True, resolve: True)"
+        ]
+      }
+    ]
+  },
   "positive": [
     [
       "KhaozEngine.Render.Tests",
@@ -143,6 +169,10 @@
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.GpuReadbackRingGpuTests.Three_slots_cycle_through_six_frames_without_a_device_wait"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests.ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt"
     ],
     [
       "KhaozEngine.Gpu.Vulkan.Tests",
@@ -364,8 +394,7 @@
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.Every_text_table_takes_its_times_from_the_one_operation_clock",
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.Recorded_chunks_prove_an_empty_base_when_the_pack_lost_its_manifests_until_the_registry_moves",
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.The_version_2_check_accepts_a_mismatch_only_when_another_host_already_moved_the_version_past_2",
-        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.ValidateOnly_refuses_version_3_naming_the_migration_and_writes_nothing",
-        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Dispose"
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.ValidateOnly_refuses_version_3_naming_the_migration_and_writes_nothing"
       ]
     },
     {
@@ -412,26 +441,8 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
-        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Render.Tests",
-      "reason": "the VulkanNative device reports SupportedMsaaSampleCounts = One, without the 4 this test asks for, so AntiAliasing.ResolveFor would downgrade the request and the test would measure a different sample count",
-      "provider": "candidate",
-      "requires_missing_msaa": true,
-      "methods": [
-        "KhaozEngine.Tests.Gpu.MsaaPostFxaaGpuTests.PostFilterRunsAfterMultisampleResolveAndPreservesColor",
-        "KhaozEngine.Tests.Gpu.MsaaResolveTargetGoldenTests.Golden3D_MsaaResolvedDepthAndNormalCarryTheSameFrameTheSingleSamplePathDoes",
-        "KhaozEngine.Tests.Gpu.PreservingResolveGoldenTests.GoldenMsaaPreservingResolveSurvivesFurtherDrawingAndTheFinalResolve",
-        "KhaozEngine.Tests.Gpu.TemporalAcceptanceRigGpuTests.On_the_fence_pan_raw_flips_cannot_tell_msaa_from_aliasing_and_the_temporal_error_can",
-        "KhaozEngine.Tests.Gpu.TemporalConvergedStabilityGpuTests.A_slow_pan_over_thin_geometry_flickers_less_than_Msaa4x_once_UltraPerformance_converges",
-        "KhaozEngine.Tests.Gpu.TemporalConvergedStabilityGpuTests.A_slow_pan_over_thin_geometry_on_a_wall_flickers_less_than_Msaa4x_once_UltraPerformance_converges",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryFlickersLessThanMsaa4xAtNative",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryFlickersLessThanMsaa4xAtQuality",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryOnAWallFlickersLessThanMsaa4xAtNative",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryOnAWallFlickersLessThanMsaa4xAtQuality",
-        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.TheMotionClarityTablePrintsEveryRun"
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument",
+        "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind"
       ]
     },
     {
@@ -674,6 +685,13 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "set KE_DUMP_VISIBILITY_DXBC=1 to print the visibility DXBC",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpVisibilityDisassembly"
+      ]
+    },
+    {
       "assembly": "KhaozEngine.Server.Tests",
       "reason": "set KE_CATALOG_SQLSERVER to run",
       "methods": [
@@ -805,25 +823,29 @@
       ]
     },
     {
-      "assembly": "KhaozEngine.Game.Tests",
+      "assembly": "KhaozEngine.Physics.Jolt.Tests",
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
-        "KhaozEngine.Tests.Physics.AuthoredAddressInventoryTests.PartitionedHullMapsTheOuterBoundaryToTheAuthoredInventory",
-        "KhaozEngine.Tests.Physics.ClosedFootprintProposalTests.ADownwardProposalIncludesBothExactEndpoints"
+        "KhaozEngine.Tests.Physics.Jolt.BackendUnavailableTests.PhysicsLibraryLoadingRequiresACompatibleAsset",
+        "KhaozEngine.Tests.Physics.Jolt.PhysicsBatchTests.PhysicsRecordsMatchC11SizeAndFieldOffsets",
+        "KhaozEngine.Tests.Physics.Jolt.RigidMotionTuningTests.InitialVelocitySurvivesTheFirstStepWithoutForces"
       ]
     },
     {
-      "assembly": "KhaozEngine.Showcase.Tests",
-      "reason": "Set KE_NATIVE_PHYSICS=1 with a staged physics library.",
+      "assembly": "KhaozEngine.WorldData.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
-        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionConstructsAJoltWorld"
+        "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
+        "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+        "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
+        "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip"
       ]
     },
     {
       "assembly": "KhaozEngine.Showcase.Tests",
       "reason": "Requires a supported RID with no staged native library.",
       "methods": [
-        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionRefusesAMissingLibrary"
+        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.DefaultSelectionRefusesAMissingLibrary"
       ]
     },
     {
@@ -839,8 +861,13 @@
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.PngBudgetRefusalReportsRequiredPeak",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.ProbeAndDecodeDistinguishMalformedPixelsFromUnsupportedFormat",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.StaleAbiRefusesNativeSelectionAndLeavesManagedUsable",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_keeps_resources_until_the_window_drain_finishes",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_reports_the_terminal_drain_failure_after_the_window_closes",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_clipboard_registration_belongs_to_the_latest_live_owner",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_is_owner_bound_and_last_window_shuts_down_the_session",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_refuses_frame_callbacks_before_teardown",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_reports_gpu_close_outcome_and_retains_only_pending_windows",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_retries_the_drain_before_releasing_window_resources",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_fullscreen_reports_actual_mode_and_restores_geometry",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_loop_services_input_while_minimized_and_resizes_before_rendering_again",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Shipping_native_provider_refuses_presentation_on_the_offscreen_driver",

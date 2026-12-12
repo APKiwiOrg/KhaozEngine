@@ -18,6 +18,7 @@ namespace KhaozEngine.Render3D.Rendering
     internal sealed partial class ModelRenderer
     {
         internal IGpuBuffer SharedFrameUniforms => _ubo;
+        internal IGpuBuffer? RigidInstanceBuffer => _instanceBuffer;
 
         /// <summary>Upload the per-frame uniforms once per frame, before the instanced draws. <paramref name="lights"/>
         /// is the host's complete per-frame point-light list and its count is written into <c>Params.y</c>. An empty

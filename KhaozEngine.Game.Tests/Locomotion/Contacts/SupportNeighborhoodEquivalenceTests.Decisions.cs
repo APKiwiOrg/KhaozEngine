@@ -2,35 +2,21 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.Physics;
-using KhaozEngine.Tests.Physics;
 using Xunit;
-using Xunit.Abstractions;
-using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
-[XunitTestCaseDiscoverer("KhaozEngine.Tests.Locomotion.Contacts.NativePhysicsDiscoverer", "KhaozEngine.Game.Tests")]
-internal sealed class NativePhysicsFactAttribute : FactAttribute;
-
-public sealed class NativePhysicsDiscoverer(IMessageSink diagnostics) : FactDiscoverer(diagnostics)
-{
-    public override IEnumerable<IXunitTestCase> Discover(ITestFrameworkDiscoveryOptions options,
-        ITestMethod method, IAttributeInfo attribute) =>
-        PhysicsBackendWorlds.CandidateEnabled ? base.Discover(options, method, attribute) : [];
-}
-
 public partial class SupportNeighborhoodEquivalenceTests
 {
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void FrozenSupportDecisionsPreserveTheKnownBepuRefusals(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void FrozenSupportDecisionsPreserveTheKnownBepuRefusals()
     {
         var baseline = BepuCutoverBaseline.SupportRows.Value;
         Assert.Equal(1952, baseline.Count);
         AssertFrozenIds("support-bepu-refusal-ids.txt", baseline.Values.Where(row => row.Refusal is not null)
             .Select(row => row.Row).ToList(), 26);
         var mismatches = new List<string>();
-        var anchors = new SupportEquivalenceQueryAnchors(candidate: candidate);
+        var anchors = new SupportEquivalenceQueryAnchors();
         anchors.GenerateScenes((q, scene, lease) =>
         {
             var frozen = baseline[q.Row];
@@ -40,14 +26,6 @@ public partial class SupportNeighborhoodEquivalenceTests
             bool unprovedAddress = frozen.Decisions.Concat(observed)
                 .Any(field => field.Class == "identity" && field.Bits == "FFFFFFFF");
             Assert.False(unprovedAddress, q.Row);
-            if (!candidate)
-            {
-                Assert.Equal(frozen.Decisions, observed);
-                Assert.Equal(frozen.Correspondence, SupportFeatureCorrespondence.Capture(q, scene.Receiver, lease).Entries());
-                if (frozen.Refusal is not null) Assert.Equal(frozen.Refusal, ReadRefusalPremise(q, scene, lease, geometry));
-                return;
-            }
-
             if (frozen.Decisions.SequenceEqual(observed)) return;
 
             mismatches.Add(q.Row);
@@ -64,15 +42,14 @@ public partial class SupportNeighborhoodEquivalenceTests
             Assert.Null(audit.NumericFailure);
         });
         anchors.Complete();
-        if (candidate) AssertFrozenIds("support-bepu-refusal-ids.txt", mismatches, 26);
+        AssertFrozenIds("support-bepu-refusal-ids.txt", mismatches, 26);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void FrozenSupportNumericEnclosuresCoverEachRepresentedGeometry(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void FrozenSupportNumericEnclosuresCoverEachRepresentedGeometry()
     {
         var failures = new List<string>();
-        var anchors = new SupportEquivalenceQueryAnchors(candidate: candidate);
+        var anchors = new SupportEquivalenceQueryAnchors();
         var scenes = new HashSet<string>();
         int checkedRows = 0;
         double maximumDisplacement = 0;

@@ -59,7 +59,7 @@ public sealed class ContactLifetimeTests
         Assert.Throws<ObjectDisposedException>(old.AssertCurrent);
         Assert.Throws<ObjectDisposedException>(physics.AssertCurrent);
         Assert.Throws<ObjectDisposedException>(pin.AssertCurrent);
-        PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+        PhysicsEvidenceAssertions.Refuses(PhysicsEvidenceCurrentnessFailure.WrongLease,
             () => ((IPhysicsSupportFootprint)view).AssertFootprintCurrent(footprint, environment.LastPhysicsLease!));
         Exception? error = null, readError = null, pinError = null, physicsError = null;
         int owner = Environment.CurrentManagedThreadId, caller = 0;

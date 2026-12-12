@@ -118,13 +118,8 @@ public class MovementEnvironmentSlopeTests
         Pose probe = Pose.At(centre);
         CapsuleContactResult solid = ((IPhysicsCapsuleContacts)scene.Physics).QueryCapsuleContacts(capsule, probe, 0.002f, contacts);
         Assert.True(solid.Complete, $"Capsule contact receipt {solid}");
-        if (scene.Physics is JoltPhysicsWorld jolt)
-        {
-            AssertJoltSkinContact(scene, jolt, sign, capsule, probe, solid, contacts);
-            return;
-        }
-        Assert.Contains(contacts.Take(solid.Written), contact => Vector3.Dot(contact.Normal, scene.WetNormal) > 0.999f &&
-            MathF.Abs(contact.Separation - Skin) <= solid.CertifiedErrorMetres);
+        var jolt = (JoltPhysicsWorld)scene.Physics;
+        AssertJoltSkinContact(scene, jolt, sign, capsule, probe, solid, contacts);
     }
 
     static void AssertJoltSkinContact(AnalyticSlopedMovementEnvironment scene, JoltPhysicsWorld jolt, float sign,

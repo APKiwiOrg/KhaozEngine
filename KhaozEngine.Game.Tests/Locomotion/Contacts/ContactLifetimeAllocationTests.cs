@@ -125,9 +125,9 @@ public sealed partial class ContactLifetimeAllocationTests(ITestOutputHelper out
         Assert.True(samples.Max(s => s.Counts.Find) > samples.Min(s => s.Counts.Find));
     }
 
-    internal static (long Movement, long Physics, long Pin) Inventory(bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal static (long Movement, long Physics, long Pin) Inventory()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         using var region = SupportAllocationRegion.Start();
         var environment = new EnvironmentAcquisitionFixture(view) { ContactSupportEnabled = true };

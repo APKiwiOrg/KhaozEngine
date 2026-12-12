@@ -15,6 +15,58 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
 The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3D passes, including effects,
   overlays, ground decals and AO blob shadows.
 
+### Renderer selection
+
+Native renderer testing uses the headless C++ Vulkan and Metal candidate devices. `GameApp3D` forwards
+`GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++ provider is available.
+
+An explicit `KhaozEngine.Gpu.RendererKind` choice takes precedence over `KE_RENDERER=managed|native`.
+The default is `Managed`. This selection is separate from the GPU backend choice. Creating a scene on
+another provider with `Native` selected raises `NativeRendererException` with
+`Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
+
+The native path sends a frame packet with the view, internal and display sizes, rigid draws,
+display lines, post and quality settings, and the frame's required features. Settings blocks
+have independent revisions that change with their bytes. The packet identifies meshes by scene
+slot and generation. The facade supplies main-pass visibility using the scene's frustum culling.
+With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
+Stale meshes also keep their instance rows and skip draws.
+Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
+Prepare packs shader upload images for the native ABI's [packed image diagnostics](../native/README.md#render-domain).
+Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
+Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
+command list, framebuffer and submission. If managed draws follow on the same list, rebind the
+framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
+draw uses the rectangle set after that bind, or the full target if no rectangle was set.
+
+With the native renderer selected, `LoadTexture` mirrors RGBA8 textures using `TextureMipPolicy.Full`
+or `TextureMipPolicy.None`. The ordinary rigid `LoadMesh` overloads mirror untextured geometry
+and geometry using a mirrored albedo. Shared loads use the same path. The native asset
+token has its own lifetime. At each frame boundary,
+the native material sets follow the effective `Post.Quality.MaterialAnisotropy` setting.
+Unloads retire the native resources through the scene's host-aware retirement queue.
+A mirrored mesh unload removes its packet key on the renderer's owner thread. A native unpublish
+refusal leaves the mesh handle and any shared cache key available for retry.
+A texture unloaded ahead of its dependent meshes stays resident until those meshes retire.
+
+Textures with other mip policies, meshes with full surface or glTF material maps, props, skinned
+geometry, splat and tile ground, and progressive uploads still load through their existing paths.
+The native asset lookup records their unsupported resource kinds for the frame recording path.
+
+The native frame draws opaque rigid meshes with optional albedo, uses a solid or starfield
+background, runs HDR tonemap and optional post edges, and blits before drawing display lines.
+The host framebuffer must match the color formats, depth format and sample count declared when
+the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismatch` before
+recording and identifies the field and host target token.
+
+Record raises `NativeRendererException` with `Reason == FeatureUnported` and the lowest id in the
+frame's set of unported features, including packet settings and gaps reported by live mesh assets. Prepare can
+succeed for a frame that record refuses. `Scene3D.LastFrameRenderer` starts at null and identifies
+the latest recording attempt, including a native refusal. Native final-image snapshots record at
+least two frames and read the last one. A 3D golden bake requires the managed renderer.
+
+### Cameras and scene features
+
 - `IsoCamera3D` provides orthographic projection, `ScreenToRay` and `ScreenToGround` picking, and
   `Frame` to fit bounds. At the default azimuth and elevation, each ground axis rises about 0.447
   pixels per horizontal pixel. Set `Elevation = MathF.PI / 6f` at the default 45 degree azimuth

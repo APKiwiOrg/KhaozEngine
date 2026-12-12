@@ -268,7 +268,7 @@ public class FootSupportBoundaryTests
         using FootSupportScene scene = Sphere(variant, centre, 0.25f);
         var query = Query(0);
         double expected = (double)centre.Y + 0.25f;
-        if (variant == SceneVariant.Mesh && scene.Physics is JoltPhysicsWorld)
+        if (variant == SceneVariant.Mesh)
         {
             var request = FootSupport.DescribeFootprint(query);
             var members = scene.InstalledFaces("sphere").Select(face => SupportFootprintOracle.Polygon(face, request))

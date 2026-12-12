@@ -105,7 +105,6 @@ namespace KhaozEngine.Showcase
         // Physics world holding the dungeon's stamped collision statics (walls, floor slabs, stair ramps),
         // stepped each frame and consulted by CharacterController3D, matching Room3D's pattern.
         IPhysicsWorld _physics = null!;
-        readonly ShowcasePhysicsBackend _physicsBackend;
 
         // The canonical signal-driven stair-glide presentation: ReplicatedCharacterAnimators (KhaozEngine.Game.Render3D,
         // "the character bridge") owns one AnimatedCharacter brain for this room's single local entity (id 0), driven
@@ -120,10 +119,6 @@ namespace KhaozEngine.Showcase
         bool _animated;
         readonly List<CharacterSample> _samples = new(1);
 
-        public RoomDungeon() : this(ShowcasePhysicsBackend.Default) { }
-
-        internal RoomDungeon(ShowcasePhysicsBackend physicsBackend) => _physicsBackend = physicsBackend;
-
         public RoomDungeon Init(Scene3D scene, ShowcaseHud hud)
         {
             _scene = scene; _hud = hud;
@@ -132,7 +127,7 @@ namespace KhaozEngine.Showcase
 
         public override void OnEnter()
         {
-            _physics = _physicsBackend.CreateWorld();
+            _physics = ShowcasePhysics.CreateWorld();
             try
             {
                 BuildRoom();

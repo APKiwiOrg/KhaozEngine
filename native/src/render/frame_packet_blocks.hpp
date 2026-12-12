@@ -1,0 +1,74 @@
+#pragma once
+
+#include "frame_packet.hpp"
+
+#include <array>
+#include <cstring>
+#include <limits>
+#include <type_traits>
+
+namespace khaoz::render {
+
+struct packet_block_access {
+    void (*read)(frame_packet&, std::span<const std::byte>) noexcept;
+    std::span<const std::byte> (*bytes)(const frame_packet&) noexcept;
+};
+
+struct frame_packet_block {
+    khaoz_render_block_kind kind;
+    uint32_t stride;
+    packet_block_access payload;
+    uint32_t alignment{KHAOZ_RENDER_PACKET_ALIGNMENT};
+    uint32_t min_count{1};
+    uint32_t max_count{1};
+    uint32_t count_multiple{1};
+    bool required{};
+};
+
+template <auto Member> constexpr packet_block_access packet_member() {
+    return {
+        [](frame_packet& frame, std::span<const std::byte> bytes) noexcept {
+            auto& record = frame.*Member;
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(record)>, std::span<const std::byte>>)
+                record = bytes;
+            else
+                std::memcpy(&record, bytes.data(), sizeof(record));
+        },
+        [](const frame_packet& frame) noexcept {
+            const auto& record = frame.*Member;
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(record)>, std::span<const std::byte>>)
+                return record;
+            else
+                return std::span<const std::byte>{std::as_bytes(std::span{&record, 1})};
+        },
+    };
+}
+
+inline constexpr std::array frame_packet_blocks{
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_FRAME_VIEW,
+                       .stride = sizeof(khaoz_render_frame_view),
+                       .payload = packet_member<&frame_packet::view>(),
+                       .required = true},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_RIGID_INSTANCES,
+                       .stride = sizeof(khaoz_render_rigid_instance),
+                       .payload = packet_member<&frame_packet::rigid>(),
+                       .min_count = 0,
+                       .max_count = std::numeric_limits<uint32_t>::max()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_POST_SETTINGS,
+                       .stride = sizeof(khaoz_render_post_settings),
+                       .payload = packet_member<&frame_packet::post>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS,
+                       .stride = sizeof(khaoz_render_quality_settings),
+                       .payload = packet_member<&frame_packet::quality>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES,
+                       .stride = sizeof(khaoz_render_required_features),
+                       .payload = packet_member<&frame_packet::required_features>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_DISPLAY_LINES,
+                       .stride = sizeof(khaoz_render_line_vertex),
+                       .payload = packet_member<&frame_packet::lines>(),
+                       .min_count = 0,
+                       .max_count = std::numeric_limits<uint32_t>::max(),
+                       .count_multiple = 2},
+};
+
+} // namespace khaoz::render

@@ -67,7 +67,7 @@ Deliberately NOT included (add these explicitly if you need them):
 - `KhaozEngine.Server.Admin` - the HTTPS admin endpoint, one of the two packages that reference ASP.NET Core
   (the other is the sign-in exchange handler `KhaozEngine.Identity.Exchange.AspNetCore`, which a game server never
   needs). It is also where the sixteen registered content-catalog admin actions live.
-- `KhaozEngine.Physics.Bepu` - the BepuPhysics backend behind the `IPhysicsWorld` seam.
+- `KhaozEngine.Physics.Jolt` - the Jolt backend behind the `IPhysicsWorld` seam.
 
 A contracts-only project that just needs the wire types should reference
 `KhaozEngine.Netcode.Abstractions` directly instead of this umbrella.

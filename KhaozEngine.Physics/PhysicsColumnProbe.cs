@@ -10,44 +10,14 @@ namespace KhaozEngine.Physics;
 /// <param name="Headroom">Clear vertical space above the surface, world units.</param>
 public readonly record struct ColumnSurface(float Height, float Headroom);
 
-/// <summary>
-/// The multi-surface widening of <see cref="PhysicsGroundProbe"/>: sweeps a vertical column at an XZ
-/// point with repeated downward raycasts through an <see cref="IPhysicsWorld"/>, re-casting from just
-/// below each hit, and reports every STANDABLE surface in the column bottom-up with its headroom.
-/// A hit is standable when its surface normal passes the walkable-slope gate (its Y component is at
-/// least cos(<see cref="MaxSlopeRadians"/>)); a non-standable hit (a wall, a bridge underside, a
-/// too-steep face) still counts as the ceiling of whatever lies beneath it, which is how each
-/// surface's headroom is measured. This is the physics half of the layered nav bake: a game glues
-/// <see cref="Sample"/> to KhaozEngine.Navigation's <c>INavColumnProvider</c> with a one-line
-/// delegate (Navigation and Physics deliberately never reference each other, per
-/// docs/DEPENDENCY-SEAMS.md's surface-source seam). Statics-only by default, the same stance as
-/// <see cref="PhysicsGroundProbe"/>: a crate parked under a bridge is not a nav surface.
-/// Deterministic for a fixed physics world.
-/// <para>A SOLID convex static (box, hull, or compound) yields exactly one standable surface per
-/// exposed top face, never a stack: the sweep recognises the inside-solid self-hits BepuPhysics reports
-/// while the ray descends through the body's interior and skips them, so only real faces become
-/// surfaces. The body's underside bounds the headroom of the first real surface beneath it.</para>
-/// <para>This probe queries the world in the WORLD'S OWN space: <see cref="Sample"/> passes (x, z) straight into
-/// <see cref="IPhysicsWorld.Raycast"/> with no conversion of its own. When the world has been rebased (<see
-/// cref="IPhysicsWorld.Origin"/> is non-zero), pass coordinates already reduced by <c>Origin</c>. On a framed
-/// <c>WorldServer</c> that means <c>SamplerSpace.Frame</c>, not the default <c>SamplerSpace.World</c>, which wraps
-/// the call back out to absolute coordinates and makes every ray miss.</para>
-/// </summary>
+/// <summary>Finds standable faces and headroom bottom-up using downward casts in the physics world's own coordinates.</summary>
 public sealed class PhysicsColumnProbe
 {
     /// <summary>The target vertical nudge below each hit, in world units. When this rounds away,
     /// the next cast starts at the next representable lower Y.</summary>
     const float DescendEpsilon = 0.01f;
 
-    /// <summary>Distance below which a downward hit is treated as an INSIDE-SOLID self-hit rather than a
-    /// surface the column crosses. BepuPhysics' convex ray test returns a hit at t == 0 with the hit
-    /// point sitting on the cast origin whenever that origin lies inside a solid convex (box, hull, or
-    /// any convex child of a compound). Re-casting <see cref="DescendEpsilon"/> below such a hit lands
-    /// still inside the same solid, so left unchecked the sweep re-hits it every centimetre and stacks a
-    /// run of phantom surfaces through the solid's interior. A genuine face - including every tread of a
-    /// staircase mesh and the top of each disjoint child of a compound across the gap between children -
-    /// is reported at a clearly positive distance, so this threshold filters ONLY the interior
-    /// self-hits, not legitimate same-body surfaces. Verified against BepuPhysics 2.4.</summary>
+    // Skip an interior hit so descending through a solid cannot report a stack of phantom surfaces.
     const float InsideSolidEpsilon = 1e-4f;
 
     readonly IPhysicsWorld _world;
@@ -104,10 +74,7 @@ public sealed class PhysicsColumnProbe
         while (remaining > 0f
             && _world.Raycast(new Vector3(x, castY, z), -Vector3.UnitY, remaining, out RayHit hit, Filter))
         {
-            // A hit that barely travelled is the cast origin itself, sitting inside a solid convex (Bepu
-            // returns t == 0 there; see InsideSolidEpsilon). It is not a surface the column crosses, so it
-            // can never be standable - skipping it here is what stops one solid stacking a run of phantom
-            // surfaces down its interior (issue #273). It still advances the descent below.
+            // An interior hit cannot contribute a standable face.
             bool insideSolid = hit.Distance <= InsideSolidEpsilon;
 
             if (!insideSolid)

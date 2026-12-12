@@ -24,6 +24,7 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuShaderSet _shaders;
         readonly IGpuResourceLayout _layout;
         readonly IGpuBuffer _ubo;
+        internal IGpuBuffer UniformBuffer => _ubo;
         readonly IGpuResourceSet _set;
         IGpuPipeline _pipe;   // rebuilt by SetOutputs when the MRT sample count (MSAA) changes
 

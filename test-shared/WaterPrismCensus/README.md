@@ -3,7 +3,7 @@
 Issue [#1755](https://github.com/APKiwiOrg/KhaozEngine/issues/1755) tracks exact output and executed work in the prepared
 nonuniform water kernel and sampler memo. These authored fixtures are shared by `TileWaterPrismCensusTests` and the
 benchmark's `--water-prism` mode. They use the actual `PlayerMoveSimulator`, ordinary Contact binding, tile
-colliders and Bepu query source. A measured authority operation includes `BeginExplicitRead`, `Step` and read
+colliders and Jolt query source. A measured authority operation includes `BeginExplicitRead`, `Step` and read
 disposal. Replay starts from the same basis under a fresh read. The next tick starts from the preceding result.
 
 ## Geometry and commands
@@ -257,8 +257,10 @@ as the evidence of an optimisation. A new golden is not permission to accept cha
 
 ## Indicative timing
 
+The Release build wrapper stages the host library for the Jolt benchmark worlds.
+
 ```bash
-build-slot --label water-prism-build -- dotnet build KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj -c Release
+build-slot --heavy --label water-prism-build -- sh scripts/build-release-tests.sh KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj
 build-slot --heavy --label water-prism-timing -- env DOTNET_TieredCompilation=0 dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --water-prism
 ```
 
@@ -306,7 +308,7 @@ does not run this mode or compare elapsed times. Per-trace clocks add overhead a
 comparisons. This diagnostic adds no production timer, probe type or cache.
 
 ```bash
-build-slot --label query-cost-build -- dotnet build KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj -c Release
+build-slot --heavy --label query-cost-build -- sh scripts/build-release-tests.sh KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj
 build-slot --label query-cost-smoke -- dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --query-cost --quick
 build-slot --heavy --label query-cost-timing -- env DOTNET_TieredCompilation=0 dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --query-cost --timers
 ```

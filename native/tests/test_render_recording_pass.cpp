@@ -1,0 +1,234 @@
+#include "render/frame_recording.hpp"
+#include "render/gfx/readback.hpp"
+#include "render/gfx/recorder.hpp"
+#include "render_assets_fixture.hpp"
+
+#include <algorithm>
+
+namespace {
+
+using namespace khaoz::render;
+using namespace khaoz::render::test;
+
+constexpr uint32_t diagnostic_kind = 101;
+constexpr std::array diagnostic_payload{std::byte{0x12}, std::byte{0x34}};
+constexpr std::array fixture_readers{
+    recorded_diagnostic_reader{
+        diagnostic_kind,
+        [](const recorded_frame_diagnostics& diagnostics) noexcept { return diagnostics.payload(diagnostic_kind); }},
+};
+
+enum class fixture_frame : uint8_t { successful = 1, failing = 2, inactive = 3 };
+
+constexpr std::string_view image_name = "fixture.color";
+constexpr std::array<recording_target, 1> output{image_name};
+
+struct fixture_image {
+    gfx::texture_desc description{0, 0, gfx::pixel_format::rgba8_unorm, gfx::texture_usage::render_target};
+    gfx::texture_handle texture{};
+};
+
+class fixture_pass final : public recording_pass {
+  public:
+    explicit fixture_pass(fixture_image& image) : recording_pass(recording_slot::after_opaque), image_(image) {}
+
+    pass_access access(const pass_context&) const override { return {.writes = output}; }
+
+    void prepare(pass_context& context) override {
+        const auto& viewport = context.targets.layout().key();
+        image_.description = {.width = viewport.width / 2,
+                              .height = viewport.height / 2,
+                              .format = gfx::pixel_format::rgba8_unorm,
+                              .usage = gfx::texture_usage::render_target};
+        image_.texture = context.targets.pass_texture(image_name, image_.description);
+        framebuffer_ = context.targets.framebuffer(std::array{image_.texture});
+        if (uniform_.borrow().id() == 0)
+            uniform_ = context.renderer.gpu.create_buffer(16, gfx::buffer_usage::uniform);
+        const std::array colors{gfx::color_attachment{image_.description.format}};
+        pipeline_ = &context.pipeline({"fixture", "variant"}, {.colors = colors});
+        set_ = context.targets.resource_set("fixture.uniform", pipeline_->layout(0),
+                                            std::array{gfx::resource_binding{uniform_.borrow().id(), 0, 16}});
+    }
+
+    void record(pass_context& context) override {
+        constexpr std::array<float, 4> red{1, 0, 0, 1};
+        context.commands.update_buffer(uniform_.borrow(), 0, std::as_bytes(std::span{red}));
+        context.commands.set_framebuffer(framebuffer_);
+        pipeline_->bind(context.commands, std::array{gfx::graphics_set_binding{0, set_}});
+        context.commands.draw(3);
+        ++context.result.recorded_draw_count;
+    }
+
+    void abandon() noexcept override { uniform_.abandon(); }
+
+  private:
+    fixture_image& image_;
+    gfx::owned_handle<gfx::object_kind::buffer> uniform_;
+    gfx::framebuffer_handle framebuffer_;
+    const frame_pipeline* pipeline_{};
+    gfx::set_handle set_;
+};
+
+class after_fixture final : public recording_pass {
+  public:
+    after_fixture() : recording_pass(recording_slot::post_chain) {}
+
+    pass_access access(const pass_context& context) const override {
+        return {.reads = output,
+                .active = context.frame.view.frame_index != static_cast<int64_t>(fixture_frame::inactive)};
+    }
+    void prepare(pass_context& context) override { REQUIRE(context.targets.texture(image_name).id() != 0); }
+
+    void record(pass_context& context) override {
+        if (context.frame.view.frame_index == static_cast<int64_t>(fixture_frame::failing)) {
+            constexpr std::array pending{std::byte{0x56}};
+            context.diagnostics.publish(diagnostic_kind, pending);
+            context.commands.set_framebuffer({});
+        }
+        context.diagnostics.publish(diagnostic_kind, diagnostic_payload);
+    }
+    void abandon() noexcept override {}
+};
+
+struct view_packet {
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(view_packet), 2};
+    std::array<khaoz_render_packet_block, 2> blocks{{
+        {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(view_packet, view), sizeof(khaoz_render_frame_view), 1,
+         sizeof(khaoz_render_frame_view), 0},
+        {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(view_packet, post), sizeof(khaoz_render_post_settings), 1,
+         sizeof(khaoz_render_post_settings), 0},
+    }};
+    khaoz_render_frame_view view{};
+    khaoz_render_post_settings post{};
+};
+
+struct recording_fixture {
+    assets_fixture scene;
+    renderer_state& renderer;
+    fixture_image image{};
+    gfx::owned_handle<gfx::object_kind::commands> list;
+
+    explicit recording_fixture(khaoz_gpu_handle device)
+        : scene(device), renderer(resolve(scene.renderer)), list(renderer.gpu.create_commands()) {
+        program_fixture program;
+        const auto request = table(std::span{&program.record, 1});
+        ok(khaoz_render_programs_register(scene.renderer, &request, nullptr, 0, nullptr));
+
+        pass_list passes;
+        passes.push_back(std::make_unique<after_fixture>());
+        passes.push_back(std::make_unique<fixture_pass>(image));
+        const khaoz_render_renderer_desc desc{sizeof(desc),
+                                              KHAOZ_RENDER_DESCRIPTOR_VERSION,
+                                              device,
+                                              KHAOZ_GPU_BACKEND_VULKAN,
+                                              1,
+                                              {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
+                                              KHAOZ_RENDER_NO_DEPTH,
+                                              1};
+        renderer.recording = frame_recording{desc, std::move(passes), fixture_readers};
+    }
+
+    void begin(int32_t size, fixture_frame frame) const {
+        view_packet packet;
+        packet.view.internal_width = size;
+        packet.view.internal_height = size;
+        packet.view.display_width = size;
+        packet.view.display_height = size;
+        packet.view.frame_index = static_cast<int64_t>(frame);
+        packet.post.flags = KHAOZ_RENDER_POST_HDR;
+        khaoz_render_prepare_results prepared{};
+        ok(khaoz_render_prepare(scene.renderer, &packet, sizeof(packet), &prepared, nullptr));
+        gfx::recorder{renderer.gpu.borrow(), list.borrow()}.begin();
+    }
+
+    void submit() const {
+        gfx::recorder{renderer.gpu.borrow(), list.borrow()}.end();
+        renderer.gpu.submit(list.borrow());
+        REQUIRE(renderer.gpu.drain());
+    }
+};
+
+TEST_SUITE("RenderRecordingPass") {
+    TEST_CASE("ASeparatePassRowDrawsToItsViewportSizedTargetInSlotOrder") {
+        khaoz::gpu::test::headless device;
+        {
+            recording_fixture fixture{device.id};
+            gfx::texture_handle previous;
+            for (const auto size : {6, 10}) {
+                fixture.begin(size, fixture_frame::successful);
+                khaoz_render_record_results recorded{};
+                ok(khaoz_render_record(fixture.scene.renderer, fixture.list.borrow().id(), 0, &recorded, nullptr));
+                CHECK(recorded.recorded_draw_count == 1);
+                fixture.submit();
+                const auto& [description, texture] = fixture.image;
+                CHECK(description.width == static_cast<uint32_t>(size / 2));
+                CHECK(description.height == static_cast<uint32_t>(size / 2));
+                CHECK(texture.id() != previous.id());
+                const auto pixels = gfx::read_rgba(fixture.renderer.gpu, texture, description);
+                REQUIRE(pixels.size() == size_t{description.width} * description.height * 4);
+                constexpr std::array<uint8_t, 4> red{255, 0, 0, 255};
+                CHECK(std::ranges::equal(std::span{pixels}.subspan(4 * (size_t{description.width} + 1), 4), red));
+                previous = texture;
+            }
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("AnInactiveProducerLeavesItsKindEmptyInTheNextSuccessfulRecord") {
+        khaoz::gpu::test::headless device;
+        {
+            recording_fixture fixture{device.id};
+            const auto renderer = fixture.scene.renderer;
+            const auto list = fixture.list.borrow().id();
+            const auto record_and_query = [&](fixture_frame frame) {
+                fixture.begin(6, frame);
+                khaoz_render_record_results recorded{};
+                ok(khaoz_render_record(renderer, list, 0, &recorded, nullptr));
+                fixture.submit();
+                uint32_t size{};
+                ok(khaoz_render_copy_recorded_diagnostics(renderer, nullptr, 0, &size, diagnostic_kind, nullptr));
+                return size;
+            };
+
+            REQUIRE(record_and_query(fixture_frame::successful) == diagnostic_payload.size());
+            CHECK(record_and_query(fixture_frame::inactive) == 0);
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("AFailedRecordPreservesTheLastSuccessfulDiagnostics") {
+        khaoz::gpu::test::headless device;
+        {
+            recording_fixture fixture{device.id};
+            const auto renderer = fixture.scene.renderer;
+            const auto list = fixture.list.borrow().id();
+            fixture.begin(6, fixture_frame::successful);
+            khaoz_render_record_results recorded{};
+            ok(khaoz_render_record(renderer, list, 0, &recorded, nullptr));
+            fixture.submit();
+
+            uint32_t size{};
+            khaoz_render_refusal refusal{};
+            constexpr uint32_t unknown = 102;
+            CHECK(khaoz_render_copy_recorded_diagnostics(renderer, nullptr, 0, &size, unknown, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_KIND);
+            CHECK(refusal.descriptor_value == unknown);
+            CHECK(size == 0);
+            ok(khaoz_render_copy_recorded_diagnostics(renderer, nullptr, 0, &size, diagnostic_kind, nullptr));
+            CHECK(size == diagnostic_payload.size());
+
+            fixture.begin(6, fixture_frame::failing);
+            REQUIRE(khaoz_render_record(renderer, list, 0, &recorded, &refusal) == KHAOZ_ERROR_FAULTED);
+            CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE);
+
+            std::array<std::byte, diagnostic_payload.size()> bytes{};
+            ok(khaoz_render_copy_recorded_diagnostics(renderer, bytes.data(), static_cast<uint32_t>(bytes.size()),
+                                                      &size, diagnostic_kind, nullptr));
+            CHECK(size == diagnostic_payload.size());
+            CHECK(std::ranges::equal(bytes, diagnostic_payload));
+        }
+        device.verify_and_close();
+    }
+}
+} // namespace

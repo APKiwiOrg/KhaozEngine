@@ -900,7 +900,7 @@ At build time, in the same change:
 - Authoring-time prevention. `TileWorldClearance` is unchanged and optional.
 - The MapDoc adapter, beyond its contract.
 - Cutting HLOD merged meshes, grass, foliage, skinned meshes or ordinary props.
-- MapDoc, editor and physics ray queries (`EditorPicking`, `MapWorldQueries`, `BepuPhysicsWorld.Raycast`), which do
+- MapDoc, editor and physics ray queries (`EditorPicking`, `MapWorldQueries`, `JoltPhysicsWorld.Raycast`), which do
   not serve TileWorld prop pixels.
 - Dissolving the cut edge, or any soft transition at the wall.
 - Interiors the observer is in deciding anything. The cut is static.

@@ -202,6 +202,7 @@ if(BUILD_TESTING)
     foreach(case CapabilityDescriptionRoutesToTheOwner CapabilityDescriptionReportsDefaultBackendRefusal
         CapabilityDescriptionRejectsValidationReentry CapabilityDescriptionRejectsStaleDevice
         CapabilityDescriptionRejectsWrongKind CapabilityDescriptionRejectsWrongSize CapabilityDescriptionRejectsWrongVersion
+        CapabilityDescriptionV4PreservesRefusedOutput
         ResolveRoutesBothStoreActions ResolveReportsDefaultBackendRefusal ResolveRejectsWrongSize ResolveRejectsWrongVersion
         ResolveRejectsStaleTexture ResolveRejectsWrongKind ResolveRejectsForeignTexture ResolveRejectsNonBooleanPreservation
         ResolveRejectsValidationReentry ResolveRejectsAnInactiveRecording ResolveRejectsShapeMismatch)
@@ -268,6 +269,7 @@ if(BUILD_TESTING)
     endforeach()
 
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
+        ../../tests/test_gpu_device_backend.cpp
         ../../tests/test_gpu_multisampling.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
         ../../tests/test_gpu_legacy_routing.cpp
         ../../tests/test_gpu_compute.cpp ../../tests/test_gpu_shader_access.cpp
@@ -385,7 +387,7 @@ if(BUILD_TESTING)
             MetalCompletedFencePollSurvivesRegistryContentionWithoutAnIdleWait MetalFiniteDrainDeclinesAnOccupiedStateGate)
             set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 60)
         endforeach()
-        foreach(case MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
+        foreach(case DeviceDescriptionReportsMetalBackend MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
             MetalStagingLeaseAndReadAdmission MetalDrainAndLateChildRelease MetalUniformCopiesUseCapturedSegments
             MetalQueueCapacityRefusesAnotherUnsubmittedBuffer MetalUniformUpdatesAndCopiesFollowListOrder
             MetalDeviceOpensHeadlesslyWithOnlyImplementedCapabilities MetalLegacyRoutesRefuseUnsupportedOperations
@@ -395,7 +397,8 @@ if(BUILD_TESTING)
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()
     endif()
-    add_gpu_suite(Device LegacyRoutesRefuseDestroyedAndWrongKindOwners HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
+    add_gpu_suite(Device LegacyRoutesRefuseDestroyedAndWrongKindOwners HeadlessDevice DeviceDescriptionReportsVulkanBackend
+        BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
         TimestampBatchesResolveAfterCompletionAndKeepTheirTerminalValue PipelineMetadataReportsCaptureWasNotRequested
         GraphicsPipelineV2RequiresAWitnessAndLegacyCreationStillWorks
         ResolveRejectsInactiveRecordingForMatchingTextures

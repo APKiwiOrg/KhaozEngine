@@ -30,6 +30,8 @@ namespace KhaozEngine.Render3D.Rendering
         readonly uint _stride;                 // vertex size in bytes
 
         IGpuBuffer? _vb;
+        internal IGpuBuffer ViewProjectionBuffer => _ubos[0];
+        internal IGpuBuffer? VertexBuffer => _vb;
         uint _vbCapacity;                      // capacity in vertices
 
         /// <summary>Builds an overlay pipeline for each supplied blend.</summary>

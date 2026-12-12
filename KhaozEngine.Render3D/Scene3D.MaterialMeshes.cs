@@ -80,7 +80,7 @@ namespace KhaozEngine.Render3D
                     throw;
                 }
             }
-            return LoadMeshInternal(mesh, material, outlineMaterial);
+            return LoadMeshInternal(mesh, material, outlineMaterial, nativeAlbedo: texture);
         }
 
         /// <summary>Upload a mesh and bind a full PBR-lite material (<paramref name="maps"/>): albedo + optional
@@ -89,11 +89,12 @@ namespace KhaozEngine.Render3D
         /// MeshAssembler output); primitives have none and are lit by their geometric normal. The mesh borrows the
         /// textures: the caller keeps owning them.</summary>
         public MeshHandle LoadMesh(GltfMesh mesh, SurfaceMaps maps)
-            => LoadMesh(mesh, maps, null, ownedTextures: null);
+            => LoadMesh(mesh, maps, null, ownedTextures: null, nativeGap: NativeResourceGap.SurfaceMaps);
 
         // ownedTextures are references this mesh takes over from the residency, released when it unloads. Null
         // borrows, which is every caller-facing SurfaceMaps overload.
-        MeshHandle LoadMesh(GltfMesh mesh, SurfaceMaps maps, Vector3[]? outlineNormals, TextureHandle[]? ownedTextures)
+        MeshHandle LoadMesh(GltfMesh mesh, SurfaceMaps maps, Vector3[]? outlineNormals, TextureHandle[]? ownedTextures,
+            NativeResourceGap nativeGap)
         {
             IGpuTexture? a = TextureOrNull(maps.Albedo);
             IGpuTexture? n = TextureOrNull(maps.Normal);
@@ -119,7 +120,7 @@ namespace KhaozEngine.Render3D
             try
             {
                 handle = LoadMeshInternal(mesh, material, outlineMaterial, alphaCutoff: maps.AlphaCutoff,
-                    outlineNormals: outlineNormals, cutoutAlbedo: a);
+                    outlineNormals: outlineNormals, cutoutAlbedo: a, nativeGap: nativeGap);
             }
             catch
             {
@@ -163,7 +164,10 @@ namespace KhaozEngine.Render3D
             // leaking one per attempt (#424).
             _textures.Add(TextureUploads.CreateMipped(
                 _gd, rgba, (uint)width, (uint)height, policy.LevelsFor(width, height), "Scene3D.LoadTexture"));
-            return new TextureHandle(_textures.Count - 1);
+            var handle = new TextureHandle(_textures.Count - 1);
+            try { _nativeRenderer?.Assets.LoadTexture(handle.ListIndex, rgba, width, height, policy); }
+            catch { RetireTexture(handle); throw; }
+            return handle;
         }
 
         /// <summary>Opt-in convenience: upload a mesh and bind a glTF material's auto-read
@@ -171,7 +175,7 @@ namespace KhaozEngine.Render3D
         /// the mesh owns the map references: <see cref="UnloadMesh"/> releases them, and an image another mesh also
         /// uses stays resident for it. Absent maps fall back to the renderer defaults; an all-absent
         /// <paramref name="maps"/> with no emissive colour loads the mesh untextured.</summary>
-        public MeshHandle LoadMesh(GltfMesh mesh, GltfMaterialMaps maps) => LoadOwnedMesh(mesh, maps, null);
+        public MeshHandle LoadMesh(GltfMesh mesh, GltfMaterialMaps maps) => LoadOwnedMesh(mesh, maps, null, NativeResourceGap.GltfMaterialMaps);
 
         /// <summary>Opt-in convenience: upload a skinned mesh and bind a glTF material's auto-read
         /// <see cref="GltfMaterialMaps"/> in one call, like <c>LoadSkinnedMesh(mesh, LoadSurfaceMaps(maps))</c>
@@ -191,12 +195,12 @@ namespace KhaozEngine.Render3D
             }
         }
 
-        MeshHandle LoadOwnedMesh(GltfMesh mesh, GltfMaterialMaps maps, Vector3[]? outlineNormals)
+        MeshHandle LoadOwnedMesh(GltfMesh mesh, GltfMaterialMaps maps, Vector3[]? outlineNormals, NativeResourceGap nativeGap)
         {
             SurfaceMaps surface = LoadSurfaceMaps(maps);
             try
             {
-                return LoadMesh(mesh, surface, outlineNormals, OwnedTextures(surface));
+                return LoadMesh(mesh, surface, outlineNormals, OwnedTextures(surface), nativeGap);
             }
             catch
             {
@@ -252,7 +256,7 @@ namespace KhaozEngine.Render3D
             try
             {
                 for (; loaded < parts.Count; loaded++)
-                    handles[loaded] = LoadOwnedMesh(parts[loaded].Mesh, parts[loaded].Maps, outlineNormals[loaded]);
+                    handles[loaded] = LoadOwnedMesh(parts[loaded].Mesh, parts[loaded].Maps, outlineNormals[loaded], NativeResourceGap.Prop);
                 return handles;
             }
             catch

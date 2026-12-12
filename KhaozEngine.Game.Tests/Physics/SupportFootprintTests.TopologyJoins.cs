@@ -3,7 +3,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
@@ -16,8 +15,6 @@ public partial class SupportFootprintTests
     {
         using var counters = new WorldFormCounters();
         using var scene = new WorldFormScene(CostRows().Single(row => row.Name == "stairs box"));
-        // The raw query builds every join, so its counters show each topology join. A Find builds only the joins
-        // certification reads, and no such pair on the stairs is joined.
         SupportQueryDiagnostics.Reset();
         Footprint cold = Raw(scene, armed: false);
         SupportQueryCounts coldCounts = SupportQueryDiagnostics.Snapshot();
@@ -31,16 +28,28 @@ public partial class SupportFootprintTests
 
         Assert.Equal(cold.Text, warm.Text);
         Assert.Equal(reference.Text, warm.Text);
-        Assert.True(warmCounts.TopologyJoins > 0, "stairs box: no join came from the captured topology.");
-        Assert.True(warmCounts.JoinsProved < referenceCounts.JoinsProved,
-            $"stairs box: {warmCounts.JoinsProved} geometric joins against the reference's {referenceCounts.JoinsProved}.");
-        // Every topology join replaces exactly one geometric join of the reference, over the same pairs.
-        Assert.Equal(referenceCounts.JoinsProved, warmCounts.JoinsProved + warmCounts.TopologyJoins);
+        Assert.Equal(referenceCounts.JoinsProved, warmCounts.JoinsProved);
         Assert.Equal(referenceCounts.JoinPairs, warmCounts.JoinPairs);
         Assert.Equal(referenceCounts.JoinsPruned, warmCounts.JoinsPruned);
         Assert.Equal(0, referenceCounts.TopologyJoins);
-        // The building query takes its joins from the topology it just built, so cold and warm count alike.
-        Assert.Equal(coldCounts with { WorldFormBuilds = 0 }, warmCounts);
+        Assert.Equal(coldCounts, warmCounts);
+
+        int sameLeafSharedEdges = 0;
+        for (int first = 0; first < warm.Result.Members; first++)
+            for (int second = first + 1; second < warm.Result.Members; second++)
+            {
+                var a = warm.Members[first];
+                var b = warm.Members[second];
+                if (a.Static != b.Static || a.ElementId / SupportPolygons.FaceStride != b.ElementId / SupportPolygons.FaceStride)
+                    continue;
+                OracleFace faceA = scene.Installed.Faces.Single(face => face.Static == a.Static && face.ElementId == a.ElementId);
+                OracleFace faceB = scene.Installed.Faces.Single(face => face.Static == b.Static && face.ElementId == b.ElementId);
+                if (faceA.ExactVertices!.Intersect(faceB.ExactVertices!).Count() != 2) continue;
+                bool expected = SupportFootprintOracle.Joined(faceA, faceB, FootSupport.DescribeFootprint(scene.Query).ContactBand);
+                Assert.Equal(expected, warm.Joined(first, second));
+                if (expected) sameLeafSharedEdges++;
+            }
+        Assert.True(sameLeafSharedEdges > 0);
 
         scene.Checked("stairs box warm", out _);
         scene.CheckedFootprint("stairs box raw members");
@@ -91,11 +100,8 @@ public partial class SupportFootprintTests
             }
         Assert.True(topsJoined, "The two top faces meeting along x = 0 are not joined.");
         Assert.True(crossStatic > 0 && sameStatic > 0, $"{sameStatic} same-static and {crossStatic} cross-static joins.");
-        // Box faces join only where they share an edge, so every same-static join is a topology join and every
-        // join across the two statics stays geometric.
-        bool retainedTopology = scene.Physics is BepuPhysicsWorld;
-        Assert.Equal(retainedTopology ? sameStatic : 0, warm.TopologyJoins);
-        Assert.Equal(retainedTopology ? crossStatic : sameStatic + crossStatic, warm.JoinsProved);
+        Assert.Equal(0, warm.TopologyJoins);
+        Assert.Equal(sameStatic + crossStatic, warm.JoinsProved);
         Assert.Equal(cold with { WorldFormBuilds = 0 }, warm);
 
         SupportQueryDiagnostics.Reset();
@@ -148,10 +154,8 @@ public partial class SupportFootprintTests
             }
         Assert.True(topsJoined, "The two top faces meeting along x = 0 are not joined.");
         Assert.True(crossLeaf > 0 && sameLeaf > 0, $"{sameLeaf} same-leaf and {crossLeaf} cross-leaf joins.");
-        // Every same-leaf join comes from the leaf's captured topology, and no join across the two leaves does.
-        bool retainedTopology = scene.Physics is BepuPhysicsWorld;
-        Assert.Equal(retainedTopology ? sameLeaf : 0, warm.TopologyJoins);
-        Assert.Equal(retainedTopology ? crossLeaf : sameLeaf + crossLeaf, warm.JoinsProved);
+        Assert.Equal(0, warm.TopologyJoins);
+        Assert.Equal(sameLeaf + crossLeaf, warm.JoinsProved);
         Assert.Equal(cold with { WorldFormBuilds = 0 }, warm);
 
         SupportQueryDiagnostics.Reset();
@@ -160,62 +164,6 @@ public partial class SupportFootprintTests
         Assert.Equal(0, reference.TopologyJoins);
         Assert.Equal(sameLeaf + crossLeaf, reference.JoinsProved);
         SupportFootprintEquivalence.AssertMatchesReference(footprint, lease, request, "two touching compound boxes");
-    }
-
-    [Fact]
-    public void MutualBelowStillCertifiedForTopologyJoins()
-    {
-        // Each row shares the edge from (0, 0, -1) to (0, 0, 1) with the first face, as two faces of one leaf do. A
-        // pair flagged as meeting along that edge still runs the mutual-below certification, so a failed or
-        // unresolved certification keeps the reference verdict rather than becoming a topology join.
-        var a = Polygon([new(0, 0, -1), new(0, 0, 1), new(-1, 0, 0)], out _);
-        Vector3[][] rows =
-        [
-            [new(0, 0, -1), new(1, 0, 0), new(0, 0, 1)], // Coplanar continuation.
-            [new(0, 0, -1), new(1, -1, 0), new(0, 0, 1)], // Convex crease.
-            [new(0, 0, -1), new(1, 1, 0), new(0, 0, 1)], // Concave crease, not mutually below.
-            [new(0, 0, -1), new(1, 0.5f, 0), new(0, 0, 1)], // Shallower concave crease.
-        ];
-        var verdicts = new System.Collections.Generic.List<GeometrySign>();
-        foreach (Vector3[] row in rows)
-        {
-            SupportPolygon b = Polygon(row, out _);
-            verdicts.Add(CheckTopologyJoin(a, b));
-            verdicts.Add(CheckTopologyJoin(b, a));
-        }
-
-        // A vertex enclosure wider than the band above the plane fails the certification.
-        var uncertain = new SupportPolygon();
-        uncertain.Begin(new(91), 0, 3);
-        for (int i = 0; i < 3; i++)
-        {
-            FeaturePoint v = a.Vertices[i];
-            uncertain.Set(i, new(v.X, FeatureNumber.Enclosed(GeometryInterval.Enclose(-0.0002, 0.0002)), v.Z), a.Edges[i]);
-        }
-        uncertain.Finish(a.Normal);
-        verdicts.Add(CheckTopologyJoin(a, uncertain));
-
-        // An unresolved vertex height refuses the certification.
-        var unresolved = new SupportPolygon();
-        SupportPolygon crease = Polygon(rows[1], out _);
-        unresolved.Begin(new(92), 0, 3);
-        for (int i = 0; i < 3; i++)
-            unresolved.Set(i, i == 1 ? new(crease.Vertices[i].X, default, crease.Vertices[i].Z) : crease.Vertices[i],
-                crease.Edges[i]);
-        unresolved.Finish(crease.Normal);
-        verdicts.Add(CheckTopologyJoin(a, unresolved));
-
-        Assert.Contains(GeometrySign.Positive, verdicts);
-        Assert.Contains(GeometrySign.Negative, verdicts);
-        Assert.Contains(GeometrySign.Unresolved, verdicts);
-    }
-
-    static GeometrySign CheckTopologyJoin(SupportPolygon first, SupportPolygon second)
-    {
-        GeometrySign expected = ReleasedJoin(first, second, SupportJoinIncidence.ContactBand, new());
-        Assert.Equal(expected, SupportNeighborhoodJoins.Joined(first, second, SupportJoinIncidence.ContactBand, new(),
-            null, 0, 1, topologyMeeting: true));
-        return expected;
     }
 
     static bool IsTop(SupportFootprintScene scene, in SupportFootprintMember member)

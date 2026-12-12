@@ -2,7 +2,7 @@
 
 Status: historical candidate proposal with the installed rotated-box, hull, mesh and compound extensions recorded below.
 The checkpoint sections retain their original evidence. Current restrictions live in the
-[backend README](../../KhaozEngine.Physics.Bepu/README.md).
+[backend README](../../KhaozEngine.Physics.Jolt/README.md).
 
 ## Final general-family acceptance
 
@@ -19,202 +19,20 @@ real-quaternion/represented-matrix discriminants retained. No support, roof, raw
 GS-9 sidedness/culling, GS-10 non-rigid seam refusal and whole-query atomic refusal remain binding.
 Native G1b, SG-12/#1334 timing/cost, navigation, release and consumer adoption remain separate.
 
-## Installed rotated-box evidence
+## Candidate coverage on Jolt
 
-Each monotonically assigned registration id owns captured immutable Bepu Box topology. Removal
-removes that binding. Native handles or typed shape indices alone never identify an installation.
-Mutation completion rechecks the native shape/dimensions and publishes its current pose operator.
-The query rereads that pose under its existing owner read interval and rejects stale evidence.
+The adapter authenticates a snapshot of installed native leaves under the selected read interval.
+Each retained leaf has represented placement and geometry. Outward leaf bounds and the represented
+triangle bounds index support bounded candidate selection. Eligibility is classified at publication
+so a query can check the selected numerical domain before traversing its aperture. Mobility and
+view exclusions apply to both domain checks and traversal. Installation failure or stale evidence
+cannot authorize a Clear. An early hit still requires every relevant descendant to complete.
 
-Required bounds union all eight corners under the common forward operator and the pinned rounded
-point graph. An inward stored leaf is expanded through `BroadPhase.UpdateActiveBounds` or
-`UpdateStaticBounds`. In pinned Bepu 2.4.0 these call `Tree.UpdateBounds`, which refits metanode
-ancestors through `RefitForNodeBoundsChange`. Ancestor structure is checked before repair, then
-stored leaf and ancestor containment are reread before publication. A failed repair poisons the
-mutation evidence and cannot be healed by an unrelated successful registration.
+See the [current sweep design](CERTIFIED-GENERAL-SWEEPS-2026-10-18.md) for placement, primitive
+proofs and atomic refusal. The remaining checkpoint evidence records the original Bepu
+implementation and its test fixtures.
 
-The original outward query aperture and both bounded tree preflights remain unchanged. Rotated boxes
-with proved far bounds can be pruned. Unsupported selected families still refuse before traversal.
-Exclusions retain their existing source meaning and cannot hide invalid stored bounds or failed
-evidence. Mutation tests cover remove/re-add, wake/sleep transfers, velocity, stepping, constraints,
-nonzero Y rebase, no-op rebase and failed or missed hooks. Owner-scoped leases and view/gate/token
-semantics are unchanged under GS-13 ruling GB-R2.
-
-Candidate aggregation completes every selected leaf after an earlier Hit(0). Cell, depth, feature,
-descendant, exact-storage and arithmetic exhaustion discard the entire result. Warm queries borrow
-private retained scratch. Nested loans and two simultaneous owner intervals keep active workspaces
-separate. The [general-sweep contract](CERTIFIED-GENERAL-SWEEPS-2026-10-18.md) fixes the unchanged
-1,000,000 m stored-coordinate ceiling and all finite work ceilings. General compounds use the
-installed compound evidence below. Unknown installed families retain unproved bounds.
-
-## Installed compound evidence
-
-The real installer's flattened convex children retain their raw array index, typed identity and local
-pose. Bounds union every supported child's forward/rounded enclosure through the existing owning
-tree repair and ancestor proof. A proved far compound root can be pruned, but an unsupported child
-leaves the selected root unproved even outside the aperture. The query certifies all children of a
-selected root without child pruning, including after Hit(0), within 64 children per root and 4096
-descendants per query. Box, hull and curved leaf kernels remain unchanged.
-
-Each immutable capture binds once to its monotonically assigned registration id and installation
-generation. Separate live owner records authenticate both on mutation and query lookup. Removal and
-disposal destroy those records. Recycled native handles/indices with identical replacement geometry
-cannot accept the old capture. Pose refreshes, rebase, wake/sleep and constraint transfers retain the
-original installation binding under the existing generation/read-interval contract.
-
-The rounded non-rigid nested fixture retains atomic refusal for a tangent face whose enclosed
-distance cannot prove contact or separation at depth 48. Its composition and bounds succeed. The
-rigid cyclic-child sibling certifies Hit, and all unsupported or exhausted children still discard
-the entire result. Mesh children remain a public installation refusal.
-
-## Installed hull evidence
-
-The same registration lifetime now captures installed hull face loops, point identities and the exact
-single-hull centroid-compensating Compound wrapper. Removal destroys the binding. Recycled native
-handles and typed indices cannot substitute for the old topology or child offset. Exact local
-validation proves a closed strict convex solid before publication, within 256 faces, 508 vertices
-and 1524 face-index entries. Every SIMD support lane must alias a proved face vertex.
-
-Mutation completion uses the actual composed child pose, preserving its represented offset and
-orientation. Scalar/SIMD composition must agree. Bounds enclose every hull vertex under both the
-common forward operator and pinned rounded point graph, then use the existing owning tree repair
-and ancestor checks. A far certified hull no longer poisons Clear. Invalid topology, failed bounds,
-stale pose or exhausted work still discards the whole query, including an earlier identity-box Hit(0).
-Restricted views and mobility use the unchanged owner-scoped interval and selected set.
-
-## Installed mesh evidence
-
-Mesh capture retains actual raw triangle indices, strictly positive scale and both original and
-recentered sweep geometry. Mutation proof validates every tree member and link, repairs finite inward
-leaf bounds through the owning update/refit path, then proves scaled/posed ancestor enclosures.
-Invalid inner structure or nonfinite bounds invalidate owner evidence even under view exclusion.
-Queries compare examined nodes with that proof, prune only closed proved bounds and complete every
-relevant triangle. The inner limits remain 8192 nodes, 4096 leaves and 128 pending branches, with
-4096 primitive descendants across the whole query. No earlier Hit(0) can hide exhaustion or a late
-unresolved triangle. Sparse large meshes retain tree pruning and have no total triangle cap.
-The [GS-9 source/side audit](CERTIFIED-GENERAL-SWEEPS-2026-10-18.md#installed-mesh-implementation-and-pinned-side-policy)
-also records the source-derived stationary and directional eligibility rules.
-
-## Problem
-
-A complete proof for each returned leaf is insufficient if broad-phase selection can omit a relevant
-leaf. The current single-box helpers establish neither selected-world coverage nor numerical bounds
-for other shape families. An unsupported collider cannot be treated as harmless merely because an
-unproved bounding box did not overlap the query. Whole-world enumeration on every movement tick would
-also contradict the larger-map direction.
-
-Pinned source observations:
-
-- [Box.ComputeBounds](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Collidables/Box.cs#L50)
-  reduces to the stored half sizes for an exact identity orientation.
-- [ConvexShapeBatch.ComputeBounds](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Collidables/Shapes.cs#L224)
-  adds the installed pose translation in binary32.
-- [Statics.Add and UpdateBounds](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Statics.cs#L324)
-  install/update the computed bounds in the broad phase.
-- [BroadPhase.GetOverlaps](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/CollisionDetection/BroadPhase_Queries.cs#L125)
-  visits active and static trees. A callback refusal in the first tree does not prevent starting the
-  second tree, so an exhausted collector must stay exhausted across both.
-- [Tree volume query](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuPhysics/Trees/Tree_VolumeQuery.cs)
-  delegates to [BoundingBox.Intersects](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuUtilities/BoundingBox.cs#L63),
-  which uses inclusive comparisons. The pinned tree query uses a fixed traversal stack with a
-  Debug-only depth assertion. A leaf callback budget alone therefore does not bound its traversal.
-  Parent-bound maintenance and dynamic update ordering still need their own pinned audit.
-
-## Recommendation
-
-Keep bound-certification evidence with the backend's existing registration/lifecycle bookkeeping.
-Use the existing spatial tree only when the exact selected view's relevant shape/pose families have
-proved bounds. This evidence is local, derived and invalidated by physical mutation. It is not a new
-native sampler, world directory, portable identity or replacement spatial index.
-
-| Option | Complete evidence | Large-map fit | Cohesion | Simplicity | Total |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Registration-backed bounds evidence plus existing tree | 9 | 9 | 9 | 6 | 33 |
-| Bounded complete world scan for every query | 9 | 2 | 6 | 8 | 25 |
-| Trust the current tree without numerical evidence | 1 | 9 | 7 | 10 | 27 |
-
-Completeness is mandatory, so the third option is disqualified despite its convenience. The first
-option avoids a world-size limit for certified spatially indexed content. Its cost is explicit
-mutation bookkeeping and proof for each admitted shape family. The second may be useful only as a
-finite test oracle, not as the production movement path.
-
-## Initial bound argument and remaining proof
-
-For an identity box, each true face coordinate is a sum or difference of two represented binary32
-values. Its stored bound is that expression rounded to binary32. Monotonic rounding means that a
-query bound rounded outward cannot miss a touching face because of that final rounding alone. This
-argument needs the actual installed shape, exact identity pose, finite extents and finite stored
-bounds. It does not apply to rotated shapes, compounds, meshes or dynamic bounding-box prediction.
-
-A swept query aperture must enclose the complete original capsule path in all three axes, including
-its axial/radial extent and closed endpoints. It must be encoded outward before tree traversal.
-A selected leaf with unsupported narrow-phase geometry still refuses the whole result. A shape whose
-bounds themselves are unproved must cause refusal even if its raw tree bound would omit it, unless
-that shape is explicitly outside the selected view/filter. No assumption about native partitioning
-makes this condition true.
-
-The first usable bound domain may be identity-box statics only. That is an explicit capability limit,
-not the completion of Task 4 or a sufficient native domain. Other shape families and dynamics remain
-unresolved until their bounds and swept geometry are proved. General installed-pose arithmetic stays
-owned by the feature-query lane. Sweep candidate selection and aggregation stay owned by swimming.
-
-## Bounded tree preflight proposal
-
-Before calling the existing overlap enumerator, traverse the same public Tree node buffers under the
-same physical read interval with checked, bounded scratch storage. Certify only the exact query
-aperture. Bound node visits, pending stack depth and visited leaves, including leaves later excluded
-by selection. Validate node/leaf indices and refuse malformed or over-budget traversal. This avoids
-claiming that callback limits protect work or stack depth before the first callback.
-
-Pending-stack certification must follow the pinned traversal order (A first, B pending when both
-intersect), or prove an order-independent bound that dominates it. Another DFS order with a smaller
-observed stack is insufficient. Use actual node/leaf counts, not backing buffer capacity.
-
-Only after both active/static preflights succeed may the existing backend enumerator resolve its
-internal leaf references. Both passes use the identical immutable trees and aperture. This retains
-the backend's leaf-to-collidable mapping without reflection, a copied spatial index or a whole-world
-scan. The second traversal is deliberate bounded overhead. Candidate collection still keeps a sticky
-refusal and validates its final counts. A tree mutation between these passes is forbidden by the read
-gate. The exact finite caps and degenerate-tree controls remain to be pinned before implementation.
-
-## Proposed file and lifecycle scope
-
-- New `BepuPhysicsWorld.SweepCandidates.cs` for local evidence and bounded selected collection.
-- New cohesive aperture helper using the existing interval primitives, with no arithmetic fork.
-- Narrow registration/removal hooks in `BepuPhysicsWorld.cs` and rebase handling in
-  `BepuPhysicsWorld.Rebase.cs`, only after the complete mutation inventory and failure paths are pinned.
-- Later optional sweep forwarding in QueryView. Feature-query methods and lease signatures stay owned
-  by their existing lane and unchanged.
-
-The inventory must cover successful and partially failed add/remove/rebase operations, disposal,
-actual source counts, handle reuse and any dynamic operation admitted by the eventual domain.
-An exception cannot leave a stale valid certificate. A later unrelated successful mutation cannot
-silently revalidate it. GeometryGeneration remains the existing local read-lifetime identity, not a
-portable navigation hash. Local evidence updates under the physical mutation gate, never by escaping
-the selected view during an active read lease.
-
-Bound collection work explicitly, including excluded/unsupported entries examined before filtering.
-Do not cap only appended candidates while scanning unlimited excluded geometry. Exhaustion retains
-no usable prefix, and refusal stays sticky across active/static tree traversal. Actual finite limits
-and their policy-identity fields will be pinned with the implementation fixtures.
-
-## Finite proof inventory before public forwarding
-
-1. Outward aperture at origin, translated/negative coordinates, exact contact and one-float neighbors.
-2. Actual tree inclusion at closed start/end and a thin collider between clear endpoints.
-3. Parent tree refit/insertion/removal and rebased coordinates, with reversed insertion order.
-4. Exact selected-view exclusions and mobility filters, including excluded unsupported geometry.
-5. Unsupported bound family outside the raw aperture still refuses without a supporting certificate.
-6. Exhaustion counts examined entries, stays sticky across both trees and exposes no destination prefix.
-7. Partial mutation failure invalidates evidence, and stale/reused handles cannot revalidate it.
-8. Aggregate earliest bracket from every relevant leaf, tied contacts and no geometry-stage inference
-   from an eventual composed refusal.
-
-This proposal does not authorize an assumption about native meshes or residency. Migration still
-owns the native producers and G1b proof. The existing scope, frame, identity and lease checks remain
-required around any eventual public backend result.
-
-## Aperture fixture checkpoint
+## Historical aperture fixture checkpoint
 
 Eight pure aperture facts compiled and failed at the absent helper type after independent endpoint
 rounding controls passed. Zero passes/skips, exit 1 in `/tmp/swim-aperture-red.log`. No tree preflight

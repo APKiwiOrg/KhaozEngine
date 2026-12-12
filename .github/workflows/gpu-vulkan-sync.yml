@@ -161,6 +161,8 @@ jobs:
           if [ "$VULKAN_SUITE" = 1 ]; then
             filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$filter")
             sh scripts/vulkan-suite-discover.sh TestResults/vulkan-discovery.jsonl "$filter" || exit $?
+          else
+            filter=$(python3 scripts/gpu-test-shards.py managed-renderer-filter "$filter") || exit $?
           fi
           blame=(--blame)
           if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then

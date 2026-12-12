@@ -9,8 +9,8 @@ https://github.com/APKiwiOrg/Grimhollow/issues/399. The engine issues are #1219,
 ## Why this round exists
 
 Grimhollow keeps its authored `KhaozEngine.TileWorld` document as the world and moves its movement, server
-host and camera to the continuous stack the reference consumer already ships on (`NetWorld`, `Locomotion`, `Physics.Bepu`,
-`Navigation`). That stack has no way to turn a tile world into colliders, no pointer capture for mouse-look,
+host and camera to the continuous stack (`NetWorld`, `Locomotion`, physics and `Navigation`).
+At the original design baseline, that stack had no way to turn a tile world into colliders, no pointer capture for mouse-look,
 no host-neutral home for message fragments, and no per-viewer visibility on NetWorld. Grimhollow's phase P3
 (the continuous host replacing its tile host on an integration branch) needs all four. Each is useful to a second game, so each
 belongs here.
@@ -32,12 +32,12 @@ belongs here.
 ### Package
 
 `KhaozEngine.TileWorld.Physics`, opt-in and kept out of the umbrellas, on the same opt-in list as
-`KhaozEngine.Physics.Bepu` and `KhaozEngine.Identity.Exchange`. It references `KhaozEngine.TileWorld`,
+`KhaozEngine.Physics.Jolt` and `KhaozEngine.Identity.Exchange`. It references `KhaozEngine.TileWorld`,
 `KhaozEngine.Physics` and `KhaozEngine.Locomotion`, because the water sampler returns Locomotion's
-`MovementMedium`. No Render3D and no Bepu reference. `KhaozEngine.TileWorld` grants it internals, as it does
+`MovementMedium`. The adapter reaches physics through the seam. `KhaozEngine.TileWorld` grants it internals, as it does
 Render3D, for the exact quarter-turn basis `TileObjectPlacement.PlanarBasis`.
 `Sharding -> Physics` is the precedent for a simulation package depending on the physics seam. Its tests
-live in a new `KhaozEngine.TileWorld.Physics.Tests` project that references `KhaozEngine.Physics.Bepu`, as
+live in a new `KhaozEngine.TileWorld.Physics.Tests` project that references `KhaozEngine.Physics.Jolt`, as
 `KhaozEngine.Game.Tests` does for the terrain collision tests. `docs/DEPENDENCY-SEAMS.md` gains the edge.
 
 ### Output shape
@@ -67,7 +67,7 @@ public enum TileColliderKind : byte { Ground, Wall, Blocked, Object, WalkSurface
 
 | Source | Collider |
 | --- | --- |
-| Ground on plane 0 | One `TriangleMeshShape` static per region, built from the shared ground triangle rule (D2) at full detail, with `NoDraw` tiles skipped exactly as the mesher skips them. Triangles are wound for Bepu's one-sided meshes (the b and c swap terrain uses), so downward rays and capsules hit the top face. A mesh never sits inside a compound, which Bepu refuses. |
+| Ground on plane 0 | One `TriangleMeshShape` static per region, built from the shared ground triangle rule (D2) at full detail, with `NoDraw` tiles skipped exactly as the mesher skips them. Triangles are wound so the top face is visible to one-sided rays. Each mesh installs as a standalone static. |
 | Blocked tiles (`underlay == 0` or `TileSettings.Blocked`) | A box over the tile from its lowest corner to its highest corner plus `options.BlockedHeight` (default the plane height, 3 m), so nothing walks onto void or authored blocks, even from above a steep tile (amended in execution, plan B ruling B15). |
 | `Wall` and `WallCorner` objects | A thin box along each edge the object blocks (one edge for `Wall`, two for `WallCorner`, on the anchor tile, using the baker's `WallFacing` rule), `options.WallThickness` thick (default 0.1 m) and as tall as the archetype's `collisionHeight`. Walls are read from the placed objects, not from the collision map's mirrored edge flags, so each wall is built once and knows its height. Boxes, not quads, because one-sided quads only block from one side. Corner bits are ignored, because continuous movement has no diagonal step to forbid. |
 | `Solid` and `Diagonal` objects | A box over the rotated footprint (`TileFootprint.Of`), from the anchor's ground height to `collisionHeight`, yawed with the exact quarter-turn basis `TileObjectPlacement` uses. `Diagonal` keeps today's meaning, the whole anchor tile. An archetype that lists `collisionBoxes` builds one box per authored box instead, placed by the rule in the [`KhaozEngine.TileWorld.Physics` README](../../KhaozEngine.TileWorld.Physics/README.md#what-becomes-a-collider). |

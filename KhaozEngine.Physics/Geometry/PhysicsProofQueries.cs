@@ -24,7 +24,7 @@ internal static partial class PhysicsProofQueries
         var aperture = new PhysicsAabb(min, max);
         var result = new CapsuleSweepProofResult(CapsuleSweepProofResult.Length(displacement));
         if (!result.IsResolved ||
-            input.Collect(aperture, candidates, out int count) != PhysicsEvidenceStatus.Complete ||
+            input.CollectSweep(aperture, candidates, out int count) != PhysicsEvidenceStatus.Complete ||
             !input.AdmitsSweep(capsule, pose.Position, displacement, ref work))
             return default;
         foreach (int index in candidates[..count])

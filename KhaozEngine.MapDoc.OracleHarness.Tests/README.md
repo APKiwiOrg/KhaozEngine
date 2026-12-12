@@ -199,7 +199,7 @@ recorder, synthetic guard and private inventory runs.
 entry runs through the existing private entry boundary. It has no discovery-time reads. Implementers select
 only `ShippedBuildingInputGuardTests` and `PrivateOracleGuardTests`, never the shipped building fact.
 The architecture guard pins exactly eight direct engine references, MapDoc, MapDoc.Physics, MapDoc.Render3D,
-Physics.Bepu, TileWorld, TileWorld.Netcode, TileWorld.Physics and TileWorld.Render3D. Both render edges
+Physics.Jolt, TileWorld, TileWorld.Netcode, TileWorld.Physics and TileWorld.Render3D. Both render edges
 are test-only. The source and native recorders create no device, window or provider. The harness remains outside the solution and public CI and is
 not packable.
 

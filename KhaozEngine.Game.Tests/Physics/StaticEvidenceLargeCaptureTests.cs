@@ -15,9 +15,10 @@ public class StaticEvidenceLargeCaptureTests
     public void CompleteCaptureRetainsEveryOverlappingStaticAndTheLastNonstandableFace()
     {
         const int boxes = 4096, required = boxes * 6 + 1;
-        using IPhysicsWorld world = PhysicsBackendWorlds.DefaultIsCandidate
-            ? JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero, BodyCapacity = boxes + 1 })
-            : PhysicsBackendWorlds.Create(PhysicsBackend.Bepu, Vector3.Zero);
+        using IPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with
+        {
+            Gravity = Vector3.Zero, BodyCapacity = boxes + 1
+        });
         var handles = new List<StaticHandle>();
         for (int i = 0; i < boxes; i++) handles.Add(world.AddStatic(new BoxShape(new(0.25f)), Pose.Identity));
         var last = world.AddStatic(new TriangleMeshShape([new(0, -3, -0.5f), new(0, 3, -0.5f), new(0, 3, 0.5f)], [0, 1, 2]), Pose.Identity);
@@ -36,10 +37,7 @@ public class StaticEvidenceLargeCaptureTests
         faces.Clear();
         var shortBudget = ((IPhysicsStaticEvidence)world).CaptureStaticEvidence(lease, new(-1, -5, -1), new(1, 5, 1), required - 1, Visit);
         Assert.Equal(PhysicsEvidenceStatus.CapacityExceeded, shortBudget);
-        if (world is JoltPhysicsWorld)
-            Assert.Empty(faces);
-        else
-            Assert.Equal(required - 1, faces.Count);
+        Assert.Empty(faces);
 
         bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
         {

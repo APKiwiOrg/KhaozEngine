@@ -26,7 +26,7 @@ public sealed class JoltSurvivorPublicationTests
         }
     }
 
-    [NativeTheory, MemberData(nameof(PublicationFaults))]
+    [Theory, Trait("Category", "Native"), MemberData(nameof(PublicationFaults))]
     public unsafe void SelectedQueriesRefuseAnInvalidWarmPublicationAndRecover(string fault, bool compound, string query)
     {
         bool inject = false;

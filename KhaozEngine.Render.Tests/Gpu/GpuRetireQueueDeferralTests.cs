@@ -7,6 +7,32 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class GpuRetireQueueDeferralTests
 {
+    [Fact]
+    public void Custom_cap_valve_recycles_the_held_fences_without_allocating_during_release()
+    {
+        const int cap = 22;
+        using var device = new GpuPerfTimestampTestDevice();
+        using var queue = GpuRetireQueue.Create(device, maxSealedBatches: cap);
+        long releaseStart = -1;
+        queue.Retire(new Resource(() => releaseStart = GC.GetAllocatedBytesForCurrentThread()));
+        queue.BeginFrame();
+        for (int batch = 1; batch < cap; batch++)
+        {
+            queue.Retire(new Resource());
+            queue.BeginFrame();
+        }
+        Assert.Equal(cap, queue.SealedBatchCount);
+        Assert.Equal(0, queue.ValveDrains);
+
+        queue.Retire(new Resource());
+        queue.BeginFrame();
+        long releaseEnd = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.Equal(1, queue.ValveDrains);
+        Assert.Equal(0, queue.PendingCount);
+        Assert.Equal(0L, releaseEnd - releaseStart);
+    }
+
     // #1765. Shared retirement must keep the standard host running when its completion pool is full.
     [Theory]
     [InlineData(false)]

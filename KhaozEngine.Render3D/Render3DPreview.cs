@@ -72,7 +72,7 @@ namespace KhaozEngine.Render3D
             {
                 Scene = new Scene3D(gd, _fb.Outputs, shadows);
             }
-            catch (GpuCompiledShaderUnsupportedException)
+            catch (Exception error) when (error is GpuCompiledShaderUnsupportedException or NativeRendererException)
             {
                 _fb.Dispose();
                 _target.Dispose();

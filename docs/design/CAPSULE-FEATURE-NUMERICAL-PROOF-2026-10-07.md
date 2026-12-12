@@ -115,8 +115,7 @@ binary32 encodings of its endpoints. Monotonic rounding then encloses every poss
 inside the input interval. Non-finite casts or outward endpoints refuse. This deliberately keeps the
 real expression and its rounded evaluation in one enclosure, including cancellation and underflow.
 
-`RepresentedGeometryTransforms` follows the row-basis products and left-associated additions in
-[BepuUtilities 2.4.0 Matrix3x3.Transform](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuUtilities/Matrix3x3.cs#L179).
+`RepresentedGeometryTransforms` encloses the specified row-basis products and left-associated additions.
 Every product/addition includes its binary32 rounding enclosure. Point translation is handled the
 same way. The unrounded value remains enclosed at each stage, so eliminating an intermediate rounding
 does not invalidate the enclosure. This does not permit arbitrary expression reassociation.
@@ -135,9 +134,9 @@ backend comparison alone is not the real-arithmetic proof.
 
 ## Supplied pose arithmetic
 
-`PosePoint` encloses the multiplication/addition polynomial used by the pinned backend's
-[CreateFromQuaternion](https://github.com/bepu/bepuphysics2/blob/v2.4.0/BepuUtilities/Matrix3x3.cs#L277),
-including binary32 rounding after each operation. It uses the supplied quaternion without normalizing
+`PosePoint` encloses the supplied quaternion polynomial, including binary32 rounding after
+each operation. Jolt's installed proofs instead receive the represented pose from its placement
+evidence and authenticate its source. It uses the supplied quaternion without normalizing
 it. Its represented squared norm must be enclosed wholly within `1 +/- 2^-20`. Non-finite values,
 position components beyond 2048 m and local components beyond 2048 m refuse before evaluation. The shared
 `MaximumLocalMagnitude` feeds both this gate and `CapsuleFeatureGeometry.TransformVertex`.

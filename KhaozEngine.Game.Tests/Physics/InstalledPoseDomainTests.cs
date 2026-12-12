@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 
@@ -31,7 +30,6 @@ public class InstalledPoseDomainTests
         if (step < 0) Assert.True(exact < expected);
         if (step > 0) Assert.True(exact > expected);
         Assert.Equal(admitted, InBand(q));
-        InstalledPoseSourceChecks.Coefficients(q);
 
         // Existing owner only, at zero local input. No proposed private production seam is needed.
         GeometryVector value = RepresentedGeometryTransforms.PosePoint(new Pose(Vector3.Zero, q), Vector3.Zero);
@@ -42,11 +40,6 @@ public class InstalledPoseDomainTests
             Assert.True(value.Y.Lower <= 0 && value.Y.Upper >= 0);
             Assert.True(value.Z.Lower <= 0 && value.Z.Upper >= 0);
         }
-        else
-        {
-            using var scene = new InstalledPoseScene(new BoxShape(Vector3.One), new Pose(Vector3.Zero, q));
-            scene.AssertRefused(new Vector3(0, 1.25f, 0), CapsuleFeatureStatus.Unsupported);
-        }
     }
 
     [Fact]
@@ -54,10 +47,8 @@ public class InstalledPoseDomainTests
     {
         Quaternion q = new(0, 0, 1, 1f / 1024);
         Assert.Equal(R.One + Tau, Norm(q));
-        InstalledPoseSourceChecks.Coefficients(q);
         M real = Real(q), represented = Represented(q), ideal = NormalizedIdeal(q);
         Assert.Equal(real, represented); // Coefficient conversion is exact for this control.
-        InstalledPoseSourceChecks.PointOperations(q, Vector3.Zero, new Vector3(64, 64, 0));
         V local = V.From(new Vector3(64, 64, 0));
         V forward = represented.Apply(local);
         V roundedOutput = RoundedPoint(represented, V.Zero, local);

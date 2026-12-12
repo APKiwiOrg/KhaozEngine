@@ -38,15 +38,15 @@ Investigation at v20.18.0 attributes the cost to the proof volume and to per-cal
 - With a medium provider, every `TryEdge` builds a new dry `GroundMoveContext` (`GroundTraversalProbe.cs:28-30`),
   which allocates the context and up to three cached local delegates, since a dry context has no medium delegate.
 
-Further facts that shape the format:
+Format and ownership constraints:
 
 - `PhysicsNavColumns`, `PhysicsNavSurface`, `NavAreaFootprint` and the `GroundNavigation` constructor are internal.
 - `NavSpace`, `NavGrid`, `NavTraversalGraph`, `NavTraversalLayer` and `NavLink` are public immutable data. `NavGrid`
   has only the `FromWalkable` and `FromSurfaces` factories, both of which rederive blocking from samples.
 - A built `GroundNavigation` keeps the captured columns. Its `AllowsSegment` and endpoint resolution read them through
   the footprint, so a persisted profile must carry the columns as well as the graph.
-- Nothing in Navigation or Movement serializes. Profile building is sequential and not thread-safe
-  (`GroundMoveContext._stepping` and `_origin`, the Bepu world's shared `BufferPool`).
+- One profile worker owns its movement context. Concurrent contact workers require concurrent-read
+  providers and an authenticated build snapshot. [Parallel contact design](PARALLEL-CONTACT-NAVIGATION-BAKE-2026-10-14.md)
 - `TileWorldColliders.Hash` already digests the colliders, but its own documentation warns that a walk surface yawed
   off a quarter turn can hash differently on x64 and ARM64.
 
@@ -121,7 +121,7 @@ surfaces. The engine version is part of the identity because a patch can change 
 | B. An engine-maintained bake algorithm revision constant | 6 | 9 | 7 | 22 |
 | C. No engine check | 2 | 10 | 10 | 22 |
 
-Select A. B depends on a person remembering to bump a constant whenever `CharacterMovement`, the Bepu queries, the
+Select A. B depends on a person remembering to bump a constant whenever `CharacterMovement`, physics query behaviour, the
 column probe or layer extraction changes, which is exactly the failure a refusal exists to catch. A game's engine pin
 moves rarely and its content pipeline rebakes in minutes. The identity uses the Movement assembly's informational
 version with any `+metadata` suffix removed.
@@ -147,7 +147,7 @@ changes the layout, so it also bumps the format version.
 | B. A `ke-tileedit` verb | 3 | 5 | 4 | 12 |
 | C. A new `ke-navbake` tool reading a declarative manifest | 5 | 8 | 6 | 19 |
 
-Select A. `ke-tileedit` is an MCP authoring server over the document. It references neither Physics.Bepu nor
+Select A. `ke-tileedit` is an MCP authoring server over the document. It references neither the physics backend nor
 Movement, and it cannot run a game's classifier, such as a pen table or a water habitat rule. A declarative tool would
 need an area-rule language the engine does not have. `ke-propbake` works because a prop manifest fully describes its
 input, which is not true here.
@@ -188,18 +188,16 @@ float accumulation deciding whether 15 slices of 1/30 s reach 0.5 s. A game conv
 
 No project reference changes. Movement keeps exactly Locomotion, Navigation and Physics. Hashing uses
 `System.Security.Cryptography.IncrementalHash` and encoding uses `System.Buffers.Binary.BinaryPrimitives`, both in the
-base library. Navigation gains one public factory and no reference. Physics.Bepu changes only internal query scratch.
+base library. Navigation gains one public factory and no reference.
 The existing Movement architecture guard stays green unchanged.
 
 ## 2. Allocation fix
 
 Three changes, all behavior-preserving:
 
-1. **Pooled overlap scratch.** `BepuPhysicsWorld` owns one `List<CollidableReference>` scratch list.
-   `ComputePenetrationCore` clears it, fills it through an `OverlapCollector` that references it, and leaves its
-   capacity for the next call. Query views reach the same core, so they share the source world's scratch. The world is
-   already documented single-threaded. Candidate order, the exclusion gate, batching order and the deepest-contact
-   rule are unchanged.
+1. **Backend scratch.** Jolt queries its installed world under the read gate and rents independent
+   proof and contact workspaces where needed. Each view applies exclusions before selecting a result.
+   The table below preserves the original Bepu fixture and its allocation targets.
 2. **Cached footprint predicate.** `NavAreaFootprint` builds its `Func<Vector3, bool>` once in its constructor and
    exposes it as `AcceptsPredicate`. `PhysicsNavBake.Prove` passes that instance.
 3. **Cached dry context.** `GroundMoveContext` exposes an internal lazily created `DryContext`. It returns the context

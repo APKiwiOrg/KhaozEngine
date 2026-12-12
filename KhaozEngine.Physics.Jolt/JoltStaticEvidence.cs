@@ -9,6 +9,8 @@ internal sealed class JoltStaticEvidence
 {
     internal const int MaximumWork = PhysicsCandidateIndex.MaximumStaticEvidenceWork;
     private const int MaximumIndexedTriangles = 1_048_576;
+    // A full convex inventory needs at most one visit and six vertex entries per face.
+    private const int GeometryWorkPerFeature = 7;
 
     private readonly record struct Feature(PhysicsEvidenceFace Face, PhysicsEvidencePoint[] Points);
 
@@ -31,6 +33,8 @@ internal sealed class JoltStaticEvidence
         Span<int> candidates = Buffer(ref _leafCandidates, Math.Min(input.Leaves.Length, remaining));
         var status = input.CollectStaticEvidence(bounds, candidates, ref remaining, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return status;
+        int geometryAllowance = Math.Min(limit, MaximumIndexedTriangles) * GeometryWorkPerFeature;
+        remaining += Math.Max(0, geometryAllowance - MaximumWork);
         foreach (int candidate in candidates[..count])
         {
             ref readonly var leaf = ref input.Leaves[candidate];

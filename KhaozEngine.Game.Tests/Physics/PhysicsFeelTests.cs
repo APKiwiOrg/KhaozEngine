@@ -268,10 +268,6 @@ public class PhysicsFeelTests
     [Fact]
     public void JumpLanding_SettlesFeetOnTop_NotSunk()
     {
-        // A faceted convex-hull rock, symmetric in Y about its own centre (so the hull's centroid - which Bepu
-        // recenters the shape to - sits at the placed pose). Placed at centre y=0.7 with the top facet ring at
-        // +0.7 in local space, its world-space top facet is at y=1.4 (base near y=0). Mid ring (widest) and
-        // top/bottom facets make it faceted, not a smooth dome.
         const float topY = 1.4f;     // world-space top facet (centre 0.7 + local halfTall 0.7)
         const float halfTall = 0.7f;
         var points = new[]

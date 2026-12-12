@@ -40,7 +40,7 @@ Deliberately NOT included:
   package). Reference that instead if you want a 3D world pass.
 - Multiplayer transport. Add `KhaozEngine.Netcode.LiteNetLib` for 2D multiplayer. The bundle already carries
   transport-free Netcode primitives through `Gui`.
-- No physics backend. The `Physics` seam rides in via Foundation, the BepuPhysics backend
-  (`KhaozEngine.Physics.Bepu`) is an opt-in sibling you add explicitly.
+- No physics backend. The `Physics` seam rides in via Foundation, the Jolt backend
+  (`KhaozEngine.Physics.Jolt`) is an opt-in sibling you add explicitly.
 
 A custom host can register a graphics backend explicitly when it needs a backend this platform does not default to.

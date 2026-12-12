@@ -52,7 +52,13 @@ deterministic and reproducible (a committed box spec re-bakes the same proxy). R
 - Each Blender object becomes one convex hull child (`GltfLoader.LoadGroups` preserves object boundaries). Keep
   pieces as separate objects.
 
-## Capsule geometry rules (hard-won, engine 8.11.0 movement + Bepu)
+## Capsule geometry
+
+Keep approach treads clear of overhangs and provide enough depth for the capsule to stand without
+straddling the riser. Validate the complete approach, ascent, stopping and descent with the host's
+Jolt world and movement tuning. Compare the collision proxy against the render wall and tread planes.
+
+### Historical reference measurements on engine 8.11.0 with Bepu
 
 Author in WORLD metres and convert to the building's raw units via `heightMeters / rawHeight * placementScale`
 (each building has its OWN scale, so identical raw geometry needs different specs per building). For the default

@@ -27,25 +27,16 @@ public class CapsuleContactCoverageTests
     }
 
     [Fact]
-    public void RadiusOneCapsuleWithACandidateStillExceedsTheExistingErrorBudget()
+    public void RadiusOneCapsuleCertifiesTheDeepContact()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Wall, Pose.Identity);
         var probe = new CapsuleShape(1f, 2f);
         Captured result = Query(world, probe, Pose.Identity);
-        if (world is JoltPhysicsWorld)
-        {
-            Complete(result);
-            double separation = -((double)probe.Radius + Wall.HalfExtents.X);
-            Assert.Contains(result.Contacts, contact => Math.Abs(contact.Normal.X) > 0.99f &&
-                Math.Abs(contact.Separation - separation) <= result.Error);
-            return;
-        }
-        Assert.False(result.Complete);
-        Assert.Equal(0, result.Written);
-        Assert.Equal(0, result.RequiredCapacity);
-        Assert.Equal(float.PositiveInfinity, result.Error);
-        Assert.True(result.DestinationUntouched);
+        Complete(result);
+        double separation = -((double)probe.Radius + Wall.HalfExtents.X);
+        Assert.Contains(result.Contacts, contact => Math.Abs(contact.Normal.X) > 0.99f &&
+            Math.Abs(contact.Separation - separation) <= result.Error);
     }
 
     [Fact]
@@ -239,7 +230,6 @@ public class CapsuleContactCoverageTests
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3[] vertices = [new(-4f, 0f, -4f), new(-4f, 0f, 4f), new(4f, 0f, 4f), new(4f, 0f, -4f)];
-        // Direct physics meshes use Bepu's clockwise front, the same reversal TerrainChunkCollision applies.
         world.AddStatic(new TriangleMeshShape(vertices, [0, 2, 1, 0, 3, 2]), Pose.Identity);
         Assert.True(world.Raycast(new Vector3(0.02f, 2f, 0f), -Vector3.UnitY, 3f, out RayHit floor));
         Assert.True(floor.Normal.Y > 0.99f);
@@ -256,12 +246,9 @@ public class CapsuleContactCoverageTests
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         QueryFilter filter = new(QueryMobility.All, 1u);
         var error = Assert.ThrowsAny<NotSupportedException>(() => Query(world, Capsule, AtBed, filter: filter));
-        if (world is JoltPhysicsWorld)
-        {
-            var refusal = Assert.IsType<PhysicsContactCapabilityException>(error);
-            Assert.Equal(PhysicsContactCapabilityFailure.UnsupportedLayers, refusal.Reason);
-            Assert.Equal(filter.Layers, refusal.Layers);
-        }
+        var refusal = Assert.IsType<PhysicsContactCapabilityException>(error);
+        Assert.Equal(PhysicsContactCapabilityFailure.UnsupportedLayers, refusal.Reason);
+        Assert.Equal(filter.Layers, refusal.Layers);
     }
 
     [Theory]
@@ -304,16 +291,12 @@ public class CapsuleContactCoverageTests
     public void MeshBeyondTheSmoothingLimitRefusesWithoutAPrefix()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
-        if (world is JoltPhysicsWorld)
-        {
-            StaticHandle control = world.AddStatic(CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: false), Pose.Identity);
-            Captured covered = Query(world, Capsule, AtBed);
-            Complete(covered);
-            Assert.Contains(covered.Contacts, contact => contact.BodyHandle == control.Value);
-            world.RemoveStatic(control);
-            world.AddStatic(CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: true), Pose.Identity);
-        }
-        else world.AddStatic(CapsuleContactMeshCoverageFixture.OverBepuSmoothingLimit(), Pose.Identity);
+        StaticHandle control = world.AddStatic(CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: false), Pose.Identity);
+        Captured covered = Query(world, Capsule, AtBed);
+        Complete(covered);
+        Assert.Contains(covered.Contacts, contact => contact.BodyHandle == control.Value);
+        world.RemoveStatic(control);
+        world.AddStatic(CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: true), Pose.Identity);
         Captured result = Query(world, Capsule, AtBed);
         Assert.False(result.Complete);
         Assert.Equal(0, result.Written);

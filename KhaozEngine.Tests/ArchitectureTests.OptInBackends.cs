@@ -9,12 +9,12 @@ public partial class ArchitectureTests
 {
     // Opt-in backends (AGENTS.md "in NO umbrella" list + the Commerce SQL backends from DEPENDENCY-SEAMS.md,
     // plus the Identity.Oidc / Identity.Discord opt-in provider packages README.md and DEPENDENCY-SEAMS.md
-    // document as "add explicitly like Physics.Bepu"). Pay-for-what-you-use: a consumer that does not want the
+    // document as "add explicitly like Physics.Jolt"). Pay-for-what-you-use: a consumer that does not want the
     // heavy/platform-specific dependency must not drag it in transitively through any umbrella. Short names
     // (KhaozEngine. prefix stripped).
     static readonly string[] OptInBackends =
     {
-        "Physics.Bepu", "WorldStore.Sqlite", "WorldStore.SqlServer",
+        "Physics.Jolt", "WorldStore.Sqlite", "WorldStore.SqlServer",
         "Server.Admin", "Social.Discord", "Commerce.Sqlite", "Commerce.SqlServer",
         "Identity.Oidc", "Identity.Discord", "Catalog.Sqlite", "Catalog.SqlServer", "Catalog.AzureBlob",
         // The sign-in exchange core is needed only by a dedicated auth service, which should carry neither the sim

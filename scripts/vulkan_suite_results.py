@@ -19,7 +19,7 @@ def discoveries(path):
         return Counter(tuple(json.loads(line)) for line in inventory)
 
 
-def result_rows(paths, *, prefix="KE_VULKAN"):
+def result_rows(paths, *, prefix="KE_VULKAN", assemblies=None):
     failure_prefix = f"{prefix}_FAILURE "
     host_pattern = rf"^[ 	]*{re.escape(prefix)}_TEST_HOST (\d+)[ 	]*$"
     for path in paths:
@@ -29,6 +29,8 @@ def result_rows(paths, *, prefix="KE_VULKAN"):
             unit = units[result.attrib["testId"]]
             method = unit.find(TRX + "TestMethod")
             assembly = assembly_name(method.attrib["codeBase"])
+            if assemblies is not None:
+                assembly = assemblies.get(assembly.casefold(), assembly)
             identity = f"{method.attrib['className']}.{method.attrib['name']}"
             output = result.find(TRX + "Output")
             if output is None:
@@ -50,8 +52,12 @@ def result_rows(paths, *, prefix="KE_VULKAN"):
                    "hosts": re.findall(host_pattern, stdout, re.MULTILINE), **evidence}
 
 
+def case_identity(row):
+    return row["assembly"], row["method"], row["test"], row["case_id"]
+
+
 def reconcile(expected, rows):
-    actual = Counter((row["assembly"], row["method"], row["test"], row["case_id"]) for row in rows)
+    actual = Counter(map(case_identity, rows))
     executions = Counter(row["execution"] for row in rows)
     return {"missing": sorted((expected - actual).elements()),
             "unexpected": sorted((actual - expected).elements()),

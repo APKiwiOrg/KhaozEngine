@@ -1,0 +1,127 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render3D.Rendering;
+
+namespace KhaozEngine.Render3D.Internal;
+
+internal readonly record struct NativeFrameViewInputs(int ViewportX, int ViewportY, int ViewportWidth, int ViewportHeight,
+    int DisplayWidth, int DisplayHeight, Vector3 CameraPosition, bool CameraCut, float EffectTimeSeconds);
+
+internal readonly ref struct NativeRigidVisibility(ReadOnlySpan<bool> retained, ReadOnlySpan<bool> mainPass)
+{
+    internal ReadOnlySpan<bool> Retained { get; } = retained;
+    internal ReadOnlySpan<bool> MainPass { get; } = mainPass;
+}
+
+internal readonly record struct NativeRigidDraw(ulong MeshKey, RigidInstanceDraw Draw, RenderAnchor? Anchor = null,
+    bool EarlyCulled = false, bool MainPassCulled = false);
+
+internal sealed unsafe class NativeFramePacketWriter
+{
+    private readonly NativeFramePacketBlocks _blocks = new();
+    private int _packetBytes;
+
+    // The packet ABI requires an eight-byte-aligned base even when the caller sends an empty rigid stream.
+    private ulong[] _arena = [];
+
+    private readonly List<NativeRigidDraw> _rigid = new();
+
+    internal ReadOnlySpan<byte> Packet => MemoryMarshal.AsBytes(_arena.AsSpan())[.._packetBytes];
+
+    internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
+        IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
+        in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
+        out ulong digest)
+    {
+        _rigid.Clear();
+        for (int i = 0; i < instances.Count; i++)
+        {
+            var instance = instances[i];
+            MeshHandle mesh = instance.Mesh;
+
+            var draw = new RigidInstanceDraw(mesh, instance.Anchored?.Local ?? instance.World)
+            {
+                Tint = instance.Tint,
+                Material = instance.Material,
+                Dissolve = instance.DissolveThreshold,
+                DissolveEdgeWidth = instance.DissolveEdgeWidth,
+                DissolveEdgeColor = (Color)instance.DissolveEdge,
+                DissolveComplement = instance.DissolveComplement,
+                CastsShadows = instance.CastsShadows,
+                InvertShadowDissolve = instance.InvertShadowDissolve,
+                ShadowOnly = instance.ShadowOnly,
+                ShadowMobility = instance.ShadowMobility,
+                Motion = instance.Motion,
+                CutInsideInteriors = instance.CutInsideInteriors,
+            };
+            ulong meshKey = ((ulong)(uint)mesh.Generation << 32) | (uint)mesh.Index;
+            bool earlyCulled = !visibility.Retained.IsEmpty && !visibility.Retained[i];
+            bool mainPassCulled = !earlyCulled && !draw.ShadowOnly
+                && !visibility.MainPass.IsEmpty && !visibility.MainPass[i];
+            _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, earlyCulled, mainPassCulled));
+        }
+
+        return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), out digest, settings, features, lines);
+    }
+
+    /// <summary>Writes one frame into pinned storage borrowed until the next write.</summary>
+    internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
+        ReadOnlySpan<NativeRigidDraw> draws, out ulong digest, in NativeFrameSettings settings = default,
+        NativeFrameFeatures features = default, ReadOnlySpan<LineRenderer.LineVertex> lines = default)
+    {
+        var input = new NativeFramePacketBlocks.Inputs(in view, in inputs, draws, in settings, features, lines);
+        int headerBytes = sizeof(khaoz_render_packet_header);
+        int blockCount = NativeFramePacketBlocks.BlockCount;
+        Span<khaoz_render_packet_block> blocks = stackalloc khaoz_render_packet_block[blockCount];
+        int tableBytes = blocks.Length * sizeof(khaoz_render_packet_block);
+        int packetBytes = NativeFramePacketBlocks.Layout(blocks, headerBytes + tableBytes, in input);
+        int words = (int)((packetBytes + (long)sizeof(ulong) - 1) / sizeof(ulong));
+        if (words > _arena.Length)
+        {
+            int capacity = Math.Max(words, (int)Math.Min(int.MaxValue / sizeof(ulong), (long)_arena.Length * 2));
+            _arena = GC.AllocateUninitializedArray<ulong>(capacity, pinned: true);
+        }
+
+        _packetBytes = packetBytes;
+        Span<byte> packet = MemoryMarshal.AsBytes(_arena.AsSpan(0, words))[..packetBytes];
+        MemoryMarshal.Write(packet, new khaoz_render_packet_header
+        {
+            version = KhaozNative.KHAOZ_RENDER_PACKET_VERSION,
+            header_size = (uint)headerBytes,
+            total_size = (uint)packetBytes,
+            block_count = (uint)blockCount,
+        });
+
+        _blocks.Write(packet, blocks, in input);
+        MemoryMarshal.AsBytes(blocks).CopyTo(packet.Slice(headerBytes, tableBytes));
+
+        digest = DigestBlocks(packet, blocks);
+        return packet;
+    }
+
+    private static ulong DigestBlocks(ReadOnlySpan<byte> packet, ReadOnlySpan<khaoz_render_packet_block> blocks)
+    {
+        ulong digest = 14695981039346656037UL;
+        Span<byte> prefix = stackalloc byte[8];
+        foreach (ref readonly var block in blocks)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(prefix, block.kind);
+            BinaryPrimitives.WriteUInt32LittleEndian(prefix[4..], block.size);
+            digest = HashBytes(digest, prefix);
+            digest = HashBytes(digest, packet.Slice((int)block.offset, (int)block.size));
+        }
+        return digest;
+    }
+
+    private static ulong HashBytes(ulong digest, ReadOnlySpan<byte> bytes)
+    {
+        foreach (byte value in bytes)
+            digest = unchecked((digest ^ value) * 1099511628211UL);
+        return digest;
+    }
+}

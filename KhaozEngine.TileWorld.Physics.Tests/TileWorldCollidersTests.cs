@@ -105,11 +105,11 @@ public class TileWorldCollidersTests
         Assert.Equal(unswapped.Indices.Length, mesh.Indices.Length);
         for (int t = 0; t < mesh.Indices.Length; t += 3)
         {
-            // Bepu's front normal in registered order is cross(C-A, B-A), and it must point up.
+            // The registered front normal is cross(C-A, B-A).
             Vector3 a = mesh.Vertices[mesh.Indices[t]];
             Vector3 b = mesh.Vertices[mesh.Indices[t + 1]];
             Vector3 c = mesh.Vertices[mesh.Indices[t + 2]];
-            Assert.True(Vector3.Cross(c - a, b - a).Y > 0f, $"triangle {t / 3} faces down for Bepu");
+            Assert.True(Vector3.Cross(c - a, b - a).Y > 0f, $"triangle {t / 3} faces down");
 
             // The right-handed normal of the tile ground before the swap already points up, which is why it swaps.
             Vector3 ua = unswapped.Positions[unswapped.Indices[t]];

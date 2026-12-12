@@ -34,20 +34,12 @@ public partial class CharacterOnTileWorldTests
     // so a medium wrapper that drops either offset reads the wader as dry or swimming.
     static readonly Vector3 RebasedOrigin = new(3.5f, 2.5f, -2.75f);
 
-    public static IEnumerable<object[]> Frames()
+    [Theory, Trait("Category", "NativePhysics")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyWalksUpASlopeAndStaysOnTheGround(bool rebased)
     {
-        foreach (object[] backend in PhysicsBackendWorlds.Backends())
-        {
-            yield return [false, backend[0]];
-            yield return [true, backend[0]];
-        }
-    }
-
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(Frames))]
-    public void ABodyWalksUpASlopeAndStaysOnTheGround(bool rebased, bool candidate)
-    {
-        using var scene = new Scene(RampWorld(), candidate, rebased ? RebasedOrigin : Vector3.Zero);
+        using var scene = new Scene(RampWorld(), rebased ? RebasedOrigin : Vector3.Zero);
         MoveState body = scene.Place(5.5f, 30.5f);
         float startFeet = scene.Absolute(body).Y - Character.CapsuleHalfHeight;
 
@@ -68,11 +60,10 @@ public partial class CharacterOnTileWorldTests
         Assert.True(end.Y - Character.CapsuleHalfHeight - startFeet > 3f, $"rose only to {end.Y} from feet {startFeet}");
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void ACapsulePassesADoorwayAndIsStoppedByTheWallBesideIt(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void ACapsulePassesADoorwayAndIsStoppedByTheWallBesideIt()
     {
-        using var scene = new Scene(DoorwayWorld(), candidate);
+        using var scene = new Scene(DoorwayWorld());
         float doorCentre = DoorX + 0.5f, besideTheDoor = DoorX - 4.5f;
 
         // Through the 1 m gap between the wall boxes on either side of the door, which a 0.8 m capsule clears.
@@ -88,11 +79,10 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(besideTheDoor, stopped.X, 0.05f);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void AWallBlocksFromBothSides(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void AWallBlocksFromBothSides()
     {
-        using var scene = new Scene(DoorwayWorld(), candidate);
+        using var scene = new Scene(DoorwayWorld());
         // East of the door, on a different wall box from the doorway test's blocked walk.
         const float x = WallRunLastX - 3.5f;
 
@@ -106,11 +96,10 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(x, fromNorth.X, 0.05f);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void ABodyCanWalkUnderADeckAndStandOnIt(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void ABodyCanWalkUnderADeckAndStandOnIt()
     {
-        using var scene = new Scene(HighDeckWorld(), candidate);
+        using var scene = new Scene(HighDeckWorld());
         float deckCentre = HighDeckX + 1.5f, deckTop = HighDeckHeight;
         // The deck clears a standing body, so its walk surface box is all above the capsule's top.
         TileCollider deck = Assert.Single(scene.Colliders.Colliders, c => c.Kind == TileColliderKind.WalkSurface);
@@ -141,11 +130,12 @@ public partial class CharacterOnTileWorldTests
         Assert.True(-scene.Absolute(on).Z > HighDeckZ + 2f, $"did not walk along the deck, at tile z {-scene.Absolute(on).Z}");
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(Frames))]
-    public void WadingSlowsTheBody(bool rebased, bool candidate)
+    [Theory, Trait("Category", "NativePhysics")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WadingSlowsTheBody(bool rebased)
     {
-        using var scene = new Scene(BridgedRiverWorld(), candidate, rebased ? RebasedOrigin : Vector3.Zero);
+        using var scene = new Scene(BridgedRiverWorld(), rebased ? RebasedOrigin : Vector3.Zero);
         float riverRow = RiverFirstRow + 1.5f;   // the flat bed of the river, a metre down
 
         MoveState dry = scene.Place(2.5f, 5.5f);
@@ -166,11 +156,10 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(riverRow, -wetEnd.Z, 0.05f);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void ABlockedTileStopsTheBody(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void ABlockedTileStopsTheBody()
     {
-        using var scene = new Scene(VoidAndBlockedWorld(), candidate);
+        using var scene = new Scene(VoidAndBlockedWorld());
 
         Vector3 stopped = scene.Absolute(scene.Walk(scene.Place(2.5f, 4.5f), East, 120));
 
@@ -180,11 +169,10 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(4.5f, -stopped.Z, 0.05f);
     }
 
-    [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void ABodyWalkingOffAPlateauIsStoppedAtATallBlockedCliff(bool candidate)
+    [Fact, Trait("Category", "NativePhysics")]
+    public void ABodyWalkingOffAPlateauIsStoppedAtATallBlockedCliff()
     {
-        using var scene = new Scene(CliffWorld(), candidate);
+        using var scene = new Scene(CliffWorld());
         float plateau = PlateauCm * 0.01f;
 
         MoveState body = scene.Place(CliffX - 4.5f, 30.5f);
@@ -215,10 +203,10 @@ public partial class CharacterOnTileWorldTests
         readonly Func<float, float, Vector3> _normal;
         readonly Func<float, float, float, MovementMedium> _medium;
 
-        public Scene(TileWorldDocument document, bool candidate, Vector3 origin = default)
+        public Scene(TileWorldDocument document, Vector3 origin = default)
         {
             Colliders = TileWorldColliders.Build(document, Catalogs());
-            _world = PhysicsBackendWorlds.Create(candidate);
+            _world = PhysicsBackendWorlds.CreateDefault();
             try
             {
                 if (origin != Vector3.Zero) _world.Rebase(origin);

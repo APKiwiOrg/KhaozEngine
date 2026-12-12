@@ -84,9 +84,9 @@
   <Project Path="KhaozEngine.Particles.Render3D/KhaozEngine.Particles.Render3D.csproj" />
   <Project Path="KhaozEngine.Persistence/KhaozEngine.Persistence.csproj" />
   <Project Path="KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
-  <Project Path="KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
   <Project Path="KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
   <Project Path="KhaozEngine.Physics.HeadlessLoaderTests/KhaozEngine.Physics.HeadlessLoaderTests.csproj" />
+  <Project Path="KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj" />
   <Project Path="KhaozEngine.Physics.Tests/KhaozEngine.Physics.Tests.csproj" />
   <Project Path="KhaozEngine.Platform/KhaozEngine.Platform.csproj" />
   <Project Path="KhaozEngine.Primitives/KhaozEngine.Primitives.csproj" />

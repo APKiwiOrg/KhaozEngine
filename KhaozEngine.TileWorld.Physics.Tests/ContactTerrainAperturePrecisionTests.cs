@@ -12,12 +12,11 @@ public sealed class ContactTerrainAperturePrecisionTests
     const float Edge = 1024f;
     const float Gap = 1f / 8192;
 
-    [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void NarrowApertureKeepsTheTouchAndExcludesTheGapBeyondTheAudit(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void NarrowApertureKeepsTheTouchAndExcludesTheGapBeyondTheAudit()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3[] vertices =
         [
             new(0, 0, -1), new(Gap / 2, 0, -0.25f), new(Gap, 0, 1),
@@ -29,7 +28,7 @@ public sealed class ContactTerrainAperturePrecisionTests
         var broad = Read(Edge + 4 * Gap);
         Assert.Equal(new[] { 0, 1 }, broad.Keys);
         var outside = broad[1];
-        if (candidate) Assert.True(outside.Drift > 0);
+        Assert.True(outside.Drift > 0);
         Assert.True(outside.MinX - Edge > outside.Drift);
         Assert.Equal(0, Assert.Single(Read(Edge)).Key);
 
@@ -51,12 +50,11 @@ public sealed class ContactTerrainAperturePrecisionTests
         }
     }
 
-    [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void NarrowApertureRejectsAnImpossibleCornerTouch(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void NarrowApertureRejectsAnImpossibleCornerTouch()
     {
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3[] vertices =
         [
             new(-1, 0, -1), new(-0.75f, 1, -1), new(-1, 0, -0.75f),
@@ -71,16 +69,13 @@ public sealed class ContactTerrainAperturePrecisionTests
         Assert.Equal(PhysicsEvidenceStatus.Complete,
             capture.CaptureStaticEvidence(lease, new(-2), new(2), 4, Visit));
         Assert.Equal(new[] { 0, 1 }, features);
-        if (candidate) Assert.True(drift > 0);
-        double inset = candidate ? 0.75 * drift : Gap;
+        Assert.True(drift > 0);
+        double inset = 0.75 * drift;
         var upper = new Vector3((float)(corner.X - inset), 2, (float)(corner.Z - inset));
         double xGap = corner.X - upper.X;
         double zGap = corner.Z - upper.Z;
-        if (candidate)
-        {
-            Assert.InRange(xGap, double.Epsilon, drift);
-            Assert.InRange(zGap, double.Epsilon, drift);
-        }
+        Assert.InRange(xGap, double.Epsilon, drift);
+        Assert.InRange(zGap, double.Epsilon, drift);
         Assert.True(xGap * xGap + zGap * zGap > (double)drift * drift);
         features.Clear();
         Assert.Equal(PhysicsEvidenceStatus.Complete,

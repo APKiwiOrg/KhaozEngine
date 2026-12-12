@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using BepuMesh = BepuPhysics.Collidables.Mesh;
-using BepuSim = BepuPhysics.Simulation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CapsuleFeatureMeshOracle;
@@ -26,12 +23,12 @@ public class CapsuleFeatureMeshTests
     static float EncodedMaximum(float minimum, int fractionBits) =>
         minimum + MathF.ScaleB((1 << 21) - 1, -fractionBits);
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void SingleFaceReturnsTheIsolatedLowerEndpointAndRetainsSelection(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void SingleFaceReturnsTheIsolatedLowerEndpointAndRetainsSelection()
     {
         // Catches mesh blanket refusal, wrong endpoint, or a selected view falling back to its owner.
-        using var scene = new Scene(candidate, Triangle(), Pose.Identity, Up(0.5f, -1));
+        using var scene = new Scene(Triangle(), Pose.Identity, Up(0.5f, -1));
         AssertContact(scene, Capsule(), Pose.At(new Vector3(0.5f, 0.5f, -1)), CapsuleFeatureKind.FaceInterior,
             Point(0.5, 0.25, -1), Point(0.5, 0, -1), Direction(0, 1, 0), [Direction(0, 1, 0)]);
         using IPhysicsWorldQueryView hidden = scene.World.CreateQueryViewExcludingStatics([scene.Target]);
@@ -41,18 +38,13 @@ public class CapsuleFeatureMeshTests
             Assert.False(hidden.Raycast(new Vector3(0.5f, 1, -1), -Vector3.UnitY, 2, out _, QueryFilter.StaticsOnly));
             CapsuleIncidentFace[] faces = Sentinels(), original = (CapsuleIncidentFace[])faces.Clone();
             var pose = Pose.At(new Vector3(0.5f, 0.5f, -1));
-            if (candidate)
-            {
-                var wrongLease = Assert.Throws<ArgumentException>(() =>
-                    Invoke(capability, scene.Lease, scene.Target, Capsule(), pose, faces));
-                Assert.Equal("lease", wrongLease.ParamName);
-                scene.ReleaseLease();
-            }
+            var wrongLease = Assert.Throws<ArgumentException>(() =>
+                Invoke(capability, scene.Lease, scene.Target, Capsule(), pose, faces));
+            Assert.Equal("lease", wrongLease.ParamName);
+            scene.ReleaseLease();
 
-            using IPhysicsQueryLease? hiddenRead = candidate
-                ? ((IPhysicsQueryLeaseSource)hidden).AcquireQueryReadLease()
-                : null;
-            var result = Invoke(capability, hiddenRead ?? scene.Lease, scene.Target, Capsule(), pose, faces);
+            using IPhysicsQueryLease hiddenRead = ((IPhysicsQueryLeaseSource)hidden).AcquireQueryReadLease();
+            var result = Invoke(capability, hiddenRead, scene.Target, Capsule(), pose, faces);
             AssertRefused(result, faces, original, CapsuleFeatureStatus.Unavailable);
         }
         finally
@@ -61,23 +53,23 @@ public class CapsuleFeatureMeshTests
         }
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void FrontOpenBoundaryReturnsTheSlantedSeparationAndGeometricFaceNormal(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void FrontOpenBoundaryReturnsTheSlantedSeparationAndGeometricFaceNormal()
     {
         // Catches substitution of the triangle normal or its infinite plane for the finite edge.
-        using var scene = new Scene(candidate, Triangle(), Pose.Identity, Up(0.5f, -1));
+        using var scene = new Scene(Triangle(), Pose.Identity, Up(0.5f, -1));
         AssertContact(scene, new CapsuleShape(5f / 32, 0.5f), Pose.At(new Vector3(-3f / 32, 3f / 8, 0)),
             CapsuleFeatureKind.OpenBoundary, Point(-3.0 / 32, 1.0 / 8, 0), Point(0, 0, 0),
             Direction(-3, 4, 0, 5), [Direction(0, 1, 0)]);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void ExactCoplanarSeamReturnsOnePatchWithBothIncidentTriangles(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void ExactCoplanarSeamReturnsOnePatchWithBothIncidentTriangles()
     {
         // Catches treating a proved internal seam as an open boundary or dropping incident raw triangles.
-        using var scene = new Scene(candidate, Rectangle(), Pose.Identity, Up(0.5f, -1), Up(1.5f, 1));
+        using var scene = new Scene(Rectangle(), Pose.Identity, Up(0.5f, -1), Up(1.5f, 1));
         AssertContact(scene, Capsule(), Pose.At(new Vector3(1, 0.5f, 0)), CapsuleFeatureKind.FaceInterior,
             Point(1, 0.25, 0), Point(1, 0, 0), Direction(0, 1, 0), [Direction(0, 1, 0), Direction(0, 1, 0)]);
         CapsuleIncidentFace[] shortFaces = [Sentinels()[0]], original = (CapsuleIncidentFace[])shortFaces.Clone();
@@ -85,95 +77,91 @@ public class CapsuleFeatureMeshTests
         AssertRefused(capacity, shortFaces, original, CapsuleFeatureStatus.CapacityExceeded, requiredCapacity: 2);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void DisconnectedCoplanarEqualMinimaAreAmbiguous(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void DisconnectedCoplanarEqualMinimaAreAmbiguous()
     {
         // Catches joining disjoint triangles merely because the plane and certified distance agree.
-        float upper = candidate ? EncodedMaximum(-2, 19) : 2;
+        float upper = EncodedMaximum(-2, 19);
         var mesh = new TriangleMeshShape(
             [new(-2, 0, -2), new(-3f / 32, 0, -2), new(-3f / 32, 0, 2),
              new(3f / 32, 0, -2), new(upper, 0, -2), new(3f / 32, 0, 2)], [0, 1, 2, 3, 4, 5]);
-        using var scene = new Scene(candidate, mesh, Pose.Identity, Up(-0.5f, -1), Up(0.5f, -1));
+        using var scene = new Scene(mesh, Pose.Identity, Up(-0.5f, -1), Up(0.5f, -1));
         AssertTangency(Point(0, 1.0 / 8, 0), Point(-3.0 / 32, 0, 0), Direction(3, 4, 0, 5), 5f / 32);
         AssertTangency(Point(0, 1.0 / 8, 0), Point(3.0 / 32, 0, 0), Direction(-3, 4, 0, 5), 5f / 32);
         AssertRefusal(scene, new CapsuleShape(5f / 32, 0.5f), Pose.At(new Vector3(0, 3f / 8, 0)),
             CapsuleFeatureStatus.Ambiguous);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void FiniteTriangleDomainRejectsTheInfinitePlaneFalsePositive(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void FiniteTriangleDomainRejectsTheInfinitePlaneFalsePositive()
     {
         // Every finite point has x >= 0 and y = 0. The axis has x = -1 and y >= 1/4.
-        using var scene = new Scene(candidate, Triangle(), Pose.Identity, Up(0.5f, -1));
+        using var scene = new Scene(Triangle(), Pose.Identity, Up(0.5f, -1));
         Rational minimumSquared = new Rational(1, 1) + new Rational(1, 16);
         Assert.True(minimumSquared > Rational.From(Capsule().Radius) * Rational.From(Capsule().Radius));
         AssertTangency(Point(-1, 0.25, 0), Point(-1, 0, 0), Direction(0, 1, 0), 0.25f);
         AssertRefusal(scene, Capsule(), Pose.At(new Vector3(-1, 0.5f, 0)), CapsuleFeatureStatus.NoFeature);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void BacksideCapsuleCannotUseTheUpwardOneSidedTriangle(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void BacksideCapsuleCannotUseTheUpwardOneSidedTriangle()
     {
         // The whole axis is strictly behind the only oriented face, although its upper cap is tangent.
-        using var scene = new Scene(candidate, Triangle(), Pose.Identity, Up(0.5f, -1));
+        using var scene = new Scene(Triangle(), Pose.Identity, Up(0.5f, -1));
         AssertTangency(Point(0.5, -0.25, -1), Point(0.5, 0, -1), Direction(0, -1, 0), 0.25f);
         AssertRefusal(scene, Capsule(), Pose.At(new Vector3(0.5f, -0.5f, -1)), CapsuleFeatureStatus.NoFeature);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void ReversedWindingAcceptsItsActualDownwardFront(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void ReversedWindingAcceptsItsActualDownwardFront()
     {
         // Catches globally assuming every authored horizontal triangle faces upward.
         TriangleMeshShape mesh = Triangle();
         (mesh.Indices[1], mesh.Indices[2]) = (mesh.Indices[2], mesh.Indices[1]);
-        using var scene = new Scene(candidate, mesh, Pose.Identity, Down(0.5f, -1));
+        using var scene = new Scene(mesh, Pose.Identity, Down(0.5f, -1));
         AssertContact(scene, Capsule(), Pose.At(new Vector3(0.5f, -0.5f, -1)), CapsuleFeatureKind.FaceInterior,
             Point(0.5, -0.25, -1), Point(0.5, 0, -1), Direction(0, -1, 0), [Direction(0, -1, 0)]);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void SignedZeroVerticesJoinTheExactCoplanarSeam(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void SignedZeroVerticesJoinTheExactCoplanarSeam()
     {
         float negativeZero = BitConverter.Int32BitsToSingle(int.MinValue);
-        TriangleMeshShape mesh = candidate
-            ? new([new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
-                   new(1, negativeZero, -1), new(1, 0, 1), new(-1, negativeZero, 1)], [0, 1, 2, 3, 4, 5])
-            : new([new(0, 0, -1), new(1, 0, -1), new(0, 0, 1),
-                   new(negativeZero, negativeZero, -1), new(negativeZero, negativeZero, 1), new(-1, 0, -1)], [0, 1, 2, 3, 4, 5]);
-        if (!candidate) Assert.Equal(int.MinValue, BitConverter.SingleToInt32Bits(mesh.Vertices[3].X));
+        TriangleMeshShape mesh = new([new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
+                   new(1, negativeZero, -1), new(1, 0, 1), new(-1, negativeZero, 1)], [0, 1, 2, 3, 4, 5]);
         Assert.Equal(int.MinValue, BitConverter.SingleToInt32Bits(mesh.Vertices[3].Y));
-        Assert.Equal(int.MinValue, BitConverter.SingleToInt32Bits(mesh.Vertices[candidate ? 5 : 4].Y));
-        var first = candidate ? Up(-0.5f, -0.5f) : Up(0.25f, -0.5f);
-        var second = candidate ? Up(0.5f, 0.5f) : Up(-0.25f, -0.5f);
-        using var scene = new Scene(candidate, mesh, Pose.Identity, first, second);
-        if (candidate) scene.AssertJoltDecodedZeroPlane();
+        Assert.Equal(int.MinValue, BitConverter.SingleToInt32Bits(mesh.Vertices[5].Y));
+        var first = Up(-0.5f, -0.5f);
+        var second = Up(0.5f, 0.5f);
+        using var scene = new Scene(mesh, Pose.Identity, first, second);
+        scene.AssertJoltDecodedZeroPlane();
         AssertContact(scene, Capsule(), Pose.At(new Vector3(0, 0.5f, 0)), CapsuleFeatureKind.FaceInterior,
             Point(0, 0.25, 0), Point(0, 0, 0), Direction(0, 1, 0), [Direction(0, 1, 0), Direction(0, 1, 0)]);
     }
 
-    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    [Trait("Category", "PhysicsParity")]
-    public void OneRepresentableValueCrackNeverBecomesAnInternalSeam(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void OneRepresentableValueCrackNeverBecomesAnInternalSeam()
     {
         // Exact squared minima differ by 2^-46. A proof may refuse ordering, never epsilon-weld it.
-        float lower = candidate ? 1 : -1;
-        float edge = candidate ? 1.0625f : 1;
+        float lower = 1;
+        float edge = 1.0625f;
         float next = MathF.BitIncrement(edge);
-        float upper = candidate ? EncodedMaximum(lower, 23) : 3;
+        float upper = EncodedMaximum(lower, 23);
         var mesh = new TriangleMeshShape(
             [new(lower, 0, -1), new(edge, 0, -1), new(edge, 0, 1),
              new(next, 0, -1), new(upper, 0, -1), new(next, 0, 1)], [0, 1, 2, 3, 4, 5]);
         Rational crack = Rational.From(next) - Rational.From(edge);
         Assert.Equal(new Rational(1, BigInteger.One << 23), crack);
         Assert.True(new Rational(1, 16) + crack * crack > new Rational(1, 16));
-        float leftRay = candidate ? 1.03125f : 0.5f;
-        float rightRay = candidate ? 1.09375f : 1.5f;
-        using var scene = new Scene(candidate, mesh, Pose.Identity, Up(leftRay, -0.5f), Up(rightRay, -0.5f));
+        float leftRay = 1.03125f;
+        float rightRay = 1.09375f;
+        using var scene = new Scene(mesh, Pose.Identity, Up(leftRay, -0.5f), Up(rightRay, -0.5f));
         CapsuleIncidentFace[] faces = Sentinels(), original = (CapsuleIncidentFace[])faces.Clone();
         Pose pose = Pose.At(new Vector3(edge, 0.5f, 0));
         CapsuleFeatureResult result = scene.Query(Capsule(), pose, faces);
@@ -185,21 +173,11 @@ public class CapsuleFeatureMeshTests
     }
 
     [Fact]
-    public void DuplicateTriangleNeighborhoodRefusesWithoutPublishingAPrefix()
-    {
-        // Catches returning a first duplicate as though unique topology had been proved.
-        TriangleMeshShape triangle = Triangle();
-        var mesh = new TriangleMeshShape(triangle.Vertices, [0, 1, 2, 0, 1, 2]);
-        using var scene = new Scene(mesh, Pose.Identity, Up(0.5f, -1));
-        AssertTopologyRefusal(scene, Pose.At(new Vector3(0.5f, 0.5f, -1)));
-    }
-
-    [Fact]
     public void ThreeIncidentTrianglesRefuseTheNonmanifoldSharedEdge()
     {
-        // Catches considering only the first pair in a three-triangle edge neighborhood.
+        float upperX = EncodedMaximum(-1, 19), upperZ = EncodedMaximum(-1, 20);
         var mesh = new TriangleMeshShape(
-            [new(0, 0, -1), new(1, 0, -1), new(0, 0, 1), new(-1, 0, -1), new(2, 0, 1)],
+            [new(0, 0, -1), new(1, 0, -1), new(0, 0, upperZ), new(-1, 0, -1), new(upperX, 0, upperZ)],
             [0, 1, 2, 0, 2, 3, 0, 4, 2]);
         using var scene = new Scene(mesh, Pose.Identity,
             Up(0.25f, -0.5f), Up(-0.25f, -0.5f), Up(0.5f, 0.5f));
@@ -243,7 +221,8 @@ public class CapsuleFeatureMeshTests
         Assert.True(scene.Lease.GeometryGeneration > old.GeometryGeneration);
         Assert.NotSame(oldLease, scene.Lease);
         AssertInterior(scene, new Vector3(32, 4, -32));
-        Assert.Throws<InvalidOperationException>(() => scene.Features.AssertFeatureCurrent(old, scene.Lease));
+        var refusal = Assert.Throws<PhysicsEvidenceCurrentnessException>(() => scene.Features.AssertFeatureCurrent(old, scene.Lease));
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongLease, refusal.Reason);
         AssertExpiredQuery(scene, oldLease, old.Target);
     }
 
@@ -263,7 +242,8 @@ public class CapsuleFeatureMeshTests
         scene.InstallReplacement(Triangle(1), Pose.Identity, Up(0.5f, -1, 1));
         AssertContact(scene, Capsule(), Pose.At(new Vector3(0.5f, 1.5f, -1)), CapsuleFeatureKind.FaceInterior,
             Point(0.5, 1.25, -1), Point(0.5, 1, -1), Direction(0, 1, 0), [Direction(0, 1, 0)]);
-        Assert.Throws<InvalidOperationException>(() => scene.Features.AssertFeatureCurrent(old, scene.Lease));
+        var refusal = Assert.Throws<PhysicsEvidenceCurrentnessException>(() => scene.Features.AssertFeatureCurrent(old, scene.Lease));
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongLease, refusal.Reason);
         AssertExpiredQuery(scene, oldLease, removed);
     }
 
@@ -323,10 +303,8 @@ public class CapsuleFeatureMeshTests
         scene.Features.AssertFeatureCurrent(result, scene.Lease);
         var source = Assert.IsAssignableFrom<IPhysicsCapsuleFeatures>(scene.World);
         void ReadFromWrongReceiver() => source.AssertFeatureCurrent(result, scene.Lease);
-        if (scene.World is JoltPhysicsWorld)
-            Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
-                Assert.Throws<PhysicsEvidenceCurrentnessException>(ReadFromWrongReceiver).Reason);
-        else Assert.Throws<InvalidOperationException>(ReadFromWrongReceiver);
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+            Assert.Throws<PhysicsEvidenceCurrentnessException>(ReadFromWrongReceiver).Reason);
         scene.Lease.AssertCurrent();
         Rational positionError = AssertError(result.PositionErrorMetres, PositionCeiling);
         AssertVectorWithin(result.AxisPoint, axis, positionError, "axis witness");
@@ -443,11 +421,8 @@ public class CapsuleFeatureMeshTests
         ExactTriangle[] _triangles = [];
 
         internal Scene(TriangleMeshShape shape, Pose pose, params Control[] controls)
-            : this(false, shape, pose, controls) { }
-
-        internal Scene(bool candidate, TriangleMeshShape shape, Pose pose, params Control[] controls)
         {
-            World = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+            World = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
             try
             {
                 _floor = World.AddStatic(new BoxShape(new Vector3(64, 0.5f, 64)), Pose.At(new Vector3(0, -16, 0)));
@@ -530,53 +505,9 @@ public class CapsuleFeatureMeshTests
 
         internal void ProveInstalledGeometry()
         {
-            // Setup only. Inspect owned public Bepu buffers under the lease, never its correspondence implementation.
             Lease.AssertCurrent();
             Assert.Equal(Quaternion.Identity, _pose.Orientation);
-            if (World is not BepuPhysicsWorld bepu)
-            {
-                ProveCapturedTriangles();
-                return;
-            }
-
-            BepuSim simulation = bepu.SimulationForTests;
-            Assert.Equal(2, simulation.Statics.Count);
-            int meshStatic = -1;
-            for (int i = 0; i < simulation.Statics.Count; i++)
-                if (simulation.Statics[i].Shape.Type == default(BepuMesh).TypeId)
-                {
-                    Assert.Equal(-1, meshStatic);
-                    meshStatic = i;
-                }
-            Assert.True(meshStatic >= 0);
-            ref var body = ref simulation.Statics[meshStatic];
-            Assert.Equal(_pose.Position, body.Pose.Position);
-            Assert.Equal(_pose.Orientation, body.Pose.Orientation);
-            ref BepuMesh mesh = ref simulation.Shapes.GetShape<BepuMesh>(body.Shape.Index);
-            Assert.Equal(Vector3.One, mesh.Scale);
-            Assert.Equal(_triangles.Length, mesh.Triangles.Length);
-            var matched = new bool[_triangles.Length];
-            for (int i = 0; i < mesh.Triangles.Length; i++)
-            {
-                ref var t = ref mesh.Triangles[i];
-                var actual = new ExactTriangle(Point(t.A), Point(t.B), Point(t.C));
-                int match = -1;
-                for (int candidate = 0; candidate < _triangles.Length; candidate++)
-                {
-                    ExactTriangle expected = _triangles[candidate];
-                    bool same = actual == expected || actual == new ExactTriangle(expected.B, expected.C, expected.A) ||
-                        actual == new ExactTriangle(expected.C, expected.A, expected.B);
-                    if (!matched[candidate] && same)
-                    {
-                        match = candidate;
-                        break;
-                    }
-                }
-                Assert.True(match >= 0, "Every installed finite oriented triangle must equal the frozen source multiset.");
-                matched[match] = true;
-            }
-            Assert.All(matched, value => Assert.True(value));
-            Lease.AssertCurrent();
+            ProveCapturedTriangles();
         }
 
         internal void AssertJoltDecodedZeroPlane()

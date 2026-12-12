@@ -9,7 +9,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Tests.Physics;
 using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -24,56 +23,46 @@ public class ContactTerrainRepresentationTests
     static readonly NavBakeProfile[] Profiles = [new NavBakeProfile("player", ContactTerrainScene.Tuning, default)
         { MaxDropMetres = 6, AllowTerrainDescents = true }];
 
-    public static IEnumerable<object[]> BackendPairs() =>
-        from baked in PhysicsBackendWorlds.Backends()
-        from live in PhysicsBackendWorlds.Backends()
-        from reload in new[] { false, true }
-        select new object[] { baked[0], live[0], reload };
-
-    public static IEnumerable<object[]> BackendsBeforeAndAfterReload() =>
-        from backend in PhysicsBackendWorlds.Backends()
-        from reload in new[] { false, true }
-        select new object[] { backend[0], reload };
-
     public static IEnumerable<object[]> Rebases() =>
-        from row in BackendsBeforeAndAfterReload()
+        from reload in new[] { false, true }
         from changed in new[] { false, true }
-        select new object[] { row[0], row[1], changed };
+        select new object[] { reload, changed };
 
     [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(BackendPairs))]
-    public void APackedTerrainRepresentationMismatchRefusesTheCertificate(bool bakedOnCandidate, bool liveOnCandidate, bool reload)
+    [Trait("Category", "NativePhysics")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASecondInstallOfTheSameTerrainRetainsTheCertificate(bool reload)
     {
-        using var baked = Scene(bakedOnCandidate);
+        using var baked = Scene();
         var navigation = Navigation(baked, reload);
-        using var live = Scene(liveOnCandidate);
-        Assert.Equal(bakedOnCandidate == liveOnCandidate ? RangeMoveStatus.Dropping : RangeMoveStatus.Blocked,
-            Preview(navigation, live));
+        using var live = Scene();
+        Assert.Equal(RangeMoveStatus.Dropping, Preview(navigation, live));
     }
 
     [Theory]
-    [Trait("Category", "PhysicsParity")]
+    [Trait("Category", "NativePhysics")]
     [MemberData(nameof(Rebases))]
-    public void ARebaseKeepsTheCertificateOnlyWhileAbsoluteRepresentedGeometryIsUnchanged(bool candidate, bool reload, bool changed)
+    public void ARebaseKeepsTheCertificateOnlyWhileAbsoluteRepresentedGeometryIsUnchanged(bool reload, bool changed)
     {
-        using var baked = Scene(candidate, canopy: true);
+        using var baked = Scene(canopy: true);
         var navigation = Navigation(baked, reload);
-        using var rebased = Scene(candidate, canopy: true, origin: changed ? ChangedOrigin : UnchangedOrigin);
-        Assert.Equal(candidate && changed ? RangeMoveStatus.Blocked : RangeMoveStatus.Dropping, Preview(navigation, rebased));
+        using var rebased = Scene(canopy: true, origin: changed ? ChangedOrigin : UnchangedOrigin);
+        Assert.Equal(changed ? RangeMoveStatus.Blocked : RangeMoveStatus.Dropping, Preview(navigation, rebased));
     }
 
     [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(BackendsBeforeAndAfterReload))]
-    public void AnEditElsewhereInTheMeshRefusesOnlyARepackedRepresentation(bool candidate, bool reload)
+    [Trait("Category", "NativePhysics")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEditElsewhereInTheMeshRefusesARepackedRepresentation(bool reload)
     {
-        using var baked = Scene(candidate, stableKeys: true);
+        using var baked = Scene(stableKeys: true);
         var navigation = Navigation(baked, reload);
-        using var same = Scene(candidate, stableKeys: true);
+        using var same = Scene(stableKeys: true);
         Assert.Equal(RangeMoveStatus.Dropping, Preview(navigation, same));
-        using var edited = Scene(candidate, stableKeys: true, document: EditedElsewhere());
-        Assert.Equal(candidate ? RangeMoveStatus.Blocked : RangeMoveStatus.Dropping, Preview(navigation, edited));
+        using var edited = Scene(stableKeys: true, document: EditedElsewhere());
+        Assert.Equal(RangeMoveStatus.Blocked, Preview(navigation, edited));
     }
 
     // Each row first runs the certificate on the world it was baked in, so the capture's own read and the shared
@@ -89,9 +78,8 @@ public class ContactTerrainRepresentationTests
     [InlineData("reinstall-same", true, RangeMoveStatus.Dropping)]
     public void AChangeToTheBakedWorldInvalidatesItsEarlierRead(string change, bool reload, RangeMoveStatus expected)
     {
-        if (!PhysicsBackendWorlds.CandidateEnabled) return;
         bool rebase = change.StartsWith("rebase", StringComparison.Ordinal);
-        var baked = Scene(candidate: true, stableKeys: !rebase, canopy: rebase);
+        var baked = Scene(stableKeys: !rebase, canopy: rebase);
         var live = baked;
         try
         {
@@ -110,9 +98,8 @@ public class ContactTerrainRepresentationTests
     [InlineData(true)]
     public void AChangedInstalledOwnerRefusesTheCertificateOnTheSameWorld(bool reload)
     {
-        if (!PhysicsBackendWorlds.CandidateEnabled) return;
         StaticHandle canopy = default;
-        using var scene = Scene(candidate: true, extra: (world, builder) =>
+        using var scene = Scene(extra: (world, builder) =>
         {
             canopy = AddCanopy(world);
             RegisterCanopy(builder, canopy, "canopy");
@@ -131,25 +118,25 @@ public class ContactTerrainRepresentationTests
     }
 
     [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(BackendsBeforeAndAfterReload))]
-    public void AFaceReachingFarBeyondTheColumnsDoesNotWidenTheRead(bool candidate, bool reload)
+    [Trait("Category", "NativePhysics")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFaceReachingFarBeyondTheColumnsDoesNotWidenTheRead(bool reload)
     {
-        using var baked = Scene(candidate, extra: LongFaceOverACrowd);
+        using var baked = Scene(extra: LongFaceOverACrowd);
         var navigation = Navigation(baked, reload);
-        using var live = Scene(candidate, extra: LongFaceOverACrowd);
+        using var live = Scene(extra: LongFaceOverACrowd);
         Assert.Equal(RangeMoveStatus.Dropping, Preview(navigation, live));
     }
 
-    [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void OnlyDriftedEvidenceSetsTheVersionedEvidenceFlagAndBothRewriteIdentically(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void DriftedEvidenceSetsTheVersionedFlagAndRewritesIdentically()
     {
-        using var scene = Scene(candidate);
+        using var scene = Scene();
         byte[] bytes = Bytes(scene);
         Assert.Equal(4, BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(4)));
-        Assert.Equal(candidate ? 1 : 0, BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(FlagsOffset)));
+        Assert.Equal(1, BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(FlagsOffset)));
         using var stream = new MemoryStream(bytes);
         var loaded = GroundNavigationBake.Load(stream, new(Options, Sources(), Profiles));
         Assert.Equal(NavBakeLoadStatus.Loaded, loaded.Status);
@@ -159,22 +146,31 @@ public class ContactTerrainRepresentationTests
     }
 
     // Packed neighbours add sliver references, so only exact evidence charges references to the layer cell limit.
-    [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void DriftedReferencesAreBudgetedApartFromTheLayerCellLimit(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void DriftedReferencesAreBudgetedApartFromTheLayerCellLimit()
     {
-        using var scene = Scene(candidate);
+        using var scene = Scene();
         var options = Options with { MaxLayerCells = 256 };
-        if (candidate)
-        {
-            using var capture = PhysicsNavBake.Capture(scene.Context, options, _ => 0);
-            Assert.InRange(capture.DescentEvidence!.ReferenceCount, options.MaxLayerCells + 1,
-                options.MaxLayerCells * DescentReferenceBudget.ReferencesPerLayerCell);
-            return;
-        }
-        var refusal = Assert.Throws<PhysicsNavDescentEvidenceException>(() => PhysicsNavBake.Capture(scene.Context, options, _ => 0));
-        Assert.Equal(PhysicsNavDescentEvidenceReason.CapacityExceeded, refusal.Reason);
+        using var capture = PhysicsNavBake.Capture(scene.Context, options, _ => 0);
+        Assert.InRange(capture.DescentEvidence!.ReferenceCount, options.MaxLayerCells + 1,
+            options.MaxLayerCells * DescentReferenceBudget.ReferencesPerLayerCell);
+    }
+
+    [Fact, Trait("Category", "NativePhysics")]
+    public void ExactEvidenceRefusesReferencesBeyondTheLayerCellLimit()
+    {
+        using var scene = Scene();
+        var evidence = new AuthoredTerrainEvidence(scene);
+        using var complete = PhysicsNavBake.Capture(scene.Context, Options with { CaptureTerrainDescentEvidence = false }, _ => 0);
+        var observed = PhysicsNavDescentCapture.Capture(complete, evidence);
+        Assert.True(observed.ReferenceCount > 256);
+
+        using var limited = PhysicsNavBake.Capture(scene.Context,
+            Options with { CaptureTerrainDescentEvidence = false, MaxLayerCells = 256 }, _ => 0);
+        var failure = Assert.Throws<PhysicsNavDescentEvidenceException>(
+            () => PhysicsNavDescentCapture.Capture(limited, evidence));
+        Assert.Equal(PhysicsNavDescentEvidenceReason.CapacityExceeded, failure.Reason);
     }
 
     // Each row reseals the workload digest and the payload checksum, so only the named decoder check can refuse it.
@@ -183,8 +179,7 @@ public class ContactTerrainRepresentationTests
     [InlineData("trailing", NavBakeLoadStatus.Corrupt)]
     public void AResealedVersionedEvidenceBlockIsRefusedByItsDecoderCheck(string mutation, NavBakeLoadStatus expected)
     {
-        if (!PhysicsBackendWorlds.CandidateEnabled) return;
-        using var scene = Scene(candidate: true);
+        using var scene = Scene();
         byte[] bytes = Bytes(scene);
         Assert.Equal(NavBakeLoadStatus.Loaded, Load(Resealed(bytes)));
         var (evidence, length) = EvidenceBlock(bytes);
@@ -199,15 +194,14 @@ public class ContactTerrainRepresentationTests
     }
 
     // The evidence layout and the digest each refuse a flipped flag. TerrainEvidenceCodecTests isolates the digest binding.
-    [Theory]
-    [Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void AHeaderFlagThatDisagreesWithItsEvidenceNeverLoads(bool candidate)
+    [Fact]
+    [Trait("Category", "NativePhysics")]
+    public void AHeaderFlagThatDisagreesWithItsEvidenceNeverLoads()
     {
-        using var scene = Scene(candidate);
+        using var scene = Scene();
         byte[] bytes = Bytes(scene);
         bytes[FlagsOffset] ^= 1;
-        Assert.Equal(candidate ? NavBakeLoadStatus.Corrupt : NavBakeLoadStatus.UnsupportedFormat, Load(bytes));
+        Assert.Equal(NavBakeLoadStatus.Corrupt, Load(bytes));
     }
 
     // The canopy's pose minus the first origin is exact in single precision. Minus the second it rounds.
@@ -215,9 +209,9 @@ public class ContactTerrainRepresentationTests
     static readonly Vector3 UnchangedOrigin = new(0.5f, 0.25f, -0.5f);
     static readonly Vector3 ChangedOrigin = new(0.1f, 0.3f, 0.7f);
 
-    static ContactTerrainScene Scene(bool candidate, bool stableKeys = false, TileWorldDocument? document = null,
+    static ContactTerrainScene Scene(bool stableKeys = false, TileWorldDocument? document = null,
         Vector3 origin = default, bool canopy = false, Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null) =>
-        new(4, backend: candidate ? PhysicsBackend.Jolt : PhysicsBackend.Bepu, stableKeys: stableKeys, document: document,
+        new(4, stableKeys: stableKeys, document: document,
             origin: origin, extra: extra ?? (canopy ? Canopy : null));
 
     static TileWorldDocument EditedElsewhere()

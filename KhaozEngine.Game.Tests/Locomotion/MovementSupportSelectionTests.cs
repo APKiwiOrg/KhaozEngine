@@ -148,20 +148,16 @@ public partial class MovementSupportSelectionTests
     {
         using var scene = new Scene();
         scene.Candidates = [Candidate(Low, 0f)];
-        if (scene.World is JoltPhysicsWorld)
-        {
-            scene.Floor(0f);
-            // The mesh's bounds reach the shell but stay outside the smaller support probes.
-            Pose shellOnly = Pose.At(new(1.25f, 0f, 0f));
-            StaticHandle control = scene.World.AddStatic(
-                CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: false), shellOnly);
-            Capture supported = scene.Select();
-            Assert.Equal(MovementAvailability.Known, supported.Availability);
-            Assert.Equal(Low, supported.Candidate!.Value.Owner);
-            scene.World.RemoveStatic(control);
-            scene.World.AddStatic(CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: true), shellOnly);
-        }
-        else scene.World.AddStatic(CapsuleContactMeshCoverageFixture.OverBepuSmoothingLimit(), Pose.Identity);
+        scene.Floor(0f);
+        // The mesh's bounds reach the shell but stay outside the smaller support probes.
+        Pose shellOnly = Pose.At(new(1.25f, 0f, 0f));
+        StaticHandle control = scene.World.AddStatic(
+            CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: false), shellOnly);
+        Capture supported = scene.Select();
+        Assert.Equal(MovementAvailability.Known, supported.Availability);
+        Assert.Equal(Low, supported.Candidate!.Value.Owner);
+        scene.World.RemoveStatic(control);
+        scene.World.AddStatic(CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: true), shellOnly);
         Capture result = scene.Select();
         Assert.Equal(MovementAvailability.Unresolved, result.Availability);
         Assert.Null(result.Candidate);

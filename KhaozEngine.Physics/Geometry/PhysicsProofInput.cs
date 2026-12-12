@@ -28,6 +28,9 @@ internal readonly ref struct PhysicsProofInput(PhysicsEvidenceSnapshot? snapshot
     internal PhysicsEvidenceStatus Collect(in PhysicsAabb bounds, Span<int> candidates, out int required) =>
         PhysicsCandidateIndex.Collect(snapshot, bounds, selection, candidates, out required);
 
+    internal PhysicsEvidenceStatus CollectSweep(in PhysicsAabb bounds, Span<int> candidates, out int required) =>
+        PhysicsCandidateIndex.Collect(snapshot, bounds, selection, candidates, out required, useSweepBounds: true);
+
     internal PhysicsEvidenceStatus CollectStaticEvidence(in PhysicsAabb bounds, Span<int> candidates,
         ref int remaining, out int count)
     {

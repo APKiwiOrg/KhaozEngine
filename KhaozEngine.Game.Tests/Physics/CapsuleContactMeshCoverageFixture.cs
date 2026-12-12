@@ -10,13 +10,6 @@ internal static class CapsuleContactMeshCoverageFixture
 {
     private static readonly Vector3[] Floor = [new(-1f, 0f, -1f), new(1f, 0f, 1f), new(-1f, 0f, 1f)];
 
-    internal static TriangleMeshShape OverBepuSmoothingLimit()
-    {
-        var indices = new int[1025 * Floor.Length];
-        for (int i = 0; i < indices.Length; i++) indices[i] = i % Floor.Length;
-        return new(Floor, indices);
-    }
-
     internal static TriangleMeshShape AtJoltWorkLimit(bool overLimit)
     {
         int count = PhysicsCandidateIndex.MaximumWork + (overLimit ? 1 : 0);

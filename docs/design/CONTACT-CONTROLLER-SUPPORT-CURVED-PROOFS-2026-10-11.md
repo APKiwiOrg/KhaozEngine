@@ -8,14 +8,10 @@ orientation admitted by phase 2b, including composed compound leaves.
 ## Represented support source and bounded certification
 
 Lane C resolves #1494 and #1487 under [CC-1 to CC-12](CONTACT-CONTROLLER-FOLLOWUPS-C-2026-10-19.md).
-Support alone uses the installed binary32 Bepu Matrix3x3.CreateFromQuaternion coefficients,
-with compounds first composed by Compound.GetWorldPose. Its explicit support factory proves
-finite domains, the existing norm band, scalar/SIMD continuation and positive determinant
-without admitting a real-quaternion alternative first. Planar sources are point-valued affine
-maps. Normals and mesh preimages use their actual cross/inverse operations. Circular primitives
-normalize the represented Y column exactly with outward arithmetic enclosures, preserving radius
-and half length. The represented matrix is not an ellipsoid transform. Legacy feature and sweep
-factories retain their dual contract. Exact inputs do not erase arithmetic or publication error.
+Jolt support uses one authenticated represented transform per leaf. Planar sources use that
+affine map and its actual cross and inverse operations. Curved primitives normalize the represented
+Y column with outward arithmetic enclosures, retaining their circular radius and axial length.
+Exact represented inputs still require arithmetic and publication bounds.
 
 One scratch-owned account covers a complete Find or direct footprint request. It accepts at most
 1,048,576 events, derived as 256 existing raw-member slots times 4,096 existing source-graph slots.

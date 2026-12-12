@@ -2,15 +2,14 @@
 
 Dependency-free 3D physics seam. `IPhysicsWorld` is the render-free, headless contract the character
 controller and the netcode resolve against: authoritative on the server, re-run identically in client
-prediction. The host explicitly references [Bepu](../KhaozEngine.Physics.Bepu) or
-[Jolt](../KhaozEngine.Physics.Jolt) to provide the implementation. The seam depends only on
+prediction. The host explicitly references [KhaozEngine.Physics.Jolt](../KhaozEngine.Physics.Jolt/README.md)
+for the shipped implementation. The seam depends only on
 `System.Numerics`.
 
 The seam is included in `KhaozEngine.Foundation`, and through it in the game and server umbrellas.
 
-An internal controls-only FP reader is shared by the Bepu proposal and tile-water numeric caches.
-It uses optional operating-system fenv/CRT calls through BCL interop, without a bundled native library
-or public seam member. Unsupported platforms leave both caches on their original evaluators.
+The internal floating-point controls reader lets the tile-water cache key native arithmetic controls
+through BCL interop. When the reader is unavailable, the cache uses the ordinary evaluator.
 
 ## Shared prop query geometry
 
@@ -141,7 +140,7 @@ confined to the broad search.
 `MayDriftFromAuthored` tells a consumer whether evidence captured as exact can go stale without an authored
 change. A provider that can report a non-zero `AuthoredDriftMetres`, or that can repack installed geometry so
 represented coordinates move, must return true. The default is false, which is correct only for a provider that
-installs authored coordinates exactly, as Bepu does. Jolt worlds and their query views return true. A consumer
+installs authored coordinates exactly. Jolt worlds and their query views return true. A consumer
 holding exact evidence may skip a live representation read only when the member is false.
 Jolt selects from its installed static bounds tree and represented mesh bounds indexes. Its capture budget bounds
 index construction, visited nodes and geometry work independently of the capsule sweep budget. The caller's
@@ -149,22 +148,16 @@ feature cap applies to selected geometry. Exceeding it returns `CapacityExceeded
 Local static addresses and callback spans stay inside the interval and never become portable source identity.
 Navigation binds them to its installer's canonical provenance before retaining data.
 
-Bepu query views also expose this capability. Their capture filters by the view's actual immutable exclusions,
+Jolt query views filter static evidence using the view's actual immutable exclusions,
 including borrowed views whose selection differs from registration metadata. A source capture and a selected
 capture are different proofs. Foreign or disposed intervals and disposed views retain their normal refusals.
 
 `IPhysicsStaticEvidenceRaycast` optionally preserves the installed leaf selected by a static column ray in the
 same authenticated lease. The feature overload also returns the selected mesh triangle's feature within its leaf
 when the provider supplies it. Jolt supplies this feature. Leaf-only providers return feature -1, and a complete
-miss returns a null hit, leaf -1 and feature -1. Bepu uses its ordinary nearest-hit rule, including compound child
-selection. The leaf resolves curved raw support to the captured primitive without inventing a plane. Ray evidence
-addresses are local to the source interval.
+miss returns a null hit, leaf -1 and feature -1. The leaf resolves curved raw support to the captured primitive
+without inventing a plane. Ray evidence addresses are local to the source interval.
 
-The Bepu implementation validates the installed registry and broad-phase coverage. It retains all faces of an
-intersecting solid, including faces outside the vertical aperture, and every relevant mesh triangle independent
-of slope. Existing source limits remain in force. A coordinate that cannot be certified exactly is unresolved.
-Complete static enumeration is bounded by the installed inventory and the caller's feature cap. It does not inherit
-the local capsule sweep's examined-static ceiling. The local sweep ceiling remains unchanged.
 Explicit terrain capture and the optional ordinary ground range proof request static evidence. Ordinary column
 probes and per-pose support admission use their own queries.
 
@@ -178,9 +171,10 @@ probes and per-pose support admission use their own queries.
   deterministic under a fixed dt.
 - **`IPhysicsWorldQueryView` / `CreateQueryViewExcludingStatics`** - a non-owning, read-only view over the
   same simulation. `SourceWorld` is the exact logical `IPhysicsWorld` that received the factory call. The
-  default factory throws `NotSupportedException`, including for an empty selection. Bepu and
-  [Jolt](../native/README.md#physics-domain) support it. A view snapshots source-local `StaticHandle` values, applies exclusions before nearest or
-  deepest selection, keeps the existing mobility gates independent, forwards dynamic observations, and does
+  default factory throws `NotSupportedException`, including for an empty selection.
+  [Jolt](../native/README.md#physics-domain) supports it. A view snapshots source-local `StaticHandle`
+  values and applies exclusions before nearest or deepest selection. It retains the mobility gates, forwards
+  dynamic observations and does
   not filter simulation contacts. `CanRebase` is false while `Origin` follows the source live. Mutations and
   nested factories throw. `Dispose` is idempotent and disposes only the view. After disposal, operations and
   `Origin` throw `ObjectDisposedException`, while `SourceWorld` and `CanRebase` remain inspectable. The source
@@ -197,12 +191,12 @@ probes and per-pose support admission use their own queries.
   interval. A lease does not certify water/terrain residency, portable world identity or scope completeness.
   Those facts belong to the environment adapter paired with this physical read interval. A backend that
   lacks the optional interface remains valid for legacy callers and cannot promise an explicit lease.
+  In Jolt, represented support capture is single-flight per leaf. Readers of the same cold leaf wait for
+  the first capture, then share the published representation. Capture computes only that leaf
+  and takes no other lock.
 - **`IPhysicsStaticGeometrySource.StaticGeometryGeneration`** - optional installer provenance marker.
-  Bepu and its restricted views expose the existing static-support version. Static installation and
-  live removal each advance it exactly once, before mutation. Removing a missing static preserves it.
-  Failed Bepu installation may conservatively advance it. Jolt advances its marker on successful
-  installation and live removal. Steps, dynamics, constraints and pure rebases
-  preserve the marker on both backends. A rebase advances the read lease's current
+  Jolt advances this marker on successful installation and live removal. Steps, dynamics, constraints
+  and pure rebases preserve it. A rebase advances the read lease's current
   `GeometryGeneration` and publishes evidence in the new local frame.
 - **`IPhysicsStaticMutationSource` / `IPhysicsStaticMutationLease`** - optional exclusive writer intervals
   over a complete physics owner. `AcquireStaticMutationLease()` captures the exact owner and origin without
@@ -229,9 +223,9 @@ probes and per-pose support admission use their own queries.
   face by construction. Jolt tests the capsule axis against the face normal and resolves uncertain
   signs from the represented axis, mesh vertices and placement. Endpoint witnesses use the undivided
   edge projection when the divided witness leaves perpendicularity uncertain.
-- **`IPhysicsCapsuleSweep` / `SweepCapsuleCertified`** - optional closed-path sweep contract. Bepu has a
-  [certified installed-family implementation](../KhaozEngine.Physics.Bepu/README.md), with bounded
-  numerical/work domains and atomic refusal outside its proved cases. `CapsuleSweepResult` defaults to `Unresolved`
+- **`IPhysicsCapsuleSweep` / `SweepCapsuleCertified`** - optional closed-path sweep contract. The
+  [Jolt implementation](../KhaozEngine.Physics.Jolt/README.md) refuses atomically outside its numerical
+  and work domains. `CapsuleSweepResult` defaults to `Unresolved`
   with no usable prefix. `Clear` has no impact distance and must cover the full request. `Hit` has an
   ordered clear-through/impact interval, neither endpoint grants placement. Distances and declared error
   are finite nonnegative metres. `IsComplete` validates Clear/Hit structure only. Consumers still check
@@ -241,7 +235,7 @@ probes and per-pose support admission use their own queries.
   contact queries. Radius and cylindrical length retain their exact represented values. This avoids
   constructing a persistent capsule shape for an enclosure whose dimensions vary with endpoint rounding.
   Geometry, filters, completeness, validation, selected-view restrictions and lifetime rules match the
-  shape-input capabilities. Both backends provide both routes on their owners and selected views.
+  shape-input capabilities. Jolt provides both routes on the owner and selected views.
 - **`IPhysicsCapsuleFeatures`** - optional finite-feature certification for one static. Under a read lease
   from the same receiver, `QueryCapsuleFeature(lease, target, capsule, pose, maximumSeparationMetres, faces)`
   names the closest feature of `target` to a capsule at `pose` within the capsule radius plus the
@@ -256,7 +250,7 @@ probes and per-pose support admission use their own queries.
   `AssertFeatureCurrent(result, lease)` before publishing from it, and never consume it after the lease is
   disposed. A later lease of the same generation cannot revive it. Structural fields alone do not permit
   movement. Support eligibility is the caller's decision. The
-  [mesh proof](../docs/design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md) describes each backend's candidate ordering.
+  [mesh proof](../docs/design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md) describes the Jolt adapter's candidate ordering.
 - **`IPhysicsSupportNeighborhood`** - optional support neighborhood capability, separate from
   `IPhysicsCapsuleFeatures` and bound to leases and receivers the same way.
   `QuerySupportNeighborhood(lease, probe, pose, bandMetres, elements, joins, filter)` publishes every front-facing element of every selected static whose separation from an upright probe may be
@@ -295,9 +289,8 @@ probes and per-pose support admission use their own queries.
   key, payload bounds and refusal policy. See [proof reuse](../docs/USING-KHAOZENGINE.md#exact-completed-footprint-reuse).
 - **Static handle provenance for query views** - the factory rejects invalid, missing and stale handles at
   creation. Handles are numeric identities local to their source world, so equal values from different worlds
-  are not interchangeable. Use handles returned by that source, and do not reuse removed exclusions to infer
-  a later Bepu static: a recycled backend id belongs to the new live seam handle. A logical decorator that
-  offers the factory must wrap the delegated view and expose the decorator itself as `SourceWorld`.
+  are not interchangeable. Use handles returned by that source. An internal slot may be reused while the
+  removed handle stays invalid. A logical decorator that offers the factory must wrap the delegated view and expose the decorator itself as `SourceWorld`.
 - **Floating origin: `Origin` / `CanRebase` / `Rebase(newOrigin)`** - default interface members, so an existing
   backend or test double keeps compiling and correctly reports that it cannot rebase. `Origin` is the world-space
   point this world's coordinates are expressed against: every pose passed in, every query coordinate, and every
@@ -335,7 +328,7 @@ probes and per-pose support admission use their own queries.
   batch: a servo-driven platform moves but a rider does NOT inherit its velocity (no character-carrying yet).
 - **Shapes** - `SphereShape`, `CapsuleShape` (upright, local Y), `BoxShape` (half-extents),
   `CylinderShape`, `ConvexHullShape` (solid props), `TriangleMeshShape` (non-convex buildings/interiors,
-  static only, every vertex finite, or the Bepu backend throws `ArgumentException` at `AddStatic`), and
+  static only, with finite vertices), and
   `CompoundShape` (`CompoundChild[]`, disjoint children each at a local `Pose`). A dynamic body takes any of these
   except a triangle mesh. Base-aligned cylinder/hull shapes rest base-on-ground.
 - **`DynamicBodyDescription`** - the mass/inertia + initial-motion knobs for `AddDynamic`:
@@ -360,9 +353,9 @@ probes and per-pose support admission use their own queries.
   hit (a wall, a bridge underside, a too-steep face) still counts as the ceiling of whatever lies beneath
   it, which is how each `ColumnSurface.Headroom` is measured (`float.PositiveInfinity` for the topmost
   surface). A SOLID convex static (box, hull, or compound) yields exactly one standable surface per exposed
-  top face, never a stack: the sweep recognises the inside-solid self-hits BepuPhysics reports as the ray
-  descends through the body's interior and skips them (each such body's underside bounds the headroom of the
-  first real surface beneath it). On overflow the lowest surfaces are kept and the highest dropped,
+  top face. The sweep skips self-hits as the ray descends through the body's interior.
+  The body's underside bounds the headroom of the first real surface beneath it. On overflow the lowest
+  surfaces are kept and the highest dropped,
   deterministically, matching the ground-least-affordable-to-lose convention. When the usual 0.01-unit
   descent rounds away, the sweep uses the next representable lower Y. It returns the surfaces collected
   so far if a finite lower cast origin or reduced remaining range cannot be represented. STATICS-ONLY by default
@@ -376,11 +369,10 @@ probes and per-pose support admission use their own queries.
   apex not analytically pinned).
 - **`QueryFilter`** - which bodies a raycast/sweep may hit: a `QueryMobility` (statics / dynamics / both) plus a
   layer mask. Default (`QueryFilter.All`) matches every body; `QueryFilter.StaticsOnly` /
-  `QueryFilter.DynamicsOnly` restrict by mobility (the Bepu backend honours the mobility gate, so a statics-only
-  ground probe ignores dynamic bodies). The init-only `CullBackFaces` property (set it with
-  `with { CullBackFaces = true }`) makes `SweepCapsule` skip a static mesh triangle that
+  `QueryFilter.DynamicsOnly` restrict by mobility. A statics-only ground probe ignores dynamic bodies.
+  The init-only `CullBackFaces` property (set it with `with { CullBackFaces = true }`) makes `SweepCapsule` skip a static mesh triangle that
   does not face against the sweep (front normal `Cross(C - A, B - A)` dotted with the sweep direction at least
-  zero, vertical triangles included), so a support probe passes one-sided back faces as Bepu's contacts do.
+  zero, vertical triangles included), so a support probe passes one-sided back faces.
   Compound children are never culled and raycasts ignore the flag.
 - **`StaticHandle`**, **`DynamicBodyHandle`**, **`RayHit`**, **`SweepHit`** - opaque body handles and the query result structs.
 - **`PhysicsShapeScale.Uniform(shape, scale)`** - a new shape with all geometry scaled uniformly
@@ -404,8 +396,9 @@ probes and per-pose support admission use their own queries.
 
 ```csharp
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 
-IPhysicsWorld world = new BepuPhysicsWorld();   // from KhaozEngine.Physics.Bepu
+using IPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 
 // Headless server: load baked shapes and build the same world the client has.
 var shapes = PropCollisionFormat.LoadDirectory("content/collision");

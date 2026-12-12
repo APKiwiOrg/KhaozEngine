@@ -3,6 +3,7 @@ using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Primitives;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -218,12 +219,6 @@ namespace KhaozEngine.Tests.Gpu
         /// whatever it held. The shipped <c>Scene3D.ResolveDepthNormal</c> issues two back-to-back resolves with
         /// the pass open, so the first was skipped and the second worked.
         /// </para>
-        ///
-        /// <para><b>WHY IT DRIVES <c>StandaloneResolvePass</c> RATHER THAN <c>ResolveTexture</c>.</b> The public
-        /// member type-checks two <see cref="MetalTexture"/>s and that class cannot be built without an
-        /// <c>MTLDevice</c>, which is this file's standing limit. The ORDER is a decision rather than a driver
-        /// call, so it is asserted where a fake can see it and the pixel half is the <c>[GpuFact]</c> companion's.
-        /// </para>
         /// </summary>
         [Theory]
         [InlineData(false)]
@@ -262,6 +257,28 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(MetalEncoderKind.None, _list.Encoders.Open);
             Assert.Equal(0, _calls.OutstandingEncoders);
             Assert.Equal(0, _render.OutstandingDescriptors);
+        }
+
+        [Fact]
+        [Trait("Issue", "2177")]
+        public void AResolveLeavesItsDestinationUntouchedWhenTheClearPassIsRefused()
+        {
+            using var source = _harness.NewTexture(new GpuTextureDescription(
+                8, 8, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget, sampleCount: 4));
+            using var destination = _harness.NewTexture(GpuTextureDescription.Texture2D(
+                8, 8, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+            using var framebuffer = new MetalFramebuffer(null, [source]);
+            _list.Begin();
+            _list.SetFramebuffer(framebuffer);
+            _list.ClearColorTarget(0, Color.White);
+            _render.NextCreateFails = true;
+
+            _list.ResolveTexture(source, destination);
+
+            var clears = (IMetalAttachmentClearDiagnostics)_list;
+            Assert.True(clears.ReadAttachmentClears(0).AttachmentPending);
+            Assert.DoesNotContain(_render.Resolves, resolve => resolve.Destination == destination.Handle.Handle);
+            _list.End();
         }
 
         // ---- CopyBuffer: the refusals ------------------------------------------------------------------------

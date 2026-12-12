@@ -231,11 +231,22 @@ public class GroundMaterialSteepTests
         Assert.Contains("Water", issue.Message);
     }
 
-    [Fact]
-    public void A_sound_companion_raises_no_validator_issue()
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData(35.00184631347656f, 35.00185012817383f, true)]
+    public void The_validator_reports_when_a_steep_bands_cosines_collapse(float? from, float? to, bool collapsed)
     {
         TileWorldCatalogs c = TileWorldCatalogs.LoadJson(Catalog("""{ "material": 14 }"""), "steep.json");
-        Assert.DoesNotContain(TileWorldValidator.Validate(new TileWorldDocument(), c), i => i.Code == "material.steep");
+        GroundMaterialSteep steep = c.Material(1)!.Steep!;
+        steep.FromDegrees = from;
+        steep.ToDegrees = to;
+
+        IReadOnlyList<TileWorldIssue> issues = TileWorldValidator.Validate(new TileWorldDocument(), c);
+
+        if (collapsed)
+            Assert.Single(issues, i => i.Code == "material.steep");
+        else
+            Assert.DoesNotContain(issues, i => i.Code == "material.steep");
     }
 
     [Fact]

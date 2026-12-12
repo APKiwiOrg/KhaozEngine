@@ -14764,7 +14764,9 @@ The tile world is the OSRS-shaped alternative to the continuous terrain stack ab
 `KhaozEngine.MapDoc` rather than an extension of it: a discrete grid of 64x64 tile regions with stacked planes,
 a global tile-corner height lattice in centimetre shorts, per-tile ground and overlay materials, tile-anchored
 objects and named markers. GPU-free, in the `Foundation` umbrella, so the client, the server and an editor all
-read one document through one path.
+read one document through one path. TileWorld needs `khaoz_native` with the worlddata domain at run time, including
+on servers. The `KhaozEngine.Native` package supplies it for the four supported RIDs. Source-run heads must stage
+the matching host library.
 
 ```csharp
 var doc = new TileWorldDocument { Id = "mygame", DisplayName = "MyGame", PlaneCount = 4 };
@@ -15998,10 +16000,11 @@ type, `TileWorldRefusal.ObjectMissing` and `ObjectId`. Required foliage calls us
 Mutation service calls propagate the command and document reasons. MCP error responses retain human-readable
 text. See the [tool refusal table](../KhaozEngine.TileEdit.Tool/README.md#refusals).
 
-**Wiring into Claude Code.** Register the tool as an MCP server, repo-local for development:
+**Wiring into Claude Code.** To run TileEdit from source, pass the host library directory as
+`KhaozNativeLibPath`. See the [TileEdit source-run requirements](../KhaozEngine.TileEdit.Tool/README.md#wiring-into-an-mcp-client).
 
 ```bash
-claude mcp add ke-tileedit -- dotnet run --project /path/to/KhaozEngine.TileEdit.Tool -c Debug
+claude mcp add ke-tileedit -- dotnet run --project /path/to/KhaozEngine.TileEdit.Tool -c Debug -p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64
 ```
 
 Or against the packaged tool, once installed (`dotnet tool install --global KhaozEngine.TileEdit.Tool`):
@@ -16017,7 +16020,7 @@ Equivalent `.mcp.json` entry (repo-local form):
   "mcpServers": {
     "ke-tileedit": {
       "command": "dotnet",
-      "args": ["run", "--project", "/path/to/KhaozEngine.TileEdit.Tool", "-c", "Debug"]
+      "args": ["run", "--project", "/path/to/KhaozEngine.TileEdit.Tool", "-c", "Debug", "-p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64"]
     }
   }
 }

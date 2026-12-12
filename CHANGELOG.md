@@ -12,6 +12,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   The renamed `check-native-fp-scope.py` and
   `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
   and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
+- Tile placement, collision box and collider orientations, and steep material checks use correctly rounded
+  trigonometry across all four supported RIDs. `KhaozEngine.TileWorld` now loads `khaoz_native`.
+  Tile collider centres and orientations can move by one ULP. Consumer navigation bakes report
+  `EngineChanged` after a repin across this version and need the rebake required by that version change.
 - **Breaking.** GPU factories accept compiled shader programs. Removed `CreateShadersFromSpirv`,
   `CreateComputeShaderFromSpirv`, `ShaderValidation.ValidatePair`, `ShaderValidation.ValidateCompute`,
   `KhaozEngineD3D11.ValidateShaderPair`, `KhaozEngineD3D11.ValidateComputeShader` and the runtime GLSL

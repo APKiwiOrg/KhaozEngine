@@ -7,15 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// End-to-end GPU checks for the bloom pass-interaction correctness points that a coarse RGB golden grid
-    /// cannot see: half-res target allocation (lazy, off = zero, re-derived on resize), and
-    /// <see cref="PixelPostProcessSettings.TransparentBackground"/> alpha preservation (bloom must not resurrect an
-    /// alpha-0 background pixel). The halo itself is only coarsely covered by the scene3d_bloom golden: the golden
-    /// audit measured bloom off at 0.0524 and intensity halved at 0.0219 on its grid (green at the old 0.06, red at
-    /// 0.01). <c>HdrPipelineGpuTests.Hdr_bloom_extracts_over_range_only</c> asserts halo pixels.
-    /// GPU cases run on the selected backend when KE_GPU_TESTS=1.
-    /// </summary>
+    /// <summary>Pixel checks for bloom behaviour that the coarse bloom golden grid cannot see.</summary>
     public sealed class BloomGpuTests
     {
         static void Render(IGpuDevice gd, IGpuCommandList cl, Scene3D scene, IGpuFramebuffer target, int w, int h)

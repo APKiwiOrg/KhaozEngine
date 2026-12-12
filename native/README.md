@@ -832,7 +832,7 @@ The bright pass reads mip zero because only that level contains the current scen
 the pair and dependent bindings when disabled. The Post block carries the bright-pass
 settings, intensity, clamped radius and Gaussian taps. Render3D computes the taps with the managed
 packer so the native blur uniforms preserve the runtime's float exponential results on every RID.
-The optional Palette block carries up to 64 RGBA float rows at 16 bytes per row. The palette
+The optional Palette block (kind 14) carries up to 64 RGBA float rows at 16 bytes per row. The palette
 shader applies dithering when requested. Explicit post requirements must match the active flags,
 and grading requires HDR, a caller key and positive strength at most one. An empty palette is valid.
 GPU recordings retain the internal resources they use until completion, including when a target

@@ -36,6 +36,7 @@ Native rigid draws support clustered point lights through both HDR and LDR. Enab
 requests receive the feature 17 refusal. `PointLightClusters` reports the last recorded grid on either
 renderer.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
+For a native scene, the first `PrepareFrame(width, height)` after `Begin` captures the camera view, the settings and every queued input and writes the frame packet, so a change made later in the same frame waits for the next `Begin`. A second call at the same size keeps that capture, preparing or recording at another size refuses with `NativeRendererRefusal.FrameNotPrepared`, and the no-argument `PrepareFrame()` does nothing for a native scene.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission. If managed draws follow on the same list, rebind the
 framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
@@ -287,8 +288,10 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   those hosts and `Render3DSurface.Render` are the only ways a scene is rendered. A custom host calls
   `PrepareFrame(width, height)` after queueing and before recording. Recording consumes the prepared frame, so a
   scene records once per `Begin` and a second viewport means a second `Begin`. Only a frame that queues bound
-  water freezes its inputs at preparation. A frame with no bound water keeps the legacy late binding on either
-  form, so its targets may still resize and its clipmap program may still be created while recording. The
+  water freezes its inputs at preparation. On the managed renderer, a frame with no bound water keeps the legacy
+  late binding on either form, so its targets may still resize and its clipmap program may still be created while
+  recording. A native scene captures its inputs at the first sized preparation, as the
+  [Render3D renderer contract describes](README.md#renderer-selection). The
   no-argument form costs nothing on a frame that queues no water. The viewport form always sizes the targets and
   opens `device.water.prepare`. `Render3DSurface.Render` records inside the frame's open list and calls the
   no-argument form, so bound water must already be prepared at the frame's size. On a WINDOWED host,

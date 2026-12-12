@@ -4335,7 +4335,9 @@ scene.UnloadSharedTexture("art/hull.png");     // false when nothing was cached 
   frame that queues bound water freezes its inputs at preparation: a changed viewport, HDR, MSAA, grid mode or
   water input then throws at recording. The water renderer reports `WaterFrameStateException` with
   `WaterFrameRefusal.OpticsInputsChangedOrUnprepared`, `Prepared`, `PreparedPlaneCount` and `ActualPlaneCount`.
-  A frame with no bound water keeps the legacy late binding on either form.
+  On the managed renderer, a frame with no bound water keeps the legacy late binding on either form.
+  A native scene captures its inputs at the first sized preparation, as the
+  [Render3D renderer contract describes](../KhaozEngine.Render3D/README.md#renderer-selection).
   Every host the engine ships prepares for you, so a game needs no change. `GameApp3D` prepares with its frame size.
   `Render3DPreview.Capture` and the `Render3DSnapshot` captures call `Begin` themselves and prepare with their own
   target size, so a draw callback needs no preparation, and one that also calls `PrepareFrame` with that size is a

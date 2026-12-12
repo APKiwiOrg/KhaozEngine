@@ -713,7 +713,7 @@ that only Veldrid's Vulkan binding needed.
 
 Vulkan full-suite runs serialize both test assemblies and the collections inside each assembly (#218).
 The workflow uses MSBuild `-m:1`, disables parallel target frameworks, and sets VSTest host concurrency
-and xUnit collection concurrency to one. Metal and golden-only paths retain their existing policy.
+and xUnit collection concurrency to one. Metal and reduced-selection paths retain their existing policy.
 
 The Windows full tier never runs `KhaozEngine.Render.Tests` beside another test assembly. Sharded (below), it
 runs in its own jobs. Unsharded, which is a bake dispatch, the job runs the solution without
@@ -825,7 +825,9 @@ The suite each leg runs is split by trigger, from measured hosted-runner cost
 
 Metal uses the `landing` tier. Direct3D 11 and Vulkan use the `scheduled` tier because full software-rendered
 suites spend much of their time compiling pipelines. On selected pull requests the three backend jobs use
-`(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic`.
+the reduced selection from [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), which runs the goldens,
+`FoliageGpuTests` and the managed bloom check
+`BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale`.
 
 - **GitHub-hosted Metal NATIVE leg (`macos-26`)**: the engine's own `KhaozEngine.Gpu.Metal` backend
   (`KE_GRAPHICS_BACKEND=metal-native`) on the WHOLE test suite
@@ -963,11 +965,14 @@ suites spend much of their time compiling pipelines. On selected pull requests t
   for the line to reach the artifact at all, and they read the same predicate, so the artifact cannot exist
   with the engine's half of it missing.
 - **GitHub-hosted D3D11 native leg (2x billing)**: the engine's own `KhaozEngine.Gpu.D3D11` backend
-  (`KE_GRAPHICS_BACKEND=direct3d11-native`), golden tests only (`FullyQualifiedName~Golden`) on
+  (`KE_GRAPHICS_BACKEND=direct3d11-native`), the reduced selection from
+  [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), which runs the goldens, `FoliageGpuTests` and the
+  managed bloom check `BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale`, on
   `push`/`pull_request` and the WHOLE suite on the weekly `schedule` (Sunday 18:00 UTC) and on
-  `workflow_dispatch`, sharded across six jobs as described above. The tier was chosen on a measurement of the incumbent leg, where the full suite on
-  hosted Windows was 17m14s against the golden-only 7m44s, about +19 billed 2x minutes per run, and it survived
-  the `18.0.0` re-decision on feedback speed alone at 25m43s for this leg's own full suite. It OWNS the
+  `workflow_dispatch`, sharded across six jobs as described above. The tier was chosen on a
+  measurement of the incumbent leg, where the full suite on hosted Windows was 17m14s against the
+  previous golden-only selection at 7m44s, about +19 billed 2x minutes per run. It survived the
+  `18.0.0` re-decision on feedback speed alone at 25m43s for this leg's own full suite. It OWNS the
   `direct3d11-native` golden family since `17.41.0`: it verifies the committed `.direct3d11-native.txt` grids
   on WARP and bakes them on a bake dispatch. It pins `KE_D3D11_ADAPTER=warp` instead of inheriting the implicit
   fallback, so a runner image that grows a paravirtual adapter cannot quietly change the rasterizer under the
@@ -981,8 +986,11 @@ suites spend much of their time compiling pipelines. On selected pull requests t
   Invalid disjoint data and zero frequency never produce measured time. The native correctness test drains
   once because Submit and resolve never flush. Use one disjoint batch per frame or less.
 - **GitHub-hosted Vulkan native leg (1x)**: the engine's own `KhaozEngine.Gpu.Vulkan` backend
-  (`KE_GRAPHICS_BACKEND=vulkan-native`), golden tests only on `push`, `pull_request` and `merge_group` and the WHOLE suite on the
-  weekly `schedule` and on `workflow_dispatch`, sharded across thirteen jobs as described above, with every
+  (`KE_GRAPHICS_BACKEND=vulkan-native`), the reduced selection from
+  [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), which runs the goldens, `FoliageGpuTests` and the
+  managed bloom check `BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale`, on
+  `push`, `pull_request` and `merge_group` and the WHOLE suite on the weekly `schedule` and on
+  `workflow_dispatch`, sharded across thirteen jobs as described above, with every
   full-suite shard serializing xUnit test collections (`-- xUnit.ParallelizeTestCollections=false`, one live
   device at a time on each runner). It OWNS the `vulkan-native` golden
   family since `17.41.0`, verifying the committed `.vulkan-native.txt` grids on lavapipe and baking them on a
@@ -997,7 +1005,7 @@ suites spend much of their time compiling pipelines. On selected pull requests t
   drained or destroyed against the destroyed device (fixed by a shared liveness latch). The full PARALLEL suite
   on lavapipe still exhibits residual driver-side instability with delayed-corruption symptoms (a CoreCLR
   fatal, deliberately not chased), which is why the full suite runs serialized and why it measured 26m36s in
-  run `32579723071`. Golden-only runs keep their months-green parallel configuration.
+  run `32579723071`. The reduced selection keeps its existing parallel configuration.
   Native Vulkan `WaitForIdle` also collects resources retired before the call and the memory chunks their
   destruction retires, so headless and render-to-texture callers can reclaim resources without `Present`.
   Newer unfinished submissions retain their resources. Submission and fence polling do not collect the
@@ -1016,9 +1024,10 @@ suites spend much of their time compiling pipelines. On selected pull requests t
   before one `vkGetQueryPoolResults`, flags 5, stride 16, without `WAIT` or `PARTIAL`. Every availability
   word is checked. Each adjacent interval must be shorter than one wrap of the probed counter.
 - **Vulkan sync-validation job (1x, `gpu-vulkan-sync`)**: the second tier. Core validation PLUS
-  synchronisation validation over the golden subset and the compute suite
-  (`FullyQualifiedName~Golden|FullyQualifiedName~Compute`) on the native backend, on the `schedule` and on a
-  non-bake `workflow_dispatch`. It is a separate job rather than a matrix leg because it runs a different
+  synchronisation validation uses its own selection over the golden subset and the compute suite, defined in
+  [`.github/workflows/gpu-vulkan-sync.yml`](../.github/workflows/gpu-vulkan-sync.yml), on the native
+  backend, on the `schedule` and on a non-bake `workflow_dispatch`. It is a separate job rather than a
+  matrix leg because it runs a different
   suite for a different reason: synchronisation validation tracks every access and is slow, so it buys the
   subset where the barrier machinery lives instead of the serialized full suite. **It is the only instrument
   in this net that can see a missing barrier or a wrong image layout.** A software rasterizer executes with
@@ -1077,7 +1086,7 @@ wrote 32 entries in about 3 s of emission and a warm run took 140 ms. The curren
 compiles bundled MSL to native libraries. Scene construction checks validate which bundled programs
 were submitted, and native cache tests cover the DXBC and Vulkan pipeline caches.
 
-Historically the test step filtered every leg to `FullyQualifiedName~Golden`, so any `[GpuFact]` class
+Historically the test step selected only golden-named tests, so any `[GpuFact]` class
 without "Golden" in its name never ran on ANY backend (`Scene3DTextureUnloadTests`, `WaterQueueTests`,
 `RenderServiceTests`, and dozens of other classes were never exercised on Metal/D3D11/Vulkan). Every GPU
 test runs on the full Metal landing suite and on all three backends on schedule and dispatch regardless
@@ -1086,7 +1095,7 @@ many namespaces (Render3D, Terrain, MapEditor, MapEditTool, ParticlesRender3D, S
 25 files outside `KhaozEngine.Render.Tests/Gpu` alone), so a path or name filter is not a coverage contract
 either. The first full-suite sweeps surfaced 13 real Windows portability bugs, a dispose-before-submit
 contract violation in three test classes that only Vulkan enforces, and the lavapipe host-crash
-instability above - all of which the golden-only filter had been hiding.
+instability above - all of which the former golden-only filter had been hiding.
 
 D3D11, Metal and Vulkan refuse `Draw` and `DrawIndexed` without a bound framebuffer with
 `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` and the corresponding

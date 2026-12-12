@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <Nullable>enable</Nullable>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../gpu-qualification/KhaozEngine.Gpu.Qualification.csproj" />
+  </ItemGroup>
+  <Import Project="../../../build/StageNativeAssets.targets" Condition="'$(KhaozQualificationVersion)' == ''" />
+</Project>

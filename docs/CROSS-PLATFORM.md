@@ -736,6 +736,32 @@ change colour, F11 to toggle borderless fullscreen and Escape to close. Move the
 monitors or change the display's refresh or scaling while it runs. Record the active driver, adapter and
 validation state with the receipt. [Vulkan host lease and support boundary](../KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
 
+### Desktop candidate startup qualification
+
+The internal, non-packable `KhaozEngine.Gpu.Qualification` assembly registers the C++ candidate in
+the existing GPU API slot before the first device or support probe. Set `KE_GRAPHICS_BACKEND` to
+`vulkan-native` or `metal-native` and call `CandidateStartup.RegisterPinned()` at process startup.
+An existing registration retains its slot. A later explicit registration also takes precedence.
+Use `OpenHeadless()` for a headless device or pass the normal hidden `AppWindow` constructor to
+`OpenWindow()`. Both take the ordinary environment-pinned creation route. The window mode enables
+Vulkan presentation and uses Metal's borrowed Cocoa route with `KE_WINDOW_PROVIDER=silk`.
+
+[`DesktopGpuStartupSmoke`](../native/smoke/gpu-startup/DesktopGpuStartupSmoke.csproj) accepts
+`headless` or `window` followed by the JSON report path. A qualified start exits 0 after checking
+the registered provider object, exact device type, managed and native API, and environment selection. The report
+records the managed assembly identities, runtime mode, adapter identity and reported capabilities.
+It gets the native module path from the validated handle on Windows and the ABI export address
+on Unix, resolves the canonical path and reports the image's SHA-256 and both ABI versions.
+A typed creation refusal exits 2 and reports its exception family, reason and identifiers, including
+the native loader cause when present.
+
+[`check-hosted-startup.py`](../native/smoke/gpu-startup/check-hosted-startup.py) runs each startup in
+a fresh process. `unsupported-rid` checks the Vulkan wrapper and native gate on `linux-musl-x64`.
+`d3d11-only` opens the Windows WARP control and checks the specific Vulkan refusal under the same
+host setup. `presentation` first opens the headless adapter, then checks its presentation refusal,
+window kind and per-adapter findings in a separate window process. `vulkan-window` verifies the
+positive presentation route for the requested window kind.
+
 ### Dedicated hosted headless qualification
 
 Dispatch Product CI on the integration branch first. When it succeeds, dispatch these

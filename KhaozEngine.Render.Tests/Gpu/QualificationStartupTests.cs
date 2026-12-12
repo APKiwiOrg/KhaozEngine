@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading.Tasks;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
+using KhaozEngine.Gpu.Qualification;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Tests.Native;
+using KhaozEngine.Windowing;
+using Xunit;
+
+namespace KhaozEngine.Tests.Gpu;
+
+public sealed class QualificationStartupTests
+{
+    [Theory]
+    [InlineData("vulkan-native")]
+    [InlineData("metal-native")]
+    public Task PinnedRegistrationSeatsTheCandidateInTheApiSlot(string pin) => Run(pin, "register");
+
+    [Theory]
+    [InlineData("vulkan-native", "custom-before")]
+    [InlineData("vulkan-native", "custom-after")]
+    [InlineData("metal-native", "custom-before")]
+    [InlineData("metal-native", "custom-after")]
+    public Task CustomProviderRemainsAuthoritative(string pin, string scenario) => Run(pin, scenario);
+
+    [MetalWindowFixtureFact]
+    [Trait("Category", "MetalWindowQualification")]
+    public Task PinnedCandidateStartsOnTheBorrowedCocoaWindow()
+        => Run("metal-native", "cocoa", Environment.GetEnvironmentVariable("KE_METAL_WINDOW_PRODUCT_LIBRARY"));
+
+    static Task Run(string pin, string scenario, string? image = null)
+        => NativeTestProcess.Run(typeof(QualificationStartupTests).Assembly, new Dictionary<string, string?>
+        {
+            [GpuBackendSelector.EnvVarName] = pin,
+            ["KE_WINDOW_PROVIDER"] = "silk",
+        }, image, "gpu-qualification", scenario);
+
+    internal static int RunScenario(string scenario)
+    {
+        var backend = GpuBackendSelector.Resolve().Backend;
+        GpuBackendProviders.Unregister(backend);
+        var custom = new CustomProvider();
+        if (scenario == "custom-before") GpuBackendProviders.Register(backend, custom);
+        var startup = CandidateStartup.RegisterPinned();
+        if (scenario == "custom-after") GpuBackendProviders.Register(backend, custom);
+
+        if (scenario is "custom-before" or "custom-after")
+        {
+            Assert.Same(custom, GpuBackendProviders.Require(backend));
+            Assert.Throws<CustomProviderReached>(() => startup.OpenHeadless());
+        }
+        else
+        {
+            var provider = GpuBackendProviders.Require(backend);
+            Assert.IsType(backend == GpuBackendKind.MetalNative ? typeof(CppMetalProvider) : typeof(CppVulkanProvider), provider);
+            CandidateStartup.RegisterPinned();
+            Assert.Same(provider, GpuBackendProviders.Require(backend));
+            if (scenario == "cocoa") VerifyCocoa(startup);
+        }
+        return 0;
+    }
+
+    static void VerifyCocoa(CandidateStartup startup)
+    {
+        using var result = startup.OpenWindow(() => new AppWindow("Hidden qualified Cocoa", 64, 48, PresentMode.Immediate,
+            FrameCap.Uncapped, focusOnLaunch: false));
+        var device = Assert.IsType<CppMetalWindowDevice>(result.Host?.GpuDevice);
+        Assert.NotNull(device.SwapchainFramebuffer);
+
+        using var json = new MemoryStream();
+        result.Report.Write(json);
+        json.Position = 0;
+        var report = Assert.IsType<StartupReport>(JsonSerializer.Deserialize(json, StartupJson.Default.StartupReport));
+        Assert.Null(report.Refusal);
+        Assert.Equal(StartupRuntimeMode.Jit, report.RuntimeMode);
+        Assert.Equal(GpuBackendKind.MetalNative, report.Backend);
+        Assert.Equal("metal-native", report.Pin);
+        var success = Assert.IsType<StartupSuccess>(report.Started);
+        Assert.Equal(GpuBackendKind.MetalNative, success.Adapter.NativeBackend);
+        Assert.Equal(GpuBackendSource.EnvironmentOverride, success.SelectionSource);
+        Assert.Equal(GpuWindowKind.Cocoa, success.WindowKind);
+        Assert.Equal(typeof(CppMetalProvider).FullName, success.Provider.Type);
+        Assert.Equal(typeof(CppMetalWindowDevice).FullName, success.Device.Type);
+        Assert.Equal(typeof(CppMetalWindowDevice).Assembly.FullName, success.Device.Assembly);
+        Assert.Equal(typeof(GpuDeviceContext).Assembly.FullName, success.GpuAssembly.Assembly);
+        Assert.Equal(typeof(AppWindow).Assembly.FullName, success.WindowingAssembly!.Assembly);
+        Assert.Equal(typeof(KhaozNative).Assembly.FullName, success.NativeAssembly.Assembly);
+        Assert.Equal(typeof(CandidateStartup).Assembly.FullName, success.QualificationAssembly.Assembly);
+        Assert.Equal(device.Capabilities.DeviceName, success.Adapter.Name);
+        string relativeImage = Path.Combine("runtimes", "osx-arm64", "native", "libkhaoz_native.dylib");
+        Assert.EndsWith(Path.DirectorySeparatorChar + relativeImage, success.NativeModule.Path);
+        using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, relativeImage));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(file)), success.NativeModule.Sha256);
+        Assert.Equal(KhaozNative.KHAOZ_NATIVE_ABI_VERSION, success.NativeModule.ExpectedAbi);
+        Assert.Equal(KhaozNative.KHAOZ_NATIVE_ABI_VERSION, success.NativeModule.ActualAbi);
+    }
+
+    sealed class CustomProvider : IGpuBackendProvider
+    {
+        public bool IsSupported() => throw new InvalidOperationException("Pinned creation must skip the probe.");
+        public GpuProviderDevice CreateHeadless() => throw new CustomProviderReached();
+        public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request) => throw new CustomProviderReached();
+    }
+
+    sealed class CustomProviderReached : Exception;
+}

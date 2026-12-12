@@ -97,6 +97,7 @@ capacity or driver error details.
 `TextureFormatUsage` carries the requested `Format` and `Usage`.
 `SamplerBorderColor` carries the requested sampler description in `Sampler`.
 The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
+The non-packable friend assembly `KhaozEngine.Gpu.Qualification` selects the C++ candidate for [desktop qualification](../docs/CROSS-PLATFORM.md#desktop-candidate-startup-qualification).
 
 ### Cocoa host ownership
 

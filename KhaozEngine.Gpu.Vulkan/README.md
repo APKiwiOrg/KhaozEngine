@@ -1973,6 +1973,7 @@ Engine test hosts opt into provider selection before discovery with `KE_VULKAN_T
 or `candidate`. Each value runs in its own process, including the textured golden. The published
 TestKit and application registration use the managed provider by default. See [cross-platform testing](../docs/CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml)
 for the hosted selector, stage checks and receipts.
+The non-packable friend assembly `KhaozEngine.Gpu.Qualification` selects the C++ candidate for [desktop qualification](../docs/CROSS-PLATFORM.md#desktop-candidate-startup-qualification).
 
 If Vulkan rejects an immediate buffer update for host or device memory exhaustion,
 the candidate releases the upload's command pool, staging storage and buffer reference

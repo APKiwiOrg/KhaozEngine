@@ -104,6 +104,7 @@ REQUIRED = {
     "managed-metal-window-qualification": {
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
+        "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow",
     },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
@@ -314,6 +315,12 @@ REQUIRED = {
             'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing-pipeline-export")',
             'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing-driver-loader")',
             'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing-loader-bootstrap")',
+            'PinnedStartupReportsLibraryAndDriverRefusals(scenario: "missing")',
+            'PinnedStartupReportsLibraryAndDriverRefusals(scenario: "stale")',
+            'PinnedStartupReportsLibraryAndDriverRefusals(scenario: "missing-pipeline-export")',
+            'PinnedStartupReportsLibraryAndDriverRefusals(scenario: "missing-driver-loader")',
+            'PinnedStartupReportsLibraryAndDriverRefusals(scenario: "no-compatible-driver")',
+            "PinnedVulkanHeadlessStartupReportsTheAdapter",
         )
     },
     "managed-gpu-wait": {
@@ -371,6 +378,9 @@ REQUIRED = {
             'InstanceVersionRefusalsMatchControl(scenario: "version-globals-create-failure")',
             'InstanceVersionRefusalsMatchControl(scenario: "version-omit-layers")',
             "IneligibleDevicesCarryTheCandidateDiagnostics",
+            'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "no-physical-devices")',
+            'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "all-devices-rejected")',
+            'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "old-loader-api")',
             "FixtureReportsTheBelowThreeFragmentStorageLimit",
             "FinishedTailReportsTimestampDeviceLossWithoutPublishingTicks",
             'ExecutableMetadataRequiresTheFeatureAndKeepsItsWitness(feature: False)',

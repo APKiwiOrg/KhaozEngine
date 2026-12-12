@@ -19,6 +19,8 @@
   "compile-game2d": {"role": "compile", "roots": ["KhaozEngine.Game2D/KhaozEngine.Game2D.csproj"]},
   "compile-game3d": {"role": "compile", "roots": ["KhaozEngine.Game3D/KhaozEngine.Game3D.csproj"]},
   "compile-gesture-input-probe": {"role": "compile", "roots": ["tools/GestureInputProbe/GestureInputProbe.csproj"]},
+  "compile-gpu-qualification": {"role": "compile", "roots": ["native/smoke/gpu-qualification/KhaozEngine.Gpu.Qualification.csproj"]},
+  "compile-gpu-startup-smoke": {"role": "compile", "roots": ["native/smoke/gpu-startup/DesktopGpuStartupSmoke.csproj"]},
   "compile-items-benchmark": {"role": "compile", "roots": ["tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj"]},
   "compile-map-doc-oracle-harness": {"role": "compile", "roots": ["KhaozEngine.MapDoc.OracleHarness.Tests/KhaozEngine.MapDoc.OracleHarness.Tests.csproj"]},
   "compile-vulkan-candidate-tests": {"role": "compile", "roots": ["KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj"]},

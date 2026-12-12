@@ -1,0 +1,66 @@
+using System;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Qualification;
+using KhaozEngine.Windowing;
+
+namespace KhaozEngine.Smoke.GpuStartup;
+
+internal static class Program
+{
+    static int Main(string[] args)
+    {
+        if (args is not ["headless" or "window" or "d3d11-warp", _])
+        {
+            Console.Error.WriteLine("Usage: DesktopGpuStartupSmoke headless|window|d3d11-warp REPORT.json");
+            return 1;
+        }
+
+        if (args[0] == "d3d11-warp") return WriteWarpControl(args[1]);
+
+        var startup = CandidateStartup.RegisterPinned();
+        if (args[0] == "headless")
+        {
+            using var result = startup.OpenHeadless();
+            return Write(args[1], result.Report);
+        }
+
+        using var window = startup.OpenWindow(() => new AppWindow("GPU startup qualification", 128, 96,
+            PresentMode.Immediate, FrameCap.Uncapped, focusOnLaunch: false));
+        return Write(args[1], window.Report);
+    }
+
+    static int Write(string path, StartupReport report)
+    {
+        using var file = File.Create(path);
+        report.Write(file);
+        return report.Started is not null ? 0 : 2;
+    }
+
+    static int WriteWarpControl(string path)
+    {
+        if (!OperatingSystem.IsWindows()
+            || Environment.GetEnvironmentVariable(GpuBackendSelector.EnvVarName) != "direct3d11-native"
+            || Environment.GetEnvironmentVariable("KE_D3D11_ADAPTER") != "warp")
+            throw new InvalidOperationException("The Direct3D 11 control requires a Windows WARP pin.");
+
+        GpuBackends.RegisterResolvedIfUnregistered();
+        using var context = GpuDeviceContext.CreateHeadless();
+        if (context.Selection.Backend != GpuBackendKind.Direct3D11Native || !context.Selection.WasPinnedByEnvironment
+            || context.GpuDevice.Backend != GpuBackendKind.Direct3D11Native || context.Diagnostics.SoftwareAdapter != true)
+            throw new InvalidOperationException("The Direct3D 11 control did not open a software adapter.");
+
+        using var file = File.Create(path);
+        JsonSerializer.Serialize(file, new WarpControlReport(context.AdapterDescription, Software: true),
+            ControlJson.Default.WarpControlReport);
+        return 0;
+    }
+}
+
+internal sealed record WarpControlReport(string Adapter, bool Software);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(WarpControlReport))]
+internal partial class ControlJson : JsonSerializerContext;

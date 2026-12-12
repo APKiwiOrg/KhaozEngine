@@ -1283,7 +1283,8 @@ gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixtur
 candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle
 renderer warm-up. An empty
 registration runs no managed tests. Each listed project must produce a passing, nonempty result
-with no skips. The loader suite additionally requires its named cases.
+with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
+case cannot hide an omitted witness.
 
 Product CI stages verified host parts before building selected physics or world-data tests.
 Release CI uses verified Product CI artifacts for packaging. Standalone GPU, foliage, terrain and

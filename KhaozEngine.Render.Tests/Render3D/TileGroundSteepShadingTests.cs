@@ -5,6 +5,7 @@ using KhaozEngine.Native;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Native;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -17,7 +18,9 @@ namespace KhaozEngine.Tests.Render3D
         static TileGroundLayerImage Layer(TileGroundSteepLayer? steep = null) =>
             new() { AlbedoRgba = new byte[4], Tint = Color.White, TilesPerMetre = 0.5f, Steep = steep };
 
-        static uint CosBits(float degrees) =>
+        static float Cos(float degrees) => MathF.Cos(degrees * (MathF.PI / 180f));
+
+        static uint PortableCosBits(float degrees) =>
             BitConverter.SingleToUInt32Bits(PortableMath.Cos(degrees * (MathF.PI / 180f)));
 
         [Fact]
@@ -40,8 +43,8 @@ namespace KhaozEngine.Tests.Render3D
 
             Vector4 t = tail[TileGroundMaterialConfig.TriplanarIndex];
             Assert.Equal(TileGroundSteepShading.TriplanarParams, t);
-            Assert.Equal(CosBits(45f), BitConverter.SingleToUInt32Bits(t.X));
-            Assert.Equal(CosBits(60f), BitConverter.SingleToUInt32Bits(t.Y));
+            Assert.Equal(Cos(45f), t.X, 6);
+            Assert.Equal(Cos(60f), t.Y, 6);
             Assert.Equal(4f, t.Z);
             Assert.Equal(0f, t.W);
             Assert.True(t.Y < t.X, "smoothstep's edges have to rise, so cos(full) must sit below cos(start).");
@@ -62,10 +65,29 @@ namespace KhaozEngine.Tests.Render3D
 
             Vector4 band = tail[TileGroundMaterialConfig.SteepBandIndex];
             Assert.Equal(3f, band.X);
-            Assert.Equal(CosBits(55f), BitConverter.SingleToUInt32Bits(band.Y));
-            Assert.Equal(CosBits(40f), BitConverter.SingleToUInt32Bits(band.Z));
+            Assert.Equal(Cos(55f), band.Y, 6);
+            Assert.Equal(Cos(40f), band.Z, 6);
             Assert.Equal(0f, band.W);
             Assert.True(band.Y < band.Z);
+        }
+
+        [NativeFact]
+        public void Triplanar_and_steep_band_pack_portable_cosines()
+        {
+            var layers = new[]
+            {
+                Layer(new TileGroundSteepLayer { CompanionSlot = 1, FromDegrees = 40f, ToDegrees = 55f }),
+                Layer(),
+            };
+
+            Vector4[] tail = TileGroundMaterialConfig.BuildParams(layers, 0.15f);
+
+            Vector4 triplanar = tail[TileGroundMaterialConfig.TriplanarIndex];
+            Vector4 band = tail[TileGroundMaterialConfig.SteepBandIndex];
+            Assert.Equal(PortableCosBits(45f), BitConverter.SingleToUInt32Bits(triplanar.X));
+            Assert.Equal(PortableCosBits(60f), BitConverter.SingleToUInt32Bits(triplanar.Y));
+            Assert.Equal(PortableCosBits(55f), BitConverter.SingleToUInt32Bits(band.Y));
+            Assert.Equal(PortableCosBits(40f), BitConverter.SingleToUInt32Bits(band.Z));
         }
 
         [Fact]
@@ -140,11 +162,22 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(to, ex.ToDegrees);
         }
 
-        [Theory]
-        // Both powers of two keep the angle normal and the cosine close enough to round to one.
-        [InlineData(1f / 65536f, 1f / 32768f)]
-        [InlineData(35.00184631347656f, 35.00185012817383f)]
-        public void A_band_whose_ends_pack_to_the_same_cosine_is_refused(float from, float to)
+        [Fact]
+        public void A_band_whose_ends_pack_to_the_same_cosine_is_refused()
+        {
+            // Both powers of two keep the angle normal and the cosine close enough to round to one.
+            AssertCollapsedBandRefusal(1f / 65536f, 1f / 32768f);
+
+            TileGroundMaterialConfig.BuildParams(
+                new[] { Layer(new TileGroundSteepLayer { CompanionSlot = 1, FromDegrees = 40f, ToDegrees = 55f }), Layer() },
+                0.15f);
+        }
+
+        [NativeFact]
+        public void A_band_collapsed_by_portable_cosine_is_refused() =>
+            AssertCollapsedBandRefusal(35.00184631347656f, 35.00185012817383f);
+
+        static void AssertCollapsedBandRefusal(float from, float to)
         {
             var layers = new[] { Layer(new TileGroundSteepLayer { CompanionSlot = 1, FromDegrees = from, ToDegrees = to }), Layer() };
             var ex = Assert.Throws<TileGroundSteepArgumentException>(() => TileGroundMaterialConfig.BuildParams(layers, 0.15f));
@@ -153,11 +186,6 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(0, ex.LayerIndex);
             Assert.Equal(from, ex.FromDegrees);
             Assert.Equal(to, ex.ToDegrees);
-
-            // The same layer with a band whose ends pack to distinct cosines is accepted.
-            TileGroundMaterialConfig.BuildParams(
-                new[] { Layer(new TileGroundSteepLayer { CompanionSlot = 1, FromDegrees = 40f, ToDegrees = 55f }), Layer() },
-                0.15f);
         }
 
         [Fact]

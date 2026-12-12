@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Native;
 using KhaozEngine.Render3D;
+using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
 
@@ -19,28 +20,38 @@ public class TileGroundSteepCompanionsTests
     static TileGroundLayerImage Flat(TileGroundSteepLayer? steep = null) =>
         new() { AlbedoRgba = new byte[4], Steep = steep };
 
-    [Theory]
-    [InlineData(35f, 65f)]
-    [InlineData(35.018035888671875f, 35.01803970336914f)]
-    public void A_catalog_companion_keeps_its_slot_and_portable_band(float fromDegrees, float toDegrees)
+    [Fact]
+    public void A_companion_id_becomes_the_slot_that_id_occupies()
     {
         // Material ids are out of slot order because the set sorts them.
-        TileGroundMaterialSet set = TileGroundMaterials.Build(Catalog(FormattableString.Invariant($$"""
+        TileGroundMaterialSet set = TileGroundMaterials.Build(Catalog("""
             { "id": 14, "name": "rock", "color": "#7a7a7a" },
-            { "id": 1, "name": "grass", "color": "#4d8a3a", "steep": {
-                "material": 14, "fromDegrees": {{fromDegrees:R}}, "toDegrees": {{toDegrees:R}} } },
+            { "id": 1, "name": "grass", "color": "#4d8a3a", "steep": { "material": 14, "fromDegrees": 35, "toDegrees": 65 } },
             { "id": 2, "name": "dirt", "color": "#8a6a3a" }
-            """)));
+            """));
 
         TileGroundSteepLayer steep = set.Layers[set.SlotOf(1)].Steep!;
         Assert.Equal(set.SlotOf(14), steep.CompanionSlot);
         Assert.Equal(2, steep.CompanionSlot);
-        Assert.Equal(fromDegrees, steep.FromDegrees);
-        Assert.Equal(toDegrees, steep.ToDegrees);
+        Assert.Equal(35f, steep.FromDegrees);
+        Assert.Equal(65f, steep.ToDegrees);
         Assert.Null(set.Layers[set.SlotOf(2)].Steep);
         Assert.Null(set.Layers[set.SlotOf(14)].Steep);
         Assert.Null(set.Layers[set.MissingSlot].Steep);
+    }
 
+    [NativeFact]
+    public void An_adjacent_degree_companion_packs_distinct_portable_cosines()
+    {
+        const float fromDegrees = 35.018035888671875f, toDegrees = 35.01803970336914f;
+        TileWorldCatalogs catalogs = Catalog(FormattableString.Invariant($$"""
+            { "id": 14, "name": "rock", "color": "#7a7a7a" },
+            { "id": 1, "name": "grass", "color": "#4d8a3a", "steep": {
+                "material": 14, "fromDegrees": {{fromDegrees:R}}, "toDegrees": {{toDegrees:R}} } }
+            """));
+        TileGroundMaterialSet set = TileGroundMaterials.Build(catalogs);
+
+        TileGroundSteepLayer steep = Assert.IsType<TileGroundSteepLayer>(set.Layers[set.SlotOf(1)].Steep);
         Vector4 band = TileGroundSteepShading.SteepBand(steep);
         Assert.Equal(BitConverter.SingleToUInt32Bits(PortableMath.Cos(toDegrees * (MathF.PI / 180f))),
             BitConverter.SingleToUInt32Bits(band.Y));

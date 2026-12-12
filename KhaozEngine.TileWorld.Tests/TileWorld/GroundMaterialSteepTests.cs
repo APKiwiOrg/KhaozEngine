@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
 
@@ -231,22 +232,24 @@ public class GroundMaterialSteepTests
         Assert.Contains("Water", issue.Message);
     }
 
-    [Theory]
-    [InlineData(null, null, false)]
-    [InlineData(35.00184631347656f, 35.00185012817383f, true)]
-    public void The_validator_reports_when_a_steep_bands_cosines_collapse(float? from, float? to, bool collapsed)
+    [Fact]
+    public void A_sound_companion_raises_no_validator_issue()
+    {
+        TileWorldCatalogs c = TileWorldCatalogs.LoadJson(Catalog("""{ "material": 14 }"""), "steep.json");
+        Assert.DoesNotContain(TileWorldValidator.Validate(new TileWorldDocument(), c), i => i.Code == "material.steep");
+    }
+
+    [NativeFact]
+    public void The_validator_reports_when_a_steep_bands_portable_cosines_collapse()
     {
         TileWorldCatalogs c = TileWorldCatalogs.LoadJson(Catalog("""{ "material": 14 }"""), "steep.json");
         GroundMaterialSteep steep = c.Material(1)!.Steep!;
-        steep.FromDegrees = from;
-        steep.ToDegrees = to;
+        steep.FromDegrees = 35.00184631347656f;
+        steep.ToDegrees = 35.00185012817383f;
 
         IReadOnlyList<TileWorldIssue> issues = TileWorldValidator.Validate(new TileWorldDocument(), c);
 
-        if (collapsed)
-            Assert.Single(issues, i => i.Code == "material.steep");
-        else
-            Assert.DoesNotContain(issues, i => i.Code == "material.steep");
+        Assert.Single(issues, i => i.Code == "material.steep");
     }
 
     [Fact]

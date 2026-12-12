@@ -341,7 +341,7 @@ usage. Reading the snapshot leaves drawable acquisition deferred. A swapchain co
 the bound drawable into mip zero and layer zero of a matching texture, after materializing any pending
 clear. The submission orders the copy ahead of present and retains the Metal resources through completion.
 
-`khaoz_gpu_device_frame_boundary_with_trace` services a Metal queue trace on the Cocoa fixture route.
+`khaoz_gpu_device_frame_boundary_with_trace` services a Metal queue trace on the Cocoa window route.
 It accepts a `khaoz_gpu_trace_arm_desc` with its size, version, two callbacks and their context.
 An invalid size or version returns `DESCRIPTOR` with the device token before changing presentation
 or calling either callback. A missing callback returns `INVALID_ARGUMENT` with the device token.

@@ -37,16 +37,15 @@ internal static unsafe class CppMetalWindowedDevice
     }
 
     internal static GpuProviderDevice Open(in GpuWindowHostRequest host)
-        => Open(in host, khaoz_gpu_device_create_windowed, fixture: false);
+        => Open(in host, khaoz_gpu_device_create_windowed);
 
     internal static GpuProviderDevice OpenFixture(in GpuWindowHostRequest host, NativeCreate create)
-        => Open(Prepare(in host), create, fixture: true);
+        => Open(Prepare(in host), create);
 
-    static GpuProviderDevice Open(in GpuWindowHostRequest host, NativeCreate create, bool fixture)
+    static GpuProviderDevice Open(in GpuWindowHostRequest host, NativeCreate create)
     {
         NativeGpuApi.Require();
         var request = BuildRequest(in host);
-        if (!fixture) request.flags |= (uint)KHAOZ_GPU_WINDOW_ADMISSION_ONLY;
         ulong token;
         khaoz_gpu_refusal refusal;
         int status = create(&request, &token, &refusal);
@@ -55,9 +54,6 @@ internal static unsafe class CppMetalWindowedDevice
 
         try
         {
-            if (!fixture)
-                throw Unsupported(CandidateHeadlessOnly, host.Device.Window.Kind,
-                    "The Metal candidate has not qualified Cocoa presentation.");
             var device = new CppMetalWindowDevice(token);
             device.InitializePresentation();
             return new(device, null, null);

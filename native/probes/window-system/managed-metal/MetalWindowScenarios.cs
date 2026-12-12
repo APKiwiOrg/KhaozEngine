@@ -1,0 +1,131 @@
+using System;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Metal;
+using KhaozEngine.Primitives;
+using static KhaozEngine.Probes.MetalWindow.MetalWindow;
+
+namespace KhaozEngine.Probes.MetalWindow;
+
+sealed class MetalWindowScenarios(SmokeReceipt receipt, Action<string> checkpoint)
+{
+    internal void RetinaResize()
+    {
+        checkpoint("open-retina");
+        using var window = new MetalWindow(receipt);
+        if (window.Witness.Window.Scale <= 1)
+            Require(window.Witness.MoveToScale(retina: true), "A Retina display is required for this scenario.");
+        window.Until(() => window.Witness.Window.Scale > 1, "move the window onto a Retina display");
+        var initial = Capture(window, "first-visible", new Color(1, 0, 0), "ff0000ff");
+
+        checkpoint("resize");
+        window.App.Resize(512, 352);
+        window.Until(() => window.App.WindowWidth == 512 && window.App.WindowHeight == 352 &&
+            window.App.FramebufferWidth != initial.FramebufferWidth, "receive the Retina resize");
+        var resized = Capture(window, "resized", new Color(0, 1, 0), "00ff00ff");
+        Require(resized.Host.Scale == initial.Host.Scale, "Resize moved the window off the Retina display.");
+        RequireAdvanced(initial, resized);
+
+        checkpoint("move-to-other-scale");
+        if (!window.Witness.MoveToScale(retina: false))
+        {
+            receipt.BackingTransition = "no-display-with-a-different-backing-scale";
+            return;
+        }
+
+        window.Until(() => window.Witness.Window.Scale != resized.Host.Scale &&
+            window.App.FramebufferWidth != resized.FramebufferWidth, "receive the backing-scale change");
+        var moved = Capture(window, "backing-scale-changed", new Color(0, 0, 1), "0000ffff");
+        Require(moved.Host.PointWidth == resized.Host.PointWidth && moved.Host.PointHeight == resized.Host.PointHeight,
+            "The backing-scale step must preserve the content size in points.");
+        RequireAdvanced(resized, moved);
+        receipt.BackingTransition = "observed";
+    }
+
+    internal void InFlightClose()
+    {
+        checkpoint("open-before-close");
+        using (var window = new MetalWindow(receipt))
+        {
+            Capture(window, "before-close", new Color(1, 0, 0), "ff0000ff");
+            checkpoint("hold-matched-present");
+            var held = window.PresentHeld();
+            receipt.Close.Add(new { Attempt = "admitted-present", Drawable = held, Host = window.Witness.Window });
+            checkpoint("close-with-drawable-outstanding");
+            if (window.Candidate) CloseCandidate(window, held);
+            else CloseControl(window, held);
+        }
+        checkpoint("open-after-close");
+        using var reopened = new MetalWindow(receipt);
+        Capture(reopened, "after-reopen", new Color(0, 1, 0), "00ff00ff");
+    }
+
+    void CloseCandidate(MetalWindow window, CocoaDrawableState held)
+    {
+        MetalPresentationException? retry = null;
+        try { window.App.Dispose(); }
+        catch (MetalPresentationException refusal) when (refusal.Reason == MetalPresentationRefusal.CloseInconclusive)
+        {
+            retry = refusal;
+        }
+
+        var host = window.Witness.Window;
+        var pending = window.Witness.Drawable;
+        bool admissionClosed = false;
+        if (retry is not null)
+        {
+            try { window.Device.Present(); }
+            catch (GpuResourceOwnershipDisposedException refusal) when (
+                refusal.Reason == GpuResourceOwnershipRefusal.NativeHandleReleased)
+            {
+                admissionClosed = true;
+            }
+        }
+        receipt.Close.Add(new
+        {
+            Attempt = "owner-dispose", Outcome = retry?.Reason.ToString() ?? "definitive",
+            NativeOperation = retry?.NativeOperation, AdmissionClosed = admissionClosed, Host = host, Drawable = pending
+        });
+        checkpoint("release-and-retire-held-drawable");
+        Require(retry is { Reason: MetalPresentationRefusal.CloseInconclusive, NativeOperation: "MTLCommandBuffer.presentCompletion" } &&
+            admissionClosed && !window.App.IsDisposed && host is { ViewLive: 1, LayerAttached: 1, Visible: 0 } &&
+            pending.Serial == held.Serial && pending.Drawable == held.Drawable && pending.Completed == 0,
+            "Close must pause with admission stopped and with the host and layer still attached to the pending drawable.");
+
+        window.Witness.ReleaseDrawable();
+        var retired = window.AwaitDrawable(held, frame => frame.Retired, "retire the exact held drawable");
+        receipt.Close.Add(new { Attempt = "retired", Drawable = retired, Host = window.Witness.Window });
+        checkpoint("retry-owner-dispose");
+        Require(window.Witness.Window.LayerAttached != 0, "The layer detached before owner retry.");
+        int attempts = window.FinishClose();
+        var closed = window.Witness.Window;
+        receipt.Close.Add(new { Attempt = "owner-retry", Outcome = "definitive", Attempts = attempts, Host = closed });
+        Require(window.App.IsDisposed && closed.LayerAttached == 0, "Owner retry did not detach the engine-created layer.");
+    }
+
+    void CloseControl(MetalWindow window, CocoaDrawableState held)
+    {
+        window.App.Dispose();
+        var retired = window.AwaitDrawable(held, frame => frame.Retired, "retire the control drawable", pumpWindow: false);
+        receipt.Close.Add(new { Attempt = "owner-dispose", Outcome = "definitive", Drawable = retired, Host = window.Witness.Window });
+        Require(window.App.IsDisposed && retired.DrainReleased != 0, "The control did not drain the held present on close.");
+    }
+
+    FrameObservation Capture(MetalWindow window, string phase, Color color, string rgba)
+    {
+        checkpoint(phase);
+        var frame = window.Capture(phase, color, rgba, drawable =>
+        {
+            receipt.LastObservedDrawable = drawable;
+            checkpoint(phase);
+        });
+        receipt.Frames.Add(frame);
+        return frame;
+    }
+
+    static void RequireAdvanced(FrameObservation before, FrameObservation after)
+    {
+        Require(after.AcquisitionSequence > before.AcquisitionSequence &&
+            (before.CandidateFrameSequence is null || after.CandidateFrameSequence > before.CandidateFrameSequence),
+            $"The {after.Phase} frame did not advance presentation.");
+    }
+}

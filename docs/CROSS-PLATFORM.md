@@ -584,7 +584,7 @@ Set `legs=metal-native` and `metalImplementation=control`, `candidate` or `both`
 on `macos-26`. Pushes, pull requests, the weekly schedule and golden bakes use the Objective-C control.
 Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-native` and the committed
 `metal-native` goldens. The control runs the full suite, including Cocoa and the MapEditor tooling shard.
-The candidate runs the headless Render and TileEdit comparison cases declared in
+The candidate runs the Render and TileEdit comparison cases declared in
 `scripts/metal-suite-roster.json`.
 
 The render shards require the bundled Fine history, frozen resolve history, gather and load bits,
@@ -644,9 +644,11 @@ call and records the drawable and queue used for scheduling. Independent GPU gat
 render completion from present-buffer completion. A separate retirement gate holds the exact
 drawable past both completions and lets a newer drawable retire across a resize. The rows also compare exact split and unsplit
 bytes, apply coalesced resize and VSync while an old present is in flight, and resize a real
-AppWindow. Its Cocoa extent starts at the open-time backing pixels and updates when AppWindow
-forwards the Silk framebuffer resize. These rows require
-GPU work and layer readback. The window-system probe separately qualifies visible presentation.
+AppWindow. On the hosted Metal full suite, both legs run the Cocoa window contracts in separate
+candidate processes. The public entry point opens a borrowed Cocoa window against the staged
+product binary. The hidden stock AppWindow starts at its open-time backing pixels, forwards
+the Silk framebuffer resize, advances the presentation sequence and reads back the resized
+fallback texture through the fixture. The standalone roster requires both results on each leg.
 
 ### Metal Cocoa window-system probe
 
@@ -662,6 +664,31 @@ last reached operation. Hosted macos-26 has scheduled attached-layer frames with
 presented timestamps. Its qualification covers acquisition, recording, scheduling and readback.
 Positive displayed presentation is checked on physical macOS.
 [Hosted probe run](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/47866428623)
+
+### Metal physical Cocoa checks
+
+On physical Apple Silicon with a Retina display, build and run
+[`MetalWindowSmoke`](../native/probes/window-system/managed-metal/MetalWindowSmoke.csproj)
+from the candidate worktree in Release. Point `KhaozNativeLibPath` at the verified native
+library directory and set `KE_WINDOW_PROVIDER=silk`, `KE_GRAPHICS_BACKEND=metal-native`,
+`KE_METAL_REQUIRED=1` and `MTL_DEBUG_LAYER=1`. Pass `cpp retina-resize RECEIPT_DIRECTORY`
+and `cpp in-flight-close RECEIPT_DIRECTORY` in separate processes. Use `managed` in place of
+`cpp` for the Objective-C control. Leave the smoke window visible and unobscured. It moves
+the window when a connected display has a different backing scale.
+
+- The Retina receipt requires matching point, backing-pixel, framebuffer, layer and drawable
+  geometry, a uniform known-colour capture, and a callback for the exact drawable with positive
+  presented time. It records the first displayed frame, the resize and the separate backing-scale
+  change when the connected displays can produce one.
+- The close receipt identifies a scheduled drawable held by a Metal shared event. For the
+  candidate, the first dispose refuses new work and leaves the hidden Cocoa host and its layer
+  connected while retirement is pending. Release the hold through the probe, witness matching
+  retirement, retry on AppKit main, and verify that the engine-created layer detached. The
+  Objective-C control records its blocking drain for comparison. A fresh window must display
+  and capture a new frame.
+- A pass requires exit zero and a complete JSON receipt with the requested provider, loaded
+  library digest and ABI, GPU registry ID, and Metal debug device. Keep the console output with
+  the receipt for API validation. An aborted or timed-out run leaves the last failed checkpoint.
 
 ### Vulkan window-system qualification
 

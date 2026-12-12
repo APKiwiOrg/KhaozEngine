@@ -1,6 +1,9 @@
 add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
+    common/base64.cpp
+    common/hacl_sha256.c
+    common/sha256.cpp
     json/dotnet_number_text.cpp
     json/js_escape.cpp
     json/json_reader.cpp
@@ -27,7 +30,7 @@ target_include_directories(khaoz_native_objects INTERFACE "${CMAKE_CURRENT_SOURC
 if(MSVC)
     set(worlddata_fp_options /fp:precise)
     set(worlddata_fp_environment_options "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")
-    target_compile_options(khaoz_native_worlddata_objects PRIVATE /EHsc)
+    target_compile_options(khaoz_native_worlddata_objects PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>")
 else()
     set(worlddata_fp_options -ffp-contract=off)
     set(worlddata_fp_environment_options -frounding-math)
@@ -50,6 +53,27 @@ target_include_directories(khaoz_native_worlddata_objects SYSTEM PRIVATE "${worl
 target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_yyjson)
 target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_yyjson>)
 
+set(hacl_root "${worlddata_vendor}/hacl")
+set(hacl_include_dirs
+    "${hacl_root}/include"
+    "${hacl_root}/karamel/include"
+    "${hacl_root}/karamel/krmllib/dist/minimal")
+set(hacl_definitions KRML_VERIFIED_UINT128=1)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND hacl_definitions _DEFAULT_SOURCE=1)
+endif()
+add_library(khaoz_hacl STATIC "${hacl_root}/src/Hacl_Hash_SHA2.c")
+set_target_properties(khaoz_hacl PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(khaoz_hacl SYSTEM PRIVATE ${hacl_include_dirs})
+target_compile_definitions(khaoz_hacl PRIVATE ${hacl_definitions})
+target_compile_options(khaoz_hacl PRIVATE ${worlddata_fp_options})
+target_include_directories(khaoz_native_worlddata_objects SYSTEM PRIVATE
+    "$<$<COMPILE_LANGUAGE:C>:${hacl_include_dirs}>")
+target_compile_definitions(khaoz_native_worlddata_objects PRIVATE
+    "$<$<COMPILE_LANGUAGE:C>:${hacl_definitions}>")
+target_link_libraries(khaoz_native_worlddata_objects PRIVATE khaoz_hacl)
+target_link_libraries(khaoz_native_objects INTERFACE $<LINK_ONLY:khaoz_hacl>)
+
 if(BUILD_TESTING)
     add_library(khaoz_native_worlddata_tests OBJECT
         "${PROJECT_SOURCE_DIR}/tests/test_worldstore.cpp"
@@ -58,7 +82,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_terrain_trace.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_terrain_trace.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_codecs.cpp")
     target_include_directories(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(khaoz_native_worlddata_tests PRIVATE
@@ -70,6 +95,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 17 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
+    khaoz_add_doctest(worlddata.TilesCodecs 7 --test-suite=tiles_codecs)
     foreach(fixture numbers-float.txt numbers-double.txt number-read.txt member-read.txt strings.txt
                     canonical-compact.json canonical-indented.json)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/json/${fixture}"

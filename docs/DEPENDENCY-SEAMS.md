@@ -1200,7 +1200,10 @@ The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 [`worldmath`](../native/include/khaoz/khaoz_worldmath.h) and
 [`terrain`](../native/include/khaoz/khaoz_terrain.h) areas are its C ABI.
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling and document edits.
-CORE-MATH, yyjson and fast_float are vendored in the native build.
+CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
+World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the scalar HACL*
+implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)
+uses the same alphabet, padding and whitespace rules as `Convert.FromBase64String`.
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options and Terrain for public sampling parity.

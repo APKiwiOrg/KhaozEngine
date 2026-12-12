@@ -8,3 +8,4 @@ worlddata.TerrainScatter
 worlddata.TerrainTrace
 worlddata.TerrainChunkSamples
 worlddata.TerrainLayout
+worlddata.TilesCodecs

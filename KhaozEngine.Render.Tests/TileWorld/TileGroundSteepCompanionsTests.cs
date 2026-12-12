@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Render3D;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -17,24 +19,33 @@ public class TileGroundSteepCompanionsTests
     static TileGroundLayerImage Flat(TileGroundSteepLayer? steep = null) =>
         new() { AlbedoRgba = new byte[4], Steep = steep };
 
-    [Fact]
-    public void A_companion_id_becomes_the_slot_that_id_occupies()
+    [Theory]
+    [InlineData(35f, 65f)]
+    [InlineData(35.018035888671875f, 35.01803970336914f)]
+    public void A_catalog_companion_keeps_its_slot_and_portable_band(float fromDegrees, float toDegrees)
     {
-        // Ids out of slot order on purpose: 14 is slot 2 because the set sorts ids ascending.
-        TileGroundMaterialSet set = TileGroundMaterials.Build(Catalog("""
+        // Material ids are out of slot order because the set sorts them.
+        TileGroundMaterialSet set = TileGroundMaterials.Build(Catalog(FormattableString.Invariant($$"""
             { "id": 14, "name": "rock", "color": "#7a7a7a" },
-            { "id": 1, "name": "grass", "color": "#4d8a3a", "steep": { "material": 14, "fromDegrees": 35, "toDegrees": 65 } },
+            { "id": 1, "name": "grass", "color": "#4d8a3a", "steep": {
+                "material": 14, "fromDegrees": {{fromDegrees:R}}, "toDegrees": {{toDegrees:R}} } },
             { "id": 2, "name": "dirt", "color": "#8a6a3a" }
-            """));
+            """)));
 
         TileGroundSteepLayer steep = set.Layers[set.SlotOf(1)].Steep!;
         Assert.Equal(set.SlotOf(14), steep.CompanionSlot);
         Assert.Equal(2, steep.CompanionSlot);
-        Assert.Equal(35f, steep.FromDegrees);
-        Assert.Equal(65f, steep.ToDegrees);
+        Assert.Equal(fromDegrees, steep.FromDegrees);
+        Assert.Equal(toDegrees, steep.ToDegrees);
         Assert.Null(set.Layers[set.SlotOf(2)].Steep);
         Assert.Null(set.Layers[set.SlotOf(14)].Steep);
         Assert.Null(set.Layers[set.MissingSlot].Steep);
+
+        Vector4 band = TileGroundSteepShading.SteepBand(steep);
+        Assert.Equal(BitConverter.SingleToUInt32Bits(PortableMath.Cos(toDegrees * (MathF.PI / 180f))),
+            BitConverter.SingleToUInt32Bits(band.Y));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(PortableMath.Cos(fromDegrees * (MathF.PI / 180f))),
+            BitConverter.SingleToUInt32Bits(band.Z));
     }
 
     [Fact]

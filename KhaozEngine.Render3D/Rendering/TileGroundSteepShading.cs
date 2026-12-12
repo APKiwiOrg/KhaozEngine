@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
+using KhaozEngine.Native;
 
 namespace KhaozEngine.Render3D
 {
@@ -104,9 +105,7 @@ namespace KhaozEngine.Render3D
                     $"tile-ground layer {slot} has the steep band {Text(steep.FromDegrees)} to {Text(steep.ToDegrees)} " +
                     "degrees, which must rise strictly inside (0, 90).", "layers")
                 { LayerIndex = slot, FromDegrees = steep.FromDegrees, ToDegrees = steep.ToDegrees };
-            // The shader smoothsteps between the two packed cosines, and smoothstep is undefined unless its low
-            // edge sits strictly below its high one. A band narrow enough, or close enough to 0 degrees, packs both
-            // ends to the same float. GroundMaterialSteepRules makes the same check with the same expression.
+            // Smoothstep requires distinct endpoints, so packing uses the same rounding as the catalog check.
             if (!(Cos(steep.ToDegrees) < Cos(steep.FromDegrees)))
                 throw new TileGroundSteepArgumentException(TileGroundSteepRefusal.BandCosinesNotDistinct,
                     $"tile-ground layer {slot} has the steep band {Text(steep.FromDegrees)} to {Text(steep.ToDegrees)} " +
@@ -114,7 +113,7 @@ namespace KhaozEngine.Render3D
                 { LayerIndex = slot, FromDegrees = steep.FromDegrees, ToDegrees = steep.ToDegrees };
         }
 
-        static float Cos(float degrees) => MathF.Cos(degrees * (MathF.PI / 180f));
+        static float Cos(float degrees) => PortableMath.Cos(degrees * (MathF.PI / 180f));
 
         static string Text(float value) => value.ToString("R", CultureInfo.InvariantCulture);
     }

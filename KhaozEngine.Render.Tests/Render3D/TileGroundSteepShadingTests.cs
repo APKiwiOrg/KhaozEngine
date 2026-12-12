@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using System;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -16,7 +17,8 @@ namespace KhaozEngine.Tests.Render3D
         static TileGroundLayerImage Layer(TileGroundSteepLayer? steep = null) =>
             new() { AlbedoRgba = new byte[4], Tint = Color.White, TilesPerMetre = 0.5f, Steep = steep };
 
-        static float Cos(float degrees) => MathF.Cos(degrees * MathF.PI / 180f);
+        static uint CosBits(float degrees) =>
+            BitConverter.SingleToUInt32Bits(PortableMath.Cos(degrees * (MathF.PI / 180f)));
 
         [Fact]
         public void The_block_is_two_material_arrays_and_two_globals()
@@ -38,8 +40,8 @@ namespace KhaozEngine.Tests.Render3D
 
             Vector4 t = tail[TileGroundMaterialConfig.TriplanarIndex];
             Assert.Equal(TileGroundSteepShading.TriplanarParams, t);
-            Assert.Equal(Cos(45f), t.X, 6);
-            Assert.Equal(Cos(60f), t.Y, 6);
+            Assert.Equal(CosBits(45f), BitConverter.SingleToUInt32Bits(t.X));
+            Assert.Equal(CosBits(60f), BitConverter.SingleToUInt32Bits(t.Y));
             Assert.Equal(4f, t.Z);
             Assert.Equal(0f, t.W);
             Assert.True(t.Y < t.X, "smoothstep's edges have to rise, so cos(full) must sit below cos(start).");
@@ -60,8 +62,8 @@ namespace KhaozEngine.Tests.Render3D
 
             Vector4 band = tail[TileGroundMaterialConfig.SteepBandIndex];
             Assert.Equal(3f, band.X);
-            Assert.Equal(Cos(55f), band.Y, 6);
-            Assert.Equal(Cos(40f), band.Z, 6);
+            Assert.Equal(CosBits(55f), BitConverter.SingleToUInt32Bits(band.Y));
+            Assert.Equal(CosBits(40f), BitConverter.SingleToUInt32Bits(band.Z));
             Assert.Equal(0f, band.W);
             Assert.True(band.Y < band.Z);
         }
@@ -138,13 +140,12 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(to, ex.ToDegrees);
         }
 
-        [Fact]
-        public void A_band_whose_ends_pack_to_the_same_cosine_is_refused()
+        [Theory]
+        // Both powers of two keep the angle normal and the cosine close enough to round to one.
+        [InlineData(1f / 65536f, 1f / 32768f)]
+        [InlineData(35.00184631347656f, 35.00185012817383f)]
+        public void A_band_whose_ends_pack_to_the_same_cosine_is_refused(float from, float to)
         {
-            // Exact normal powers of two keep denormal modes (DAZ, flush to zero) out of the path. Both radian
-            // values stay below 2^-20, so each cosine's deficit is under 2^-41, far below the 2^-25 rounding
-            // midpoint, and both round to exactly one on every arithmetic path.
-            float from = 1f / 65536f, to = 1f / 32768f;
             var layers = new[] { Layer(new TileGroundSteepLayer { CompanionSlot = 1, FromDegrees = from, ToDegrees = to }), Layer() };
             var ex = Assert.Throws<TileGroundSteepArgumentException>(() => TileGroundMaterialConfig.BuildParams(layers, 0.15f));
             Assert.Equal("layers", ex.ParamName);

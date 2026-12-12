@@ -6,33 +6,34 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
-    NativeFrameFeatures CaptureNativeFrameFeatures(int width, int height)
+    (NativeFrameSettings Settings, NativeFrameFeatures Features) CaptureNativeFrameSettings(int width, int height)
     {
+        var aa = ResolvedAa();
+        bool mipDownsample = WantsMipDownsample(Post, width, height);
         NativeFrameFeatures features = default;
-        AddPostFeatures(ref features, width, height);
+        AddPostFeatures(ref features, aa, mipDownsample);
         AddLightingFeatures(ref features);
         AddGeometryFeatures(ref features);
         AddEffectFeatures(ref features);
-        return features;
+        return (CaptureNativeFrameSettings(aa, mipDownsample), features);
     }
 
-    void AddPostFeatures(ref NativeFrameFeatures features, int width, int height)
+    void AddPostFeatures(ref NativeFrameFeatures features, AntiAliasing aa, bool mipDownsample)
     {
         features.AddWhen(Post.Background == BackgroundMode.Sky && !Post.Atmosphere.Enabled, Sky);
         features.AddWhen(Post.Atmosphere.Enabled, Atmosphere);
         features.AddWhen(!Post.Hdr.Enabled, Ldr);
-        features.AddWhen(Post.Hdr.Enabled && Post.Bloom.Enabled, Bloom);
+        features.AddWhen(Post.Bloom.Enabled, Bloom);
         features.AddWhen(NativeFrameSettings.UsesColorGrade(Post), ColorGrade);
         features.AddWhen(Post.Quantize, Quantization);
         features.AddWhen(Post.Quantize && Post.Dither, Dither);
-        var aa = ResolvedAa();
         features.AddWhen(aa.UsesFxaa, Fxaa);
         features.AddWhen(TemporalActive, Temporal);
         features.AddWhen(Post.AmbientOcclusion.Enabled && Post.AmbientOcclusion.Strength != 0f, AmbientOcclusion);
         features.AddWhen(aa.Mode == AntiAliasingMode.Msaa && aa.MsaaSamples > 1, Msaa);
         features.AddWhen(Post.EffectiveRenderScale == RenderScale.MatchViewport && Post.EffectiveSupersample > 1f,
             Supersampling);
-        features.AddWhen(WantsMipDownsample(Post, width, height), MipDownsample);
+        features.AddWhen(mipDownsample, MipDownsample);
         features.AddWhen((_frameViewLatchedThisFrame ? _frameDebugView : _debugView) != SceneDebugView.None,
             NativeRendererFeature.DebugView);
         features.AddWhen(_requestLitVisibility, LitVisibility);

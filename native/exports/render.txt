@@ -1,3 +1,4 @@
+khaoz_render_configure_shadow_layout
 khaoz_render_copy_packed_image
 khaoz_render_copy_recorded_diagnostics
 khaoz_render_prepare

@@ -76,10 +76,12 @@ internal sealed unsafe class NativeFramePacketWriter
     {
         var input = new NativeFramePacketBlocks.Inputs(in view, in inputs, draws, in settings, features, lines);
         int headerBytes = sizeof(khaoz_render_packet_header);
-        int blockCount = NativeFramePacketBlocks.BlockCount;
+        Span<int> rows = stackalloc int[NativeFramePacketBlocks.RegistryCount];
+        int blockCount = NativeFramePacketBlocks.Select(rows, in input);
+        ReadOnlySpan<int> selected = rows[..blockCount];
         Span<khaoz_render_packet_block> blocks = stackalloc khaoz_render_packet_block[blockCount];
         int tableBytes = blocks.Length * sizeof(khaoz_render_packet_block);
-        int packetBytes = NativeFramePacketBlocks.Layout(blocks, headerBytes + tableBytes, in input);
+        int packetBytes = NativeFramePacketBlocks.Layout(blocks, selected, headerBytes + tableBytes, in input);
         int words = (int)((packetBytes + (long)sizeof(ulong) - 1) / sizeof(ulong));
         if (words > _arena.Length)
         {
@@ -97,7 +99,7 @@ internal sealed unsafe class NativeFramePacketWriter
             block_count = (uint)blockCount,
         });
 
-        _blocks.Write(packet, blocks, in input);
+        _blocks.Write(packet, blocks, selected, in input);
         MemoryMarshal.AsBytes(blocks).CopyTo(packet.Slice(headerBytes, tableBytes));
 
         digest = DigestBlocks(packet, blocks);

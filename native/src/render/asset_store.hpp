@@ -10,6 +10,11 @@ namespace khaoz::render {
 
 uint32_t asset_kind(resource_token token) noexcept;
 
+struct mesh_shadow_bounds {
+    std::array<float, 3> center;
+    float radius;
+};
+
 struct mesh_view {
     gfx::buffer_handle vertices;
     gfx::buffer_handle outline_normals;
@@ -18,6 +23,8 @@ struct mesh_view {
     gfx::index_format index_format;
     gfx::set_handle material_set;
     float alpha_cutoff;
+    mesh_shadow_bounds shadow_bounds;
+    gfx::texture_handle albedo;
 };
 
 struct texture_view {
@@ -34,6 +41,7 @@ class asset_store {
     void abandon() noexcept;
     void clear_completed() noexcept;
     void ensure_material_sets();
+    void replace_material_bindings(const rigid_binding_table& bindings);
     resource_token create_texture(const khaoz_assets_texture_desc& desc);
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
@@ -80,6 +88,7 @@ class asset_store {
         uint64_t caller_key;
         uint32_t index_count;
         gfx::index_format index_format;
+        mesh_shadow_bounds shadow_bounds;
     };
 
     struct sampling_retirement {

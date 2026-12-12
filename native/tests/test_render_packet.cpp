@@ -232,9 +232,9 @@ TEST_SUITE("RenderPacket") {
         packet.required.bits = UINT64_C(1) << 63U;
         verify(64);
         packet.post.flags = 0;
-        verify(KHAOZ_RENDER_FEATURE_LDR);
-        packet.required.bits = 0;
-        verify(KHAOZ_RENDER_FEATURE_LDR);
+        verify(64);
+        packet.required.bits = UINT64_C(1) << (KHAOZ_RENDER_FEATURE_BLOOM - 1U);
+        verify(KHAOZ_RENDER_FEATURE_BLOOM);
     }
 
     TEST_CASE("RecordRefusesUnsupportedSettingsWithoutAFeatureBlock") {
@@ -271,13 +271,10 @@ TEST_SUITE("RenderPacket") {
             packet.post.indirect_mode = KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
             feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT;
         }
-        SUBCASE("viewport supersampling") {
-            packet.quality.render_scale = KHAOZ_RENDER_SCALE_MATCH_VIEWPORT;
-            packet.view.internal_width = 128;
-            packet.view.internal_height = 96;
-            packet.view.display_width = 64;
-            packet.view.display_height = 48;
-            feature = KHAOZ_RENDER_FEATURE_SUPERSAMPLING;
+        SUBCASE("FXAA after multisample resolve") {
+            packet.quality.sample_count = 4;
+            packet.quality.flags = KHAOZ_RENDER_QUALITY_FXAA;
+            feature = KHAOZ_RENDER_FEATURE_FXAA;
         }
         REQUIRE(feature != 0);
         khaoz_render_prepare_results prepared{};
@@ -394,12 +391,12 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        packet.blocks[0].kind = KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS;
+        packet.blocks[0].kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
-               .kind = KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS,
+               .kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS,
                .expected = 0,
-               .actual = KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS});
+               .actual = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS});
 
         --packet.blocks[0].offset;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_ALIGNMENT,
@@ -556,22 +553,29 @@ TEST_SUITE("RenderPacket") {
         }
     }
 
-    TEST_CASE("PrepareDistinguishesEqualBytesInQualityAndFeatureBlocks") {
+    TEST_CASE("EachResolvedQualityChoiceContributesToThePreparedDigest") {
         renderer_fixture renderer;
         packet_fixture packet;
         auto& block = packet.blocks[0];
         block.kind = KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS;
         block.stride = sizeof(khaoz_render_quality_settings);
         block.size = block.stride;
-        packet.rigid.mesh_key = 2;
-
-        khaoz_render_prepare_results quality{};
-        khaoz_render_prepare_results features{};
-        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &quality, nullptr));
-        block.kind = KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES;
-        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &features, nullptr));
-
-        CHECK(quality.packet_digest != features.packet_digest);
+        khaoz_render_quality_settings quality{};
+        quality.sample_count = 1;
+        const auto prepare_digest = [&] {
+            std::memcpy(&packet.rigid, &quality, sizeof(quality));
+            khaoz_render_prepare_results result{};
+            ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &result, nullptr));
+            return result.packet_digest;
+        };
+        const auto single_sample = prepare_digest();
+        quality.sample_count = 4;
+        const auto multisampled = prepare_digest();
+        CHECK(multisampled != single_sample);
+        quality.flags = KHAOZ_RENDER_QUALITY_FXAA;
+        CHECK(prepare_digest() != multisampled);
+        quality.flags = KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE;
+        CHECK(prepare_digest() != multisampled);
     }
 
     TEST_CASE("RecordRequiresPreparedFrame") {

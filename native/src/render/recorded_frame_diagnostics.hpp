@@ -12,12 +12,12 @@ namespace khaoz::render {
 
 struct recorded_frame_diagnostics;
 
+static_assert(sizeof(khaoz_render_shadow_diagnostics) == 48);
+
 struct recorded_diagnostic_reader {
     uint32_t kind;
     std::span<const std::byte> (*read)(const recorded_frame_diagnostics&) noexcept;
 };
-
-inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diagnostics_readers{};
 
 struct recorded_diagnostics_copy {
     void* destination{};
@@ -28,6 +28,7 @@ struct recorded_diagnostics_copy {
 
 struct recorded_frame_diagnostics {
     bool recorded{};
+    uint32_t scene_raster_samples{};
 
     void publish(uint32_t kind, std::span<const std::byte> bytes);
     [[nodiscard]] std::span<const std::byte> payload(uint32_t kind) const noexcept;
@@ -36,6 +37,20 @@ struct recorded_frame_diagnostics {
 
   private:
     std::map<uint32_t, std::vector<std::byte>> payloads_;
+};
+
+template <uint32_t Kind>
+constexpr recorded_diagnostic_reader read_recorded_diagnostic{
+    Kind, [](const recorded_frame_diagnostics& diagnostics) noexcept { return diagnostics.payload(Kind); }};
+
+inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diagnostics_readers{
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL>,
+    {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
+     [](const recorded_frame_diagnostics& diagnostics) noexcept {
+         return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.scene_raster_samples, 1})};
+     }},
 };
 
 } // namespace khaoz::render

@@ -35,13 +35,10 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_FilledOverlay",
     "Golden3D_GroundDecals",
     "Golden3D_HdrEmissiveBloom",
-    "Golden3D_HdrMsaa",
-    "Golden3D_HdrOff_MatchesLegacyChain",
     "Golden3D_NormalRoughness",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
     "Golden3D_ShadowBlob",
-    "Golden3D_ShadowMap",
     "Golden3D_SkinnedNormalRoughness",
     "Golden3D_Sky",
     "Golden3D_SkyWorldSun",
@@ -99,6 +96,43 @@ P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
     f'(releasedMesh: {released})'
     for released in ("False", "True")
+}
+P4_OUTPUT_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererOutputTests."
+P4_OUTPUT_CASES = {
+    P4_OUTPUT_CLASS + 'MsaaClearOnlyFrameReplacesThePreviousBackground(samples: 4)',
+    P4_OUTPUT_CLASS + 'OutputRouteMatchesManagedPixels(fixture: "Golden3D_HdrOff_MatchesLegacyChain", '
+    'label: "scene3d_hdr_off", samples: 1)',
+    P4_OUTPUT_CLASS + 'OutputRouteMatchesManagedPixels(fixture: "Golden3D_HdrMsaa", label: "scene3d_hdr_msaa", samples: 4)',
+    P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "ssaa_hdr_edge", supersample: True, hdr: True, samples: 1)',
+    P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_ldr", supersample: False, hdr: False, samples: 1)',
+    P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_msaa_hdr_edge", supersample: False, '
+    'hdr: True, samples: 4)',
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AnUnportedFilterStillRefusesOnASupportedOutputRoute"
+    f"(filter: {feature})"
+    for feature in ("Bloom", "Fxaa")
+}
+P2_DIRECTIONAL_SHADOW_CASES = {
+    'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.DirectionalShadowsMatchManagedPixelsAndWorkload'
+    f'(fixture: "{fixture}")'
+    for fixture in (
+        "Golden3D_ShadowMap",
+        "Golden3D_CascadeWide",
+        "Golden3D_CascadeHandoff",
+        "Golden3D_LowSunTallCaster_ShadowsTheGround",
+        "Golden3D_ShadowMap_ContactConnectsAtFeet_NoAcne",
+    )
+} | {
+    'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.FixedCaptureReusesTheAtlasUntilTheBoundaryLayoutChanges'
+    '(resolution: 512, cascades: 2)',
+    'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.RolledOrthographicViewMatchesManagedShadowUploads'
+    '(a: 0.0902166888, b: 0.0791261643)',
+    'KhaozEngine.Tests.Gpu.NativeShadowAssetAbiTests.MaskedAssetLeavesItsHoleLitAndItsOpaqueBandsShadowed(cutoff: 0.5)',
+    'KhaozEngine.Tests.Gpu.NativeShadowAssetAbiTests.RetryingADiscardedRecordWritesTheAtlasAndMatchesACleanRecording'
+    '(cutoff: 0.5)',
+}
+COMBINED_RENDERER_CASES = {
+    'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.MsaaPreservesDirectionalShadows(samples: 4)',
 }
 REQUIRED = {
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
@@ -490,7 +524,9 @@ REQUIRED = {
 
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
-                                  | P1_RIGID_ROW_CASES | P1_FRAME_CASES | REQUIRED["managed-gpu-render-programs"])
+                                  | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES
+                                  | COMBINED_RENDERER_CASES
+                                  | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 

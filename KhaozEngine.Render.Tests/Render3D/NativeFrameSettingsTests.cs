@@ -8,6 +8,7 @@ using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using Xunit;
 using static KhaozEngine.Native.Interop.khaoz_render_block_kind;
+using static KhaozEngine.Native.Interop.khaoz_render_quality_flags;
 
 namespace KhaozEngine.Tests.Render3D;
 
@@ -53,6 +54,25 @@ public sealed class NativeFrameSettingsTests
         Assert.Equal(post.revision + 1, Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS).revision);
         Assert.Equal(quality.revision + 1, updated.revision);
         Assert.Equal(1u, MemoryMarshal.Read<khaoz_render_quality_settings>(packet[(int)updated.offset..]).pixelated);
+    }
+
+    [Fact]
+    public void ResolvedOutputChoicesChangeTheQualityPayloadAndItsRevision()
+    {
+        using var harness = new MotionTestScene();
+        var scene = harness.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        var before = Block(Capture(scene), KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS);
+
+        scene.Post.Quality.AntiAliasing = AntiAliasing.Fxaa;
+        scene.Post.MipFilterFixedInternalDownscale = true;
+        var packet = Capture(scene);
+        var after = Block(packet, KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS);
+        Assert.Equal(before.revision + 1, after.revision);
+        var quality = MemoryMarshal.Read<khaoz_render_quality_settings>(packet.Slice((int)after.offset, (int)after.size));
+        Assert.Equal(1u, quality.sample_count);
+        Assert.Equal((uint)(KHAOZ_RENDER_QUALITY_FXAA | KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE), quality.flags);
+        Assert.Equal(after.revision, Block(Capture(scene), KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS).revision);
     }
 
     [Fact]

@@ -17,12 +17,13 @@ REQUIRED_SUITES = {
     SHOWCASE_PROJECT: "showcase-physics",
     "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj": "managed-worlddata",
 }
+JOBS = ("build", "physics")
 
 
-def managed_projects(root):
-    projects = []
+def managed_projects(root, job=None):
+    projects = {}
     for line in (root / "native/ci/managed-tests.txt").read_text().splitlines():
-        project = line.strip()
+        project, _, label = line.strip().partition(" ")
         if not project:
             continue
         path = PurePosixPath(project)
@@ -31,23 +32,28 @@ def managed_projects(root):
             raise ValueError(f"Invalid registered native test project: {project}")
         if project in projects:
             raise ValueError(f"Duplicate registered native test project: {project}")
-        projects.append(project)
-    return projects
+        label = label or "build"
+        if label not in JOBS:
+            raise ValueError(f"Unknown job for registered native test project: {line}")
+        projects[project] = label
+    return [project for project, label in projects.items() if job in (None, label)]
 
 
-def run_managed_tests(projects, library, fixtures):
+def run_managed_tests(projects, library, fixtures=None):
     if not projects:
         return
 
     check_results = runpy.run_path(str(ROOT / "native/scripts/check-required-tests.py"))["check_results"]
     environment = {**os.environ, "KE_NATIVE_TESTS": "1"}
+    properties = [f"-p:KhaozNativeLibPath={library.resolve()}"]
+    if fixtures:
+        properties.append(f"-p:KhaozNativeFixturePath={fixtures.resolve()}")
     with tempfile.TemporaryDirectory(prefix="ke-native-managed-") as directory:
         for index, project in enumerate(projects):
             results = Path(directory) / str(index)
             subprocess.run(
                 ["dotnet", "test", project, "-c", "Release", "--filter", "(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required",
-                 f"-p:KhaozNativeLibPath={library.resolve()}", f"-p:KhaozNativeFixturePath={fixtures.resolve()}",
-                 "--logger", "trx;LogFileName=native.trx", "--results-directory", str(results)],
+                 *properties, "--logger", "trx;LogFileName=native.trx", "--results-directory", str(results)],
                 check=True, cwd=ROOT, env=environment,
             )
             suite = REQUIRED_SUITES.get(project, "managed")
@@ -58,11 +64,12 @@ def run_managed_tests(projects, library, fixtures):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("library", type=Path)
-    parser.add_argument("fixtures", type=Path)
+    parser.add_argument("fixtures", type=Path, nargs="?")
+    parser.add_argument("--job", choices=JOBS, default="build")
     args = parser.parse_args()
 
     try:
-        projects = managed_projects(ROOT)
+        projects = managed_projects(ROOT, args.job)
         if projects:
             (ROOT / "local-feed").mkdir(exist_ok=True)
         run_managed_tests(projects, args.library, args.fixtures)

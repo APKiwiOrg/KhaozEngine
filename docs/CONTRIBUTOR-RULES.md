@@ -312,6 +312,14 @@ merging main into their branches to retest. If the queue ejects a PR, read the f
 merge group check in the PR timeline. Fix the failure or resolve the timeout, wait for any new PR
 checks, then enqueue again.
 
+A merge group whose tree and base match a same-repository PR run that passed every route the group
+selects reuses that run. `Test: secrets` scans history on every Product CI run, including a reused tree, except a label removal that carries the prior verdict for the same head.
+The full Metal suite and the macOS renderer tooling row run when their routes are selected. Foliage
+and Windows console skip their test jobs on reuse. A fork PR, a held route the group selects, a
+fallback full scope, a newer failed attempt, a retained-stage miss or any lookup failure runs the group
+in full. The rules are in
+[Merge groups reuse an exact-tree PR run](design/CI-SELECTIVE-TESTS.md#merge-groups-reuse-an-exact-tree-pr-run).
+
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
 normally while the [held validation lanes](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
 their PR jobs. M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches GPU
@@ -442,6 +450,7 @@ or world data use same-run artifacts or parts verified by Scope, which schedules
 are unavailable. The script and hook fixtures run on full runs and
 changes that reach their inputs. `CI passed` reports the verdict. A full-scope merge group or
 full-scope PR without hold labels validates all of its lanes and records the tested tree after the full audit passes.
+A merge group that reuses a PR run gives a scoped verdict and records no tree.
 A main push can reuse a passing landing verdict, and a nightly can reuse a compatible full pass on the exact tree.
 A manual Product CI run forces
 full validation.
@@ -461,7 +470,10 @@ manual path and publishes. See [CI selection and release design](design/CI-SELEC
 The whole-tree convention checks are `scripts/check-dashes.sh`, `scripts/check-prose.sh`,
 `scripts/check-file-size.sh`, `scripts/check-agent-instructions.sh`, `scripts/check-scratch.sh`,
 `scripts/check-home-paths.sh` and `scripts/check-fp-control-tests.sh`, each run with `--tree`. The pre-commit hook
-runs the staged checks.
+runs the staged checks and scans the index with gitleaks so a credential can be caught before it
+enters Git history. Install gitleaks on macOS with `brew install gitleaks`. The hook refuses commits
+on macOS without it. On other platforms it warns and leaves the scan to Product CI.
+See [Repository secret scanning](SECURITY-BASELINE.md#repository-secret-scanning) for handling findings.
 The home-path guard checks added staged lines by default and all tracked text with `--tree`, including
 escaped Windows paths and memory project identifiers. Use repo-relative paths, or `~/` for paths
 outside the repo. Generic `runner`, `Shared` and angle-bracket placeholder names pass. Exceptional

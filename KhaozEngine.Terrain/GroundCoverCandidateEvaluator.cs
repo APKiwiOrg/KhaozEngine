@@ -10,16 +10,6 @@ namespace KhaozEngine.Terrain;
 /// <see cref="GroundCoverDistribution.GenerateTraced"/> share this arithmetic kernel.</summary>
 public sealed class GroundCoverCandidateEvaluator
 {
-    const ulong JitterXSalt = 0x60B7A3D53B14C2A1UL;
-    const ulong JitterZSalt = 0x91E10DA5C79E7B1DUL;
-    const ulong DensitySalt = 0xD18A40B4F35062C7UL;
-    const ulong ModelSalt = 0xA4FBCB9528163E09UL;
-    const ulong ScaleSalt = 0x9C3C8D7E5F2A61B4UL;
-    const ulong YawSalt = 0x3D17F0A58C6B42E9UL;
-    const ulong RankSalt = 0xE2A86149B7D30C5FUL;
-
-    internal const int JitterXChannel = 0;
-    internal const int JitterZChannel = 1;
     internal const int DensityChannel = 2;
     internal const int ModelChannel = 3;
     internal const int ScaleChannel = 4;
@@ -31,6 +21,7 @@ public sealed class GroundCoverCandidateEvaluator
 
     readonly GroundCoverModel[] _models;
     readonly float _totalWeight;
+    readonly float[] _modelWeights;
 
     internal GroundCoverCandidateEvaluator(GroundCoverSettings settings, float totalWeight)
     {
@@ -40,6 +31,7 @@ public sealed class GroundCoverCandidateEvaluator
         ScaleMax = settings.ScaleMax;
         RootOffset = settings.RootOffset;
         _models = (GroundCoverModel[])settings.Models.Clone();
+        _modelWeights = Array.ConvertAll(_models, static model => model.Weight);
         Models = Array.AsReadOnly(_models);
         _totalWeight = totalWeight;
     }
@@ -72,35 +64,18 @@ public sealed class GroundCoverCandidateEvaluator
     internal static GroundCoverDecision OutsideArea(in GroundCoverCandidate candidate) => new(candidate,
         GroundCoverDecisionKind.OutsideArea, null, null, 0f, 0f);
 
-    // Reads only the channels each outcome needs, which keeps the released hash count: two for outside area or
-    // zero density, three for a density rejection and seven for an accepted instance.
     internal GroundCoverDecision Decide(in GroundCoverCandidate candidate, GroundCoverSurfaceInput input)
     {
-        if (input.Sample is not { } sample)
-            return new(candidate, GroundCoverDecisionKind.OutsideSurface, null, null, 0f, 0f);
+        var decision = TerrainNativeCover.Decide(this, _modelWeights, _totalWeight, candidate, input.Sample);
+        var kind = (GroundCoverDecisionKind)decision.kind;
+        if (kind != GroundCoverDecisionKind.Accepted)
+            return new(candidate, kind, input.Sample, null, 0f, 0f);
 
-        Vector3 normal = ValidateSample(sample);
-        if (sample.Density == 0f)
-            return new(candidate, GroundCoverDecisionKind.ZeroDensity, sample, null, 0f, 0f);
-        if (candidate.DensityPick >= sample.Density)
-            return new(candidate, GroundCoverDecisionKind.DensityRejected, sample, null, 0f, 0f);
-
-        GroundCoverModel model = PickModel(candidate.ModelPick);
-        float scale = ScaleMin + candidate.ScalePick * (ScaleMax - ScaleMin);
-        float yaw = candidate.YawPick * MathF.Tau;
-        Vector3 position = new Vector3(candidate.WorldX, sample.Height, candidate.WorldZ) + normal * RootOffset;
-        Matrix4x4 transform = SurfaceTransform(position, normal, scale, yaw);
-        var instance = new GroundCoverInstance(model.Id, position, transform, candidate.Rank);
-        return new(candidate, GroundCoverDecisionKind.Accepted, sample, instance, scale, yaw);
-    }
-
-    static Vector3 ValidateSample(GroundCoverSample sample)
-    {
-        if (!Finite(sample.Height) || !Finite(sample.Density) || sample.Density < 0f || sample.Density > 1f ||
-            !Finite(sample.Normal.X) || !Finite(sample.Normal.Y) || !Finite(sample.Normal.Z) ||
-            sample.Normal.Y <= 0f || sample.Normal.LengthSquared() < 1e-12f)
-            throw new ArgumentException("Ground cover surface samples require finite height, upward normal and density from 0 through 1.", nameof(sample));
-        return Vector3.Normalize(sample.Normal);
+        Vector3 position = TerrainNativeView.ToManaged(decision.position);
+        Vector3 normal = TerrainNativeView.ToManaged(decision.normal);
+        Matrix4x4 transform = SurfaceTransform(position, normal, decision.scale, decision.yaw);
+        var instance = new GroundCoverInstance(_models[(int)decision.model_index].Id, position, transform, decision.rank);
+        return new(candidate, kind, input.Sample, instance, decision.scale, decision.yaw);
     }
 
     static Matrix4x4 SurfaceTransform(Vector3 position, Vector3 normal, float scale, float yaw)
@@ -117,47 +92,15 @@ public sealed class GroundCoverCandidateEvaluator
                Matrix4x4.CreateTranslation(position);
     }
 
-    GroundCoverModel PickModel(float pick)
+    internal static void CountChannels(uint mask)
     {
-        float target = pick * _totalWeight;
-        float running = 0f;
-        for (int i = 0; i < _models.Length; i++)
-        {
-            running += _models[i].Weight;
-            if (target < running) return _models[i];
-        }
-        return _models[^1];
-    }
+        if (HashCounts is not { } counts)
+            return;
 
-    /// <summary>One stateless channel value for a lattice address and seed.</summary>
-    internal static float Channel(int x, int z, int seed, int channel)
-    {
-        if (HashCounts is { } counts) counts[channel]++;
-        return Hash01(x, z, seed, channel switch
+        while (mask != 0)
         {
-            JitterXChannel => JitterXSalt,
-            JitterZChannel => JitterZSalt,
-            DensityChannel => DensitySalt,
-            ModelChannel => ModelSalt,
-            ScaleChannel => ScaleSalt,
-            YawChannel => YawSalt,
-            RankChannel => RankSalt,
-            _ => throw new ArgumentOutOfRangeException(nameof(channel)),
-        });
-    }
-
-    static float Hash01(int x, int z, int seed, ulong salt)
-    {
-        unchecked
-        {
-            ulong key = ((ulong)(uint)x << 32) | (uint)z;
-            ulong value = key ^ ((ulong)(uint)seed * 0x9E3779B97F4A7C15UL) ^ salt;
-            value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9UL;
-            value = (value ^ (value >> 27)) * 0x94D049BB133111EBUL;
-            value ^= value >> 31;
-            return (value >> 40) * (1f / 16_777_216f);
+            counts[BitOperations.TrailingZeroCount(mask)]++;
+            mask &= mask - 1;
         }
     }
-
-    static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 }

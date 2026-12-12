@@ -128,6 +128,10 @@ jobs:
         if: inputs.renderer-perf-unit != '' || inputs.renderer-perf-manifest-sha256 != '' || inputs.renderer-perf-workload-sha != ''
         with:
           pins: renderer-perf-trusted/build/slangc.pins.json
+      - uses: ./renderer-perf-trusted/.github/actions/shader-stage-cache
+        if: inputs.renderer-perf-unit != '' || inputs.renderer-perf-manifest-sha256 != '' || inputs.renderer-perf-workload-sha != ''
+        with:
+          root: renderer-perf-trusted
       - name: Build trusted renderer admission verifier
         if: inputs.renderer-perf-unit != '' || inputs.renderer-perf-manifest-sha256 != '' || inputs.renderer-perf-workload-sha != ''
         working-directory: renderer-perf-trusted
@@ -291,6 +295,8 @@ jobs:
       # A ref from before the Slang shader build has neither the action nor shaders to compile.
       - uses: ./.github/actions/slangc-cache
         if: hashFiles('.github/actions/slangc-cache/action.yml') != ''
+      - uses: ./.github/actions/shader-stage-cache
+        if: hashFiles('.github/actions/shader-stage-cache/action.yml') != ''
 
       - name: GPU, driver model and the GRID driver (Windows)
         if: runner.os == 'Windows'
@@ -517,6 +523,10 @@ jobs:
           path: renderer-perf-trusted
           persist-credentials: false
       - uses: ./renderer-perf-trusted/.github/actions/slangc-cache
+      - uses: ./renderer-perf-trusted/.github/actions/shader-stage-cache
+      - uses: ./renderer-perf-trusted/.github/actions/shader-stage-cache
+        with:
+          root: renderer-perf-trusted
       - name: Install PowerShell for renderer measurement (Linux)
         if: runner.os == 'Linux'
         shell: bash

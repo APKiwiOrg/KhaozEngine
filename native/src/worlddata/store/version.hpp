@@ -48,6 +48,7 @@ class version {
 class version_lease {
   public:
     version_lease() = default;
+    explicit version_lease(std::shared_ptr<const version> snapshot) noexcept : snapshot_(std::move(snapshot)) {}
     version_lease(version_lease&&) noexcept = default;
     version_lease& operator=(version_lease&&) noexcept = default;
 
@@ -56,10 +57,6 @@ class version_lease {
     const version& operator*() const noexcept { return *snapshot_; }
 
   private:
-    friend class document;
-
-    explicit version_lease(std::shared_ptr<const version> snapshot) noexcept : snapshot_(std::move(snapshot)) {}
-
     std::shared_ptr<const version> snapshot_;
 };
 

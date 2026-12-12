@@ -131,6 +131,7 @@ REQUIRED = {
     "managed-worlddata": {
         "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
         "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+        "KhaozEngine.Tests.WorldData.TerrainTraceTests.TerrainTraceMatchesGolden",
     },
     "showcase-physics": {
         "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.DefaultSelectionConstructsAJoltWorld",

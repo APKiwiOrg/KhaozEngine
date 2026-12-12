@@ -32,7 +32,7 @@ internal static class ReportRedactionAdversarialCases
 
         // A private key block with a 200,000 character body, closed and left open.
         string body = Repeat("MIIBOgIBAAJBAKj34Gkx", Length);
-        Assert.Equal(Mask, redactor.Redact("-----BEGIN PRIVATE KEY-----\n" + body + "\n-----END PRIVATE KEY-----"));
+        Assert.Equal(Mask, redactor.Redact("-----BEGIN PRIVATE KEY-----\n" + body + "\n-----END PRIVATE KEY-----")); // gitleaks:allow The constructed PEM fixture exercises long-input redaction.
         string open = "-----BEGIN PRIVATE KEY-----" + new string('A', Length);
         Assert.Equal(open, redactor.Redact(open));
 
@@ -41,7 +41,7 @@ internal static class ReportRedactionAdversarialCases
         {
             Repeat("password ", Length),
             "password" + new string(' ', Length),
-            Repeat("-----BEGIN PRIVATE KEY-----", Length),
+            Repeat("-----BEGIN PRIVATE KEY-----", Length), // gitleaks:allow Repeated PEM delimiters exercise the redactor without key material.
             Repeat("bearer ", Length),
             Repeat("?token=&", Length),
             Repeat(" eyJaaaaa.bbbbb", Length),

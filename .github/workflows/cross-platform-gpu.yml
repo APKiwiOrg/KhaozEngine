@@ -8,7 +8,8 @@
 #
 # GitHub-hosted runners are free for this public repository. The five concurrent macOS jobs
 # shared by the org make the full Metal suite a landing gate. PR runs keep the golden subset.
-# Push fallback runs use one full Metal job. Merge groups shard only Metal.
+# Push fallback runs use one full Metal job. Merge groups shard only Metal. A merge group that reuses a PR run
+# calls this workflow with legs: metal-native, so only the four Metal shards run.
 # Schedule and dispatch shard every full leg unless the run bakes or sets renderTestFilter.
 # Each sharded leg uses rest, render slices and named project shards:
 #   metal-native        rest + MapEditor.Tests + 2 render slices = 4 jobs
@@ -168,8 +169,7 @@
 # Job setup: Windows matrix jobs restore the NuGet global packages folder from the Actions cache before
 # `dotnet restore`, and the Windows primary entry saves it. Linux and macOS restore from NuGet directly.
 # KhaozEngine packages are excluded from the cache because a same-version re-pack would otherwise restore
-# stale engine bytes (the restore step
-# in the matrix job carries the reasoning). Build outputs are never cached.
+# stale engine bytes. The matrix restores only content-addressed Slang stages from earlier builds.
 #
 # The headless golden tests use Render2D/3D Snapshot -> CreateHeadless (offscreen, NO window), so SDL2 is
 # NOT required here (only the Vulkan/D3D11/Metal runtime plus a (software) rasterizer where there is no real
@@ -197,6 +197,10 @@ on:
       pr-stage-source:
         type: string
         required: true
+      legs:
+        description: 'One backend leg, or "all". A merge group that reuses a PR run asks for metal-native alone.'
+        type: string
+        default: all
   # Weekly full suite on all backends, including both Vulkan validation tiers.
   schedule:
     - cron: '0 18 * * 0'
@@ -401,8 +405,8 @@ jobs:
       - id: pick
         shell: bash
         env:
-          # Only a dispatch can choose. Every other trigger gets the whole matrix, as before.
-          WANT: ${{ github.event_name == 'workflow_dispatch' && inputs.legs || 'all' }}
+          # A dispatch or a Product CI call can choose. The schedule gets the whole matrix.
+          WANT: ${{ inputs.legs || 'all' }}
           RENDERER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderer || 'managed' }}
           METAL_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.metalImplementation || 'control' }}
           VULKAN_IMPLEMENTATION: ${{ github.event_name == 'workflow_dispatch' && inputs.vulkanImplementation || 'control' }}
@@ -909,11 +913,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # Shader-owning projects resolve the pinned slangc during the build. Only the leg's primary entry saves it, so
-      # a leg's shards never race to write the same key.
+      # Only the primary shard saves the slangc download because all shards share its cache key.
       - uses: ./.github/actions/slangc-cache
         with:
           save: ${{ matrix.primary == '1' }}
+      - uses: ./.github/actions/shader-stage-cache
 
       # local-feed is git-ignored (dev inner-loop); create it so the nuget.config 'local' source resolves.
       - run: mkdir -p local-feed
@@ -1051,7 +1055,6 @@ jobs:
           provider: ${{ matrix.provider }}
           validation: strict
           native-digest: ${{ needs.vulkan-stage.outputs.digest }}
-
       - name: Stage the verified Metal library into the test outputs
         if: matrix.metalEvidence && matrix.provider == 'candidate'
         shell: bash

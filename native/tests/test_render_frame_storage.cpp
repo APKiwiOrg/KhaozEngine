@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <new>
 #include <vector>
@@ -15,6 +16,11 @@ thread_local bool watch_allocations{};
 thread_local bool tracking_overflow{};
 thread_local std::array<void*, 32> allocations{};
 thread_local std::size_t fail_size{};
+enum class allocation_match_mode : std::uint8_t {
+    exact,
+    at_least, // Allocators may pad large requests.
+};
+thread_local allocation_match_mode fail_mode{allocation_match_mode::exact};
 thread_local std::size_t watched_count{};
 
 struct packet_fixture {
@@ -85,11 +91,24 @@ std::vector<std::byte> copy_image(khaoz_renderer_token renderer, uint32_t kind) 
     return bytes;
 }
 
+bool allocation_selected(std::size_t size, std::size_t selected_size, allocation_match_mode mode) {
+    if (selected_size == 0)
+        return false;
+    switch (mode) {
+    case allocation_match_mode::exact:
+        return size == selected_size;
+    case allocation_match_mode::at_least:
+        return size >= selected_size;
+    }
+    return false;
+}
+
 } // namespace
 
 void* operator new(std::size_t size) {
-    if (fail_size != 0 && size == fail_size) {
+    if (allocation_selected(size, fail_size, fail_mode)) {
         fail_size = 0;
+        fail_mode = allocation_match_mode::exact;
         throw std::bad_alloc{};
     }
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Observe native prepare allocations in this test executable.
@@ -140,8 +159,15 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
     candidate.rigid.transform[12] = 4.0F;
     candidate.light.position_radius[3] = 1.0F;
     std::size_t allocation{};
+    auto mode = allocation_match_mode::exact;
     SUBCASE("point records") { allocation = sizeof(khaoz::render::point_light_image); }
-    SUBCASE("cluster image") { allocation = khaoz::render::point_light_clusters::buffer_bytes; }
+    SUBCASE("cluster image") {
+        allocation = khaoz::render::point_light_clusters::buffer_bytes;
+        mode = allocation_match_mode::at_least;
+        CHECK(allocation_selected(allocation, allocation, mode));
+        CHECK(allocation_selected(allocation + 64, allocation, mode));
+        CHECK_FALSE(allocation_selected(allocation - 1, allocation, mode));
+    }
     SUBCASE("shadow sources") {
         allocation = sizeof(khaoz::render::rigid_shadow_source);
         candidate.shadow.effective_mode = KHAOZ_RENDER_SHADOW_MAP;
@@ -153,9 +179,11 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
     auto fail_prepare = [&] {
         khaoz_render_prepare_results results{1, 1, 1};
         fail_size = allocation;
+        fail_mode = mode;
         const auto status = prepare(candidate, results);
         const bool fault_consumed = fail_size == 0;
         fail_size = 0;
+        fail_mode = allocation_match_mode::exact;
         REQUIRE(fault_consumed);
         CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
         CHECK(results.packet_digest == 0);
@@ -197,8 +225,10 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
     REQUIRE(prepared.packet_digest != parsed_candidate.results.packet_digest);
     REQUIRE(prepared.block_count != parsed_candidate.results.block_count);
     fail_size = allocation;
+    fail_mode = mode;
     CHECK_THROWS_AS(storage.prepare(parsed_candidate, KHAOZ_GPU_BACKEND_VULKAN), std::bad_alloc);
     fail_size = 0;
+    fail_mode = allocation_match_mode::exact;
     CHECK(storage.current().results.packet_digest == prepared.packet_digest);
     CHECK(storage.current().results.block_count == prepared.block_count);
     CHECK(storage.current().results.rigid_instance_count == prepared.rigid_instance_count);

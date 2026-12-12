@@ -12,10 +12,11 @@ readonly record struct CocoaWindowState(double PointWidth, double PointHeight, d
 
 [StructLayout(LayoutKind.Sequential)]
 readonly record struct CocoaControlDrain(CocoaWindowState Before, CocoaWindowState After, ulong Serial, ulong Drawable,
-    uint Outstanding, uint QueueCompleted)
+    uint Outstanding, uint QueueCompleted, CocoaDrawableState AtDrainEnd)
 {
-    internal bool KeptHostThrough(CocoaDrawableState held) => Serial == held.Serial && Drawable == held.Drawable &&
-        Outstanding != 0 && QueueCompleted != 0 && Before.HasLiveAttachment && After.HasLiveAttachment;
+    internal bool KeptHostThroughRetirement(CocoaDrawableState held) => Serial == held.Serial && Drawable == held.Drawable &&
+        Outstanding != 0 && QueueCompleted != 0 && Before.HasLiveAttachment && After.HasLiveAttachment &&
+        AtDrainEnd.Serial == held.Serial && AtDrainEnd.Drawable == held.Drawable && AtDrainEnd.Retired;
 }
 
 [StructLayout(LayoutKind.Sequential)]

@@ -685,9 +685,10 @@ the window when a connected display has a different backing scale.
   candidate, the first dispose refuses new work and leaves the hidden Cocoa host and its layer
   connected while retirement is pending. Release the hold through the probe, witness matching
   retirement, retry on AppKit main, and verify that the engine-created layer detached. The
-  Objective-C control records the live attached host at entry to its blocking queue drain and
-  after it completes, then verifies that disposal refuses a present and leaves the view's layer
-  installed. A fresh window must display and capture a new frame.
+  Objective-C control records the live attachment at the entry and end of its blocking queue drain.
+  Its receipt marks retirement unqualified if the drain ends without evidence that the matching
+  drawable retired under that live attachment. Disposal must refuse a present and leave the view's
+  layer installed. A fresh window must display and capture a new frame.
 - A pass requires exit zero and a complete JSON receipt with the requested provider, loaded
   library digest and ABI, GPU registry ID, and Metal debug device. Keep the console output with
   the receipt for API validation. An aborted or timed-out run leaves the last failed checkpoint.

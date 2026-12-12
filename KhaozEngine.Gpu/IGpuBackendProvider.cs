@@ -81,7 +81,7 @@ namespace KhaozEngine.Gpu
         /// </summary>
         bool IsSupported();
 
-        /// <summary>Creates a windowed device and swapchain under the context's creation gate, reports provider diagnostics and throws on failure. Create, resize and dispose the device on AppKit main for a borrowed Cocoa window, keeping the window and content view alive through any close retry.</summary>
+        /// <summary>Creates a windowed device and swapchain under the context's process-wide creation gate, reports provider diagnostics and throws on failure. The caller decides whether to fall back. For borrowed Cocoa windows, create, resize and dispose the device on AppKit main while keeping the window and content view alive through any close retry. On definitive close, the C++ Metal candidate keeps a borrowed layer installed and detaches a layer it created.</summary>
         GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request);
 
         /// <summary>

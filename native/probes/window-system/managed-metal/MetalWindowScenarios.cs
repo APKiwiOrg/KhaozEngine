@@ -117,14 +117,13 @@ sealed class MetalWindowScenarios(SmokeReceipt receipt, Action<string> checkpoin
         catch (ObjectDisposedException) { admissionClosed = true; }
         var drain = window.Witness.ControlDrain;
         var closed = window.Witness.Window;
-        receipt.Close.Add(new { Attempt = "owner-dispose", Outcome = "definitive", AdmissionClosed = admissionClosed,
-            Drain = drain, Host = closed });
-        checkpoint("control-drained-held-drawable");
-        Require(drain.KeptHostThrough(held), "The blocking control drain did not keep the live host and layer through the held present.");
+        receipt.Close.Add(new { Attempt = "owner-dispose", Outcome = "definitive", AdmissionClosed = admissionClosed, Host = closed });
+        bool qualified = drain.KeptHostThroughRetirement(held);
+        receipt.Close.Add(new { Attempt = "control-retirement", Outcome = qualified ? "qualified" : "unqualified", Drain = drain });
+        checkpoint("control-retirement");
         Require(window.App.IsDisposed && admissionClosed && closed.Visible == 0 && closed.LayerAttached != 0,
             "Control disposal did not stop admission, close the window and leave the view's layer installed.");
-        var retired = window.AwaitDrawable(held, frame => frame.Retired, "retire the control drawable", pumpWindow: false);
-        receipt.Close.Add(new { Attempt = "retired", Drawable = retired, Host = closed });
+        Require(qualified, "The blocking control drain ended without proof of matching drawable retirement under a live Cocoa attachment.");
     }
 
     FrameObservation Capture(MetalWindow window, string phase, Color color, string rgba)

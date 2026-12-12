@@ -21,6 +21,7 @@ struct control_drain {
     window_state before, after;
     uint64_t serial, drawable;
     uint32_t outstanding, queue_completed;
+    drawable_state at_drain_end;
 };
 
 @interface SmokeDrawable : NSObject {
@@ -66,6 +67,26 @@ window_state read_window(SmokeWindow* watch) {
     return {points.width, points.height, watch->host.backingScaleFactor, pixels.width, pixels.height,
             watch->view.window == watch->host && watch->host.contentView == watch->view,
             watch->view.layer == watch->layer, watch->host.visible, watch->close_started};
+}
+
+drawable_state read_drawable(SmokeDrawable* frame) {
+    if (frame == nil)
+        return {};
+    drawable_state out{};
+    out.serial = frame->state.serial;
+    out.drawable = frame->state.drawable;
+    out.width = frame->state.width;
+    out.height = frame->state.height;
+    out.held = frame->state.held;
+    out.drain_released = frame->state.drain_released;
+    out.completed = frame->completed.load(std::memory_order_acquire);
+    out.alive = frame->drawable != nil;
+    if (frame->called.load(std::memory_order_acquire)) {
+        out.called = 1;
+        out.reported_drawable = frame->state.reported_drawable;
+        out.presented_time = frame->state.presented_time;
+    }
+    return out;
 }
 
 id<CAMetalDrawable> observe_next(CAMetalLayer* layer, SEL selector) {
@@ -118,6 +139,8 @@ void observe_wait(id<MTLCommandBuffer> buffer, SEL selector) {
     frame->state.drain_released = 1;
     frame->hold.signaledValue = 1;
     original_wait(buffer, selector);
+    // Sample retirement before confirming the host is still attached.
+    frame->drain.at_drain_end = read_drawable(frame);
     frame->drain.after = read_window(window);
     frame->drain.queue_completed = buffer.status == MTLCommandBufferStatusCompleted;
 }
@@ -198,23 +221,7 @@ void smoke_clear_drawable(void* handle) {
 }
 
 void smoke_read_drawable(void* handle, drawable_state* out) {
-    SmokeDrawable* frame = ((__bridge SmokeWindow*)handle)->latest;
-    *out = {};
-    if (frame == nil)
-        return;
-    out->serial = frame->state.serial;
-    out->drawable = frame->state.drawable;
-    out->width = frame->state.width;
-    out->height = frame->state.height;
-    out->held = frame->state.held;
-    out->drain_released = frame->state.drain_released;
-    out->alive = frame->drawable != nil;
-    out->completed = frame->completed.load(std::memory_order_acquire);
-    if (frame->called.load(std::memory_order_acquire)) {
-        out->called = 1;
-        out->reported_drawable = frame->state.reported_drawable;
-        out->presented_time = frame->state.presented_time;
-    }
+    *out = read_drawable(((__bridge SmokeWindow*)handle)->latest);
 }
 
 bool smoke_hold_drawable(void* handle, bool release_on_wait) {

@@ -24,7 +24,7 @@ namespace KhaozEngine.Gpu
     /// </summary>
     public sealed partial class GpuDeviceContext
     {
-        /// <summary>Creates a device and swapchain on the selected backend with the requested VSync. The returned context owns the device. For a borrowed Cocoa window, create the context, resize the swapchain and dispose the context on AppKit main while keeping the window and its content view alive through any close retry.</summary>
+        /// <summary>Creates a device with a non-null <see cref="IGpuDevice.SwapchainFramebuffer"/> and the requested VSync on the selected backend. The context owns the device. For a borrowed Cocoa window, create and dispose the context and resize the swapchain on AppKit main while keeping the window and content view alive through any close retry. On definitive close, the C++ Metal candidate keeps a borrowed layer installed and detaches a layer it created.</summary>
         public static GpuDeviceContext CreateForWindow(in GpuWindowHandle window, uint width, uint height,
             bool syncToVerticalBlank = true)
             => CreateForWindow(window, width, height, syncToVerticalBlank, preferredBackend: null);

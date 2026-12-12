@@ -112,7 +112,7 @@ sealed class MetalWindow : IDisposable
     }
 
     internal CocoaDrawableState AwaitDrawable(CocoaDrawableState expected, Predicate<CocoaDrawableState> condition,
-        string operation, bool pumpWindow = true)
+        string operation)
     {
         CocoaDrawableState observed = default;
         Until(() =>
@@ -121,7 +121,7 @@ sealed class MetalWindow : IDisposable
             Require(observed.Serial == expected.Serial && observed.Drawable == expected.Drawable,
                 $"The drawable changed while waiting to {operation}.");
             return condition(observed);
-        }, operation, pumpWindow);
+        }, operation);
         return observed;
     }
 
@@ -165,12 +165,12 @@ sealed class MetalWindow : IDisposable
         return (WindowCapture.ReadAfterSubmit(Device, staging, fence, phase, Device.SyncToVerticalBlank), drawable, sequence);
     }
 
-    internal void Until(Func<bool> condition, string operation, bool pumpWindow = true)
+    internal void Until(Func<bool> condition, string operation)
     {
         var clock = Stopwatch.StartNew();
         do
         {
-            if (pumpWindow) App.SilkWindow.DoEvents();
+            App.SilkWindow.DoEvents();
             CocoaWindowWitness.Pump();
             if (condition()) return;
         } while (clock.Elapsed < TimeSpan.FromSeconds(10));

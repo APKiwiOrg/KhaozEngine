@@ -17,13 +17,12 @@ using KhaozEngine.Windowing;
 using KhaozEngine.Windowing.Rumble;
 using Silk.NET.Input;
 using Silk.NET.Windowing;
-using Silk.NET.Windowing.Glfw;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("NativeDeviceLifecycle")]
-public sealed class MetalCandidateWindowFrameGpuTests
+public sealed partial class MetalCandidateWindowFrameGpuTests
 {
     [MetalWindowFixtureFact]
     public Task FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer() => Run("first-write");
@@ -47,9 +46,6 @@ public sealed class MetalCandidateWindowFrameGpuTests
     public Task VsyncReenableAppliesAtTheOwnerBoundary() => Run("vsync-reenable");
 
     [MetalWindowFixtureFact]
-    public Task AppWindowResizeForwardsTheFramebufferExtent() => Run("appwindow-resize");
-
-    [MetalWindowFixtureFact]
     public Task AppWindowRetainsTheHostUntilNativeCloseFinishes() => Run("appwindow-close");
 
     [MetalWindowFixtureFact]
@@ -65,14 +61,21 @@ public sealed class MetalCandidateWindowFrameGpuTests
     [MetalWindowFixtureFact]
     public Task CloseDrainReportsOrdinaryDeviceLoss() => Run("close-drain-loss");
 
-    internal static Task Run(string scenario) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
-        new Dictionary<string, string?> { ["KE_METAL_FRAMES_IN_FLIGHT"] = "2" },
-        MetalWindowFixtureFactAttribute.Fixture, "metal-window-frame", scenario);
+    internal static Task Run(string scenario) => Run(scenario, MetalWindowFixtureFactAttribute.Fixture);
+
+    static Task Run(string scenario, string? nativeLibrary) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
+        new Dictionary<string, string?> { ["KE_METAL_FRAMES_IN_FLIGHT"] = "2", ["KE_WINDOW_PROVIDER"] = "silk" },
+        nativeLibrary, "metal-window-frame", scenario);
 
     internal static int MainScenario(string scenario)
     {
         if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
         using var pool = ObjCAutoreleasePool.Enter();
+        if (scenario == "public-cocoa")
+        {
+            VerifyPublicCocoa();
+            return 0;
+        }
         using var host = new MetalWindowFrameFixture();
         switch (scenario)
         {
@@ -352,47 +355,6 @@ public sealed class MetalCandidateWindowFrameGpuTests
         device.Present();
         Assert.True(host.Layer.DisplaySyncEnabled());
         Assert.True(device.SyncToVerticalBlank);
-    }
-
-    [SupportedOSPlatform("macos")]
-    static void VerifyAppWindowResize(MetalWindowFrameFixture host)
-    {
-        GlfwWindowing.RegisterPlatform();
-        using var silk = Window.Create(WindowOptions.Default with
-        {
-            API = GraphicsAPI.None,
-            IsVisible = false,
-            Size = new(64, 48),
-        });
-        silk.Initialize();
-        nint cocoa = silk.Native?.Cocoa ?? throw new InvalidOperationException("No Cocoa window.");
-        var startup = silk.FramebufferSize;
-        var request = new GpuWindowedDeviceRequest(new(GpuWindowKind.Cocoa, cocoa), (uint)startup.X,
-            (uint)startup.Y, SyncToVerticalBlank: true);
-        var provisional = Assert.Throws<MetalBackendCreationUnsupportedException>(
-            () => new CppMetalProvider().CreateForWindow(in request));
-        Assert.Equal(MetalBackendCreationRefusal.CandidateHeadlessOnly, provisional.Reason);
-        Assert.Equal(GpuWindowKind.Cocoa, provisional.WindowKind);
-        using var device = host.OpenAttached(cocoa, (uint)startup.X, (uint)startup.Y);
-        using var app = new AppWindow(silk, device);
-        var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
-        var layer = new CAMetalLayer(new NSWindow(cocoa).ContentView().Layer());
-        Assert.Equal((uint)startup.X, framebuffer.Width);
-        Assert.Equal((uint)startup.Y, framebuffer.Height);
-
-        app.Resize(96, 72);
-        silk.DoEvents();
-        device.Present();
-
-        var pixels = silk.FramebufferSize;
-        Assert.Equal(96, app.WindowWidth);
-        Assert.Equal(72, app.WindowHeight);
-        Assert.NotEqual(startup, pixels);
-        Assert.Equal((uint)pixels.X, framebuffer.Width);
-        Assert.Equal((uint)pixels.Y, framebuffer.Height);
-        Assert.Equal((double)pixels.X, layer.DrawableSize().Width);
-        Assert.Equal((double)pixels.Y, layer.DrawableSize().Height);
-        Assert.Equal(0ul, device.ReadPresentation().acquisitions);
     }
 
     [SupportedOSPlatform("macos")]

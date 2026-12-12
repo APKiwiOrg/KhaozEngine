@@ -238,7 +238,7 @@ on:
         default: control
         options: [control, candidate, both]
       metalImplementation:
-        description: 'metal-native on macos-26. Run the Objective-C control, C++ headless candidate, or both.'
+        description: 'metal-native on macos-26. Run the Objective-C control, C++ candidate, or both.'
         type: choice
         default: control
         options: [control, candidate, both]
@@ -391,6 +391,7 @@ jobs:
       physics_rids: ${{ steps.pick.outputs.physics-rids }}
       vulkan_candidate: ${{ steps.pick.outputs.candidate }}
       metal_candidate: ${{ steps.pick.outputs.metal_candidate }}
+      metal_window_contracts: ${{ steps.pick.outputs.metal_window_contracts }}
       # The legs whose full suite this run shards, as [{os, backend}], read by the per-backend `full suite`
       # job. `[]` on every run that shards nothing (push, pull_request, bake, renderTestFilter).
       sharded: ${{ steps.pick.outputs.sharded }}
@@ -657,8 +658,44 @@ jobs:
           path: ${{ runner.temp }}/metal-suite-native/
           if-no-files-found: error
 
+  metal-window-fixture:
+    name: Build
+    needs: legs
+    if: needs.legs.outputs.metal_window_contracts == 'true'
+    runs-on: macos-26
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned native build tools
+        id: tools
+        shell: bash
+        run: python3 -B native/scripts/install-build-tools.py osx-arm64 "$RUNNER_TEMP/native-build-tools" >> "$GITHUB_OUTPUT"
+      - name: Build the Apple GPU library and fixture
+        env:
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
+        shell: bash
+        run: |
+          "$CMAKE_EXE" -S native -B "$RUNNER_TEMP/metal-window-fixture" --preset macos-arm64 \
+            -DBUILD_TESTING=ON -DKHAOZ_NATIVE_DOMAINS=gpu -DCMAKE_MAKE_PROGRAM="$NINJA_EXE"
+          "$CMAKE_EXE" --build "$RUNNER_TEMP/metal-window-fixture" --target khaoz_native khaoz_gpu_window_fixture --parallel 3
+          python3 -B native/scripts/check-native-abi.py --binary osx-arm64 \
+            "$RUNNER_TEMP/metal-window-fixture/libkhaoz_native.dylib" --domains gpu
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: metal-cocoa-test-fixture
+          path: |
+            ${{ runner.temp }}/metal-window-fixture/libkhaoz_native.dylib
+            ${{ runner.temp }}/metal-window-fixture/libkhaoz_gpu_window_fixture.dylib
+          if-no-files-found: error
+          retention-days: 1
+
   gpu-golden:
-    needs: [legs, vulkan-stage, metal-stage, macos-physics-stage, windows-physics-stage]
+    needs: [legs, vulkan-stage, metal-stage, metal-window-fixture, macos-physics-stage, windows-physics-stage]
     if: ${{ !cancelled() && needs.legs.result == 'success' }}
     # An unsharded leg keeps its historical name, so every push-path check reads as it did before #1438, Metal's
     # `macos-26 / metal-native` included (#1460). A shard appends its own name. The
@@ -1064,6 +1101,34 @@ jobs:
           python3 -B scripts/metal-suite-evidence.py stage "$evidence/libkhaoz_native.dylib" "$evidence/qualification.json"
           echo "KhaozNativeLibPath=" >> "$GITHUB_ENV"
 
+      - name: Fetch the Metal Cocoa test fixture
+        if: matrix.metalWindowContracts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: metal-cocoa-test-fixture
+          path: ${{ runner.temp }}/metal-window-fixture
+      - name: 'Test: Metal Cocoa window contracts'
+        if: matrix.metalWindowContracts
+        env:
+          KE_GRAPHICS_BACKEND: metal-native
+          KE_GPU_TESTS: '1'
+          KE_METAL_REQUIRED: '1'
+          KE_METAL_TEST_PROVIDER: candidate
+          KE_METAL_WINDOW_PRODUCT_LIBRARY: ${{ runner.temp }}/metal-window-fixture/libkhaoz_native.dylib
+          KE_METAL_WINDOW_FIXTURE_LIBRARY: ${{ runner.temp }}/metal-window-fixture/libkhaoz_gpu_window_fixture.dylib
+          MTL_DEBUG_LAYER: '1'
+        shell: bash
+        run: |
+          directory="$RUNNER_TEMP/metal-window-contracts"
+          filter=$(jq -er '[.window_qualification[] | "FullyQualifiedName=" + .] | join("|")' scripts/metal-suite-roster.json)
+          test -n "$filter"
+          test -f "$KE_METAL_WINDOW_PRODUCT_LIBRARY"
+          test -f "$KE_METAL_WINDOW_FIXTURE_LIBRARY"
+          dotnet test KhaozEngine.Render.Tests -c Release --no-build --filter "$filter" \
+            --logger 'trx;LogFileName=metal-window-contracts.trx' --results-directory "$directory"
+          python3 -B native/scripts/check-required-tests.py "$directory/metal-window-contracts.trx" \
+            --suite managed-metal-window-qualification
+
       # Linux: install Mesa lavapipe (software Vulkan) + the loader. The lavapipe ICD manifest's path/name
       # drifts across Ubuntu runner images, so DISCOVER it rather than hardcoding (the old hardcoded
       # /usr/share/vulkan/icd.d/lvp_icd.x86_64.json went missing and gave "Found no drivers!"). Dump what the
@@ -1424,7 +1489,7 @@ jobs:
           # still guards the rule for the next backend that shares rather than owns.
           KE_UPDATE_GOLDENS: ${{ (github.event_name == 'workflow_dispatch' && inputs.bake) && '1' || '' }}
           KE_RENDER_TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderTestFilter || '' }}
-          KE_TEST_FILTER: ${{ matrix.testFilter }}
+          KE_TEST_FILTER: ${{ matrix.metalWindowContracts && format('({0})&Category!=MetalWindowQualification', matrix.testFilter) || matrix.testFilter }}
           # WARP saturates the Windows runner's CPUs. Keep Render.Tests out of the other hosts' pass while
           # retaining parallel execution among those hosts. Golden-only and targeted render runs stay single-pass.
           # A sharded full suite (#1438) isolates by construction, because Render.Tests never shares a job with

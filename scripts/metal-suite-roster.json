@@ -7,6 +7,10 @@
     "KhaozEngine.MapEditor.Tests",
     "KhaozEngine.WorldMap.Gui.Tests"
   ],
+  "window_qualification": [
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent"
+  ],
   "candidate_prefixes": [
     "KhaozEngine.Tests.Gpu.TemporalDetailExactCostGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.",

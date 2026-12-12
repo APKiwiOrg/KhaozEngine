@@ -101,6 +101,10 @@ P1_RIGID_ROW_CASES = {
     for released in ("False", "True")
 }
 REQUIRED = {
+    "managed-metal-window-qualification": {
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
+    },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
     "vulkan-paired-renderer": PAIRED_RENDERER_CASES,

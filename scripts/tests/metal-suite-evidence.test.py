@@ -18,6 +18,35 @@ from vulkan_suite_results import TRX
 
 
 class StageTests(unittest.TestCase):
+    def test_cocoa_contracts_have_a_gpu_product_image_when_the_hosted_stage_is_unavailable(self):
+        repo = Path(__file__).resolve().parents[2]
+        workflow = (repo / ".github/workflows/cross-platform-gpu.yml").read_text()
+        producer = workflow.split("\n  metal-window-fixture:\n", 1)[1].split("\n  gpu-golden:\n", 1)[0]
+        fetch = workflow.split("      - name: Fetch the Metal Cocoa test fixture\n", 1)[1]
+        fetch, run = fetch.split("      - name: 'Test: Metal Cocoa window contracts'\n", 1)
+        run = run.split("\n      # Linux:", 1)[0]
+
+        legs = [{"os": "macos-26", "runner": "macos-26", "backend": "metal-native", "fullSuite": "landing"}]
+        outputs = subprocess.run([sys.executable, repo / "scripts/gpu-test-shards.py", "expand"],
+                                 env={**os.environ, "EVENT": "workflow_dispatch", "WANT": "metal-native",
+                                      "METAL_IMPLEMENTATION": "both", "BAKE": "false", "RENDER_FILTER": "",
+                                      "RENDERER": "managed", "PHYSICS_STAGE_AVAILABLE": "false"},
+                                 input=json.dumps(legs), text=True, check=True, capture_output=True).stdout
+        plan = dict(line.split("=", 1) for line in outputs.splitlines())
+        self.assertEqual("true", plan["metal_window_contracts"])
+        self.assertEqual({"control", "candidate"}, {row["provider"] for row in json.loads(plan["matrix"])["include"]
+                                                      if row.get("metalWindowContracts")})
+
+        for step in (fetch, run):
+            self.assertEqual("if: matrix.metalWindowContracts", step.splitlines()[0].strip())
+        artifact = next(line.strip()[len("name: "):] for line in fetch.splitlines()
+                        if line.strip().startswith("name: "))
+        upload = producer.split(f"          name: {artifact}\n", 1)[1]
+        for variable, library in (("KE_METAL_WINDOW_PRODUCT_LIBRARY", "libkhaoz_native.dylib"),
+                                  ("KE_METAL_WINDOW_FIXTURE_LIBRARY", "libkhaoz_gpu_window_fixture.dylib")):
+            self.assertIn(f"${{{{ runner.temp }}}}/metal-window-fixture/{library}", upload)
+            self.assertIn(f"{variable}: ${{{{ runner.temp }}}}/metal-window-fixture/{library}", run)
+
     def test_verified_candidate_builds_when_the_independent_host_stage_is_missing(self):
         repo = Path(__file__).resolve().parents[2]
         workflow = (repo / ".github/workflows/cross-platform-gpu.yml").read_text()

@@ -24,6 +24,7 @@ ROSTER = [
     'KhaozEngine.MapDoc.OracleHarness.Tests/KhaozEngine.MapDoc.OracleHarness.Tests.csproj',
     'KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj',
     'native/KhaozEngine.Native.csproj',
+    'native/probes/window-system/managed-metal/MetalWindowSmoke.csproj',
     'native/probes/window-system/managed/VulkanWindowSmoke.csproj',
     'native/smoke/NativeSmoke.csproj',
     'tools/Coverage.Verify.Tests/Coverage.Verify.Tests.csproj',

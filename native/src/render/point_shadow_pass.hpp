@@ -7,18 +7,20 @@ namespace khaoz::render {
 
 struct p1_frame_upload;
 
+inline constexpr std::array point_shadow_target{recording_target{std::string_view{"shadow.point"}}};
+
 class point_shadow_pass final : public recording_pass {
   public:
     explicit point_shadow_pass(const p1_frame_upload& buffers)
         : recording_pass(recording_slot::before_opaque), buffers_(buffers) {}
 
-    pass_access access(const pass_context&) const override { return {}; }
+    pass_access access(const pass_context&) const override { return {.writes = point_shadow_target}; }
     void prepare(pass_context& context) override;
     void record(pass_context& context) override;
     void publish() noexcept override;
     void abandon() noexcept override;
 
-    khaoz_render_point_shadow_layout configure(renderer_state& renderer,
+    khaoz_render_point_shadow_layout configure(renderer_state& renderer, frame_pipeline_cache& cache,
                                                const khaoz_render_point_shadow_settings& settings);
     [[nodiscard]] const point_shadow_atlas* atlas(bool transient) const noexcept { return atlases_.get(transient); }
     [[nodiscard]] std::span<const float> receiver_tail() const noexcept {
@@ -32,7 +34,6 @@ class point_shadow_pass final : public recording_pass {
         std::size_t end_span;
     };
 
-    void ensure_pipelines(pass_context& context);
     void prepare_draws(pass_context& context);
     void prepare_receivers(const prepared_frame& frame);
     void record_atlas_rows(pass_context& context);
@@ -44,16 +45,8 @@ class point_shadow_pass final : public recording_pass {
     point_shadow_schedule schedule_;
     std::vector<draw_row> draw_rows_;
     std::vector<point_caster_span> spans_;
-    std::vector<point_face_image> face_image_;
-    std::vector<point_face_image> previous_faces_;
     std::vector<point_light_image> lights_;
     std::array<float, 76> receivers_{};
-    gfx::owned_handle<gfx::object_kind::buffer> uniform_;
-    gfx::owned_handle<gfx::object_kind::resource_set> face_set_;
-    gfx::owned_handle<gfx::object_kind::resource_layout> layout_;
-    const frame_pipeline* caster_pipeline_{};
-    const frame_pipeline* clear_pipeline_{};
-    uint32_t uniform_bytes_{};
     bool base_cleared_{};
     bool transient_cleared_{};
 };

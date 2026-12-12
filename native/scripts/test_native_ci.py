@@ -408,7 +408,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 111), ("vulkan-native-renderer", 112)):
+        for suite, expected_count in (("metal-native-renderer", 112), ("vulkan-native-renderer", 113)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -438,6 +438,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedPointAtlasReplacementKeepsTheLiveRowsAndPixels(resolution: 96)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.RefusedPointShadowBoundariesMatchManaged"
+                f'(scenario: "{scenario}")'
+                for scenario in ("resize_buffer", "first_buffer", "first_descriptor", "layout_reason", "default_pair")
+            ),
         ]
         self.assertIn(suite, REQUIRED_TEST_GATE["REQUIRED"].keys())
         self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))

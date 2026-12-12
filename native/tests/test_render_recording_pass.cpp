@@ -1,6 +1,9 @@
+#include "render/directional_shadow_pass.hpp"
 #include "render/frame_recording.hpp"
 #include "render/gfx/readback.hpp"
 #include "render/gfx/recorder.hpp"
+#include "render/p1_recording_passes.hpp"
+#include "render/point_shadow_pass.hpp"
 #include "render_assets_fixture.hpp"
 
 #include <algorithm>
@@ -149,6 +152,51 @@ struct recording_fixture {
 };
 
 TEST_SUITE("RenderRecordingPass") {
+    TEST_CASE("Opaque point shadow sampling requires a preceding atlas publication") {
+        khaoz::gpu::test::headless device;
+        {
+            recording_fixture fixture{device.id};
+            p1_frame_upload upload;
+            prepared_frame frame;
+            frame.view.internal_width = 6;
+            frame.view.internal_height = 6;
+            frame.view.display_width = 6;
+            frame.view.display_height = 6;
+            frame.images.point_lights.records.resize(1);
+            pass_list passes;
+            const directional_shadow_pass* directional{};
+            SUBCASE("Point only") {}
+            SUBCASE("Combined") {
+                frame.shadow.effective_mode = KHAOZ_RENDER_SHADOW_MAP;
+                frame.shadow.resolution = 256;
+                frame.shadow.cascade_count = 1;
+                auto producer = std::make_unique<directional_shadow_pass>(upload);
+                directional = producer.get();
+                passes.push_back(std::move(producer));
+            }
+            passes.push_back(std::make_unique<p1_opaque>(upload, directional));
+            const khaoz_render_renderer_desc desc{sizeof(desc),
+                                                  KHAOZ_RENDER_DESCRIPTOR_VERSION,
+                                                  device.id,
+                                                  KHAOZ_GPU_BACKEND_VULKAN,
+                                                  1,
+                                                  {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
+                                                  KHAOZ_RENDER_NO_DEPTH,
+                                                  1};
+            frame_recording recording{desc, std::move(passes), {}};
+            fixture.begin(6, fixture_frame::successful);
+            try {
+                recording.record(fixture.renderer, frame, fixture.list.borrow(), {});
+                FAIL("Opaque recording accepted an absent point shadow writer");
+            } catch (const recording_dependency_failure& failure) {
+                CHECK(failure.slot == recording_slot::opaque);
+                CHECK(failure.target == point_shadow_target.front());
+            }
+            fixture.submit();
+        }
+        device.verify_and_close();
+    }
+
     TEST_CASE("ASeparatePassRowDrawsToItsViewportSizedTargetInSlotOrder") {
         khaoz::gpu::test::headless device;
         {

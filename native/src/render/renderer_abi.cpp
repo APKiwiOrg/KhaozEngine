@@ -549,6 +549,10 @@ khaoz_status KHAOZ_CALL khaoz_render_begin_point_shadows(khaoz_renderer_token re
                 details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
                 details.descriptor_value = failure.refusal.reason;
                 return refuse(refusal, failure.status, details, "The GPU refused the point shadow frame boundary");
+            } catch (const khaoz::render::frame_program_failure& failure) {
+                details.reason = failure.refusal.render.reason;
+                details.descriptor_value = failure.refusal.gpu_refusal.reason;
+                return refuse(refusal, failure.status, details, failure.what());
             }
         });
     });

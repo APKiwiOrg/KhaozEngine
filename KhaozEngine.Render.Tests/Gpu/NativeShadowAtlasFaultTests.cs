@@ -15,6 +15,7 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class NativeShadowAtlasFaultTests
 {
     private const byte FailNextImageCreation = 75;
+    private const byte FailNextBufferCreation = 76;
     private const byte FailNextDescriptorAllocation = 106;
 
     [NativeRendererFaultTheory]
@@ -171,6 +172,129 @@ public sealed class NativeShadowAtlasFaultTests
             return GpuReadback.ToRgba(device, texture, W, H);
         }
     }
+
+    [NativeRendererFaultTheory]
+    [InlineData("resize_buffer")]
+    [InlineData("first_buffer")]
+    [InlineData("first_descriptor")]
+    [InlineData("layout_reason")]
+    [InlineData("default_pair")]
+    public void RefusedPointShadowBoundariesMatchManaged(string scenario)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
+        using var texture = device.Factory.CreateTexture(NativeShadowAssetAbiTests.TargetDescription);
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        nint library = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
+        try
+        {
+            var control = Marshal.GetDelegateForFunctionPointer<Control>(
+                NativeLibrary.GetExport(library, "gpu_fixture_control"));
+            Assert.Equal(Run(RendererKind.Managed, control), Run(RendererKind.Native, control));
+        }
+        finally
+        {
+            NativeLibrary.Free(library);
+        }
+        NativeShadowAssetAbiTests.CheckValidation(device);
+
+        PointFrame[] Run(RendererKind renderer, Control control)
+        {
+            var logger = new RecordingLogger();
+            var budget = new PointShadowSettings
+            {
+                FaceResolution = 64,
+                MaxShadowedLights = 2,
+                MaxDynamicLightsPerFrame = 1,
+            };
+            var settings = new ShadowSettings { Mode = ShadowMode.Off, PointShadows = budget };
+            using var scene = new Scene3D(device, target.Outputs, settings, logger, renderer: renderer);
+            PointShadowScene.Setup(scene);
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            var floor = scene.LoadMesh(MeshPrimitives.Plane(40f, 40f));
+            var box = scene.LoadMesh(MeshPrimitives.Box());
+            var fixture = new PointShadowScene.Frame(scene, floor, box);
+            bool first = scenario is "first_buffer" or "first_descriptor";
+            bool dynamic = scenario == "resize_buffer";
+
+            Assert.False(Capture().Layout.Enabled);
+            byte[]? unshadowed = first || scenario == "default_pair"
+                ? GpuReadback.ToRgba(device, texture, W, H) : null;
+            if (!first)
+                Assert.Equal(1, Capture().ShadowedLights);
+
+            if (scenario == "default_pair")
+            {
+                Request(128, enabled: false);
+                control(FailNextDescriptorAllocation);
+                var disabled = Capture();
+                Assert.Equal((false, 64, 2, true, 0),
+                    (disabled.Layout.Enabled, disabled.Layout.FaceResolution, disabled.Layout.MaxShadowedLights,
+                        disabled.Layout.Degraded, disabled.ShadowedLights));
+                Assert.Equal(disabled, Capture());
+                Assert.Equal(unshadowed, GpuReadback.ToRgba(device, texture, W, H));
+                return [disabled];
+            }
+
+            if (!first)
+                Request(128);
+            control(scenario switch
+            {
+                "layout_reason" => FailNextImageCreation,
+                "first_descriptor" => FailNextDescriptorAllocation,
+                _ => FailNextBufferCreation,
+            });
+            var refused = Capture(dynamic);
+            Assert.True(refused.Layout.Degraded);
+            Assert.Equal((!first, first ? 0 : 64, first ? 0 : 2),
+                (refused.Layout.Enabled, refused.Layout.FaceResolution, refused.Layout.MaxShadowedLights));
+            Assert.Equal(first ? 0 : dynamic ? 2 : 1, refused.ShadowedLights);
+            Assert.Equal(dynamic ? 1 : 0, refused.DynamicRenders);
+            Assert.Equal(refused, Capture(dynamic));
+            if (unshadowed is not null)
+                Assert.Equal(unshadowed, GpuReadback.ToRgba(device, texture, W, H));
+            Assert.Single(logger.Errors);
+
+            Request(192);
+            var recovered = Capture();
+            Assert.True(recovered.Layout.Enabled);
+            Assert.False(recovered.Layout.Degraded);
+            Assert.Equal(192, recovered.Layout.FaceResolution);
+            return [refused, recovered];
+
+            void Request(int face, bool enabled = true)
+            {
+                var changed = budget.Clone();
+                changed.FaceResolution = face;
+                changed.Enabled = enabled;
+                scene.RequestPointShadowSettings(changed);
+            }
+
+            PointFrame Capture(bool addDynamic = false)
+            {
+                scene.Begin();
+                fixture.DrawFloor();
+                fixture.DrawWall();
+                fixture.AddLight(new Vector3(0, 2, 0), Color.White, 12f, PointShadowScene.Intensity,
+                    LightShadow.Static(101));
+                if (addDynamic)
+                    fixture.AddLight(new Vector3(0, 2, 3), Color.White, 12f, PointShadowScene.Intensity,
+                        LightShadow.Dynamic);
+                scene.PrepareFrame(W, H);
+                using var commands = device.Factory.CreateCommandList();
+                using (GpuRecording.Open(device, commands, nameof(RefusedPointShadowBoundariesMatchManaged)))
+                    scene.RenderInternal(commands, W, H, target);
+                device.Submit(commands);
+                Assert.Equal(renderer, scene.LastFrameRenderer);
+                var diagnostics = scene.LastShadowPassDiagnostics;
+                return new(scene.ResolvedPointShadows, scene.PointShadowedLights, diagnostics.PointDynamicRenders,
+                    diagnostics.PointStaticRebuilds, diagnostics.PointFaceDrawCalls);
+            }
+        }
+    }
+
+    private readonly record struct PointFrame(PointShadowResolution Layout, int ShadowedLights, int DynamicRenders,
+        int StaticRebuilds, int FaceDraws);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void Control(byte command);

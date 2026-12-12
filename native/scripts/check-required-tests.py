@@ -168,7 +168,7 @@ P2_POINT_SHADOW_CASES = {
     f'(scenario: "{scenario}")'
     for scenario in (
         "static_hdr", "static_ldr", "slot_budget", "soft_face_boundary", "clearances",
-        "anchored_origin", "banded_zero_ndl", "combined", "moving_rigid",
+        "anchored_origin", "banded_zero_ndl", "combined", "moving_rigid", "ring_resize",
     )
 }
 
@@ -545,6 +545,11 @@ REQUIRED = {
         "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "FailedPointAtlasReplacementKeepsTheLiveRowsAndPixels(resolution: 96)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.RefusedPointShadowBoundariesMatchManaged"
+            f'(scenario: "{scenario}")'
+            for scenario in ("resize_buffer", "first_buffer", "first_descriptor", "layout_reason", "default_pair")
+        ),
     },
     "managed-gpu-render-packet": {
         "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",

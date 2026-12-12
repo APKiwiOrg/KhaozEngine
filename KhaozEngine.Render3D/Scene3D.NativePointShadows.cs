@@ -4,12 +4,14 @@ using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using static KhaozEngine.Native.Interop.khaoz_render_diagnostic_kind;
+using static KhaozEngine.Native.Interop.khaoz_render_point_shadow_failure;
 
 namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
     static readonly float PointShadowProjectionScale = PointShadowMath.FaceProjection(1f).M11;
+    khaoz_render_point_shadow_layout _lastNativePointShadowLayout;
 
     static khaoz_render_point_shadow_settings PackPointShadowSettings(PointShadowSettings settings) => new()
     {
@@ -39,10 +41,42 @@ public sealed partial class Scene3D
     {
         var layout = native.BeginPointShadows(PackPointShadowSettings(settings));
         long bytesPerRow = 6L * layout.face_resolution * layout.face_resolution * 9L;
+        string? reason = null;
+        if (layout.failure != 0)
+        {
+            reason = NativePointShadowRefusalKey(in layout) == NativePointShadowRefusalKey(in _lastNativePointShadowLayout)
+                ? _resolvedPointShadows.Reason
+                : DescribeNativePointShadowRefusal(in layout);
+        }
+        _lastNativePointShadowLayout = layout;
         _resolvedPointShadows = new(settings.Enabled && layout.base_rows != 0, (int)layout.face_resolution,
-            (int)layout.base_rows, layout.flags != 0,
-            layout.flags != 0 ? "The device refused the requested point-shadow atlas layout." : null,
+            (int)layout.base_rows, layout.failure != 0, reason,
             bytesPerRow * layout.base_rows, (int)layout.transient_rows, bytesPerRow * layout.transient_rows);
+        if (layout.log_refusal != 0 && reason is not null) _shadowReconfigureLogger.Error(reason);
+    }
+
+    static (uint Failure, uint Face, uint Rows, uint LiveFace, uint LiveRows, uint Statics)
+        NativePointShadowRefusalKey(in khaoz_render_point_shadow_layout layout) =>
+        (layout.failure, layout.requested_face_resolution, layout.requested_rows,
+            layout.face_resolution, layout.base_rows, layout.static_requests);
+
+    static string DescribeNativePointShadowRefusal(in khaoz_render_point_shadow_layout layout)
+    {
+        var failure = (khaoz_render_point_shadow_failure)layout.failure;
+        var requested = new PointShadowLayout((int)layout.requested_face_resolution, (int)layout.requested_rows);
+        if (failure is KHAOZ_RENDER_POINT_SHADOW_DEFAULT_BINDING)
+            return PointShadowDefaultBindRefusal;
+        if (failure is KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_ATLAS or KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_BINDING)
+            return TransientRefusalReason(requested);
+
+        string cause = failure switch
+        {
+            KHAOZ_RENDER_POINT_SHADOW_STATIC_CAPACITY =>
+                $"{layout.static_requests} static requests exceed the supported {PointShadowSettings.MaxLights} rows",
+            KHAOZ_RENDER_POINT_SHADOW_BASE_BINDING => "the receiver sets could not be rebuilt against the atlas",
+            _ => "the device refused the atlas or its pass",
+        };
+        return BasePointShadowRefusalReason(requested, cause, new((int)layout.face_resolution, (int)layout.base_rows));
     }
 
     void PublishNativePointShadowDiagnostics()

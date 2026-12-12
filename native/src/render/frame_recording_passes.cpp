@@ -51,7 +51,7 @@ khaoz_render_point_shadow_layout
 frame_recording::configure_point_shadows(renderer_state& renderer, const khaoz_render_point_shadow_settings& settings) {
     if (point_shadows_ == nullptr)
         throw frame_program_failure{KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN};
-    return point_shadows_->configure(renderer, settings);
+    return point_shadows_->configure(renderer, pipelines_, settings);
 }
 
 const point_shadow_atlas* frame_recording::point_atlas(bool transient) const noexcept {

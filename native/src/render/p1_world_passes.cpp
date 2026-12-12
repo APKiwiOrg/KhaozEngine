@@ -83,8 +83,15 @@ void p1_frame_upload::abandon() noexcept {
 
 pass_access p1_opaque::access(const pass_context& context) const {
     const auto& writes = context.targets.layout().key().output.samples > 1 ? ms_rigid_writes : rigid_writes;
-    if (shadows_ != nullptr && has_directional_shadow(context.frame.shadow))
+    const bool directional = shadows_ != nullptr && has_directional_shadow(context.frame.shadow);
+    const bool point = !context.frame.images.point_lights.records.empty();
+    static constexpr std::array combined_shadows{directional_shadow_target.front(), point_shadow_target.front()};
+    if (directional && point)
+        return {.reads = combined_shadows, .writes = writes};
+    if (directional)
         return {.reads = directional_shadow_target, .writes = writes};
+    if (point)
+        return {.reads = point_shadow_target, .writes = writes};
     return {.writes = writes};
 }
 
@@ -134,7 +141,7 @@ void p1_opaque::record(pass_context& context) {
         frame.results.rigid_instance_count - images.rigid.culled_count - images.rigid.shadow_only_count;
     result.rigid_instance_upload_bytes = static_cast<uint32_t>(images.rigid.images.size() * sizeof(rigid_image));
     draw_rigid(context);
-    result.recorded_draw_count = result.scene_draw_count;
+    result.recorded_draw_count += result.scene_draw_count;
 }
 
 void p1_opaque::draw_rigid(pass_context& context) const {

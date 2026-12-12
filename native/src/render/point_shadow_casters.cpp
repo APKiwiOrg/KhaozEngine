@@ -45,41 +45,27 @@ uint64_t quantized(float metres) noexcept {
     return static_cast<uint64_t>(static_cast<int64_t>(scaled - std::remainder(scaled, 1.0F)));
 }
 
-bool touches(mesh_shadow_bounds sphere, const point_shadow_shape& shape) noexcept {
-    const auto from_light = sphere.center - shape.center;
-    const float distance_squared = dot(from_light, from_light);
-    const float reach = sphere.radius + shape.radius;
-    if (distance_squared > reach * reach)
-        return false;
-    if (shape.near_radius > 0.0F && std::sqrt(distance_squared) + sphere.radius <= shape.near_radius)
-        return false;
-    if (!shape.exclusion.has_volume())
-        return true;
-    for (std::size_t axis = 0; axis < sphere.center.size(); ++axis)
-        if (!(sphere.center[axis] - sphere.radius >= shape.exclusion.minimum[axis] &&
-              sphere.center[axis] + sphere.radius <= shape.exclusion.maximum[axis]))
-            return true;
-    return false;
-}
-
 } // namespace
 
 void point_shadow_casters::collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused) {
     casters_.clear();
+    index_.reset();
     for (const auto& run : rigid.runs) {
         const auto mesh = assets.mesh_for_packet(run.mesh_key);
         if (!mesh)
             continue;
         for (uint32_t slot = run.start; slot < run.start + run.count; ++slot) {
             const auto& source = rigid.shadow_sources[slot];
-            if (source.casts)
-                casters_.push_back(
-                    {*mesh, run.mesh_key, slot, shadow_world_sphere(source, mesh->shadow_bounds, fused), source});
+            if (source.casts) {
+                casters_.push_back({*mesh, run.mesh_key, slot, source});
+                index_.add(shadow_world_sphere(source, mesh->shadow_bounds, fused));
+            }
         }
     }
+    index_.seal();
 }
 
-void point_shadow_casters::classify(point_shadow_request& request) const noexcept {
+void point_shadow_casters::classify(point_shadow_request& request) {
     auto signature = signature_seed;
     const auto& shape = request.absolute;
     mix(signature, 0);
@@ -96,9 +82,8 @@ void point_shadow_casters::classify(point_shadow_request& request) const noexcep
     uint64_t run_hash = signature_seed;
     uint64_t count = 0;
     uint64_t previous_key = 0;
-    for (const auto& caster : casters_) {
-        if (!touches(caster.bounds, shape))
-            continue;
+    for (const auto index : index_.query(shape)) {
+        const auto& caster = casters_[index];
         if (caster.source.moving) {
             request.touches_moving = true;
             continue;
@@ -138,12 +123,12 @@ void point_shadow_casters::classify(point_shadow_request& request) const noexcep
 }
 
 void point_shadow_casters::append_spans(const point_shadow_shape& shape, point_caster_layer layer,
-                                        std::vector<point_caster_span>& output) const {
+                                        std::vector<point_caster_span>& output) {
     const auto first = output.size();
     uint64_t previous_key = 0;
-    for (const auto& caster : casters_) {
-        if ((layer != point_caster_layer::all && (layer == point_caster_layer::moving) != caster.source.moving) ||
-            !touches(caster.bounds, shape))
+    for (const auto index : index_.query(shape)) {
+        const auto& caster = casters_[index];
+        if (layer != point_caster_layer::all && (layer == point_caster_layer::moving) != caster.source.moving)
             continue;
         if (output.size() > first && previous_key == caster.mesh_key &&
             output.back().first + output.back().count == caster.slot)

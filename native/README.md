@@ -851,8 +851,10 @@ a frame to adopt the previous successful record's demand. The first request ligh
 At the next boundary the base atlas reserves keyed static rows and a dynamic budget. Point shadow
 rows are drawn after the directional pass and before cluster and light uploads. Static casters keep
 cached base rows. Moving rigid casters use transient rows or the complete-base fallback. The atlas
-pair is installed through bindings 9 and 10 after its receiver sets are ready. An allocation refusal
-preserves the live layout and returns its dimensions with a degradation flag.
+pair is installed through bindings 9 and 10 after its receiver sets are ready. A new base layout
+also needs the face pipelines, uniform buffer and dynamic set before it can replace the live layout.
+A refusal preserves the live layout or the initial white fallback. The boundary returns the live
+and refused dimensions, the refusal cause and whether to log a newly refused shape.
 
 `khaoz_render_copy_packed_image` is a diagnostic on the creating thread. It copies one CPU image
 from the last successful prepare. Pass a null destination and zero capacity to query its size.

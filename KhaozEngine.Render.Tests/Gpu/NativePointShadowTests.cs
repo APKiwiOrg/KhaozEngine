@@ -7,6 +7,7 @@ using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
 using Xunit.Abstractions;
+using static KhaozEngine.Native.Interop.khaoz_render_diagnostic_kind;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -28,6 +29,7 @@ public sealed class NativePointShadowTests(ITestOutputHelper output)
     [InlineData("banded_zero_ndl")]
     [InlineData("combined")]
     [InlineData("moving_rigid")]
+    [InlineData("ring_resize")]
     public void PointShadowsMatchManagedPixelsAtlasesAndUploads(string scenario)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
@@ -36,7 +38,7 @@ public sealed class NativePointShadowTests(ITestOutputHelper output)
         var shots = new List<byte[]>();
         var settings = new ShadowSettings { Mode = ShadowMode.Off, ShadowMapResolution = 256 };
         bool staticScene = scenario is "static_hdr" or "static_ldr";
-        bool compareAtlas = scenario is "static_ldr" or "slot_budget" or "anchored_origin" or "moving_rigid";
+        bool compareAtlas = scenario is "static_ldr" or "slot_budget" or "anchored_origin" or "moving_rigid" or "ring_resize";
         PairedRendererParity.Run(gpu.GpuDevice, $"point_shadows_{scenario}", PointShadowScene.Width,
             PointShadowScene.Height, scene => Setup(scene, scenario), output, compareGolden: false, frames: Frames,
             shadows: settings, compareEveryFrame: true, captureComparison: shots.Add,
@@ -65,7 +67,21 @@ public sealed class NativePointShadowTests(ITestOutputHelper output)
                     Assert.Equal(1, work.PointTransientRowsRendered);
                 if (scenario == "slot_budget" && frame >= 1)
                     Assert.Equal(1, work.PointDynamicRenders);
-            });
+                if (scenario == "ring_resize" && frame is 1 or 2)
+                {
+                    Assert.Equal(frame == 1 ? 64 : 96, scene.ResolvedPointShadows.FaceResolution);
+                    int rows = frame == 1 ? 2 : 1;
+                    Assert.Equal(rows, work.PointStaticRebuilds);
+                    Assert.Equal(rows * 6 * 256, scene.CopyNativeRecordedDiagnostics(
+                        (uint)KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES, []));
+                }
+            },
+            verifyNativeDraws: scenario == "static_ldr" ? (scene, draws) =>
+            {
+                var work = scene.LastShadowPassDiagnostics;
+                Assert.Equal((uint)(scene.LastFrameStats.DrawCalls + 1 + work.PointStaticRebuilds
+                    + work.PointFaceDrawCalls), draws);
+            } : null);
         Assert.Equal(Frames, observed);
         if (staticScene)
         {
@@ -132,6 +148,17 @@ public sealed class NativePointShadowTests(ITestOutputHelper output)
 
             fixture.DrawFloor();
             fixture.DrawWall(scenario == "slot_budget" && frame == 3 ? 1f : 0f);
+            if (scenario == "ring_resize")
+            {
+                if (frame < 2)
+                    fixture.AddLight(new Vector3(0, 2, 4), Color.White, 12, .5f, LightShadow.Static(-4));
+                if (frame == 1)
+                {
+                    var replacement = budget.Clone();
+                    replacement.FaceResolution = 96;
+                    scene.RequestPointShadowSettings(replacement);
+                }
+            }
             if (scenario == "slot_budget")
             {
                 Vector3 a = new(0, 2, -4);

@@ -516,10 +516,18 @@ internal partial struct khaoz_render_point_shadow_settings
     public uint reserved;
 }
 
-internal enum khaoz_render_point_shadow_layout_flags
+internal enum khaoz_render_point_shadow_failure
 {
-    KHAOZ_RENDER_POINT_BASE_REFUSED = ((int)(1U << 0)),
-    KHAOZ_RENDER_POINT_TRANSIENT_REFUSED = ((int)(1U << 1)),
+    KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE = 0,
+    KHAOZ_RENDER_POINT_SHADOW_STATIC_CAPACITY = 1,
+    KHAOZ_RENDER_POINT_SHADOW_BASE_ATLAS = 2,
+    KHAOZ_RENDER_POINT_SHADOW_FACE_PIPELINE = 3,
+    KHAOZ_RENDER_POINT_SHADOW_FACE_BUFFER = 4,
+    KHAOZ_RENDER_POINT_SHADOW_FACE_SET = 5,
+    KHAOZ_RENDER_POINT_SHADOW_BASE_BINDING = 6,
+    KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_ATLAS = 7,
+    KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_BINDING = 8,
+    KHAOZ_RENDER_POINT_SHADOW_DEFAULT_BINDING = 9,
 }
 
 internal partial struct khaoz_render_point_shadow_layout
@@ -534,7 +542,19 @@ internal partial struct khaoz_render_point_shadow_layout
     public uint transient_rows;
 
     [NativeTypeName("uint32_t")]
-    public uint flags;
+    public uint failure;
+
+    [NativeTypeName("uint32_t")]
+    public uint requested_face_resolution;
+
+    [NativeTypeName("uint32_t")]
+    public uint requested_rows;
+
+    [NativeTypeName("uint32_t")]
+    public uint static_requests;
+
+    [NativeTypeName("uint32_t")]
+    public uint log_refusal;
 }
 
 internal partial struct khaoz_render_point_shadow_diagnostics

@@ -51,7 +51,7 @@ TEST_SUITE("RenderPointShadows") {
         point_shadow_history current;
         current.slots.install(2);
         point_shadow_schedule schedule;
-        const point_shadow_casters casters;
+        point_shadow_casters casters;
         schedule.prepare(current, {}, settings, sources, casters, 0);
         REQUIRE(schedule.rows().size() == 1);
         CHECK(schedule.requests()[schedule.rows().front().request].source->index == 1);

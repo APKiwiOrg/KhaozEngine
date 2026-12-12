@@ -18,3 +18,4 @@ render.Device.TargetPipelines
 render.Device.MaterialGenerations
 render.Cpu.RigidBindingTable
 render.Device.RecordingPass
+render.Device.PointCasterIndex

@@ -276,16 +276,28 @@ typedef struct khaoz_render_point_shadow_settings {
     uint32_t reserved;
 } khaoz_render_point_shadow_settings;
 
-enum khaoz_render_point_shadow_layout_flags {
-    KHAOZ_RENDER_POINT_BASE_REFUSED = 1u << 0u,
-    KHAOZ_RENDER_POINT_TRANSIENT_REFUSED = 1u << 1u
+enum khaoz_render_point_shadow_failure {
+    KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE = 0,
+    KHAOZ_RENDER_POINT_SHADOW_STATIC_CAPACITY = 1,
+    KHAOZ_RENDER_POINT_SHADOW_BASE_ATLAS = 2,
+    KHAOZ_RENDER_POINT_SHADOW_FACE_PIPELINE = 3,
+    KHAOZ_RENDER_POINT_SHADOW_FACE_BUFFER = 4,
+    KHAOZ_RENDER_POINT_SHADOW_FACE_SET = 5,
+    KHAOZ_RENDER_POINT_SHADOW_BASE_BINDING = 6,
+    KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_ATLAS = 7,
+    KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_BINDING = 8,
+    KHAOZ_RENDER_POINT_SHADOW_DEFAULT_BINDING = 9
 };
 
 typedef struct khaoz_render_point_shadow_layout {
     uint32_t face_resolution;
     uint32_t base_rows;
     uint32_t transient_rows;
-    uint32_t flags;
+    uint32_t failure;
+    uint32_t requested_face_resolution;
+    uint32_t requested_rows;
+    uint32_t static_requests;
+    uint32_t log_refusal;
 } khaoz_render_point_shadow_layout;
 
 typedef struct khaoz_render_point_shadow_diagnostics {
@@ -716,7 +728,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_configure_shadow_layout(khaoz_ren
                                                                        khaoz_render_refusal* refusal);
 
 /* At Begin, apply the last successful frame's point shadow demand using the current settings. */
-/* Layout flags report a rejected replacement while describing the atlas that is still live. */
+/* Failure describes the refused request while the leading dimensions describe the retained atlas. */
+/* log_refusal is one for the first report of a new atlas refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_begin_point_shadows(khaoz_renderer_token renderer,
                                                                    const khaoz_render_point_shadow_settings* settings,
                                                                    khaoz_render_point_shadow_layout* layout,

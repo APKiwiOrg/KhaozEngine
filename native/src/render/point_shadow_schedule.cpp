@@ -27,7 +27,7 @@ bool transient_less(const point_shadow_request& a, const point_shadow_request& b
 
 void point_shadow_schedule::prepare(const point_shadow_history& current, const khaoz_render_frame_view& view,
                                     const khaoz_render_point_shadow_settings& settings,
-                                    std::span<const point_shadow_source> sources, const point_shadow_casters& casters,
+                                    std::span<const point_shadow_source> sources, point_shadow_casters& casters,
                                     uint32_t transient_rows) {
     history_ = current;
     ++history_.frame;
@@ -63,7 +63,7 @@ void point_shadow_schedule::prepare(const point_shadow_history& current, const k
     diagnostics.slots_in_use = history_.slots.in_use();
 }
 
-void point_shadow_schedule::acquire(const point_shadow_casters& casters) {
+void point_shadow_schedule::acquire(point_shadow_casters& casters) {
     auto& slots = history_.slots;
     slots.release_dynamic();
     for (auto& request : requests_)

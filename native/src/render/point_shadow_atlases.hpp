@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gfx/device.hpp"
+#include "point_shadow_faces.hpp"
 #include "point_shadow_schedule.hpp"
 
 #include <memory>
@@ -33,26 +33,43 @@ struct point_shadow_atlas {
 
 class point_shadow_atlases {
   public:
-    khaoz_render_point_shadow_layout configure(renderer_state& renderer,
+    khaoz_render_point_shadow_layout configure(renderer_state& renderer, frame_pipeline_cache& cache,
                                                const khaoz_render_point_shadow_settings& settings,
                                                point_shadow_history& history);
     [[nodiscard]] point_shadow_atlas* get(bool transient) const noexcept {
         return transient ? transient_.get() : base_.get();
     }
-    [[nodiscard]] khaoz_render_point_shadow_layout layout() const noexcept;
+    [[nodiscard]] point_shadow_face_ring& faces() const noexcept { return *faces_; }
+    [[nodiscard]] const point_shadow_pipelines& pipelines() const noexcept { return pipelines_; }
     void abandon() noexcept;
 
   private:
-    void replace_base(renderer_state& renderer, point_shadow_atlas_shape wanted, point_shadow_history& history,
-                      uint32_t demand);
+    struct boundary {
+        renderer_state& renderer;
+        frame_pipeline_cache& cache;
+        point_shadow_history& history;
+    };
+
+    struct refusal {
+        point_shadow_atlas_shape requested;
+        khaoz_render_point_shadow_failure cause;
+        uint32_t statics{};
+    };
+
+    void report(refusal failure, bool log) noexcept;
+    void reject_base(refusal failure) noexcept;
+    void replace_base(const boundary& next, point_shadow_atlas_shape wanted, uint32_t demand);
     void grow_transient(renderer_state& renderer, uint32_t demand);
     void disable(renderer_state& renderer, point_shadow_history& history);
 
+    point_shadow_pipelines pipelines_;
     std::unique_ptr<point_shadow_atlas> base_;
     std::unique_ptr<point_shadow_atlas> transient_;
-    std::optional<point_shadow_atlas_shape> rejected_base_;
-    std::optional<point_shadow_atlas_shape> rejected_transient_;
-    uint32_t flags_{};
+    std::unique_ptr<point_shadow_face_ring> faces_;
+    std::optional<refusal> rejected_base_;
+    std::optional<refusal> rejected_transient_;
+    bool default_binding_refused_{};
+    khaoz_render_point_shadow_layout reported_{};
 };
 
 } // namespace khaoz::render

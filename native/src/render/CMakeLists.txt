@@ -25,6 +25,7 @@ add_library(khaoz_render_objects OBJECT
     p1_post_passes.cpp
     p1_world_passes.cpp
     p4_output_passes.cpp
+    point_caster_index.cpp
     point_cluster_grid.cpp
     point_cluster_ranges.cpp
     point_light_clusters.cpp
@@ -32,6 +33,7 @@ add_library(khaoz_render_objects OBJECT
     point_light_pass.cpp
     point_shadow_atlases.cpp
     point_shadow_casters.cpp
+    point_shadow_faces.cpp
     point_shadow_geometry.cpp
     point_shadow_pass.cpp
     point_shadow_schedule.cpp
@@ -52,7 +54,7 @@ else()
 endif()
 set_source_files_properties(frame_packers.cpp rigid_packer.cpp directional_cascade_images.cpp directional_cascade_math.cpp
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
-    point_light_images.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
+    point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -69,6 +71,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_packers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_point_lights.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_point_shadow_casters.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_point_shadows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_programs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_recording_pass.cpp"
@@ -101,8 +104,10 @@ if(BUILD_TESTING)
 
         khaoz_add_doctest(render.Device.TargetPipelines 3 ${portable} --test-suite=RenderTargetPipelines)
         khaoz_add_doctest(render.Device.MaterialGenerations 2 ${portable} --test-suite=RenderMaterialGenerations)
-        khaoz_add_doctest(render.Device.RecordingPass 3 ${portable} --test-suite=RenderRecordingPass)
-        set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass PROPERTIES LABELS gpu-driver)
+        khaoz_add_doctest(render.Device.RecordingPass 4 ${portable} --test-suite=RenderRecordingPass)
+        khaoz_add_doctest(render.Device.PointCasterIndex 1 ${portable} --test-suite=RenderPointCasterIndex)
+        set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass
+            render.Device.PointCasterIndex PROPERTIES LABELS gpu-driver)
 
         khaoz_add_doctest(render.Device.Assets 12 ${portable} --test-suite=RenderAssets)
         set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)

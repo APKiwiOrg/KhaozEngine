@@ -113,7 +113,10 @@ PIN_FIELD(point_cluster_view, perspective_split_depths, 92);
 PIN_SIZE(point_shadow_settings, 48);
 PIN_FIELD(point_shadow_settings, bias, 24);
 PIN_FIELD(point_shadow_settings, projection_scale, 40);
-PIN_SIZE(point_shadow_layout, 16);
+PIN_SIZE(point_shadow_layout, 32);
+PIN_FIELD(point_shadow_layout, failure, 12);
+PIN_FIELD(point_shadow_layout, requested_face_resolution, 16);
+PIN_FIELD(point_shadow_layout, log_refusal, 28);
 PIN_SIZE(point_shadow_diagnostics, 40);
 
 PIN_SIZE(prepare_results, 16);

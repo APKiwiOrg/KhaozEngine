@@ -12,25 +12,6 @@
 namespace khaoz::render {
 namespace {
 
-using enum gfx::vertex_format;
-constexpr uint32_t face_bytes = sizeof(point_face_image);
-constexpr std::array colors{gfx::color_attachment{gfx::pixel_format::r32_float}};
-constexpr std::array streams{gfx::vertex_stream{64}, gfx::vertex_stream{128, 1}};
-constexpr std::array<gfx::vertex_attribute, 12> caster_attributes{{
-    {0, 0, float3},
-    {0, 12, float3},
-    {0, 24, float4},
-    {0, 40, float2},
-    {0, 48, float4},
-    {1, 0, float4},
-    {1, 16, float4},
-    {1, 32, float4},
-    {1, 48, float4},
-    {1, 64, float4},
-    {1, 80, float4},
-    {1, 96, float4},
-}};
-
 frame_vec4 atlas_parameters(const point_shadow_atlas& atlas) noexcept {
     return {1.0F / static_cast<float>(atlas.width()), 1.0F / static_cast<float>(atlas.height()),
             static_cast<float>(atlas.shape.rows), static_cast<float>(point_shadow_faces)};
@@ -38,15 +19,9 @@ frame_vec4 atlas_parameters(const point_shadow_atlas& atlas) noexcept {
 
 } // namespace
 
-khaoz_render_point_shadow_layout point_shadow_pass::configure(renderer_state& renderer,
+khaoz_render_point_shadow_layout point_shadow_pass::configure(renderer_state& renderer, frame_pipeline_cache& cache,
                                                               const khaoz_render_point_shadow_settings& settings) {
-    const auto previous = atlases_.layout();
-    const auto current = atlases_.configure(renderer, settings, history_);
-    if (previous.face_resolution != current.face_resolution || previous.base_rows != current.base_rows) {
-        previous_faces_.clear();
-        face_image_.clear();
-    }
-    return current;
+    return atlases_.configure(renderer, cache, settings, history_);
 }
 
 void point_shadow_pass::prepare(pass_context& context) {
@@ -63,49 +38,12 @@ void point_shadow_pass::prepare(pass_context& context) {
     prepare_receivers(frame);
     if (schedule_.rows().empty())
         return;
-    ensure_pipelines(context);
     prepare_draws(context);
 }
 
-void point_shadow_pass::ensure_pipelines(pass_context& context) {
-    if (caster_pipeline_ != nullptr)
-        return;
-    if (layout_.borrow().id() == 0) {
-        const auto stages = gfx::shader_stage::vertex | gfx::shader_stage::fragment;
-        layout_ = context.renderer.gpu.create_layout(
-            std::array{gfx::layout_element{gfx::resource_kind::uniform_buffer, stages, true}});
-    }
-    const auto format = gfx::pixel_format::d32_float_s8_uint;
-    const gfx::pipeline_desc caster{.streams = streams,
-                                    .attributes = caster_attributes,
-                                    .colors = colors,
-                                    .depth = gfx::depth_attachment{format, true, true, gfx::compare::less_equal}};
-    const gfx::pipeline_desc clear{.colors = colors,
-                                   .depth = gfx::depth_attachment{format, true, true, gfx::compare::always}};
-    clear_pipeline_ = &context.pipeline({"shadow.point-clear", {}}, clear, layout_.borrow());
-    caster_pipeline_ = &context.pipeline({"shadow.point", {}}, caster, layout_.borrow());
-}
-
 void point_shadow_pass::prepare_draws(pass_context& context) {
-    constexpr std::size_t capacity_limit = UINT32_MAX / face_bytes;
     const auto& rows = schedule_.rows();
-    if (rows.size() > capacity_limit / point_shadow_faces)
-        throw std::length_error("The point shadow face image exceeds the GPU buffer limit");
-    face_image_ = previous_faces_;
-    const auto count = rows.size() * point_shadow_faces;
-    if (face_image_.size() < count)
-        face_image_.resize(std::max(count, std::min(capacity_limit, face_image_.size() * 2)));
-
-    const auto bytes = static_cast<uint32_t>(face_image_.size() * face_bytes);
-    const auto gpu = context.renderer.gpu;
-    if (bytes > uniform_bytes_) {
-        auto buffer = gpu.create_buffer(bytes, gfx::buffer_usage::uniform);
-        auto set =
-            gpu.create_set(layout_.borrow(), std::array{gfx::resource_binding{buffer.borrow().id(), 0, face_bytes}});
-        face_set_ = std::move(set);
-        uniform_ = std::move(buffer);
-        uniform_bytes_ = bytes;
-    }
+    auto image = atlases_.faces().prepare(rows.size());
     spans_.clear();
     draw_rows_.clear();
     const auto& frame = context.frame;
@@ -116,7 +54,7 @@ void point_shadow_pass::prepare_draws(pass_context& context) {
         const auto offset = draw_rows_.size() * point_shadow_faces;
         for (uint32_t face = 0; face < point_shadow_faces; ++face) {
             const point_face_cell cell{face, row.row, atlas->shape.rows, atlas->shape.resolution};
-            face_image_[offset + face] = pack_point_shadow_face(
+            image[offset + face] = pack_point_shadow_face(
                 request.relative, cell, origin, frame.point_shadow.projection_scale, frame.images.point_lights.fused);
         }
         const auto first = spans_.size();
@@ -160,9 +98,11 @@ void point_shadow_pass::prepare_receivers(const prepared_frame& frame) {
 void point_shadow_pass::record(pass_context& context) {
     if (!schedule_.rows().empty()) {
         const auto& commands = context.commands;
-        commands.update_buffer(uniform_.borrow(), 0, std::as_bytes(std::span{face_image_}));
+        const auto& faces = atlases_.faces();
+        const auto bytes = std::as_bytes(faces.image());
+        commands.update_buffer(faces.buffer(), 0, bytes);
         record_atlas_rows(context);
-        context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES, std::as_bytes(std::span{face_image_}));
+        context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES, bytes);
         ++context.result.recorded_pass_count;
     }
     if (!lights_.empty()) {
@@ -179,6 +119,8 @@ void point_shadow_pass::record_atlas_rows(pass_context& context) {
     const auto& rows = schedule_.rows();
     const point_shadow_atlas* active = nullptr;
     uint32_t offset = 0;
+    const auto& pipelines = atlases_.pipelines();
+    const auto face_set = atlases_.faces().set();
     for (std::size_t index = 0; index < rows.size(); ++index) {
         const auto& row = rows[index];
         const auto* atlas = atlases_.get(row.transient);
@@ -196,24 +138,26 @@ void point_shadow_pass::record_atlas_rows(pass_context& context) {
         }
         const auto size = atlas->shape.resolution;
         const auto y = row.row * size;
-        commands.set_pipeline(clear_pipeline_->pipeline());
+        commands.set_pipeline(pipelines.clear());
         commands.set_scissor(0, {0, y, atlas->width(), size});
-        commands.set_resource_set(0, face_set_.borrow());
+        commands.set_resource_set(0, face_set);
         commands.draw(3);
+        ++context.result.recorded_draw_count;
 
         const auto& draw = draw_rows_[index];
-        for (uint32_t face = 0; face < point_shadow_faces; ++face, offset += face_bytes) {
+        for (uint32_t face = 0; face < point_shadow_faces; ++face, offset += point_shadow_face_ring::face_bytes) {
             if (draw.first_span == draw.end_span)
                 continue;
-            commands.set_pipeline(caster_pipeline_->pipeline());
+            commands.set_pipeline(pipelines.caster());
             commands.set_scissor(0, {face * size, y, size, size});
-            commands.set_resource_set(0, face_set_.borrow(), offset);
+            commands.set_resource_set(0, face_set, offset);
             commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
             for (std::size_t i = draw.first_span; i < draw.end_span; ++i) {
                 const auto& span = spans_[i];
                 commands.set_vertex_buffer(0, span.mesh.vertices);
                 commands.set_index_buffer(span.mesh.indices, span.mesh.index_format);
                 commands.draw_indexed(span.mesh.index_count, span.count, 0, 0, span.first);
+                ++context.result.recorded_draw_count;
                 ++schedule_.diagnostics.face_draws;
                 schedule_.diagnostics.transient_rigid_draws += static_cast<uint32_t>(row.transient);
             }
@@ -225,7 +169,7 @@ void point_shadow_pass::record_atlas_rows(pass_context& context) {
 void point_shadow_pass::publish() noexcept {
     history_ = schedule_.history();
     if (!schedule_.rows().empty()) {
-        previous_faces_.swap(face_image_);
+        atlases_.faces().publish();
         if (auto* base = atlases_.get(false))
             base->cleared = base_cleared_;
         if (auto* transient = atlases_.get(true))
@@ -233,11 +177,6 @@ void point_shadow_pass::publish() noexcept {
     }
 }
 
-void point_shadow_pass::abandon() noexcept {
-    face_set_.abandon();
-    uniform_.abandon();
-    layout_.abandon();
-    atlases_.abandon();
-}
+void point_shadow_pass::abandon() noexcept { atlases_.abandon(); }
 
 } // namespace khaoz::render

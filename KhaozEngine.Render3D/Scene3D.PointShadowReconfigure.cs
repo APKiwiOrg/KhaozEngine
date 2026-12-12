@@ -295,15 +295,22 @@ namespace KhaozEngine.Render3D
         {
             _failedPointShadowLayout = wanted;
             bool live = _pointShadowAtlas is not null;
-            string retained = live ? $"{PointShadowFaceResolution} by {PointShadowRows}" : "no point shadows";
-            string reason =
-                $"point-shadow atlas at {wanted.FaceResolution} by {wanted.Rows} refused ({what}). "
-                + $"Retaining {retained}.";
+            string reason = BasePointShadowRefusalReason(wanted, what, new(PointShadowFaceResolution, PointShadowRows));
             PublishResolvedPointShadows(live, true, reason);
             if (_pointShadowFailureLogged) return;
             _pointShadowFailureLogged = true;
             _shadowReconfigureLogger.Error(reason);
         }
+
+        static string BasePointShadowRefusalReason(PointShadowLayout wanted, string what, PointShadowLayout live)
+        {
+            string retained = live.Rows != 0 ? $"{live.FaceResolution} by {live.Rows}" : "no point shadows";
+            return $"point-shadow atlas at {wanted.FaceResolution} by {wanted.Rows} refused ({what}). "
+                + $"Retaining {retained}.";
+        }
+
+        const string PointShadowDefaultBindRefusal =
+            "point shadows were turned off but the receiver sets could not be rebuilt, so the atlas is still allocated.";
 
         /// <summary>Give the atlas back: unbind it to the 1x1 default, free it, and forget every row. The frame
         /// path is left with nothing to sample and nothing to schedule, which is the same state a scene that
@@ -329,9 +336,7 @@ namespace KhaozEngine.Render3D
                 // The receivers still hold the atlas, so it cannot be freed. Nothing samples it (the frame path
                 // clears the tail), but the memory stays until a rebind can be built.
                 _model.ClearPointShadowUniforms();
-                PublishResolvedPointShadows(false, true,
-                    "point shadows were turned off but the receiver sets could not be rebuilt, so the "
-                    + "atlas is still allocated.");
+                PublishResolvedPointShadows(false, true, PointShadowDefaultBindRefusal);
                 return;
             }
 

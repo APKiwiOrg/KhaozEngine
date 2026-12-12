@@ -2,7 +2,7 @@
 
 #include "asset_store.hpp"
 #include "frame_packers.hpp"
-#include "point_shadow_geometry.hpp"
+#include "point_caster_index.hpp"
 
 #include <cstdint>
 #include <span>
@@ -21,20 +21,21 @@ struct point_caster_span {
 class point_shadow_casters {
   public:
     void collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused);
-    void classify(point_shadow_request& request) const noexcept;
+    void classify(point_shadow_request& request);
     void append_spans(const point_shadow_shape& shape, point_caster_layer layer,
-                      std::vector<point_caster_span>& output) const;
+                      std::vector<point_caster_span>& output);
+    [[nodiscard]] uint64_t touch_tests() const noexcept { return index_.touch_tests(); }
 
   private:
     struct caster {
         mesh_view mesh;
         uint64_t mesh_key;
         uint32_t slot;
-        mesh_shadow_bounds bounds;
         rigid_shadow_source source;
     };
 
     std::vector<caster> casters_;
+    point_caster_index index_;
 };
 
 } // namespace khaoz::render

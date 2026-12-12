@@ -61,9 +61,11 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
     [MetalWindowFixtureFact]
     public Task CloseDrainReportsOrdinaryDeviceLoss() => Run("close-drain-loss");
 
-    internal static Task Run(string scenario, bool useFixture = true) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
+    internal static Task Run(string scenario) => Run(scenario, MetalWindowFixtureFactAttribute.Fixture);
+
+    static Task Run(string scenario, string? nativeLibrary) => NativeTestProcess.Run(typeof(MetalCandidateWindowFrameGpuTests).Assembly,
         new Dictionary<string, string?> { ["KE_METAL_FRAMES_IN_FLIGHT"] = "2", ["KE_WINDOW_PROVIDER"] = "silk" },
-        useFixture ? MetalWindowFixtureFactAttribute.Fixture : null, "metal-window-frame", scenario);
+        nativeLibrary, "metal-window-frame", scenario);
 
     internal static int MainScenario(string scenario)
     {

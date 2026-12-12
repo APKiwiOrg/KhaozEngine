@@ -87,15 +87,22 @@ sealed class MetalWindowScenarios(SmokeReceipt receipt, Action<string> checkpoin
         });
         checkpoint("release-and-retire-held-drawable");
         Require(retry is { Reason: MetalPresentationRefusal.CloseInconclusive, NativeOperation: "MTLCommandBuffer.presentCompletion" } &&
-            admissionClosed && !window.App.IsDisposed && host is { ViewLive: 1, LayerAttached: 1, Visible: 0 } &&
+            admissionClosed && !window.App.IsDisposed && host.HasLiveAttachment && host.Visible == 0 &&
             pending.Serial == held.Serial && pending.Drawable == held.Drawable && pending.Completed == 0,
             "Close must pause with admission stopped and with the host and layer still attached to the pending drawable.");
 
         window.Witness.ReleaseDrawable();
-        var retired = window.AwaitDrawable(held, frame => frame.Retired, "retire the exact held drawable");
-        receipt.Close.Add(new { Attempt = "retired", Drawable = retired, Host = window.Witness.Window });
+        CocoaWindowState retirementHost = default;
+        var retired = window.AwaitDrawable(held, frame =>
+        {
+            retirementHost = window.Witness.Window;
+            Require(retirementHost.HasLiveAttachment && !window.App.IsDisposed,
+                "The live Cocoa host or its layer attachment was lost before the held drawable retired.");
+            return frame.Retired;
+        }, "retire the exact held drawable");
+        receipt.Close.Add(new { Attempt = "retired", Drawable = retired, Host = retirementHost });
         checkpoint("retry-owner-dispose");
-        Require(window.Witness.Window.LayerAttached != 0, "The layer detached before owner retry.");
+        Require(window.Witness.Window.HasLiveAttachment, "The live Cocoa attachment was lost before owner retry.");
         int attempts = window.FinishClose();
         var closed = window.Witness.Window;
         receipt.Close.Add(new { Attempt = "owner-retry", Outcome = "definitive", Attempts = attempts, Host = closed });
@@ -105,9 +112,19 @@ sealed class MetalWindowScenarios(SmokeReceipt receipt, Action<string> checkpoin
     void CloseControl(MetalWindow window, CocoaDrawableState held)
     {
         window.App.Dispose();
+        bool admissionClosed = false;
+        try { window.Device.Present(); }
+        catch (ObjectDisposedException) { admissionClosed = true; }
+        var drain = window.Witness.ControlDrain;
+        var closed = window.Witness.Window;
+        receipt.Close.Add(new { Attempt = "owner-dispose", Outcome = "definitive", AdmissionClosed = admissionClosed,
+            Drain = drain, Host = closed });
+        checkpoint("control-drained-held-drawable");
+        Require(drain.KeptHostThrough(held), "The blocking control drain did not keep the live host and layer through the held present.");
+        Require(window.App.IsDisposed && admissionClosed && closed.Visible == 0 && closed.LayerAttached != 0,
+            "Control disposal did not stop admission, close the window and leave the view's layer installed.");
         var retired = window.AwaitDrawable(held, frame => frame.Retired, "retire the control drawable", pumpWindow: false);
-        receipt.Close.Add(new { Attempt = "owner-dispose", Outcome = "definitive", Drawable = retired, Host = window.Witness.Window });
-        Require(window.App.IsDisposed && retired.DrainReleased != 0, "The control did not drain the held present on close.");
+        receipt.Close.Add(new { Attempt = "retired", Drawable = retired, Host = closed });
     }
 
     FrameObservation Capture(MetalWindow window, string phase, Color color, string rgba)

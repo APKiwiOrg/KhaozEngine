@@ -8,7 +8,7 @@
 
 struct window_state {
     double point_width, point_height, scale, layer_width, layer_height;
-    uint32_t view_live, layer_attached, visible;
+    uint32_t view_live, layer_attached, visible, close_started;
 };
 
 struct drawable_state {
@@ -17,12 +17,19 @@ struct drawable_state {
     uint32_t called, held, completed, drain_released, alive;
 };
 
+struct control_drain {
+    window_state before, after;
+    uint64_t serial, drawable;
+    uint32_t outstanding, queue_completed;
+};
+
 @interface SmokeDrawable : NSObject {
   @public
     __weak id<CAMetalDrawable> drawable;
     id<MTLSharedEvent> hold;
     id<MTLCommandQueue> queue;
     drawable_state state;
+    control_drain drain;
     std::atomic<bool> called, completed;
 }
 @end
@@ -35,9 +42,11 @@ struct drawable_state {
     NSWindow* host;
     NSView* view;
     CAMetalLayer* layer;
+    id close_observer;
     SmokeDrawable* latest;
     uint64_t serial;
     bool release_on_wait;
+    bool close_started;
 }
 @end
 
@@ -50,6 +59,14 @@ Method next_method, present_method, wait_method;
 id<CAMetalDrawable> (*original_next)(CAMetalLayer*, SEL);
 void (*original_present)(id<MTLCommandBuffer>, SEL, id<MTLDrawable>);
 void (*original_wait)(id<MTLCommandBuffer>, SEL);
+
+window_state read_window(SmokeWindow* watch) {
+    const auto points = watch->view.bounds.size;
+    const auto pixels = watch->layer.drawableSize;
+    return {points.width, points.height, watch->host.backingScaleFactor, pixels.width, pixels.height,
+            watch->view.window == watch->host && watch->host.contentView == watch->view,
+            watch->view.layer == watch->layer, watch->host.visible, watch->close_started};
+}
 
 id<CAMetalDrawable> observe_next(CAMetalLayer* layer, SEL selector) {
     id<CAMetalDrawable> actual = original_next(layer, selector);
@@ -86,11 +103,23 @@ void observe_present(id<MTLCommandBuffer> buffer, SEL selector, id<MTLDrawable> 
 
 void observe_wait(id<MTLCommandBuffer> buffer, SEL selector) {
     SmokeDrawable* frame = ![NSThread isMainThread] || watched == nil ? nil : watched->latest;
-    if (frame != nil && watched->release_on_wait && frame->state.held && buffer.commandQueue == frame->queue) {
-        frame->state.drain_released = 1;
-        frame->hold.signaledValue = 1;
+    if (frame == nil || !watched->release_on_wait || !frame->state.held || frame->state.drain_released ||
+        buffer.commandQueue != frame->queue) {
+        original_wait(buffer, selector);
+        return;
     }
+
+    SmokeWindow* window = watched;
+    frame->drain.before = read_window(window);
+    frame->drain.serial = frame->state.serial;
+    frame->drain.drawable = frame->state.drawable;
+    frame->drain.outstanding = frame->hold.signaledValue == 0 &&
+        !frame->completed.load(std::memory_order_acquire) && !frame->called.load(std::memory_order_acquire);
+    frame->state.drain_released = 1;
+    frame->hold.signaledValue = 1;
     original_wait(buffer, selector);
+    frame->drain.after = read_window(window);
+    frame->drain.queue_completed = buffer.status == MTLCommandBufferStatusCompleted;
 }
 
 void restore_hooks() {
@@ -119,6 +148,16 @@ void* smoke_watch_window(void* handle) {
         watched->host = host;
         watched->view = view;
         watched->layer = layer;
+        __weak SmokeWindow* closing = watched;
+        watched->close_observer =
+            [NSNotificationCenter.defaultCenter addObserverForName:NSWindowWillCloseNotification
+                                                           object:host
+                                                            queue:nil
+                                                       usingBlock:^(NSNotification*) {
+                SmokeWindow* window = closing;
+                if (window != nil)
+                    window->close_started = true;
+            }];
         // Keep the stock attachment and forward the real drawable through the same Metal API.
         original_next = reinterpret_cast<decltype(original_next)>(method_getImplementation(next_method));
         method_setImplementation(next_method, reinterpret_cast<IMP>(observe_next));
@@ -131,18 +170,19 @@ void smoke_unwatch_window(void* handle) {
         SmokeWindow* watch = (__bridge_transfer SmokeWindow*)handle;
         if (watch->latest != nil)
             watch->latest->hold.signaledValue = 1;
+        [NSNotificationCenter.defaultCenter removeObserver:watch->close_observer];
         restore_hooks();
         watched = nil;
     }
 }
 
 void smoke_read_window(void* handle, window_state* out) {
-    auto* watch = (__bridge SmokeWindow*)handle;
-    const auto points = watch->view.bounds.size;
-    const auto pixels = watch->layer.drawableSize;
-    *out = {points.width, points.height, watch->host.backingScaleFactor, pixels.width, pixels.height,
-            watch->view.window == watch->host && watch->host.contentView == watch->view,
-            watch->view.layer == watch->layer, watch->host.visible};
+    *out = read_window((__bridge SmokeWindow*)handle);
+}
+
+void smoke_read_control_drain(void* handle, control_drain* out) {
+    SmokeDrawable* frame = ((__bridge SmokeWindow*)handle)->latest;
+    *out = frame == nil ? control_drain{} : frame->drain;
 }
 
 const char* smoke_device_class(void* handle) {

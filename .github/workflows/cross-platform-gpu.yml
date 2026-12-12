@@ -674,7 +674,7 @@ jobs:
         id: tools
         shell: bash
         run: python3 -B native/scripts/install-build-tools.py osx-arm64 "$RUNNER_TEMP/native-build-tools" >> "$GITHUB_OUTPUT"
-      - name: Build the Apple GPU fixture
+      - name: Build the Apple GPU library and fixture
         env:
           CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
           NINJA_EXE: ${{ steps.tools.outputs.ninja }}
@@ -682,11 +682,15 @@ jobs:
         run: |
           "$CMAKE_EXE" -S native -B "$RUNNER_TEMP/metal-window-fixture" --preset macos-arm64 \
             -DBUILD_TESTING=ON -DKHAOZ_NATIVE_DOMAINS=gpu -DCMAKE_MAKE_PROGRAM="$NINJA_EXE"
-          "$CMAKE_EXE" --build "$RUNNER_TEMP/metal-window-fixture" --target khaoz_gpu_window_fixture --parallel 3
+          "$CMAKE_EXE" --build "$RUNNER_TEMP/metal-window-fixture" --target khaoz_native khaoz_gpu_window_fixture --parallel 3
+          python3 -B native/scripts/check-native-abi.py --binary osx-arm64 \
+            "$RUNNER_TEMP/metal-window-fixture/libkhaoz_native.dylib" --domains gpu
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: metal-cocoa-test-fixture
-          path: ${{ runner.temp }}/metal-window-fixture/libkhaoz_gpu_window_fixture.dylib
+          path: |
+            ${{ runner.temp }}/metal-window-fixture/libkhaoz_native.dylib
+            ${{ runner.temp }}/metal-window-fixture/libkhaoz_gpu_window_fixture.dylib
           if-no-files-found: error
           retention-days: 1
 
@@ -1110,6 +1114,7 @@ jobs:
           KE_GPU_TESTS: '1'
           KE_METAL_REQUIRED: '1'
           KE_METAL_TEST_PROVIDER: candidate
+          KE_METAL_WINDOW_PRODUCT_LIBRARY: ${{ runner.temp }}/metal-window-fixture/libkhaoz_native.dylib
           KE_METAL_WINDOW_FIXTURE_LIBRARY: ${{ runner.temp }}/metal-window-fixture/libkhaoz_gpu_window_fixture.dylib
           MTL_DEBUG_LAYER: '1'
         shell: bash
@@ -1117,6 +1122,7 @@ jobs:
           directory="$RUNNER_TEMP/metal-window-contracts"
           filter=$(jq -er '[.window_qualification[] | "FullyQualifiedName=" + .] | join("|")' scripts/metal-suite-roster.json)
           test -n "$filter"
+          test -f "$KE_METAL_WINDOW_PRODUCT_LIBRARY"
           test -f "$KE_METAL_WINDOW_FIXTURE_LIBRARY"
           dotnet test KhaozEngine.Render.Tests -c Release --no-build --filter "$filter" \
             --logger 'trx;LogFileName=metal-window-contracts.trx' --results-directory "$directory"

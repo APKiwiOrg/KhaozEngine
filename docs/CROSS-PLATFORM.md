@@ -645,8 +645,9 @@ render completion from present-buffer completion. A separate retirement gate hol
 drawable past both completions and lets a newer drawable retire across a resize. The rows also compare exact split and unsplit
 bytes, apply coalesced resize and VSync while an old present is in flight, and resize a real
 AppWindow. On the hosted Metal full suite, both legs run the Cocoa window contracts in separate
-candidate processes. The public entry point opens a borrowed Cocoa window against the staged
-product binary. The hidden stock AppWindow starts at its open-time backing pixels, forwards
+candidate processes. The public entry point opens a borrowed Cocoa window against a GPU product
+binary built alongside the window fixture, independently of the hosted physics stage. The hidden
+stock AppWindow starts at its open-time backing pixels, forwards
 the Silk framebuffer resize, advances the presentation sequence and reads back the resized
 fallback texture through the fixture. The standalone roster requires both results on each leg.
 
@@ -684,8 +685,9 @@ the window when a connected display has a different backing scale.
   candidate, the first dispose refuses new work and leaves the hidden Cocoa host and its layer
   connected while retirement is pending. Release the hold through the probe, witness matching
   retirement, retry on AppKit main, and verify that the engine-created layer detached. The
-  Objective-C control records its blocking drain for comparison. A fresh window must display
-  and capture a new frame.
+  Objective-C control records the live attached host at entry to its blocking queue drain and
+  after it completes, then verifies that disposal refuses a present and leaves the view's layer
+  installed. A fresh window must display and capture a new frame.
 - A pass requires exit zero and a complete JSON receipt with the requested provider, loaded
   library digest and ABI, GPU registry ID, and Metal debug device. Keep the console output with
   the receipt for API validation. An aborted or timed-out run leaves the last failed checkpoint.

@@ -5,7 +5,18 @@ namespace KhaozEngine.Probes.MetalWindow;
 
 [StructLayout(LayoutKind.Sequential)]
 readonly record struct CocoaWindowState(double PointWidth, double PointHeight, double Scale,
-    double LayerWidth, double LayerHeight, uint ViewLive, uint LayerAttached, uint Visible);
+    double LayerWidth, double LayerHeight, uint ViewLive, uint LayerAttached, uint Visible, uint CloseStarted)
+{
+    internal bool HasLiveAttachment => ViewLive != 0 && LayerAttached != 0 && CloseStarted == 0;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+readonly record struct CocoaControlDrain(CocoaWindowState Before, CocoaWindowState After, ulong Serial, ulong Drawable,
+    uint Outstanding, uint QueueCompleted)
+{
+    internal bool KeptHostThrough(CocoaDrawableState held) => Serial == held.Serial && Drawable == held.Drawable &&
+        Outstanding != 0 && QueueCompleted != 0 && Before.HasLiveAttachment && After.HasLiveAttachment;
+}
 
 [StructLayout(LayoutKind.Sequential)]
 readonly record struct CocoaDrawableState(ulong Serial, ulong Drawable, ulong ReportedDrawable, ulong Width, ulong Height,
@@ -27,6 +38,7 @@ sealed partial class CocoaWindowWitness : IDisposable
 
     internal CocoaWindowState Window { get { ReadWindow(_handle, out var state); return state; } }
     internal CocoaDrawableState Drawable { get { ReadDrawable(_handle, out var state); return state; } }
+    internal CocoaControlDrain ControlDrain { get { ReadControlDrain(_handle, out var state); return state; } }
     internal ulong RegistryId => DeviceId(_handle);
     internal string? DeviceClass => Marshal.PtrToStringUTF8(DeviceClassName(_handle));
     internal void ClearDrawable() => ClearDrawable(_handle);
@@ -48,6 +60,9 @@ sealed partial class CocoaWindowWitness : IDisposable
 
     [LibraryImport(Library, EntryPoint = "smoke_read_drawable")]
     private static partial void ReadDrawable(nint handle, out CocoaDrawableState state);
+
+    [LibraryImport(Library, EntryPoint = "smoke_read_control_drain")]
+    private static partial void ReadControlDrain(nint handle, out CocoaControlDrain state);
 
     [LibraryImport(Library, EntryPoint = "smoke_device_id")]
     private static partial ulong DeviceId(nint handle);

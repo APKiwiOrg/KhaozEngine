@@ -1104,14 +1104,9 @@ option. The extra source store is paid only by callers requesting preservation, 
 scene-colour snapshot. Calls with `preserveSource: false` use the default store action. The resolve remains a
 standalone encoder, independent of any future folded-resolve optimization.
 
-**A resolve ends the render pass you have open, and it does not flush a clear-only one.** It is the only
-recorded command here that needs its own end, because it opens a render encoder of its own and every other
-command that interrupts a pass opens a different encoder kind. So a resolve issued mid-pass costs a pass
-boundary, which discards the pipeline state, every argument-table entry, the viewport, the scissor and every
-vertex stream, and the next draw pays a full re-activation. What it does NOT do is force out a pass that
-collected clears and saw no draw: those clears stay owed until a draw, a framebuffer change or `End`, so
-clearing a target and resolving it with nothing drawn resolves its PRE-CLEAR contents. That is the deleted
-Veldrid Metal backend's behaviour reproduced rather than smoothed.
+**A resolve finishes the current render pass before opening its resolve encoder.** Clears recorded earlier
+apply before the resolve, including in a pass with no draws. A resolve issued mid-pass discards the encoder's
+pipeline state, argument tables, viewport, scissor and vertex streams. The next draw re-emits that state.
 
 **`CopyBuffer` requires both offsets to be multiples of four, and refuses by name when they are not.** macOS
 requires that of the underlying copy. The SIZE is padded up for you, which lands inside the destination's own

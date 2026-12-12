@@ -182,7 +182,7 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
             recipe, witness, witness.LayoutSha256.Sha256!, GpuBackendKind.Direct3D11Native));
     }
 
-    sealed class ReflectionApi : ID3D11ShaderReflectionApi
+    sealed class ReflectionApi : ID3D11ShaderReflectionApi // gitleaks:allow The match is a shader reflection interface name.
     {
         public D3D11ShaderReflection Read(ReadOnlySpan<byte> dxbc, int maximumCreatorUtf8Bytes) => new("synthetic compiler observation", []);
     }

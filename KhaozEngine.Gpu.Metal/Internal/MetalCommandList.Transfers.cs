@@ -8,20 +8,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// THE TRANSFER FAMILY: buffer copies, texture copies, mip generation and the multisample resolve. Work
     /// breakdown row 14 (https://github.com/APKiwiOrg/KhaozEngine/issues/580).
     ///
-    /// <para><b>FOUR OF THE FIVE OPEN A BLIT ENCODER AND GET M-A5 FOR FREE. THE RESOLVE DOES NOT, AND IT IS THE
-    /// ONE MEMBER THAT ENDS THE OPEN PASS ITSELF.</b> A blit is a DIFFERENT kind from the one a draw uses, so
-    /// <see cref="MetalEncoderScope.EnsureBlitEncoder"/> ends whatever is open on the way and the invariant is the
-    /// scope's rather than a line repeated in four places. The texture copies also flush a pending clear first,
-    /// through <see cref="EnsureCopyEncoder"/>, which calls <see cref="MetalRenderPassSchedule.EndPass"/> before
-    /// the blit, so a copy always sees a clear recorded before it. The buffer copy touches no attachment and does
-    /// not. Mip generation does not yet, tracked in https://github.com/APKiwiOrg/KhaozEngine/issues/1432. The
-    /// resolve opens a RENDER encoder, which is the SAME kind
-    /// a draw uses, so <see cref="MetalEncoderScope.EnsureRenderEncoder"/> short-circuits on an open pass and hands
-    /// the caller's own scene encoder straight back with the resolve descriptor unused. Row 12's comment said "a
-    /// resolve opens a blit one" and it was wrong. So <see cref="ResolveTexture(IGpuTexture, IGpuTexture)"/> calls
-    /// <see cref="MetalEncoderScope.EnsureNoEncoder"/> itself, first, and the incumbent did the same thing for
-    /// the same reason (<c>ResolveTextureCore</c> is <c>EnsureNoBlitEncoder</c> then <c>EnsureNoRenderPass</c>
-    /// then a DIRECT encoder creation).</para>
+    /// <para>Texture copies and resolves finish the scheduled pass so earlier clears apply before the transfer.</para>
     ///
     /// <para><b>THE ARITHMETIC IS NOT HERE.</b> Which of the four staging cases a copy is, which subresource each
     /// side names and what byte offsets and pitches the staging side supplies are
@@ -193,45 +180,6 @@ namespace KhaozEngine.Gpu.Metal.Internal
         }
 
         /// <inheritdoc/>
-        /// <remarks>
-        /// M-C4's STANDALONE RESOLVE ENCODER, reproduced from the incumbent's <c>ResolveTextureCore</c>: an EMPTY
-        /// render pass whose one colour attachment is the MSAA source at <c>loadAction = Load</c> and
-        /// <c>storeAction = MultisampleResolve</c>, with the destination as its resolve texture, opened at mip 0
-        /// layer 0 and immediately ended.
-        /// <para>
-        /// IT DESTROYS THE SOURCE'S CONTENTS, which the incumbent's own TODO says and which diverges from what
-        /// <c>ResolveSubresource</c> and <c>vkCmdResolveImage</c> do. It is reproduced anyway: the engine's MSAA
-        /// sources are re-cleared at the start of the next frame's pass, discarding is the bandwidth-correct
-        /// answer on this architecture, and it is what <c>scene3d_hdr_msaa</c> was baked under. The divergence is
-        /// documented in the package README so a consumer that ever needs the source preserved finds a property
-        /// rather than a surprise.
-        /// </para>
-        /// <para>
-        /// FOLDING THE RESOLVE INTO THE PRODUCING PASS'S STORE ACTION IS THE METAL-NATIVE ANSWER AND IT IS NOT
-        /// TAKEN HERE (https://github.com/APKiwiOrg/KhaozEngine/issues/596). It removes a whole encoder and it
-        /// changes what a producing pass writes out, which would make gate 1's golden A/B unreadable in the same
-        /// phase as M-A2's rendering change.
-        /// </para>
-        /// <para>
-        /// IT OPENS A RENDER ENCODER OUTSIDE <see cref="MetalRenderPassSchedule"/>, WHICH IS THE ONE PLACE IN THE
-        /// BACKEND THAT DOES, and the schedule's own invariant survives it because the encoder is opened and
-        /// ended inside this call. That invariant (a pass is never both OPEN and owed a clear) is only ever read
-        /// at <c>EndPass</c>, and by the time control returns here nothing is open at all, so no caller can
-        /// observe the intermediate state.
-        /// </para>
-        /// <para>
-        /// AND IT ENDS THE OPEN PASS ITSELF, WHICH IS THE ONE PLACE IN THIS FILE THAT HAS TO. See the type
-        /// remarks: a resolve opens the SAME encoder kind a draw uses, so the scope's Ensure would short-circuit
-        /// on an open pass, hand the caller's scene encoder back and DISCARD the resolve descriptor, and the
-        /// <c>MultisampleResolve</c> store action would never be set on anything. Nothing about that failure is
-        /// loud: the pass ends normally, the buffer completes with a nil error, and the destination keeps whatever
-        /// it held. <see cref="MetalEncoderScope.EnsureNoEncoder"/> is the parity-correct call rather than
-        /// <c>EndPass</c>: the incumbent's <c>ResolveTextureCore</c> calls plain <c>EnsureNoRenderPass</c> and
-        /// leaves a clear-only pass's pending clears OWED across the resolve, and the resolve keeps that behaviour
-        /// on purpose. The texture copies differ: they flush a pending clear through <see cref="EnsureCopyEncoder"/>
-        /// before their blit.
-        /// </para>
-        /// </remarks>
         public void ResolveTexture(IGpuTexture src, IGpuTexture dst) => ResolveTexture(src, dst, preserveSource: false);
 
         /// <summary>Resolve with an explicit store of the multisampled source when subsequent draws need it.</summary>
@@ -249,28 +197,16 @@ namespace KhaozEngine.Gpu.Metal.Internal
             StandaloneResolvePass(source.Handle.Handle, destination.Handle.Handle, preserveSource);
         }
 
-        /// <summary>
-        /// THE RESOLVE'S ENCODER SEQUENCE, with the two textures already resolved to handles and every refusal
-        /// already spent. Called by <see cref="ResolveTexture(IGpuTexture, IGpuTexture)"/> and, for the reason
-        /// <c>MetalTransferPathTests</c> records in full, by the device-free row that asserts the end-first
-        /// ordering: a <see cref="MetalTexture"/> has a private constructor and one factory that takes an
-        /// <c>MTLDevice</c>, so the public member cannot be driven off a device at all, and the ordering it
-        /// depends on is a decision rather than a driver call.
-        /// </summary>
-        /// <param name="sourceTexture">The multisampled <c>MTLTexture</c> the pass loads and resolves out of.
-        /// </param>
-        /// <param name="destinationTexture">The single-sample <c>MTLTexture</c> named as the resolve target.
-        /// </param>
-        /// <param name="preserveSource">Store the source samples as well as resolving when true.</param>
+        /// <summary>Resolves through a fresh render encoder after applying queued clears.</summary>
         internal void StandaloneResolvePass(IntPtr sourceTexture, IntPtr destinationTexture, bool preserveSource = false)
         {
             // M-N5's one pool, here rather than on ResolveTexture so the device-free row that drives this member
             // directly takes the same shape. See the type remarks.
             using ObjCAutoreleasePool pool = ObjCAutoreleasePool.Enter();
 
-            // END WHATEVER IS OPEN BEFORE THE DESCRIPTOR IS EVEN BUILT, which is the incumbent's own order and the
-            // half the scope cannot do for this member. Plain EnsureNoEncoder, not EndPass: see the remarks above.
+            FinishRenderPassForTransfer();
             _encoders.EnsureNoEncoder();
+            if (_passes.HasPendingClears) return;
 
             IntPtr descriptor = _render.CreateResolveDescriptor(sourceTexture, destinationTexture, preserveSource);
             if (descriptor == IntPtr.Zero) return;
@@ -305,9 +241,14 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// <returns>The blit encoder, or <see cref="IntPtr.Zero"/> when the buffer would not make one.</returns>
         internal IntPtr EnsureCopyEncoder()
         {
+            FinishRenderPassForTransfer();
+            return _encoders.EnsureBlitEncoder();
+        }
+
+        void FinishRenderPassForTransfer()
+        {
             if (_passes.HasPendingClears) ResolveDeferredDrawable();
             _passes.EndPass();
-            return _encoders.EnsureBlitEncoder();
         }
 
         // ONE REGION, IN WHICHEVER OF THE FOUR SHAPES THIS PAIR IS. The staging side supplies the buffer terms out

@@ -321,9 +321,18 @@ def attempt_jobs(run):
 
 
 def jobs_in_attempt(run_id, attempt, head_sha):
-    listing = github_object(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
-    if listing["total_count"] != len(listing["jobs"]):
-        raise ValueError("Product CI job listing is incomplete")
+    endpoint = f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
+    # While a run is still adding jobs GitHub can count a job before it lists it, so re-read briefly.
+    for delay in (*GITHUB_RETRY_DELAYS, None):
+        listing = github_object(endpoint)
+        if listing["total_count"] == len(listing["jobs"]):
+            break
+        if delay is None or GITHUB.retry_seconds <= delay:
+            raise ValueError("Product CI job listing is incomplete")
+        print(f"native-stage: re-reading {endpoint} in {delay}s: {len(listing['jobs'])} of "
+              f"{listing['total_count']} jobs listed", file=sys.stderr)
+        sleep(delay)
+        GITHUB.retry_seconds -= delay
     expected = {"run_id": run_id, "run_attempt": attempt, "head_sha": head_sha}
     if any(not all(job.get(key) == value for key, value in expected.items())
            or type(job.get("id")) is not int or job["id"] <= 0 for job in listing["jobs"]):

@@ -1,3 +1,4 @@
+#include "doctest_shared_ptr.hpp"
 #include "khaoz/khaoz_worldstore.h"
 #include "khaoz/worlddata/read.hpp"
 #include "worlddata/store/document.hpp"
@@ -12,6 +13,16 @@
 #include <latch>
 #include <memory>
 #include <thread>
+
+namespace khaoz::worlddata {
+
+struct product_cache_test_access {
+    static bool has_int_history(const product_cache& cache, product_key key) {
+        return cache.products_.contains({key, std::type_index(typeid(int))});
+    }
+};
+
+} // namespace khaoz::worlddata
 
 namespace {
 
@@ -325,6 +336,120 @@ TEST_SUITE("worldstore") {
         constexpr std::array extended_fallback{neighbour, unrelated};
         CHECK(cache.get_or_build<int>(test_product, extended_fallback, *v5, read_neighbour).get() !=
               retained_fallback.get());
+    }
+
+    TEST_CASE("ProductBuilderCanReadWarmHistoryOfItsOwnKey") {
+        document doc;
+        product_cache cache;
+        constexpr std::array inputs{center};
+        doc.draft<sample_block>(center, change_cause::edit).value = 7;
+        const auto previous = doc.publish();
+        const auto build = [](const version& source) {
+            return std::make_shared<const int>(static_cast<const sample_block&>(*source.find(center)).value);
+        };
+        const auto warm = cache.get_or_build<int>(test_product, inputs, *previous, build);
+        doc.draft<sample_block>(center, change_cause::edit).value = 13;
+        const auto current = doc.publish();
+
+        const auto result = cache.get_or_build<int>(test_product, inputs, *current, [&](const version& source) {
+            const auto historical = cache.get_or_build<int>(test_product, inputs, *previous, build);
+            CHECK(historical == warm);
+            return std::make_shared<const int>(*historical + *build(source));
+        });
+        REQUIRE(result.get() != nullptr);
+        CHECK(*result == 20);
+    }
+
+    TEST_CASE("LazyBuilderCannotRewriteItsInputStamp") {
+        document doc;
+        product_cache cache;
+        const auto initial = doc.lease_current();
+        doc.draft<sample_block>(center, change_cause::edit).value = 1;
+        const auto edited = doc.publish();
+        const auto load = [] { return std::vector{center}; };
+
+        const auto current =
+            cache.get_or_build<int>(test_product, 1, *edited, load, [](const version& source, auto&& stamp) {
+                const auto input_generation = stamp;
+                stamp = 0;
+                CHECK(input_generation == source.generation());
+                return std::make_shared<const int>(sample_at(source, center).value);
+            });
+        const auto build = [](const version& source, uint64_t) {
+            return std::make_shared<const int>(static_cast<int>(source.generation()));
+        };
+        REQUIRE(current);
+        CHECK(cache.get_or_build<int>(test_product, 1, *edited, load, build) == current);
+        const auto historical = cache.get_or_build<int>(test_product, 1, *initial, load, build);
+        REQUIRE(historical);
+        CHECK(*historical == 0);
+    }
+
+    TEST_CASE("DocumentsSharingAKeyAndInputListKeepSeparateProducts") {
+        document first_doc;
+        document second_doc;
+        product_cache cache;
+        constexpr std::array inputs{center};
+        first_doc.draft<sample_block>(center, change_cause::edit).value = 3;
+        second_doc.draft<sample_block>(center, change_cause::edit).value = 5;
+        const auto first = first_doc.publish();
+        const auto second = second_doc.publish();
+        REQUIRE(product_generation(inputs, *first) == product_generation(inputs, *second));
+        const auto build = [](const version& source) {
+            return std::make_shared<const int>(sample_at(source, center).value);
+        };
+        const auto load = [&] { return std::vector(inputs.begin(), inputs.end()); };
+        const auto build_lazy = [&](const version& source, uint64_t) { return build(source); };
+        std::array<std::shared_ptr<const int>, 2> listed;
+        std::array<std::shared_ptr<const int>, 2> discovered;
+        const std::array snapshots{first.get(), second.get()};
+        for (std::size_t i = 0; i < snapshots.size(); ++i) {
+            listed[i] = cache.get_or_build<int>(test_product, inputs, *snapshots[i], build);
+            discovered[i] = cache.get_or_build<int>(test_product, 1, *snapshots[i], load, build_lazy);
+        }
+        REQUIRE(listed[0]);
+        REQUIRE(listed[1]);
+        REQUIRE(discovered[0]);
+        REQUIRE(discovered[1]);
+        CHECK(*listed[0] == 3);
+        CHECK(*listed[1] == 5);
+        CHECK(*discovered[0] == 3);
+        CHECK(*discovered[1] == 5);
+        for (std::size_t i = 0; i < snapshots.size(); ++i) {
+            CHECK(cache.get_or_build<int>(test_product, inputs, *snapshots[i], build) == listed[i]);
+            CHECK(cache.get_or_build<int>(test_product, 1, *snapshots[i], load, build_lazy) == discovered[i]);
+        }
+    }
+
+    TEST_CASE("FailedFirstProductBuildLeavesNoHistoryAndCanRetry") {
+        document doc;
+        product_cache cache;
+        constexpr std::array inputs{center};
+        const auto snapshot = doc.lease_current();
+
+        SUBCASE("No product") {
+            const auto empty = cache.get_or_build<int>(test_product, inputs, *snapshot,
+                                                       [](const version&) { return std::shared_ptr<const int>{}; });
+            CHECK(empty.get() == nullptr);
+        }
+        SUBCASE("Input collection fails before builder entry") {
+            CHECK_THROWS_AS(cache.get_or_build<int>(
+                                test_product, 0, *snapshot, []() -> std::vector<block_key> { throw std::bad_alloc{}; },
+                                [](const version&, uint64_t) { return std::make_shared<const int>(7); }),
+                            std::bad_alloc);
+        }
+        SUBCASE("Builder throws") {
+            CHECK_THROWS_AS(
+                cache.get_or_build<int>(test_product, inputs, *snapshot,
+                                        [](const version&) -> std::shared_ptr<const int> { throw std::bad_alloc{}; }),
+                std::bad_alloc);
+        }
+
+        CHECK_FALSE(product_cache_test_access::has_int_history(cache, test_product));
+        const auto retry = cache.get_or_build<int>(test_product, inputs, *snapshot,
+                                                   [](const version&) { return std::make_shared<const int>(7); });
+        REQUIRE(retry.get() != nullptr);
+        CHECK(*retry == 7);
     }
 
     TEST_CASE("DestroyingCacheReleasesProductsWhileVersionsLive") {

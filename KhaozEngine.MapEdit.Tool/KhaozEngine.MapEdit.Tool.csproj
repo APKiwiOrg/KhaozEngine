@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <PackAsTool>true</PackAsTool>
+    <KhaozStageNativeAssets>true</KhaozStageNativeAssets>
     <ToolCommandName>ke-mapedit</ToolCommandName>
     <PackageId>KhaozEngine.MapEdit.Tool</PackageId>
     <RootNamespace>KhaozEngine.MapEdit</RootNamespace>

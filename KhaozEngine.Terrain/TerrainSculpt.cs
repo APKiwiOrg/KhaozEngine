@@ -1,3 +1,4 @@
+using static KhaozEngine.Native.Interop.KhaozNative;
 using System;
 using System.Collections.Generic;
 
@@ -17,7 +18,7 @@ public sealed class TerrainSculpt
     public const int TileSize = 32;
 
     readonly float _cellSize;
-    readonly Dictionary<long, float[]> _tiles;
+    readonly Dictionary<long, float[]?> _tiles;
 
     /// <summary>Builds a sculpt from its cell size and tiles. Each tile's delta array is referenced, not
     /// copied, so treat it as owned by the sculpt afterwards. A later tile at the same coordinate
@@ -29,12 +30,12 @@ public sealed class TerrainSculpt
             throw new ArgumentOutOfRangeException(nameof(cellSize), cellSize, "sculpt cell size must be positive and finite.");
         ArgumentNullException.ThrowIfNull(tiles);
         _cellSize = cellSize;
-        _tiles = new Dictionary<long, float[]>();
+        _tiles = new Dictionary<long, float[]?>();
         foreach (TerrainSculptTile t in tiles)
             _tiles[Key(t.TileX, t.TileZ)] = t.Deltas;
     }
 
-    TerrainSculpt(float cellSize, Dictionary<long, float[]> tiles)
+    TerrainSculpt(float cellSize, Dictionary<long, float[]?> tiles)
     {
         _cellSize = cellSize;
         _tiles = tiles;
@@ -55,7 +56,7 @@ public sealed class TerrainSculpt
     /// ignored.</param>
     public TerrainSculpt With(IEnumerable<TerrainSculptTile>? add, IEnumerable<(int TileX, int TileZ)>? remove)
     {
-        var tiles = new Dictionary<long, float[]>(_tiles);
+        var tiles = new Dictionary<long, float[]?>(_tiles);
         if (remove is not null)
             foreach ((int tileX, int tileZ) in remove) tiles.Remove(Key(tileX, tileZ));
         if (add is not null)
@@ -71,6 +72,10 @@ public sealed class TerrainSculpt
 
     /// <summary>Number of stored delta tiles.</summary>
     public int TileCount => _tiles.Count;
+
+    internal IReadOnlyDictionary<long, float[]?> Tiles => _tiles;
+
+    internal bool HasUninitializedTiles => _tiles.ContainsValue(null);
 
     /// <summary>The authored height delta (meters) at a world point, bilinearly interpolated between the
     /// four surrounding cell centers. 0 where no tile covers a corner, so an unsculpted region reads 0.</summary>
@@ -88,11 +93,12 @@ public sealed class TerrainSculpt
             // All four corners share a tile. Resolve it once without retaining mutable sampler state.
             if (_tiles.TryGetValue(Key(tileX, tileZ), out float[]? deltas))
             {
+                float[] values = deltas ?? throw new NullReferenceException();
                 int index = localZ * TileSize + localX;
-                d00 = deltas[index];
-                d10 = deltas[index + 1];
-                d01 = deltas[index + TileSize];
-                d11 = deltas[index + TileSize + 1];
+                d00 = values[index];
+                d10 = values[index + 1];
+                d01 = values[index + TileSize];
+                d11 = values[index + TileSize + 1];
             }
             else d00 = d10 = d01 = d11 = 0f;
         }
@@ -103,9 +109,7 @@ public sealed class TerrainSculpt
             d01 = CellDelta(i0, j0 + 1);
             d11 = CellDelta(i0 + 1, j0 + 1);
         }
-        float top = d00 + (d10 - d00) * fx;
-        float bottom = d01 + (d11 - d01) * fx;
-        return top + (bottom - top) * fz;
+        return khaoz_terrain_sculpt_delta(fx, fz, d00, d10, d01, d11);
     }
 
     float CellDelta(int cellX, int cellZ)
@@ -113,7 +117,7 @@ public sealed class TerrainSculpt
         int tileX = FloorDivTile(cellX), tileZ = FloorDivTile(cellZ);
         if (!_tiles.TryGetValue(Key(tileX, tileZ), out float[]? deltas)) return 0f;
         int localX = cellX - tileX * TileSize, localZ = cellZ - tileZ * TileSize;
-        return deltas[localZ * TileSize + localX];
+        return (deltas ?? throw new NullReferenceException())[localZ * TileSize + localX];
     }
 
     /// <summary>Floor-divide a global cell index by the tile size, correct for negative cells.</summary>

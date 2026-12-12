@@ -8872,12 +8872,11 @@ scene.DrawParticles(system, in look);   // this phase warps the scene instead of
 
 ## Terrain (`KhaozEngine.Terrain` / `KhaozEngine.Terrain.Render3D`)
 
-The overworld ground is an **analytic field**, not a baked heightmap. `TerrainField.SampleHeight(x, z)` is the
-single source of truth for ground height; it depends only on `(x, z, seed)` (never on which neighbour chunks
-are loaded), so the authoritative server and the visual client evaluate the same math and streamed chunks line
-up. Plain `float` (NOT `DeterministicFp`): the tiny cross-platform float drift is invisible and the replication
-layer corrects it. The leaf (`KhaozEngine.Terrain`) is render-free and lives in the `Foundation` umbrella, so a
-headless server references it without pulling in `Render3D`.
+The overworld ground is an **analytic field**. `TerrainField.SampleHeight(x, z)` evaluates the current
+configuration, features and sculpt data. Chunk streaming does not affect the result. The render-free
+`KhaozEngine.Terrain` package is in the `Foundation` umbrella and uses `KhaozEngine.Native` for
+portable float sampling across the shipping RIDs. Custom feature and scatter-area callbacks run in managed
+code in authored order.
 
 Build a field (server and client both do this), `using KhaozEngine.Terrain;`:
 
@@ -13108,7 +13107,10 @@ is unchanged and byte-identical to the single-layer behaviour.
 `PropScatter.GenerateCompanions(field, hosts, config)` is the underlying primitive if you want companions
 outside the streamer: it returns a `IReadOnlyList<PropPlacement>` that is tiling-invariant (companions over a host set
 equal the union over any chunk tiling), with `Y` resampled from the field and `MaxHeight` filtering out
-off-mountain placements.
+off-mountain placements. An empty or default `CompanionConfig.HostKinds` matches every host. A populated
+filter matches `PropPlacement.Id` by exact ordinal comparison. Fields eligible for native sampling batch
+arrays and exact `List<PropPlacement>` instances against one retained version. The managed path reads and
+samples each host before reading the next one.
 
 ---
 
@@ -16271,8 +16273,8 @@ if (RayMath.IntersectObbY(ray.Origin, dir, prop.Position, prop.Yaw, localMin, lo
 ```
 
 `TerrainRaycast.Raycast` (`KhaozEngine.Terrain`, render-free) marches `step` in units of the direction's
-length (t units, so normalize the direction to march in world units) until the ray
-crosses `TerrainField.SampleHeight`, then bisects `bisectIterations` times (default 24) for a converged hit.
+length (t units, so normalize the direction to march in world units) until the ray crosses the terrain
+surface, then bisects `bisectIterations` times (default 24) for a converged hit.
 A ray starting below the surface returns the origin. `RayMath.IntersectAabb` (`KhaozEngine.Primitives`, the
 zero-dependency leaf) is the box test any other spatial query can reuse. Neither depends on a renderer or a
 window, so both are headless-testable off a constructed `Ray`/`TerrainField`/box, the same standard as the
@@ -16293,17 +16295,15 @@ plane in a headless unit test, or a sampler shared identically by two heads with
 Terrain's concrete type) without hand-rolling its own copy of the march/bisect kernel:
 
 ```csharp
-// Same kernel as the TerrainField overload, fed a bare height function instead. Useful in tests against a
-// closed-form surface, or wherever the caller has a height source that isn't a TerrainField.
+// A managed height function supplies the surface for the ray march.
 static float FlatPlane(float x, float z) => 2f;
 if (TerrainRaycast.Raycast(FlatPlane, ray.Origin, dir, 200f, out Vector3 groundHit))
     PlaceAt(groundHit);
 ```
 
-The `TerrainField` overload is a thin adapter over this one (it calls `Raycast(field.SampleHeight, ...)`), so
-the two always agree for the same field: there is exactly one march/bisect code path. Both overloads expose
-`step` (default `0.25f`) and `bisectIterations` (default `24`, the engine's long-standing values, unchanged
-for existing callers) as optional parameters.
+The `TerrainField` overload uses one leased native raycast when the field is eligible for native sampling.
+The delegate overload and fields requiring managed sampling march and bisect in managed code. Both
+overloads expose `step` (default `0.25f`) and `bisectIterations` (default `24`) as optional parameters.
 
 ---
 
@@ -16583,17 +16583,11 @@ new name into every companion HostLayer and explicit exclusion/override layer fi
 surfaced in the status strip. Companion-layer rename and remove need no cascade or reject, since nothing else
 references a companion layer by name.
 
-**Behavior change: empty `HostKinds` now means "match every host", not "match none".** A companion layer's
-`HostKinds` used to spawn nothing when left empty. It now matches every host placement in the layer instead
-(see the `KhaozEngine.Terrain` README's `PropScatter.GenerateCompanions` for the full semantics). This is
-behavior-visible: a document that relied on an empty `HostKinds` staying inert now grows companions on every
-host in that layer, so re-check any existing companion layer left with an empty `HostKinds` before adopting
-this version. Alongside it, changing the `HostLayer` chooser now also clears a `HostKinds` that would
-otherwise have zero intersection with the new host's placeable kit ids, in the SAME undo step, leaving a
-"host kinds cleared to match all hosts" note in the status strip, and the inspector shows a read-only warning
-row under `HostKinds` whenever a non-empty value matches none of the current host's kit ids ("HostKinds match
-no kind in the host layer"), live-tracked through edits, host swaps, and undo/redo. See the
-`KhaozEngine.MapEditor` README's "Procedural setup editing" section for the full mechanics.
+Changing `HostLayer` clears a `HostKinds` filter with no matches in the new layer's placeable kit ids.
+The change is one undo step and the status strip reports that the filter now matches every host. The
+inspector shows a warning when a populated filter matches none of the current host's kit ids. The
+warning updates during edits, host swaps, undo and redo. See the `KhaozEngine.MapEditor` README's
+"Procedural setup editing" section for the full mechanics.
 
 **Visibility.** `EditorVisibility` is editor-session view state, not the document: it gates eight
 `VisibilityGroup`s (placements, spawns, water, exclusions, scatter overrides, regions, feature markers, player spawns),
@@ -17115,31 +17109,9 @@ written. Every other verb runs headless on a machine with no display. `map_open`
 optional asset manifest paths so a render resolves placement kinds the same way the game does, without
 them a render is terrain-only.
 
-**Wiring into Claude Code.** Register the tool as an MCP server, repo-local for development:
-
-```bash
-claude mcp add ke-mapedit -- dotnet run --project /path/to/KhaozEngine.MapEdit.Tool -c Debug
-```
-
-Or against the packaged tool, once installed (`dotnet tool install --global
-KhaozEngine.MapEdit.Tool`):
-
-```bash
-claude mcp add ke-mapedit -- ke-mapedit
-```
-
-Equivalent `.mcp.json` entry (repo-local form):
-
-```json
-{
-  "mcpServers": {
-    "ke-mapedit": {
-      "command": "dotnet",
-      "args": ["run", "--project", "/path/to/KhaozEngine.MapEdit.Tool", "-c", "Debug"]
-    }
-  }
-}
-```
+For source development, use the verified host library with either
+[MapEdit source registration](../KhaozEngine.MapEdit.Tool/README.md#wiring-into-an-mcp-client).
+For the global tool, register the installed executable with `claude mcp add ke-mapedit -- ke-mapedit`.
 
 Full verb-by-verb reference, the manifest-path and error-mapping details, and the document format:
 the [`KhaozEngine.MapEdit.Tool` README](../KhaozEngine.MapEdit.Tool/README.md) and the

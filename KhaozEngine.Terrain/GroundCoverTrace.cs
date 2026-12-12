@@ -1,3 +1,4 @@
+using KhaozEngine.Native.Interop;
 namespace KhaozEngine.Terrain;
 
 /// <summary>One ground-cover lattice candidate. Every channel is a pure function of the lattice address and seed.
@@ -11,14 +12,20 @@ public readonly record struct GroundCoverCandidate
 
     internal GroundCoverCandidate(int x, int z, int seed, float spacing)
     {
-        X = x;
-        Z = z;
-        _seed = seed;
-        JitterX = GroundCoverCandidateEvaluator.Channel(x, z, seed, GroundCoverCandidateEvaluator.JitterXChannel);
-        JitterZ = GroundCoverCandidateEvaluator.Channel(x, z, seed, GroundCoverCandidateEvaluator.JitterZChannel);
-        WorldX = (x + JitterX - 0.5f) * spacing;
-        WorldZ = (z + JitterZ - 0.5f) * spacing;
+        var candidate = TerrainNativeCover.CreateCandidate(x, z, seed, spacing);
+        X = candidate.x;
+        Z = candidate.z;
+        _seed = candidate.seed;
+        JitterX = candidate.jitter_x;
+        JitterZ = candidate.jitter_z;
+        WorldX = candidate.world_x;
+        WorldZ = candidate.world_z;
     }
+
+    internal khaoz_terrain_candidate Describe() => new()
+    {
+        x = X, z = Z, seed = _seed, world_x = WorldX, world_z = WorldZ, jitter_x = JitterX, jitter_z = JitterZ,
+    };
 
     /// <summary>Lattice address column.</summary>
     public int X { get; }
@@ -43,7 +50,7 @@ public readonly record struct GroundCoverCandidate
     /// <summary>Stable thinning rank channel.</summary>
     public float Rank => Read(GroundCoverCandidateEvaluator.RankChannel);
 
-    float Read(int channel) => GroundCoverCandidateEvaluator.Channel(X, Z, _seed, channel);
+    float Read(int channel) => TerrainNativeCover.Channel(X, Z, _seed, channel);
 }
 
 /// <summary>What a traced surface reports for one candidate. A null sample is a known outside-domain rejection,

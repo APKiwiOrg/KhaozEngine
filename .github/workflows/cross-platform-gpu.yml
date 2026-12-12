@@ -87,12 +87,8 @@
 #     It OWNS the direct3d11-native golden family from 17.41.0
 #     (row 2 of #683, superseding decision I3's guest ruling): it verifies the committed direct3d11-native
 #     goldens on the WARP rasterizer, and it bakes them on a bake dispatch like any other owning
-#     leg (see the test step). The reduced push tier was first chosen when this repo was private and Windows
-#     billed at 2x, on a measurement of the incumbent leg: the full suite on hosted Windows was 17m14s against
-#     the previous golden-only selection at 7m44s (trial runs 29542939552 / 29545657401). The repo is
-#     public and those minutes are free now. The tier survived the 18.0.0 re-decision on feedback speed
-#     alone: this leg's own full
-#     suite measured 25m43s in run 32579723071.
+#     leg (see the test step). The reduced push tier is kept for feedback speed: this leg's full suite
+#     measured 25m43s in run 32579723071.
 #   * The GitHub-hosted Vulkan NATIVE leg (1x) runs the engine's own KhaozEngine.Gpu.Vulkan backend
 #     (KE_GRAPHICS_BACKEND=vulkan-native) on the D3D11 native leg's tier: the reduced selection from
 #     GOLDEN_FILTER in scripts/gpu-test-shards.py, covering goldens, FoliageGpuTests and the managed bloom check
@@ -647,9 +643,8 @@ jobs:
     # Runner split: every leg is GitHub-hosted, and free, because the repo is public. Windows and Linux are
     # software rasterizers and were always hosted, so the visibility flip cost them nothing. Metal was the one
     # leg that needed real hardware, and it moved to hosted macos-26 (#552).
-    # The two software legs use GOLDEN_FILTER from scripts/gpu-test-shards.py on push (decision T5).
-    # The tiers were chosen against 2x Windows billing and are kept for feedback speed, re-decided
-    # against measured durations at the 18.0.0 delete.
+    # The two software legs use GOLDEN_FILTER from scripts/gpu-test-shards.py on push for feedback speed
+    # (decision T5).
     # The matrix keys stay on `os` (drives the OS-specific setup steps + the leg name). `runner` picks where.
     strategy:
       fail-fast: false

@@ -2,6 +2,7 @@
 
 #include "khaoz/khaoz_render.h"
 #include "point_light_images.hpp"
+#include "post_filter_images.hpp"
 
 #include <array>
 #include <cstddef>
@@ -71,6 +72,7 @@ struct packed_frame_images {
     std::array<float, 384> model{};
     point_light_images point_lights;
     packed_rigid_instances rigid;
+    post_filter_images filters;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

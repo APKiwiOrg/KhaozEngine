@@ -32,6 +32,44 @@ internal sealed unsafe partial class NativeRendererHandle
         }
     }
 
+    internal ulong CreateGradeLook(ulong key, ReadOnlySpan<byte> atlas)
+    {
+        RequireAssetOwner();
+        fixed (byte* pixels = atlas)
+        {
+            var desc = new khaoz_assets_grade_look_desc
+            {
+                size = (uint)sizeof(khaoz_assets_grade_look_desc),
+                version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                caller_key = key,
+                pixels = pixels,
+                pixel_bytes = (uint)atlas.Length,
+            };
+            ulong token;
+            khaoz_render_refusal refusal;
+            CheckAssetCall(KhaozNative.khaoz_assets_grade_look_create(Token, &desc, &token, &refusal), refusal);
+            return token;
+        }
+    }
+
+    internal void UnpublishGradeLook(ulong look)
+    {
+        RequireAssetOwner();
+        khaoz_render_refusal refusal;
+        CheckAssetCall(KhaozNative.khaoz_assets_grade_look_unpublish(Token, look, &refusal), refusal);
+    }
+
+    internal void ReadGradeAtlas(ulong look, Span<byte> atlas)
+    {
+        RequireAssetOwner();
+        fixed (byte* pixels = atlas)
+        {
+            khaoz_render_refusal refusal;
+            CheckAssetCall(KhaozNative.khaoz_assets_grade_look_read_atlas(Token, look, pixels, (uint)atlas.Length,
+                &refusal), refusal);
+        }
+    }
+
     internal ulong CreateMaterial(ulong albedo, float alphaCutoff)
     {
         RequireAssetOwner();

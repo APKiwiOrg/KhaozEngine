@@ -116,6 +116,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11,
     KHAOZ_RENDER_BLOCK_POINT_LIGHTS = 12,
     KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13,
+    KHAOZ_RENDER_BLOCK_PALETTE = 14,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -758,6 +759,9 @@ internal enum khaoz_render_post_flags
     KHAOZ_RENDER_POST_OUTLINE = ((int)(1U << 1)),
     KHAOZ_RENDER_POST_DISTANCE_FADE = ((int)(1U << 2)),
     KHAOZ_RENDER_POST_TRANSPARENT = ((int)(1U << 3)),
+    KHAOZ_RENDER_POST_BLOOM = ((int)(1U << 4)),
+    KHAOZ_RENDER_POST_QUANTIZE = ((int)(1U << 5)),
+    KHAOZ_RENDER_POST_DITHER = ((int)(1U << 6)),
 }
 
 internal enum khaoz_render_background
@@ -779,6 +783,18 @@ internal enum khaoz_render_indirect_mode
 {
     KHAOZ_RENDER_INDIRECT_UNIFORM = 0,
     KHAOZ_RENDER_INDIRECT_DIRECTIONAL = 1,
+}
+
+internal partial struct khaoz_render_palette_entry
+{
+    [NativeTypeName("float[4]")]
+    public _rgba_e__FixedBuffer rgba;
+
+    [InlineArray(4)]
+    public partial struct _rgba_e__FixedBuffer
+    {
+        public float e0;
+    }
 }
 
 internal partial struct khaoz_render_post_settings
@@ -833,6 +849,24 @@ internal partial struct khaoz_render_post_settings
 
     public float grade_strength;
 
+    [NativeTypeName("uint64_t")]
+    public ulong grade_look_key;
+
+    public float bloom_threshold;
+
+    public float bloom_knee;
+
+    public float bloom_intensity;
+
+    [NativeTypeName("uint32_t")]
+    public uint bloom_radius;
+
+    [NativeTypeName("float[9]")]
+    public _bloom_weights_e__FixedBuffer bloom_weights;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
     [InlineArray(3)]
     public partial struct _key_direction_e__FixedBuffer
     {
@@ -871,6 +905,12 @@ internal partial struct khaoz_render_post_settings
 
     [InlineArray(4)]
     public partial struct _outline_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(9)]
+    public partial struct _bloom_weights_e__FixedBuffer
     {
         public float e0;
     }
@@ -936,6 +976,12 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_DISPLAY_LINES = 8,
     KHAOZ_RENDER_IMAGE_POINT_LIGHTS = 9,
     KHAOZ_RENDER_IMAGE_POINT_CLUSTERS = 10,
+    KHAOZ_RENDER_IMAGE_BLOOM_BRIGHT = 11,
+    KHAOZ_RENDER_IMAGE_BLOOM_HORIZONTAL = 12,
+    KHAOZ_RENDER_IMAGE_BLOOM_VERTICAL = 13,
+    KHAOZ_RENDER_IMAGE_BLOOM_COMPOSITE = 14,
+    KHAOZ_RENDER_IMAGE_PALETTE = 15,
+    KHAOZ_RENDER_IMAGE_FXAA = 16,
 }
 
 internal enum khaoz_render_diagnostic_kind
@@ -1179,4 +1225,10 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS 23u")]
     public const uint KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS = 23U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_MAX_PALETTE_ENTRIES 64u")]
+    public const uint KHAOZ_RENDER_MAX_PALETTE_ENTRIES = 64U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_BLOOM_WEIGHT_COUNT 9u")]
+    public const uint KHAOZ_RENDER_BLOOM_WEIGHT_COUNT = 9U;
 }

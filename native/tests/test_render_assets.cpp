@@ -266,6 +266,54 @@ TEST_SUITE("RenderAssets") {
         device.verify_and_close();
     }
 
+    TEST_CASE("GradeLookKeysResolveOnlyWhilePublishedAndOldReleasePreservesReplacement") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            auto& assets = resolve(scene.renderer).assets;
+            const std::vector<uint16_t> image(KHAOZ_ASSETS_GRADE_ATLAS_BYTES / sizeof(uint16_t), 0x3c00);
+            const khaoz_assets_grade_look_desc desc{sizeof(khaoz_assets_grade_look_desc),
+                                                    KHAOZ_ASSETS_DESCRIPTOR_VERSION, 42, image.data(),
+                                                    KHAOZ_ASSETS_GRADE_ATLAS_BYTES};
+            khaoz_render_resource_token first{}, second{};
+            khaoz_render_refusal refusal{};
+            auto short_desc = desc;
+            short_desc.pixel_bytes -= 8;
+            CHECK(khaoz_assets_grade_look_create(scene.renderer, &short_desc, &first, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(first == 0);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD);
+            CHECK(refusal.block_kind == KHAOZ_ASSETS_GRADE_LOOK);
+            CHECK(refusal.block_index == KHAOZ_ASSETS_PIXEL_BYTES);
+            CHECK(refusal.expected == KHAOZ_ASSETS_GRADE_ATLAS_BYTES);
+            CHECK(refusal.actual == short_desc.pixel_bytes);
+            ok(khaoz_assets_grade_look_create(scene.renderer, &desc, &first, nullptr));
+            const auto initial_atlas = assets.grade_atlas(desc.caller_key);
+            REQUIRE(initial_atlas.id() != 0);
+            CHECK(khaoz_assets_grade_look_create(scene.renderer, &desc, &second, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DUPLICATE_KEY);
+            CHECK(refusal.actual == desc.caller_key);
+            CHECK(second == 0);
+
+            ok(khaoz_assets_grade_look_unpublish(scene.renderer, first, nullptr));
+            CHECK(assets.grade_atlas(desc.caller_key).id() == 0);
+            std::vector<uint16_t> atlas(image.size());
+            ok(khaoz_assets_grade_look_read_atlas(scene.renderer, first, atlas.data(), KHAOZ_ASSETS_GRADE_ATLAS_BYTES,
+                                                  nullptr));
+            CHECK(atlas == image);
+            ok(khaoz_assets_grade_look_create(scene.renderer, &desc, &second, nullptr));
+            const auto new_atlas = assets.grade_atlas(desc.caller_key);
+            REQUIRE(new_atlas.id() != initial_atlas.id());
+            ok(khaoz_assets_release(scene.renderer, first, nullptr));
+            expect_stale_release(scene, KHAOZ_ASSETS_GRADE_LOOK, first);
+            CHECK(assets.grade_atlas(desc.caller_key).id() == new_atlas.id());
+            ok(khaoz_assets_release(scene.renderer, second, nullptr));
+            CHECK(assets.grade_atlas(desc.caller_key).id() == 0);
+        }
+        device.verify_and_close();
+    }
+
     TEST_CASE("RigidBindingsUseReflectionAndKeepDependenciesLive") {
         khaoz::gpu::test::headless device;
         {

@@ -44,6 +44,25 @@ gfx::texture_handle frame_targets::pass_texture(std::string_view name, const gfx
         .first->second.texture.borrow();
 }
 
+void frame_targets::release_pass_texture(std::string_view name) {
+    const auto entry = pass_images_.find(name);
+    if (entry == pass_images_.end())
+        return;
+    const auto image = entry->second.texture.borrow().id();
+    std::erase_if(sets_, [image](const auto& set) {
+        return std::ranges::find(set.bindings, image, &gfx::resource_binding::resource) != set.bindings.end();
+    });
+    std::erase_if(framebuffers_, [image](const auto& framebuffer) {
+        return framebuffer.depth.id() == image ||
+               std::ranges::find(framebuffer.colors, image, &gfx::texture_handle::id) != framebuffer.colors.end();
+    });
+    pass_images_.erase(entry);
+}
+
+void frame_targets::release_resource_sets(std::string_view name) {
+    std::erase_if(sets_, [name](const auto& set) { return set.name == name; });
+}
+
 gfx::framebuffer_handle frame_targets::framebuffer(std::span<const gfx::texture_handle> colors,
                                                    gfx::texture_handle depth) {
     const auto entry = std::ranges::find_if(framebuffers_, [&](const auto& candidate) {

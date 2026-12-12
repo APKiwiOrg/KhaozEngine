@@ -376,6 +376,12 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token rend
                 details.reason = KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The packed image kind is unknown");
             }
+            auto tone = frame.images.tone;
+            if (!image.empty() && kind == KHAOZ_RENDER_IMAGE_TONE &&
+                entry.state->assets.grade_atlas(frame.post.grade_look_key).id() == 0) {
+                tone[3] = 0.0F;
+                image = std::as_bytes(std::span{tone});
+            }
             *size = static_cast<uint32_t>(image.size());
             if (destination == nullptr && capacity == 0)
                 return KHAOZ_OK;

@@ -128,7 +128,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10,
     KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11,
     KHAOZ_RENDER_BLOCK_POINT_LIGHTS = 12,
-    KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13
+    KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13,
+    KHAOZ_RENDER_BLOCK_PALETTE = 14
 };
 
 enum khaoz_render_rigid_flags {
@@ -355,7 +356,10 @@ enum khaoz_render_post_flags {
     KHAOZ_RENDER_POST_HDR = 1u << 0u,
     KHAOZ_RENDER_POST_OUTLINE = 1u << 1u,
     KHAOZ_RENDER_POST_DISTANCE_FADE = 1u << 2u,
-    KHAOZ_RENDER_POST_TRANSPARENT = 1u << 3u
+    KHAOZ_RENDER_POST_TRANSPARENT = 1u << 3u,
+    KHAOZ_RENDER_POST_BLOOM = 1u << 4u,
+    KHAOZ_RENDER_POST_QUANTIZE = 1u << 5u,
+    KHAOZ_RENDER_POST_DITHER = 1u << 6u
 };
 
 enum khaoz_render_background {
@@ -372,6 +376,13 @@ enum khaoz_render_scale {
 };
 
 enum khaoz_render_indirect_mode { KHAOZ_RENDER_INDIRECT_UNIFORM = 0, KHAOZ_RENDER_INDIRECT_DIRECTIONAL = 1 };
+
+#define KHAOZ_RENDER_MAX_PALETTE_ENTRIES 64u
+#define KHAOZ_RENDER_BLOOM_WEIGHT_COUNT 9u
+
+typedef struct khaoz_render_palette_entry {
+    float rgba[4];
+} khaoz_render_palette_entry;
 
 /* Directions are normalized by the producer with System.Numerics before writing. Colours are RGBA. */
 typedef struct khaoz_render_post_settings {
@@ -394,6 +405,13 @@ typedef struct khaoz_render_post_settings {
     uint32_t indirect_mode;
     uint32_t background;
     float grade_strength;
+    uint64_t grade_look_key; /* Caller key. Missing or stale selects ordinary tonemap. */
+    float bloom_threshold;
+    float bloom_knee;
+    float bloom_intensity;
+    uint32_t bloom_radius;
+    float bloom_weights[KHAOZ_RENDER_BLOOM_WEIGHT_COUNT]; /* Managed Gaussian taps from the centre outward. */
+    uint32_t reserved;
 } khaoz_render_post_settings;
 
 enum khaoz_render_quality_flags {
@@ -430,7 +448,13 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_DISPLAY_VIEW_PROJECTION = 7,
     KHAOZ_RENDER_IMAGE_DISPLAY_LINES = 8,
     KHAOZ_RENDER_IMAGE_POINT_LIGHTS = 9,
-    KHAOZ_RENDER_IMAGE_POINT_CLUSTERS = 10
+    KHAOZ_RENDER_IMAGE_POINT_CLUSTERS = 10,
+    KHAOZ_RENDER_IMAGE_BLOOM_BRIGHT = 11,
+    KHAOZ_RENDER_IMAGE_BLOOM_HORIZONTAL = 12,
+    KHAOZ_RENDER_IMAGE_BLOOM_VERTICAL = 13,
+    KHAOZ_RENDER_IMAGE_BLOOM_COMPOSITE = 14,
+    KHAOZ_RENDER_IMAGE_PALETTE = 15,
+    KHAOZ_RENDER_IMAGE_FXAA = 16
 };
 
 enum khaoz_render_diagnostic_kind {

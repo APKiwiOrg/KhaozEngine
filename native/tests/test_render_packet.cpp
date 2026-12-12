@@ -225,7 +225,7 @@ TEST_SUITE("RenderPacket") {
             CHECK(record.recorded_pass_count == 0);
             CHECK(record.recorded_draw_count == 0);
         };
-        verify(KHAOZ_RENDER_FEATURE_COLOR_GRADE);
+        verify(KHAOZ_RENDER_FEATURE_DISTORTION);
         packet.post.background = KHAOZ_RENDER_BACKGROUND_SKY;
         verify(KHAOZ_RENDER_FEATURE_SKY);
         packet.post.background = KHAOZ_RENDER_BACKGROUND_SOLID;
@@ -233,8 +233,6 @@ TEST_SUITE("RenderPacket") {
         verify(64);
         packet.post.flags = 0;
         verify(64);
-        packet.required.bits = UINT64_C(1) << (KHAOZ_RENDER_FEATURE_BLOOM - 1U);
-        verify(KHAOZ_RENDER_FEATURE_BLOOM);
         packet.required.bits = UINT64_C(1) << (KHAOZ_RENDER_FEATURE_POINT_LIGHTS - 1U);
         verify(KHAOZ_RENDER_FEATURE_POINT_LIGHTS);
 
@@ -279,18 +277,9 @@ TEST_SUITE("RenderPacket") {
             packet.post.background = KHAOZ_RENDER_BACKGROUND_ATMOSPHERE;
             feature = KHAOZ_RENDER_FEATURE_ATMOSPHERE;
         }
-        SUBCASE("color grade") {
-            packet.post.grade_strength = 0.5F;
-            feature = KHAOZ_RENDER_FEATURE_COLOR_GRADE;
-        }
         SUBCASE("directional indirect light") {
             packet.post.indirect_mode = KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
             feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT;
-        }
-        SUBCASE("FXAA after multisample resolve") {
-            packet.quality.sample_count = 4;
-            packet.quality.flags = KHAOZ_RENDER_QUALITY_FXAA;
-            feature = KHAOZ_RENDER_FEATURE_FXAA;
         }
         SUBCASE("point shadows inferred from the stream and enable flag") {
             packet.header.block_count = static_cast<uint32_t>(packet.blocks.size());

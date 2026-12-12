@@ -64,6 +64,10 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_shadow_capture>(KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.ShadowCapture),
             present: static (in Inputs input) => input.Settings.ShadowCapture.count != 0),
+        Block.Of<khaoz_render_palette_entry>(KHAOZ_RENDER_BLOCK_PALETTE,
+            static (Span<byte> bytes, in Inputs input) => WritePalette(bytes, input.Settings.Palette),
+            count: static (in Inputs input) => input.Settings.Palette.Length,
+            present: static (in Inputs input) => !input.Settings.Palette.IsEmpty),
         Block.Of<khaoz_render_point_light>(KHAOZ_RENDER_BLOCK_POINT_LIGHTS,
             static (Span<byte> bytes, in Inputs input) => NativePointLightPacket.Write(bytes, input.Lights),
             count: static (in Inputs input) => input.Lights.Length,
@@ -125,6 +129,13 @@ internal sealed unsafe class NativeFramePacketBlocks
             block.revision = entry.Revision?.Invoke(this, in input) ?? 0;
             end = offset + bytes;
         }
+    }
+
+    private static void WritePalette(Span<byte> bytes, ReadOnlySpan<Color> colors)
+    {
+        var entries = MemoryMarshal.Cast<byte, Vector4>(bytes);
+        for (int i = 0; i < colors.Length; ++i)
+            entries[i] = colors[i].ToVector4();
     }
 
     private static void WriteRigid(Span<byte> bytes, in Inputs input)

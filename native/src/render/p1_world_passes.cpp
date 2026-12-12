@@ -64,24 +64,18 @@ void p1_vertex_buffer::ensure(gfx::device gpu, uint32_t count) {
 
 void p1_frame_upload::prepare(pass_context& context) {
     const auto gpu = context.renderer.gpu;
-    edge.ensure(gpu);
-    tone.ensure(gpu);
     blit.ensure(gpu);
     instances.ensure(gpu, static_cast<uint32_t>(context.frame.images.rigid.images.size()));
 }
 
 void p1_frame_upload::record(pass_context& context) {
     const auto& images = context.frame.images;
-    upload(context.commands, edge.buffer(), images.edge);
-    upload(context.commands, tone.buffer(), images.tone);
     upload(context.commands, blit.buffer(), images.final);
     if (!images.rigid.images.empty())
         upload(context.commands, instances.storage.borrow(), images.rigid.images);
 }
 
 void p1_frame_upload::abandon() noexcept {
-    edge.abandon();
-    tone.abandon();
     blit.abandon();
     instances.storage.abandon();
 }

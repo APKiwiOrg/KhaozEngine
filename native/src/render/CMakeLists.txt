@@ -30,6 +30,8 @@ add_library(khaoz_render_objects OBJECT
     point_light_clusters.cpp
     point_light_images.cpp
     point_light_pass.cpp
+    post_filter_images.cpp
+    p4_post_chain.cpp
     program_table.cpp
     recorded_frame_diagnostics.cpp
     renderer_abi.cpp
@@ -93,7 +95,7 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.RecordingPass 3 ${portable} --test-suite=RenderRecordingPass)
         set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass PROPERTIES LABELS gpu-driver)
 
-        khaoz_add_doctest(render.Device.Assets 11 ${portable} --test-suite=RenderAssets)
+        khaoz_add_doctest(render.Device.Assets 12 ${portable} --test-suite=RenderAssets)
         set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 15 ${portable} --test-suite=RenderPacket)

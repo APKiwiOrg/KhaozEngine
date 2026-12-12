@@ -156,11 +156,11 @@ public sealed class NativeFramePacketTests
         (khaoz_render_block_kind Kind, uint Offset, uint Count, uint Stride)[] expected =
         [
             (KHAOZ_RENDER_BLOCK_FRAME_VIEW, 160, 1, 344),
-            (KHAOZ_RENDER_BLOCK_POST_SETTINGS, 504, 1, 152),
-            (KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, 656, 1, 16),
-            (KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, 672, 1, 8),
-            (KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, 680, 1, 176),
-            (KHAOZ_RENDER_BLOCK_DISPLAY_LINES, 856, 2, 28),
+            (KHAOZ_RENDER_BLOCK_POST_SETTINGS, 504, 1, 216),
+            (KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, 720, 1, 16),
+            (KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, 736, 1, 8),
+            (KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, 744, 1, 176),
+            (KHAOZ_RENDER_BLOCK_DISPLAY_LINES, 920, 2, 28),
         ];
 
         Assert.Equal(expected.Length, blocks.Length);
@@ -205,6 +205,62 @@ public sealed class NativeFramePacketTests
             Assert.True(MemoryMarshal.AsBytes(lines.AsSpan()).SequenceEqual(
                 bytes.Slice((int)lineBlock.offset, (int)lineBlock.size)));
         }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(65)]
+    public void PostPacketCarriesOnlyTheActiveBoundedPalette(int colors)
+    {
+        var view = MakeView();
+        var output = new NativeFrameViewInputs(0, 0, 640, 360, 640, 360, Vector3.Zero, false, 0);
+        var palette = new Color[colors];
+        for (int i = 0; i < palette.Length; ++i)
+            palette[i] = new Color(i / 128f, .5f, .75f, 1f);
+        var post = new PixelPostProcessSettings { ActivePalette = new Palette("Wire colors", palette) };
+        post.Bloom.Enabled = true;
+        post.Bloom.Radius = 7;
+        post.Bloom.Threshold = .75f;
+        post.Bloom.Knee = .25f;
+        post.Bloom.Intensity = .5f;
+        var writer = new NativeFramePacketWriter();
+        var settings = new NativeFrameSettings(post);
+        var packet = writer.Write(in view, in output, [], out ulong offDigest, in settings);
+        Assert.Equal(6u, MemoryMarshal.Read<khaoz_render_packet_header>(packet).block_count);
+
+        post.Quantize = true;
+        post.Dither = true;
+        const ulong lookKey = (1UL << 35) | 7UL;
+        settings = new NativeFrameSettings(post, gradeLookKey: lookKey);
+        packet = writer.Write(in view, in output, [], out ulong activeDigest, in settings);
+        Assert.NotEqual(offDigest, activeDigest);
+        var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
+        var packedPost = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS);
+        var bytes = packet.Slice((int)packedPost.offset, (int)packedPost.size);
+        Assert.Equal(216, bytes.Length);
+        Assert.Equal(lookKey, BinaryPrimitives.ReadUInt64LittleEndian(bytes[152..]));
+        Assert.Equal(post.Bloom.Threshold, BinaryPrimitives.ReadSingleLittleEndian(bytes[160..]));
+        Assert.Equal(post.Bloom.Knee, BinaryPrimitives.ReadSingleLittleEndian(bytes[164..]));
+        Assert.Equal(post.Bloom.Intensity, BinaryPrimitives.ReadSingleLittleEndian(bytes[168..]));
+        Assert.Equal((uint)post.Bloom.Radius, BinaryPrimitives.ReadUInt32LittleEndian(bytes[172..]));
+        var flags = (khaoz_render_post_flags)BinaryPrimitives.ReadUInt32LittleEndian(bytes[128..]);
+        const khaoz_render_post_flags effects = khaoz_render_post_flags.KHAOZ_RENDER_POST_BLOOM |
+            khaoz_render_post_flags.KHAOZ_RENDER_POST_QUANTIZE | khaoz_render_post_flags.KHAOZ_RENDER_POST_DITHER;
+        Assert.Equal(effects, flags & effects);
+        if (colors == 0)
+        {
+            Assert.Equal(6u, header.block_count);
+            return;
+        }
+
+        Assert.Equal(7u, header.block_count);
+        var block = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_PALETTE);
+        Assert.Equal((uint)Math.Min(colors, 64), block.count);
+        Assert.Equal(16u, block.stride);
+        var rgba = MemoryMarshal.Cast<byte, Vector4>(packet.Slice((int)block.offset, (int)block.size));
+        Assert.Equal(palette[0].ToVector4(), rgba[0]);
+        Assert.Equal(palette[(int)block.count - 1].ToVector4(), rgba[^1]);
     }
 
     [Fact]

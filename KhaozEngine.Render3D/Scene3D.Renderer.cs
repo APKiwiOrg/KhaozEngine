@@ -23,6 +23,9 @@ public sealed partial class Scene3D
     internal ReadOnlySpan<byte> LastManagedFramePacket =>
         _managedFramePacket is { } packet ? packet.Packet : default;
 
+    internal bool ReadNativeGradeAtlas(Span<byte> destination) =>
+        _nativeRenderer?.Assets.ReadGradeAtlas(destination) ?? false;
+
     internal int CopyNativePackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         (_nativeRenderer ?? throw new InvalidOperationException("Select the native renderer first."))
         .CopyPackedImage(kind, destination);

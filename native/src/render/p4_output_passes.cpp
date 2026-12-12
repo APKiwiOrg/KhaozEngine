@@ -35,12 +35,7 @@ void p4_scene_resolve::record(pass_context& context) {
     ++context.result.recorded_pass_count;
 }
 
-frame_target final_post_source(const prepared_frame& frame) noexcept {
-    const bool outline = (frame.post.flags & KHAOZ_RENDER_POST_OUTLINE) != 0;
-    if (frame.images.has_tone && outline)
-        return ping_b;
-    return frame.images.has_tone || outline ? ping_a : color;
-}
+frame_target final_post_source(const prepared_frame& frame) noexcept { return frame.images.filters.route.source(); }
 
 std::span<const recording_target> post_source_access(frame_target source) noexcept {
     if (source == ping_a)

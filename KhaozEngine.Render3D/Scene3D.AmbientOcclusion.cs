@@ -22,7 +22,8 @@ public sealed partial class Scene3D
 
     /// <summary>The error from the last render's refused colour grade, if any.</summary>
     public Exception? ColorGradeFailure =>
-        (_frameResolves && !_resolveThisRender ? _laterRenderPost : _post)?.ColorGradeFailure;
+        _nativeRenderer is { } native ? native.Assets.ColorGradeFailure
+            : (_frameResolves && !_resolveThisRender ? _laterRenderPost : _post)?.ColorGradeFailure;
 
     AmbientOcclusionStatus RequestedAmbientOcclusion()
     {

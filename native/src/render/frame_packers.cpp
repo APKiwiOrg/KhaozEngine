@@ -53,10 +53,7 @@ void packed_frame_images::pack_uniforms(const khaoz_render_frame_view& view, con
     const float texel_x = 1.0F / width;
     const float texel_y = 1.0F / height;
     has_tone = (post.flags & KHAOZ_RENDER_POST_HDR) != 0;
-    const bool outline = (post.flags & KHAOZ_RENDER_POST_OUTLINE) != 0;
     const bool transparent = (post.flags & KHAOZ_RENDER_POST_TRANSPARENT) != 0;
-    const auto writes_before_edge = static_cast<uint32_t>(has_tone);
-    const auto writes_before_final = writes_before_edge + static_cast<uint32_t>(outline);
 
     tone = {post.exposure <= 0.0F ? 0.0F : post.exposure, static_cast<float>(post.tone_operator),
             std::clamp(post.chroma_preservation, 0.0F, 1.0F), post.grade_strength};
@@ -79,9 +76,9 @@ void packed_frame_images::pack_uniforms(const khaoz_render_frame_view& view, con
             far,
             post.outline_fade_start,
             post.outline_fade_end,
-            static_cast<float>(writes_before_edge & 1U),
+            static_cast<float>(filters.route.edge_flips_mrt()),
             0.0F};
-    final = {static_cast<float>(transparent), static_cast<float>((writes_before_final & 1U) == 0), 0.0F, 0.0F};
+    final = {static_cast<float>(transparent), static_cast<float>(filters.route.final_flips()), 0.0F, 0.0F};
     has_starfield = post.background == KHAOZ_RENDER_BACKGROUND_STARFIELD;
     starfield = {post.clear_color[0],
                  post.clear_color[1],
@@ -130,7 +127,7 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
         bytes = std::as_bytes(point_lights.clusters.image());
         return true;
     default:
-        return false;
+        return filters.image(kind, bytes);
     }
 }
 

@@ -22,6 +22,8 @@ class frame_targets {
     [[nodiscard]] gfx::texture_handle texture(frame_target kind) const;
     [[nodiscard]] gfx::texture_handle texture(std::string_view name) const;
     [[nodiscard]] gfx::texture_handle pass_texture(std::string_view name, const gfx::texture_desc& description);
+    void release_pass_texture(std::string_view name);
+    void release_resource_sets(std::string_view name);
     [[nodiscard]] gfx::framebuffer_handle framebuffer(std::span<const gfx::texture_handle> colors,
                                                       gfx::texture_handle depth = {});
     [[nodiscard]] gfx::set_handle resource_set(std::string_view name, gfx::layout_handle layout,

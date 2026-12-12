@@ -820,9 +820,20 @@ writing the scene's single-sample or multisample attachments. MSAA resolves rast
 and normals before the optional far-depth starfield, then resolves scene color after the last
 scene color writer. Each resolve allows its
 multisampled color source to be discarded after the last use. Hardware depth stays
-multisampled. HDR runs tonemap into ping A and optional post edges into ping B. LDR skips tonemap
-and reads scene color directly for optional edges into ping A. The final color source generates
-mips when requested, then blits to the host framebuffer. Display lines blend over the blit.
+multisampled. The HDR post chain runs bloom, tonemap with an optional grade, palette, edges and FXAA.
+LDR runs palette, edges, bloom and FXAA in that order. FXAA follows the device-resolved AA selection,
+including the fallback from unsupported MSAA and the post filter on a supported MSAA frame.
+Each active scene filter writes to the free ping. A bloom composite counts as one ping write.
+Edge taps compensate for the preceding ping writes when reading scene normals and depth. The final
+color source generates mips when requested, then blits to the host framebuffer with the chain's
+vertical orientation corrected. Display lines blend over the blit.
+
+Bloom allocates two single-mip targets in the chain color format at ceil-half resolution.
+It releases the pair and dependent bindings when disabled. The Post block carries the bright-pass
+settings, intensity, clamped radius and Gaussian taps. Render3D computes the taps with the managed
+packer so the native blur uniforms preserve the runtime's float exponential results on every RID.
+The optional Palette block carries up to 64 RGBA float rows at 16 bytes per row. The palette
+shader applies dithering when requested.
 GPU recordings retain the internal resources they use until completion, including when a target
 generation changes.
 
@@ -920,7 +931,14 @@ RGBA readback takes the source description from the caller. Submit writes to the
 single-sample RGBA8 source before calling it between recordings. The helper copies to a staging
 texture and returns packed top-left-origin rows.
 
-The `assets` ABI area mirrors P1 textures, materials and meshes into the renderer. RGBA8 textures
+The `assets` ABI area mirrors textures, materials, meshes and grade looks into the renderer.
+Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
+changes and registers it under a facade key. The Post block carries only that key and live strength.
+Tonemap selects its grade variant when the key resolves to a live look. An absent key selects
+ordinary tonemap. Unpublishing revokes the key immediately, and the host retires the asset token after
+the last submission that could sample it. The atlas diagnostic reads the GPU texture through a
+staging copy.
+ RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
 on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex
 stream, the 12-byte outline-normal stream, the original GPU index width and their material token.

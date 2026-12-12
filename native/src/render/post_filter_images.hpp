@@ -1,0 +1,60 @@
+#pragma once
+
+#include "frame_output_signature.hpp"
+#include "khaoz/khaoz_render.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+namespace khaoz::render {
+
+enum class post_filter : uint8_t { bloom, tone, palette, edge, fxaa };
+
+struct post_hop {
+    post_filter filter;
+    frame_target source;
+    frame_target destination;
+};
+
+class post_route {
+  public:
+    void prepare(const khaoz_render_post_settings& post, const khaoz_render_quality_settings& quality) noexcept;
+    [[nodiscard]] std::span<const post_hop> hops() const noexcept { return std::span{hops_}.first(count_); }
+    [[nodiscard]] frame_target source() const noexcept { return source_; }
+    [[nodiscard]] bool edge_flips_mrt() const noexcept { return edge_flips_mrt_; }
+    [[nodiscard]] bool final_flips() const noexcept { return count_ % 2 == 0; }
+
+  private:
+    void add(post_filter filter) noexcept;
+
+    std::array<post_hop, 5> hops_{};
+    std::size_t count_{};
+    frame_target source_{frame_target::color};
+    bool edge_flips_mrt_{};
+};
+
+struct bloom_filter_images {
+    std::array<float, 4> bright{};
+    std::array<float, 44> horizontal{};
+    std::array<float, 44> vertical{};
+    std::array<float, 4> composite{};
+
+    void pack(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post) noexcept;
+};
+
+constexpr uint32_t bloom_extent(uint32_t full) noexcept { return full == 0 ? 1u : full / 2u + full % 2u; }
+
+struct post_filter_images {
+    post_route route;
+    bloom_filter_images bloom;
+    std::array<float, KHAOZ_RENDER_MAX_PALETTE_ENTRIES * 4 + 4> palette{};
+    std::array<float, 4> fxaa{};
+
+    void pack(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post,
+              const khaoz_render_quality_settings& quality, std::span<const std::byte> colors) noexcept;
+    bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
+};
+
+} // namespace khaoz::render

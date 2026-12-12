@@ -27,6 +27,7 @@ struct frame_packet {
     uint64_t required_features{};
     std::span<const std::byte> rigid;
     std::span<const std::byte> lines;
+    std::span<const std::byte> palette;
     std::span<const std::byte> point_lights;
     khaoz_render_point_cluster_view point_cluster_view{};
 

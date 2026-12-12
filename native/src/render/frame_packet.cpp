@@ -69,7 +69,16 @@ PIN_FIELD(rigid_instance, dissolve_edge_width, 164);
 PIN_FIELD(rigid_instance, dissolve_complement, 168);
 PIN_FIELD(rigid_instance, flags, 172);
 
-PIN_SIZE(post_settings, 152);
+PIN_SIZE(post_settings, 216);
+PIN_FIELD(post_settings, grade_strength, 148);
+PIN_FIELD(post_settings, grade_look_key, 152);
+PIN_FIELD(post_settings, bloom_threshold, 160);
+PIN_FIELD(post_settings, bloom_knee, 164);
+PIN_FIELD(post_settings, bloom_intensity, 168);
+PIN_FIELD(post_settings, bloom_radius, 172);
+PIN_FIELD(post_settings, bloom_weights, 176);
+PIN_FIELD(post_settings, reserved, 212);
+PIN_SIZE(palette_entry, 16);
 PIN_SIZE(quality_settings, 16);
 PIN_FIELD(quality_settings, render_scale, 0);
 PIN_FIELD(quality_settings, pixelated, 4);
@@ -314,6 +323,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
     frame.results = results;
     frame.required_features = required_features;
     frame.images.rigid.pack(rigid, view, cutoff, shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP);
+    frame.images.filters.pack(view, post, quality, palette);
     frame.images.pack_uniforms(view, post, backend);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model);
     frame.images.display_lines.resize(line_count);

@@ -3,6 +3,7 @@
 #include "directional_shadow_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "p4_output_passes.hpp"
+#include "p4_post_chain.hpp"
 #include "point_light_pass.hpp"
 
 namespace khaoz::render {
@@ -13,6 +14,9 @@ pass_list production_passes(directional_shadow_pass*& shadows) {
     auto upload = std::make_unique<p1_frame_upload>();
     const auto& buffers = *upload;
     passes.push_back(std::move(upload));
+    auto post_upload = std::make_unique<post_uniform_upload>();
+    const auto& uniforms = *post_upload;
+    passes.push_back(std::move(post_upload));
     auto shadow = std::make_unique<directional_shadow_pass>(buffers);
     shadows = shadow.get();
     passes.push_back(std::move(shadow));
@@ -21,8 +25,7 @@ pass_list production_passes(directional_shadow_pass*& shadows) {
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
     passes.push_back(std::make_unique<p1_starfield>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
-    passes.push_back(std::make_unique<p1_tonemap>(buffers));
-    passes.push_back(std::make_unique<p1_edge>(buffers));
+    passes.push_back(std::make_unique<p4_post_chain>(uniforms));
     passes.push_back(std::make_unique<p4_downsample>());
     passes.push_back(std::make_unique<p1_blit>(buffers));
     passes.push_back(std::make_unique<p1_lines>());

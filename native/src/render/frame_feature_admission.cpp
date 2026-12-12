@@ -44,19 +44,16 @@ constexpr std::array frame_feature_rules{
         .implied_by =
             [](const prepared_frame& frame) noexcept { return (frame.post.flags & KHAOZ_RENDER_POST_HDR) == 0; },
         .producer = "LDR targets and post route"},
-    frame_feature_rule{
-        .feature = KHAOZ_RENDER_FEATURE_COLOR_GRADE,
-        .implied_by = [](const prepared_frame& frame) noexcept { return frame.post.grade_strength != 0.0F; }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_BLOOM, .producer = "post.bloomComposite"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_COLOR_GRADE, .producer = "post.tonemap/grade"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_QUANTIZATION, .producer = "post.palette"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DITHER, .producer = "post.palette"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT,
                        .implied_by =
                            [](const prepared_frame& frame) noexcept {
                                return frame.post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
                            }},
-    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_FXAA,
-                       .implied_by =
-                           [](const prepared_frame& frame) noexcept {
-                               return (frame.quality.flags & KHAOZ_RENDER_QUALITY_FXAA) != 0;
-                           }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_FXAA, .producer = "post.fxaa"},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_MSAA,
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.quality.sample_count > 1; },

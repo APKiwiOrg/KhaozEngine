@@ -2,6 +2,7 @@
 
 #include "asset_failure.hpp"
 #include "directional_cascade_math.hpp"
+#include "gfx/readback.hpp"
 #include "gfx/recorder.hpp"
 
 #include <algorithm>
@@ -18,6 +19,9 @@ constexpr auto asset_tag = uint64_t{0xa0};
 constexpr auto tag_shift = 56u;
 constexpr auto maximum_generation = (uint64_t{1} << tag_shift) - 1u;
 constexpr int32_t maximum_anisotropy = 16;
+constexpr gfx::texture_desc grade_atlas_desc{KHAOZ_ASSETS_GRADE_ATLAS_WIDTH, KHAOZ_ASSETS_GRADE_ATLAS_HEIGHT,
+                                             gfx::pixel_format::rgba16_float, gfx::texture_usage::sampled};
+static_assert(grade_atlas_desc.width * grade_atlas_desc.height * 8u == KHAOZ_ASSETS_GRADE_ATLAS_BYTES);
 
 mesh_shadow_bounds shadow_bounds(const khaoz_assets_mesh_desc& desc) {
     constexpr float limit = std::numeric_limits<float>::max();
@@ -45,7 +49,7 @@ resource_token next_token(khaoz_assets_kind kind) {
 
 uint32_t kind_for(resource_token token) {
     const auto tag = token >> tag_shift;
-    if (tag <= asset_tag || tag > asset_tag + KHAOZ_ASSETS_SAMPLING_RETIREMENT)
+    if (tag <= asset_tag || tag > asset_tag + KHAOZ_ASSETS_GRADE_LOOK)
         return 0;
     return static_cast<uint32_t>(tag - asset_tag);
 }
@@ -118,6 +122,8 @@ void asset_store::abandon() noexcept {
     }
     for (auto& [token, entry] : textures_)
         entry.image.abandon();
+    for (auto& [_, entry] : grade_looks_)
+        entry.atlas.abandon();
     material_sampler_.abandon();
 }
 
@@ -127,6 +133,8 @@ void asset_store::clear_completed() noexcept {
     meshes_.clear();
     materials_.clear();
     textures_.clear();
+    grade_keys_.clear();
+    grade_looks_.clear();
     const auto sampler = std::move(material_sampler_);
 }
 
@@ -162,6 +170,63 @@ resource_token asset_store::create_texture(const khaoz_assets_texture_desc& desc
     }
     textures_.emplace(token, texture_entry{std::move(image), description});
     return token;
+}
+
+resource_token asset_store::create_grade_look(const khaoz_assets_grade_look_desc& desc) {
+    require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
+    require_stream(desc.pixels, desc.pixel_bytes, KHAOZ_ASSETS_GRADE_ATLAS_BYTES, KHAOZ_ASSETS_PIXELS,
+                   KHAOZ_ASSETS_PIXEL_BYTES);
+    if (grade_keys_.contains(desc.caller_key))
+        throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
+                            KHAOZ_ASSETS_REASON_DUPLICATE_KEY,
+                            "The caller key already names a live grade look",
+                            {0, desc.caller_key}};
+
+    const auto token = next_token(KHAOZ_ASSETS_GRADE_LOOK);
+    auto atlas = gpu_.create_texture(grade_atlas_desc);
+    gpu_.upload_texture(atlas.borrow(), {grade_atlas_desc.width, grade_atlas_desc.height},
+                        byte_span(desc.pixels, desc.pixel_bytes));
+    grade_looks_.emplace(token, grade_look_entry{std::move(atlas), desc.caller_key});
+    try {
+        grade_keys_.emplace(desc.caller_key, token);
+    } catch (...) {
+        grade_looks_.erase(token);
+        throw;
+    }
+    return token;
+}
+
+void asset_store::forget_grade_key(const grade_look_entry& look, resource_token token) {
+    const auto lookup = grade_keys_.find(look.caller_key);
+    if (lookup != grade_keys_.end() && lookup->second == token)
+        grade_keys_.erase(lookup);
+}
+
+void asset_store::unpublish_grade_look(resource_token token) {
+    const auto look = require_entry(grade_looks_, token, KHAOZ_ASSETS_GRADE_LOOK);
+    forget_grade_key(look->second, token);
+}
+
+void asset_store::release_grade_look(resource_token token) {
+    const auto look = require_live_entry(token, grade_looks_);
+    look->second.atlas.reset();
+    forget_grade_key(look->second, token);
+    grade_looks_.erase(look);
+}
+
+gfx::texture_handle asset_store::grade_atlas(uint64_t caller_key) const noexcept {
+    const auto lookup = grade_keys_.find(caller_key);
+    if (lookup == grade_keys_.end())
+        return {};
+    const auto look = grade_looks_.find(lookup->second);
+    return look == grade_looks_.end() ? gfx::texture_handle{} : look->second.atlas.borrow();
+}
+
+void asset_store::read_grade_atlas(resource_token token, void* pixels, uint32_t pixel_bytes) const {
+    const auto look = require_entry(grade_looks_, token, KHAOZ_ASSETS_GRADE_LOOK);
+    require_stream(pixels, pixel_bytes, KHAOZ_ASSETS_GRADE_ATLAS_BYTES, KHAOZ_ASSETS_PIXELS, KHAOZ_ASSETS_PIXEL_BYTES);
+    const auto image = gfx::read_rgba(gpu_, look->second.atlas.borrow(), grade_atlas_desc);
+    std::memcpy(pixels, image.data(), image.size());
 }
 
 resource_token asset_store::create_material(const khaoz_assets_material_desc& desc) {
@@ -344,6 +409,8 @@ void asset_store::release(resource_token token) {
         return release_mesh(token);
     case KHAOZ_ASSETS_SAMPLING_RETIREMENT:
         return release_sampling(token);
+    case KHAOZ_ASSETS_GRADE_LOOK:
+        return release_grade_look(token);
     default:
         throw asset_failure{token == 0 ? KHAOZ_ERROR_STALE_HANDLE : KHAOZ_ERROR_WRONG_KIND,
                             token == 0 ? KHAOZ_ASSETS_REASON_STALE : KHAOZ_ASSETS_REASON_KIND,

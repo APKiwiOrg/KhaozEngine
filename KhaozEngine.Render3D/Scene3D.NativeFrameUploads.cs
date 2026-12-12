@@ -6,6 +6,8 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
+    internal IGpuTexture? ManagedGradeAtlas => _post.GradeAtlas;
+
     internal IGpuBuffer ManagedCascadeDepthUploadBuffer => _model.ShadowMap.CascadeUniformBuffer;
 
     internal IGpuBuffer? ManagedFrameUploadBuffer(khaoz_render_image_kind kind) => kind switch
@@ -20,6 +22,12 @@ public sealed partial class Scene3D
         KHAOZ_RENDER_IMAGE_DISPLAY_LINES => _lines.VertexBuffer,
         KHAOZ_RENDER_IMAGE_POINT_LIGHTS => _model.PointLightBuffer,
         KHAOZ_RENDER_IMAGE_POINT_CLUSTERS => _model.PointLightClusterBuffer,
+        KHAOZ_RENDER_IMAGE_BLOOM_BRIGHT => _post.BloomBrightBuffer,
+        KHAOZ_RENDER_IMAGE_BLOOM_HORIZONTAL => _post.BloomHorizontalBuffer,
+        KHAOZ_RENDER_IMAGE_BLOOM_VERTICAL => _post.BloomVerticalBuffer,
+        KHAOZ_RENDER_IMAGE_BLOOM_COMPOSITE => _post.BloomCompositeBuffer,
+        KHAOZ_RENDER_IMAGE_PALETTE => _post.PaletteBuffer,
+        KHAOZ_RENDER_IMAGE_FXAA => _post.FxaaBuffer,
         _ => null,
     };
 }

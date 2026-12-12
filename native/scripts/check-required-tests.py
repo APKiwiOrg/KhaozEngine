@@ -139,6 +139,10 @@ P2_DIRECTIONAL_SHADOW_CASES = {
 }
 COMBINED_RENDERER_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.MsaaPreservesDirectionalShadows(samples: 4)',
+} | {
+    'KhaozEngine.Tests.Gpu.NativeRendererPostTests.ClusteredLightsAndShadowedMsaaMatchWithPostFilters'
+    f'(hdr: {hdr})'
+    for hdr in ("True", "False")
 }
 P2_POINT_LIGHT_CASES = {
     f"KhaozEngine.Tests.Gpu.NativePointLightTests.{case}(hdr: {hdr})"

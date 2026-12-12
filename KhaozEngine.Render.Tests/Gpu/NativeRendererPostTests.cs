@@ -137,6 +137,118 @@ public sealed class NativeRendererPostTests(ITestOutputHelper output)
         if (gpu.GpuDevice is CppGpuDevice validated) Assert.Equal(0u, validated.ValidationState.Errors);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ClusteredLightsAndShadowedMsaaMatchWithPostFilters(bool hdr)
+    {
+        const int width = 160, height = 112, lightCount = 20, cascades = 3;
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var device = gpu.GpuDevice;
+        if (device is CppGpuDevice vulkan) Assert.True(vulkan.ValidationState.Armed);
+
+        var shadows = new ShadowSettings
+        {
+            Mode = ShadowMode.ShadowMap,
+            ShadowMapResolution = 256,
+            ShadowCascadeCount = cascades,
+            ShadowNearDistance = 5f,
+            ShadowMaxDistance = 24f,
+        };
+        var look = hdr ? MakeLook() : null;
+        string label = hdr ? "wave2_hdr" : "wave2_ldr";
+        int observedFrames = 0;
+        PairedRendererParity.Run(device, label, width, height, scene =>
+        {
+            var post = scene.Post;
+            post.UseSmoothPreset();
+            post.Background = BackgroundMode.Solid;
+            post.BackgroundColor = new Color(.085f, .13f, .17f, 1f);
+            post.RenderScale = RenderScale.MatchViewport;
+            post.Hdr.Enabled = hdr;
+            post.LightDirection = new Vector3(-.55f, -.8f, -.25f);
+            post.LightColor = new Color(.6f, .56f, .48f, 1f);
+            post.AmbientColor = new Color(.08f, .09f, .12f, 1f);
+            post.Quality.AntiAliasing = AntiAliasing.Msaa(4, postFxaa: true);
+            post.Quality.Shadows.PointShadows.Enabled = false;
+            post.Bloom.Enabled = true;
+            post.Bloom.Threshold = .62f;
+            post.Bloom.Knee = .15f;
+            post.Bloom.Intensity = .6f;
+            post.Bloom.Radius = 4;
+            post.Outline = true;
+            post.Quantize = true;
+            post.Dither = true;
+            post.ActivePalette = new Palette("Shadow and light",
+                [Color.Black, new(.12f, .19f, .26f, 1f), new(.28f, .36f, .42f, 1f),
+                 new(.48f, .44f, .35f, 1f), new(.63f, .56f, .48f, 1f), new(.87f, .75f, .62f, 1f), Color.White]);
+            if (look is not null)
+            {
+                post.ColorGrade.Look = look;
+                post.ColorGrade.Strength = .5f;
+            }
+
+            scene.Camera.AspectRatio = (float)width / height;
+            scene.Camera.Distance = 9f;
+            scene.Camera.NearPlane = .25f;
+            scene.Camera.FarPlane = 26f;
+            var floor = scene.LoadMesh(MeshPrimitives.Plane(12f, 12f));
+            var box = scene.LoadMesh(MeshPrimitives.Box());
+            return frame =>
+            {
+                scene.Camera.Azimuth = .55f + frame * .23f;
+                scene.Camera.Frame(new Vector3(frame * .25f, .5f, -frame * .125f), new Vector3(8f, 4f, 8f));
+                scene.Draw(floor, Matrix4x4.Identity, new Color(.64f, .58f, .51f, 1f));
+                scene.Draw(box, Matrix4x4.CreateScale(.9f, 2.2f, .9f) * Matrix4x4.CreateTranslation(1f, 1.1f, -.8f),
+                    new Color(.34f, .58f, .71f, 1f));
+                scene.Draw(box, Matrix4x4.CreateScale(.85f, .9f, .85f) * Matrix4x4.CreateTranslation(-1.1f, .45f, .8f),
+                    Color.Black, Material.Glowing(new Color(2.4f, 1.6f, .8f, 1f)));
+
+                for (int slot = 0; slot < lightCount; ++slot)
+                {
+                    int light = (slot + frame * 7) % lightCount;
+                    var position = new Vector3((light % 5 - 2) * 1.25f, 1.5f + (light & 1) * .5f,
+                        (light / 5 - 2) * 1.25f + .625f);
+                    var color = (light % 3) switch
+                    {
+                        0 => new Color(1f, .25f, .12f, 1f),
+                        1 => new Color(.18f, .8f, .31f, 1f),
+                        _ => new Color(.25f, .4f, 1f, 1f),
+                    };
+                    float intensity = .7f + (light % 4) * .2f;
+                    if ((light & 1) != 0)
+                        scene.AddLightAnchored(position - 2f * Vector3.UnitX, new RenderAnchor(2, 0, 0),
+                            color, 3.25f, intensity, default);
+                    else
+                        scene.AddLight(position, color, 3.25f, intensity);
+                }
+            };
+        }, output, compareGolden: false, frames: 3, shadows: shadows, compareCascadeUploads: true,
+            compareEveryFrame: true, verifyFrame: scene =>
+            {
+                Assert.Equal(4, scene.RenderTargetSampleCount);
+                Assert.True(scene.LastShadowPassDiagnostics.Active);
+                Assert.Equal(cascades, scene.LastShadowPassDiagnostics.CascadeCount);
+                Assert.Equal(lightCount, scene.PointLightClusters.SubmittedLightCount);
+                Assert.False(scene.PointLightClusters.HasFallbackClusters);
+                Assert.True(scene.PointLightClusters.LightReferenceCount > 0);
+                Assert.Null(scene.ColorGradeFailure);
+            },
+            compareUploads: (managed, native, trace) =>
+            {
+                PairedPointLightUploads.Compare(managed, native, trace);
+                Assert.Equal(hdr, managed.ManagedGradeAtlas is not null);
+                ComparePostUploads(device, managed, native, trace, fxaa: true);
+                var grid = native.PointLightClusters;
+                output.WriteLine($"{label} frame {observedFrames++} recorded {native.RenderTargetSampleCount}x MSAA, " +
+                    $"{grid.SubmittedLightCount} lights, {grid.ClusterCount} clusters, {grid.LightReferenceCount} references, " +
+                    $"{grid.OverflowedClusterCount} overflowed clusters.");
+            });
+
+        Assert.Equal(3, observedFrames);
+        if (device is CppGpuDevice validated) Assert.Equal(0u, validated.ValidationState.Errors);
+    }
+
     static void ComparePostUploads(IGpuDevice device, Scene3D managed, Scene3D native, RecordingGpuCommandList trace,
         bool fxaa)
     {

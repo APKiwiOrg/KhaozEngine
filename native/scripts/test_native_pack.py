@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import struct
 import subprocess
 import sys
@@ -152,6 +153,15 @@ class NativePackTests(unittest.TestCase):
                 result = subprocess.run([sys.executable, "-B", str(inspector), str(package), *map(str, arguments)],
                                         cwd=ROOT, text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
+            checker = runpy.run_path(str(inspector))
+            checker["check"](package, stage, version, exact=True, report=False)
+            extra = "tools/unexpected.dll"
+            with zipfile.ZipFile(package, "a") as archive:
+                archive.writestr(extra, b"extra asset")
+            with self.assertRaises(checker["PackageRefusal"]) as refusal:
+                checker["check"](package, stage, version, exact=True, report=False)
+            self.assertEqual(refusal.exception.reason, "KHAOZ_PACKAGE_EXTRA_ASSETS")
+            self.assertEqual(refusal.exception.identifiers["extra"], [extra])
 
     def test_invalid_stages_are_refused_before_any_package_is_published(self):
         reasons = {

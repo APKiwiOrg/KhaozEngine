@@ -789,6 +789,48 @@ Metal nupkg digests, and the app-local dylib loaded by the candidate. The clean 
 to the exact Native package, opens a validation device, compiles Metal shaders, draws a
 triangle, reads all 16 pixels as exact green RGBA8 and disposes with no device loss.
 
+#### Desktop qualification feed
+
+Create the feed from a clean checkout at the commit of a full Product CI branch dispatch. Use a
+successful attempt with the native builds, pack and tests completed, and run the producer while
+its artifacts are retained. The output directory must be new and outside the checkout and shared
+`local-feed` directories.
+
+```sh
+python3 -B scripts/qualify-desktop-feed.py --run RUN_ID --attempt ATTEMPT --branch BRANCH --output PRIVATE_FEED
+```
+
+The producer takes exactly the `osx-arm64`, `win-x64`, `linux-x64` and `linux-arm64` stages
+from that attempt. It checks each artifact ID and transport digest against its successful
+producer's job log. It compares the assembled stage with the pack job's inventory and validates
+the uploaded `KhaozEngine.Native` nupkg and archive receipt against that stage. The cumulative
+pack runs once in a clean snapshot of the same commit with an explicit private `KHAOZENGINE_FEED`.
+Use the same .NET SDK as the pack job to reproduce the Native package contents.
+
+The output publishes only after all checks pass. It contains one nupkg per engine package at
+the pinned version, the four-RID `inventory.json` and a `manifest.json`. The manifest records
+the checkout commit, repository and native input trees, native ABI, domain set and inventory
+SHA-256. It records the repository, workflow, branch, run and attempt, each stage and package
+artifact's upload job, ID and transport digest, and the ID, version, filename, SHA-256 and
+origin of every nupkg. The Native entry uses the uploaded Product CI bytes. Managed entries
+come from the cumulative pack and have no separate upload IDs.
+
+The manifest also records both Native nupkg digests. If their ZIP bytes differ, the producer
+compares the uncompressed contents by entry path. It accepts byte differences in the ZIP
+container when every entry and its contents match. It refuses differences in members or their
+contents. The GPU adapters must both pin the exact Native version, and every in-engine
+dependency must be present at the feed's version.
+
+On refusal, the command exits 21 and writes a final JSON diagnostic with `reason` and
+`identifiers` to stderr. A wrong attempt (`KHAOZ_FEED_WRONG_ATTEMPT`), mixed run
+(`KHAOZ_FEED_MIXED_RUN`), wrong branch (`KHAOZ_FEED_WRONG_BRANCH`) or stale checkout or
+tree (`KHAOZ_FEED_STALE_TREE`) identifies the selected and observed provenance. Wrong RID
+(`KHAOZ_FEED_WRONG_RID`), partial stage (`KHAOZ_FEED_PARTIAL_STAGE`) and extra assets
+(`KHAOZ_FEED_EXTRA_ASSETS`) identify the affected RIDs, jobs or paths. A same-version
+substitution (`KHAOZ_FEED_SAME_VERSION_SUBSTITUTION`) identifies the package, archive digests
+and differing members when the repack contents differ. An existing output path is refused
+with `KHAOZ_FEED_OUTPUT_EXISTS`.
+
 ### Vulkan provider comparison
 
 For Vulkan comparison, set `vulkanImplementation` to `control`, `candidate` or `both`.

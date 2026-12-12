@@ -252,7 +252,7 @@ target_link_libraries(khaoz_native_objects INTERFACE khaoz_core_math)
                         verify_build(build, rid, [], source)
                     path.write_bytes(original)
 
-    def test_assembles_four_parts_but_rejects_an_extra_part_before_copying(self):
+    def test_assembles_exactly_four_parts_before_copying(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             stage = root / "fixture"
@@ -265,11 +265,25 @@ target_link_libraries(khaoz_native_objects INTERFACE khaoz_core_math)
             MERGE(parts, assembled, domains, source)
             self.assertEqual(json.loads((assembled / "inventory.json").read_text()), entries)
             self.assertTrue((assembled / "THIRD-PARTY-NOTICES.txt").is_file())
-            (parts / "khaoz-native-stage-linux-extra").mkdir()
-            refused = root / "refused"
-            with self.assertRaises(ValueError):
-                MERGE(parts, refused, domains, source)
-            self.assertFalse(refused.exists())
+            missing = parts / "khaoz-native-stage-linux-arm64"
+            for fault, missing_names, extra_names in (
+                ("partial", [missing.name], []),
+                ("extra", [], ["khaoz-native-stage-linux-extra"]),
+            ):
+                with self.subTest(fault=fault), tempfile.TemporaryDirectory(dir=root) as temp_case:
+                    case = Path(temp_case)
+                    case_parts = case / "parts"
+                    shutil.copytree(parts, case_parts)
+                    if missing_names:
+                        shutil.rmtree(case_parts / missing.name)
+                    for name in extra_names:
+                        (case_parts / name).mkdir()
+                    refused = case / "refused"
+                    with self.assertRaises(StageRefusal) as refusal:
+                        MERGE(case_parts, refused, domains, source)
+                    self.assertEqual(refusal.exception.reason, "KHAOZ_STAGE_PART_SET")
+                    self.assertEqual(refusal.exception.identifiers, {"missing": missing_names, "extra": extra_names})
+                    self.assertFalse(refused.exists())
 
     def test_windows_worlddata_rejects_missing_or_mismatched_llvm_provenance(self):
         with tempfile.TemporaryDirectory() as temp:

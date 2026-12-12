@@ -361,9 +361,10 @@ least two frames and read the last one. A 3D golden bake requires the managed re
     names its own layer, names a slot outside the set, carries a band that does not rise strictly inside
     (0, 90) degrees, or carries one whose two ends pack to the same cosine. `TileGroundSteepShading` uses the
     same correctly rounded cosine as TileWorld catalog validation for the steep-band check and for both
-    steep-band and triplanar packing. `Scene3D.LoadTileGroundMaterial` packs the params before it creates any
-    GPU resource, so a refused set leaks nothing. World-position
-    derivatives are taken before the material branches, and each projection samples with explicit gradients.
+    steep-band and triplanar packing. Tile-ground parameter packing requires `khaoz_native` with the `worlddata`
+    domain, including when no steep companion is configured. `Scene3D.LoadTileGroundMaterial` packs the params
+    before it creates any GPU resource, so a refused set leaks nothing. World-position derivatives are taken
+    before the material branches, and each projection samples with explicit gradients.
     Repeated active corner or overlay roles reuse the complete sample for their clamped slot ID, including its
     steep companion. Each role keeps its original weight threshold and ordered weighted addition. Equal-slot
     weights are never combined, so the optimization preserves rounding and output pixels.

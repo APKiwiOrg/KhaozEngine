@@ -8,6 +8,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-07
 
+- The native GPU ABI lets callers query the pipeline attachment shape of Vulkan and Metal framebuffers.
 - `KhaozEngine.Native` adds the `worlddata` domain with the `worldstore` and `worldmath` ABI areas.
   The renamed `check-native-fp-scope.py` and
   `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson

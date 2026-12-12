@@ -51,6 +51,11 @@ struct attachment_clear_target {
     khaoz_gpu_handle commands;
 };
 
+struct framebuffer_query {
+    khaoz_gpu_handle owner;
+    khaoz_gpu_handle framebuffer;
+};
+
 using dispatch_groups = std::array<uint32_t, 3>;
 
 class backend_device {
@@ -67,6 +72,7 @@ class backend_device {
         require_call(owner);
     }
     virtual khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner);
+    virtual khaoz_gpu_framebuffer_info describe_framebuffer(framebuffer_query query);
     virtual khaoz_gpu_handle create_timestamp_pool(timestamp_pool_request request);
     virtual timestamp_recording_info inspect_timestamp_recording(timestamp_recording_target target);
     // Revalidate the recording under the backend gate and retain the pool through submission.

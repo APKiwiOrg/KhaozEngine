@@ -641,6 +641,19 @@ The Vulkan candidate advertises compute and completion fences in the feature mas
 and the v3 capability record. Initialize the outer size and version. The capability record has
 its own v3 size and version, and a refusal leaves the outer record intact.
 
+`khaoz_gpu_framebuffer_describe` fills `khaoz_gpu_framebuffer_info` with the attachment shape used
+to validate a graphics pipeline against the framebuffer. Set `size` to the record size and
+`version` to `KHAOZ_GPU_DESCRIPTOR_VERSION`. `color_count` gives the number of active entries in
+`color_formats`, an array of 64 `khaoz_gpu_pixel_format` values in attachment order with unused
+entries set to zero. `depth_format` is `UINT32_MAX` when depth is absent. `sample_count` gives the
+attachments' sample count.
+
+Both candidates describe offscreen and device-owned window framebuffers. The query leaves GPU and
+recording state untouched and can run while another thread records. A window reports one color,
+no depth and one sample before or after acquiring an image. Vulkan uses the negotiated format
+and reports `WINDOW_SURFACE_PROFILE` if the format is unavailable. Metal uses its configured BGRA8
+UNORM format. A refused query preserves the caller's record.
+
 `khaoz_gpu_commands_resolve_texture` takes a sized record with same-device source and
 destination texture handles. It resolves color mip zero and layer zero from a multisampled
 render target to a single-sample texture of the same dimensions and format. A

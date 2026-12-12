@@ -106,20 +106,24 @@ void device::recreate_window_generation(const window_options& options, bool init
     }
 }
 
+uint32_t device::require_window_format() const {
+    if (!window_frames_.format)
+        gpu::refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
+                           "The window has no negotiated framebuffer format", {.kind = window_kind_});
+    return *window_frames_.format;
+}
+
 void device::ensure_window_orphan() {
     auto& frames = window_frames_;
     if (frames.orphan != nullptr)
         return;
-    const auto format = frames.format;
-    if (!format)
-        gpu::refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
-                           "The window has no negotiated framebuffer format", {.kind = window_kind_});
 
     khaoz_gpu_texture_desc desc{};
     desc.size = sizeof(desc);
     desc.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-    desc.width = desc.height = desc.mip_levels = desc.array_layers = desc.sample_count = 1;
-    desc.format = *format;
+    desc.width = desc.height = desc.mip_levels = desc.array_layers = 1;
+    desc.sample_count = window_sample_count;
+    desc.format = require_window_format();
     desc.usage = KHAOZ_GPU_TEXTURE_RENDER_TARGET;
     const auto color = std::make_shared<texture>(*this, desc);
     auto orphan = std::make_shared<framebuffer>();

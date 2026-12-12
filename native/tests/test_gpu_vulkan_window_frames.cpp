@@ -1,5 +1,6 @@
 #include "gpu_opened_window.hpp"
 
+#include "gpu_framebuffer_fixture.hpp"
 #include "gpu_registry_test_access.hpp"
 
 #include <doctest/doctest.h>
@@ -588,6 +589,9 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         const auto initial = window.snapshot();
         REQUIRE(initial.framebuffer != 0);
         CHECK((initial.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0);
+        CHECK(initial.acquisitions == 0);
+        check_window_framebuffer(window.token, initial);
+        CHECK(window.snapshot().acquisitions == 0);
         const auto list = window.commands();
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_commands_set_framebuffer(window.token, list, initial.framebuffer, nullptr, &refusal) ==
@@ -606,7 +610,10 @@ TEST_SUITE("GpuVulkanWindowFrames") {
 
         driver.acquire_timeout = false;
         window.present();
-        CHECK((window.snapshot().flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+        const auto acquired = window.snapshot();
+        REQUIRE((acquired.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+        CHECK(acquired.framebuffer == initial.framebuffer);
+        check_window_framebuffer(window.token, acquired);
         CHECK(khaoz_gpu_commands_set_framebuffer(window.token, list, initial.framebuffer, nullptr, nullptr) ==
               KHAOZ_OK);
     }

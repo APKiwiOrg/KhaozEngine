@@ -528,6 +528,11 @@ COCOA_TESTS = {
     "gpu.Metal.MetalCocoaCaptureRefusesTheOrphanAndCopiesAfterRestore",
 }
 
+METAL_GPU_TESTS = {
+    "gpu.Metal.MetalFramebufferDescriptionMatchesPipelineCompatibility",
+    "gpu.Metal.MetalFramebufferDescriptionRefusesInvalidInputs",
+}
+
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | REQUIRED["managed-gpu-render-programs"])
@@ -602,6 +607,8 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
             selected.append("gpu")
         if suite == "ctest" and rid.startswith("osx-") and "render" in selected:
             required.add("render.Metal.Assets")
+        if suite == "ctest" and rid.startswith("osx-") and "gpu" in selected:
+            required.update(METAL_GPU_TESTS)
         for domain in selected:
             if domain in DRIVER_CTEST_PREFIXES:
                 abi, driver = ctest_groups(domain, native)

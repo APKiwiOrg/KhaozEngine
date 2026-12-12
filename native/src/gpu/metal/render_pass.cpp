@@ -198,6 +198,23 @@ void render_pass::close() noexcept {
 using namespace khaoz::gpu;
 using namespace khaoz::metal;
 
+khaoz_gpu_framebuffer_info khaoz::metal::device::describe_framebuffer(framebuffer_query query) {
+    const device_activity::lease active(activity_);
+    require_call(query.owner);
+    if (!active)
+        refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", query.owner);
+    const auto target = registry().get<const framebuffer>(query.owner, query.framebuffer, KHAOZ_GPU_KIND_FRAMEBUFFER);
+    khaoz_gpu_framebuffer_info info{};
+    info.size = sizeof(info);
+    info.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    info.color_count = static_cast<uint32_t>(target->color_count());
+    for (uint32_t index = 0; index < info.color_count; ++index)
+        info.color_formats[index] = target->color_format(index);
+    info.depth_format = target->depth_format();
+    info.sample_count = target->samples;
+    return info;
+}
+
 khaoz_status khaoz::metal::legacy::framebuffer_create(khaoz_gpu_handle owner, const khaoz_gpu_framebuffer_desc* input,
                                                       khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
     clear_if_present(id);

@@ -1,3 +1,4 @@
+#include "gpu_framebuffer_fixture.hpp"
 #include "metal_window_fixture.hpp"
 
 #import <AppKit/AppKit.h>
@@ -1556,6 +1557,8 @@ TEST_SUITE("GpuMetalWindowFrames") {
             CHECK(initial.width == 32);
             CHECK(initial.height == 24);
             CHECK(initial.acquisitions == 0);
+            khaoz::gpu::test::check_window_framebuffer(window.owner, initial);
+            CHECK(read_frame(window.owner).acquisitions == 0);
             REQUIRE(khaoz_gpu_device_frame_boundary(window.owner, nullptr) == KHAOZ_OK);
 
             khaoz_gpu_handle list{};
@@ -1575,6 +1578,7 @@ TEST_SUITE("GpuMetalWindowFrames") {
             clear.index = 0;
             REQUIRE(khaoz_gpu_commands_clear_color(window.owner, list, &clear, nullptr) == KHAOZ_OK);
             CHECK(read_frame(window.owner).acquisitions == 1);
+            khaoz::gpu::test::check_window_framebuffer(window.owner, read_frame(window.owner));
             CHECK(layer.acquireCalls == 1);
             REQUIRE(khaoz_gpu_commands_end(window.owner, list, nullptr) == KHAOZ_OK);
             REQUIRE(khaoz_gpu_submit(window.owner, list, nullptr, 0, nullptr) == KHAOZ_OK);

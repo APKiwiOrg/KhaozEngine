@@ -872,6 +872,17 @@ typedef struct khaoz_gpu_framebuffer_desc {
     khaoz_gpu_handle depth;
 } khaoz_gpu_framebuffer_desc;
 
+#define KHAOZ_GPU_MAX_COLOR_ATTACHMENTS 64u
+
+typedef struct khaoz_gpu_framebuffer_info {
+    uint32_t size;
+    uint32_t version;
+    uint32_t color_count;
+    uint32_t color_formats[KHAOZ_GPU_MAX_COLOR_ATTACHMENTS];
+    uint32_t depth_format;
+    uint32_t sample_count;
+} khaoz_gpu_framebuffer_info;
+
 typedef struct khaoz_gpu_attachment_store_desc {
     uint32_t size;
     uint32_t version;
@@ -967,6 +978,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle 
                                                                const khaoz_gpu_framebuffer_desc* desc,
                                                                khaoz_gpu_handle* framebuffer,
                                                                khaoz_gpu_refusal* refusal);
+/* Reports the pipeline attachment shape. Unused color entries are zero and absent depth is UINT32_MAX. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_describe(khaoz_gpu_handle device, khaoz_gpu_handle framebuffer,
+                                                                 khaoz_gpu_framebuffer_info* info,
+                                                                 khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_require_recording(khaoz_gpu_handle device,
                                                                        khaoz_gpu_handle commands,
                                                                        khaoz_gpu_refusal* refusal);

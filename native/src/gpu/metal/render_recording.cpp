@@ -26,16 +26,16 @@ void require_outputs(const graphics_pipeline& pipeline, const framebuffer& targe
     if (pipeline.samples != target.samples)
         refuse_draw(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER, UINT32_MAX - 2, "The Metal sample counts differ",
                     {.actual = target.samples, .required = pipeline.samples});
-    if (pipeline.colors.size() != target.colors.size())
+    if (pipeline.colors.size() != target.color_count())
         refuse_draw(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER, UINT32_MAX - 1, "The Metal color counts differ",
-                    {.actual = static_cast<uint32_t>(target.colors.size()),
+                    {.actual = static_cast<uint32_t>(target.color_count()),
                      .required = static_cast<uint32_t>(pipeline.colors.size())});
-    for (uint32_t index = 0; index < target.colors.size(); ++index) {
-        if (pipeline.colors[index] != target.colors[index]->desc.format)
+    for (uint32_t index = 0; index < target.color_count(); ++index) {
+        if (pipeline.colors[index] != target.color_format(index))
             refuse_draw(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER, index, "The Metal color formats differ",
-                        {.actual = target.colors[index]->desc.format, .required = pipeline.colors[index]});
+                        {.actual = target.color_format(index), .required = pipeline.colors[index]});
     }
-    const auto depth = target.depth ? target.depth->desc.format : UINT32_MAX;
+    const auto depth = target.depth_format();
     if (pipeline.depth_format.value_or(UINT32_MAX) != depth)
         refuse_draw(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER, UINT32_MAX, "The Metal depth formats differ",
                     {.actual = depth, .required = pipeline.depth_format.value_or(UINT32_MAX)});

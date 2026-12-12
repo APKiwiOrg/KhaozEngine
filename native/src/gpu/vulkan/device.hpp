@@ -187,6 +187,7 @@ class device final : public gpu::backend_device {
     ~device() override;
     gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::vulkan; }
     void require_call(khaoz_gpu_handle owner) override;
+    khaoz_gpu_framebuffer_info describe_framebuffer(gpu::framebuffer_query query) override;
     void frame_boundary(khaoz_gpu_handle owner) override;
     gpu::resolve_textures inspect_resolve(gpu::resolve_recording target,
                                           const khaoz_gpu_texture_resolve_desc& request) override;
@@ -218,6 +219,7 @@ class device final : public gpu::backend_device {
     const framebuffer& require_copyable_frame() const;
     void update_window_config(const khaoz_gpu_presentation_config& config);
     bool owns_presentation_framebuffer(khaoz_gpu_handle id) const noexcept;
+    uint32_t require_window_format() const;
     std::shared_ptr<const framebuffer> resolve_framebuffer(khaoz_gpu_handle id) const;
     void require_current_frame(const recording& work, khaoz_gpu_handle commands) const;
     VkQueue present_queue() const noexcept { return present_queue_; }

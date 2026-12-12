@@ -1,5 +1,7 @@
 #include "gpu/abi_u32.hpp"
 #include "gpu_draw_shader_fixture.hpp"
+#include "gpu_framebuffer_fixture.hpp"
+#include "gpu_shader_fixture.hpp"
 #include "gpu_test_device.hpp"
 
 #include <algorithm>
@@ -221,6 +223,33 @@ struct fullscreen_fixture {
 } // namespace
 
 TEST_SUITE("GpuDevice") {
+    TEST_CASE("FramebufferDescriptionMatchesPipelineCompatibility") {
+        headless device(sync_request());
+        const khaoz_gpu_shader_stage_desc vertex{sizeof(vertex),
+                                                 KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                 shader_fixture_words.data(),
+                                                 "vert",
+                                                 shader_fixture_bytes,
+                                                 4,
+                                                 0};
+        auto fragment = vertex;
+        fragment.entry_point = "frag";
+        const khaoz_gpu_shader_program_desc sources{
+            sizeof(sources), KHAOZ_GPU_DESCRIPTOR_VERSION, &vertex, &fragment, nullptr, 0};
+        khaoz_gpu_handle program{};
+        ok(khaoz_gpu_shader_program_create(device.id, &sources, &program, nullptr));
+        framebuffer_fixture(device.id).check_pipelines(program);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("FramebufferDescriptionRefusesInvalidInputs") {
+        headless device(sync_request());
+        headless other(sync_request());
+        framebuffer_fixture(device.id).check_refusals(other.id);
+        device.verify_and_close();
+        other.verify_and_close();
+    }
+
     TEST_CASE("GraphicsPipelineV2RequiresAWitnessAndLegacyCreationStillWorks") {
         headless device(sync_request());
         const auto layout = uniform_layout(device.id, uniform_mode::static_uniform);

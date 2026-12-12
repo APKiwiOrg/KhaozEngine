@@ -1,4 +1,5 @@
 #include "gpu/metal/api.hpp"
+#include "gpu_framebuffer_fixture.hpp"
 #include "gpu_metal_draw_shader_fixture.hpp"
 #include "gpu_metal_event_gate.hpp"
 #include "gpu_metal_fixture.hpp"
@@ -133,6 +134,20 @@ void check_pixels(khaoz_gpu_handle owner, khaoz_gpu_handle staging, std::array<u
 } // namespace
 
 TEST_SUITE("GpuMetal") {
+    TEST_CASE("MetalFramebufferDescriptionMatchesPipelineCompatibility") {
+        const metal_fixture device;
+        khaoz_gpu_handle shader{};
+        khaoz_gpu_refusal refusal{};
+        ok(program(device.owner, shader, refusal));
+        framebuffer_fixture(device.owner).check_pipelines(shader);
+    }
+
+    TEST_CASE("MetalFramebufferDescriptionRefusesInvalidInputs") {
+        const metal_fixture device;
+        const metal_fixture other;
+        framebuffer_fixture(device.owner).check_refusals(other.owner);
+    }
+
     TEST_CASE("MetalPipelineCopiesItsWitnessAndBoundsDiagnosticEnumeration") {
         const metal_fixture device;
         khaoz_gpu_handle shader{}, id{};

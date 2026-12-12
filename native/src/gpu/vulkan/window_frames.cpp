@@ -215,7 +215,7 @@ VkResult device::acquire_window_frame() {
     auto target = std::make_shared<framebuffer>();
     target->presentation = frame;
     target->extent = generation->extent;
-    target->sample_count = 1;
+    target->sample_count = window_sample_count;
 
     auto result =
         api.vkAcquireNextImageKHR(handle, generation->handle, 0, slot.semaphore, VK_NULL_HANDLE, &frame->image_index);

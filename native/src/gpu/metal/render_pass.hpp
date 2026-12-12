@@ -14,6 +14,10 @@ struct framebuffer {
     uint32_t height{};
     uint32_t samples{};
     bool presentation_metadata{};
+
+    size_t color_count() const noexcept { return colors.size(); }
+    uint32_t color_format(size_t index) const noexcept { return colors[index]->desc.format; }
+    uint32_t depth_format() const noexcept { return depth ? depth->desc.format : UINT32_MAX; }
 };
 
 class render_pass {

@@ -10,7 +10,14 @@ class FeedRefusal(ValueError):
 
 def pinned_jobs(resolver, run, attempt):
     run_id = run["databaseId"]
-    selected = resolver["github_object"](f"actions/runs/{run_id}/attempts/{attempt}")
+    path = f"actions/runs/{run_id}"
+    metadata = resolver["github_object"](path)
+    if metadata.get("id") != run_id:
+        raise FeedRefusal("MIXED_RUN", expected_run=run_id, actual_run=metadata.get("id"))
+    latest = metadata.get("run_attempt")
+    if type(latest) is not int or latest < attempt:
+        raise FeedRefusal("WRONG_ATTEMPT", run=run_id, expected_attempt=attempt, actual_attempt=latest)
+    selected = resolver["github_object"](f"{path}/attempts/{attempt}")
     if selected.get("run_attempt") != attempt:
         raise FeedRefusal("WRONG_ATTEMPT", run=run_id, expected_attempt=attempt,
                           actual_attempt=selected.get("run_attempt"))

@@ -223,14 +223,14 @@ class ProductFixture:
             files[NATIVE_DLL] = b"another managed assembly with the same identity"
             write_archive(self.repack / filename(NATIVE), files)
 
-    def qualify(self, *, real_dotnet=False):
+    def qualify(self, *, real_dotnet=False, attempt=ATTEMPT):
         if real_dotnet:
             (self.bin / "dotnet").unlink()
         env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
                "KE_FEED_FIXTURE": str(self.root)}
         return subprocess.run([sys.executable, "-B", "scripts/qualify-desktop-feed.py",
-                               "--run", str(RUN), "--attempt", str(ATTEMPT), "--branch", BRANCH,
+                               "--run", str(RUN), "--attempt", str(attempt), "--branch", BRANCH,
                                "--output", str(self.root / "output")],
                               cwd=self.repo, env=env, text=True, capture_output=True)
 
@@ -239,6 +239,10 @@ def gh():
     root = Path(os.environ["KE_FEED_FIXTURE"]) / "artifacts"
     endpoint = sys.argv[-1].removeprefix(f"repos/{REPOSITORY}/")
     responses = json.loads((root / "responses.json").read_text())
+    if endpoint not in responses:
+        sys.stdout.buffer.write(b"HTTP/2 404 Not Found\r\n\r\n")
+        sys.stderr.write("HTTP 404\n")
+        sys.exit(1)
     response = responses[endpoint]
     content = (root / response["fixture_file"]).read_bytes() if "fixture_file" in response else json.dumps(response).encode()
     sys.stdout.buffer.write(b"HTTP/2 200 OK\r\n\r\n" + content)
@@ -261,6 +265,8 @@ class DesktopFeedTests(unittest.TestCase):
         cases = {
             "control": (None, {}),
             "wrong-attempt": ("WRONG_ATTEMPT", {"run": RUN, "expected_attempt": ATTEMPT, "actual_attempt": 1}),
+            "nonexistent-attempt": ("WRONG_ATTEMPT", {
+                "run": RUN, "expected_attempt": ATTEMPT + 1, "actual_attempt": ATTEMPT}),
             "mixed-run": ("MIXED_RUN", {"artifact": 110, "expected_run": RUN, "actual_run": RUN + 1}),
             "wrong-branch": ("WRONG_BRANCH", {"artifact": 110, "expected_branch": BRANCH, "actual_branch": "other-branch"}),
             "partial-stage": ("PARTIAL_STAGE", {"missing": ["Build: native-linux-arm64"]}),
@@ -276,7 +282,7 @@ class DesktopFeedTests(unittest.TestCase):
                 fixture = ProductFixture(root)
                 fixture.scaffold_fake_pack()
                 fixture.serve(fault)
-                result = fixture.qualify()
+                result = fixture.qualify(attempt=ATTEMPT + (fault == "nonexistent-attempt"))
                 output = root / "output"
                 if reason:
                     self.assertEqual(result.returncode, 21, result.stderr)

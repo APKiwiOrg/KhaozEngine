@@ -20,9 +20,11 @@ Both renderers use the `Scene3D` front end for scene submission and the frame vi
 registers the Render3D shader bundle during construction and creates each shader on first use.
 `PrepareFrame(width, height)` latches the view and writes packet v1 in a reusable pinned arena.
 The packet carries the viewport, camera and transforms, frame timing inputs, post settings, resolved
-quality, rigid draws, display lines, required features and optional shadow settings and capture
-domain. Native prepare validates the packet, packs the first-frame upload images and returns a
-digest of each block's kind, byte size and payload. [Native render ABI](../native/README.md#render-domain)
+quality, rigid draws, display lines, required features, optional shadow settings and capture
+domain, and point-light rows with a cluster view (kinds 12 and 13). Native prepare validates the
+packet, then publishes the upload images and the digest of each block's kind, byte size and payload
+after packing succeeds. Raw callers supply the raster inverse and perspective slice data as
+described in the [native packet contract](../native/README.md#render-domain).
 
 Prepare before opening the host command list. Record on the same thread with the prepared viewport
 and the host's command list and framebuffer. The host owns submission. Native record refuses with
@@ -33,6 +35,8 @@ With directional shadows active, the native recorder fits cascades and refreshes
 single-sample atlas before opaque geometry when the fit or casters change. Opaque geometry reads
 the atlas and writes the scene attachments at the resolved sample count. With MSAA, raster depth
 color and normals resolve before the optional starfield, and scene color resolves after it.
+Clusters use the complete submitted light list when the raster inverse is absent. A point-shadow
+request with the cluster-view enable flag set receives the feature 17 refusal.
 HDR tonemap and optional edge passes write internal ping targets. LDR routes scene color directly
 to optional edges or the final blit. Supersampling increases internal size, and mip-filtered
 downscale generates mips on the final color source before the blit. The blit and display lines

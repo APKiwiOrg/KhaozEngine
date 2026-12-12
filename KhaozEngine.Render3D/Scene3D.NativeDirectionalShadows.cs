@@ -66,10 +66,12 @@ public sealed partial class Scene3D
         };
         Put(shadow.camera_forward, ActiveCamera.Forward);
         Put(shadow.blob_color, shadows.BlobColor.ToVector4());
-        var direction = _captureShadowDomain is { } fixedDomain
-            ? -fixedDomain.DirectionToLight
-            : Vector3.Normalize(Post.LightDirection);
-        NativeShadowMath.Write(ref shadow, _currentFrameView.ViewProjection, direction);
+        var live = Vector3.Normalize(Post.LightDirection);
+        var direction = _captureShadowDomain is { } fixedDomain ? -fixedDomain.DirectionToLight : live;
+        float holdAngle = _hasHeldLightDir && shadow.hold_texels > 0f && _captureShadowDomain is null
+            ? ShadowLightHold.AngleBetween(_heldLightDir, live)
+            : float.PositiveInfinity;
+        NativeShadowMath.Write(ref shadow, _currentFrameView.ViewProjection, direction, holdAngle);
         return new(Post, aa, mipDownsample, in shadow, in domain);
     }
 
@@ -98,6 +100,10 @@ public sealed partial class Scene3D
         khaoz_render_shadow_diagnostics native = default;
         var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref native, 1));
         if (CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW, bytes) == 0) return;
+
+        _hasHeldLightDir = native.has_held_light != 0;
+        if (_hasHeldLightDir)
+            _heldLightDir = MemoryMarshal.Read<Vector3>(MemoryMarshal.AsBytes<float>(native.held_light_direction));
 
         var flags = (khaoz_render_shadow_pass_flags)native.flags;
         bool rendered = (flags & KHAOZ_RENDER_SHADOW_RENDERED) != 0;

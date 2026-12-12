@@ -54,6 +54,8 @@ internal static class PairedRendererParity
                     PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
                 }
                 Record(comparisonScene, comparisonTarget);
+                if (managedRecording is not null)
+                    compareUploads?.Invoke(managedScene, comparisonScene, managedRecording);
                 if (comparisonRenderer == RendererKind.Native)
                 {
                     VerifyFrameStatistics(managedScene, comparisonScene);
@@ -66,8 +68,6 @@ internal static class PairedRendererParity
                 }
                 if (compareCascadeUploads && managedRecording is not null)
                     PairedCascadeUploads.Compare(managedScene, comparisonScene, managedRecording);
-                if (managedRecording is not null)
-                    compareUploads?.Invoke(managedScene, comparisonScene, managedRecording);
                 if (comparisonRenderer == RendererKind.Managed)
                 {
                     comparisonDigest = Assert.IsType<ulong>(comparisonScene.LastManagedPacketDigest);

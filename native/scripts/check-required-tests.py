@@ -127,6 +127,7 @@ P2_DIRECTIONAL_SHADOW_CASES = {
     '(resolution: 512, cascades: 2)',
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.RolledOrthographicViewMatchesManagedShadowUploads'
     '(a: 0.0902166888, b: 0.0791261643)',
+    'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.HeldSunUsesTheLastRecordedDirectionAcrossSmallSteps(texels: 1)',
     'KhaozEngine.Tests.Gpu.NativeShadowAssetAbiTests.MaskedAssetLeavesItsHoleLitAndItsOpaqueBandsShadowed(cutoff: 0.5)',
     'KhaozEngine.Tests.Gpu.NativeShadowAssetAbiTests.RetryingADiscardedRecordWritesTheAtlasAndMatchesACleanRecording'
     '(cutoff: 0.5)',
@@ -144,6 +145,7 @@ P2_POINT_LIGHT_CASES = {
 } | {
     "KhaozEngine.Tests.Gpu.NativePointLightTests.AnchoredLocalLightsMatchTheManagedUploadAtLargeOrigins"
     "(coordinate: 16777216)",
+    "KhaozEngine.Tests.Gpu.NativePointLightTests.APointLightAtAPerspectiveSplitMatchesTheManagedUpload(near: 1, far: 2)",
     "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowRequestsStillRefuseAfterPointLightAdmission"
     "(mode: Dynamic)",
 }

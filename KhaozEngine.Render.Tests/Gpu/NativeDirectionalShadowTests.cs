@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
@@ -162,6 +163,42 @@ public sealed class NativeDirectionalShadowTests(ITestOutputHelper output)
             });
         Assert.Equal(expected.Length, recorded);
         if (device is CppGpuDevice checkedVulkan) Assert.Equal(0u, checkedVulkan.ValidationState.Errors);
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData(1f)]
+    public void HeldSunUsesTheLastRecordedDirectionAcrossSmallSteps(float texels)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var initial = new ShadowSettings { Mode = ShadowMode.ShadowMap, ShadowLightHoldTexels = texels };
+        float[] offsets = [0f, .000001f, .25f, .250001f];
+        bool[] skipped = [false, true, false, true];
+        int observed = 0;
+        PairedRendererParity.Run(gpu.GpuDevice, "held_sun_steps", 128, 96, scene =>
+        {
+            scene.Post.Background = BackgroundMode.Solid;
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            scene.Camera.Frame(Vector3.Zero, new Vector3(8, 4, 8));
+            var floor = scene.LoadMesh(MeshPrimitives.Plane(12f, 12f));
+            var box = scene.LoadMesh(MeshPrimitives.Box(1.4f));
+            return frame =>
+            {
+                scene.Post.LightDirection = new Vector3(-.4f + offsets[frame], -.8f, -.25f);
+                scene.Draw(floor, Matrix4x4.Identity);
+                scene.Draw(box, Matrix4x4.CreateTranslation(0, 1f, 0));
+            };
+        }, output, compareGolden: false, frames: offsets.Length, shadows: initial, compareCascadeUploads: true,
+            compareEveryFrame: true, verifyFrame: scene =>
+            {
+                if (scene.LastFrameRenderer == RendererKind.Native)
+                    Assert.Equal(skipped[observed++], scene.ShadowPassSkippedLastFrame);
+            });
+        Assert.Equal(skipped.Length, observed);
+        if (gpu.GpuDevice is CppGpuDevice vulkan)
+        {
+            Assert.True(vulkan.ValidationState.Armed);
+            Assert.Equal(0u, vulkan.ValidationState.Errors);
+        }
     }
 
     [NativeRendererCandidateTheory]

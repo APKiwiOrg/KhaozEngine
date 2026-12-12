@@ -183,6 +183,10 @@ typedef struct khaoz_render_shadow_settings {
     float light_rotation[16];
     float inverse_light_rotation[16];
     uint32_t reserved;
+    float
+        cascade_split_depths[KHAOZ_RENDER_MAX_CASCADES * KHAOZ_RENDER_MAX_CASCADES]; /* Row count - 1, count entries. */
+    float light_hold_angle; /* Radians from the last recorded held direction to the submitted live direction. */
+    uint32_t reserved_math;
 } khaoz_render_shadow_settings;
 
 /* Centers and caster volumes are absolute. Only count rows are present. */
@@ -214,6 +218,8 @@ typedef struct khaoz_render_shadow_diagnostics {
     uint32_t rigid_draw_calls;
     int32_t rigid_span_counts[KHAOZ_RENDER_MAX_CASCADES];
     int32_t cascade_caster_counts[KHAOZ_RENDER_MAX_CASCADES];
+    float held_light_direction[3];
+    uint32_t has_held_light;
 } khaoz_render_shadow_diagnostics;
 
 enum khaoz_render_point_light_flags { KHAOZ_RENDER_POINT_LIGHT_ANCHORED = 1u << 0u };
@@ -240,6 +246,8 @@ typedef struct khaoz_render_point_light {
     uint32_t reserved;
 } khaoz_render_point_light;
 
+#define KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS 23u
+
 /* Inverse of the backend-corrected raster view-projection. An absent inverse selects complete-list fallback. */
 typedef struct khaoz_render_point_cluster_view {
     float inverse_raster_view_projection[16];
@@ -247,6 +255,8 @@ typedef struct khaoz_render_point_cluster_view {
     uint32_t has_inverse;
     uint32_t fused_transforms;
     uint32_t shadows_enabled;
+    float perspective_log_range;
+    float perspective_split_depths[KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS];
 } khaoz_render_point_cluster_view;
 
 enum khaoz_render_point_cluster_projection {
@@ -559,13 +569,20 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
                                                                khaoz_render_program_refusal* refusal);
 
 /* The packet and each block start must satisfy PACKET_ALIGNMENT. Version 1 requires one frame view and */
-/* permits the post, quality and feature records plus the rigid and display line streams. Metadata is checked */
-/* before reading payloads. The caller keeps the bytes unchanged and readable for this call only. */
+/* permits post, quality, feature, directional shadow settings and shadow capture records, rigid and display */
+/* line streams, point-light rows (kind 12) and one cluster-view record (kind 13). PointLights (16) requires */
+/* a nonempty light stream. Supply the backend-corrected raster inverse, the camera forward and the fused */
+/* policy in kind 13. For perspective supply log(far / near) and 23 interior split depths. An absent inverse */
+/* selects complete-list lighting. Kind 13 owns shadows_enabled. A nonzero light shadow mode with that flag */
+/* set implies PointShadows (17), which record refuses. */
+/* In shadow settings, supply the active split depths for each possible live cascade count and the hold angle */
+/* from the last held direction in the directional diagnostic. Use positive infinity to adopt immediately. */
+/* Metadata is checked before reading payloads. Keep bytes unchanged and readable throughout this call. */
 /* The digest is FNV-1a in table order, hashing each block's kind and size as 32-bit little-endian values, */
 /* then its size bytes of payload, including record padding. */
 /* Start at 14695981039346656037, XOR each unsigned byte, then multiply by 1099511628211 modulo 2^64. */
 /* Header, offsets, revisions, other table fields, gaps and trailing bytes are excluded. */
-/* Results are zeroed on refusal. */
+/* Results are zeroed on refusal, and the last successful prepare remains published. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, const void* packet,
                                                        uint32_t packet_size, khaoz_render_prepare_results* results,
                                                        khaoz_render_refusal* refusal);

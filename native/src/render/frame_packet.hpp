@@ -33,6 +33,16 @@ struct frame_packet {
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff = {}) const;
 };
 
+class prepared_frame_storage {
+  public:
+    void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff = {});
+    [[nodiscard]] const prepared_frame& current() const noexcept { return live_; }
+
+  private:
+    prepared_frame live_;
+    prepared_frame staging_;
+};
+
 bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal) noexcept;
 
 } // namespace khaoz::render

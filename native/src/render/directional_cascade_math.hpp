@@ -5,6 +5,7 @@
 
 #include <array>
 #include <optional>
+#include <span>
 
 namespace khaoz::render {
 
@@ -21,14 +22,9 @@ struct cascade_atlas_column {
 
 cascade_matrix cascade_column(const cascade_matrix& matrix, cascade_atlas_column column, bool fused) noexcept;
 float cascade_texel_size(float radius, uint32_t resolution) noexcept;
-struct cascade_distances {
-    float near_distance;
-    float far_distance;
-};
-
-std::array<float, KHAOZ_RENDER_MAX_CASCADES> cascade_splits(uint32_t count, cascade_distances distances) noexcept;
-bool adopt_cascade_light(cascade_vec held, cascade_vec live, float radius, uint32_t resolution, float caster_height,
-                         float budget) noexcept;
+std::span<const float> cascade_splits(const khaoz_render_shadow_settings& settings) noexcept;
+bool adopt_cascade_light(cascade_vec held, cascade_vec live, float radius,
+                         const khaoz_render_shadow_settings& settings) noexcept;
 
 struct cascade_fits {
     std::array<cascade_matrix, KHAOZ_RENDER_MAX_CASCADES> matrices{};

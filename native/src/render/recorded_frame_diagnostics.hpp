@@ -12,7 +12,7 @@ namespace khaoz::render {
 
 struct recorded_frame_diagnostics;
 
-static_assert(sizeof(khaoz_render_shadow_diagnostics) == 48);
+static_assert(sizeof(khaoz_render_shadow_diagnostics) == 64);
 static_assert(sizeof(khaoz_render_point_cluster_diagnostics) == 28);
 
 struct recorded_diagnostic_reader {

@@ -75,16 +75,24 @@ bool point_cluster_grid::prepare(const khaoz_render_frame_view& view,
     }
     if (far <= near || (perspective && near <= 0.0F))
         return false;
-    const float log_range = perspective ? std::log(far / near) : 0.0F;
+    const float log_range = perspective ? cluster_view.perspective_log_range : 0.0F;
     if (perspective && (!std::isfinite(log_range) || log_range <= 0.0F))
         return false;
 
     depth = {near, far, log_range, perspective ? 1.0F : 0.0F};
     slice_depth.front() = near;
     slice_depth.back() = far;
-    for (std::size_t slice = 1; slice < slices; ++slice) {
-        const float fraction = static_cast<float>(slice) / static_cast<float>(slices);
-        slice_depth[slice] = perspective ? near * std::exp(log_range * fraction) : near + (far - near) * fraction;
+    if (perspective) {
+        static_assert(KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS == slices - 1);
+        const auto& depths = cluster_view.perspective_split_depths;
+        if (!finite(depths) || !std::ranges::is_sorted(depths) || depths[0] < near || depths[slices - 2] > far)
+            return false;
+        std::ranges::copy(depths, slice_depth.begin() + 1);
+    } else {
+        for (std::size_t slice = 1; slice < slices; ++slice) {
+            const float fraction = static_cast<float>(slice) / static_cast<float>(slices);
+            slice_depth[slice] = near + (far - near) * fraction;
+        }
     }
     geometry_scale = 0.0F;
     for (const auto& boundary_ray : rays) {

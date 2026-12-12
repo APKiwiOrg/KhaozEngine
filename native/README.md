@@ -788,16 +788,21 @@ The native packet registry defines accepted kinds and their shapes. The managed 
 the version 1 blocks in wire order.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
 
-Frames with point lights carry the submission-ordered 104-byte light rows and an 88-byte cluster
-view. Anchored positions and exclusion bounds stay local to signed integer anchors. The cluster
-view carries the managed inverse of the backend-corrected raster view-projection and the runtime's
-fused-arithmetic policy. An absent inverse or invalid grid selects the complete submitted light list.
-An enabled point-shadow request requires feature 17 and receives the unported-feature refusal.
+Frames with point lights supply the submission-ordered 104-byte light rows (kind 12) and the
+184-byte cluster view (kind 13). An explicit PointLights (16) requirement needs a nonempty light
+stream. Anchored positions and exclusion bounds stay local to signed integer anchors. The cluster
+view supplies the inverse of the backend-corrected raster view-projection, the camera forward and the
+fused-arithmetic policy. For a perspective grid, supply the log of far depth divided by near depth
+and the 23 interior depths in increasing slice order. Render3D uses the managed cluster grid's values
+to preserve byte identity across math runtimes. An absent inverse or invalid grid selects the complete
+submitted light list. Kind 13 owns the point-shadow enable flag in `shadows_enabled`. When that flag
+is set and any light asks for a shadow, native infers feature 17 and refuses it.
 
 Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
 record count and an FNV-1a digest of the blocks in table order. For each block, the digest hashes
 the 32-bit little-endian kind and byte size followed by the payload. Offsets, gaps and revisions
-are excluded. Prepare packs the first-frame upload layouts, even when the packet
+are excluded. Prepare packs into reusable staging storage and publishes the frame after packing
+succeeds. A refusal preserves any previous prepared frame. Prepare packs the first-frame upload layouts, even when the packet
 requires a feature outside that renderer's support. Record combines declared feature bits with the
 features implied by the packet settings and refuses the lowest unsupported id before recording
 any GPU commands. The native admission table lists settings that imply a feature and the native
@@ -805,6 +810,11 @@ producer for each supported id. A raw caller must declare requirements the packe
 Feature id 1 is reserved.
 
 Native recording prepares the single-sample directional shadow atlas before the opaque pass. The
+shadow settings carry four rows of practical split depths, one for each possible live cascade count.
+Each row starts at `(count - 1) * 4` and has `count` active depths. Store the hold angle in radians
+between the live sun and the direction reported by the last successful directional diagnostic.
+Positive infinity selects immediate adoption when there is no held direction. Render3D computes
+the split depths and angle with the same routines as the managed renderer. The
 opaque pass clears the scene attachments and draws rigid instances that sample the atlas while
 writing the scene's single-sample or multisample attachments. MSAA resolves raster depth color
 and normals before the optional far-depth starfield, then resolves scene color after the last

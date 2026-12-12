@@ -26,15 +26,17 @@ another provider with `Native` selected raises `NativeRendererException` with
 `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
 
 The native path sends a frame packet with the view, internal and display sizes, rigid draws,
-display lines, post and quality settings, and the frame's required features. Settings blocks
+display lines, post and quality settings, required features, and optional point-light and cluster-view blocks.
+Settings blocks
 have independent revisions that change with their bytes. The packet identifies meshes by scene
 slot and generation. The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
 Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
-Native rigid draws support clustered point lights through both HDR and LDR. An enabled point-shadow
-request still receives the feature refusal. `PointLightClusters` reports the last recorded grid on
-either renderer.
+Native rigid draws support clustered point lights through both HDR and LDR. The cluster-view block
+owns the point-shadow enable flag. An enabled request receives the feature 17 refusal, and an absent
+raster inverse selects complete-list lighting. `PointLightClusters` reports the last recorded grid on
+either renderer. The [native packet contract](../native/README.md#render-domain) describes kinds 12 and 13.
 Prepare packs shader upload images for the native ABI's [packed image diagnostics](../native/README.md#render-domain).
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,

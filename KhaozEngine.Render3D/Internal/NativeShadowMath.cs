@@ -8,8 +8,14 @@ namespace KhaozEngine.Render3D.Internal;
 internal static class NativeShadowMath
 {
     internal static void Write(ref khaoz_render_shadow_settings shadow, in Matrix4x4 viewProjection,
-        Vector3 lightDirection)
+        Vector3 lightDirection, float lightHoldAngle = float.PositiveInfinity)
     {
+        shadow.light_hold_angle = lightHoldAngle;
+        Span<float> splits = shadow.cascade_split_depths;
+        for (int count = 1; count <= ShadowSettings.MaxCascades; count++)
+            ShadowMapMath.FillCascadeSplits(splits.Slice((count - 1) * ShadowSettings.MaxCascades, ShadowSettings.MaxCascades),
+                count, shadow.near_distance, shadow.max_distance);
+
         shadow.fused_transforms = NativeFrameMath.FusedTransforms;
         shadow.has_inverse_view_projection = Matrix4x4.Invert(viewProjection, out var inverseViewProjection) ? 1u : 0u;
         Put(shadow.inverse_view_projection, inverseViewProjection);

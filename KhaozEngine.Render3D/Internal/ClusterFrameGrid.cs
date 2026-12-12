@@ -35,7 +35,12 @@ internal sealed class ClusterFrameGrid
 
     internal bool TryPrepare(in Matrix4x4 gpuCorrectedRenderViewProjection, Vector3 eyeRender, Vector3 forward,
         in Matrix4x4 projection, Vector3 renderOrigin)
+        => TryPrepare(gpuCorrectedRenderViewProjection, eyeRender, forward, projection, renderOrigin, out _);
+
+    internal bool TryPrepare(in Matrix4x4 gpuCorrectedRenderViewProjection, Vector3 eyeRender, Vector3 forward,
+        in Matrix4x4 projection, Vector3 renderOrigin, out Matrix4x4 inverse)
     {
+        inverse = default;
         IsValid = false;
         Depth = new Vector4(0f, 0f, 0f, -1f);
         CameraForward = Vector4.Zero;
@@ -58,7 +63,7 @@ internal sealed class ClusterFrameGrid
         else
             return false;
 
-        if (!Matrix4x4.Invert(gpuCorrectedRenderViewProjection, out Matrix4x4 inverse) || !Finite(inverse)) return false;
+        if (!Matrix4x4.Invert(gpuCorrectedRenderViewProjection, out inverse) || !Finite(inverse)) return false;
         float minNear = float.PositiveInfinity;
         float maxFar = float.NegativeInfinity;
         for (int y = 0; y <= ClusterCountY; y++)
@@ -150,7 +155,7 @@ internal sealed class ClusterFrameGrid
     static bool Finite(Vector4 value) =>
         float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z) && float.IsFinite(value.W);
 
-    internal static bool Finite(in Matrix4x4 value) =>
+    static bool Finite(in Matrix4x4 value) =>
         float.IsFinite(value.M11) && float.IsFinite(value.M12) && float.IsFinite(value.M13)
         && float.IsFinite(value.M14) && float.IsFinite(value.M21) && float.IsFinite(value.M22)
         && float.IsFinite(value.M23) && float.IsFinite(value.M24) && float.IsFinite(value.M31)

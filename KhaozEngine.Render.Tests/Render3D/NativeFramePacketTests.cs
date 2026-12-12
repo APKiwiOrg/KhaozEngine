@@ -224,12 +224,14 @@ public sealed class NativeFramePacketTests
         var cluster = new khaoz_render_point_cluster_view { has_inverse = 1, fused_transforms = 1, shadows_enabled = 1 };
         cluster.camera_forward[2] = -1;
         cluster.inverse_raster_view_projection[0] = -2;
+        cluster.perspective_log_range = 0.693147182f;
+        cluster.perspective_split_depths[11] = 1.41421354f;
 
         var packet = writer.Write(in view, in output, [], out ulong digest, lights: submitted, pointClusterView: in cluster);
         var stream = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_POINT_LIGHTS);
         var clusterBlock = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW);
         Assert.Equal((2u, 104u, 208u), (stream.count, stream.stride, stream.size));
-        Assert.Equal((1u, 88u), (clusterBlock.count, clusterBlock.stride));
+        Assert.Equal((1u, 184u), (clusterBlock.count, clusterBlock.stride));
         var lights = MemoryMarshal.Cast<byte, khaoz_render_point_light>(packet.Slice((int)stream.offset, (int)stream.size));
         Assert.Equal(submitted[0].PosRadius, MemoryMarshal.Read<Vector4>(MemoryMarshal.AsBytes<float>(lights[0].position_radius)));
         Assert.Equal(submitted[0].ColorIntensity, MemoryMarshal.Read<Vector4>(MemoryMarshal.AsBytes<float>(lights[0].color_intensity)));
@@ -248,6 +250,8 @@ public sealed class NativeFramePacketTests
         Assert.Equal(1u, packedView.fused_transforms);
         Assert.Equal(-2f, packedView.inverse_raster_view_projection[0]);
         Assert.Equal(-1f, packedView.camera_forward[2]);
+        Assert.Equal(.693147182f, packedView.perspective_log_range);
+        Assert.Equal(1.41421354f, packedView.perspective_split_depths[11]);
 
         Array.Reverse(submitted);
         writer.Write(in view, in output, [], out ulong reversed, lights: submitted, pointClusterView: in cluster);

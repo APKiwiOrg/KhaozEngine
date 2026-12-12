@@ -119,6 +119,26 @@ public sealed class NativePointLightTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
+    [InlineData(1f, 2f)]
+    public void APointLightAtAPerspectiveSplitMatchesTheManagedUpload(float near, float far)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        Compare(gpu.GpuDevice, "point_split_boundary", 96, 96, scene =>
+        {
+            PointLightGpuTests.DarkenGlobals(scene);
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
+            scene.CameraOverride = new SplitBoundaryCamera(near, far);
+            var mesh = scene.LoadMesh(MeshPrimitives.Box(.14f));
+            return _ =>
+            {
+                scene.Draw(mesh, Matrix4x4.CreateTranslation(0, 0, -1.55f));
+                scene.AddLight(new Vector3(0, 0, -1.4243559837341309f), Color.White, .01f, 1f);
+            };
+        }, frames: 2);
+    }
+
+    [NativeRendererCandidateTheory]
     [InlineData(16777216)]
     public void AnchoredLocalLightsMatchTheManagedUploadAtLargeOrigins(int coordinate)
     {
@@ -162,5 +182,20 @@ public sealed class NativePointLightTests(ITestOutputHelper output)
         public Vector3 Forward => Vector3.Zero;
         public bool WorldToScreen(Vector3 world, int viewportWidth, int viewportHeight, out Vector2 screenPixel)
             => camera.WorldToScreen(world, viewportWidth, viewportHeight, out screenPixel);
+    }
+
+    sealed class SplitBoundaryCamera(float near, float far) : IIsoCamera3D
+    {
+        public Matrix4x4 View => Matrix4x4.Identity;
+        public Matrix4x4 Projection => Matrix4x4.CreatePerspectiveOffCenter(-near, near, -near, near, near, far);
+        public Matrix4x4 ViewProjection => Projection;
+        public Vector3 Eye => Vector3.Zero;
+        public Vector3 Forward => -Vector3.UnitZ;
+        public bool WorldToScreen(Vector3 world, int viewportWidth, int viewportHeight, out Vector2 screenPixel)
+        {
+            var clip = Vector4.Transform(new Vector4(world, 1), Projection);
+            screenPixel = new((clip.X / clip.W + 1f) * .5f * viewportWidth, (1f - clip.Y / clip.W) * .5f * viewportHeight);
+            return clip.W > 0 && clip.Z >= 0 && clip.Z <= clip.W;
+        }
     }
 }

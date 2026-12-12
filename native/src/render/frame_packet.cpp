@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstring>
 #include <limits>
+#include <type_traits>
+#include <utility>
 
 static_assert(std::endian::native == std::endian::little);
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
@@ -73,10 +75,12 @@ PIN_FIELD(quality_settings, render_scale, 0);
 PIN_FIELD(quality_settings, pixelated, 4);
 PIN_FIELD(quality_settings, sample_count, 8);
 PIN_FIELD(quality_settings, flags, 12);
-PIN_SIZE(shadow_settings, 328);
+PIN_SIZE(shadow_settings, 400);
 PIN_FIELD(shadow_settings, camera_forward, 68);
 PIN_FIELD(shadow_settings, inverse_view_projection, 120);
 PIN_FIELD(shadow_settings, light_rotation, 196);
+PIN_FIELD(shadow_settings, cascade_split_depths, 328);
+PIN_FIELD(shadow_settings, light_hold_angle, 392);
 PIN_SIZE(shadow_capture, 168);
 PIN_SIZE(required_features, 8);
 static_assert(sizeof(khaoz_render_line_vertex) == 28);
@@ -90,11 +94,13 @@ PIN_FIELD(point_light, exclusion_max, 76);
 PIN_FIELD(point_light, near_radius, 88);
 PIN_FIELD(point_light, flags, 92);
 PIN_FIELD(point_light, shadow_mode, 96);
-PIN_SIZE(point_cluster_view, 88);
+PIN_SIZE(point_cluster_view, 184);
 PIN_FIELD(point_cluster_view, camera_forward, 64);
 PIN_FIELD(point_cluster_view, has_inverse, 76);
 PIN_FIELD(point_cluster_view, fused_transforms, 80);
 PIN_FIELD(point_cluster_view, shadows_enabled, 84);
+PIN_FIELD(point_cluster_view, perspective_log_range, 88);
+PIN_FIELD(point_cluster_view, perspective_split_depths, 92);
 
 PIN_SIZE(prepare_results, 16);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -313,6 +319,12 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
+}
+
+void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff) {
+    packet.pack(staging_, backend, cutoff);
+    static_assert(std::is_nothrow_swappable_v<prepared_frame>);
+    std::swap(live_, staging_);
 }
 
 } // namespace khaoz::render

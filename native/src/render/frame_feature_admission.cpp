@@ -10,11 +10,13 @@ namespace khaoz::render {
 
 namespace {
 
+bool has_point_lights(const prepared_frame& frame) noexcept { return !frame.images.point_lights.records.empty(); }
+
 constexpr std::array frame_feature_rules{
-    frame_feature_rule{
-        .feature = KHAOZ_RENDER_FEATURE_POINT_LIGHTS,
-        .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.point_lights.records.empty(); },
-        .producer = "Point light records and clusters"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_POINT_LIGHTS,
+                       .implied_by = has_point_lights,
+                       .producer = "Point light records and clusters",
+                       .available_for = has_point_lights},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_POINT_SHADOWS,
         .implied_by =

@@ -636,11 +636,13 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
 `Render3DSurface` constructor. An explicit choice overrides `KE_RENDERER=managed|native`, and the
 default is managed. On the C++ candidate GPU devices, the native path records opaque rigid models with
-optional albedo textures and directional cascaded shadows, a solid or starfield background,
+optional albedo textures, directional cascaded shadows and clustered point lights, a solid or starfield background,
 optional post edges and display lines.
 It supports HDR tonemapping, LDR, MSAA, supersampling and mip-filtered downscale.
 Frames that require an unsupported feature raise `NativeRendererException`
-with `NativeRendererRefusal.FeatureUnported` and the feature identifier. Read
+with `NativeRendererRefusal.FeatureUnported` and the feature identifier. Enabled point-shadow
+requests receive the feature 17 refusal. The [native packet contract](../native/README.md#render-domain)
+defines the raw light stream and cluster-view inputs. Read
 `Scene3D.LastFrameRenderer` to identify the latest record attempt. See the
 [3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) for refusal details
 and the native frame lifecycle.

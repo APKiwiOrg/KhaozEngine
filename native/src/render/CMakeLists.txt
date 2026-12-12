@@ -97,8 +97,8 @@ if(BUILD_TESTING)
         set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 15 ${portable} --test-suite=RenderPacket)
-        khaoz_add_doctest(render.Device.FrameStorage 1 ${portable} TARGET khaoz_render_frame_storage_tests
-            --test-case=DestroyReleasesPreparedFrameAllocations)
+        khaoz_add_doctest(render.Device.FrameStorage 2 ${portable} TARGET khaoz_render_frame_storage_tests
+            --test-suite=RenderFrameStorage)
         khaoz_add_doctest(render.Device.Gfx 6 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)
         khaoz_add_doctest(render.Device.Resources 2 ${portable} --test-suite=RenderResources)

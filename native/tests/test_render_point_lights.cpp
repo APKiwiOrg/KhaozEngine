@@ -22,6 +22,8 @@ struct cluster_fixture {
         .has_inverse = 1,
         .fused_transforms = 0,
         .shadows_enabled = 0,
+        .perspective_log_range = 0,
+        .perspective_split_depths = {},
     };
 
     cluster_fixture() {
@@ -31,11 +33,17 @@ struct cluster_fixture {
     }
 
     void perspective() {
-        constexpr std::array projection{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -2, -1, 0, 0, -2, 0};
+        constexpr std::array<float, 16> projection{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -2, -1, 0, 0, -2, 0};
         constexpr std::array inverse{1.0F, 0.0F, 0.0F, 0.0F,  0.0F, 1.0F, 0.0F,  0.0F,
                                      0.0F, 0.0F, 0.0F, -0.5F, 0.0F, 0.0F, -1.0F, 1.0F};
         std::ranges::copy(projection, view.projection);
         std::ranges::copy(inverse, cluster_view.inverse_raster_view_projection);
+        cluster_view.perspective_log_range = 0.693147182F;
+        constexpr std::array splits{1.02930224F, 1.05946314F, 1.09050775F, 1.12246203F, 1.15535271F, 1.18920708F,
+                                    1.2240535F,  1.25992107F, 1.29683959F, 1.33483982F, 1.3739537F,  1.41421354F,
+                                    1.45565319F, 1.49830711F, 1.54221082F, 1.58740103F, 1.63391542F, 1.68179286F,
+                                    1.73107314F, 1.78179741F, 1.8340081F,  1.8877486F,  1.94306386F};
+        std::ranges::copy(splits, cluster_view.perspective_split_depths);
     }
 };
 
@@ -55,6 +63,9 @@ TEST_SUITE("RenderPointLights") {
             REQUIRE(grid.prepare(fixture.view, fixture.cluster_view));
             CHECK(grid.depth == khaoz::render::frame_vec4{1, 2, 0.693147182F, 1});
             CHECK(grid.slice_depth[12] == 1.41421354F);
+            fixture.cluster_view.perspective_split_depths[11] = 1.41421366F;
+            REQUIRE(grid.prepare(fixture.view, fixture.cluster_view));
+            CHECK(grid.slice_depth[12] == 1.41421366F);
         }
     }
 

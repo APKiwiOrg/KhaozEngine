@@ -1,17 +1,21 @@
 #include "gpu_test_device.hpp"
 #include "khaoz/khaoz_render.h"
+#include "render/frame_packet.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdlib>
 #include <new>
+#include <vector>
 
 namespace {
 
 thread_local bool watch_allocations{};
 thread_local bool tracking_overflow{};
 thread_local std::array<void*, 32> allocations{};
+thread_local std::size_t fail_size{};
+thread_local std::size_t watched_count{};
 
 struct packet_fixture {
     khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(packet_fixture), 3};
@@ -28,14 +32,72 @@ struct packet_fixture {
     std::array<khaoz_render_line_vertex, 2> lines{};
 };
 
+struct allocation_packet {
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(allocation_packet), 5};
+    std::array<khaoz_render_packet_block, 5> blocks{{
+        {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(allocation_packet, view), sizeof(khaoz_render_frame_view), 1,
+         sizeof(khaoz_render_frame_view), 0},
+        {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(allocation_packet, post), sizeof(khaoz_render_post_settings), 1,
+         sizeof(khaoz_render_post_settings), 0},
+        {KHAOZ_RENDER_BLOCK_RIGID_INSTANCES, offsetof(allocation_packet, rigid), sizeof(khaoz_render_rigid_instance), 1,
+         sizeof(khaoz_render_rigid_instance), 0},
+        {KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS, offsetof(allocation_packet, shadow), sizeof(khaoz_render_shadow_settings),
+         1, sizeof(khaoz_render_shadow_settings), 0},
+        {KHAOZ_RENDER_BLOCK_POINT_LIGHTS, offsetof(allocation_packet, light), sizeof(khaoz_render_point_light), 1,
+         sizeof(khaoz_render_point_light), 0},
+    }};
+    khaoz_render_frame_view view{};
+    khaoz_render_post_settings post{};
+    khaoz_render_rigid_instance rigid{};
+    khaoz_render_shadow_settings shadow{};
+    khaoz_render_point_light light{};
+
+    allocation_packet() { post.flags = KHAOZ_RENDER_POST_HDR; }
+};
+
+struct storage_renderer {
+    khaoz::gpu::test::headless device;
+    khaoz_renderer_token id{};
+
+    storage_renderer() {
+        const khaoz_render_renderer_desc desc{sizeof(desc),
+                                              KHAOZ_RENDER_DESCRIPTOR_VERSION,
+                                              device.id,
+                                              KHAOZ_GPU_BACKEND_VULKAN,
+                                              1,
+                                              {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
+                                              KHAOZ_RENDER_NO_DEPTH,
+                                              1};
+        khaoz::gpu::test::ok(khaoz_render_renderer_create(&desc, &id, nullptr));
+    }
+
+    ~storage_renderer() {
+        if (id != 0)
+            khaoz_render_renderer_destroy(id, nullptr);
+    }
+};
+
+std::vector<std::byte> copy_image(khaoz_renderer_token renderer, uint32_t kind) {
+    uint32_t size{};
+    REQUIRE(khaoz_render_copy_packed_image(renderer, nullptr, 0, &size, kind, nullptr) == KHAOZ_OK);
+    std::vector<std::byte> bytes(size);
+    REQUIRE(khaoz_render_copy_packed_image(renderer, bytes.data(), size, &size, kind, nullptr) == KHAOZ_OK);
+    return bytes;
+}
+
 } // namespace
 
 void* operator new(std::size_t size) {
+    if (fail_size != 0 && size == fail_size) {
+        fail_size = 0;
+        throw std::bad_alloc{};
+    }
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Observe native prepare allocations in this test executable.
     auto* memory = std::malloc(size == 0 ? 1 : size);
     if (memory == nullptr)
         throw std::bad_alloc{};
     if (watch_allocations) {
+        ++watched_count;
         auto free_slot = std::ranges::find(allocations, nullptr);
         if (free_slot == allocations.end())
             tracking_overflow = true;
@@ -54,30 +116,101 @@ void operator delete(void* memory) noexcept {
 
 void operator delete(void* memory, std::size_t) noexcept { ::operator delete(memory); }
 
-TEST_CASE("DestroyReleasesPreparedFrameAllocations") {
-    using khaoz::gpu::test::ok;
-    khaoz::gpu::test::headless device;
-    const khaoz_render_renderer_desc desc{sizeof(desc),
-                                          KHAOZ_RENDER_DESCRIPTOR_VERSION,
-                                          device.id,
-                                          KHAOZ_GPU_BACKEND_VULKAN,
-                                          1,
-                                          {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
-                                          KHAOZ_RENDER_NO_DEPTH,
-                                          1};
-    khaoz_renderer_token renderer{};
-    ok(khaoz_render_renderer_create(&desc, &renderer, nullptr));
+TEST_CASE("DestroyReleasesPreparedFrameAllocations" * doctest::test_suite("RenderFrameStorage")) {
+    storage_renderer renderer;
     const packet_fixture packet;
     khaoz_render_prepare_results results{};
     watch_allocations = true;
-    const auto prepared = khaoz_render_prepare(renderer, &packet, sizeof(packet), &results, nullptr);
+    const auto prepared = khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr);
     watch_allocations = false;
     const auto allocated = std::ranges::count_if(allocations, [](auto* memory) { return memory != nullptr; });
 
-    ok(khaoz_render_renderer_destroy(renderer, nullptr));
+    khaoz::gpu::test::ok(khaoz_render_renderer_destroy(renderer.id, nullptr));
+    renderer.id = 0;
 
     CHECK(prepared == KHAOZ_OK);
     CHECK_FALSE(tracking_overflow);
     CHECK(allocated > 0);
+    CHECK(std::ranges::all_of(allocations, [](auto* memory) { return memory == nullptr; }));
+}
+
+TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_suite("RenderFrameStorage")) {
+    allocation_packet candidate;
+    candidate.view.view_projection[0] = 2.5F;
+    candidate.rigid.transform[12] = 4.0F;
+    candidate.light.position_radius[3] = 1.0F;
+    std::size_t allocation{};
+    SUBCASE("point records") { allocation = sizeof(khaoz::render::point_light_image); }
+    SUBCASE("cluster image") { allocation = khaoz::render::point_light_clusters::buffer_bytes; }
+    SUBCASE("shadow sources") {
+        allocation = sizeof(khaoz::render::rigid_shadow_source);
+        candidate.shadow.effective_mode = KHAOZ_RENDER_SHADOW_MAP;
+    }
+    storage_renderer renderer;
+    auto prepare = [&](const allocation_packet& packet, khaoz_render_prepare_results& results) {
+        return khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr);
+    };
+    auto fail_prepare = [&] {
+        khaoz_render_prepare_results results{1, 1, 1};
+        fail_size = allocation;
+        const auto status = prepare(candidate, results);
+        const bool fault_consumed = fail_size == 0;
+        fail_size = 0;
+        REQUIRE(fault_consumed);
+        CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK(results.packet_digest == 0);
+        CHECK(results.block_count == 0);
+        CHECK(results.rigid_instance_count == 0);
+    };
+
+    fail_prepare();
+    khaoz_render_refusal refusal{};
+    uint32_t bytes{};
+    CHECK(khaoz_render_copy_packed_image(renderer.id, nullptr, 0, &bytes, KHAOZ_RENDER_IMAGE_MODEL_FRAME, &refusal) ==
+          KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK(refusal.reason == KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED);
+    khaoz_render_record_results record{};
+    CHECK(khaoz_render_record(renderer.id, 0, 0, &record, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK(refusal.reason == KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED);
+
+    allocation_packet baseline;
+    baseline.header.block_count = 2;
+    baseline.view.view_projection[0] = 1.25F;
+    khaoz_render_prepare_results prepared{};
+    REQUIRE(prepare(baseline, prepared) == KHAOZ_OK);
+    constexpr std::array kinds{KHAOZ_RENDER_IMAGE_MODEL_FRAME, KHAOZ_RENDER_IMAGE_RIGID_INSTANCES,
+                               KHAOZ_RENDER_IMAGE_POINT_LIGHTS, KHAOZ_RENDER_IMAGE_POINT_CLUSTERS};
+    std::array<std::vector<std::byte>, kinds.size()> previous;
+    std::ranges::transform(kinds, previous.begin(), [&](auto kind) { return copy_image(renderer.id, kind); });
+    fail_prepare();
+    for (std::size_t i = 0; i < kinds.size(); ++i) {
+        CAPTURE(kinds[i]);
+        CHECK(std::ranges::equal(copy_image(renderer.id, kinds[i]), previous[i]));
+    }
+
+    khaoz::render::prepared_frame_storage storage;
+    khaoz::render::frame_packet parsed_baseline{};
+    khaoz::render::frame_packet parsed_candidate{};
+    REQUIRE(khaoz::render::read_frame_packet(&baseline, sizeof(baseline), parsed_baseline, refusal));
+    REQUIRE(khaoz::render::read_frame_packet(&candidate, sizeof(candidate), parsed_candidate, refusal));
+    storage.prepare(parsed_baseline, KHAOZ_GPU_BACKEND_VULKAN);
+    REQUIRE(prepared.packet_digest != parsed_candidate.results.packet_digest);
+    REQUIRE(prepared.block_count != parsed_candidate.results.block_count);
+    fail_size = allocation;
+    CHECK_THROWS_AS(storage.prepare(parsed_candidate, KHAOZ_GPU_BACKEND_VULKAN), std::bad_alloc);
+    fail_size = 0;
+    CHECK(storage.current().results.packet_digest == prepared.packet_digest);
+    CHECK(storage.current().results.block_count == prepared.block_count);
+    CHECK(storage.current().results.rigid_instance_count == prepared.rigid_instance_count);
+
+    REQUIRE(prepare(candidate, prepared) == KHAOZ_OK);
+    REQUIRE(prepare(candidate, prepared) == KHAOZ_OK);
+    watched_count = 0;
+    watch_allocations = true;
+    const auto warmed = prepare(candidate, prepared);
+    watch_allocations = false;
+    CHECK(warmed == KHAOZ_OK);
+    CHECK_FALSE(tracking_overflow);
+    CHECK(watched_count == 0);
     CHECK(std::ranges::all_of(allocations, [](auto* memory) { return memory == nullptr; }));
 }

@@ -215,6 +215,14 @@ internal partial struct khaoz_render_shadow_settings
     [NativeTypeName("uint32_t")]
     public uint reserved;
 
+    [NativeTypeName("float[16]")]
+    public _cascade_split_depths_e__FixedBuffer cascade_split_depths;
+
+    public float light_hold_angle;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved_math;
+
     [InlineArray(3)]
     public partial struct _camera_forward_e__FixedBuffer
     {
@@ -247,6 +255,12 @@ internal partial struct khaoz_render_shadow_settings
 
     [InlineArray(16)]
     public partial struct _inverse_light_rotation_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(16)]
+    public partial struct _cascade_split_depths_e__FixedBuffer
     {
         public float e0;
     }
@@ -326,6 +340,12 @@ internal partial struct khaoz_render_shadow_diagnostics
     [NativeTypeName("int32_t[4]")]
     public _cascade_caster_counts_e__FixedBuffer cascade_caster_counts;
 
+    [NativeTypeName("float[3]")]
+    public _held_light_direction_e__FixedBuffer held_light_direction;
+
+    [NativeTypeName("uint32_t")]
+    public uint has_held_light;
+
     [InlineArray(4)]
     public partial struct _rigid_span_counts_e__FixedBuffer
     {
@@ -336,6 +356,12 @@ internal partial struct khaoz_render_shadow_diagnostics
     public partial struct _cascade_caster_counts_e__FixedBuffer
     {
         public int e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _held_light_direction_e__FixedBuffer
+    {
+        public float e0;
     }
 }
 
@@ -430,6 +456,11 @@ internal partial struct khaoz_render_point_cluster_view
     [NativeTypeName("uint32_t")]
     public uint shadows_enabled;
 
+    public float perspective_log_range;
+
+    [NativeTypeName("float[23]")]
+    public _perspective_split_depths_e__FixedBuffer perspective_split_depths;
+
     [InlineArray(16)]
     public partial struct _inverse_raster_view_projection_e__FixedBuffer
     {
@@ -438,6 +469,12 @@ internal partial struct khaoz_render_point_cluster_view
 
     [InlineArray(3)]
     public partial struct _camera_forward_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(23)]
+    public partial struct _perspective_split_depths_e__FixedBuffer
     {
         public float e0;
     }
@@ -1139,4 +1176,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_MAX_CASCADES 4u")]
     public const uint KHAOZ_RENDER_MAX_CASCADES = 4U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS 23u")]
+    public const uint KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS = 23U;
 }

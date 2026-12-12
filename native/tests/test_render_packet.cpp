@@ -235,23 +235,39 @@ TEST_SUITE("RenderPacket") {
         verify(64);
         packet.required.bits = UINT64_C(1) << (KHAOZ_RENDER_FEATURE_BLOOM - 1U);
         verify(KHAOZ_RENDER_FEATURE_BLOOM);
+        packet.required.bits = UINT64_C(1) << (KHAOZ_RENDER_FEATURE_POINT_LIGHTS - 1U);
+        verify(KHAOZ_RENDER_FEATURE_POINT_LIGHTS);
+
+        packet.required.bits = 0;
+        khaoz_render_prepare_results prepared{};
+        REQUIRE(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr) == KHAOZ_OK);
+        khaoz_render_record_results record{};
+        khaoz_render_refusal refusal{};
+        CHECK(khaoz_render_record(renderer.id, 0, 0, &record, &refusal) == KHAOZ_ERROR_FAULTED);
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE);
     }
 
     TEST_CASE("RecordRefusesUnsupportedSettingsWithoutAFeatureBlock") {
         renderer_fixture renderer;
         struct settings_packet {
             khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(settings_packet), 3};
-            std::array<khaoz_render_packet_block, 3> blocks{{
+            std::array<khaoz_render_packet_block, 5> blocks{{
                 {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(settings_packet, view), sizeof(khaoz_render_frame_view), 1,
                  sizeof(khaoz_render_frame_view), 0},
                 {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(settings_packet, post), sizeof(khaoz_render_post_settings),
                  1, sizeof(khaoz_render_post_settings), 0},
                 {KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, offsetof(settings_packet, quality),
                  sizeof(khaoz_render_quality_settings), 1, sizeof(khaoz_render_quality_settings), 0},
+                {KHAOZ_RENDER_BLOCK_POINT_LIGHTS, offsetof(settings_packet, light), sizeof(khaoz_render_point_light), 1,
+                 sizeof(khaoz_render_point_light), 0},
+                {KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW, offsetof(settings_packet, cluster),
+                 sizeof(khaoz_render_point_cluster_view), 1, sizeof(khaoz_render_point_cluster_view), 0},
             }};
             khaoz_render_frame_view view{};
             khaoz_render_post_settings post{};
             khaoz_render_quality_settings quality{};
+            khaoz_render_point_light light{};
+            khaoz_render_point_cluster_view cluster{};
         } packet;
         packet.post.flags = KHAOZ_RENDER_POST_HDR;
         uint32_t feature{};
@@ -275,6 +291,13 @@ TEST_SUITE("RenderPacket") {
             packet.quality.sample_count = 4;
             packet.quality.flags = KHAOZ_RENDER_QUALITY_FXAA;
             feature = KHAOZ_RENDER_FEATURE_FXAA;
+        }
+        SUBCASE("point shadows inferred from the stream and enable flag") {
+            packet.header.block_count = static_cast<uint32_t>(packet.blocks.size());
+            packet.light.position_radius[3] = 2.0F;
+            packet.light.shadow_mode = KHAOZ_RENDER_POINT_SHADOW_DYNAMIC;
+            packet.cluster.shadows_enabled = 1;
+            feature = KHAOZ_RENDER_FEATURE_POINT_SHADOWS;
         }
         REQUIRE(feature != 0);
         khaoz_render_prepare_results prepared{};

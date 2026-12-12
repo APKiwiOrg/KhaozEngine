@@ -16,8 +16,9 @@ FULL_PR_NON_TEST_SKIPS = (
     'GPU / Vulkan sync workflow', 'GPU / vulkan-window-system-probe',
 )
 UNSHARDED_SUITE_SKIP = 'GPU / ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite'
-GROUP_REUSED_JOBS = ('linux', 'water-arm64', 'native-build', 'native-lint', 'native-pack', 'native-smoke',
-                     'native-smoke-unsupported', 'native-gpu-linux-x64', 'native-gpu-osx-arm64', 'terrain-pr')
+GROUP_REUSED_JOBS = ('linux', 'water-arm64', 'native-build', 'native-physics', 'native-lint', 'native-pack',
+                     'native-smoke', 'native-smoke-unsupported', 'native-gpu-linux-x64', 'native-gpu-osx-arm64',
+                     'terrain-pr')
 
 
 def full_non_test_skips(event):

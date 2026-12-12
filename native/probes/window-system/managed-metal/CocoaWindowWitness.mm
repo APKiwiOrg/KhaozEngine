@@ -1,3 +1,5 @@
+#include "CocoaLayerTrace.hpp"
+
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Metal/Metal.h>
@@ -161,8 +163,12 @@ drawable_state read_drawable(SmokeDrawable* frame) {
 }
 
 id<CAMetalDrawable> observe_next(CAMetalLayer* layer, SEL selector) {
+    if (![NSThread isMainThread] || watched == nil || layer != watched->layer)
+        return original_next(layer, selector);
+    layer_trace::will_acquire(layer);
     id<CAMetalDrawable> actual = original_next(layer, selector);
-    if (![NSThread isMainThread] || watched == nil || layer != watched->layer || actual == nil)
+    layer_trace::acquired(actual);
+    if (actual == nil)
         return actual;
 
     SmokeDrawable* frame = [SmokeDrawable new];
@@ -191,6 +197,8 @@ id<CAMetalDrawable> observe_next(CAMetalLayer* layer, SEL selector) {
 void observe_present(id<MTLCommandBuffer> buffer, SEL selector, id<MTLDrawable> actual) {
     SmokeDrawable* frame = ![NSThread isMainThread] || watched == nil ? nil : watched->latest;
     if (frame == nil || actual != frame->drawable) {
+        if ([NSThread isMainThread])
+            layer_trace::present(actual);
         original_present(buffer, selector, actual);
         return;
     }
@@ -203,6 +211,7 @@ void observe_present(id<MTLCommandBuffer> buffer, SEL selector, id<MTLDrawable> 
         }];
     }
     frame->state.at_present = sample_presentation(watched);
+    layer_trace::present(actual);
     original_present(buffer, selector, actual);
 }
 
@@ -265,6 +274,7 @@ void* smoke_watch_window(void* handle) {
         watched->host = host;
         watched->view = view;
         watched->layer = layer;
+        layer_trace::watch(layer);
         watched->presentation = std::make_shared<presentation_cache>();
         __weak SmokeWindow* closing = watched;
         watched->close_observer =

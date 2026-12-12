@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal;
@@ -34,6 +36,10 @@ sealed class SmokeReceipt(string provider, string scenario)
     public CocoaDrawableState? LastObservedDrawable { get; set; }
     public List<FrameObservation> Frames { get; } = [];
     public List<PresentTimeFrame> PresentTimes { get; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PresentTimeSettings? Diagnostic { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? LayerTrace { get; set; }
     public string? DiagnosticCloseError { get; set; }
     public List<object> Close { get; } = [];
 }
@@ -44,7 +50,8 @@ static class Program
     {
         if (!SmokeArguments.TryParse(args, out var options))
         {
-            Console.Error.WriteLine("Usage: MetalWindowSmoke cpp|managed retina-resize|in-flight-close|present-times RECEIPT_DIRECTORY [--validation-off (present-times only)]");
+            Console.Error.WriteLine("Usage: MetalWindowSmoke cpp|managed retina-resize|in-flight-close|present-times RECEIPT_DIRECTORY");
+            Console.Error.WriteLine("Options for present-times only [--unprimed] [--no-capture] [--validation-off]");
             return 2;
         }
         if (options.ValidationOff && !options.MatchesValidationSetting(Environment.GetEnvironmentVariable("MTL_DEBUG_LAYER")))
@@ -65,7 +72,7 @@ static class Program
     {
         Directory.CreateDirectory(options.Directory);
         string path = Path.Combine(options.Directory, options.ReceiptName);
-        var receipt = new SmokeReceipt(options.Provider, options.Scenario);
+        var receipt = new SmokeReceipt(options.Provider, options.Scenario) { Diagnostic = options.Diagnostic };
         ReceiptFile.Save(path, receipt);
         using var timeout = new Timer(_ =>
         {

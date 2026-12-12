@@ -695,9 +695,23 @@ the window when a connected display has a different backing scale.
 
 For timestamp diagnostics, pass `cpp present-times RECEIPT_DIRECTORY` or use `managed` to compare
 the control. The probe waits for an occlusion-visible window on a screen, then attempts 12 presents
-and records a callback or timeout for each. Add `--validation-off` and unset `MTL_DEBUG_LAYER` to
-compare without API validation. The receipt reports the actual device class and the layer's
-configuration. Acquire and enqueue samples come from AppKit main. A callback away from AppKit main
+and records a callback or timeout for each. These options apply only to `present-times`.
+
+- `--unprimed` skips the managed control's pre-show present so both providers can start at
+  drawable ID 0. The candidate retains its empty owner boundary to refresh visibility.
+- `--no-capture` skips the swapchain copy request. Compare both providers with `--unprimed --no-capture`
+  first, then repeat with `--unprimed` alone. The candidate can apply the request before acquiring
+  its first drawable. The unprimed control applies it after scheduling that drawable.
+- `--validation-off` requires `MTL_DEBUG_LAYER` to be unset. The receipt reports the actual device
+  class. The diagnostic filename includes provider, validation, startup mode and capture request.
+
+`layerTrace.events` records the layer setters, `nextDrawable` and `presentDrawable:` in order.
+`at` uses the same monotonic seconds as the visibility samples. Frame 0 covers setup and any
+pre-show present, frames 1 to 12 match the attempts, and frame -1 covers close. A setter before
+acquisition carries that frame's drawable ID. A null ID means no drawable was associated with the
+event. `layerTrace.firstAcquire` pairs the first texture's framebuffer-only flag with the model
+and presentation trees sampled just before acquisition. A missing presentation copy is null.
+Acquire and enqueue samples come from AppKit main. A callback away from AppKit main
 carries the latest timestamped owner sample and its own observation time. Display IDs identify
 the screens, and a refresh rate of zero means the display mode supplied no rate.
 

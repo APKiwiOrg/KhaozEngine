@@ -56,8 +56,8 @@ sealed class MetalWindow : IDisposable
             receipt.DebugDevice = receipt.DeviceClass?.Contains("Debug", StringComparison.Ordinal) == true;
             if (requireDebugDevice)
                 Require(receipt.DebugDevice && receipt.RegistryId != 0, "The Cocoa layer did not use a Metal debug device.");
-            _source.SwapchainCopySourceRequested = true;
-            if (!Candidate) Device.Present();
+            if (receipt.Diagnostic?.CaptureRequested != false) _source.SwapchainCopySourceRequested = true;
+            if (!Candidate && receipt.Diagnostic?.Unprimed != true) Device.Present();
             App.Show();
             App.RequestForeground();
         }

@@ -117,6 +117,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_POINT_LIGHTS = 12,
     KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13,
     KHAOZ_RENDER_BLOCK_PALETTE = 14,
+    KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS = 15,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -455,7 +456,7 @@ internal partial struct khaoz_render_point_cluster_view
     public uint fused_transforms;
 
     [NativeTypeName("uint32_t")]
-    public uint shadows_enabled;
+    public uint reserved;
 
     public float perspective_log_range;
 
@@ -479,6 +480,94 @@ internal partial struct khaoz_render_point_cluster_view
     {
         public float e0;
     }
+}
+
+internal partial struct khaoz_render_point_shadow_settings
+{
+    [NativeTypeName("uint32_t")]
+    public uint enabled;
+
+    [NativeTypeName("uint32_t")]
+    public uint face_resolution;
+
+    [NativeTypeName("uint32_t")]
+    public uint row_floor;
+
+    [NativeTypeName("uint32_t")]
+    public uint static_budget;
+
+    [NativeTypeName("uint32_t")]
+    public uint dynamic_budget;
+
+    [NativeTypeName("uint32_t")]
+    public uint filter;
+
+    public float bias;
+
+    public float slope_bias;
+
+    public float light_size;
+
+    public float max_penumbra;
+
+    public float projection_scale;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal enum khaoz_render_point_shadow_layout_flags
+{
+    KHAOZ_RENDER_POINT_BASE_REFUSED = ((int)(1U << 0)),
+    KHAOZ_RENDER_POINT_TRANSIENT_REFUSED = ((int)(1U << 1)),
+}
+
+internal partial struct khaoz_render_point_shadow_layout
+{
+    [NativeTypeName("uint32_t")]
+    public uint face_resolution;
+
+    [NativeTypeName("uint32_t")]
+    public uint base_rows;
+
+    [NativeTypeName("uint32_t")]
+    public uint transient_rows;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+}
+
+internal partial struct khaoz_render_point_shadow_diagnostics
+{
+    [NativeTypeName("uint32_t")]
+    public uint shadowed_lights;
+
+    [NativeTypeName("uint32_t")]
+    public uint static_rebuilds;
+
+    [NativeTypeName("uint32_t")]
+    public uint dynamic_renders;
+
+    [NativeTypeName("uint32_t")]
+    public uint transient_demand;
+
+    [NativeTypeName("uint32_t")]
+    public uint transient_rows_rendered;
+
+    [NativeTypeName("uint32_t")]
+    public uint transient_rigid_draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint rigid_fallback_rows;
+
+    [NativeTypeName("uint32_t")]
+    public uint rigid_transition_rows;
+
+    [NativeTypeName("uint32_t")]
+    public uint face_draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint slots_in_use;
 }
 
 internal enum khaoz_render_point_cluster_projection
@@ -992,6 +1081,10 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS = 5,
     KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE = 6,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW = 7,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES = 8,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS = 9,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS = 10,
 }
 
 internal partial struct khaoz_render_prepare_results
@@ -1211,6 +1304,14 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_render_configure_shadow_layout([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_render_shadow_layout *")] khaoz_render_shadow_layout* layout, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_render_begin_point_shadows([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_render_point_shadow_settings *")] khaoz_render_point_shadow_settings* settings, khaoz_render_point_shadow_layout* layout, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_render_copy_point_shadow_atlas([NativeTypeName("khaoz_renderer_token")] ulong renderer, void* destination, [NativeTypeName("uint32_t")] uint capacity, [NativeTypeName("uint32_t *")] uint* size, [NativeTypeName("uint32_t")] uint transient, khaoz_render_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_RENDER_DESCRIPTOR_VERSION 1u")]
     public const uint KHAOZ_RENDER_DESCRIPTOR_VERSION = 1U;

@@ -1,0 +1,40 @@
+#pragma once
+
+#include "asset_store.hpp"
+#include "frame_packers.hpp"
+#include "point_shadow_geometry.hpp"
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace khaoz::render {
+
+enum class point_caster_layer : uint8_t { all, still, moving };
+
+struct point_caster_span {
+    mesh_view mesh;
+    uint32_t first;
+    uint32_t count;
+};
+
+class point_shadow_casters {
+  public:
+    void collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused);
+    void classify(point_shadow_request& request) const noexcept;
+    void append_spans(const point_shadow_shape& shape, point_caster_layer layer,
+                      std::vector<point_caster_span>& output) const;
+
+  private:
+    struct caster {
+        mesh_view mesh;
+        uint64_t mesh_key;
+        uint32_t slot;
+        mesh_shadow_bounds bounds;
+        rigid_shadow_source source;
+    };
+
+    std::vector<caster> casters_;
+};
+
+} // namespace khaoz::render

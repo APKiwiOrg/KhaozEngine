@@ -2,6 +2,7 @@
 
 #include "directional_shadow_pass.hpp"
 #include "p4_output_passes.hpp"
+#include "point_shadow_pass.hpp"
 #include "renderer_state.hpp"
 
 #include <algorithm>
@@ -114,9 +115,13 @@ void p1_opaque::record(pass_context& context) {
     for (uint32_t attachment = 0; attachment < attachment_count; ++attachment)
         commands.clear_color(attachment, {clear[0], clear[1], clear[2], 0.0F});
     commands.clear_depth(1.0F);
-    if (shadows_ != nullptr && has_directional_shadow(frame.shadow)) {
+    const bool directional = shadows_ != nullptr && has_directional_shadow(frame.shadow);
+    const auto point_tail = point_shadows_ != nullptr ? point_shadows_->receiver_tail() : std::span<const float>{};
+    if (directional || !point_tail.empty()) {
         auto model = images.model;
-        std::ranges::copy(shadows_->receivers(), model.begin() + cascade_receiver_offset);
+        if (directional)
+            std::ranges::copy(shadows_->receivers(), model.begin() + cascade_receiver_offset);
+        std::ranges::copy(point_tail, model.begin() + 252);
         upload(commands, context.renderer.rigid.frame_uniform(), model);
     } else {
         upload(commands, context.renderer.rigid.frame_uniform(), images.model);

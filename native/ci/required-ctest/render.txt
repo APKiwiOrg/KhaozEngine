@@ -2,6 +2,7 @@ render.Abi.Descriptors
 render.Cpu.Packers
 render.Cpu.DirectionalCascades
 render.Cpu.PointLights
+render.Cpu.PointShadows
 render.Device.Lifetime
 render.Device.FramePacket
 render.Device.FrameStorage

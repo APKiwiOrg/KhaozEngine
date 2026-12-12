@@ -107,9 +107,14 @@ PIN_SIZE(point_cluster_view, 184);
 PIN_FIELD(point_cluster_view, camera_forward, 64);
 PIN_FIELD(point_cluster_view, has_inverse, 76);
 PIN_FIELD(point_cluster_view, fused_transforms, 80);
-PIN_FIELD(point_cluster_view, shadows_enabled, 84);
+PIN_FIELD(point_cluster_view, reserved, 84);
 PIN_FIELD(point_cluster_view, perspective_log_range, 88);
 PIN_FIELD(point_cluster_view, perspective_split_depths, 92);
+PIN_SIZE(point_shadow_settings, 48);
+PIN_FIELD(point_shadow_settings, bias, 24);
+PIN_FIELD(point_shadow_settings, projection_scale, 40);
+PIN_SIZE(point_shadow_layout, 16);
+PIN_SIZE(point_shadow_diagnostics, 40);
 
 PIN_SIZE(prepare_results, 16);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -320,12 +325,16 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
     frame.quality = quality;
     frame.shadow = shadow;
     frame.shadow_capture = shadow_capture;
+    frame.point_shadow = point_shadow;
     frame.results = results;
     frame.required_features = required_features;
-    frame.images.rigid.pack(rigid, view, cutoff, shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP);
     frame.images.filters.pack(view, post, quality, palette);
     frame.images.pack_uniforms(view, post, backend);
-    frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model);
+    frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
+                                   point_shadow.enabled != 0);
+    frame.images.rigid.pack(rigid, view, cutoff,
+                            shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
+                                !frame.images.point_lights.requests.empty());
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());

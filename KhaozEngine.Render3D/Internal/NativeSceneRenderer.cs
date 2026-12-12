@@ -46,6 +46,12 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal bool ConfigureShadowLayout(int resolution, int cascadeCount) =>
         _renderer.ConfigureShadowLayout(resolution, cascadeCount);
 
+    internal khaoz_render_point_shadow_layout BeginPointShadows(khaoz_render_point_shadow_settings settings) =>
+        _renderer.BeginPointShadows(settings);
+
+    internal int CopyPointShadowAtlas(bool transient, Span<byte> destination) =>
+        _renderer.CopyPointShadowAtlas(transient, destination);
+
     internal void Prepare(in FrameView view, in NativeFrameViewInputs inputs,
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,

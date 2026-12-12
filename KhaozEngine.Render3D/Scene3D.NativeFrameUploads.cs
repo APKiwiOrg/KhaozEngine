@@ -6,6 +6,8 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
+    internal IGpuBuffer? ManagedPointFaceUploadBuffer => _pointShadows?.FaceUniformBuffer;
+
     internal IGpuTexture? ManagedGradeAtlas => _post.GradeAtlas;
 
     internal IGpuBuffer ManagedCascadeDepthUploadBuffer => _model.ShadowMap.CascadeUniformBuffer;

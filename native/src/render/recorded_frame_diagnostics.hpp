@@ -52,6 +52,10 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS>,
     {KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE,
      [](const recorded_frame_diagnostics& diagnostics) noexcept -> std::span<const std::byte> {
          if (!diagnostics.grade_failure)

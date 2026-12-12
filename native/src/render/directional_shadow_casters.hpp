@@ -29,7 +29,10 @@ class directional_shadow_casters {
         uint64_t key;
         rigid_shadow_source source;
         mesh_shadow_bounds bounds;
-        bool operator==(const caster& rhs) const noexcept { return key == rhs.key && source == rhs.source; }
+        bool operator==(const caster& rhs) const noexcept {
+            return key == rhs.key && source.transform == rhs.source.transform && source.anchor == rhs.source.anchor &&
+                   source.anchored == rhs.source.anchored && source.casts == rhs.source.casts;
+        }
     };
 
     std::vector<caster> current_;

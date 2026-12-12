@@ -55,6 +55,7 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuPipeline _clearPipeline;
 
         IGpuBuffer _faceUbo;
+        internal IGpuBuffer FaceUniformBuffer => _faceUbo;
         IGpuResourceSet _set;
         uint _faceSlots;
         byte[] _faceImage = Array.Empty<byte>();

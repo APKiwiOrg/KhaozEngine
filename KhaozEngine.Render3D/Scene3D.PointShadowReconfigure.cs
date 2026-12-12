@@ -102,6 +102,11 @@ namespace KhaozEngine.Render3D
             }
 
             PointShadowSettings settings = Post.Quality.Shadows.PointShadows;
+            if (_nativeRenderer is { } native)
+            {
+                ApplyNativePointShadowLayout(native, settings);
+                return;
+            }
             int transientDemand = _pointShadowTransientDemandRows;
             _pointShadowTransientDemandRows = 0;
             if (!settings.Enabled)

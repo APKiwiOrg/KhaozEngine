@@ -45,6 +45,7 @@ struct rigid_shadow_source {
     std::array<int64_t, 3> anchor;
     bool anchored;
     bool casts;
+    bool moving;
 
     bool operator==(const rigid_shadow_source&) const = default;
 };

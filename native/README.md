@@ -795,8 +795,10 @@ view supplies the inverse of the backend-corrected raster view-projection, the c
 fused-arithmetic policy. For a perspective grid, supply the log of far depth divided by near depth
 and the 23 interior depths in increasing slice order. Render3D uses the managed cluster grid's values
 to preserve byte identity across math runtimes. An absent inverse or invalid grid selects the complete
-submitted light list. Kind 13 owns the point-shadow enable flag in `shadows_enabled`. When that flag
-is set and any light asks for a shadow, native infers feature 17 and refuses it.
+submitted light list. Point shadow settings (kind 15) carry the enable flag, budgets, layout and
+receiver settings. The per-light request fields stay in kind 12. A request with point shadows enabled
+implies feature 17. Supply the managed 90 degree perspective scale in kind 15 for byte-identical face
+matrices across runtimes.
 
 Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
 record count and an FNV-1a digest of the blocks in table order. For each block, the digest hashes
@@ -844,6 +846,14 @@ Growth publishes the new light record buffer before material sets refresh. Heade
 order and hold the offset and count for indices in submission order. A cluster above 64 lights
 stores header 255 and uses the full light list. Empty queues skip both uploads and disable the grid.
 
+Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
+a frame to adopt the previous successful record's demand. The first request lights without a map.
+At the next boundary the base atlas reserves keyed static rows and a dynamic budget. Point shadow
+rows are drawn after the directional pass and before cluster and light uploads. Static casters keep
+cached base rows. Moving rigid casters use transient rows or the complete-base fallback. The atlas
+pair is installed through bindings 9 and 10 after its receiver sets are ready. An allocation refusal
+preserves the live layout and returns its dimensions with a degradation flag.
+
 `khaoz_render_copy_packed_image` is a diagnostic on the creating thread. It copies one CPU image
 from the last successful prepare. Pass a null destination and zero capacity to query its size.
 An inactive image has size zero. A short destination returns the capacity refusal, the image
@@ -859,6 +869,8 @@ the required and supplied byte counts. The scene raster sample count is one litt
 `uint32_t` from the target generation used by the last successful record. Point cluster diagnostics
 report the submitted count, stored or accepted references, overflow count, projection and depth
 range. The prepared point image kinds expose the record bytes and padded cluster prefix.
+The recorded point shadow diagnostics expose the workload, face ring and receiver lanes. The synchronous
+`khaoz_render_copy_point_shadow_atlas` diagnostic reads initialized texels from either atlas between frames.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live

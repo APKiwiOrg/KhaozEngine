@@ -261,6 +261,10 @@ rendering at most once per frame. Their row counters and caster draws remain vis
 `ShadowPassDiagnostics`. See [point-shadow caster layers](design/POINT-SHADOW-CASTERS.md) for ownership,
 resource refusal and lifecycle details.
 
+The native point-shadow pass follows this lifecycle for rigid geometry. It commits the row cache
+and the next frame's atlas demand with the successful recording. Its point depth work runs after
+directional shadows and before the point light and cluster uploads.
+
 ## Terrain splat pipeline (second model-pass pipeline)
 
 Terrain chunks rendered with a `TerrainLayeredMaterial` take a separate pipeline path inside `ModelRenderer`:

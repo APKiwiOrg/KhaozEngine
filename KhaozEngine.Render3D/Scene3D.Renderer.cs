@@ -114,7 +114,7 @@ public sealed partial class Scene3D
         _culledSkinnedInstances = 0;
         LastFoliageStats = new(_foliagePatchTests, 0, 0, 0, 0);
         PublishNativeShadowDiagnostics();
-        PointShadowedLights = 0;
+        PublishNativePointShadowDiagnostics();
         PublishNativePointLightDiagnostics();
         WaterVolumeClusters = default;
     }

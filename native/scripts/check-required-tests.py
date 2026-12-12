@@ -160,9 +160,18 @@ P2_POINT_LIGHT_CASES = {
     "(coordinate: 16777216)",
     "KhaozEngine.Tests.Gpu.NativePointLightTests.APointLightAtAPerspectiveSplitMatchesTheManagedUpload(near: 1, far: 2)",
     "KhaozEngine.Tests.Gpu.NativePointLightTests.ClusteredLightsMatchWithSupersampleDownscale(factor: 2)",
-    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowRequestsStillRefuseAfterPointLightAdmission"
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowsWithInteriorCutStillRefuse"
     "(mode: Dynamic)",
 }
+P2_POINT_SHADOW_CASES = {
+    "KhaozEngine.Tests.Gpu.NativePointShadowTests.PointShadowsMatchManagedPixelsAtlasesAndUploads"
+    f'(scenario: "{scenario}")'
+    for scenario in (
+        "static_hdr", "static_ldr", "slot_budget", "soft_face_boundary", "clearances",
+        "anchored_origin", "banded_zero_ndl", "combined", "moving_rigid",
+    )
+}
+
 REQUIRED = {
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
@@ -534,6 +543,8 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
+        "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+        "FailedPointAtlasReplacementKeepsTheLiveRowsAndPixels(resolution: 96)",
     },
     "managed-gpu-render-packet": {
         "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
@@ -559,7 +570,7 @@ REQUIRED = {
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
-                                  | P2_POINT_LIGHT_CASES | COMBINED_RENDERER_CASES
+                                  | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

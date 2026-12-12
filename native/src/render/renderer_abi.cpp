@@ -4,7 +4,9 @@
 #include "frame_packet.hpp"
 
 #include "gfx/error.hpp"
+#include "gfx/readback.hpp"
 #include "khaoz/khaoz_render.h"
+#include "point_shadow_atlases.hpp"
 #include "renderer_state.hpp"
 
 #include <algorithm>
@@ -511,6 +513,91 @@ khaoz_status KHAOZ_CALL khaoz_render_configure_shadow_layout(khaoz_renderer_toke
                 details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
                 details.descriptor_value = failure.refusal.reason;
                 return refuse(refusal, failure.status, details, "The GPU refused the directional shadow layout");
+            }
+        });
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_render_begin_point_shadows(khaoz_renderer_token renderer,
+                                                         const khaoz_render_point_shadow_settings* settings,
+                                                         khaoz_render_point_shadow_layout* layout,
+                                                         khaoz_render_refusal* refusal) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        if (refusal != nullptr)
+            *refusal = {};
+        if (layout != nullptr)
+            *layout = {};
+        return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
+            if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
+                return status;
+            khaoz_render_refusal details{};
+            details.renderer = renderer;
+            details.device = entry.device;
+            if (layout == nullptr) {
+                details.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED;
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                              "A point shadow layout output is required");
+            }
+            if (settings == nullptr || !khaoz::render::valid_point_shadow_settings(*settings)) {
+                details.reason = KHAOZ_RENDER_REASON_SHADOW_LAYOUT;
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The point shadow settings are invalid");
+            }
+            try {
+                *layout = entry.state->recording.configure_point_shadows(*entry.state, *settings);
+                return KHAOZ_OK;
+            } catch (const khaoz::render::gfx::error& failure) {
+                details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
+                details.descriptor_value = failure.refusal.reason;
+                return refuse(refusal, failure.status, details, "The GPU refused the point shadow frame boundary");
+            }
+        });
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_render_copy_point_shadow_atlas(khaoz_renderer_token renderer, void* destination,
+                                                             uint32_t capacity, uint32_t* size, uint32_t transient,
+                                                             khaoz_render_refusal* refusal) {
+    return khaoz::abi::guard([&]() -> khaoz_status {
+        if (refusal != nullptr)
+            *refusal = {};
+        if (size != nullptr)
+            *size = 0;
+        return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
+            if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
+                return status;
+            khaoz_render_refusal details{};
+            details.renderer = renderer;
+            details.device = entry.device;
+            details.descriptor_value = transient;
+            if (size == nullptr) {
+                details.reason = KHAOZ_RENDER_REASON_OUTPUT_REQUIRED;
+                return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                              "A point shadow atlas size output is required");
+            }
+            const auto* atlas = entry.state->recording.point_atlas(transient != 0);
+            if (atlas == nullptr || !atlas->cleared)
+                return KHAOZ_OK;
+            *size = atlas->width() * atlas->height() * 4U;
+            if (destination == nullptr && capacity == 0)
+                return KHAOZ_OK;
+            if (destination == nullptr || capacity < *size) {
+                details.reason = KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY;
+                details.expected = *size;
+                details.actual = destination == nullptr ? 0 : capacity;
+                return refuse(refusal, KHAOZ_ERROR_INSUFFICIENT_CAPACITY, details,
+                              "The point shadow atlas destination is too short");
+            }
+            namespace gfx = khaoz::render::gfx;
+            try {
+                const auto pixels = gfx::read_r32(
+                    entry.state->gpu, atlas->color.borrow(),
+                    {atlas->width(), atlas->height(), gfx::pixel_format::r32_float, gfx::texture_usage::render_target});
+                std::memcpy(destination, pixels.data(), pixels.size());
+                return KHAOZ_OK;
+            } catch (const gfx::error& failure) {
+                details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
+                details.descriptor_value = failure.refusal.reason;
+                return refuse(refusal, failure.status, details, "The GPU refused point shadow atlas readback");
             }
         });
     });

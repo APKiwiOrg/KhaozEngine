@@ -32,9 +32,10 @@ The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
 Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
-Native rigid draws support clustered point lights through both HDR and LDR. Enabled point-shadow
-requests receive the feature 17 refusal. `PointLightClusters` reports the last recorded grid on either
-renderer.
+Native rigid draws support clustered point lights and point shadows through both HDR and LDR.
+Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
+reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
+Interior cut, skinned casters and foliage retain their respective feature refusals.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 For a native scene, the first `PrepareFrame(width, height)` after `Begin` captures the camera view, the settings and every queued input and writes the frame packet, so a change made later in the same frame waits for the next `Begin`. A second call at the same size keeps that capture, preparing or recording at another size refuses with `NativeRendererRefusal.FrameNotPrepared`, and the no-argument `PrepareFrame()` does nothing for a native scene.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,

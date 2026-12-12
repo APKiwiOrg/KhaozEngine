@@ -277,11 +277,12 @@ namespace KhaozEngine.Render3D
         /// keeps the face convention here and the one the receiver samples with from drifting apart. Requires a
         /// mappable device and is not on the per-frame path. Mirrors <see cref="DebugReadShadowMap"/>. Empty when no
         /// atlas has been allocated.</summary>
-        internal float[] DebugReadPointShadowAtlas(out int width, out int height)
+        internal float[] DebugReadPointShadowAtlas(out int width, out int height, bool transient = false)
         {
             width = 0;
             height = 0;
-            if (_pointShadowAtlas is not { } atlas) return Array.Empty<float>();
+            if ((transient ? _pointShadowTransientAtlas : _pointShadowAtlas) is not { } atlas)
+                return Array.Empty<float>();
             IGpuTexture tex = atlas.Texture;
             width = (int)tex.Width;
             height = (int)tex.Height;

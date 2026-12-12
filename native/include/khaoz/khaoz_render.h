@@ -129,7 +129,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11,
     KHAOZ_RENDER_BLOCK_POINT_LIGHTS = 12,
     KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13,
-    KHAOZ_RENDER_BLOCK_PALETTE = 14
+    KHAOZ_RENDER_BLOCK_PALETTE = 14,
+    KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS = 15
 };
 
 enum khaoz_render_rigid_flags {
@@ -255,10 +256,50 @@ typedef struct khaoz_render_point_cluster_view {
     float camera_forward[3];
     uint32_t has_inverse;
     uint32_t fused_transforms;
-    uint32_t shadows_enabled;
+    uint32_t reserved;
     float perspective_log_range;
     float perspective_split_depths[KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS];
 } khaoz_render_point_cluster_view;
+
+typedef struct khaoz_render_point_shadow_settings {
+    uint32_t enabled;
+    uint32_t face_resolution;
+    uint32_t row_floor;
+    uint32_t static_budget;
+    uint32_t dynamic_budget;
+    uint32_t filter;
+    float bias;
+    float slope_bias;
+    float light_size;
+    float max_penumbra;
+    float projection_scale; /* Managed square perspective scale for a 90 degree field of view. */
+    uint32_t reserved;
+} khaoz_render_point_shadow_settings;
+
+enum khaoz_render_point_shadow_layout_flags {
+    KHAOZ_RENDER_POINT_BASE_REFUSED = 1u << 0u,
+    KHAOZ_RENDER_POINT_TRANSIENT_REFUSED = 1u << 1u
+};
+
+typedef struct khaoz_render_point_shadow_layout {
+    uint32_t face_resolution;
+    uint32_t base_rows;
+    uint32_t transient_rows;
+    uint32_t flags;
+} khaoz_render_point_shadow_layout;
+
+typedef struct khaoz_render_point_shadow_diagnostics {
+    uint32_t shadowed_lights;
+    uint32_t static_rebuilds;
+    uint32_t dynamic_renders;
+    uint32_t transient_demand;
+    uint32_t transient_rows_rendered;
+    uint32_t transient_rigid_draws;
+    uint32_t rigid_fallback_rows;
+    uint32_t rigid_transition_rows;
+    uint32_t face_draws;
+    uint32_t slots_in_use;
+} khaoz_render_point_shadow_diagnostics;
 
 enum khaoz_render_point_cluster_projection {
     KHAOZ_RENDER_POINT_CLUSTER_INVALID = 0,
@@ -464,7 +505,11 @@ enum khaoz_render_diagnostic_kind {
     /* One uint32_t with the allocated scene raster attachment sample count. */
     KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS = 5,
-    KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE = 6
+    KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE = 6,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW = 7,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES = 8,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS = 9,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS = 10
 };
 
 typedef struct khaoz_render_prepare_results {
@@ -602,7 +647,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 
 /* The packet and each block start must satisfy PACKET_ALIGNMENT. Version 1 requires one frame view and */
 /* permits post, quality, feature, directional shadow settings and shadow capture records, rigid and display */
-/* line streams, point-light rows (kind 12), one cluster-view record (kind 13) and an optional palette (kind 14). */
+/* line streams, point-light rows (kind 12), a cluster-view record (kind 13), palette rows (kind 14) and */
+/* point shadow settings (kind 15). */
 /* The palette has up to 64 RGBA float rows at stride 16, used only with POST_QUANTIZE. POST_DITHER requires */
 /* quantization. Bloom uses POST_BLOOM and FXAA uses QUALITY_FXAA. A grade request carries HDR, a nonzero look */
 /* caller key and strength in (0, 1]. An unresolved key or refused optional grade preparation selects plain */
@@ -610,8 +656,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* PointLights (16) requires */
 /* a nonempty light stream. Supply the backend-corrected raster inverse, the camera forward and the fused */
 /* policy in kind 13. For perspective supply log(far / near) and 23 interior split depths. An absent inverse */
-/* selects complete-list lighting. Kind 13 owns shadows_enabled. A nonzero light shadow mode with that flag */
-/* set implies PointShadows (17), which record refuses. */
+/* selects complete-list lighting. Kind 15 owns the point shadow enable flag, layout, filter and budgets. */
+/* A nonzero light shadow mode with that flag set implies PointShadows (17). */
 /* In shadow settings, supply the active split depths for each possible live cascade count and the hold angle */
 /* from the last held direction in the directional diagnostic. Use positive infinity to adopt immediately. */
 /* Metadata is checked before reading payloads. Keep bytes unchanged and readable throughout this call. */
@@ -653,8 +699,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* Shadow effective_mode KHAOZ_RENDER_SHADOW_MAP implies KeyShadowMap (14). Native supports it when */
 /* resolution is at least 256, cascade_count is 1 to 4, their product fits in uint32_t, and the */
 /* optional shadow capture count is at most 4. */
-/* A nonempty point-light block implies PointLights (16). With point shadows enabled in the cluster-view */
-/* block, a nonzero shadow mode implies PointShadows (17), which native refuses. */
+/* A nonempty point-light block implies PointLights (16). With point shadows enabled in the point shadow */
+/* settings, a nonzero shadow mode implies PointShadows (17). A valid settings record and request stream */
+/* admit it. Call khaoz_render_begin_point_shadows at the frame boundary to adopt prior demand. */
 /* Temporal render_scale sets the target size. The caller declares the Temporal feature when it runs. */
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */
@@ -666,6 +713,20 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token rende
 /* Apply a directional atlas layout at the frame boundary. A failed replacement retains the live atlas. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_configure_shadow_layout(khaoz_renderer_token renderer,
                                                                        const khaoz_render_shadow_layout* layout,
+                                                                       khaoz_render_refusal* refusal);
+
+/* At Begin, apply the last successful frame's point shadow demand using the current settings. */
+/* Layout flags report a rejected replacement while describing the atlas that is still live. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_begin_point_shadows(khaoz_renderer_token renderer,
+                                                                   const khaoz_render_point_shadow_settings* settings,
+                                                                   khaoz_render_point_shadow_layout* layout,
+                                                                   khaoz_render_refusal* refusal);
+
+/* Synchronous diagnostics read between frames. Copies the atlas as tightly packed R32Float rows. */
+/* Zero capacity with a null destination queries the byte count. A missing atlas has size zero. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_point_shadow_atlas(khaoz_renderer_token renderer, void* destination,
+                                                                       uint32_t capacity, uint32_t* size,
+                                                                       uint32_t transient,
                                                                        khaoz_render_refusal* refusal);
 
 #ifdef __cplusplus

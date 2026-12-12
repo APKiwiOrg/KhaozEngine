@@ -284,7 +284,7 @@ public sealed class PointShadowScene : IDisposable
     /// <summary>The framing and the lighting environment, applied once. Almost straight down (the camera is an
     /// orthographic iso one, and at this elevation a floor point's world x and z map to picture x and y), and
     /// every global light term off, so the picture is the point lights and nothing else.</summary>
-    static void Setup(Scene3D scene)
+    internal static void Setup(Scene3D scene)
     {
         scene.Post.Starfield = false;
         scene.Post.Outline = false;

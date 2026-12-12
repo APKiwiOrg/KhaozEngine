@@ -1,5 +1,6 @@
 #include "point_light_pass.hpp"
 
+#include "point_shadow_pass.hpp"
 #include "renderer_state.hpp"
 
 #include <algorithm>
@@ -30,7 +31,9 @@ void point_light_pass::record(pass_context& context) {
         commands.update_buffer(context.renderer.rigid.point_clusters(), 0, std::as_bytes(points.clusters.image()));
         const auto buffer =
             lights_.borrow().id() != 0 ? lights_.borrow() : context.renderer.rigid.initial_point_lights();
-        commands.update_buffer(buffer, 0, std::as_bytes(std::span{points.records}));
+        const auto shadowed = shadows_ != nullptr ? shadows_->light_records() : std::span<const point_light_image>{};
+        const auto records = shadowed.empty() ? std::span<const point_light_image>{points.records} : shadowed;
+        commands.update_buffer(buffer, 0, std::as_bytes(records));
     }
     context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS,
                                 std::as_bytes(std::span{&points.clusters.diagnostics(), 1}));

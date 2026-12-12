@@ -75,11 +75,16 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_point_cluster_view>(KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.PointClusterView),
             present: static (in Inputs input) => !input.Lights.IsEmpty),
+        Block.Of<khaoz_render_point_shadow_settings>(KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.PointShadow),
+            revision: static (NativeFramePacketBlocks state, in Inputs input) => state._pointShadowRevision.For(in input.Settings.PointShadow),
+            present: static (in Inputs input) => input.Settings.PointShadow.enabled != 0),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;
     private BlockRevision<khaoz_render_quality_settings> _qualityRevision;
     private BlockRevision<khaoz_render_shadow_settings> _shadowRevision;
+    private BlockRevision<khaoz_render_point_shadow_settings> _pointShadowRevision;
 
     internal static int RegistryCount => Registry.Length;
 

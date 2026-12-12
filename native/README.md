@@ -775,8 +775,8 @@ and destroy. It can destroy a renderer after device teardown. Renderer operation
 live device report loss as unavailable with the renderer and device identifiers.
 
 Prepare borrows a version 1 frame packet and checks every block's bounds, size, stride and count
-before reading any payload. The required frame view separates internal target and display sizes.
-The rigid stream carries a caller mesh key, an absolute transform or an integer anchor and local
+before reading any payload. The required frame view carries camera and frame timing inputs and
+separates internal target and display sizes. The rigid stream carries a caller mesh key, an absolute transform or an integer anchor and local
 transform, and separate early-cull and main-pass cull decisions. The key carries the scene slot and
 generation. A stale key keeps its instance row and skips its draws. An early-culled row is omitted
 from the upload, while its mesh retains its first-seen run position. A main-pass culled row keeps its
@@ -809,8 +809,9 @@ any GPU commands. The native admission table lists settings that imply a feature
 producer for each supported id. A raw caller must declare requirements the packet settings cannot express.
 Feature id 1 is reserved.
 
-Native recording prepares the single-sample directional shadow atlas before the opaque pass. The
-shadow settings carry four rows of practical split depths, one for each possible live cascade count.
+Native recording fits the directional cascades and refreshes their persistent single-sample
+atlas before the opaque pass when the fit or casters change. The shadow settings carry four rows of
+practical split depths, one for each possible live cascade count.
 Each row starts at `(count - 1) * 4` and has `count` active depths. Store the hold angle in radians
 between the live sun and the direction reported by the last successful directional diagnostic.
 Positive infinity selects immediate adoption when there is no held direction. Render3D computes
@@ -820,13 +821,11 @@ writing the scene's single-sample or multisample attachments. MSAA resolves rast
 and normals before the optional far-depth starfield, then resolves scene color after the last
 scene color writer. Each resolve allows its
 multisampled color source to be discarded after the last use. Hardware depth stays
-multisampled. The HDR post chain runs bloom, tonemap with an optional grade, palette, edges and FXAA.
-LDR runs palette, edges, bloom and FXAA in that order. FXAA follows the device-resolved AA selection,
-including the fallback from unsupported MSAA and the post filter on a supported MSAA frame.
+multisampled. Post filters follow the [renderer support contract](../KhaozEngine.Render3D/README.md#renderer-selection).
 Each active scene filter writes to the free ping. A bloom composite counts as one ping write.
-Edge taps compensate for the preceding ping writes when reading scene normals and depth. The final
-color source generates mips when requested, then blits to the host framebuffer with the chain's
-vertical orientation corrected. Display lines blend over the blit.
+Edge taps compensate for preceding ping writes when reading scene normals and depth. When Quality
+requests mip generation, build the mip chain only on the last written source. The final blit corrects
+the chain's vertical orientation.
 
 Bloom allocates two single-mip targets in the chain color format at ceil-half resolution.
 The bright pass reads mip zero because only that level contains the current scene. It releases
@@ -879,7 +878,8 @@ description. Raw ABI callers supply a matching framebuffer token. The backend de
 mismatch at the first draw to the host target. The managed facade compares its framebuffer's output
 description to the declaration before recording the frame.
 
-Render3D registers typed program records that match the declared backend's shader format. A format mismatch,
+During scene construction, Render3D registers typed program records that match the declared backend's
+shader format. A format mismatch,
 malformed record or duplicate key leaves the entire table unregistered. The renderer copies
 the records by program id and variant and creates the shader objects on first lookup. Eager
 registration attempts every record and reports a token, GPU creation refusal or host allocation
@@ -936,10 +936,9 @@ texture and returns packed top-left-origin rows.
 The `assets` ABI area mirrors textures, materials, meshes and grade looks into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
-Tonemap selects its grade variant when the key resolves to a live look and the optional program,
-pipeline and bindings are ready. A missing key or failed grade preparation selects ordinary tonemap
-with zero grade strength. A refused grade request stays latched until it changes. The recorded grade
-failure diagnostic reports its native status and reason. The packed tone diagnostic keeps the strength
+The grade variant binds the resolved atlas when its program, pipeline and bindings are ready. The
+[grade fallback](../KhaozEngine.Render3D/README.md#renderer-selection) writes zero grade strength.
+The recorded grade failure diagnostic reports its native status and reason. The packed tone diagnostic keeps the strength
 resolved at the last successful prepare, even after the look is unpublished. Unpublishing revokes the
 key immediately, and the host retires the asset token after the last submission that could sample it.
 The atlas diagnostic reads the GPU texture through a staging copy.

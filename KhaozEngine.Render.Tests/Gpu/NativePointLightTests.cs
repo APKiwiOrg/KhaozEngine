@@ -164,6 +164,43 @@ public sealed class NativePointLightTests(ITestOutputHelper output)
         }, frames: 3);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData(2)]
+    public void ClusteredLightsMatchWithSupersampleDownscale(int factor)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var device = gpu.GpuDevice;
+        if (device is CppGpuDevice vulkan) Assert.True(vulkan.ValidationState.Armed);
+
+        const int width = ManyPointLightsScene.Width, height = ManyPointLightsScene.Height;
+        PairedRendererParity.Run(device, "point_supersample", width, height, scene =>
+        {
+            ManyPointLightsScene.Setup(scene);
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Ssaa(factor);
+            var floor = scene.LoadMesh(MeshPrimitives.Plane(8f, 8f));
+            return frame =>
+            {
+                ManyPointLightsScene.ConfigureCamera(scene, -.55f + frame * .6f, perspective: false, cameraDistance: 8f);
+                scene.Draw(floor, Matrix4x4.Identity, Color.White, Material.None);
+                ManyPointLightsScene.QueueLights(scene, InViewCrowdRelevantLast);
+            };
+        }, output, compareGolden: false, frames: 2, compareEveryFrame: true,
+            compareUploads: (managed, native, trace) =>
+            {
+                Assert.Equal((factor * width, factor * height), (managed.RenderTargetWidth, managed.RenderTargetHeight));
+                Assert.Equal(1, native.RenderTargetSampleCount);
+                var clusters = native.PointLightClusters;
+                Assert.True(clusters.SubmittedLightCount > 16);
+                Assert.True(clusters.LightReferenceCount > 0);
+                Assert.False(clusters.HasFallbackClusters);
+                PairedPointLightUploads.Compare(managed, native, trace);
+                output.WriteLine($"point_supersample recorded {clusters.SubmittedLightCount} lights in " +
+                    $"{clusters.ClusterCount} clusters with {clusters.LightReferenceCount} references.");
+            });
+
+        if (device is CppGpuDevice validated) Assert.Equal(0u, validated.ValidationState.Errors);
+    }
+
     void Compare(IGpuDevice device, string name, int width, int height, Func<Scene3D, Action<int>> setup,
         int frames, Action<byte[]>? capture = null)
     {

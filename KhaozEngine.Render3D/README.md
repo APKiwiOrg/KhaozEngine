@@ -17,27 +17,24 @@ The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3
 
 ### Renderer selection
 
-Native renderer testing uses the headless C++ Vulkan and Metal candidate devices. `GameApp3D` forwards
-`GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++ provider is available.
+The experimental native renderer is tested on headless C++ Vulkan and Metal devices. An internal
+windowed Vulkan fixture supplies native device, command list and framebuffer tokens for presentation
+tests. `GameApp3D` forwards `GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++
+provider is available.
 
 An explicit `KhaozEngine.Gpu.RendererKind` choice takes precedence over `KE_RENDERER=managed|native`.
 The default is `Managed`. This selection is separate from the GPU backend choice. Creating a scene on
 another provider with `Native` selected raises `NativeRendererException` with
 `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
 
-The native path sends a frame packet with the view, internal and display sizes, rigid draws,
-display lines, post and quality settings, required features, optional point-light and cluster-view blocks,
-and a bounded palette stream when quantization uses colors. Settings blocks have independent revisions
-that change with their bytes. The packet identifies meshes by scene
-slot and generation. The facade supplies main-pass visibility using the scene's frustum culling.
+The native path sends the scene inputs through the [native packet contract](../native/README.md#render-domain).
+The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
 Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
-Native rigid draws support clustered point lights through both HDR and LDR. The cluster-view block
-owns the point-shadow enable flag. An enabled request receives the feature 17 refusal, and an absent
-raster inverse selects complete-list lighting. `PointLightClusters` reports the last recorded grid on
-either renderer. The [native packet contract](../native/README.md#render-domain) describes kinds 12 and 13.
-Prepare packs shader upload images for the native ABI's [packed image diagnostics](../native/README.md#render-domain).
+Native rigid draws support clustered point lights through both HDR and LDR. Enabled point-shadow
+requests receive the feature 17 refusal. `PointLightClusters` reports the last recorded grid on either
+renderer.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission. If managed draws follow on the same list, rebind the
@@ -59,7 +56,8 @@ geometry, splat and tile ground, and progressive uploads still load through thei
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
 The native frame draws opaque rigid meshes with optional albedo and directional cascaded shadows,
-and uses a solid or starfield background. HDR orders bloom, tonemap with optional display colour grade,
+and uses a solid or starfield background. `Scene3D.LastShadowPassDiagnostics` reports the directional
+atlas decision and workload on either renderer. HDR orders bloom, tonemap with optional display colour grade,
 palette with optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA.
 The native path supports scene MSAA and supersampling. FXAA can run after MSAA or replace an
 unsupported MSAA request. The final post source generates mips before the blit when mip-filtered

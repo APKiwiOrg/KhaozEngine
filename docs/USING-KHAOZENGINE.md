@@ -634,21 +634,10 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 `OnPrepareWorld` yourself only if you have per-frame GPU work of your own that needs its own command list.
 
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
-`Render3DSurface` constructor. An explicit choice overrides `KE_RENDERER=managed|native`, and the
-default is managed. On the C++ candidate GPU devices, the native path records opaque rigid models with
-optional albedo textures, directional cascaded shadows and clustered point lights, a solid or starfield background,
-optional post edges and display lines. HDR orders bloom, tonemap with optional grade, palette with
-optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA. FXAA can follow MSAA
-or replace unsupported MSAA. The native path also supports supersampling and mip-filtered downscale.
-A failed grade lookup or optional resource build keeps ordinary tonemap. Read
-`Scene3D.ColorGradeFailure` for a refused build.
-Frames that require an unsupported feature raise `NativeRendererException`
-with `NativeRendererRefusal.FeatureUnported` and the feature identifier. Enabled point-shadow
-requests receive the feature 17 refusal. The [native packet contract](../native/README.md#render-domain)
-defines the raw light stream and cluster-view inputs. Read
-`Scene3D.LastFrameRenderer` to identify the latest record attempt. See the
-[3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) for refusal details
-and the native frame lifecycle.
+`Render3DSurface` constructor. The
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
+native provider requirements, supported features and refusal details. See the
+[native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
 comes from a `Stopwatch`-style timer that does not reliably advance across an OS sleep/S3/hibernate, so a game

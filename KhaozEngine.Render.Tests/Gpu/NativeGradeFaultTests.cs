@@ -16,7 +16,7 @@ public sealed class NativeGradeFaultTests
 {
     private const byte FailNextDescriptorAllocation = 106;
 
-    [NativeShadowFaultTheory]
+    [NativeRendererFaultTheory]
     [InlineData(64)]
     public unsafe void GradeSetRefusalKeepsPlainToneUntilTheLookChanges(int extent)
     {

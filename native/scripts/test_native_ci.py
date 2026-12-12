@@ -408,7 +408,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 99), ("vulkan-native-renderer", 100)):
+        for suite, expected_count in (("metal-native-renderer", 102), ("vulkan-native-renderer", 103)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -429,6 +429,22 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                     CHECK_RESULTS(results(suite, cases, skipped=packed_image_alternate), suite)
                 with self.assertRaises(ValueError):
                     CHECK_RESULTS(results(suite, [name for name in cases if name != scissor_handoff]), suite)
+
+    def test_renderer_fault_receipt_requires_both_scenarios(self):
+        suite = "managed-gpu-render-faults"
+        cases = [
+            "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
+        ]
+        self.assertIn(suite, REQUIRED_TEST_GATE["REQUIRED"].keys())
+        self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
+        for case in cases:
+            with self.subTest(case=case):
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, [name for name in cases if name != case] + ["UnrelatedFact"]), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, cases, skipped=case), suite)
 
     def test_managed_renderer_candidate_requires_the_bundle_program_case(self):
         suite = "managed-gpu-render-programs"
@@ -550,6 +566,39 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "ci-passed"))
         unlabeled = re.search(r"'(scope [a-z0-9 -]+)'", verdict)[1].split()
         self.assertEqual(sorted(unlabeled), sorted(needs))
+
+    def test_default_d3d11_gpu_selection_runs_the_managed_bloom_guard(self):
+        selector = WORKFLOW.parents[2] / "scripts/gpu-test-shards.py"
+        leg = {"os": "windows-latest", "backend": "direct3d11-native", "fullSuite": "scheduled"}
+        environment = {**os.environ, "EVENT": "push", "BAKE": "false", "RENDER_FILTER": ""}
+        result = subprocess.check_output([sys.executable, "-B", str(selector), "expand"], text=True,
+                                         input=json.dumps([leg]), env=environment)
+        outputs = dict(line.split("=", 1) for line in result.splitlines())
+        entry, = json.loads(outputs["matrix"])["include"]
+        self.assertIn(
+            "FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale",
+            entry["testFilter"])
+
+    def test_linux_renderer_faults_use_the_staged_render_assembly_and_wait_fixture(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        linux = self.workflow_job(workflow, "native-gpu-linux-x64")
+        name = "- name: 'Test: native GPU renderer faults'"
+        self.assertEqual(linux.count(name), 1)
+        self.assertEqual(workflow.count(name), 1)
+        step = linux.split(name, 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("if: needs.scope.outputs.native == 'true'", step)
+        self.assertIn("KE_NATIVE_RENDER_FAULT_TESTS: '1'", step)
+        self.assertIn("KE_GRAPHICS_BACKEND: vulkan-native", step)
+        self.assertIn("KE_VULKAN_TEST_PROVIDER: candidate", step)
+        self.assertIn("KE_VULKAN_VALIDATION: sync", step)
+        self.assertIn('KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so"', step)
+        self.assertIn('dotnet vstest "$render/KhaozEngine.Render.Tests.dll"', step)
+        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeGradeFaultTests.", step)
+        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.", step)
+        self.assertIn('"/TestCaseFilter:$grade|$shadow"', step)
+        self.assertIn("'/Logger:trx;LogFileName=render-faults.trx'", step)
+        self.assertIn('"$results/render-faults.trx" --suite managed-gpu-render-faults', step)
+        self.assertLess(linux.index("- name: 'Test: native GPU scene preflight'"), linux.index(name))
 
     def test_metal_renderer_programs_run_in_the_metal_gpu_job_on_native_runs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

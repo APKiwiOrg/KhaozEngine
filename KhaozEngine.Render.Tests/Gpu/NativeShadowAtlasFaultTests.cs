@@ -17,7 +17,7 @@ public sealed class NativeShadowAtlasFaultTests
     private const byte FailNextImageCreation = 75;
     private const byte FailNextDescriptorAllocation = 106;
 
-    [NativeShadowFaultTheory]
+    [NativeRendererFaultTheory]
     [InlineData(512, 2)]
     public void FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(int resolution, int cascades)
     {
@@ -89,13 +89,4 @@ public sealed class NativeShadowAtlasFaultTests
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void Control(byte command);
-}
-
-internal sealed class NativeShadowFaultTheoryAttribute : TheoryAttribute
-{
-    public NativeShadowFaultTheoryAttribute()
-    {
-        if (Environment.GetEnvironmentVariable("KE_NATIVE_SHADOW_FAULT_TESTS") != "1")
-            Skip = "Set KE_NATIVE_SHADOW_FAULT_TESTS=1 with the Vulkan fault fixture loader.";
-    }
 }

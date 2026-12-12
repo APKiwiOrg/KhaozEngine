@@ -249,6 +249,65 @@ public sealed class NativeRendererPostTests(ITestOutputHelper output)
         if (device is CppGpuDevice validated) Assert.Equal(0u, validated.ValidationState.Errors);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PostFiltersMatchWithInternalDownscale(bool fixedInternal)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var device = gpu.GpuDevice;
+        if (device is CppGpuDevice vulkan) Assert.True(vulkan.ValidationState.Armed);
+
+        const int width = 97, height = 63;
+        int internalWidth = fixedInternal ? 195 : 2 * width;
+        int internalHeight = fixedInternal ? 127 : 2 * height;
+        string label = fixedInternal ? "post_fixed_mips" : "post_supersample";
+        var look = MakeLook();
+        PairedRendererParity.Run(device, label, width, height, scene =>
+        {
+            var post = scene.Post;
+            post.UseSmoothPreset();
+            post.Background = BackgroundMode.Solid;
+            post.BackgroundColor = new Color(.10f, .28f, .34f, 1f);
+            post.RenderScale = fixedInternal ? RenderScale.FixedInternal : RenderScale.MatchViewport;
+            post.RenderWidth = internalWidth;
+            post.RenderHeight = internalHeight;
+            post.MipFilterFixedInternalDownscale = fixedInternal;
+            post.Supersample = fixedInternal ? 1f : 2f;
+            post.Quality.AntiAliasing = AntiAliasing.Fxaa;
+            post.Hdr.Enabled = true;
+            post.Outline = true;
+            post.ColorGrade.Look = look;
+            post.ColorGrade.Strength = .5f;
+            post.Bloom.Enabled = true;
+            post.Bloom.Threshold = .8f;
+            post.Bloom.Knee = .2f;
+            post.Bloom.Radius = 5;
+            post.Bloom.Intensity = .65f;
+
+            scene.Camera.Frame(Vector3.Zero, new Vector3(4f, 3f, 4f));
+            var mesh = scene.LoadMesh(MeshPrimitives.Box());
+            return frame =>
+            {
+                scene.Draw(mesh, Matrix4x4.CreateScale(.65f, 1.5f, .8f) * Matrix4x4.CreateRotationZ(.44f)
+                    * Matrix4x4.CreateTranslation(-.62f + frame * .18f, .36f, .11f), Color.Black,
+                    Material.Glowing(new Color(3.2f, .89f, .62f, 1f)));
+                scene.Draw(mesh, Matrix4x4.CreateScale(1.14f, .6f, .72f) * Matrix4x4.CreateTranslation(.7f, -.5f, 0f),
+                    new Color(.58f, .26f, .74f, 1f));
+            };
+        }, output, compareGolden: false, frames: 2, compareEveryFrame: true,
+            compareUploads: (managed, native, trace) =>
+            {
+                Assert.Equal((internalWidth, internalHeight), (managed.RenderTargetWidth, managed.RenderTargetHeight));
+                Assert.Equal(1, native.RenderTargetSampleCount);
+                Assert.Null(native.ColorGradeFailure);
+                Assert.NotNull(managed.ManagedGradeAtlas);
+                ComparePostUploads(device, managed, native, trace, fxaa: true);
+            });
+
+        if (device is CppGpuDevice validated) Assert.Equal(0u, validated.ValidationState.Errors);
+    }
+
     static void ComparePostUploads(IGpuDevice device, Scene3D managed, Scene3D native, RecordingGpuCommandList trace,
         bool fxaa)
     {

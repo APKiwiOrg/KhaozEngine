@@ -14,7 +14,7 @@ namespace KhaozEngine.Tests.Gpu
     /// alpha-0 background pixel). The halo itself is only coarsely covered by the scene3d_bloom golden: the golden
     /// audit measured bloom off at 0.0524 and intensity halved at 0.0219 on its grid (green at the old 0.06, red at
     /// 0.01). <c>HdrPipelineGpuTests.Hdr_bloom_extracts_over_range_only</c> asserts halo pixels.
-    /// Skipped unless KE_GPU_TESTS=1 (needs a Metal device).
+    /// GPU cases run on the selected backend when KE_GPU_TESTS=1.
     /// </summary>
     public sealed class BloomGpuTests
     {
@@ -149,6 +149,44 @@ namespace KhaozEngine.Tests.Gpu
             int n = 0;
             for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) n++;
             return n;
+        }
+
+        [GpuFact]
+        public void Bloom_reads_the_current_frame_before_mip_filtered_downscale()
+        {
+            using var gpu = GpuDeviceContext.CreateHeadless();
+            var device = gpu.GpuDevice;
+            const int width = 64, height = 48;
+            using var image = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(width, height,
+                GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
+            using var target = device.Factory.CreateFramebuffer(null, image);
+            using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
+            using var commands = device.Factory.CreateCommandList();
+
+            var post = scene.Post;
+            post.UseSmoothPreset();
+            post.Background = BackgroundMode.Solid;
+            post.RenderScale = RenderScale.FixedInternal;
+            post.RenderWidth = 2 * width;
+            post.RenderHeight = 2 * height;
+            post.MipFilterFixedInternalDownscale = true;
+            post.Hdr.Enabled = false;
+            post.Quality.AntiAliasing = AntiAliasing.Off;
+            post.Bloom.Threshold = .2f;
+            post.Bloom.Knee = 0f;
+            post.Bloom.Radius = 0;
+            post.Bloom.Intensity = 1f;
+
+            post.Bloom.Enabled = false;
+            post.BackgroundColor = new Color(.8f, .8f, .8f, 1f);
+            Render(device, commands, scene, target, width, height);
+            post.Bloom.Enabled = true;
+            post.BackgroundColor = new Color(.4f, .4f, .4f, 1f);
+            Render(device, commands, scene, target, width, height);
+
+            var rgba = GpuReadback.ToRgba(device, image, width, height);
+            int centre = ((height / 2) * width + width / 2) * 4;
+            Assert.Equal(new byte[] { 204, 204, 204, 255 }, rgba[centre..(centre + 4)]);
         }
 
         [GpuFact]

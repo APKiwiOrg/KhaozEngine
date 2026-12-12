@@ -116,6 +116,10 @@ P4_POST_CASES = {
 } | {
     "KhaozEngine.Tests.Gpu.NativeRendererPostTests."
     "BloomReadsTheCurrentFrameBeforeMipDownsample(internalWidth: 128, internalHeight: 96)",
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererPostTests.PostFiltersMatchWithInternalDownscale"
+    f"(fixedInternal: {fixed})"
+    for fixed in ("True", "False")
 }
 P2_DIRECTIONAL_SHADOW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.DirectionalShadowsMatchManagedPixelsAndWorkload'
@@ -155,6 +159,7 @@ P2_POINT_LIGHT_CASES = {
     "KhaozEngine.Tests.Gpu.NativePointLightTests.AnchoredLocalLightsMatchTheManagedUploadAtLargeOrigins"
     "(coordinate: 16777216)",
     "KhaozEngine.Tests.Gpu.NativePointLightTests.APointLightAtAPerspectiveSplitMatchesTheManagedUpload(near: 1, far: 2)",
+    "KhaozEngine.Tests.Gpu.NativePointLightTests.ClusteredLightsMatchWithSupersampleDownscale(factor: 2)",
     "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowRequestsStillRefuseAfterPointLightAdmission"
     "(mode: Dynamic)",
 }
@@ -524,6 +529,11 @@ REQUIRED = {
     "managed-gpu-render": {
         "KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage",
         "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
+    },
+    "managed-gpu-render-faults": {
+        "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
+        "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+        "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
     },
     "managed-gpu-render-packet": {
         "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",

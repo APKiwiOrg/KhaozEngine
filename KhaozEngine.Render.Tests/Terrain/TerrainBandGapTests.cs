@@ -10,6 +10,8 @@ namespace KhaozEngine.Tests.Terrain
         {
             BiomeBlend = 10f,
             GentleAmplitude = 0f,
+            DetailFrequency = 0f,
+            DetailOctaves = 1,
             Biomes = bands,
         });
 
@@ -43,10 +45,13 @@ namespace KhaozEngine.Tests.Terrain
                 Band(float.NegativeInfinity, 0f, BiomeId.Forest, 10f, 2f),
                 Band(100f, float.PositiveInfinity, BiomeId.Desert, 30f, 6f));
 
-            var shape = field.ShapeAt(z);
-
-            Assert.Equal(expectedBaseHeight, shape.baseHeight, 5);
-            Assert.Equal(expectedHillAmplitude, shape.hillAmp, 5);
+            TerrainField baseOnly = GapField(
+                Band(float.NegativeInfinity, 0f, BiomeId.Forest, 10f, 0f),
+                Band(100f, float.PositiveInfinity, BiomeId.Desert, 30f, 0f));
+            float detail = TerrainNoise.Turbulence(0f, 0f, 1, octaves: 1);
+            Assert.True(detail > 0f);
+            Assert.Equal(expectedBaseHeight, baseOnly.SampleHeight(0, z), 5);
+            Assert.Equal(expectedBaseHeight + expectedHillAmplitude * detail, field.SampleHeight(0, z), 5);
         }
 
         [Theory]
@@ -75,12 +80,12 @@ namespace KhaozEngine.Tests.Terrain
         public void One_sided_gaps_use_the_nearest_available_band()
         {
             TerrainField field = GapField(
-                Band(-100f, -50f, BiomeId.Forest, 10f, 2f),
-                Band(50f, 100f, BiomeId.Desert, 30f, 6f));
+                Band(-100f, -50f, BiomeId.Forest, 10f, 0f),
+                Band(50f, 100f, BiomeId.Desert, 30f, 0f));
 
-            Assert.Equal(10f, field.ShapeAt(-200f).baseHeight);
+            Assert.Equal(10f, field.SampleHeight(0, -200f));
             Assert.Equal(BiomeId.Forest, field.SampleBiomeWeights(0f, -200f).Dominant);
-            Assert.Equal(30f, field.ShapeAt(200f).baseHeight);
+            Assert.Equal(30f, field.SampleHeight(0, 200f));
             Assert.Equal(BiomeId.Desert, field.SampleBiomeWeights(0f, 200f).Dominant);
         }
 
@@ -102,17 +107,34 @@ namespace KhaozEngine.Tests.Terrain
         [Fact]
         public void A_config_with_no_bands_keeps_the_default_meadow_shape()
         {
-            var field = new TerrainField(new TerrainConfig { Biomes = Array.Empty<BiomeBand>() });
-
-            var shape = field.ShapeAt(500f);
+            var field = new TerrainField(new TerrainConfig
+            {
+                GentleAmplitude = 0f, Biomes = Array.Empty<BiomeBand>(), DetailOctaves = 0,
+            });
             BiomeWeights weights = field.SampleBiomeWeights(0f, 500f);
 
-            Assert.Equal(0f, shape.baseHeight);
-            Assert.Equal(0f, shape.hillAmp);
-            Assert.Equal(BiomeId.Meadow, shape.biome);
+            Assert.Equal(0f, field.SampleHeight(0, 500f));
+            Assert.Equal(BiomeId.Meadow, field.SampleBiome(0, 500f));
             Assert.Equal(1f, weights[BiomeId.Meadow]);
             Assert.Equal(1f, Sum(weights));
-            Assert.Equal(shape.biome, weights.Dominant);
+            Assert.Equal(field.SampleBiome(0, 500f), weights.Dominant);
+        }
+
+        [Fact]
+        public void A_config_with_no_bands_has_zero_hill_amplitude()
+        {
+            const int seed = 0;
+            var detailOff = new TerrainField(new TerrainConfig
+            {
+                Seed = seed, GentleAmplitude = 0f, Biomes = Array.Empty<BiomeBand>(), DetailOctaves = 0,
+            });
+            var detailOn = new TerrainField(new TerrainConfig
+            {
+                Seed = seed, GentleAmplitude = 0f, Biomes = Array.Empty<BiomeBand>(), DetailOctaves = 1,
+            });
+
+            Assert.NotEqual(0f, TerrainNoise.Turbulence(0, 0, seed, 1));
+            Assert.Equal(detailOff.SampleHeight(0, 0), detailOn.SampleHeight(0, 0));
         }
     }
 }

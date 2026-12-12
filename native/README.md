@@ -1179,7 +1179,7 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 ## World data domain
 
-Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath` ABI.
+Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath` and `terrain` ABIs.
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags. The managed
@@ -1208,8 +1208,8 @@ and chooses which properties to emit.
 
 A document has one writer. Its first draft of a key copies the published block, and
 subsequent drafts before publication use the same copy. A draft after a pending removal
-starts with a default block. A draft reference is valid until the key is removed or the
-next successful publication. When edits and residency changes touch the same key
+starts with a default block. A draft reference is valid until the key is removed, the writer discards its drafts,
+or the next publication succeeds. When edits and residency changes touch the same key
 before a publication, the edit cause wins.
 
 Publication assigns a new generation and shares unchanged blocks with older versions.
@@ -1229,14 +1229,119 @@ and their change stamp. For each product key and type, the cache retains the res
 latest requested snapshot within the document, even when that snapshot reuses an older product.
 A matching historical product stays reusable while a caller holds it and can be rebuilt on the
 next request after release.
-Builders use the borrowed snapshot during the call and return products independent
-of version leases.
+Builders and dependency scans run outside the cache lock. Concurrent misses can each build,
+and publication reuses an existing matching product if another caller publishes first. A failed
+build leaves no new history. Builders borrow the snapshot and can return products that outlive it.
 
 Create a document with a sized descriptor carrying the library ABI version.
 `khaoz_worldstore_lease_current` returns a lease token and its generation.
 `khaoz_worldstore_read_changes` takes two live leases from the same document.
 On a short read, the required count is reported in rows and the destination is left
 untouched. Release each lease with `khaoz_worldstore_release_lease`.
+
+Terrain uses an ordinary worldstore document. Area 1 holds the config at kind 0,
+sculpt cell size at kind 1 when tiles exist, and individual Z-major delta tiles at
+kind 2, keyed by tile X and Z. Every terrain block uses index 0. Config and sculpt patches
+copy their inputs. A patch applies removals before upserts and publishes once. Unchanged
+tiles retain their generation, and sculpt metadata changes only when the layer becomes empty or
+nonempty, or when the cell size changes. A failed publication discards its drafts.
+
+A field sample holds one version for all requested channels and normal taps. Base height
+combines biome shape and noise. The composited height adds features in authored order,
+then the bilinearly interpolated sculpt delta. A caller may request both height fields together.
+Empty biome spans use a meadow band, and an unset config uses the terrain defaults. The normal
+step is 1 m for analytic terrain or the cell size when tiles are present. Terrain arithmetic runs at round-to-nearest with subnormals enabled and restores
+the caller's FP controls and status flags.
+
+`khaoz_terrain_sample_field_lease`, `khaoz_terrain_ground_lease` and
+`khaoz_terrain_raycast_lease` use a retained worldstore lease. They sample the retained
+version after later document edits or document destruction, until that lease is released.
+
+The public C# `TerrainField` owns the document and the current publication's lease through
+safe handles. Readers retain the lease that matches their routing and sculpt. The field syncs
+changed config inputs and publishes removals with changed sculpt tiles in one patch. Mixed
+feature lists apply built-in feature calls and managed callbacks over the retained base height,
+then add the captured sculpt. Ground-cover callbacks and draw matrices also stay managed.
+
+`worlddata.TerrainTrace` and the managed [terrain trace](../KhaozEngine.WorldData.Tests/TerrainTraceTests.cs)
+read the same little-endian recipe. They compare named scalar rows against the
+[PortableMath oracle golden](tests/fixtures/terrain/terrain.expected) and check its SHA-256 digest
+on all four shipping RIDs. The digest canonicalizes NaNs and excludes managed draw matrices.
+
+Native render jobs can read a chunk through
+[`khaoz/worlddata/terrain_read.hpp`](src/worlddata/include/khaoz/worlddata/terrain_read.hpp).
+A cache accepts one document lineage and one origin-cell scale in metres. The request
+identifies a chunk by its integer X/Z origin cell and the number of intervals per axis.
+The product owns `(resolution + 1)²` samples in Z-major order, with separate spans for
+height, +Y-up normal, and biome shares with the dominant biome. Mesh X/Z coordinates
+are local to the chunk, at `float(i) / resolution * scale`. Heights are in metres
+relative to zero. Field lookups add each local offset to the float32 origin, matching
+the managed chunk builder. `sample_position` returns a sample's world X and Z through the
+same function the reader samples with, so mesh positions match sampled heights bit for bit.
+It is compiled with the worlddata domain's floating-point flags rather than the caller's.
+
+Before dispatch, the renderer acquires a lease through `TerrainNativeView.TryAcquireRendererLease`.
+Acquisition synchronizes live config edits and borrows the version from the same managed publication as
+the eligibility decision. On `CustomFeatures` or `MalformedSculpt`, keep the field on the managed
+renderer. Native workers run without managed callbacks. While the managed borrow is alive, resolve the
+token with `acquire_leased_version` and move the returned owner into a `version_lease` for queued work and
+related reads.
+
+A chunk read takes a configured snapshot. The config records whether its publication requires managed
+sampling. This also protects callers that supply a bare token. Ineligible snapshots return
+`RequiresManagedSampling` with the request and produce no grid, even when the cache holds an eligible
+grid for the same chunk. Existing leases retain their own eligibility across edits and sculpt repair.
+The product generation includes config,
+sculpt metadata, and every tile used by the grid and its four normal taps, including
+absent tiles. Warm reads borrow the dependency list for the sculpt cell size and allocate
+nothing. Calls for the same chunk and snapshot generation share one in-flight read. They
+receive the same grid or failure status, and a later call can retry a failure. A same-thread
+read for an active chunk and snapshot returns `ReentrantRead` with the request before taking a
+cache lock. Chunk builds call no user code, so that refusal is a guard rather than a supported
+path. Calling either cache from a replacement allocation function or a new-handler is
+unsupported and can deadlock, because publication allocates while it holds the product lock.
+Calls for different keys or snapshot generations can build independently.
+
+The product cache keeps the newest snapshot's grid strong and keeps older grids while readers
+hold them. An older snapshot may rebuild after its last reader releases the grid. Unchanged
+inputs produce identical sample bits. Retiring a key drops the cache's retention. Reads
+already in flight can finish for their callers, and held grids stay valid.
+
+`khaoz_terrain_ground` selects height, normal and walkability independently on one
+version. Walkability compares the correctly rounded angle from +Y against an inclusive
+radian limit. Unrequested fields are zero.
+
+`khaoz_terrain_raycast` marches in parameter units with the supplied direction and
+uses one version for every height sample. An origin at or below ground hits at the
+origin. The final step clamps to the distance limit, and a crossing returns the
+surface height after the requested bisections. Zero bisections report the coarse
+crossing. A miss writes a zero record. A negative distance still checks the origin
+and skips the march. A NaN distance, a nonpositive or NaN step, or a negative
+bisection count returns `KHAOZ_ERROR_INVALID_ARGUMENT`.
+
+Scatter checks unjittered cell centres against half-open bounds in Z then X order.
+It rejects cell sizes at or below zero. With NaN or positive infinity, a NaN
+centre can pass the bound comparisons even in a zero-width window, matching
+managed scatter.
+The first matching biome and override supply the density and kind mix. Exclusions
+apply at the jittered point. Companions visit hosts in the supplied order and
+hash their centimetre-rounded coordinates. Callers assign ID indices by ordinal
+string equality. Each placement's variant is the index within the selected kind
+mix. Keep the same live worldstore lease and settings for sizing and fill. A
+short buffer returns the required placement count without writing any rows.
+An empty result succeeds with a zero capacity.
+
+Ground-cover candidate creation reads both jitter channels. Channel numbers 0
+through 6 represent jitter X, jitter Z, density, model, scale, yaw and rank.
+The decision kernel takes a sampled surface and model weights in pick order,
+with a precomputed total. It copies the weights on acceptance before selecting
+a model. If that allocation fails it returns `KHAOZ_ERROR_OUT_OF_MEMORY` and
+leaves the decision untouched. Its evaluated-channel mask records the reads made
+during that call, excluding the earlier jitter reads. Outside-surface and
+zero-density decisions read no channels. Density rejection reads density only.
+Acceptance reads all five remaining channels and returns the normalized normal,
+root position, model index, scale, yaw and rank. The caller clips to its area,
+samples the surface, notifies observers and builds instance matrices.
 
 ## Managed loader
 

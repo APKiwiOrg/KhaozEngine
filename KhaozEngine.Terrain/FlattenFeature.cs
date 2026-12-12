@@ -1,4 +1,4 @@
-using System;
+using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Terrain
 {
@@ -13,11 +13,18 @@ namespace KhaozEngine.Terrain
             _cx = centerX; _cz = centerZ; _radius = radius; _target = targetHeight; _blend = blend;
         }
 
-        public float Apply(float x, float z, float h)
+        public float Apply(float x, float z, float h) => TerrainFeatureInterop.Apply(Describe(), x, z, h);
+
+        internal khaoz_terrain_feature Describe() => new()
         {
-            float d = MathF.Sqrt((x - _cx) * (x - _cx) + (z - _cz) * (z - _cz));
-            float t = 1f - TerrainNoise.SmoothStep(_radius * (1f - _blend), _radius, d);
-            return h + (_target - h) * t;
-        }
+            kind = (uint)khaoz_terrain_feature_kind.KHAOZ_TERRAIN_FLATTEN,
+            data = new()
+            {
+                flatten = new()
+                {
+                    center_x = _cx, center_z = _cz, radius = _radius, target_height = _target, blend = _blend,
+                },
+            },
+        };
     }
 }

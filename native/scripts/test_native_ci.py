@@ -439,16 +439,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, [case], skipped=case), suite)
 
-    def test_worlddata_requires_both_math_cases_in_the_managed_run(self):
+    def test_worlddata_requires_math_and_terrain_cases_in_the_managed_run(self):
         run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
         project = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
         abi = [
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip",
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         ]
-        math_cases = [
+        worlddata_cases = [
             "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
             "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+            "KhaozEngine.Tests.WorldData.TerrainTraceTests.TerrainTraceMatchesGolden",
         ]
 
         def write_report(args, **kwargs):
@@ -458,11 +459,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
         with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
             root = Path(temp)
-            for missing in math_cases:
-                names = abi + [case for case in math_cases if case != missing]
+            for missing in worlddata_cases:
+                names = abi + [case for case in worlddata_cases if case != missing]
                 with self.subTest(missing=missing), self.assertRaises(ValueError):
                     run_managed([project], root, root)
-            names = abi + math_cases
+            names = abi + worlddata_cases
             run_managed([project], root, root)
 
     def test_showcase_registration_requires_a_named_passing_case(self):

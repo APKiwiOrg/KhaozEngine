@@ -17,6 +17,7 @@ class DomainTargets(NamedTuple):
 
 
 CORE_MATH = "khaoz_core_math.dir"
+TERRAIN_CHUNK_TESTS = "khaoz_native_terrain_chunk_tests.dir"
 DOMAINS = {
     "physics": DomainTargets(
         frozenset({"Jolt.dir", "khaoz_native_physics_objects.dir"}),
@@ -31,7 +32,7 @@ DOMAINS = {
     ),
     "worlddata": DomainTargets(
         frozenset({"khaoz_native_worlddata_objects.dir", CORE_MATH, "khaoz_yyjson.dir"}),
-        frozenset({"khaoz_native_worlddata_tests.dir"}),
+        frozenset({"khaoz_native_worlddata_tests.dir", TERRAIN_CHUNK_TESTS}),
     ),
 }
 TARGET_DOMAIN = {target: domain for domain, (required, tests) in DOMAINS.items() for target in required | tests}
@@ -163,18 +164,35 @@ def audit_release_fp(rid, entries, domains=None):
     return counts
 
 
+def audit_release_test_fp(rid, entries, domains):
+    test_targets = {"khaoz_native_tests.dir"} | {target for domain in DOMAINS.values() for target in domain.tests}
+    tests = [entry for entry in entries if compile_target(entry) in test_targets]
+    counts = audit_release_fp(rid, tests, ())
+    if "worlddata" in domains and TERRAIN_CHUNK_TESTS not in counts:
+        raise ValueError(f"full compilation database is missing test target: {TERRAIN_CHUNK_TESTS}")
+    return counts
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rid", choices=("linux-x64", "linux-arm64", "osx-arm64", "win-x64"))
     parser.add_argument("compile_commands", type=Path)
     parser.add_argument("--domains", help="semicolon-separated list of configured native domains")
+    parser.add_argument("--test-compile-commands", type=Path,
+                        help="full build compilation database for a separate test target audit")
     args = parser.parse_args()
+    database = args.compile_commands
     try:
-        entries = read_compile_commands(args.compile_commands.read_bytes())
+        entries = read_compile_commands(database.read_bytes())
         domains = None if args.domains is None else args.domains.split(";")
         counts = audit_release_fp(args.rid, entries, domains)
+        if args.test_compile_commands is not None:
+            database = args.test_compile_commands
+            test_entries = read_compile_commands(database.read_bytes())
+            test_domains = {TARGET_DOMAIN[target] for target in counts} if domains is None else domains
+            counts.update(audit_release_test_fp(args.rid, test_entries, test_domains))
     except (KeyError, TypeError, ValueError, OSError) as exc:
-        parser.exit(1, f"{args.compile_commands}: {exc}\n")
+        parser.exit(1, f"{database}: {exc}\n")
     targets = ", ".join(f"{target} ({count})" for target, count in sorted(counts.items()))
     print(f"Verified native FP options for {targets}." if targets else "No native FP targets selected.")
 

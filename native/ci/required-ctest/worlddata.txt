@@ -2,3 +2,9 @@ worlddata.Store
 worlddata.Layout
 worlddata.Math
 worlddata.Json
+worlddata.TerrainField
+worlddata.TerrainQueries
+worlddata.TerrainScatter
+worlddata.TerrainTrace
+worlddata.TerrainChunkSamples
+worlddata.TerrainLayout

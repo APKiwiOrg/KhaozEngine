@@ -8,6 +8,7 @@ image image
 platform platform
 render render
 shapes physics
+terrain worlddata
 world physics
 worldmath worlddata
 worldstore worlddata

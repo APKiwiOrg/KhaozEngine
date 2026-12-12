@@ -1,9 +1,8 @@
 # KhaozEngine.Terrain
 
-Render-free analytic terrain. `TerrainField` is the single source of truth for ground height, and it is
-stateless: the height at `(x, z)` depends only on `(x, z, seed)`, never on which neighbour chunks are
-loaded, so the authoritative server and the visual client sample the same field and streamed chunks line
-up regardless of load order. Plain `float` math throughout.
+Render-free analytic terrain backed by the `worlddata` domain in `KhaozEngine.Native`. At fixed
+configuration and sculpt data, the height at `(x, z)` is independent of chunk loading and is bit-identical
+across the shipping RIDs.
 
 ## Types
 
@@ -13,14 +12,14 @@ up regardless of load order. Plain `float` math throughout.
   the composited height, at the sculpt cell size when sculpted), `SampleBiome` (dominant band),
   `SampleBiomeWeights` (every biome's share off the same band blend, continuous across boundaries and uncovered
   gaps, and summing to 1, which the default terrain splat fades its per-biome tilt over), and
-  `WaterLevel`. The `TerrainField(TerrainConfig, TerrainSculpt?)` constructor takes the sculpt layer; a
-  null or empty one keeps the exact pure-analytic fast path. **`SetSculpt(TerrainSculpt?)`** swaps that
-  layer at runtime by an atomic reference exchange, for a game whose authored sculpt streams in and out
-  around the player. A sampler running concurrently on a worker thread sees the old snapshot or the new
-  one and never a torn state: the field is `volatile`, and every public sampler reads it exactly once per
-  call, including `SampleNormal`, whose four height taps and epsilon all come from that one snapshot.
-  `SetSculpt` applies the same normalization the constructor does, so a null or empty sculpt restores both
-  the analytic fast path and the 1 m normal epsilon.
+  `WaterLevel`. The field owns a native document. It captures the initial biome array and observes edits to
+  its contents, the config's scalar fields, the current feature array and rim passes. It publishes config
+  when those native inputs change. **`SetSculpt(TerrainSculpt?)`** publishes changed and removed tiles together.
+  Readers with unchanged config sample without the managed writer lock. Each read retains the native version
+  that supplied its route and sculpt snapshot. Built-in normals use one version for all four taps. A null or
+  empty sculpt removes the layer and restores the 1 m normal step.
+  A sculpt containing a default tile stays on the managed sampling path so reads of that tile retain their
+  deferred exception. The native document holds the previous valid sculpt until a valid snapshot arrives.
 - **`TerrainSculpt`** (+ **`TerrainSculptTile`**) - runtime composition of hand-authored height deltas
   over the analytic base: a sparse map of 32x32 (`TerrainSculpt.TileSize`) delta tiles at a fixed cell
   size. `SampleDelta(x, z)` bilinearly interpolates the authored deltas between cell centers and returns
@@ -44,7 +43,9 @@ up regardless of load order. Plain `float` math throughout.
 - **`ITerrainFeature`** - a pure, composable height modifier applied in list order. Ready-made:
   **`LakeFeature`** (carved basin), **`RidgeFeature`** (gaussian wall, optionally pierced by a pass gap),
   **`FlattenFeature`** (levelled hub pad), **`RimFeature`** + `RimPass` (enclosing mountain wall with
-  corridors out, the diegetic world border).
+  corridors out, the diegetic world border). A field with custom features runs the ordered list in managed
+  code over the native base height. Built-in features still use the native kernels. All features run before
+  the sculpt snapshot captured at the start of the sample.
 - **`TerrainCollision`** - ground-follow over a field: `GroundHeight`, `GroundNormal` (feed both to
   `CharacterMovement.Step` so steep terrain gates movement), and `IsWalkable(x, z, maxSlope)`.
 - **`TerrainRaycast`** - GPU-free ray vs terrain intersection for editor and gameplay picking:
@@ -54,14 +55,17 @@ up regardless of load order. Plain `float` math throughout.
   inside the final partial step is still found), a ray starting below the surface returns the origin, and
   `step` must be positive (`ArgumentOutOfRangeException` otherwise). A NaN `step` or `maxDistance` throws the
   same exception rather than silently NaN-poisoning the march into a guaranteed miss.
-  Deterministic: the same field, ray, and parameters always give the same hit.
+  A field eligible for native sampling uses one leased native raycast. The height delegate overload and
+  fields that require managed sampling march in managed code.
   `Vector3` in/out, so `Terrain` stays render-free (build the ray from a camera's `ScreenToRay` and pass its
   `Origin`/`Direction`).
 - **`TerrainPresets`** - `Clearing()` (meadow + mountains + lake) and `BoundedClearing()` (meadow
   ringed by a rim wall with one pass out).
 - **`PropScatter`** (+ `PropPlacement`) - deterministic coordinate-hash prop placement, and
   **`PropColliders`** / **`PropSurfaces`** turn those placements into `Collision` collider/surface
-  sets that line up exactly with the rendered props (tiled build equals whole-area build).
+  sets that line up exactly with the rendered props (tiled build equals whole-area build). Grid scatter uses
+  one retained native version for a native field and built-in areas. Managed field or area callbacks preserve
+  their sampling order.
 - **`GroundCoverDistribution`** - bounded deterministic placement over any world-space `RectArea` through a
   caller-supplied `Func<float, float, GroundCoverSample>`. `GroundCoverSettings` carries seed, spacing, scale,
   root offset and weighted `GroundCoverModel` ids. Each `GroundCoverInstance` contains its model id, sampled
@@ -76,7 +80,8 @@ up regardless of load order. Plain `float` math throughout.
   `Evaluate(x, z, surface)` samples once without area clipping, supporting stable-lattice comparison even when jitter
   crosses a generation rectangle. `GroundCoverTrace.cs` defines `GroundCoverCandidate`, `GroundCoverSurfaceInput`,
   `GroundCoverDecisionKind` and `GroundCoverDecision`. `GenerateTraced` uses the same kernel and reports provisional
-  decisions until the enclosing operation completes. These are CPU contracts, independent of render styling.
+  decisions until the enclosing operation completes. The native kernels create candidates and decide placements.
+  Area clipping, caller surface functions, tracing, and assembly of draw transforms run in managed code.
 - **`TerrainStreamer`** + **`StreamerConfig`** - keeps the world loaded in a ring around a viewpoint:
   hysteresis unload band (`UnloadRadius` greater than the outer load radius stops boundary churn), re-LOD
   when a loaded chunk's tier OR residency ring changes, nearest-first ordering. Pure bookkeeping over
@@ -248,20 +253,16 @@ No buffer is pooled. Ordinary `GroundCoverBatch` construction in Terrain.Render3
 
 `PropScatter.GenerateCompanions(field, hosts, config)` rings each matching host placement (a tree, say)
 with a few small-foliage instances (a fern, a bush) in a jittered ring, Y resampled from the field.
-Pure per-host: every value (count, ring angle/radius, kind, scale, yaw) hashes off the host's
-centimetre-quantized world XZ plus per-channel salts, never the host's list index, so the result is
-deterministic and tiling-invariant.
+Count, ring angle and radius, kind, scale, and yaw hash from the host's centimetre-quantized world XZ
+and per-channel salts. With a fixed field and host data, results are deterministic and tiling-invariant.
+Fields eligible for native sampling batch a `PropPlacement[]` or an exact `List<PropPlacement>` against
+one retained version. The managed path reads a host, samples that host's companions, and then reads the
+next host. This lets a custom collection's indexer edit the field before its host is sampled.
 
-`CompanionConfig.HostKinds` selects which hosts grow companions: a host matches when its
-`PropPlacement.Id` is listed in `HostKinds`, or when `HostKinds` is empty or absent, which now matches
-every host placement. **This is a behavior-visible contract change**: earlier builds treated an empty
-`HostKinds` as matching no host, so a companion layer left with an empty list silently grew nothing. A
-document authored against the old behaviour that relied on an empty `HostKinds` staying inert now grows
-companions on every host in the layer, so re-check any existing companion config with an empty
-`HostKinds` before upgrading. A populated `HostKinds` list is unaffected: it still filters by exact
-ordinal match against `PropPlacement.Id`.
+An empty or default `CompanionConfig.HostKinds` matches every host placement. A populated filter matches
+`PropPlacement.Id` by exact ordinal comparison.
 
-Depends on `KhaozEngine.Primitives`, `KhaozEngine.Collision` and `KhaozEngine.Diagnostics`.
+Depends on `KhaozEngine.Primitives`, `KhaozEngine.Collision`, `KhaozEngine.Diagnostics` and `KhaozEngine.Native`.
 `TerrainStreamer`/`IChunkSink`/`ChunkBuildScheduler` are GPU-free and server-usable without a renderer.
 Add [KhaozEngine.Terrain.Render3D](../KhaozEngine.Terrain.Render3D) only for `Scene3DChunkSink`
 (the GPU sink) and the chunk mesh builder. In the `Foundation` umbrella metapackage.

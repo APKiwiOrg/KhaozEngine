@@ -51,6 +51,29 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                     changed = dict(entry, arguments=["clang++", *options, "-c", entry["file"]])
                     audit("linux-x64", [*entries[:index], changed, *entries[index + 1:]], ("worlddata",))
 
+    def test_shipping_audit_requires_and_checks_chunk_rows_from_the_full_database(self):
+        for rid, compiler, options, bad_option in (
+            ("linux-x64", "clang++", ["-ffp-contract=off"], "-ffp-contract=fast"),
+            ("linux-arm64", "clang++", ["-ffp-contract=off"], "-ffp-contract=fast"),
+            ("osx-arm64", "clang++",
+             ["-ffp-contract=off", "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE"],
+             "-ffp-contract=fast"),
+            ("win-x64", "cl.exe", ["/MT", "/fp:precise"], "/fp:fast"),
+        ):
+            with self.subTest(rid=rid):
+                target = "khaoz_native_terrain_chunk_tests.dir"
+                chunk = {"file": "chunk.cpp", "output": f"CMakeFiles/{target}/chunk.o",
+                         "arguments": [compiler, *options, "-c", "chunk.cpp"]}
+                shipping_only = dict(chunk, output="CMakeFiles/khaoz_native_worlddata_objects.dir/store.o",
+                                     arguments=[compiler, bad_option, "-c", "chunk.cpp"])
+                audit = AUDIT["audit_release_test_fp"]
+                with self.assertRaises(ValueError):
+                    audit(rid, [shipping_only], ("worlddata",))
+                self.assertEqual(audit(rid, [shipping_only, chunk], ("worlddata",)), {target: 1})
+                changed = dict(chunk, arguments=[compiler, *options, bad_option, "-c", "chunk.cpp"])
+                with self.assertRaises(ValueError):
+                    audit(rid, [shipping_only, changed], ("worlddata",))
+
     def test_selected_worlddata_requires_core_math_from_the_windows_subbuild(self):
         store = {
             "file": "worldstore.cpp",

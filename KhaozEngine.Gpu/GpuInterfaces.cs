@@ -351,6 +351,7 @@ namespace KhaozEngine.Gpu
         /// target into the single-sample <paramref name="dst"/> (same width/height/format, sample count 1), averaging
         /// the samples - the MSAA resolve. Do this before the post chain / any pass that SAMPLES the target, since a
         /// multisampled texture cannot be bound as a normal sampled texture. The source contents may be discarded.
+        /// Previously recorded clears apply before the resolve reads the source.
         /// Use the source-preserving overload before drawing into the multisampled target again.</summary>
         void ResolveTexture(IGpuTexture src, IGpuTexture dst);
 

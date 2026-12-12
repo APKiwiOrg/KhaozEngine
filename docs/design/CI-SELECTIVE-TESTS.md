@@ -191,6 +191,11 @@ The Linux `Test: tooling` stage runs the script and hook fixtures on full runs a
 reach their inputs. Package wrappers and their shared policy scripts force a full run because the
 census proof exercises their refusal to pack a census build.
 
+`Test: secrets` scans the full checkout history with gitleaks on every Product CI run. It runs
+independently of scope and prior-verdict reuse because the same tree can have different histories.
+`CI passed` requires the scan to succeed. See
+[Repository secret scanning](../SECURITY-BASELINE.md#repository-secret-scanning) for handling findings.
+
 Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
 and unsupported RID smokes. Each build tests the linked C ABI and the managed loader against its
 native artifact. The shipping recipe lives under `native/` and is part of the stage identity.
@@ -234,7 +239,9 @@ branch baseline. Product CI skips the test jobs after that verified empty diff. 
 Scope compares the push with its last passing landing baseline to include intervening untested
 changes. An untested push selects its GPU, terrain and tooling calls from that scope. Product CI
 dispatch runs the full product suite. GPU and terrain retain their own weekly schedules and manual
-dispatches, and tooling retains manual dispatch and the benchmark prerequisite call.
+dispatches, and tooling retains manual dispatch and the benchmark prerequisite call. The
+[shader stage cache](../SHADERS.md#ci) has its own main workflow so it can publish even when
+Product CI reuses the landing verdict.
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.

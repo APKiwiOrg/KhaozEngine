@@ -873,14 +873,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # Shader-owning projects resolve the pinned slangc during the build. Only the leg's primary entry saves it, so
-      # a leg's shards never race to write the same key.
+      # Only the primary shard saves the slangc download because all shards share its cache key.
       - uses: ./.github/actions/slangc-cache
         with:
           save: ${{ matrix.primary == '1' }}
       - uses: ./.github/actions/shader-stage-cache
-        with:
-          kind: gpu-golden-${{ matrix.backend }}${{ matrix.providerSuffix }}
 
       # local-feed is git-ignored (dev inner-loop); create it so the nuget.config 'local' source resolves.
       - run: mkdir -p local-feed
@@ -1018,12 +1015,6 @@ jobs:
           provider: ${{ matrix.provider }}
           validation: strict
           native-digest: ${{ needs.vulkan-stage.outputs.digest }}
-      - uses: ./.github/actions/shader-stage-cache
-        if: matrix.primary == '1'
-        with:
-          operation: save
-          kind: gpu-golden-${{ matrix.backend }}${{ matrix.providerSuffix }}
-
       - name: Stage the verified Metal library into the test outputs
         if: matrix.metalEvidence && matrix.provider == 'candidate'
         shell: bash

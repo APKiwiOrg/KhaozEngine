@@ -331,7 +331,7 @@ public sealed class BugReportSectionSetTests
     [Fact]
     public void Error_message_is_redacted_before_it_is_cut()
     {
-        const string Jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.c2lnbmF0dXJlLXNpZ25hdHVyZQ";
+        const string Jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.c2lnbmF0dXJlLXNpZ25hdHVyZQ"; // gitleaks:allow The synthetic JWT tests redaction at the truncation boundary.
         string message = new string('x', 500) + " " + Jwt;
         var set = new BugReportSectionSet();
         set.Add(new TestSection("broken", 1024, _ => throw new InvalidOperationException(message)));

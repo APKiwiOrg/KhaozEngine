@@ -477,6 +477,17 @@ The engine provides primitives and one hardened channel; a game still has to use
   validation on the simulation thread. Shape selected-stream projection data through a bounded game codec and an
   audited admin authorization check. Never expose raw projection bytes or add all-player polling.
 
+## Repository secret scanning
+
+The Git pre-commit hook scans the index. Product CI scans the full Git history, including secrets
+removed from the current tree. Both scans redact findings. Rotate a real credential and report it
+privately before suppressing its historical fingerprints.
+
+For a proven false positive, add a same-line `gitleaks:allow` comment with the reason. For a finding
+in a past commit, add its exact fingerprint to `.gitleaksignore`. Generated files that cannot
+take comments need an allowlist scoped to the detection rule, the affected paths and the anchored
+line shape. Keep the rest of each file subject to scanning.
+
 ## Reporting a vulnerability
 
 See [SECURITY.md](../SECURITY.md) in the repo root for how to report. Report privately; do not open a

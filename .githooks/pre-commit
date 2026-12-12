@@ -6,6 +6,17 @@
 # core.hooksPath=.githooks. Bypass with --no-verify.
 fail=0
 
+if command -v gitleaks >/dev/null 2>&1; then
+  if ! gitleaks git --pre-commit --staged --redact --no-banner --verbose; then
+    fail=1
+  fi
+elif [ "$(uname -s)" = Darwin ]; then
+  echo "pre-commit: gitleaks is required on macOS. Install it with 'brew install gitleaks'." >&2
+  fail=1
+else
+  echo "pre-commit: warning: gitleaks is unavailable. CI scans the full Git history." >&2
+fi
+
 # 1) Em/en-dash ban in staged ADDED lines of shipped text (.md, .cs). Shared with CI
 #    (scripts/check-dashes.sh) so the rule cannot drift between the hook and the pipeline. Pre-existing
 #    dashes elsewhere in a touched file are ignored, only what you are adding is checked.

@@ -101,6 +101,7 @@ function allowed(p,   n, i, seg) {
   line = substr($0, RSTART + 1, RLENGTH - 2)
   text = substr($0, RSTART + RLENGTH)
   sub(/\r$/, "", text)
+  if (file == ".gitleaksignore" && text ~ /^[[:xdigit:]]{40}:[^:[:space:]]+:[a-z0-9][a-z0-9-]*:[1-9][0-9]*$/) next
   off = 0
   while ((i = index(substr(text, off + 1), "superpowers/")) > 0) {
     at = off + i

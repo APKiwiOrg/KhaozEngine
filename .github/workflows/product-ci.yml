@@ -29,6 +29,20 @@ permissions:
   contents: read
 
 jobs:
+  test-secrets:
+    if: github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch'
+    name: 'Test: secrets'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: APKiwiOrg/ci-workflows/.github/actions/ci-secret-scan@f976db62de5f33425430f53d5bac92b369ef7a0b # ci-workflows main
+
   scope:
     if: github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' || github.event.label.name == 'ci/gpu-by-dispatch'
     name: Scope
@@ -173,7 +187,14 @@ jobs:
               fi
             elif jq -e '.group_reuse != null' <<< "$plan" > /dev/null; then
               echo "reuse=false"
-              jq -r --arg reason "$SCOPE_REASON" '.group_reuse | "reason=\($reason). Reused PR run \(.url) (attempt \(.attempt)) for tree \(.tree). Runs \([if .metal then "the full Metal suite" else empty end, if .tooling then "the macOS tooling headless row" else empty end] | if length == 0 then "no extra jobs" else join(" and ") end)."' <<< "$plan"
+              jq -r --arg reason "$SCOPE_REASON" '
+                .group_reuse | [
+                  "Test: secrets",
+                  (if .metal then "the full Metal suite" else empty end),
+                  (if .tooling then "the macOS renderer tooling row" else empty end)
+                ] as $lanes
+                | "reason=\($reason). Reused PR run \(.url) (attempt \(.attempt)) for tree \(.tree). Runs \($lanes | join(", "))."
+              ' <<< "$plan"
             else
               echo "reuse=false"
               counts=$(jq -r '"\(.build_roots | length) build roots, \(.test_roots | length) test roots, \(.outside_roots | length) outside roots"' <<< "$plan")
@@ -204,7 +225,7 @@ jobs:
             jq -r '.pr_reasons | to_entries[] | "- \(.key): \(.value)"' \
               <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
           fi
-          jq -r '.group_reuse // empty | "\n### Merge group reuse\n\nReused PR run \(.url), attempt \(.attempt), tree \(.tree). Skipped as reused: \(.skips | join(", "))."' \
+          jq -r '.group_reuse // empty | "\n### Merge group reuse\n\nReused PR run \(.url), attempt \(.attempt), tree \(.tree). Skipped as reused: \(.skips | join(", ")). Test: secrets runs on every group."' \
             <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-linux-x64 == 'true'
@@ -1393,7 +1414,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
+    needs: [test-secrets, scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1432,7 +1453,7 @@ jobs:
           allow-skipped: >-
             ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && needs.scope.outputs.group-reuse-skips ||
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
-                'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 native-gpu-osx-arm64 gpu-pr terrain-pr tooling-pr' ||
+                'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 native-gpu-osx-arm64 gpu-pr terrain-pr tooling-pr test-secrets' ||
                 needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',

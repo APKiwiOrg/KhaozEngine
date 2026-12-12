@@ -437,7 +437,7 @@ public class DefinitionTests
     [InlineData(AttachmentSetRefusal.FootprintWithoutLayer, AttachmentFixtures.FootprintKey, AttachmentFixtures.FootprintHash, "$")]
     [InlineData(AttachmentSetRefusal.FootprintKeyInvalid, "../garment.khlf", AttachmentFixtures.FootprintHash, "$.footprint.key")]
     [InlineData(AttachmentSetRefusal.FootprintHashInvalid, AttachmentFixtures.FootprintKey, "abc", "$.footprint.sha256")]
-    [InlineData(AttachmentSetRefusal.FootprintHashInvalid, AttachmentFixtures.FootprintKey, "Abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789", "$.footprint.sha256")]
+    [InlineData(AttachmentSetRefusal.FootprintHashInvalid, AttachmentFixtures.FootprintKey, "Abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789", "$.footprint.sha256")] // gitleaks:allow The uppercase digest tests SHA-256 validation.
     [InlineData(AttachmentSetRefusal.FootprintKeyUsedByMesh, "parts/garment.glb", AttachmentFixtures.Hash, "$.footprint.key")]
     public void Footprint_definition_refusals_identify_the_rule_and_value(AttachmentSetRefusal reason, string key, string hash, string path)
     {

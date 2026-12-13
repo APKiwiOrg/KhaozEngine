@@ -57,22 +57,29 @@ public sealed class QualificationStartupTests
 
     internal static int RunScenario(string scenario)
     {
-        var backend = GpuBackendSelector.Resolve().Backend;
+        var selection = GpuBackendSelector.Resolve();
+        var backend = selection.Backend;
         GpuBackendProviders.Unregister(backend);
         var custom = new CustomProvider();
         if (scenario == "custom-before") GpuBackendProviders.Register(backend, custom);
         var startup = CandidateStartup.RegisterPinned();
         if (scenario == "custom-after") GpuBackendProviders.Register(backend, custom);
 
+        var expectedProvider = backend == GpuBackendKind.MetalNative ? typeof(CppMetalProvider) : typeof(CppVulkanProvider);
         if (scenario is "custom-before" or "custom-after")
         {
             Assert.Same(custom, GpuBackendProviders.Require(backend));
+            var refusal = Assert.Throws<StartupProviderMismatchException>(startup.RequireRegisteredProvider);
+            Assert.Equal(StartupProviderRefusal.WrongProvider, refusal.Reason);
+            Assert.Equal(selection.RequestedOverride, refusal.Pin);
+            Assert.Equal(expectedProvider.FullName, refusal.ExpectedProvider);
+            Assert.Equal(typeof(CustomProvider).FullName, refusal.ActualProvider);
             Assert.Throws<CustomProviderReached>(() => startup.OpenHeadless());
         }
         else
         {
             var provider = GpuBackendProviders.Require(backend);
-            Assert.IsType(backend == GpuBackendKind.MetalNative ? typeof(CppMetalProvider) : typeof(CppVulkanProvider), provider);
+            Assert.IsType(expectedProvider, provider);
             CandidateStartup.RegisterPinned();
             Assert.Same(provider, GpuBackendProviders.Require(backend));
             if (scenario == "cocoa") VerifyCocoa(startup);

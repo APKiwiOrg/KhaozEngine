@@ -920,7 +920,8 @@ Each job publishes and runs separate headless Release JIT and NativeAOT cells. E
 cell starts with an empty NuGet cache and SDK home. Every `KhaozEngine.*` package
 restores from the qualified feed at its exact version. Public SDK packs and external
 dependencies use nuget.org. The runner checks the cache origins, nupkg digests and
-resolved assets before publishing without restore. The JIT process uses a runtime-only
+resolved assets before publishing without restore. It verifies the cached and published
+native notices against the authenticated package member. The JIT process uses a runtime-only
 host. NativeAOT runs the published executable directly. Neither launch uses native
 library path overrides or player-side build or shader tools.
 
@@ -928,10 +929,13 @@ The schema 1 receipt records the pinned provider, device and assemblies, process
 architecture, dynamic-code status, and the loaded native module's path, SHA-256 and
 ABI. The GPU proof requires the packaged `scaledCopy` shader's exact green 4 by 4
 render, a compute dispatch with readback value 17, completed fences for both operations
-and disposal. A device that reports timestamps unavailable must refuse timestamp pool
+and disposal, including Vulkan validation errors delivered while the device closes.
+A device that reports timestamps unavailable must refuse timestamp pool
 creation with the typed reason. Each mode also checks the structured results of a
-substituted native image, a missing compute witness and a fresh process with the stock
-provider already registered. Per-RID artifacts keep the restore, publish, startup,
+substituted native image, a missing compute witness and a fresh process with a
+qualification-only mismatch provider registered in the pinned slot. That process
+returns the typed `WrongProvider` reason, pin and both provider identities.
+Per-RID artifacts keep the restore, publish, startup,
 asset and negative receipts. Window qualification has its own profiles.
 
 The NativeAOT cells treat trim and AOT diagnostics as errors. The Vulkan and Metal

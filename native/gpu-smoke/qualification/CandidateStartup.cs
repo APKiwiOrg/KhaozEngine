@@ -75,9 +75,9 @@ public sealed class CandidateStartup
     {
         var current = GpuBackendProviders.Require(_backend);
         if (!ReferenceEquals(provider, _candidate))
-            throw new StartupProviderMismatchException(_pin, _candidate.GetType(), provider.GetType());
+            throw new StartupProviderMismatchException(StartupProviderRefusal.WrongProvider, _pin, _candidate.GetType(), provider.GetType());
         if (!ReferenceEquals(provider, current))
-            throw new StartupProviderMismatchException(_pin, _candidate.GetType(), current.GetType());
+            throw new StartupProviderMismatchException(StartupProviderRefusal.WrongProvider, _pin, _candidate.GetType(), current.GetType());
     }
 
     void VerifySelection(GpuBackendSelection selection)

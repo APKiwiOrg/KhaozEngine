@@ -11,10 +11,10 @@ import subprocess
 import sys
 from zipfile import BadZipFile
 
-from packed_gpu_assets import (CellRefusal, LIBRARIES, NATIVE, check_restore_origin, read_feed, read_json,
+from packed_gpu_assets import (CellRefusal, LIBRARIES, NATIVE, NOTICE_FILE, check_restore_origin, read_feed, read_json,
                                require, resolve_assets, write_restore_config)
 from packed_gpu_receipt import (APP, check_managed_publish, check_native_publish, check_success, check_windows_loader,
-                                missing_witness, provider_for, substituted_image, wrong_provider)
+                                missing_witness, provider_for, substituted_image, validation_requested, wrong_provider)
 
 ROOT = Path(__file__).resolve().parents[1]
 SMOKE = ROOT / "native/gpu-smoke"
@@ -103,7 +103,8 @@ def build_cell(args, work, feed, manifest, packages, digest, dotnet):
     check_restore_origin(assets, project, cache, config, feed, version)
     resolved = resolve_assets(assets, cache, feed, packages, version, args.rid)
     native = f"runtimes/{args.rid}/native/{LIBRARIES[args.rid]}"
-    record = resolved[f"{NATIVE}/{version}"].get(native)
+    native_assets = resolved[f"{NATIVE}/{version}"]
+    record = native_assets.get(native)
     require(record is not None and record["publish"] and record["sha256"] == digest,
             "NATIVE_ASSET", rid=args.rid, actual=record, expected=digest)
     write_json(work / "evidence/resolved-assets.json", resolved)
@@ -111,8 +112,9 @@ def build_cell(args, work, feed, manifest, packages, digest, dotnet):
     sdk_run(dotnet, ["publish", *common, "--no-restore", "-o", publish], project, work, "publish")
     if jit:
         check_managed_publish(publish, resolved)
-    image = check_native_publish(publish, args.rid, digest)
-    return publish, image
+    notices_digest = native_assets[NOTICE_FILE]["sha256"]
+    image = check_native_publish(publish, args.rid, digest, notices_digest)
+    return publish, image, notices_digest
 
 
 def runtime_only(dotnet, work):
@@ -162,12 +164,11 @@ def run_cell(args):
     dotnet = shutil.which("dotnet")
     require(dotnet is not None, "SDK_PATH")
     dotnet = Path(dotnet).resolve()
-    publish, image = build_cell(args, work, feed, manifest, packages, digest, dotnet)
+    publish, image, notices_digest = build_cell(args, work, feed, manifest, packages, digest, dotnet)
     executable = APP + (".exe" if args.rid == "win-x64" else "")
     command = [runtime_only(dotnet, work), publish / f"{APP}.dll"] if args.mode == "jit" else [publish / executable]
     env = player_launch_env(work, args.rid)
-    requested = (env.get("KE_METAL_VALIDATION") == "on" or env.get("MTL_DEBUG_LAYER") == "1"
-                 if args.rid == "osx-arm64" else env.get("KE_VULKAN_VALIDATION") == "1")
+    requested = validation_requested(args.rid, env)
     version = manifest["version"]
     report, exit_code = launch(command, "headless", version, work, env)
 
@@ -178,7 +179,7 @@ def run_cell(args):
     if args.rid == "win-x64":
         check_windows_loader(report["packed"]["windowsVulkan"], Path(os.environ["SYSTEMROOT"]) / "System32",
                              os.environ.get("KE_PACKED_WINDOWS_PROFILE"), requested)
-    substituted = substituted_image(publish, work / "substituted-publish", args.rid, digest)
+    substituted = substituted_image(publish, work / "substituted-publish", args.rid, digest, notices_digest)
     missing = missing_witness(report, verify)
     wrong, wrong_exit = launch(command, "wrong-provider", version, work, env)
     write_json(work / "evidence/cell.json", {"rid": args.rid, "mode": args.mode, "exit": exit_code,

@@ -4,7 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 import shutil
 
-from packed_gpu_assets import CellRefusal, LIBRARIES, check_hash, contained_file, read_json, require
+from packed_gpu_assets import CellRefusal, LIBRARIES, NOTICE_FILE, check_hash, contained_file, read_json, require
 
 APP = "KhaozEngine.Gpu.Qualification"
 
@@ -15,13 +15,20 @@ def provider_for(rid):
     return "vulkan-native", "VulkanNative", "Vulkan", "CppVulkanProvider", "CppGpuDevice"
 
 
-def check_native_publish(publish, rid, digest):
+def validation_requested(rid, env):
+    if rid == "osx-arm64":
+        return env.get("KE_METAL_VALIDATION") == "on" or env.get("MTL_DEBUG_LAYER") == "1"
+    return env.get("KE_VULKAN_VALIDATION", "").strip().lower() in {"1", "true", "yes", "on", "strict", "sync"}
+
+
+def check_native_publish(publish, rid, digest, notices_digest):
     name = LIBRARIES[rid]
     actual = [path.relative_to(publish).as_posix() for path in publish.rglob(name)]
     require(len(actual) == 1 and actual[0] in (name, f"runtimes/{rid}/native/{name}"),
             "NATIVE_PATH", rid=rid, actual=actual)
     image = contained_file(publish, actual[0])
     check_hash(image, digest, "NATIVE_HASH")
+    check_hash(contained_file(image.parent, NOTICE_FILE), notices_digest, "NOTICE_HASH")
     return image
 
 
@@ -94,7 +101,8 @@ def check_windows_loader(witness, system, profile, validation):
     require((witness["validation"] is not None) is validation, "VULKAN_PROFILE", validation=validation)
     if profile:
         expected = read_json(Path(profile))
-        for role in ("loader", "driver", "validation"):
+        roles = ("loader", "driver", "validation") if validation else ("loader", "driver")
+        for role in roles:
             require(witness[role] is not None and witness[role]["sha256"] == expected[role],
                     "VULKAN_PROFILE", role=role, expected=expected[role], actual=witness[role])
 
@@ -141,14 +149,15 @@ def expect_refusal(action, reason, **identifiers):
     raise CellRefusal("NEGATIVE_ACCEPTED", expected=reason)
 
 
-def substituted_image(publish, negative, rid, digest):
-    image = check_native_publish(publish, rid, digest)
+def substituted_image(publish, negative, rid, digest, notices_digest):
+    image = check_native_publish(publish, rid, digest, notices_digest)
     substitute = negative / image.relative_to(publish)
     substitute.parent.mkdir(parents=True)
     shutil.copyfile(image, substitute)
+    shutil.copyfile(image.with_name(NOTICE_FILE), substitute.with_name(NOTICE_FILE))
     with substitute.open("ab") as stream:
         stream.write(b"same RID and filename, different bytes")
-    return expect_refusal(lambda: check_native_publish(negative, rid, digest), "NATIVE_HASH",
+    return expect_refusal(lambda: check_native_publish(negative, rid, digest, notices_digest), "NATIVE_HASH",
                           path=str(substitute), expected=digest)
 
 
@@ -162,6 +171,6 @@ def wrong_provider(report, exit_code, rid):
     pin, _, api, provider, _ = provider_for(rid)
     expected = {"reason": "WrongProvider", "pin": pin,
                 "expectedProvider": f"KhaozEngine.Gpu.{api}.Internal.Cpp.{provider}",
-                "actualProvider": f"KhaozEngine.Gpu.{api}.Internal.{api}BackendProvider"}
+                "actualProvider": "KhaozEngine.Smoke.GpuStartup.PackedMismatchProvider"}
     require(exit_code == 2 and report == expected, "NEGATIVE_RESULT", expected=expected, actual=report, exit=exit_code)
     return report

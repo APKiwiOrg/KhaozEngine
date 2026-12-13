@@ -14,6 +14,11 @@ public sealed record StartupValidation(bool ApiRequested, bool ApiArmed, uint? E
     public bool MeetsRequest => (!ApiRequested || ApiArmed) && ErrorCount is null or 0
         && (MetalShadersRequested != true || MetalShadersArmed == true);
 
+    internal StartupValidation AfterClose(IGpuDevice device)
+        => device is CppGpuDevice vulkan
+            ? this with { ErrorCount = Math.Max(ErrorCount.GetValueOrDefault(), vulkan.ValidationState.Errors) }
+            : this;
+
     internal static StartupValidation Read(IGpuDevice device) => device switch
     {
         CppGpuDevice vulkan => ReadVulkan(vulkan),

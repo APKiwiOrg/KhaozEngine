@@ -3,6 +3,7 @@
 from copy import deepcopy
 import json
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -10,9 +11,11 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from packed_gpu_assets import (CellRefusal, DIRECT_PACKAGES, PUBLIC_SOURCE, check_restore_origin, hash_assets,
-                               check_package_source, sha256, write_restore_config)
-from packed_gpu_receipt import check_features, check_native_publish, missing_witness, substituted_image, wrong_provider
+from packed_gpu_assets import (CellRefusal, DIRECT_PACKAGES, LIBRARIES, NATIVE, NOTICE_FILE, PUBLIC_SOURCE,
+                               check_package_source, check_restore_origin, hash_assets, read_feed,
+                               resolve_assets, sha256, write_restore_config)
+from packed_gpu_receipt import (check_features, check_native_publish, check_windows_loader, missing_witness,
+                                substituted_image, validation_requested, wrong_provider)
 
 RID = "osx-arm64"
 VERSION = "25.0.0"
@@ -90,15 +93,158 @@ class PackedCellTests(unittest.TestCase):
         self.assertEqual("ASSET_HASH", failure.exception.reason)
         self.assertEqual(str(cache_asset), failure.exception.identifiers["path"])
 
+    def package_fixture(self):
+        feed, cache = self.root / "feed", self.root / "cache"
+        feed.mkdir()
+        packages, libraries, target = [], {}, {}
+        for identifier in DIRECT_PACKAGES:
+            key = f"{identifier}/{VERSION}"
+            relative = key.lower()
+            archive_name = f"{identifier}.{VERSION}.nupkg"
+            member = f"lib/net10.0/{identifier}.dll"
+            nuspec = (f"<package><metadata><id>{identifier}</id><version>{VERSION}</version>"
+                      "<authors>Fixture</authors><description>Cell fixture</description></metadata></package>")
+            contents = {member: b"qualified assembly", f"{identifier}.nuspec": nuspec.encode("utf-8")}
+            if identifier == NATIVE:
+                contents[NOTICE_FILE] = b"qualified notices"
+            archive = feed / archive_name
+            self.write_package(archive, contents)
+            folder = cache / relative
+            folder.mkdir(parents=True)
+            shutil.copyfile(archive, folder / archive_name.lower())
+            with ZipFile(archive) as package:
+                package.extractall(folder)
+            (folder / ".nupkg.metadata").write_text(json.dumps({"source": str(feed)}), encoding="utf-8")
+            packages.append({"id": identifier, "version": VERSION, "archive": archive_name, "sha256": sha256(archive)})
+            libraries[key] = {"type": "package", "path": relative, "files": list(contents)}
+            target[key] = {"runtime": {member: {}}}
+        assets = {"libraries": libraries, "targets": {f"net10.0/{RID}": target}}
+        inventory = feed / "inventory.json"
+        source = {"commit": "a" * 40}
+        inventory.write_text(json.dumps({rid: {"abi": 29, "source": source, "domains": ["gpu"],
+                                               "library": {"sha256": "b" * 64}} for rid in LIBRARIES}), encoding="utf-8")
+        manifest = feed / "manifest.json"
+        manifest.write_text(json.dumps({"schema": 2, "source": source, "version": VERSION, "abi": 29,
+                                        "inventory_sha256": sha256(inventory), "packages": packages}), encoding="utf-8")
+        return feed, cache, assets, manifest
+
+    @staticmethod
+    def write_package(path, contents):
+        with ZipFile(path, "w") as archive:
+            for member, value in contents.items():
+                archive.writestr(member, value)
+
+    def replace_member(self, path, member, payload):
+        with ZipFile(path) as archive:
+            contents = {name: archive.read(name) for name in archive.namelist()}
+        contents[member] = payload
+        self.write_package(path, contents)
+
+    def test_feed_archive_must_match_manifest_digest(self):
+        feed, _, _, manifest = self.package_fixture()
+        _, packages, _ = read_feed(feed, manifest, RID)
+        record = packages["khaozengine.gpu.metal"]
+        archive = feed / record["archive"]
+        self.replace_member(archive, "lib/net10.0/KhaozEngine.Gpu.Metal.dll", b"substituted assembly")
+        with self.assertRaises(CellRefusal) as failure:
+            read_feed(feed, manifest, RID)
+        self.assertEqual("PACKAGE_HASH", failure.exception.reason)
+        self.assertEqual({"path": str(archive), "expected": record["sha256"], "actual": sha256(archive)},
+                         failure.exception.identifiers)
+
+    def test_consistent_cache_archive_and_member_must_match_manifest_digest(self):
+        feed, cache, assets, manifest = self.package_fixture()
+        _, packages, _ = read_feed(feed, manifest, RID)
+        resolve_assets(assets, cache, feed, packages, VERSION, RID)
+        record = packages["khaozengine.gpu.metal"]
+        folder = cache / "khaozengine.gpu.metal" / VERSION
+        archive = folder / record["archive"].lower()
+        member = "lib/net10.0/KhaozEngine.Gpu.Metal.dll"
+        payload = b"substituted archive and internally consistent assembly"
+        self.replace_member(archive, member, payload)
+        (folder / member).write_bytes(payload)
+        with self.assertRaises(CellRefusal) as failure:
+            resolve_assets(assets, cache, feed, packages, VERSION, RID)
+        self.assertEqual("PACKAGE_HASH", failure.exception.reason)
+        self.assertEqual({"path": str(archive), "expected": record["sha256"], "actual": sha256(archive)},
+                         failure.exception.identifiers)
+
+    def test_cached_notices_must_match_the_native_archive_member(self):
+        feed, cache, assets, manifest = self.package_fixture()
+        _, packages, _ = read_feed(feed, manifest, RID)
+        resolved = resolve_assets(assets, cache, feed, packages, VERSION, RID)
+        path = cache / NATIVE.lower() / VERSION / NOTICE_FILE
+        expected = sha256(path)
+        for value, reason in ((b"edited cached notices", "ASSET_HASH"), (None, "ASSET_PATH")):
+            with self.subTest(reason=reason):
+                if value is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(value)
+                with self.assertRaises(CellRefusal) as failure:
+                    resolve_assets(assets, cache, feed, packages, VERSION, RID)
+                self.assertEqual(reason, failure.exception.reason)
+        self.assertEqual({"path": str(path), "sha256": expected, "publish": True},
+                         resolved[f"{NATIVE}/{VERSION}"][NOTICE_FILE])
+
+    def test_published_notices_must_match_the_member_beside_the_native_image(self):
+        publish = self.root / "publish"
+        image = publish / f"runtimes/{RID}/native/{LIBRARIES[RID]}"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"qualified native image")
+        notice = image.with_name(NOTICE_FILE)
+        notice.write_bytes(b"qualified notices")
+        expected = sha256(notice)
+        self.assertEqual(image, check_native_publish(publish, RID, sha256(image), expected))
+        for value, reason in ((b"edited published notices", "NOTICE_HASH"), (None, "ASSET_PATH")):
+            with self.subTest(reason=reason):
+                if value is None:
+                    notice.unlink()
+                else:
+                    notice.write_bytes(value)
+                with self.assertRaises(CellRefusal) as failure:
+                    check_native_publish(publish, RID, sha256(image), expected)
+                self.assertEqual(reason, failure.exception.reason)
+
+    def test_vulkan_validation_aliases_follow_the_engine_modes(self):
+        for value, requested in (("1", True), ("True", True), ("yes", True), ("on", True), (" strict ", True),
+                                 ("SYNC", True), ("0", False), ("false", False), ("no", False), (" OFF ", False),
+                                 ("", False), ("unknown", False)):
+            with self.subTest(value=value):
+                self.assertIs(requested, validation_requested("linux-arm64", {"KE_VULKAN_VALIDATION": value}))
+        self.assertFalse(validation_requested("linux-arm64", {}))
+
+    def test_windows_profile_checks_the_driver_when_validation_is_off(self):
+        loader = self.root / "vulkan-1.dll"
+        loader.write_bytes(b"pinned system loader")
+        driver = self.root / "vulkan_lvp.dll"
+        driver.write_bytes(b"pinned Vulkan driver")
+        layer = self.root / "VkLayer_khronos_validation.dll"
+        layer.write_bytes(b"pinned optional validation layer")
+        profile = self.root / "profile.json"
+        profile.write_text(json.dumps({"loader": sha256(loader), "driver": sha256(driver), "validation": sha256(layer)}),
+                           encoding="utf-8")
+        witness = {"loader": {"path": str(loader), "sha256": sha256(loader)},
+                   "driver": {"path": str(driver), "sha256": sha256(driver)}, "validation": None}
+        check_windows_loader(witness, self.root, str(profile), False)
+        witness["driver"]["sha256"] = sha256(loader)
+        with self.assertRaises(CellRefusal) as failure:
+            check_windows_loader(witness, self.root, str(profile), False)
+        self.assertEqual("VULKAN_PROFILE", failure.exception.reason)
+        self.assertEqual("driver", failure.exception.identifiers["role"])
+
     def test_substituted_image_must_record_a_manifest_hash_mismatch(self):
         publish = self.root / "publish"
         publish.mkdir()
         image = publish / "libkhaoz_native.dylib"
         image.write_bytes(b"qualified dylib fixture")
+        notices = image.with_name(NOTICE_FILE)
+        notices.write_bytes(b"qualified notices")
         expected = sha256(image)
-        self.assertEqual(image, check_native_publish(publish, RID, expected))
+        notices_digest = sha256(notices)
+        self.assertEqual(image, check_native_publish(publish, RID, expected, notices_digest))
         negative = self.root / "different"
-        receipt = substituted_image(publish, negative, RID, expected)
+        receipt = substituted_image(publish, negative, RID, expected, notices_digest)
         self.assertEqual("NATIVE_HASH", receipt["reason"])
         self.assertEqual(expected, receipt["identifiers"]["expected"])
         self.assertEqual(sha256(negative / image.name), receipt["identifiers"]["actual"])
@@ -125,15 +271,17 @@ class PackedCellTests(unittest.TestCase):
         self.assertEqual({"reason": "FEATURE_WITNESS", "identifiers": {"feature": "compute", "actual": None}}, denial)
         self.assertEqual(original, report)
 
-    def test_wrong_provider_negative_requires_the_actual_stock_provider_and_refusal_exit(self):
-        wrong = {"reason": "WrongProvider", "pin": "metal-native",
-                 "expectedProvider": "KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalProvider",
-                 "actualProvider": "KhaozEngine.Gpu.Metal.Internal.MetalBackendProvider"}
-        self.assertEqual(wrong, wrong_provider(wrong, 2, RID))
-        with self.assertRaises(CellRefusal) as failure:
-            wrong_provider(wrong, 0, RID)
-        self.assertEqual("NEGATIVE_RESULT", failure.exception.reason)
-        self.assertEqual(0, failure.exception.identifiers["exit"])
+    def test_wrong_provider_negative_requires_the_qualification_provider_and_refusal_exit(self):
+        for rid, pin, api in ((RID, "metal-native", "Metal"), ("linux-arm64", "vulkan-native", "Vulkan")):
+            with self.subTest(rid=rid):
+                wrong = {"reason": "WrongProvider", "pin": pin,
+                         "expectedProvider": f"KhaozEngine.Gpu.{api}.Internal.Cpp.Cpp{api}Provider",
+                         "actualProvider": "KhaozEngine.Smoke.GpuStartup.PackedMismatchProvider"}
+                self.assertEqual(wrong, wrong_provider(wrong, 2, rid))
+                with self.assertRaises(CellRefusal) as failure:
+                    wrong_provider(wrong, 0, rid)
+                self.assertEqual("NEGATIVE_RESULT", failure.exception.reason)
+                self.assertEqual(0, failure.exception.identifiers["exit"])
 
 
 if __name__ == "__main__":

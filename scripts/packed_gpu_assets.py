@@ -9,6 +9,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/scripts"))
+from native_notices import NOTICE_FILE
 from native_stage import LIBRARIES, read_inventory, sha256
 
 PUBLIC_SOURCE = "https://api.nuget.org/v3/index.json"
@@ -147,6 +148,9 @@ def check_package_source(folder, feed, engine, key):
 def hash_assets(assets, selected, key, folder, cached):
     resolved = set()
     published = set()
+    if key.split("/", 1)[0].casefold() == NATIVE.casefold():
+        resolved.add(NOTICE_FILE)
+        published.add(NOTICE_FILE)
     for target in assets["targets"].values():
         entry = target.get(key, {})
         for group in ASSET_GROUPS:

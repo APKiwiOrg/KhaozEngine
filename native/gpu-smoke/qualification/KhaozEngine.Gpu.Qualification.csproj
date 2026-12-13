@@ -9,6 +9,10 @@
     <IsAotCompatible>true</IsAotCompatible>
     <ManagePackageVersionsCentrally Condition="'$(KhaozQualificationVersion)' != ''">false</ManagePackageVersionsCentrally>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
+  </ItemGroup>
   <ItemGroup Condition="'$(KhaozQualificationVersion)' == ''">
     <ProjectReference Include="../../../KhaozEngine.Windowing/KhaozEngine.Windowing.csproj" />
     <ProjectReference Include="../../../KhaozEngine.Gpu.Vulkan/KhaozEngine.Gpu.Vulkan.csproj" />

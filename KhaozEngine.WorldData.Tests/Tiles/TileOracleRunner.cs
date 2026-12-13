@@ -16,7 +16,7 @@ internal static class TileOracleRunner
     {
         TileOpcode.Protocol => Protocol(input.Payload[0]),
         TileOpcode.W0c => TileOracleWitness.Evaluate(input),
-        TileOpcode.Manifest or TileOpcode.Migration => ManifestOracle.Evaluate(input),
+        TileOpcode.Manifest or TileOpcode.Migration or TileOpcode.Metadata => ManifestOracle.Evaluate(input),
         _ => throw new InvalidOperationException(),
     };
 
@@ -59,6 +59,7 @@ internal static class TileOracleRunner
     }
 
     internal static string[] PendingSides(TileCommand command) =>
+        command.Opcode == TileOpcode.Metadata ? ["managed", "native-metadata"] :
         HasNativeHeaderInput(command)
             ? ["managed", "native-header"]
             : ["managed"];

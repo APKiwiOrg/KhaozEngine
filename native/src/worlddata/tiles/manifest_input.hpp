@@ -21,8 +21,10 @@ struct manifest_input {
     std::string_view source_name;
 };
 
+enum class manifest_cause : std::uint8_t { none, json, foliage, clearance, argument_null };
+
 struct refusal_detail {
-    enum class untyped_failure : std::uint8_t { none, duplicate_root_key };
+    enum class untyped_failure : std::uint8_t { none, duplicate_root_key, argument_null = 4, null_reference = 5 };
 
     std::optional<khaoz_tiles_refusal_reason> reason;
     std::optional<std::string> source_name;
@@ -32,6 +34,22 @@ struct refusal_detail {
     std::optional<std::int32_t> plane_count;
     std::optional<float> tile_size;
     untyped_failure untyped = untyped_failure::none;
+
+    manifest_cause cause = manifest_cause::none;
+    std::optional<std::uint32_t> inner_reason;
+    std::optional<std::string> param_name;
+    std::optional<std::int32_t> rx, rz, plane;
+    std::optional<std::string> layer_id, archetype_id;
+    std::optional<std::int32_t> layer_index, width, height, maximum_sample_count, actual_count, expected_count;
+    std::optional<std::int64_t> sample_count, foliage_expected_count;
+    std::optional<float> origin_x, origin_z, cell_size, spacing, scale_min, scale_max, root_offset, door_clearance,
+        edge_fade;
+    std::optional<std::int32_t> archetype_count, archetype_index;
+    std::optional<float> weight, total_weight;
+    std::optional<std::uint16_t> material_id;
+    std::optional<std::string> mesh_root, waiver_tag, rule_name, tag;
+    std::optional<float> minimum, maximum, tolerance;
+    std::optional<std::int32_t> rule_count, rule_index, tag_count, tag_index;
 
     void set(manifest_input input, khaoz_tiles_refusal_reason code,
              std::optional<std::string_view> path = std::nullopt);

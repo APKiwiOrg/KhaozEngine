@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
 using Xunit;
+using static KhaozEngine.Tests.WorldData.Tiles.Oracle.MetadataOracle;
 
 namespace KhaozEngine.Tests.WorldData;
 
@@ -25,6 +26,8 @@ public sealed class TileFormatParityTests
                 : item.TryGetProperty("fileHex", out var hex)
                     ? Convert.FromHexString(hex.GetString()!)
                     : Encoding.UTF8.GetBytes(item.GetProperty("json").GetString()!);
+            if (item.TryGetProperty("metadata", out _))
+                return TileOracleInput.Metadata(step, bytes);
             return item.TryGetProperty("migration", out var action)
                 ? TileOracleInput.Migration(step, [action.GetByte(), .. bytes])
                 : TileOracleInput.Manifest(step, bytes);
@@ -64,6 +67,125 @@ public sealed class TileFormatParityTests
             Assert.Equal(fixture.Path, prepared.SourceName);
             Assert.Equal(Encoding.UTF8.GetBytes(File.ReadAllText(fixture.Path)), prepared.Utf8);
         }
+    }
+
+    public static IEnumerable<object[]> MetadataSteps() => Cases(TileOracleRunner.FixtureRoot)
+        .Where(command => command.Opcode == TileOpcode.Metadata).Select(command => new object[] { command.Step });
+
+    [Theory]
+    [MemberData(nameof(MetadataSteps))]
+    public void IndexedMetadataMatchesFrozenRows(uint step)
+    {
+        TileCommand command = Case(step);
+        TileOracleTests.CheckPending(command);
+        using var fixture = new ManifestFile(command.Payload);
+        TileWorldSource? source = null;
+        Exception? failure = Record.Exception(() => { source = TileWorldSource.Open(fixture.Directory); });
+        if (failure is not null)
+        {
+            AssertRows(command, MetadataRefusal(failure, fixture.Path));
+            return;
+        }
+
+        TileWorldManifest manifest = TileWorldFile.ReadManifest(fixture.Directory, new());
+        TileWorldDocument doc = source!.Document;
+        manifest.Regions = source.KnownRegions.Select(key => new TileWorldManifestRegion
+            { Rx = key.Rx, Rz = key.Rz, Hash = doc.UnloadedRegionHashes[key] }).ToList();
+        manifest.Markers = source.Markers.Select(name =>
+        {
+            var marker = Assert.IsType<TileMarker>(source.FindMarker(name));
+            var copy = Assert.IsType<TileMarker>(source.FindMarker(name));
+            Assert.NotSame(marker, copy);
+            if (marker.Tags is not null) Assert.NotSame(marker.Tags, copy.Tags);
+            return new TileWorldManifestMarker
+                { Name = marker.Name, X = marker.X, Z = marker.Z, Plane = marker.Plane, Tags = marker.Tags };
+        }).ToList();
+        if (manifest.FoliageLayers is not null)
+            manifest.FoliageLayers = doc.FoliageLayers.Select(TileWorldFile.FoliageToDto).ToList();
+        manifest.Clearance = doc.Clearance is null ? null : TileWorldFile.ClearanceToDto(doc.Clearance);
+        var actual = TileManifestRows.Stage(manifest, "world.json");
+        byte[] expected = TileRowCodec.Encode(TileOracleRunner.Evaluate(command));
+        Assert.Equal(expected, actual.Encode());
+        var decoded = TileManifestRows.Decode(expected);
+        Assert.Equal(expected, decoded.Encode());
+        Assert.Throws<InvalidDataException>(() => TileManifestRows.Decode(expected[..^1]));
+    }
+
+    [Fact]
+    public void UnexaminedMetadataSurvivesStagingWithoutClearing()
+    {
+        var input = new TileManifestRows(new(), "world.json", TileBlockAction.Keep, TileBlockAction.Clear);
+        var encoded = input.Encode();
+        var decoded = TileManifestRows.Decode(encoded);
+        Assert.Equal(TileBlockAction.Keep, decoded.Foliage);
+        Assert.Equal(TileBlockAction.Clear, decoded.Clearance);
+        Assert.Null(decoded.Manifest.FoliageLayers);
+        Assert.Null(decoded.Manifest.Clearance);
+        encoded[^1] = 3;
+        Assert.Throws<InvalidDataException>(() => TileManifestRows.Decode(encoded));
+    }
+
+    private static TileRow[] MetadataRefusal(Exception failure, string path)
+    {
+        if (failure is ArgumentNullException missing)
+            return ManifestOracle.Refused(field: missing.ParamName, untyped: 4);
+        if (failure is NullReferenceException) return ManifestOracle.Refused(untyped: 5);
+        var e = Assert.IsType<TileWorldException>(failure);
+        Assert.Equal(path, e.SourceName);
+        if (e.Reason is TileWorldRefusal.ManifestJsonMalformed or TileWorldRefusal.ManifestIdMissing
+            or TileWorldRefusal.ManifestPlaneCountInvalid or TileWorldRefusal.ManifestTileSizeInvalid)
+            return Refusal(e, path);
+        byte cause;
+        long? expected = null;
+        switch (e.InnerException)
+        {
+            case TileFoliageArgumentException f:
+                cause = 2;
+                Assert.Equal(e.Reason, f.Reason);
+                Assert.Null(f.ParamName);
+                Assert.Equal((e.LayerId, e.LayerIndex, e.Plane, e.PlaneCount, e.OriginX, e.OriginZ, e.CellSize),
+                    (f.LayerId, f.LayerIndex, f.Plane, f.PlaneCount, f.OriginX, f.OriginZ, f.CellSize));
+                Assert.Equal((e.Width, e.Height, e.SampleCount, e.MaximumSampleCount, e.ActualCount, (long?)e.ExpectedCount),
+                    (f.Width, f.Height, f.SampleCount, f.MaximumSampleCount, f.ActualCount, f.ExpectedCount));
+                Assert.Equal((e.Spacing, e.ScaleMin, e.ScaleMax, e.RootOffset, e.DoorClearance, e.EdgeFade),
+                    (f.Spacing, f.ScaleMin, f.ScaleMax, f.RootOffset, f.DoorClearance, f.EdgeFade));
+                Assert.Equal((e.ArchetypeCount, e.ArchetypeId, e.ArchetypeIndex, e.Weight, e.TotalWeight, e.MaterialId),
+                    (f.ArchetypeCount, f.ArchetypeId, f.ArchetypeIndex, f.Weight, f.TotalWeight, f.MaterialId));
+                expected = f.ExpectedCount;
+                break;
+            case TileClearanceArgumentException c:
+                cause = 3;
+                Assert.Equal(e.Reason, c.Reason);
+                Assert.Null(c.ParamName);
+                Assert.Equal((e.MeshRoot, e.CellSize, e.Minimum, e.Maximum, e.WaiverTag, e.RuleName, e.RuleCount),
+                    (c.MeshRoot, c.CellSize, c.Minimum, c.Maximum, c.WaiverTag, c.RuleName, c.RuleCount));
+                Assert.Equal((e.RuleIndex, e.Field, e.Tolerance, e.TagCount, e.TagIndex, e.Tag),
+                    (c.RuleIndex, c.Field, c.Tolerance, c.TagCount, c.TagIndex, c.Tag));
+                break;
+            case ArgumentNullException argument:
+                cause = 4;
+                Assert.Equal(e.Field, argument.ParamName);
+                break;
+            default:
+                cause = 0;
+                Assert.Null(e.InnerException);
+                break;
+        }
+        static TileRow Float(uint id, float? value) => value.HasValue
+            ? TileRow.Float(id, value.Value) : new(id, TileFieldType.F32, Present: false);
+        static TileRow Long(uint id, long? value) =>
+            new(id, TileFieldType.I64, unchecked((ulong)value.GetValueOrDefault()), Present: value.HasValue);
+        return MetadataOracle.Failure((uint)e.Reason!.Value, cause, e.Field,
+            S(115, e.LayerId), I(116, e.LayerIndex), I(117, e.Plane), I(118, e.PlaneCount),
+            Float(119, e.OriginX), Float(120, e.OriginZ), Float(121, e.CellSize), I(122, e.Width), I(123, e.Height),
+            Long(124, e.SampleCount), I(125, e.MaximumSampleCount), I(126, e.ActualCount), I(127, e.ExpectedCount),
+            Long(128, expected), Float(129, e.Spacing), Float(130, e.ScaleMin), Float(131, e.ScaleMax),
+            Float(132, e.RootOffset), Float(133, e.DoorClearance), Float(134, e.EdgeFade), I(135, e.ArchetypeCount),
+            S(136, e.ArchetypeId), I(137, e.ArchetypeIndex), Float(138, e.Weight), Float(139, e.TotalWeight),
+            new TileRow(140, TileFieldType.U16, e.MaterialId.GetValueOrDefault(), Present: e.MaterialId.HasValue),
+            S(141, e.MeshRoot), Float(142, e.Minimum), Float(143, e.Maximum), S(144, e.WaiverTag), S(145, e.RuleName),
+            I(146, e.RuleIndex), Float(147, e.Tolerance), I(148, e.TagCount), I(149, e.TagIndex),
+            I(150, e.Region?.Rx), I(151, e.Region?.Rz), I(152, e.RuleCount), S(153, e.Tag));
     }
 
     [Theory]

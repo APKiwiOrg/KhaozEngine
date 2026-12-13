@@ -30,6 +30,7 @@ internal static class TileOracleDependencies
                 walker.Root(typeof(ManifestOracle.Header).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Region).FullName!, null);
                 walker.Root(typeof(ManifestOracle.Marker).FullName!, null);
+                foreach (Type dto in MetadataDtos) walker.Root(dto.FullName!, null);
             }
             else
             {
@@ -166,7 +167,10 @@ internal static class TileOracleDependencies
                     string sourceType = _types.Name(_metadata, source.GetDeclaringType()).Name;
                     if (sourceType == typeof(ManifestOracle).FullName && AllowedManifestCall(target, genericArguments))
                         return;
-                    if ((sourceType == typeof(ManifestOracle.Header).FullName || sourceType == typeof(ManifestOracle.Region).FullName ||
+                    if (sourceType == typeof(MetadataOracle).FullName && AllowedMetadataCall(target, genericArguments))
+                        return;
+                    if ((MetadataDtos.Any(dto => dto.FullName == sourceType) ||
+                        sourceType == typeof(ManifestOracle.Header).FullName || sourceType == typeof(ManifestOracle.Region).FullName ||
                         sourceType == typeof(ManifestOracle.Marker).FullName) &&
                         target == "System.Runtime:System.Object::.ctor()->System.Void")
                         return;
@@ -305,10 +309,48 @@ internal static class TileOracleDependencies
         "System.Numerics.Vectors:System.Numerics.Matrix4x4::.ctor(System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single)->System.Void",
     };
 
+    private static readonly Type[] MetadataDtos =
+        [typeof(MetadataOracle.Layer), typeof(MetadataOracle.Archetype), typeof(MetadataOracle.Clearance), typeof(MetadataOracle.Rule)];
+
+    private static bool AllowedMetadataCall(string target, ImmutableArray<TypeName> arguments)
+    {
+        if (arguments.Length == 0)
+            return MetadataCalls.Contains(target) || SharedDtoCalls.Contains(target);
+        if (arguments.Length != 1) return false;
+        return target switch
+        {
+            "System.Runtime:System.Array::Empty()->!!0[]<1>" =>
+                arguments[0].Name == typeof(TileRow).FullName && arguments[0].Assembly == typeof(TileRow).Assembly.GetName().Name,
+            "System.Runtime:System.Array::Sort(!!0[])->System.Void<1>" => arguments[0] == new TypeName("System.UInt16"),
+            _ => false,
+        };
+    }
+
+    private static readonly HashSet<string> MetadataCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.StringComparer::get_Ordinal()->System.StringComparer",
+        "System.Collections:System.Collections.Generic.HashSet`1::.ctor(System.Collections.Generic.IEqualityComparer`1[System.String])->System.Void",
+        "System.Collections:System.Collections.Generic.HashSet`1::Add(System.String)->System.Boolean",
+        "System.Runtime:System.Single::IsFinite(System.Single)->System.Boolean",
+        "System.Runtime:System.String::op_Inequality(System.String,System.String)->System.Boolean",
+        "System.Runtime:System.String::StartsWith(System.Char)->System.Boolean",
+        "System.Runtime:System.String::Contains(System.Char)->System.Boolean",
+        "System.Runtime:System.Char::IsAsciiLetter(System.Char)->System.Boolean",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault(System.Single)->System.Single",
+        "System.Collections:System.Collections.Generic.List`1::get_Count()->System.Int32",
+        "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->System.UInt16",
+        "System.Collections:System.Collections.Generic.List`1::Add(System.UInt16)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->System.UInt16[]",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.Tiles.Oracle.ManifestOracle+Marker)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::get_Item(System.Int32)->KhaozEngine.Tests.WorldData.Tiles.Oracle.ManifestOracle+Marker",
+        "System.Collections:System.Collections.Generic.List`1::set_Item(System.Int32,KhaozEngine.Tests.WorldData.Tiles.Oracle.ManifestOracle+Marker)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.Tiles.Oracle.ManifestOracle+Marker[]",
+    };
+
     private static bool AllowedManifestCall(string target, ImmutableArray<TypeName> arguments)
     {
         if (arguments.Length == 0)
-            return ManifestCalls.Contains(target);
+            return ManifestCalls.Contains(target) || SharedDtoCalls.Contains(target);
         if (arguments.Length != 1)
             return false;
         return target switch
@@ -322,6 +364,19 @@ internal static class TileOracleDependencies
         };
     }
 
+    private static readonly HashSet<string> SharedDtoCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.String::IsNullOrWhiteSpace(System.String)->System.Boolean",
+        "System.Runtime:System.Nullable`1::.ctor(System.Int32)->System.Void",
+        "System.Runtime:System.Nullable`1::.ctor(System.UInt32)->System.Void",
+        "System.Runtime:System.Nullable`1::get_HasValue()->System.Boolean",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Int32",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Single",
+        "System.Collections:System.Collections.Generic.List`1::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[]",
+    };
+
     private static readonly HashSet<string> ManifestCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.IO.MemoryStream::.ctor(System.Byte[],System.Int32,System.Int32,System.Boolean)->System.Void",
@@ -329,14 +384,8 @@ internal static class TileOracleDependencies
         "System.Runtime:System.IO.TextReader::ReadToEnd()->System.String",
         "System.Runtime:System.IDisposable::Dispose()->System.Void",
         "System.Runtime:System.Text.Encoding::get_UTF8()->System.Text.Encoding",
-        "System.Runtime:System.String::IsNullOrWhiteSpace(System.String)->System.Boolean",
-        "System.Runtime:System.Nullable`1::.ctor(System.Int32)->System.Void",
         "System.Runtime:System.Nullable`1::.ctor(System.Single)->System.Void",
-        "System.Runtime:System.Nullable`1::.ctor(System.UInt32)->System.Void",
-        "System.Runtime:System.Nullable`1::get_HasValue()->System.Boolean",
-        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Int32",
         "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.UInt32",
-        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Single",
         "System.Runtime:System.Nullable`1::.ctor(System.Text.Json.Nodes.JsonNodeOptions)->System.Void",
         "System.Text.Json:System.Text.Json.Nodes.JsonNode::Parse(System.String,System.Nullable`1[System.Text.Json.Nodes.JsonNodeOptions],System.Text.Json.JsonDocumentOptions)->System.Text.Json.Nodes.JsonNode",
         "System.Text.Json:System.Text.Json.Nodes.JsonNodeOptions::set_PropertyNameCaseInsensitive(System.Boolean)->System.Void",
@@ -359,9 +408,6 @@ internal static class TileOracleDependencies
         "System.Text.Json:System.Text.Json.JsonSerializerOptions::set_NewLine(System.String)->System.Void",
         "System.Text.Json:System.Text.Json.JsonSerializerOptions::set_DefaultIgnoreCondition(System.Text.Json.Serialization.JsonIgnoreCondition)->System.Void",
         "System.Text.Json:System.Text.Json.Nodes.JsonNode::ToJsonString(System.Text.Json.JsonSerializerOptions)->System.String",
-        "System.Collections:System.Collections.Generic.List`1::.ctor()->System.Void",
-        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow)->System.Void",
-        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[]",
     };
 
     private readonly record struct TypeName(string Name, string Assembly = "", TypeDefinitionHandle Definition = default,

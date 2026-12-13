@@ -1,0 +1,134 @@
+{
+  "formatVersion": 1,
+  "id": "world",
+  "$schema": "tiles",
+  "displayName": null,
+  "catalogPaths": [
+    "a",
+    "b",
+    null
+  ],
+  "planeHeight": -0.0,
+  "nextObjectId": 9007199254740997,
+  "regions": [
+    {
+      "rx": -2,
+      "rz": 3,
+      "hash": null
+    },
+    {
+      "rx": 7,
+      "hash": "AbcdÉ"
+    },
+    {}
+  ],
+  "markers": [
+    {
+      "name": "spawn",
+      "x": 1,
+      "tags": [
+        "old"
+      ]
+    },
+    {
+      "name": "Spawn",
+      "tags": []
+    },
+    {
+      "name": "spawn",
+      "x": -2,
+      "z": 4,
+      "plane": 1,
+      "tags": [
+        "new",
+        null
+      ]
+    },
+    {
+      "name": ""
+    }
+  ],
+  "foliageLayers": [
+    {
+      "id": "z",
+      "cellSize": 2,
+      "width": 2,
+      "height": 1,
+      "density": "AP8=",
+      "spacing": 1,
+      "scaleMin": 1,
+      "scaleMax": 1,
+      "archetypes": [
+        {
+          "id": "z",
+          "weight": 2
+        },
+        {
+          "id": "Z",
+          "weight": 0.5
+        }
+      ],
+      "plane": 1,
+      "originX": -0.0,
+      "originZ": 3.5,
+      "seed": -7,
+      "rootOffset": -2,
+      "allowedUnderlays": [
+        65535,
+        9,
+        2,
+        9
+      ],
+      "excludeIndoors": false,
+      "excludeSolidObjects": false,
+      "doorClearance": 1.5,
+      "edgeFade": 2.5
+    },
+    {
+      "id": "grass",
+      "cellSize": 2,
+      "width": 2,
+      "height": 1,
+      "density": "AP8=",
+      "spacing": 1,
+      "scaleMin": 1,
+      "scaleMax": 1,
+      "archetypes": [
+        {
+          "id": "oak",
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "clearance": {
+    "meshRoot": "mesh",
+    "rules": [
+      {
+        "name": "walk",
+        "subjectTags": [
+          "b",
+          "a",
+          "b"
+        ],
+        "obstacleTags": [
+          "z",
+          "a"
+        ],
+        "tolerance": null
+      },
+      {
+        "name": "Walk",
+        "subjectTags": [
+          "door"
+        ],
+        "obstacleTags": [
+          "tree"
+        ],
+        "tolerance": -0.0
+      }
+    ],
+    "waiverTag": "waive",
+    "cellSize": null
+  }
+}

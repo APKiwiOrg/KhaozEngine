@@ -92,6 +92,9 @@ internal static class ManifestOracle
         if (string.IsNullOrWhiteSpace(header.Id))
             return Refused(35, "id");
 
+        if (command.Opcode == TileOpcode.Metadata)
+            return MetadataOracle.Evaluate(header);
+
         var rows = new List<TileRow>();
         AddHeader(rows, header);
         if (migration)
@@ -181,6 +184,8 @@ internal static class ManifestOracle
         public string?[]? CatalogPaths { get; set; } = new string?[0];
         public long NextObjectId { get; set; } = 1;
         public Region?[]? Regions { get; set; } = new Region?[0];
+        public MetadataOracle.Layer?[]? FoliageLayers { get; set; }
+        public MetadataOracle.Clearance? Clearance { get; set; }
         public Marker?[]? Markers { get; set; } = new Marker?[0];
     }
 

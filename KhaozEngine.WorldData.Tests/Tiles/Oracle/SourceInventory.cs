@@ -13,6 +13,30 @@ internal static class SourceInventory
 
     internal sealed record Pin(string Path, string Blob, string Sha256);
 
+    internal static readonly Pin[] MetadataSources =
+    [
+        new("KhaozEngine.TileWorld/TileWorldFile.Foliage.cs", "115e221d40b8cca984898a5b389f8d34f4e81eae",
+            "2e9234a8ca1da84061aa8adba01deeeaccb705d6101a7b4ef636ea25c16e13d0"),
+        new("KhaozEngine.TileWorld/TileWorldFile.Clearance.cs", "f9490607517c48345b3973d8e48fa2502cc5d34e",
+            "0d7c470f736c1a1e5c832d52468d28e792531953658f789d2cc2e5f75792378d"),
+        new("KhaozEngine.TileWorld/TileFoliageLayer.cs", "33c6ec3b0a84e9873cee1ef65ff1d3dfe6ddc7b8",
+            "5e01865c1669af45039a9c8caba478e053c1a5050481f9cd3c0a5ffa0eb7ca9a"),
+        new("KhaozEngine.TileWorld/TileClearanceSettings.cs", "49261e3b507d6535864ec74496eac11ae6f2e256",
+            "85fe482e34e194795a89bf7a7dcb3b692ed70276e392acd3c75a917a63e7001e"),
+        new("KhaozEngine.TileWorld/TileWorldSource.cs", "e45e90b58457f2c4f407c9821818427b242ef574",
+            "abaf65146e179ff4773208d90a4771b5c656eedcb923c92aa2d7894161295c67"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.Foliage.cs", "ab52d8d07a4f7e955435929edb057ce4b9ca2737",
+            "3867f4997c97c3413cfe621706d5a619aad5a5d3dd5f99161f34d0a665869523"),
+        new("KhaozEngine.TileWorld/TileFoliageArgumentException.cs", "a059f9e9baa77145214ce5de95ab9b0a8f4b22fc",
+            "7568c517bfb63d6421aafc961ed24be0217b6929ec6f42755f09343057e4db3a"),
+        new("KhaozEngine.TileWorld/TileClearanceArgumentException.cs", "775254cd437eb3a77b31711e1335fb636798cdf6",
+            "55d03f99aa2be2b492a32ff0cec98f33c9e9e688dc144fb0301f709d472818d4"),
+        new("KhaozEngine.TileWorld/TileWorldException.cs", "6312fd008b1451c27bf6be66702dc0d12c02d431",
+            "08cefcf11da026b24114a6d0d1e76fde261b1a1f35d87a20ffed59eb6d8d7fca"),
+        new("KhaozEngine.TileWorld/TileWorldRefusal.cs", "a40b4ba4cb6e566f3600a9f091779872c0773b7f",
+            "b1efbd40b068f6c17177048d07f2308bf3dcab9e4561855409f566be6ee3247f"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -39,6 +63,7 @@ internal static class SourceInventory
             "f0323d029c6bc6d9e2a4d763ac0cb323e480539b67c1ce8896c900071bf7e499"),
         new("KhaozEngine.TileWorld/TileWorldLoadOptions.cs", "a50d281ba762fd5654ceb0632c6846f1afcae748",
             "651b04c749a876267beabe88ac9a2388d5480eb356a0f2e6571e3eb265afc43c"),
+        .. MetadataSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

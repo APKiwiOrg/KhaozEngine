@@ -1,5 +1,6 @@
 #include "manifest.hpp"
 
+#include "../common/base64.hpp"
 #include "../json/json_reader.hpp"
 #include "common/fp_scope.hpp"
 
@@ -91,6 +92,10 @@ class dto_value {
                 member.read(result.regions);
             else if (key == "markers")
                 member.read(result.markers);
+            else if (key == "foliagelayers")
+                member.read(result.foliage_layers);
+            else if (key == "clearance")
+                member.read_clearance(result.clearance);
         });
     }
 
@@ -137,12 +142,140 @@ class dto_value {
         });
     }
 
+    void read(bool& result) const {
+        const auto flag = value_.boolean();
+        if (!flag)
+            throw binding_error{path_};
+        result = *flag;
+    }
+
+    void read_density(std::optional<std::vector<std::byte>>& result) const {
+        if (value_.kind() == value_kind::null) {
+            result.reset();
+            return;
+        }
+        require(value_kind::string);
+        if (!decode_base64(value_.string(), result.emplace()))
+            throw binding_error{path_};
+    }
+
+    void read_materials(std::vector<std::uint16_t>& result) const {
+        result.clear();
+        if (value_.kind() == value_kind::null)
+            return;
+        require(value_kind::array);
+        for (std::size_t i = 0; i < value_.size(); ++i)
+            dto_value(scope_, value_.at(i), path_ + '[' + std::to_string(i) + ']').read(result.emplace_back());
+    }
+
+    void read_cell(float& value) const {
+        if (value_.kind() == value_kind::null)
+            value = 0.1F;
+        else
+            read(value);
+    }
+
+    void read_tolerance(float& value) const {
+        if (value_.kind() == value_kind::null)
+            value = 0;
+        else
+            read(value);
+    }
+
+    void read_row(std::optional<manifest_foliage>& result) const {
+        auto& row = result.emplace();
+        members([&](std::string_view key, const dto_value& member) {
+            if (key == "id")
+                member.read(row.id);
+            else if (key == "plane")
+                member.read(row.plane);
+            else if (key == "originx")
+                member.read(row.origin_x);
+            else if (key == "originz")
+                member.read(row.origin_z);
+            else if (key == "cellsize")
+                member.read(row.cell_size);
+            else if (key == "width")
+                member.read(row.width);
+            else if (key == "height")
+                member.read(row.height);
+            else if (key == "density")
+                member.read_density(row.density);
+            else if (key == "seed")
+                member.read(row.seed);
+            else if (key == "spacing")
+                member.read(row.spacing);
+            else if (key == "scalemin")
+                member.read(row.scale_min);
+            else if (key == "scalemax")
+                member.read(row.scale_max);
+            else if (key == "rootoffset")
+                member.read(row.root_offset);
+            else if (key == "archetypes")
+                member.read(row.archetypes);
+            else if (key == "allowedunderlays")
+                member.read_materials(row.allowed_underlays);
+            else if (key == "excludeindoors")
+                member.read(row.exclude_indoors);
+            else if (key == "excludesolidobjects")
+                member.read(row.exclude_solid_objects);
+            else if (key == "doorclearance")
+                member.read(row.door_clearance);
+            else if (key == "edgefade")
+                member.read(row.edge_fade);
+        });
+    }
+
+    void read_row(std::optional<foliage_archetype>& result) const {
+        auto& row = result.emplace();
+        members([&](std::string_view key, const dto_value& member) {
+            if (key == "id")
+                member.read(row.id);
+            else if (key == "weight")
+                member.read(row.weight);
+        });
+    }
+
+    void read_row(std::optional<clearance_rule>& result) const {
+        auto& row = result.emplace();
+        members([&](std::string_view key, const dto_value& member) {
+            if (key == "name")
+                member.read(row.name);
+            else if (key == "subjecttags")
+                member.read(row.subject_tags);
+            else if (key == "obstacletags")
+                member.read(row.obstacle_tags);
+            else if (key == "tolerance")
+                member.read_tolerance(row.tolerance);
+        });
+    }
+
+    void read_clearance(std::optional<manifest_clearance>& result) const {
+        if (value_.kind() == value_kind::null) {
+            result.reset();
+            return;
+        }
+        auto& row = result.emplace();
+        members([&](std::string_view key, const dto_value& member) {
+            if (key == "meshroot")
+                member.read(row.mesh_root);
+            else if (key == "cellsize")
+                member.read_cell(row.cell_size);
+            else if (key == "waivertag")
+                member.read(row.waiver_tag);
+            else if (key == "rules")
+                member.read(row.rules);
+        });
+    }
+
     const fp::FpScope& scope_;
     node value_;
     std::string path_;
 };
 
-bool blank(std::string_view text) {
+} // namespace
+
+bool manifest_blank(std::string_view text) {
     constexpr std::string_view extra_spaces[] = {
         "\xc2\x85",     "\xc2\xa0",     "\xe1\x9a\x80", "\xe2\x80\x80", "\xe2\x80\x81", "\xe2\x80\x82", "\xe2\x80\x83",
         "\xe2\x80\x84", "\xe2\x80\x85", "\xe2\x80\x86", "\xe2\x80\x87", "\xe2\x80\x88", "\xe2\x80\x89", "\xe2\x80\x8a",
@@ -161,6 +294,8 @@ bool blank(std::string_view text) {
     }
     return true;
 }
+
+namespace {
 
 bool within_json_depth(node value, unsigned remaining) {
     if (value.kind() != value_kind::array && value.kind() != value_kind::object)
@@ -186,7 +321,7 @@ bool validate_header(const manifest& decoded, manifest_input input, refusal_deta
     } else if (!(decoded.tile_size > 0.0F)) {
         refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_TILE_SIZE_INVALID, "tileSize");
         refusal.tile_size = decoded.tile_size;
-    } else if (!decoded.id || blank(*decoded.id)) {
+    } else if (!decoded.id || manifest_blank(*decoded.id)) {
         refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_ID_MISSING, "id");
     }
     return !refusal.reason;
@@ -223,7 +358,81 @@ khaoz_status parse_manifest_header(const fp::FpScope& scope, manifest_input inpu
     } catch (const binding_error& error) {
         refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_JSON_MALFORMED, error.path);
     }
+    if (refusal.reason == KHAOZ_TILES_REASON_MANIFEST_JSON_MALFORMED)
+        refusal.cause = manifest_cause::json;
     return status;
+}
+
+const manifest_entry* manifest::find_region(std::int32_t rx, std::int32_t rz) const {
+    const auto found = known.find({rx, rz});
+    if (found == known.end() || !regions)
+        return nullptr;
+    return &required_row(regions->at(found->second));
+}
+
+std::optional<manifest_marker> manifest::find_marker(const std::string& name) const {
+    const auto found = marker_index.find(name);
+    return found == marker_index.end() || !markers ? std::nullopt : markers->at(found->second);
+}
+
+bool index_manifest(manifest& value, manifest_input input, refusal_detail& refusal) {
+    const auto null_reference = [&]() {
+        refusal.untyped = refusal_detail::untyped_failure::null_reference;
+        return false;
+    };
+    const auto null_argument = [&](std::string_view name) {
+        refusal.untyped = refusal_detail::untyped_failure::argument_null;
+        refusal.field.emplace(name);
+        return false;
+    };
+    if (!value.catalog_paths)
+        return null_argument("collection");
+    if (!value.regions)
+        return null_reference();
+    value.known.clear();
+    for (const auto& region : *value.regions) {
+        if (!region)
+            return null_reference();
+        if (!value.known.emplace(std::pair{region->rx, region->rz}, value.known.size()).second) {
+            refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_REGION_DUPLICATE);
+            refusal.rx = region->rx;
+            refusal.rz = region->rz;
+            return false;
+        }
+    }
+    if (!value.markers)
+        return null_reference();
+    value.marker_index.clear();
+    auto& markers = *value.markers;
+    for (std::size_t i = 0; i < markers.size(); ++i) {
+        auto& marker = markers[i];
+        if (!marker)
+            return null_reference();
+        if (!marker->name)
+            return null_argument("key");
+        const auto entry = value.marker_index.try_emplace(*marker->name, value.marker_index.size()).first;
+        if (entry->second != i)
+            markers[entry->second] = std::move(marker);
+    }
+    markers.resize(value.marker_index.size());
+    return true;
+}
+
+khaoz_status parse_manifest(const fp::FpScope& scope, manifest_input input, manifest& result, refusal_detail& refusal) {
+    manifest decoded;
+    result = {};
+    const auto status = parse_manifest_header(scope, input, decoded, refusal);
+    if (status != KHAOZ_OK)
+        return status;
+    if (!validate_foliage(scope, decoded, input, refusal) || !validate_clearance(scope, decoded, input, refusal) ||
+        !index_manifest(decoded, input, refusal))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (decoded.foliage_layers)
+        decoded.foliage_action = block_action::replace;
+    if (decoded.clearance)
+        decoded.clearance_action = block_action::replace;
+    result = std::move(decoded);
+    return KHAOZ_OK;
 }
 
 } // namespace khaoz::worlddata::tiles

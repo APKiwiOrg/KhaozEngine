@@ -113,6 +113,16 @@ public sealed class TileOracleGeneration
                     "Registered callbacks -> fixed fixture steps, TileWorldException -> typed rows",
                 },
             },
+            metadataOracle = new
+            {
+                sources = SourceInventory.MetadataSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "Header includes detached Layer, Archetype, Clearance and Rule DTO arrays",
+                    "TileFoliageLayer and TileClearanceSettings constructors -> MetadataOracle validation and normalization",
+                    "TileWorldSource.Open -> ordinal index rows, family and BCL exceptions -> cause and typed identifiers",
+                },
+            },
             common = common.Select(command => new
             {
                 step = command.Step,

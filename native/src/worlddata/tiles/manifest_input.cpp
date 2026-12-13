@@ -19,6 +19,7 @@ struct ordinal_pair {
     char target[5];
 };
 
+// Invariant casing keeps native reads deterministic. The managed loader can miss pairs newer than its host ICU data.
 constexpr ordinal_pair ordinal_fold[] = {
 #include "ordinal_fold_table.inc"
 };

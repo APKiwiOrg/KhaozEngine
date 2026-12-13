@@ -3,6 +3,7 @@
     <IsPackable>false</IsPackable>
     <RootNamespace>KhaozEngine.Tests.WorldData</RootNamespace>
     <OutputType>Exe</OutputType>
+    <GenerateProgramFile>false</GenerateProgramFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>

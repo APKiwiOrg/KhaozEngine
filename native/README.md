@@ -1202,11 +1202,16 @@ Use the array visitor for a full pass because indexed access can walk from the f
 Lookup chooses last-wins or duplicate refusal and uses either exact names or .NET ordinal
 case-insensitive matching for ASCII keys.
 
-The TileWorld manifest reader uses a [generated .NET 10 ordinal case table](src/worlddata/tiles/ordinal_fold_table.inc)
-for Unicode member names. Original roots reject duplicate keys, including unknown extensions.
-Migrated roots bind in source order. The [generator](scripts/generate-ordinal-fold.cs) keeps only
-case mappings accepted by `StringComparer.OrdinalIgnoreCase`. The WorldData test fixture compares
-the compiled fold with that comparer for every Unicode scalar.
+The TileWorld manifest reader uses [ordinal casing from .NET 10 with invariant globalization](src/worlddata/tiles/ordinal_fold_table.inc)
+so every native build compares Unicode member names the same way. Original roots reject duplicate
+keys, including unknown extensions. Migrated roots bind in source order. The managed loader uses
+the host's ICU data when ICU is enabled. It can treat a case pair newer than that data as distinct
+even when the native reader reports a duplicate. For example, ICU 74 treats U+1C89 and U+1C8A as
+distinct. A newer ICU can also recognize a pair missing from .NET's bundled data.
+
+The [generator](scripts/generate-ordinal-fold.cs) records the runtime version and keeps only mappings
+accepted by `StringComparer.OrdinalIgnoreCase`. The WorldData test compares the compiled fold against
+that comparer for every Unicode scalar in a child process with invariant globalization enabled.
 
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
 The numeric helpers require the active FP scope. The reader passes it to the callback

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
@@ -12,7 +13,31 @@ namespace KhaozEngine.Tests.WorldData;
 public sealed class TileOrdinalTests
 {
     [NativeFact]
-    public async Task NativeMemberFoldMatchesOrdinalIgnoreCaseForEveryScalar()
+    public Task NativeMemberFoldMatchesOrdinalIgnoreCaseForEveryScalar() =>
+        NativeTestProcess.Run(typeof(TileOrdinalTests).Assembly,
+            new Dictionary<string, string?> { ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1" }, null, "tile-ordinal");
+}
+
+internal static class TileOrdinalProbe
+{
+    public static async Task<int> Main(string[] args)
+    {
+        if (args is not ["tile-ordinal"]) return 2;
+        try
+        {
+            Assert.Equal(10, Environment.Version.Major);
+            Assert.Equal(CultureInfo.InvariantCulture, Assert.Single(CultureInfo.GetCultures(CultureTypes.AllCultures)));
+            await CheckFold();
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            return 1;
+        }
+    }
+
+    private static async Task CheckFold()
     {
         const int scalarCount = 0x110000 - 0x800;
         var scalars = new StringBuilder();

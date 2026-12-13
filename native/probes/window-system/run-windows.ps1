@@ -4,27 +4,6 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 . "$PSScriptRoot/windows-loader-witness.ps1"
 
-function Invoke-WithVulkanManifest {
-    param([Microsoft.Win32.RegistryKey]$Key, [string]$RegistryManifest, [scriptblock]$Action)
-    $previous = @{}
-    try {
-        foreach ($name in $Key.GetValueNames()) {
-            $previous[$name] = @{
-                Value = $Key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-                Kind = $Key.GetValueKind($name)
-            }
-            $Key.SetValue($name, 1, [Microsoft.Win32.RegistryValueKind]::DWord)
-        }
-        $Key.SetValue($RegistryManifest, 0, [Microsoft.Win32.RegistryValueKind]::DWord)
-        & $Action
-    } finally {
-        if (-not $previous.ContainsKey($RegistryManifest)) { $Key.DeleteValue($RegistryManifest, $false) }
-        foreach ($name in $previous.Keys) {
-            $Key.SetValue($name, $previous[$name].Value, $previous[$name].Kind)
-        }
-    }
-}
-
 $raw = Join-Path $Root 'wsi/window-system-probe.exe'
 $candidate = Join-Path $Root 'wsi-candidate/window-system-candidate.exe'
 if (-not (Test-Path $raw) -or -not (Test-Path $candidate)) { throw 'The Vulkan probe binaries are missing' }

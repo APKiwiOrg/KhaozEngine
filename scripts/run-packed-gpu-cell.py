@@ -15,6 +15,8 @@ from packed_gpu_assets import (CellRefusal, LIBRARIES, NATIVE, NOTICE_FILE, chec
                                require, resolve_assets, write_restore_config)
 from packed_gpu_receipt import (APP, check_managed_publish, check_native_publish, check_success, check_windows_loader,
                                 missing_witness, provider_for, substituted_image, validation_requested, wrong_provider)
+from packed_gpu_window import PROFILES, check_window_receipt, read_window_receipt
+from packed_gpu_window_launch import window_launch_env
 
 ROOT = Path(__file__).resolve().parents[1]
 SMOKE = ROOT / "native/gpu-smoke"
@@ -36,7 +38,7 @@ def workspace(work, feed):
         (work / name).mkdir(mode=0o700)
 
 
-def prepare_project(work, feed, sdk_version):
+def prepare_project(work, feed, sdk_version, window):
     sources = work / "consumer"
     sources.mkdir()
     for subdir in ("startup", "qualification"):
@@ -48,6 +50,12 @@ def prepare_project(work, feed, sdk_version):
     shaders = project.parent / "shaders"
     shaders.mkdir()
     shutil.copyfile(SMOKE / "startup/shaders/packed-compute.json", shaders / "packed-compute.json")
+    if window:
+        shared = sources / "window-system"
+        shared.mkdir()
+        probes = ROOT / "native/probes/window-system"
+        for folder, name in (("managed-shared", "WindowCapture.cs"), ("managed-metal", "CocoaOwnerClose.cs")):
+            shutil.copyfile(probes / folder / name, shared / name)
     (sources / "global.json").write_text(json.dumps({"sdk": {"version": sdk_version, "rollForward": "disable"}}),
                                          encoding="utf-8")
     config = sources / "NuGet.Config"
@@ -88,13 +96,15 @@ def sdk_run(dotnet, args, project, work, phase):
 
 
 def build_cell(args, work, feed, manifest, packages, digest, dotnet):
-    project, config = prepare_project(work, feed, find_sdk(dotnet, args.sdk_version, work))
+    project, config = prepare_project(work, feed, find_sdk(dotnet, args.sdk_version, work), args.window)
     jit = args.mode == "jit"
     common = [project, "-r", args.rid, "-p:Configuration=Release", f"-p:PublishAot={str(not jit).lower()}",
               f"-p:SelfContained={str(not jit).lower()}", f"-p:UseAppHost={str(not jit).lower()}",
               "-p:KhaozPackedGpuSmoke=true", f"-p:KhaozQualificationVersion={manifest['version']}",
               "-p:ImportDirectoryBuildProps=false", "-p:ImportDirectoryBuildTargets=false",
               "-p:DisableImplicitNuGetFallbackFolder=true"]
+    if args.window:
+        common.append("-p:KhaozPackedGpuWindow=true")
     cache = work / "cache"
     sdk_run(dotnet, ["restore", *common, "--configfile", config, "--no-http-cache", "--packages", cache],
             project, work, "restore")
@@ -147,6 +157,8 @@ def launch(command, scenario, version, work, env):
     with log.open("w", encoding="utf-8") as stream:
         result = subprocess.run([*command, scenario, version, output], cwd=work / "player-cwd", env=env,
                                 stdout=stream, stderr=subprocess.STDOUT, timeout=180)
+    if scenario == "window":
+        return read_window_receipt(output, result.returncode, log), result.returncode
     require(output.is_file(), "PLAYER_RECEIPT", scenario=scenario, exit=result.returncode, log=str(log))
     return read_json(output), result.returncode
 
@@ -156,6 +168,10 @@ def write_json(path, data):
 
 
 def run_cell(args):
+    profile = PROFILES[args.window] if args.window else None
+    if profile:
+        require(args.mode == "jit" and args.rid == profile.rid, "WINDOW_PROFILE",
+                profile=args.window, expected_rid=profile.rid, actual_rid=args.rid, actual_mode=args.mode)
     work, feed = args.work.resolve(), args.feed.resolve()
     workspace(work, feed)
     manifest_path = args.manifest.parent.resolve() / args.manifest.name
@@ -168,8 +184,22 @@ def run_cell(args):
     executable = APP + (".exe" if args.rid == "win-x64" else "")
     command = [runtime_only(dotnet, work), publish / f"{APP}.dll"] if args.mode == "jit" else [publish / executable]
     env = player_launch_env(work, args.rid)
-    requested = validation_requested(args.rid, env)
     version = manifest["version"]
+    if profile:
+        if args.publish_only:
+            write_json(work / "evidence/cell.json", {"rid": args.rid, "mode": args.mode, "profile": args.window,
+                       "result": "published", "command": list(map(str, command)), "native": str(image),
+                       "nativeSha256": digest, "noticesSha256": notices_digest})
+            return
+        session, images = window_launch_env(profile, env, os.environ)
+        write_json(work / "evidence/window-profile.json", {"profile": args.window, "session": session, "vulkan": images})
+        report, exit_code = launch(command, "window", version, work, env)
+        check_window_receipt(report, exit_code, profile, session, images, version, manifest["abi"], image, digest,
+                             work / "evidence/window.log")
+        write_json(work / "evidence/cell.json", {"rid": args.rid, "mode": args.mode, "profile": args.window, "exit": exit_code})
+        return
+
+    requested = validation_requested(args.rid, env)
     report, exit_code = launch(command, "headless", version, work, env)
 
     def verify(receipt):
@@ -195,7 +225,11 @@ def main():
     parser.add_argument("mode", choices=("jit", "aot"))
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--sdk-version")
+    parser.add_argument("--window", choices=PROFILES)
+    parser.add_argument("--publish-only", action="store_true")
     args = parser.parse_args()
+    if args.publish_only and not args.window:
+        parser.error("--publish-only requires a window profile")
     try:
         run_cell(args)
     except CellRefusal as error:
@@ -203,7 +237,10 @@ def main():
     except (AttributeError, BadZipFile, KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         refusal = CellRefusal("CELL_INPUT", detail=str(error))
     else:
-        print(json.dumps({"rid": args.rid, "mode": args.mode, "result": "pass"}))
+        result = {"rid": args.rid, "mode": args.mode, "result": "published" if args.publish_only else "pass"}
+        if args.window:
+            result["profile"] = args.window
+        print(json.dumps(result))
         return 0
     print(json.dumps({**refusal.record(), "rid": args.rid, "mode": args.mode}), file=sys.stderr)
     return 22

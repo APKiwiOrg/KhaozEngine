@@ -7,6 +7,12 @@ import runpy
 GPU_SEGMENTS = {'map-editor', 'render', 'tile-edit', 'world-map-gui'}
 PRODUCT_HOLD = 'ci/product-only'
 GPU_HOLD = 'ci/gpu-by-dispatch'
+DESKTOP_PACKED_WINDOW_JOBS = {
+    'linux-x64': ('ubuntu-26.04', ('linux-x64-x11', 'linux-x64-wayland')),
+    'linux-arm64': ('ubuntu-26.04-arm', ('linux-arm64-x11', 'linux-arm64-wayland')),
+    'win-x64': ('windows-2025', ('win32-lavapipe', 'win32-swiftshader')),
+    'osx-arm64': ('macos-26', ('cocoa',)),
+}
 # GitHub reports the literal display name of a skipped matrix before expansion.
 FULL_PR_NON_TEST_SKIPS = (
     'Terrain format / Scope',
@@ -17,6 +23,11 @@ FULL_PR_NON_TEST_SKIPS = (
     'GPU / desktop-packed',
 )
 UNSHARDED_SUITE_SKIP = 'GPU / ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite'
+
+
+def desktop_packed_window_matrix():
+    return [{'rid': rid, 'runner': runner, 'profiles': ' '.join(profiles)}
+            for rid, (runner, profiles) in DESKTOP_PACKED_WINDOW_JOBS.items()]
 
 
 def full_non_test_skips(event):

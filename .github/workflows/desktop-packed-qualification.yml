@@ -23,6 +23,7 @@ jobs:
       actions: read
     outputs:
       manifest-sha256: ${{ steps.feed.outputs.manifest-sha256 }}
+      window-matrix: ${{ steps.windows.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,6 +33,17 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
+      - name: Scope
+        id: windows
+        shell: bash
+        run: |
+          python3 -B - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import sys
+          sys.path.insert(0, "scripts")
+          from ci_product_pr_routes import desktop_packed_window_matrix
+          print("matrix=" + json.dumps(desktop_packed_window_matrix()))
+          PY
       - name: Produce and identify the qualified desktop feed
         id: feed
         shell: bash
@@ -85,14 +97,27 @@ jobs:
       runner: ubuntu-26.04-arm
       manifest-sha256: ${{ needs.desktop-feed.outputs.manifest-sha256 }}
 
+  gpu-packed-window:
+    needs: desktop-feed
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.desktop-feed.outputs.window-matrix) }}
+    uses: ./.github/workflows/gpu-packed-cell.yml
+    with:
+      rid: ${{ matrix.rid }}
+      runner: ${{ matrix.runner }}
+      window-profiles: ${{ matrix.profiles }}
+      manifest-sha256: ${{ needs.desktop-feed.outputs.manifest-sha256 }}
+
   verdict:
     name: CI passed
-    needs: [desktop-feed, gpu-packed-osx-arm64, gpu-packed-win-x64, gpu-packed-linux-x64, gpu-packed-linux-arm64]
+    needs: [desktop-feed, gpu-packed-osx-arm64, gpu-packed-win-x64, gpu-packed-linux-x64, gpu-packed-linux-arm64, gpu-packed-window]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - name: Require the feed and both modes on all four RIDs
+      - name: Require the feed, headless pairs and window profiles
         shell: bash
         env:
           ROUTES: ${{ toJSON(needs) }}

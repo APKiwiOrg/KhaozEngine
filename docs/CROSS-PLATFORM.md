@@ -907,7 +907,7 @@ assemblies report `KHAOZ_FEED_MISSING_ASSETS`. An output inside the checkout or 
 Dispatch `cross-platform-gpu.yml` with `legs=desktop-packed`, `productCiRunId` and
 `productCiAttempt` from a successful full Product CI dispatch on the same commit.
 `desktop-feed` produces one qualified feed and hands its manifest digest and archives
-to all four GitHub-hosted jobs.
+to every GitHub-hosted headless and window job.
 
 | Job | Runner | GPU profile |
 | --- | --- | --- |
@@ -935,11 +935,41 @@ creation with the typed reason. Each mode also checks the structured results of 
 substituted native image, a missing compute witness and a fresh process with a
 qualification-only mismatch provider registered in the pinned slot. That process
 returns the typed `WrongProvider` reason, pin and both provider identities.
-Per-RID artifacts keep the restore, publish, startup,
-asset and negative receipts. Window qualification has its own profiles.
+Per-RID artifacts keep the restore, publish, startup, asset and negative receipts.
 
 The NativeAOT cells treat trim and AOT diagnostics as errors. The Vulkan and Metal
 candidates use source-generated JSON for their graphics pipeline witnesses in both modes.
+
+#### Packed desktop window profiles
+
+The `gpu-packed-window` matrix in the same dispatch runs seven independent Release
+cells from the same feed and isolated restore. Each window receipt declares
+`framework-dependent-jit`. The Silk.NET window path triggers trim and single-file
+diagnostics in NativeAOT. The SDL3 window provider work tracks removal of that
+dependency. [Window NativeAOT issue](https://github.com/APKiwiOrg/KhaozEngine/issues/2195)
+
+| Profile | Hosted runner | Window system and driver |
+| --- | --- | --- |
+| `linux-x64-x11` and `linux-x64-wayland` | `ubuntu-26.04` | Xlib on Xvfb and Wayland on nested Weston, Mesa lavapipe 26.2.4 |
+| `linux-arm64-x11` and `linux-arm64-wayland` | `ubuntu-26.04-arm` | Xlib on Xvfb and Wayland on nested Weston, Mesa lavapipe 26.2.4 |
+| `win32-lavapipe` and `win32-swiftshader` | `windows-2025` | HWND with Mesa lavapipe 26.2.4 or SwiftShader 5.0.0.1, one ICD per 64-bit registry profile |
+| `cocoa` | `macos-26` arm64 | Silk Cocoa and C++ Metal with API validation |
+
+Each cell opens a real stock `AppWindow` with the exact pinned C++ provider. It clears
+the window to red, resizes it from 320 by 240 to 480 by 360 through
+`AppWindow.Resize`, and clears the resized image to blue. The public capture tap
+checks every RGBA pixel and reports both logical and framebuffer extents, requested
+and effective VSync, and definitive window and device disposal. The checker binds
+the receipt to the launched session, the driver, the authenticated packages and the
+loaded native module. Vulkan also records the selected present mode, accepted queue
+presents and validation errors through close. The Windows loader transcript must
+identify only the selected ICD manifest. The `gpu-packed-window-<rid>` artifacts
+retain each profile's restore, publish, player and checker evidence.
+
+The hosted Cocoa receipt keeps `displayedPresentation` at `pending-physical-witness`.
+It qualifies window creation, rendering, public resize, screenshot pixels,
+VSync configuration and definitive close under API validation. Displayed presentation
+timing requires the separate physical Cocoa check on an owner-visible Mac.
 
 ### Vulkan provider comparison
 

@@ -11,8 +11,8 @@ namespace KhaozEngine.Smoke.GpuStartup;
 internal sealed partial record PackedWindowsVulkan(PackedImage Loader, PackedImage Driver, PackedImage? Validation)
 {
     [SupportedOSPlatform("windows")]
-    internal static PackedWindowsVulkan Read(bool validationArmed) => new(
-        ReadLoaded("vulkan-1.dll"), ReadLoaded("vulkan_lvp.dll"),
+    internal static PackedWindowsVulkan Read(bool validationArmed, string driverName = "vulkan_lvp.dll") => new(
+        ReadLoaded("vulkan-1.dll"), ReadLoaded(driverName),
         validationArmed ? ReadLoaded("VkLayer_khronos_validation.dll") : null);
 
     [SupportedOSPlatform("windows")]

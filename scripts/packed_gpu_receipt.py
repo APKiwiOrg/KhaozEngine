@@ -42,8 +42,10 @@ def check_managed_publish(publish, resolved):
                 check_hash(path, asset["sha256"], "MANAGED_HASH")
 
 
-def check_provider(report, rid):
+def check_provider(report, rid, *, window=False):
     pin, backend, api, provider, device = provider_for(rid)
+    if window:
+        device = {"Metal": "CppMetalWindowDevice", "Vulkan": "CppGpuWindowDevice"}[api]
     started = report.get("started") or {}
     expected = {
         "pin": pin, "backend": backend, "selectionSource": "EnvironmentOverride",
@@ -59,11 +61,21 @@ def check_provider(report, rid):
 
 
 def check_success(report, exit_code, rid, mode, version, abi, image, digest, validation_requested):
-    require(exit_code == 0, "PLAYER_EXIT", actual=exit_code, refusal=report.get("refusal"))
-    require(report.get("schema") == 1, "RECEIPT_SCHEMA", actual=report.get("schema"))
-    started = check_provider(report, rid)
+    started = check_startup(report, exit_code, rid)
     require(report.get("refusal") is None and started["windowKind"] is None and started["windowingAssembly"] is None,
             "STARTUP_PROFILE", rid=rid)
+    runtime = check_runtime(report, rid, mode, version)
+    check_stage(started, rid, version, abi, image, digest)
+    check_features(started, runtime.get("gpu"), rid, validation_requested)
+
+
+def check_startup(report, exit_code, rid, *, window=False):
+    require(exit_code == 0, "PLAYER_EXIT", actual=exit_code, refusal=report.get("refusal"))
+    require(report.get("schema") == 1, "RECEIPT_SCHEMA", actual=report.get("schema"))
+    return check_provider(report, rid, window=window)
+
+
+def check_runtime(report, rid, mode, version):
     runtime = report["packed"]
     architecture = {"arm64": "Arm64", "x64": "X64"}[rid.rsplit("-", 1)[1]]
     runtime_mode = "JIT" if mode == "jit" else "NativeAOT"
@@ -72,24 +84,29 @@ def check_success(report, exit_code, rid, mode, version, abi, image, digest, val
             "PLAYER_MODE", expected=runtime_mode, architecture=architecture, actual=report["runtimeMode"],
             actual_architecture=runtime["architecture"])
     require(runtime["packageVersion"] == version, "PACKAGE_VERSION", expected=version, actual=runtime["packageVersion"])
-    check_assemblies(started, rid, version)
+    return runtime
+
+
+def check_stage(started, rid, version, abi, image, digest, *, window=False):
+    check_assemblies(started, rid, version, window=window)
     native = started["nativeModule"]
     require(Path(native["path"]) == image, "NATIVE_PATH", expected=str(image), actual=native["path"])
     require(native["sha256"] == digest, "NATIVE_HASH", path=native["path"], expected=digest, actual=native["sha256"])
     require(native["runtimeIdentifier"] == rid and native["actualAbi"] == native["expectedAbi"] == abi,
             "NATIVE_IDENTITY", expected_abi=abi, expected_rid=rid, actual=native)
-    check_features(started, runtime.get("gpu"), rid, validation_requested)
 
 
-def check_assemblies(started, rid, version):
+def check_assemblies(started, rid, version, *, window=False):
     _, _, api, _, _ = provider_for(rid)
     expected = {
         "provider": f"KhaozEngine.Gpu.{api}", "device": f"KhaozEngine.Gpu.{api}",
         "gpuAssembly": "KhaozEngine.Gpu", "nativeAssembly": "KhaozEngine.Native",
         "qualificationAssembly": APP,
     }
+    if window:
+        expected["windowingAssembly"] = "KhaozEngine.Windowing"
     for key, name in expected.items():
-        identity = started[key]["assembly"]
+        identity = (started.get(key) or {}).get("assembly") or ""
         prefix = f"{name}, Version={version}.0," if key != "qualificationAssembly" else f"{name},"
         require(identity.startswith(prefix), "ASSEMBLY_IDENTITY", assembly=key, expected=prefix, actual=identity)
 

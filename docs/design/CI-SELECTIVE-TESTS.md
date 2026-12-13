@@ -384,12 +384,13 @@ refresh the run history before using a prior verdict and reject incomplete or ch
 
 ## Dispatch-only GPU qualification
 
-Product CI calls the ordinary GPU matrix for pull requests. The hosted headless Vulkan and
-packed Metal qualification routes run only through their own `cross-platform-gpu.yml` dispatch
-selections. The full PR verdict allows each of their skipped caller jobs by display name through
+Product CI calls the ordinary GPU matrix for pull requests. The dedicated hosted qualification
+routes run through their own `cross-platform-gpu.yml` dispatch selections. This includes
+`desktop-packed`, whose headless and window jobs share one authenticated feed. The full PR
+verdict allows each skipped caller job by display name through
 `FULL_PR_NON_TEST_SKIPS`. The Product CI tooling fixture checks that this list covers every
 dispatch-only caller job. Route inputs and receipts are documented in the
-[cross-platform guide](../CROSS-PLATFORM.md#dedicated-hosted-headless-qualification).
+[cross-platform guide](../CROSS-PLATFORM.md#packed-desktop-gpu-cells).
 
 ## As implemented
 

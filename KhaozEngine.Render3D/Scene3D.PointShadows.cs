@@ -70,6 +70,7 @@ namespace KhaozEngine.Render3D
         {
             RestorePointShadowBoundaryResolution();
             PointShadowedLights = 0;
+            _pointTransientDemandThisFrame = 0;
             int frame = ++_pointShadowFrame;
             BeginFoliagePointShadowFrame();
             PointShadowSettings settings = Post.Quality.Shadows.PointShadows;

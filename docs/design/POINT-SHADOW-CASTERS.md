@@ -75,10 +75,14 @@ poses without a quality knob.
 
 ## Resource lifecycle
 
-Allocation and receiver rebinding happen at `Scene3D.Begin`, outside an open command list. First demand records
-the exact row count for the next boundary. Capacity grows to the observed high-water demand, capped by live base
-rows. It does not shrink within a compatible base layout. A smaller live transient atlas serves a deterministic
-subset during growth while affected moving-rigid rows use complete-base fallback.
+Allocation and receiver rebinding happen at `Scene3D.Begin`, outside an open command list. Each recorded
+frame replaces the transient demand, including zero when no light requests a map. Skipping a render keeps
+the previous demand so an unchanged refused layout stays latched. Disabling point shadows clears demand
+at `Begin` even if that frame never renders.
+
+Capacity grows to the observed high-water demand, capped by live base rows. It does not shrink within a
+compatible base layout. A smaller live transient atlas serves a deterministic subset during growth while
+affected moving-rigid rows use complete-base fallback.
 
 Growth and reshaping preserve both live bindings on failure. A lower resolved base row count releases
 oversized storage even under allocation pressure. A usable smaller base takes the white transient default

@@ -50,11 +50,11 @@ namespace KhaozEngine.Render3D
         /// </summary>
         public PointShadowResolution ResolvedPointShadows => _resolvedPointShadows;
 
-        /// <summary>Record this frame's transient row demand for the next frame boundary.</summary>
+        /// <summary>Keep the last recorded demand across enabled boundaries that skip rendering.</summary>
         internal void RecordPointShadowTransientDemand(int requiredRows)
         {
             if (requiredRows < 0) throw new ArgumentOutOfRangeException(nameof(requiredRows));
-            _pointShadowTransientDemandRows = Math.Max(_pointShadowTransientDemandRows, requiredRows);
+            _pointShadowTransientDemandRows = requiredRows;
         }
 
         /// <summary>
@@ -111,8 +111,6 @@ namespace KhaozEngine.Render3D
 
         void ApplyManagedPointShadowLayout(PointShadowSettings settings)
         {
-            int transientDemand = _pointShadowTransientDemandRows;
-            _pointShadowTransientDemandRows = 0;
             if (!settings.Enabled)
             {
                 ReleasePointShadows();
@@ -127,6 +125,7 @@ namespace KhaozEngine.Render3D
 
             PointShadowLayout layout = ResolvePointShadowLayout(settings, _pointShadowStaticRequests);
             bool replaceBase = _pointShadowAtlas?.MatchesLayout(layout.FaceResolution, layout.Rows) != true;
+            int transientDemand = _pointShadowTransientDemandRows;
             int transientRows = replaceBase && transientDemand == 0
                 ? 0 : Math.Min(layout.Rows, Math.Max(PointShadowTransientRows, transientDemand));
             var wanted = new PointShadowAtlasPair(layout, transientRows);

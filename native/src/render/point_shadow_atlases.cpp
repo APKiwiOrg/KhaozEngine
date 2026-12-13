@@ -73,12 +73,12 @@ void point_shadow_atlas::abandon() noexcept {
 khaoz_render_point_shadow_layout point_shadow_atlases::configure(renderer_state& renderer, frame_pipeline_cache& cache,
                                                                  const khaoz_render_point_shadow_settings& settings,
                                                                  point_shadow_history& history) {
-    const auto demand = std::exchange(history.transient_demand, 0);
     reported_ = {};
     if (settings.enabled == 0) {
         disable(renderer, history);
     } else if (base_ || history.layout_pending) {
-        apply_layout({renderer, cache, history}, wanted_shape(settings, history.static_requests), demand);
+        apply_layout({renderer, cache, history}, wanted_shape(settings, history.static_requests),
+                     history.transient_demand);
     }
     if (base_) {
         reported_.face_resolution = base_->shape.resolution;
@@ -219,6 +219,7 @@ khaoz_render_point_shadow_failure point_shadow_atlases::replace(const boundary& 
 void point_shadow_atlases::disable(renderer_state& renderer, point_shadow_history& history) {
     history.layout_pending = false;
     history.static_requests = 0;
+    history.transient_demand = 0;
     rejected_.reset();
     refused_face_rows_ = 0;
     if (!base_)

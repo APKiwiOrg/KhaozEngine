@@ -847,7 +847,9 @@ order and hold the offset and count for indices in submission order. A cluster a
 stores header 255 and uses the full light list. Empty queues skip both uploads and disable the grid.
 
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
-a frame to adopt the previous successful record's demand. The first request lights without a map.
+a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
+until the next record, including a record with zero demand. Disabling clears it immediately.
+The first request lights without a map.
 At the next boundary the base atlas reserves keyed static rows and a dynamic budget. Point shadow
 rows are drawn after the directional pass and before cluster and light uploads. Static casters keep
 cached base rows. Moving rigid casters use transient rows or the complete-base fallback. The atlas

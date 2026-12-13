@@ -193,6 +193,7 @@ public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
     [InlineData("shrink_transient")]
     [InlineData("shrink_base")]
     [InlineData("reshape_transient")]
+    [InlineData("skipped_reshape")]
     [InlineData("resize_reserve")]
     [InlineData("transient_mixed")]
     public void RefusedPointShadowBoundariesMatchManaged(string scenario)
@@ -203,7 +204,8 @@ public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
         using var target = device.Factory.CreateFramebuffer(null, texture);
         var reference = new Queue<(ulong Digest, byte[] Pixels)>();
         bool resize = scenario is "resize_dynamic" or "resize_warm" or "resize_static";
-        bool threeRows = resize || scenario is "skipped_disable" or "reshape_transient" or "transient_mixed";
+        bool skippedReshape = scenario == "skipped_reshape";
+        bool threeRows = resize || skippedReshape || scenario is "skipped_disable" or "reshape_transient" or "transient_mixed";
         bool shrink = scenario is "shrink_transient" or "shrink_base";
         bool comparePixels = threeRows || shrink || scenario == "resize_reserve";
         nint library = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
@@ -241,13 +243,13 @@ public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
             bool first = scenario is "first_buffer" or "first_descriptor";
             bool dynamic = scenario == "resize_buffer";
 
-            Assert.False(Capture().Layout.Enabled);
+            Assert.False(Capture(moving: skippedReshape).Layout.Enabled);
             byte[]? unshadowed = first || scenario == "default_pair"
                 ? GpuReadback.ToRgba(device, texture, W, H) : null;
             if (!first)
             {
                 bool warmTwoRows = scenario is "default_pair" or "resize_warm";
-                Assert.Equal(warmTwoRows ? 2 : 1, Capture(addDynamic: warmTwoRows).ShadowedLights);
+                Assert.Equal(warmTwoRows ? 2 : 1, Capture(addDynamic: warmTwoRows, moving: skippedReshape).ShadowedLights);
             }
 
             if (resize)
@@ -328,18 +330,32 @@ public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
                 return [reduced, repeat, restored];
             }
 
-            if (scenario == "reshape_transient")
+            if (scenario == "reshape_transient" || skippedReshape)
             {
                 Capture(moving: true);
                 var live = Capture(moving: true);
                 Assert.Equal(1, live.Layout.TransientAtlasRows);
-                Request(128);
+                var changed = budget.Clone();
+                changed.FaceResolution = 128;
+                if (skippedReshape) changed.MaxStaticRebuildsPerFrame = 0;
+                scene.RequestPointShadowSettings(changed);
                 control(FailThirdImageCreation);
+                if (skippedReshape)
+                {
+                    scene.Begin();
+                    var skipped = scene.ResolvedPointShadows;
+                    Assert.Equal((64, 3, 1, true), (skipped.FaceResolution, skipped.MaxShadowedLights,
+                        skipped.TransientAtlasRows, skipped.Degraded));
+                    Assert.Single(logger.Errors);
+                }
                 var retained = Capture(moving: true);
-                Assert.True(retained.Layout.Degraded);
+                Assert.Equal((64, 3, 1, true), (retained.Layout.FaceResolution, retained.Layout.MaxShadowedLights,
+                    retained.Layout.TransientAtlasRows, retained.Layout.Degraded));
                 Assert.Equal(live.Layout.TotalAtlasBytes, retained.Layout.TotalAtlasBytes);
-                Assert.Equal(1, retained.ShadowedLights);
-                Assert.Equal(retained, Capture(moving: true));
+                Assert.Equal((1, 6), (retained.ShadowedLights, retained.FaceDraws));
+                var repeat = Capture(moving: true, atBegin: retained.Layout);
+                Assert.Equal(retained, repeat);
+                Assert.Equal((1, 6), (repeat.ShadowedLights, repeat.FaceDraws));
                 Assert.Single(logger.Errors);
                 Capture();
                 var reshaped = Capture();

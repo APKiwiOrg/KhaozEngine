@@ -83,16 +83,16 @@ internal sealed class PackedWindowFrames(AppWindow window)
             || _framebuffer.Width != frame.Width || _framebuffer.Height != frame.Height
             || !_source.SwapchainCopyable) return;
 
-        var (effective, present) = ReadPresentation();
-        if (effective != initial || present?.Mode == uint.MaxValue) return;
+        var (applied, present) = ReadPresentation();
+        if (applied != initial || present?.Mode == uint.MaxValue) return;
         bool requested = window.PresentMode == PresentMode.Vsync;
         _capture.Phase = initial ? "initial" : "resized";
-        _capture.Vsync = effective;
+        _capture.Vsync = applied;
         _recording = new(frame.LogicalWidth, frame.LogicalHeight, frame.Width, frame.Height, requested,
-            effective, present, Screenshot: null);
+            applied, present, Screenshot: null);
     }
 
-    unsafe (bool Effective, PackedVulkanPresent? Present) ReadPresentation()
+    unsafe (bool Applied, PackedVulkanPresent? Present) ReadPresentation()
     {
         if (window.GpuDevice is CppMetalWindowDevice metal)
             return (HasVsync(metal.ReadPresentation().flags), null);
@@ -106,7 +106,7 @@ internal sealed class PackedWindowFrames(AppWindow window)
 }
 
 internal sealed record PackedWindowFrame(int LogicalWidth, int LogicalHeight, int FramebufferWidth, int FramebufferHeight,
-    bool RequestedVsync, bool EffectiveVsync, PackedVulkanPresent? Present, CapturedPixels? Screenshot);
+    bool RequestedVsync, bool AppliedVsync, PackedVulkanPresent? Present, CapturedPixels? Screenshot);
 
 internal sealed record PackedVulkanPresent(uint Mode, uint[] SupportedModes, ulong Generation, ulong AttemptsBefore,
     ulong? AttemptsAfter = null, int? DriverResult = null);

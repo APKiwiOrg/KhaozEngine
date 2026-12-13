@@ -106,6 +106,14 @@ jobs:
         run: |
           native/probes/window-system/setup-windows.ps1 "$env:RUNNER_TEMP/wsi-dependencies" |
             Tee-Object -FilePath "$env:RUNNER_TEMP/packed-provisioning.log"
+      - name: Build
+        if: inputs.window-profiles != '' && runner.os == 'Windows'
+        shell: pwsh
+        run: native/probes/window-system/build-windows-witness.ps1 "$env:RUNNER_TEMP/wsi"
+      - name: 'Test: Windows Vulkan witness and registry fixtures'
+        if: inputs.window-profiles != '' && runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/tests/packed-gpu-win32.test.ps1
       - name: 'Test: Linux packaged X11 and Wayland'
         if: inputs.window-profiles != '' && runner.os == 'Linux'
         shell: bash
@@ -128,6 +136,7 @@ jobs:
           path: |
             ${{ env.KE_PACKED_WORK }}/*/evidence/
             ${{ env.KE_PACKED_WORK }}/*-loader.json
+            ${{ env.KE_PACKED_WORK }}/*-loader-witness.log
             ${{ runner.temp }}/packed-provisioning.log
             TestResults/profile.json
             TestResults/provisioning.log

@@ -26,6 +26,10 @@ PROFILES = {
     "win32-swiftshader": WindowProfile("win-x64", "Win32", 10, "swiftshader"),
     "cocoa": WindowProfile("osx-arm64", "Cocoa"),
 }
+VULKAN_SURFACE = 0x01
+VULKAN_PLATFORM_SURFACES = {"Win32": 0x02, "X11": 0x04, "Wayland": 0x08}
+VULKAN_SYNC_VALIDATION = 0x10
+VULKAN_PRESENT_FENCES = (0x10, 0x20)
 
 
 def read_window_receipt(path, exit_code, log):
@@ -82,8 +86,21 @@ def check_window_driver(started, window, windows_vulkan, profile, images):
             and vulkan.get("adapterKey", "").startswith("uuid:") and vulkan.get("driver")
             and presentation.get("driverId") == profile.driver_id and presentation.get("driverUuid"),
             "ADAPTER_IDENTITY", expected_driver=profile.driver_id, adapter=adapter)
+    check_vulkan_presentation(presentation, profile.kind)
     observed = windows_vulkan if profile.kind == "Win32" else window.get("linuxVulkan")
     require(observed == images, "VULKAN_PROFILE", expected=images, actual=observed)
+
+
+def check_vulkan_presentation(presentation, kind):
+    instance = presentation.get("instanceFeatures")
+    surface = VULKAN_SURFACE | VULKAN_PLATFORM_SURFACES[kind]
+    surface_mask = VULKAN_SURFACE | sum(VULKAN_PLATFORM_SURFACES.values())
+    require(type(instance) is int and instance & surface_mask == surface, "VULKAN_SURFACE",
+            kind=kind, expected=surface, actual=instance)
+    require(instance & VULKAN_SYNC_VALIDATION, "VULKAN_SYNC_VALIDATION", actual=instance)
+    device = presentation.get("deviceFeatures")
+    require(type(device) is int and device & sum(VULKAN_PRESENT_FENCES) in VULKAN_PRESENT_FENCES,
+            "VULKAN_PRESENT_FENCE", actual=device)
 
 
 def check_window_validation(validation, profile, log):
@@ -106,8 +123,8 @@ def check_window_frame(frame, profile, phase, extent, vsync, rgba):
             and 0 < width <= 8192 and 0 < height <= 8192
             and (profile.kind == "Cocoa" or (width, height) == extent),
             "WINDOW_RESIZE", phase=phase, expected=extent, actual=logical, framebuffer=[width, height])
-    require(frame.get("requestedVsync") is vsync and frame.get("effectiveVsync") is vsync,
-            "WINDOW_VSYNC", phase=phase, expected=vsync, actual=frame.get("effectiveVsync"))
+    require(frame.get("requestedVsync") is vsync and frame.get("appliedVsync") is vsync,
+            "WINDOW_VSYNC", phase=phase, expected=vsync, actual=frame.get("appliedVsync"))
 
     pixels = frame.get("screenshot") or {}
     expected_digest = hashlib.sha256(bytes.fromhex(rgba) * width * height).hexdigest()

@@ -958,13 +958,18 @@ dependency. [Window NativeAOT issue](https://github.com/APKiwiOrg/KhaozEngine/is
 Each cell opens a real stock `AppWindow` with the exact pinned C++ provider. It clears
 the window to red, resizes it from 320 by 240 to 480 by 360 through
 `AppWindow.Resize`, and clears the resized image to blue. The public capture tap
-checks every RGBA pixel and reports both logical and framebuffer extents, requested
-and effective VSync, and definitive window and device disposal. The checker binds
+checks every RGBA pixel and reports both logical and framebuffer extents, the requested
+and applied VSync settings, and definitive window and device disposal. The checker binds
 the receipt to the launched session, the driver, the authenticated packages and the
-loaded native module. Vulkan also records the selected present mode, accepted queue
-presents and validation errors through close. The Windows loader transcript must
-identify only the selected ICD manifest. The `gpu-packed-window-<rid>` artifacts
-retain each profile's restore, publish, player and checker evidence.
+loaded native module. Vulkan reports the selected present mode separately. An
+Immediate request falls back to FIFO when the surface offers only FIFO. The
+receipt requires the requested native surface, synchronization validation, one
+maintenance present-fence extension, accepted queue presents and zero validation
+errors through close. For each Windows ICD, the loader witness must prove device
+creation and the validation layer's manifest and module inside the same registry
+scope as the player. The player's separate loader log must identify only the
+selected ICD manifest. The `gpu-packed-window-<rid>` artifacts retain each profile's
+restore, publish, player, loader witness and checker evidence.
 
 The hosted Cocoa receipt keeps `displayedPresentation` at `pending-physical-witness`.
 It qualifies window creation, rendering, public resize, screenshot pixels,

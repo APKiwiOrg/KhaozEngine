@@ -9,12 +9,14 @@ function Get-ManifestLibrary {
 function Invoke-WithVulkanManifest {
     param([Microsoft.Win32.RegistryKey]$Key, [string]$RegistryManifest, [scriptblock]$Action)
     $previous = @{}
+    foreach ($name in $Key.GetValueNames()) {
+        $previous[$name] = @{
+            Value = $Key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            Kind = $Key.GetValueKind($name)
+        }
+    }
     try {
-        foreach ($name in $Key.GetValueNames()) {
-            $previous[$name] = @{
-                Value = $Key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-                Kind = $Key.GetValueKind($name)
-            }
+        foreach ($name in $previous.Keys) {
             $Key.SetValue($name, 1, [Microsoft.Win32.RegistryValueKind]::DWord)
         }
         $Key.SetValue($RegistryManifest, 0, [Microsoft.Win32.RegistryValueKind]::DWord)

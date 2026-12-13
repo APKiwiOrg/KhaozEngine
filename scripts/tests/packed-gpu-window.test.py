@@ -28,18 +28,30 @@ class WindowReceiptTests(unittest.TestCase):
     def fixture(self, profile_name):
         profile = PROFILES[profile_name]
         metal = profile.kind == "Cocoa"
+        windows = profile.kind == "Win32"
+        swiftshader = profile_name == "win32-swiftshader"
         selector = "metal-native" if metal else "vulkan-native"
         api = "Metal" if metal else "Vulkan"
         backend = api + "Native"
         device = "CppMetalWindowDevice" if metal else "CppGpuWindowDevice"
-        image = self.root / ("libkhaoz_native.dylib" if metal else "libkhaoz_native.so")
-        session = dict(launch="fresh-launch", sessionId=22, sessionType=None if metal else "x11",
-                       display=None if metal else ":99", waylandDisplay=None, waylandRuntime=None, waylandSocket=None,
-                       icdManifest=None if metal else str(self.root / "lvp_icd.json"))
+        image = self.root / {"Cocoa": "libkhaoz_native.dylib", "Win32": "khaoz_native.dll"}.get(
+            profile.kind, "libkhaoz_native.so")
+        session_type = {"X11": "x11", "Wayland": "wayland"}.get(profile.kind)
+        manifest_name = "swiftshader.json" if swiftshader else "lvp_icd.json"
+        session = dict(launch="fresh-launch", sessionId=22, sessionType=session_type,
+                       display=":99" if session_type == "x11" else None,
+                       waylandDisplay=None, waylandRuntime=None, waylandSocket=None,
+                       icdManifest=None if metal else str(self.root / manifest_name))
+        if session_type == "wayland":
+            session.update(waylandDisplay="ke-wsi", waylandRuntime=str(self.root), waylandSocket=str(self.root / "ke-wsi"))
+        driver_name = "SwiftShader" if swiftshader else "llvmpipe"
+        extension = "dll" if windows else "so"
         images = {} if metal else {
-            role: {"path": str(self.root / f"{role}.so"), "sha256": fill * 64}
-            for role, fill in (("loader", "b"), ("driver", "c"), ("validation", "d"))
+            role: {"path": str(self.root / f"{name}.{extension}"), "sha256": fill * 64}
+            for role, name, fill in (("loader", "vulkan", "b"), ("driver", driver_name, "e" if swiftshader else "c"),
+                                     ("validation", "validation", "d"))
         }
+        instance_features = {"Cocoa": None, "Win32": 0x13, "X11": 0x15, "Wayland": 0x19}[profile.kind]
 
         def assembly(name):
             return {"assembly": f"{name}, Version={VERSION}.0, Culture=neutral, PublicKeyToken=null"}
@@ -54,10 +66,13 @@ class WindowReceiptTests(unittest.TestCase):
             "windowingAssembly": assembly("KhaozEngine.Windowing"),
             "nativeModule": {"path": str(image), "sha256": DIGEST, "runtimeIdentifier": profile.rid,
                              "actualAbi": 29, "expectedAbi": 29},
-            "adapter": {"nativeBackend": backend, "name": "Apple GPU" if metal else "llvmpipe",
+            "adapter": {"nativeBackend": backend, "name": "Apple GPU" if metal else driver_name,
                         "completionFences": True, "software": not metal,
-                        "vulkan": None if metal else {"adapterKey": "uuid:" + "e" * 32, "driver": "Mesa",
-                                                       "presentation": {"driverId": 13, "driverUuid": "f" * 32}}},
+                        "vulkan": None if metal else {"adapterKey": "uuid:" + "e" * 32, "driver": driver_name,
+                                                       "presentation": {"driverId": 10 if swiftshader else 13,
+                                                                        "driverUuid": "f" * 32,
+                                                                        "instanceFeatures": instance_features,
+                                                                        "deviceFeatures": 0x1f}}},
             "validation": {"apiRequested": True, "apiArmed": True, "errorCount": None if metal else 0,
                            "deviceClass": "MTLDebugDevice" if metal else None},
         }
@@ -68,7 +83,7 @@ class WindowReceiptTests(unittest.TestCase):
             pixels = width * height * scale * scale
             frames.append({"logicalWidth": width, "logicalHeight": height,
                            "framebufferWidth": width * scale, "framebufferHeight": height * scale,
-                           "requestedVsync": vsync, "effectiveVsync": vsync,
+                           "requestedVsync": vsync, "appliedVsync": vsync,
                            "present": None if metal else {"mode": 2 if vsync else 1, "supportedModes": [1, 2],
                                                           "generation": index + 1, "attemptsBefore": index,
                                                           "attemptsAfter": index + 1, "driverResult": 0},
@@ -77,11 +92,12 @@ class WindowReceiptTests(unittest.TestCase):
                                           "digest": hashlib.sha256(bytes.fromhex(rgba) * pixels).hexdigest()}})
 
         window = {"mode": "framework-dependent-jit", "session": deepcopy(session), "frames": frames,
-                  "windowClosed": True, "deviceClosed": True, "linuxVulkan": deepcopy(images) if not metal else None,
+                  "windowClosed": True, "deviceClosed": True, "linuxVulkan": deepcopy(images) if session_type else None,
                   "metalRegistryId": 5 if metal else None, "metalAppleFamily": 7 if metal else None,
                   "displayedPresentation": "pending-physical-witness" if metal else "queue-accepted"}
-        runtime = {"packageVersion": VERSION, "architecture": "Arm64" if metal else "X64", "os": "Fixture OS",
-                   "dynamicCodeSupported": True, "disposed": True, "window": window, "windowsVulkan": None}
+        runtime = {"packageVersion": VERSION, "architecture": "Arm64" if profile.rid.endswith("arm64") else "X64",
+                   "os": "Fixture OS", "dynamicCodeSupported": True, "disposed": True, "window": window,
+                   "windowsVulkan": deepcopy(images) if windows else None}
         return {"schema": 1, "pin": selector, "backend": backend, "runtimeMode": "JIT", "started": started,
                 "packed": runtime}, (profile, session, images, VERSION, 29, image, DIGEST, self.log)
 
@@ -136,6 +152,47 @@ class WindowReceiptTests(unittest.TestCase):
             (("packed", "window", "linuxVulkan", "driver", "sha256"), "f" * 64),
         ))
 
+    def test_windows_profiles_require_their_own_software_adapter_and_module(self):
+        for name, other, crossed_driver in (("win32-lavapipe", "win32-swiftshader", 10),
+                                             ("win32-swiftshader", "win32-lavapipe", 13)):
+            with self.subTest(profile=name):
+                crossed, _ = self.fixture(other)
+                self.assert_refuses_changes("WINDOW_SESSION", (
+                    (("packed", "window", "session", "icdManifest"), crossed["packed"]["window"]["session"]["icdManifest"]),
+                ), name)
+                self.assert_refuses_changes("ADAPTER_IDENTITY", (
+                    (("started", "adapter", "vulkan", "presentation", "driverId"), crossed_driver),
+                    (("started", "adapter", "software"), False),
+                ), name)
+                self.assert_refuses_changes("VULKAN_PROFILE", (
+                    (("packed", "windowsVulkan", "driver"), crossed["packed"]["windowsVulkan"]["driver"]),
+                    (("packed", "windowsVulkan", "driver", "sha256"), "f" * 64),
+                ), name)
+
+    def test_native_surface_matches_wayland_session(self):
+        field = ("started", "adapter", "vulkan", "presentation", "instanceFeatures")
+        self.assert_refuses_changes("VULKAN_SURFACE", ((field, 0x15), (field, 0x18)), "linux-x64-wayland")
+
+    def test_vulkan_requires_synchronization_validation(self):
+        field = ("started", "adapter", "vulkan", "presentation", "instanceFeatures")
+        self.assert_refuses_changes("VULKAN_SYNC_VALIDATION", ((field, 0x09),), "linux-x64-wayland")
+
+    def test_vulkan_requires_one_maintenance_present_fence(self):
+        field = ("started", "adapter", "vulkan", "presentation", "deviceFeatures")
+        self.assert_refuses_changes("VULKAN_PRESENT_FENCE", ((field, 0x0f), (field, 0x3f)), "linux-x64-wayland")
+        receipt, expected = self.fixture("linux-x64-wayland")
+        receipt["started"]["adapter"]["vulkan"]["presentation"]["deviceFeatures"] = 0x2f
+        check_window_receipt(receipt, 0, *expected)
+
+    def test_vulkan_mode_can_fall_back_to_fifo_with_immediate_requested(self):
+        for supported, initial_mode, resized_mode in (([2], 2, 2), ([1, 2, 3], 3, 1), ([0, 2], 2, 0)):
+            with self.subTest(supported=supported):
+                receipt, expected = self.fixture("linux-x64-x11")
+                frames = receipt["packed"]["window"]["frames"]
+                for frame, mode in zip(frames, (initial_mode, resized_mode), strict=True):
+                    frame["present"].update(supportedModes=supported, mode=mode)
+                check_window_receipt(receipt, 0, *expected)
+
     def test_native_image_path_and_bytes(self):
         for reason, field, value in (("NATIVE_PATH", "path", str(self.root / "other.so")),
                                      ("NATIVE_HASH", "sha256", "f" * 64)):
@@ -159,7 +216,7 @@ class WindowReceiptTests(unittest.TestCase):
     def test_resize_vsync_and_exact_screenshot(self):
         frame = ("packed", "window", "frames", 1)
         self.assert_refuses_changes("WINDOW_RESIZE", ((frame + ("logicalWidth",), 320),))
-        self.assert_refuses_changes("WINDOW_VSYNC", ((frame + ("effectiveVsync",), True),))
+        self.assert_refuses_changes("WINDOW_VSYNC", ((frame + ("appliedVsync",), True),))
         self.assert_refuses_changes("WINDOW_SCREENSHOT", ((frame + ("screenshot", "digest"), "f" * 64),))
         self.assert_refuses_changes("WINDOW_PRESENT", ((frame + ("present", "driverResult"), -1),))
 

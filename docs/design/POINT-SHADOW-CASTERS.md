@@ -84,12 +84,16 @@ Capacity grows to the observed high-water demand, capped by live base rows. It d
 compatible base layout. A smaller live transient atlas serves a deterministic subset during growth while
 affected moving-rigid rows use complete-base fallback.
 
-Growth and reshaping preserve both live bindings on failure. A lower resolved base row count releases
-oversized storage even under allocation pressure. A usable smaller base takes the white transient default
-if transient storage fails. If the smaller base is unavailable, the scene tries to bind both defaults.
-Old storage retires only after the receivers switch. The refusal latches until the requested base or
-transient shape changes. No receiver samples a disposed texture. `ResolvedPointShadows` reports base,
-transient and total live storage and degradation.
+The managed renderer prepares both atlases, the pass and face storage before switching receivers. Old
+storage retires only after the receivers switch so their sets always reference live textures. The base pass
+reserves face slots for a base draw and a transient draw per row because light submission follows `Begin`.
+The first write after a layout change uses the usual geometric upload size when possible. If that allocation
+fails, the reserved ring takes over with a whole-buffer upload, so a new atlas remains usable even if a frame
+skipped recording between allocation and first use. Transient growth stages its compact face reservation
+separately. Superseded reservations retire with the outgoing resources.
+
+See [point shadow atlas refusals](../../KhaozEngine.Render3D/README.md#point-shadow-atlas-refusals)
+for the public fallback, retry and reporting policy.
 
 ## Diagnostics
 

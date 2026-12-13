@@ -44,6 +44,7 @@ class point_shadow_atlases {
     bool ensure_faces(uint32_t rows);
     [[nodiscard]] const auto& recorded_layout() const noexcept { return recorded_; }
     [[nodiscard]] bool face_status_changed() const noexcept { return face_status_changed_; }
+    void publish_face_status() noexcept { face_failure_.log_pending = false; }
     void abandon() noexcept;
 
   private:
@@ -66,6 +67,11 @@ class point_shadow_atlases {
         uint32_t statics{};
     };
 
+    struct face_growth_refusal {
+        uint32_t rows{};
+        bool log_pending{};
+    };
+
     void report(refusal failure, bool log) noexcept;
     void apply_layout(const boundary& next, point_shadow_atlas_shape wanted, uint32_t demand);
     khaoz_render_point_shadow_failure replace(const boundary& next, layout_request wanted, bool replace_base);
@@ -80,7 +86,7 @@ class point_shadow_atlases {
     std::optional<refusal> rejected_;
     bool default_binding_refused_{};
     khaoz_render_point_shadow_layout reported_{};
-    uint32_t refused_face_rows_{};
+    face_growth_refusal face_failure_;
     bool face_status_changed_{};
     khaoz_render_point_shadow_layout recorded_{};
 };

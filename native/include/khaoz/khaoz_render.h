@@ -804,6 +804,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_
 /* Atmosphere LUTs return packed RGBA16F rows only when atmosphere was enabled in the last successful record. */
 /* Submit that list before requesting the texels. Texel copies require a live device. The size query and */
 /* capacity check use the recorded metadata and can run after device loss or teardown. */
+/* Device refusals during texel copies set renderer, device and the requested kind in descriptor_value. */
+/* DEVICE_UNAVAILABLE covers a device lost during the readback. */
 /* FRAME_NOT_RECORDED takes precedence over RECORDED_DIAGNOSTICS_KIND. Both leave size zero. */
 /* These and RECORDED_DIAGNOSTICS_CAPACITY set renderer, device and the requested kind in descriptor_value. */
 /* A capacity refusal returns the required size and sets expected and actual to required and supplied bytes. */
@@ -848,6 +850,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_begin_point_shadows(khaoz_rendere
 
 /* Synchronous diagnostics read between frames. Copies the atlas as tightly packed R32Float rows. */
 /* Zero capacity with a null destination queries the byte count. A missing atlas has size zero. */
+/* Size and capacity checks use metadata, including after device loss or teardown. Texel copies require a live */
+/* device. DEVICE_UNAVAILABLE covers a device lost during the readback. Device and capacity refusals set */
+/* renderer, device and the requested atlas selector in descriptor_value. A capacity refusal returns the */
+/* required size and sets expected and actual to the required and supplied byte counts. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_point_shadow_atlas(khaoz_renderer_token renderer, void* destination,
                                                                        uint32_t capacity, uint32_t* size,
                                                                        uint32_t transient,

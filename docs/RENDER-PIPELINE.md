@@ -689,23 +689,9 @@ allocating its colour pair or binding the Fine resolve and update passes. See th
 [Fine colour store](design/TEMPORAL-RESOLVE.md#fine-colour-store) for the retry conditions. Each quality
 feature defines which request changes allow a retry.
 
-Point shadows prepare both atlases, the pass and face storage before switching receivers. The base pass
-reserves enough faces for one base and one transient draw per row because light submission follows
-`Begin`. The first write after each layout change uses the usual geometric upload size when possible.
-If that allocation fails, the reserved ring takes over with a whole-buffer upload. This keeps a new
-atlas usable even if a frame skipped recording between allocation and first use.
-
-If growth or a resolution-only change fails, both live bindings and all cached maps survive. A lower
-resolved base row count releases oversized storage. If transient storage fails, the smaller base
-binds with the white transient default and reports degradation. If the smaller base cannot be built
-or bound, the scene tries to bind both defaults before retiring the old pair. A failed default bind
-keeps the referenced textures alive. Changing either requested shape allows a retry.
-
-Transient growth stages its compact face reservation separately. Superseded reservations retire with
-the outgoing resources. Once the layout has rendered, a refused increase in scheduled rows defers
-new writes and keeps cached base maps. Changing the row count allows a retry. Disabling shadows clears
-this growth refusal at `Begin` even if the default receiver bind fails and the frame never records.
-The failed default pair stays latched until a different pair is attempted.
+See [point shadow atlas refusals](../KhaozEngine.Render3D/README.md#point-shadow-atlas-refusals)
+for the fallback and retry policy, and [point shadow resource lifecycle](design/POINT-SHADOW-CASTERS.md#resource-lifecycle)
+for how atlas and face storage are staged.
 
 Effect and decal replacements and required model pipelines reach device readiness before publication.
 Direct3D 11 can defer native creation, so this check keeps a usable set bound until its replacements are

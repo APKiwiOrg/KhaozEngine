@@ -884,7 +884,8 @@ transient default. If the smaller base cannot be built or bound, the pass tries 
 before releasing the oversized pair. A different requested pair allows a retry.
 If later work cannot grow the ring on an established layout, recording keeps
 the cached base maps and publishes the refusal in
-`KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT`.
+`KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT`. Its `log_refusal` flag is set in the first successful
+record to report the new refusal, even when another pass refused the frame that first encountered it.
 
 `khaoz_render_copy_packed_image` is a diagnostic on the creating thread. It copies one CPU image
 from the last successful prepare. Pass a null destination and zero capacity to query its size.
@@ -903,6 +904,9 @@ report the submitted count, stored or accepted references, overflow count, proje
 range. The prepared point image kinds expose the record bytes and padded cluster prefix.
 The recorded point shadow diagnostics expose the workload, face ring and receiver lanes. The synchronous
 `khaoz_render_copy_point_shadow_atlas` diagnostic reads initialized texels from either atlas between frames.
+For both the atlas and the recorded atmosphere LUTs, size queries and short-buffer checks use metadata,
+including after device loss or teardown. Texel reads require a live device. A loss during readback returns
+`DEVICE_UNAVAILABLE` with the renderer, device and requested atlas selector or LUT kind.
 
 The internal graphics interface in `src/render/gfx` records through the public GPU ABI in-process.
 Use the host's recording thread and keep its borrowed device, command and target tokens live

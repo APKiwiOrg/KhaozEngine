@@ -438,6 +438,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedPointAtlasReplacementKeepsTheLiveRowsAndPixels(resolution: 96)",
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses(resolution: 64)",
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "PointAtlasReadbackReportsDeviceLossAndPreservesMetadata(resolution: 64)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.RefusedPointShadowBoundariesMatchManaged"
                 f'(scenario: "{scenario}")'

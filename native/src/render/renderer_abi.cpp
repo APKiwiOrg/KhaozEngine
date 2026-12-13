@@ -208,19 +208,16 @@ khaoz_status validate_device(khaoz_gpu_handle device, khaoz_render_refusal* refu
     return refuse(refusal, KHAOZ_ERROR_FAULTED, details, "The renderer's GPU device is unavailable");
 }
 
-khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::render::recorded_lut& lut,
-                               khaoz::render::recorded_diagnostics_copy output, khaoz_render_refusal& details) {
+khaoz_status copy_recorded_texture(khaoz::render::recorded_diagnostics_copy output, khaoz_render_refusal& details,
+                                   const auto& read_pixels) {
     details.descriptor_value = output.kind;
-    if (lut.texture.id() == 0)
-        return KHAOZ_OK;
-    output.size = lut.description.width * lut.description.height * 8U;
     if (output.destination == nullptr && output.capacity == 0)
         return KHAOZ_OK;
     if (output.destination == nullptr || output.capacity < output.size) {
         details.reason = KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY;
         details.expected = output.size;
         details.actual = output.destination == nullptr ? 0 : output.capacity;
-        khaoz::abi::set_last_error("The atmosphere LUT destination is too small");
+        khaoz::abi::set_last_error("The recorded texture destination is too small");
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
     }
 
@@ -231,19 +228,27 @@ khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::rend
     };
     if (const auto status = check_device(); status != KHAOZ_OK)
         return status;
-    namespace gfx = khaoz::render::gfx;
     try {
-        const auto pixels = gfx::read_rgba(gpu, lut.texture, lut.description);
+        const auto pixels = read_pixels();
         std::memcpy(output.destination, pixels.data(), pixels.size());
         return KHAOZ_OK;
-    } catch (const gfx::error& failure) {
+    } catch (const khaoz::render::gfx::error& failure) {
         if (const auto status = check_device(); status != KHAOZ_OK)
             return status;
         details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
         details.descriptor_value = failure.refusal.reason;
-        khaoz::abi::set_last_error("The GPU refused atmosphere LUT readback");
+        khaoz::abi::set_last_error("The GPU refused recorded texture readback");
         return failure.status;
     }
+}
+
+khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::render::recorded_lut& lut,
+                               khaoz::render::recorded_diagnostics_copy output, khaoz_render_refusal& details) {
+    if (lut.texture.id() == 0)
+        return KHAOZ_OK;
+    output.size = lut.description.width * lut.description.height * 8U;
+    return copy_recorded_texture(output, details,
+                                 [&] { return khaoz::render::gfx::read_rgba(gpu, lut.texture, lut.description); });
 }
 
 khaoz_status with_program_owner(khaoz_renderer_token renderer, khaoz_render_program_refusal* refusal,
@@ -607,8 +612,6 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_point_shadow_atlas(khaoz_renderer_toke
         if (size != nullptr)
             *size = 0;
         return registry().with_owner(renderer, refusal, [&](auto& entry) -> khaoz_status {
-            if (const auto status = validate_device(entry.device, refusal, renderer); status != KHAOZ_OK)
-                return status;
             khaoz_render_refusal details{};
             details.renderer = renderer;
             details.device = entry.device;
@@ -622,27 +625,15 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_point_shadow_atlas(khaoz_renderer_toke
             if (atlas == nullptr || !atlas->cleared)
                 return KHAOZ_OK;
             *size = atlas->width() * atlas->height() * 4U;
-            if (destination == nullptr && capacity == 0)
-                return KHAOZ_OK;
-            if (destination == nullptr || capacity < *size) {
-                details.reason = KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY;
-                details.expected = *size;
-                details.actual = destination == nullptr ? 0 : capacity;
-                return refuse(refusal, KHAOZ_ERROR_INSUFFICIENT_CAPACITY, details,
-                              "The point shadow atlas destination is too short");
-            }
             namespace gfx = khaoz::render::gfx;
-            try {
-                const auto pixels = gfx::read_r32(
+            const auto status = copy_recorded_texture({destination, capacity, transient, *size}, details, [&] {
+                return gfx::read_r32(
                     entry.state->gpu, atlas->color.borrow(),
                     {atlas->width(), atlas->height(), gfx::pixel_format::r32_float, gfx::texture_usage::render_target});
-                std::memcpy(destination, pixels.data(), pixels.size());
-                return KHAOZ_OK;
-            } catch (const gfx::error& failure) {
-                details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
-                details.descriptor_value = failure.refusal.reason;
-                return refuse(refusal, failure.status, details, "The GPU refused point shadow atlas readback");
-            }
+            });
+            if (status != KHAOZ_OK && refusal != nullptr)
+                *refusal = details;
+            return status;
         });
     });
 }

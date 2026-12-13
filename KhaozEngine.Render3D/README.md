@@ -803,11 +803,22 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   frame boundary, keeps high-water capacity within a compatible base layout, and never exceeds its base row count.
   Receiver hard and soft taps compare the nearer of the base and transient depths. An unassigned transient row
   takes the original base-only sampling path.
-  `Scene3D.ResolvedPointShadows` reports live `BaseAtlasBytes`, `TransientAtlasRows`, `TransientAtlasBytes` and
-  `TotalAtlasBytes` beside the live layout and any degradation. If growth or a resolution-only change fails,
-  the previous pair stays bound. When the base row count falls, a refused transient allocation leaves the
-  smaller base bound with the white transient default. If the smaller base is unusable, binding both
-  defaults releases the oversized pair. Read `Scene3D.PointShadowedLights`, or `PointShadowedLights`/`PointStaticRebuilds`/
+  <a id="point-shadow-atlas-refusals"></a>
+  `Scene3D.ResolvedPointShadows` reports the live base layout in `Enabled`, `FaceResolution` and `MaxShadowedLights`.
+  `BaseAtlasBytes`, `TransientAtlasRows`, `TransientAtlasBytes` and `TotalAtlasBytes` describe the allocated
+  colour and depth storage, including any retained transient capacity. `Degraded` and `Reason` report a refusal.
+  If growth or a resolution-only change fails, the live layout or the initial white fallback stays bound,
+  preserving any cached maps. When the base row count falls, a refused transient allocation leaves the smaller
+  base bound with zero transient rows and the white transient default. If the smaller base cannot be built or
+  bound, the oversized pair is released once both defaults bind. A change to either requested shape allows a retry.
+  On an established layout, a refused increase in scheduled face rows defers writes and keeps cached base maps
+  available. A different scheduled row count allows a retry. The scene logs each new refusal once. For a native
+  frame-face refusal, the log arrives with the first successfully recorded frame that reports it.
+  Disabling clears the face growth refusal at the next frame boundary, even if the frame skips recording.
+  The same boundary stops sampling and releases both atlases when the defaults bind. If that bind is refused,
+  the textures stay allocated to keep the receiver sets valid. The bind refusal stays latched until a different
+  pair is attempted.
+  Read `Scene3D.PointShadowedLights`, or `PointShadowedLights`/`PointStaticRebuilds`/
   `PointDynamicRenders`/`PointTransientDemand`/`PointTransientRowsRendered`/
   `PointDynamicSkinnedDrawCalls`/`PointStaticTransientSkinnedDrawCalls`/`PointFaceDrawCalls`/`PointSlotsInUse` on
   `ShadowPassDiagnostics`. `PointStaticRebuilds` counts ordinary budgeted base rebuilds only.

@@ -4,11 +4,14 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Native.Interop.khaoz_render_diagnostic_kind;
+using static KhaozEngine.Native.Interop.khaoz_render_reason;
+using static KhaozEngine.Native.Interop.khaoz_status_code;
 using static KhaozEngine.Tests.Gpu.AlphaCutoutShadowGpuTests;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -17,6 +20,7 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("VulkanFixture", "Required")]
 public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
 {
+    private const byte LoseNextSubmit = 0;
     private const byte FailNextImageCreation = 75;
     private const byte FailNextBufferCreation = 76;
     private const byte FailNextDescriptorAllocation = 106;
@@ -175,6 +179,156 @@ public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
                 scene.RenderInternal(commands, W, H, target);
             device.Submit(commands);
             return GpuReadback.ToRgba(device, texture, W, H);
+        }
+    }
+
+    [NativeRendererFaultTheory]
+    [InlineData(64)]
+    public void FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses(int resolution)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
+        using var texture = device.Factory.CreateTexture(NativeShadowAssetAbiTests.TargetDescription);
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        var budget = new PointShadowSettings
+        {
+            FaceResolution = resolution, MaxShadowedLights = 2, MaxDynamicLightsPerFrame = 0,
+        };
+        var settings = new ShadowSettings { Mode = ShadowMode.Off, PointShadows = budget };
+        var logger = new RecordingLogger();
+        using var scene = new Scene3D(device, target.Outputs, settings, logger, renderer: RendererKind.Native);
+        PointShadowScene.Setup(scene);
+        scene.Post.Background = BackgroundMode.Solid;
+        scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+        var fixture = new PointShadowScene.Frame(scene, scene.LoadMesh(MeshPrimitives.Plane(40f, 40f)),
+            scene.LoadMesh(MeshPrimitives.Box()));
+        Record();
+        Record();
+        Assert.Equal(1, scene.PointShadowedLights);
+        Assert.Empty(logger.Errors);
+
+        nint library = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
+        try
+        {
+            var control = Marshal.GetDelegateForFunctionPointer<Control>(
+                NativeLibrary.GetExport(library, "gpu_fixture_control"));
+            scene.Post.Background = BackgroundMode.Sky;
+            Record(secondStatic: true, faults: () =>
+            {
+                control(FailNextBufferCreation);
+                control(FailNextDescriptorAllocation);
+            });
+            Assert.Empty(logger.Errors);
+
+            Record(secondStatic: true);
+            Assert.True(scene.ResolvedPointShadows.Degraded);
+            Assert.Single(logger.Errors);
+            Record(secondStatic: true);
+            Assert.True(scene.ResolvedPointShadows.Degraded);
+            Assert.Single(logger.Errors);
+        }
+        finally
+        {
+            NativeLibrary.Free(library);
+        }
+        NativeShadowAssetAbiTests.CheckValidation(device);
+
+        void Record(bool secondStatic = false, Action? faults = null)
+        {
+            scene.Begin();
+            fixture.DrawFloor();
+            fixture.DrawWall(secondStatic ? 1f : 0f);
+            fixture.AddLight(new Vector3(0, 2, 0), Color.White, 12f, PointShadowScene.Intensity, LightShadow.Static(101));
+            if (secondStatic)
+                fixture.AddLight(new Vector3(0, 2, -3), Color.White, 12f, PointShadowScene.Intensity, LightShadow.Static(102));
+            scene.PrepareFrame(W, H);
+            using var commands = device.Factory.CreateCommandList();
+            using (GpuRecording.Open(device, commands, nameof(FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses)))
+            {
+                faults?.Invoke();
+                bool recorded = scene.TryRecordNativeFrame(commands, W, H, target, out var failure);
+                if (faults is not null)
+                {
+                    Assert.False(recorded);
+                    Assert.Equal(NativeRendererRefusal.RecordGpuFailure, failure.ToException().Reason);
+                    return;
+                }
+                Assert.True(recorded);
+            }
+            device.Submit(commands);
+        }
+    }
+
+    [NativeRendererFaultTheory]
+    [InlineData(64)]
+    public unsafe void PointAtlasReadbackReportsDeviceLossAndPreservesMetadata(int resolution)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        var device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
+        Assert.True(device.ValidationState.Armed);
+        ulong deviceToken = device.Handle;
+        using var texture = device.Factory.CreateTexture(NativeShadowAssetAbiTests.TargetDescription);
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        var budget = new PointShadowSettings { FaceResolution = resolution, MaxShadowedLights = 2 };
+        var settings = new ShadowSettings { Mode = ShadowMode.Off, PointShadows = budget };
+        using var scene = new Scene3D(device, target.Outputs, settings, renderer: RendererKind.Native);
+        PointShadowScene.Setup(scene);
+        scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+        var fixture = new PointShadowScene.Frame(scene, scene.LoadMesh(MeshPrimitives.Plane(40f, 40f)),
+            scene.LoadMesh(MeshPrimitives.Box()));
+        using var commands = device.Factory.CreateCommandList();
+        Record();
+        Record();
+        device.WaitForIdle();
+        float[] atlas = scene.ReadNativePointShadowAtlas(transient: false);
+        Assert.NotEmpty(atlas);
+        uint bytes = (uint)atlas.Length * sizeof(float);
+        ulong rendererToken = scene.NativeRendererTokenForTests;
+
+        nint library = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
+        try
+        {
+            var control = Marshal.GetDelegateForFunctionPointer<Control>(
+                NativeLibrary.GetExport(library, "gpu_fixture_control"));
+            control(LoseNextSubmit);
+            var loss = Assert.Throws<NativeRendererException>(() => scene.ReadNativePointShadowAtlas(transient: false));
+            Assert.Equal(NativeRendererRefusal.DeviceUnavailable, loss.Reason);
+            Assert.Equal((uint)KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE, loss.NativeReasonCode);
+            Assert.Equal((int)KHAOZ_ERROR_FAULTED, loss.NativeStatus);
+            Assert.Equal(deviceToken, loss.DeviceToken);
+            Assert.Equal(rendererToken, loss.RendererToken);
+
+            uint size;
+            khaoz_render_refusal refusal;
+            Assert.Equal((int)KHAOZ_OK, KhaozNative.khaoz_render_copy_point_shadow_atlas(
+                rendererToken, null, 0, &size, 0, &refusal));
+            Assert.Equal(bytes, size);
+            byte destination;
+            Assert.Equal((int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY, KhaozNative.khaoz_render_copy_point_shadow_atlas(
+                rendererToken, &destination, 1, &size, 0, &refusal));
+            Assert.Equal(bytes, size);
+            Assert.Equal((uint)KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY, refusal.reason);
+            Assert.Equal((ulong)bytes, refusal.expected);
+            Assert.Equal(1ul, refusal.actual);
+            Assert.Equal(deviceToken, refusal.device);
+            Assert.Equal(rendererToken, refusal.renderer);
+        }
+        finally
+        {
+            NativeLibrary.Free(library);
+            device.Dispose();
+        }
+
+        void Record()
+        {
+            scene.Begin();
+            fixture.DrawFloor();
+            fixture.DrawWall();
+            fixture.AddLight(new Vector3(0, 2, 0), Color.White, 12f, PointShadowScene.Intensity, LightShadow.Static(101));
+            scene.PrepareFrame(W, H);
+            using (GpuRecording.Open(device, commands, nameof(PointAtlasReadbackReportsDeviceLossAndPreservesMetadata)))
+                scene.RenderInternal(commands, W, H, target);
+            device.Submit(commands);
         }
     }
 
@@ -395,7 +549,6 @@ public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
                 var transientRefused = Capture(moving: true);
                 Assert.True(transientRefused.Layout.Degraded);
                 Assert.Equal(0, transientRefused.Layout.TransientAtlasRows);
-                Assert.Contains("transient point-shadow atlas", transientRefused.Layout.Reason);
 
                 Request(64, enabled: false);
                 var released = Capture();

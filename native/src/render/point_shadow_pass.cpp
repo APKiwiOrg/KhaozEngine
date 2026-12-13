@@ -172,6 +172,7 @@ void point_shadow_pass::record_atlas_rows(pass_context& context) {
 
 void point_shadow_pass::publish() noexcept {
     history_ = schedule_.history();
+    atlases_.publish_face_status();
     if (!schedule_.rows().empty()) {
         atlases_.faces().publish();
         if (auto* base = atlases_.get(false))

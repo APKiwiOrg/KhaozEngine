@@ -551,7 +551,7 @@ REQUIRED = {
             for scenario in ("resize_buffer", "first_buffer", "first_descriptor", "layout_reason", "default_pair",
                              "transient_faces", "base_frame_faces", "resize_dynamic", "resize_warm",
                              "resize_static", "skipped_disable", "shrink_transient", "resize_reserve",
-                             "transient_mixed")
+                             "transient_mixed", "shrink_base", "reshape_transient")
         ),
     },
     "managed-gpu-render-packet": {

@@ -853,12 +853,15 @@ rows are drawn after the directional pass and before cluster and light uploads. 
 cached base rows. Moving rigid casters use transient rows or the complete-base fallback. The atlas
 pair is installed through bindings 9 and 10 after its receiver sets are ready. A new base layout
 also needs the face pipelines, uniform buffer and dynamic set before it can replace the live layout.
-A refusal preserves the live layout or the initial white fallback. The boundary returns the live
-and refused dimensions, the refusal cause and whether to log a newly refused shape.
+If growth or a resolution-only change fails, the live layout or the initial white fallback stays bound.
+The boundary returns the live and refused dimensions, the refusal cause and whether to log a newly
+refused shape.
 The pass reserves a full pair of face rows per base row before publication. If the first write
 cannot allocate its usual smaller ring, it can still draw every scheduled row with that reserve.
-A failed transient replacement also rejects any associated base replacement. A different requested
-pair allows a retry. If later work cannot grow the ring on an established layout, recording keeps
+When the base row count drops, a transient refusal leaves the smaller base bound with the white
+transient default. If the smaller base cannot be built or bound, the pass tries to bind both defaults
+before releasing the oversized pair. A different requested pair allows a retry.
+If later work cannot grow the ring on an established layout, recording keeps
 the cached base maps and publishes the refusal in
 `KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT`.
 

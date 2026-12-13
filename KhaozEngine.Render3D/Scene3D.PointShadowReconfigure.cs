@@ -158,7 +158,7 @@ namespace KhaozEngine.Render3D
 
         static string TransientRefusalReason(PointShadowLayout requested, string cause) =>
             $"transient point-shadow atlas at {requested.FaceResolution} by {requested.Rows} refused ({cause}). "
-            + "Retaining the live atlas pair or its white defaults.";
+            + "Using the live base with its available transient atlas or the white default.";
 
         void PublishResolvedPointShadows(bool enabled, bool degraded, string? reason)
         {
@@ -170,6 +170,7 @@ namespace KhaozEngine.Render3D
         void AttemptPointShadowLayout(PointShadowAtlasPair wanted, bool replaceBase)
         {
             var layout = wanted.Base;
+            bool shrinking = layout.Rows < PointShadowRows;
             using var rollback = new ResourceConstruction(_gd.WaitForIdle);
             PointShadowReplacement? replacement = null;
             if (replaceBase)
@@ -177,6 +178,7 @@ namespace KhaozEngine.Render3D
                 replacement = BuildPointShadowReplacement(layout.FaceResolution, layout.Rows);
                 if (replacement is null)
                 {
+                    if (shrinking) TryReleasePointShadowAtlases();
                     FailPointShadowLayout(wanted, "the device refused the atlas or its pass");
                     return;
                 }
@@ -186,19 +188,26 @@ namespace KhaozEngine.Render3D
 
             var atlas = replacement?.Atlas ?? _pointShadowAtlas!;
             var renderer = replacement?.Renderer ?? _pointShadows!;
+            using var transientRollback = new ResourceConstruction(_gd.WaitForIdle);
             PointShadowAtlas? transient = null;
+            string? shortfall = null;
             if (wanted.TransientRows > 0)
             {
                 transient = PointShadowAtlas.TryCreate(_gd, layout.FaceResolution, wanted.TransientRows);
                 if (transient is null)
+                    shortfall = "the device refused the atlas";
+                else
                 {
-                    FailPointShadowLayout(wanted, "the device refused the atlas", transient: true);
-                    return;
+                    transientRollback.Own(transient);
+                    if (!renderer.TryReserveTransientFaces(wanted.TransientRows))
+                    {
+                        shortfall = "the device refused face storage";
+                        transient = null;
+                    }
                 }
-                rollback.Own(transient);
-                if (!renderer.TryReserveTransientFaces(wanted.TransientRows))
+                if (shortfall is not null && !shrinking)
                 {
-                    FailPointShadowLayout(wanted, "the device refused face storage", transient: true);
+                    FailPointShadowLayout(wanted, shortfall, transient: true);
                     return;
                 }
             }
@@ -208,12 +217,14 @@ namespace KhaozEngine.Render3D
                 renderer.DiscardPendingFaces();
                 if (replacement is not null) _model.ForgetPointShadowBindFailure(atlas.Texture);
                 if (transient is not null) _model.ForgetPointShadowBindFailure(transient.Texture);
+                if (shrinking) TryReleasePointShadowAtlases();
                 FailPointShadowLayout(wanted, "the receiver sets could not be rebuilt against the atlas",
                     transient: !replaceBase);
                 return;
             }
 
             rollback.Commit();
+            if (transient is not null) transientRollback.Commit();
             renderer.CommitFaceLayout();
             if (replacement is not null)
             {
@@ -225,7 +236,8 @@ namespace KhaozEngine.Render3D
                 _retired.Retire(_pointShadowTransientAtlas);
                 _pointShadowTransientAtlas = transient;
             }
-            PublishResolvedPointShadows(true, false, null);
+            if (shortfall is not null) FailPointShadowLayout(wanted, shortfall, transient: true);
+            else PublishResolvedPointShadows(true, false, null);
         }
 
         void FailPointShadowLayout(PointShadowAtlasPair wanted, string what, bool transient = false)
@@ -286,7 +298,7 @@ namespace KhaozEngine.Render3D
 
             _pointShadows?.ClearFaceGrowthRefusal();
             bool alreadyRefused = _model.DefaultPointShadowBindRefused;
-            if (BindPointShadowAtlasesToReceivers(null, null) == PointShadowBindResult.Failed)
+            if (!TryReleasePointShadowAtlases())
             {
                 // The receivers still hold the atlas, so it cannot be freed. Nothing samples it (the frame path
                 // clears the tail), but the memory stays until a rebind can be built.
@@ -296,10 +308,16 @@ namespace KhaozEngine.Render3D
                 return;
             }
 
+            PublishResolvedPointShadows(false, false, null);
+        }
+
+        bool TryReleasePointShadowAtlases()
+        {
+            if (BindPointShadowAtlasesToReceivers(null, null) == PointShadowBindResult.Failed) return false;
             RetirePointShadows();
             DropPointShadowSlotCache();
             _model.ClearPointShadowUniforms();
-            PublishResolvedPointShadows(false, false, null);
+            return true;
         }
 
         /// <summary>RendererPerfColdLifecycleTests exercises receiver replacement before adopting replacement atlases.</summary>

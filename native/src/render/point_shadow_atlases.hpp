@@ -70,6 +70,7 @@ class point_shadow_atlases {
     void apply_layout(const boundary& next, point_shadow_atlas_shape wanted, uint32_t demand);
     khaoz_render_point_shadow_failure replace(const boundary& next, layout_request wanted, bool replace_base);
     void disable(renderer_state& renderer, point_shadow_history& history);
+    bool try_release(renderer_state& renderer, point_shadow_history& history);
     [[nodiscard]] khaoz_render_point_shadow_layout face_refusal(bool log) const noexcept;
 
     point_shadow_pipelines pipelines_;

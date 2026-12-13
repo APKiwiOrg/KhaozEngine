@@ -191,6 +191,8 @@ public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
     [InlineData("resize_static")]
     [InlineData("skipped_disable")]
     [InlineData("shrink_transient")]
+    [InlineData("shrink_base")]
+    [InlineData("reshape_transient")]
     [InlineData("resize_reserve")]
     [InlineData("transient_mixed")]
     public void RefusedPointShadowBoundariesMatchManaged(string scenario)
@@ -201,8 +203,9 @@ public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
         using var target = device.Factory.CreateFramebuffer(null, texture);
         var reference = new Queue<(ulong Digest, byte[] Pixels)>();
         bool resize = scenario is "resize_dynamic" or "resize_warm" or "resize_static";
-        bool threeRows = resize || scenario is "skipped_disable" or "shrink_transient" or "transient_mixed";
-        bool comparePixels = threeRows || scenario == "resize_reserve";
+        bool threeRows = resize || scenario is "skipped_disable" or "reshape_transient" or "transient_mixed";
+        bool shrink = scenario is "shrink_transient" or "shrink_base";
+        bool comparePixels = threeRows || shrink || scenario == "resize_reserve";
         nint library = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
         try
         {
@@ -224,7 +227,7 @@ public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
             {
                 FaceResolution = 64,
                 MaxShadowedLights = threeRows ? 3 : 2,
-                MaxDynamicLightsPerFrame = scenario == "base_frame_faces" ? 0 : 1,
+                MaxDynamicLightsPerFrame = shrink || scenario == "base_frame_faces" ? 0 : 1,
             };
             var settings = new ShadowSettings { Mode = ShadowMode.Off, PointShadows = budget };
             using var scene = new Scene3D(device, target.Outputs, settings, logger, renderer: renderer);
@@ -286,15 +289,51 @@ public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
                 return [dirty, restored, steady];
             }
 
-            if (scenario == "shrink_transient")
+            if (shrink)
+            {
+                bool transient = scenario == "shrink_transient";
+                if (transient)
+                {
+                    Capture(moving: true, secondStatic: true);
+                    var live = Capture(moving: true);
+                    Assert.Equal(2, live.Layout.TransientAtlasRows);
+                }
+                var smaller = budget.Clone();
+                smaller.MaxShadowedLights = 1;
+                scene.RequestPointShadowSettings(smaller);
+                control(transient ? FailThirdImageCreation : FailNextImageCreation);
+                var reduced = Capture(moving: transient);
+                Assert.True(reduced.Layout.Degraded);
+                Assert.Equal((transient ? 1 : 0, 0),
+                    (reduced.Layout.MaxShadowedLights, reduced.Layout.TransientAtlasRows));
+                Assert.Equal(reduced.Layout.BaseAtlasBytes, reduced.Layout.TotalAtlasBytes);
+                Assert.Equal(transient ? 1 : 0, reduced.ShadowedLights);
+                if (transient)
+                    Assert.Equal(1, scene.LastShadowPassDiagnostics.PointRigidFallbackRowsRendered);
+                var repeat = Capture(moving: transient);
+                Assert.Equal(reduced.Layout, repeat.Layout);
+                Assert.Equal(reduced.ShadowedLights, repeat.ShadowedLights);
+                Assert.Single(logger.Errors);
+                if (transient)
+                {
+                    Capture();
+                    Assert.False(Capture(moving: true).Layout.Degraded);
+                }
+                else
+                    Request(128);
+                var restored = Capture(moving: transient);
+                Assert.False(restored.Layout.Degraded);
+                Assert.Equal(transient ? 1 : 0, restored.Layout.TransientAtlasRows);
+                Assert.Equal(1, restored.ShadowedLights);
+                return [reduced, repeat, restored];
+            }
+
+            if (scenario == "reshape_transient")
             {
                 Capture(moving: true);
                 var live = Capture(moving: true);
                 Assert.Equal(1, live.Layout.TransientAtlasRows);
-                var smaller = budget.Clone();
-                smaller.MaxShadowedLights = 2;
-                smaller.FaceResolution = 128;
-                scene.RequestPointShadowSettings(smaller);
+                Request(128);
                 control(FailThirdImageCreation);
                 var retained = Capture(moving: true);
                 Assert.True(retained.Layout.Degraded);
@@ -303,11 +342,11 @@ public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
                 Assert.Equal(retained, Capture(moving: true));
                 Assert.Single(logger.Errors);
                 Capture();
-                var shrunk = Capture();
-                Assert.False(shrunk.Layout.Degraded);
-                Assert.Equal((128, 2, 0), (shrunk.Layout.FaceResolution, shrunk.Layout.MaxShadowedLights,
-                    shrunk.Layout.TransientAtlasRows));
-                return [retained, shrunk];
+                var reshaped = Capture();
+                Assert.False(reshaped.Layout.Degraded);
+                Assert.Equal((128, 3, 0), (reshaped.Layout.FaceResolution, reshaped.Layout.MaxShadowedLights,
+                    reshaped.Layout.TransientAtlasRows));
+                return [retained, reshaped];
             }
 
             if (scenario == "transient_mixed")

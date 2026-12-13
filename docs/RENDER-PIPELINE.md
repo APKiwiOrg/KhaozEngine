@@ -693,8 +693,13 @@ Point shadows prepare both atlases, the pass and face storage before switching r
 reserves enough faces for one base and one transient draw per row because light submission follows
 `Begin`. The first write after each layout change uses the usual geometric upload size when possible.
 If that allocation fails, the reserved ring takes over with a whole-buffer upload. This keeps a new
-atlas usable even if a frame skipped recording between allocation and first use. A failed layout
-change retains both live bindings and all cached maps until either requested shape changes.
+atlas usable even if a frame skipped recording between allocation and first use.
+
+If growth or a resolution-only change fails, both live bindings and all cached maps survive. A lower
+resolved base row count releases oversized storage. If transient storage fails, the smaller base
+binds with the white transient default and reports degradation. If the smaller base cannot be built
+or bound, the scene tries to bind both defaults before retiring the old pair. A failed default bind
+keeps the referenced textures alive. Changing either requested shape allows a retry.
 
 Transient growth stages its compact face reservation separately. Superseded reservations retire with
 the outgoing resources. Once the layout has rendered, a refused increase in scheduled rows defers
@@ -719,9 +724,9 @@ so the next attempt can select a fresh set. Switching away from ambient diffuse 
 visibility-only output retains the non-ambient sets it can still use.
 
 Cascade and point atlas replacements prepare the pass and receiver bindings before committing the new
-atlas. On refusal the live atlas stays bound. Rollback attempts a device drain before releasing rejected
-images because Vulkan may still have setup commands queued for them. After a successful replacement the
-old atlas and its receiver bindings retire through the scene queue.
+atlas. A refused cascade replacement keeps the live atlas bound. Rollback attempts a device drain
+before releasing rejected images because Vulkan may still have setup commands queued for them. After
+a successful replacement the old atlas and its receiver bindings retire through the scene queue.
 
 Failed constructors and unpublished candidates roll back their owned resources. After a failed setup drain,
 rollback paths with a surviving retirement owner can defer setup resources to its queue. Rollback paths without

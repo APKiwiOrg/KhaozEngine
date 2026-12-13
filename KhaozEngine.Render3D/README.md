@@ -801,9 +801,10 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   Receiver hard and soft taps compare the nearer of the base and transient depths. An unassigned transient row
   takes the original base-only sampling path.
   `Scene3D.ResolvedPointShadows` reports live `BaseAtlasBytes`, `TransientAtlasRows`, `TransientAtlasBytes` and
-  `TotalAtlasBytes` beside the live layout and any degradation. A failed atlas, face storage or receiver
-  allocation preserves the complete previous pair or its white defaults. Even a base shrink waits for its
-  requested transient storage. Read `Scene3D.PointShadowedLights`, or `PointShadowedLights`/`PointStaticRebuilds`/
+  `TotalAtlasBytes` beside the live layout and any degradation. If growth or a resolution-only change fails,
+  the previous pair stays bound. When the base row count falls, a refused transient allocation leaves the
+  smaller base bound with the white transient default. If the smaller base is unusable, binding both
+  defaults releases the oversized pair. Read `Scene3D.PointShadowedLights`, or `PointShadowedLights`/`PointStaticRebuilds`/
   `PointDynamicRenders`/`PointTransientDemand`/`PointTransientRowsRendered`/
   `PointDynamicSkinnedDrawCalls`/`PointStaticTransientSkinnedDrawCalls`/`PointFaceDrawCalls`/`PointSlotsInUse` on
   `ShadowPassDiagnostics`. `PointStaticRebuilds` counts ordinary budgeted base rebuilds only.

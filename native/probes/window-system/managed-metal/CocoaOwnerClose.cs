@@ -21,8 +21,11 @@ internal static class CocoaOwnerClose
                 window.Dispose();
                 return attempts;
             }
-            catch (MetalPresentationException refusal) when (refusal.Reason == MetalPresentationRefusal.CloseInconclusive &&
-                clock.Elapsed < TimeSpan.FromSeconds(10)) { }
+            catch (MetalPresentationException refusal) when (refusal.Reason == MetalPresentationRefusal.CloseInconclusive)
+            {
+                if (clock.Elapsed >= TimeSpan.FromSeconds(10))
+                    throw new TimeoutException("Timed out waiting to finish closing on the AppKit owner.", refusal);
+            }
         }
     }
 }

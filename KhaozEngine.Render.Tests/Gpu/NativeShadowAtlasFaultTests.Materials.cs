@@ -24,25 +24,29 @@ public sealed partial class NativeShadowAtlasFaultTests
         Assert.True(device.Capabilities.SamplerAnisotropy);
         using var texture = device.Factory.CreateTexture(NativeShadowAssetAbiTests.TargetDescription);
         using var target = device.Factory.CreateFramebuffer(null, texture);
-        var logger = new RecordingLogger();
-        using var scene = new Scene3D(device, target.Outputs, shadowReconfigureLogger: logger, renderer: RendererKind.Native);
-        scene.Post.UseSmoothPreset();
-        scene.Post.RenderScale = RenderScale.MatchViewport;
-        scene.Camera.Frame(Vector3.Zero, new Vector3(3, 2, 2));
-        var maps = new Scene3D.SurfaceMaps(default, normal: scene.LoadTexture([160, 120, 245, 255], 1, 1));
-        var first = scene.LoadMesh(MeshPrimitives.Box(), maps);
-        var second = scene.LoadMesh(MeshPrimitives.Box(), maps);
-        byte[] before = Capture();
-        var old = scene.MeshMaterialSetForTests(first);
-        Assert.Equal(16, scene.EffectiveMaterialAnisotropy);
         nint fixture = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
+        delegate* unmanaged[Cdecl]<uint, void> watch = null;
         try
         {
+            watch = (delegate* unmanaged[Cdecl]<uint, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_watch_material_samplers");
+            var take = (delegate* unmanaged[Cdecl]<float*, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_take_material_samplers");
+            watch(1);
+            var logger = new RecordingLogger();
+            using var scene = new Scene3D(device, target.Outputs, shadowReconfigureLogger: logger, renderer: RendererKind.Native);
+            scene.Post.UseSmoothPreset();
+            scene.Post.RenderScale = RenderScale.MatchViewport;
+            scene.Camera.Frame(Vector3.Zero, new Vector3(3, 2, 2));
+            var maps = new Scene3D.SurfaceMaps(default, normal: scene.LoadTexture([160, 120, 245, 255], 1, 1));
+            var first = scene.LoadMesh(MeshPrimitives.Box(), maps);
+            var second = scene.LoadMesh(MeshPrimitives.Box(), maps);
+            byte[] before = Capture(16);
+            var old = scene.MeshMaterialSetForTests(first);
+            Assert.Equal(16, scene.EffectiveMaterialAnisotropy);
             var control = (delegate* unmanaged[Cdecl]<byte, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_control");
             scene.Post.Quality.MaterialAnisotropy = requested;
             // Two managed candidate sets precede the two native sets in the same transaction.
             control(FailFourthDescriptorAllocation);
-            Assert.Equal(before, Capture());
+            Assert.Equal(before, Capture(16));
             var failure = Assert.IsType<NativeRendererException>(scene.MaterialAnisotropyFailure);
             Assert.Equal(NativeRendererRefusal.AssetGpuFailure, failure.Reason);
             Assert.Equal(NativeRendererAssetKind.SamplingRetirement, failure.AssetKind);
@@ -50,38 +54,42 @@ public sealed partial class NativeShadowAtlasFaultTests
             Assert.Equal(16, scene.EffectiveMaterialAnisotropy);
             Assert.Same(old, scene.MeshMaterialSetForTests(first));
             Assert.Single(logger.Errors);
-            Assert.Equal(before, Capture());
+            Assert.Equal(before, Capture(16));
             Assert.Same(failure, scene.MaterialAnisotropyFailure);
             Assert.Same(old, scene.MeshMaterialSetForTests(first));
             Assert.Single(logger.Errors);
             scene.Post.Quality.MaterialAnisotropy = 16;
-            Assert.Equal(before, Capture());
+            Assert.Equal(before, Capture(16));
             Assert.Null(scene.MaterialAnisotropyFailure);
             scene.Post.Quality.MaterialAnisotropy = requested;
-            Capture();
+            Capture(requested);
             Assert.Equal(requested, scene.EffectiveMaterialAnisotropy);
             Assert.NotSame(old, scene.MeshMaterialSetForTests(first));
             Assert.Null(scene.MaterialAnisotropyFailure);
             Assert.Single(logger.Errors);
+
+            byte[] Capture(int expected)
+            {
+                scene.Begin();
+                scene.Draw(first, Matrix4x4.CreateTranslation(-.6f, 0, 0), Color.White);
+                scene.Draw(second, Matrix4x4.CreateTranslation(.6f, 0, 0), Color.White);
+                scene.PrepareFrame(W, H);
+                using var commands = device.Factory.CreateCommandList();
+                using (GpuRecording.Open(device, commands, nameof(RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges)))
+                    scene.RenderInternal(commands, W, H, target);
+                float* observed = stackalloc float[2];
+                take(observed);
+                Assert.Equal(new Vector2(expected), new Vector2(observed[0], observed[1]));
+                device.Submit(commands);
+                return GpuReadback.ToRgba(device, texture, W, H);
+            }
         }
         finally
         {
+            if (watch != null) watch(0);
             NativeLibrary.Free(fixture);
         }
         NativeShadowAssetAbiTests.CheckValidation(device);
-
-        byte[] Capture()
-        {
-            scene.Begin();
-            scene.Draw(first, Matrix4x4.CreateTranslation(-.6f, 0, 0), Color.White);
-            scene.Draw(second, Matrix4x4.CreateTranslation(.6f, 0, 0), Color.White);
-            scene.PrepareFrame(W, H);
-            using var commands = device.Factory.CreateCommandList();
-            using (GpuRecording.Open(device, commands, nameof(RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges)))
-                scene.RenderInternal(commands, W, H, target);
-            device.Submit(commands);
-            return GpuReadback.ToRgba(device, texture, W, H);
-        }
     }
 
     [NativeRendererFaultTheory]

@@ -2,6 +2,7 @@
 #include "gpu/vulkan/loader.hpp"
 #include "gpu_buffer_lifetime_observer.hpp"
 #include "gpu_fixture_control.hpp"
+#include "gpu_material_sampler_observer.hpp"
 #include "gpu_mipmap_observer.hpp"
 #include "gpu_pipeline_executable_profile.hpp"
 #include "gpu_portability_profile.hpp"
@@ -21,6 +22,7 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <set>
 #include <span>
 #include <string_view>
@@ -141,6 +143,7 @@ bool fail_descriptor_free{};
 unsigned descriptors_until_failure{};
 bool observe_image_uploads{};
 std::set<VkImage> uploaded_images;
+std::optional<khaoz::gpu::test::material_sampler_observer> material_samplers;
 bool limit_next_pipeline_descriptors{};
 bool limit_pipeline_descriptors{};
 bool hold_compute_recording{};
@@ -626,6 +629,8 @@ VKAPI_ATTR VkResult VKAPI_CALL free_descriptors(VkDevice device, VkDescriptorPoo
         std::lock_guard lock(control);
         if (std::exchange(fail_descriptor_free, false))
             return VK_ERROR_OUT_OF_HOST_MEMORY;
+        if (material_samplers)
+            material_samplers->release({sets, count});
     }
     return find<PFN_vkFreeDescriptorSets>(device, "vkFreeDescriptorSets")(device, pool, count, sets);
 }
@@ -1105,7 +1110,48 @@ void require_fixture_device(VkDevice device, const char* name) {
 VKAPI_ATTR VkResult VKAPI_CALL create_sampler(VkDevice device, const VkSamplerCreateInfo* desc,
                                               const VkAllocationCallbacks* allocator, VkSampler* result) {
     const auto forwarded = portability.observe_sampler(*desc);
-    return find<PFN_vkCreateSampler>(device, "vkCreateSampler")(device, &forwarded, allocator, result);
+    const auto status = find<PFN_vkCreateSampler>(device, "vkCreateSampler")(device, &forwarded, allocator, result);
+    if (status == VK_SUCCESS) {
+        std::lock_guard lock(control);
+        if (material_samplers)
+            material_samplers->created(*result, forwarded);
+    }
+    return status;
+}
+
+VKAPI_ATTR void VKAPI_CALL update_descriptors(VkDevice device, uint32_t count, const VkWriteDescriptorSet* writes,
+                                              uint32_t copy_count, const VkCopyDescriptorSet* copies) {
+    {
+        std::lock_guard lock(control);
+        if (material_samplers)
+            material_samplers->update({writes, count});
+    }
+    find<PFN_vkUpdateDescriptorSets>(device, "vkUpdateDescriptorSets")(device, count, writes, copy_count, copies);
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Vulkan fixes the set and dynamic offset arguments.
+VKAPI_ATTR void VKAPI_CALL bind_descriptors(VkCommandBuffer command, VkPipelineBindPoint point, VkPipelineLayout layout,
+                                            uint32_t first, uint32_t count, const VkDescriptorSet* sets,
+                                            uint32_t offset_count, const uint32_t* offsets) {
+    if (point == VK_PIPELINE_BIND_POINT_GRAPHICS && first == 0 && count != 0) {
+        std::lock_guard lock(control);
+        if (material_samplers)
+            material_samplers->bind(command, sets[0]);
+    }
+    find<PFN_vkCmdBindDescriptorSets>(held_device, "vkCmdBindDescriptorSets")(command, point, layout, first, count,
+                                                                              sets, offset_count, offsets);
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Vulkan fixes the indexed draw arguments.
+VKAPI_ATTR void VKAPI_CALL draw_indexed(VkCommandBuffer command, uint32_t indices, uint32_t instances,
+                                        uint32_t first_index, int32_t vertex_offset, uint32_t first_instance) {
+    {
+        std::lock_guard lock(control);
+        if (material_samplers)
+            material_samplers->draw(command, first_instance, instances);
+    }
+    find<PFN_vkCmdDrawIndexed>(held_device, "vkCmdDrawIndexed")(command, indices, instances, first_index, vertex_offset,
+                                                                first_instance);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL executable_properties(VkDevice, const VkPipelineInfoKHR* info, uint32_t* count,
@@ -1268,6 +1314,12 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(executable_properties);
     if (executables.enabled() && symbol == "vkGetPipelineExecutableStatisticsKHR")
         return entry_point<PFN_vkVoidFunction>(executable_statistics);
+    if (symbol == "vkUpdateDescriptorSets")
+        return entry_point<PFN_vkVoidFunction>(update_descriptors);
+    if (symbol == "vkCmdBindDescriptorSets")
+        return entry_point<PFN_vkVoidFunction>(bind_descriptors);
+    if (symbol == "vkCmdDrawIndexed")
+        return entry_point<PFN_vkVoidFunction>(draw_indexed);
     if (symbol == "vkAllocateDescriptorSets")
         return entry_point<PFN_vkVoidFunction>(allocate_descriptors);
     if (symbol == "vkFreeDescriptorSets")
@@ -1643,6 +1695,20 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         geometry_observer.armed = true;
         break;
     }
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_watch_material_samplers(uint32_t enabled) {
+    std::lock_guard lock(control);
+    if (enabled != 0)
+        material_samplers.emplace();
+    else
+        material_samplers.reset();
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_take_material_samplers(float* receivers) {
+    std::lock_guard lock(control);
+    const auto values = material_samplers ? material_samplers->take() : std::array<float, 2>{};
+    std::ranges::copy(values, receivers);
 }
 
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_watch_image_uploads(uint32_t begin) {

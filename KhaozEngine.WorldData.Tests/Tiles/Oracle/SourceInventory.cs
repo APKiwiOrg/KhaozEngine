@@ -35,6 +35,10 @@ internal static class SourceInventory
             "784bad6ce37109e13e6a30fa21691a955cf7b94044ff212714323586999f1661"),
         new("native/src/worlddata/math/portable_math.cpp", "26b4c9ce6f51b5c170909d2818af84c531c0d5a0",
             "fdc5c869e34b5dc2d9a5ddc579bb64ce5a3e236d12e52c0be55a4dae49d4262c"),
+        new("KhaozEngine.Serialization/Jsonc.cs", "00248afdb2f4598eb21705432084a235afad6bbc",
+            "f0323d029c6bc6d9e2a4d763ac0cb323e480539b67c1ce8896c900071bf7e499"),
+        new("KhaozEngine.TileWorld/TileWorldLoadOptions.cs", "a50d281ba762fd5654ceb0632c6846f1afcae748",
+            "651b04c749a876267beabe88ac9a2388d5480eb356a0f2e6571e3eb265afc43c"),
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

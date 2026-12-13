@@ -3,5 +3,144 @@
     "step": 2001,
     "name": "minimal-manifest",
     "json": "{\"formatVersion\":1,\"id\":\"minimal\"}"
+  },
+  {
+    "step": 2002,
+    "name": "one-region",
+    "file": "world.json"
+  },
+  {
+    "step": 2003,
+    "name": "case-insensitive-version",
+    "json": "{\"FormatVersion\":1,\"id\":\"case\"}"
+  },
+  {
+    "step": 2004,
+    "name": "jsonc",
+    "json": "{/* world */\"formatVersion\":1, \"id\":\"jsonc\", // trailing comma\n}"
+  },
+  {
+    "step": 2005,
+    "name": "duplicate-exact-version",
+    "json": "{\"formatVersion\":1,\"formatVersion\":1,\"id\":\"duplicate\"}"
+  },
+  {
+    "step": 2006,
+    "name": "duplicate-case-variant-version",
+    "json": "{\"formatVersion\":1,\"FormatVersion\":1,\"id\":\"duplicate\"}"
+  },
+  {
+    "step": 2007,
+    "name": "missing-version",
+    "json": "{\"id\":\"missing-version\"}"
+  },
+  {
+    "step": 2008,
+    "name": "null-version",
+    "json": "{\"formatVersion\":null,\"id\":\"null-version\"}"
+  },
+  {
+    "step": 2009,
+    "name": "noninteger-version",
+    "json": "{\"formatVersion\":1.0,\"id\":\"noninteger-version\"}"
+  },
+  {
+    "step": 2010,
+    "name": "newer-version",
+    "json": "{\"formatVersion\":2,\"id\":\"newer-version\"}"
+  },
+  {
+    "step": 2011,
+    "name": "malformed-json",
+    "json": "{\"formatVersion\":1,\"id\":}"
+  },
+  {
+    "step": 2012,
+    "name": "non-object",
+    "json": "[]"
+  },
+  {
+    "step": 2013,
+    "name": "invalid-plane-count",
+    "json": "{\"formatVersion\":1,\"id\":\"bad-plane\",\"planeCount\":0}"
+  },
+  {
+    "step": 2014,
+    "name": "invalid-size",
+    "json": "{\"formatVersion\":1,\"id\":\"bad-size\",\"tileSize\":-0}"
+  },
+  {
+    "step": 2015,
+    "name": "invalid-id",
+    "json": "{\"formatVersion\":1,\"id\":\"\\u00a0\\u2003\"}"
+  },
+  {
+    "step": 2016,
+    "name": "dto-json-path",
+    "json": "{\"formatVersion\":1,\"id\":\"bad-dto\",\"regions\":[{\"Rx\":false}]}"
+  },
+  {
+    "step": 2017,
+    "name": "nested-duplicates-last-wins",
+    "json": "{\"formatVersion\":1,\"id\":\"nested\",\"regions\":[{\"rx\":1,\"RX\":2,\"rx\":3,\"hash\":null}]}"
+  },
+  {
+    "step": 2018,
+    "name": "nested-duplicate-dto-conversion",
+    "json": "{\"formatVersion\":1,\"id\":\"nested\",\"regions\":[{\"Rx\":false,\"rx\":3}]}"
+  },
+  {
+    "step": 2019,
+    "name": "ascii-member-does-not-fold-long-s",
+    "json": "{\"formatVersion\":1,\"id\":\"case\",\"tileſize\":4}"
+  },
+  {
+    "step": 2020,
+    "name": "utf16-bom",
+    "fileHex": "fffe7b00220066006f0072006d0061007400560065007200730069006f006e0022003a0031002c0022006900640022003a002200630061006600e90022007d00"
+  },
+  {
+    "step": 2021,
+    "name": "null-catalog-and-regions",
+    "json": "{\"formatVersion\":1,\"id\":\"null-lists\",\"catalogPaths\":null,\"regions\":null}"
+  },
+  {
+    "step": 2022,
+    "name": "document-depth-limit",
+    "json": "{\"formatVersion\":1,\"id\":\"too-deep\",\"unknown\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+  },
+  {
+    "step": 2023,
+    "name": "paired-escaped-surrogates",
+    "json": "{\"formatVersion\":1,\"id\":\"\\uD800\\uDC00\"}"
+  },
+  {
+    "step": 2024,
+    "name": "unpaired-escaped-surrogate",
+    "json": "{\"formatVersion\":1,\"id\":\"\\ud800\"}"
+  },
+  {
+    "step": 3001,
+    "name": "migration-after-each-return",
+    "json": "{\"formatVersion\":-1,\"id\":\"before\"}",
+    "migration": 1
+  },
+  {
+    "step": 3002,
+    "name": "missing-migration-step",
+    "json": "{\"formatVersion\":-1,\"id\":\"missing-step\"}",
+    "migration": 2
+  },
+  {
+    "step": 3003,
+    "name": "null-migration-result",
+    "json": "{\"formatVersion\":0,\"id\":\"null-step\"}",
+    "migration": 3
+  },
+  {
+    "step": 3004,
+    "name": "thrown-migration-instance",
+    "json": "{\"formatVersion\":0,\"id\":\"throw-step\"}",
+    "migration": 4
   }
 ]

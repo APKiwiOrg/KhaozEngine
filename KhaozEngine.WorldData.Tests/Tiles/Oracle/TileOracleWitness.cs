@@ -33,20 +33,6 @@ internal static class TileOracleWitness
         ];
     }
 
-    internal static TileRow[] MinimalManifest(in TileCommand input) =>
-    [
-        new(1, TileFieldType.U32, 1),
-        TileRow.String(2, TileFieldType.Utf8, input.ManifestId),
-        TileRow.String(3, TileFieldType.Utf8, ""),
-        TileRow.Float(4, DefaultTileSize),
-        new(5, TileFieldType.I32, DefaultPlaneCount),
-        TileRow.Float(6, DefaultPlaneHeight),
-        new(7, TileFieldType.I64, 1),
-        new(8, TileFieldType.U32, 0),
-        new(9, TileFieldType.U32, 0),
-        new(10, TileFieldType.U32, 0),
-    ];
-
     // BEGIN O EXCERPTS
     public const float DegreesPerRotation = 90f;
 

@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Serialization;
 using System.Text;
 using System.Text.Json;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
@@ -96,6 +97,22 @@ public sealed class TileOracleGeneration
                 liveComparison = new[] { "TileWorldFile.Load", "TileWorldFile.Save" },
                 rerouted = new[] { "HeightAt", "TryDescribe", "LatticePosition", "AnchorPosition", "IsWater", "CanStep" },
             },
+            manifestOracle = new
+            {
+                sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/Jsonc.cs", StringComparison.Ordinal) ||
+                    pin.Path.Contains("/TileWorld", StringComparison.Ordinal) &&
+                    (pin.Path.EndsWith("/TileWorldFile.cs", StringComparison.Ordinal) ||
+                     pin.Path.EndsWith("/TileWorldManifest.cs", StringComparison.Ordinal) ||
+                     pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+                     pin.Path.EndsWith("/TileWorldLoadOptions.cs", StringComparison.Ordinal)))
+                    .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+                substitutions = new[]
+                {
+                    "TileWorldManifest -> Header, TileWorldManifestRegion -> Region, TileWorldManifestMarker -> Marker",
+                    "Lists -> ordered arrays, File.ReadAllText -> StreamReader over raw fixture bytes",
+                    "Registered callbacks -> fixed fixture steps, TileWorldException -> typed rows",
+                },
+            },
             common = common.Select(command => new
             {
                 step = command.Step,
@@ -107,12 +124,13 @@ public sealed class TileOracleGeneration
             {
                 step = command.Step,
                 opcode = (uint)command.Opcode,
-                executingSides = new[] { "managed" },
+                executingSides = TileOracleRunner.PendingSides(command),
+                nativeInput = TileOracleRunner.NativeHeaderInput(command),
                 input = Convert.ToHexStringLower(command.Payload),
                 expected = Convert.ToHexStringLower(Frame(command).Bytes),
             }),
         };
-        string json = JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
+        string json = JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n", DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull }) + "\n";
         Assert.DoesNotContain('\r', json);
         string digests = TileOracleRunner.Digests(common, frames);
         File.WriteAllText(Path.Combine(destination.FullName, "inventory.json"), json);

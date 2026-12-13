@@ -13,3 +13,4 @@ worlddata.TilesRows
 worlddata.TilesHandles
 worlddata.TilesWire
 worlddata.TilesLayout
+worlddata.TilesManifest

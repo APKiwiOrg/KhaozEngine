@@ -210,8 +210,14 @@ public sealed class TileOracleTests
         JsonElement pending = Assert.Single(inventory.RootElement.GetProperty("pending").EnumerateArray(),
             row => row.GetProperty("step").GetUInt32() == command.Step);
         Assert.Equal((uint)command.Opcode, pending.GetProperty("opcode").GetUInt32());
-        Assert.Equal("managed", Assert.Single(pending.GetProperty("executingSides").EnumerateArray()).GetString());
+        Assert.Equal(TileOracleRunner.PendingSides(command),
+            pending.GetProperty("executingSides").EnumerateArray().Select(side => side.GetString()));
         Assert.Equal(command.Payload, Convert.FromHexString(pending.GetProperty("input").GetString()!));
+        string? nativeInput = TileOracleRunner.NativeHeaderInput(command);
+        if (nativeInput is null)
+            Assert.False(pending.TryGetProperty("nativeInput", out _));
+        else
+            Assert.Equal(nativeInput, pending.GetProperty("nativeInput").GetString());
         TileRowFrame expected = TileRowCodec.DecodeFrame(Convert.FromHexString(pending.GetProperty("expected").GetString()!));
         Assert.Null(TileRowCodec.FirstDifference(expected, TileRowCodec.EncodeFrame(command.Step, TileOracleRunner.Evaluate(command))));
     }

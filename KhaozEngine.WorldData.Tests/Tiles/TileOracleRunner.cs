@@ -16,7 +16,7 @@ internal static class TileOracleRunner
     {
         TileOpcode.Protocol => Protocol(input.Payload[0]),
         TileOpcode.W0c => TileOracleWitness.Evaluate(input),
-        TileOpcode.Manifest => TileOracleWitness.MinimalManifest(input),
+        TileOpcode.Manifest or TileOpcode.Migration => ManifestOracle.Evaluate(input),
         _ => throw new InvalidOperationException(),
     };
 
@@ -56,6 +56,23 @@ internal static class TileOracleRunner
             yield return command;
         foreach (TileCommand command in TileFormatParityTests.Cases(root))
             yield return command;
+    }
+
+    internal static string[] PendingSides(TileCommand command) =>
+        HasNativeHeaderInput(command)
+            ? ["managed", "native-header"]
+            : ["managed"];
+
+    internal static bool HasNativeHeaderInput(TileCommand command) =>
+        command.Opcode == TileOpcode.Manifest && command.Step != 2024 || command.Step == 3001;
+
+    internal static string? NativeHeaderInput(TileCommand command)
+    {
+        if (!HasNativeHeaderInput(command))
+            return null;
+        return command.Opcode == TileOpcode.Manifest
+            ? ManifestOracle.Decode(command)
+            : Evaluate(command).Single(field => field.Id == 202).Text;
     }
 
     internal static string FixtureRoot => Path.Combine(AppContext.BaseDirectory, "Fixtures", "tiles");

@@ -27,6 +27,9 @@ internal static class TileOracleDependencies
             {
                 walker.Root(typeof(TileOracleRunner).FullName!, nameof(TileOracleRunner.Evaluate));
                 walker.Root(typeof(TileOracleInput).FullName!, null);
+                walker.Root(typeof(ManifestOracle.Header).FullName!, null);
+                walker.Root(typeof(ManifestOracle.Region).FullName!, null);
+                walker.Root(typeof(ManifestOracle.Marker).FullName!, null);
             }
             else
             {
@@ -132,10 +135,11 @@ internal static class TileOracleDependencies
         {
             if (operation == OpCodes.Jmp || operation == OpCodes.Ldvirtftn)
                 throw new ForbiddenAccess(caller, operation.Name!);
+            ImmutableArray<TypeName> genericArguments = [];
             if (token.Kind == HandleKind.MethodSpecification)
             {
                 MethodSpecification specification = _metadata.GetMethodSpecification((MethodSpecificationHandle)token);
-                _ = specification.DecodeSignature(_types, default);
+                genericArguments = specification.DecodeSignature(_types, default);
                 token = specification.Method;
             }
 
@@ -156,10 +160,17 @@ internal static class TileOracleDependencies
                     bool allowed = AllowedStringReads.Contains(target) ||
                         (operation != OpCodes.Callvirt && AllowedCalls.Contains(target)) ||
                         (operation == OpCodes.Call && IsORecordedMathCall(source, target));
-                    if (signature.GenericParameterCount != 0 || !allowed || !IsAllowedSignatureType(signature.ReturnType) ||
-                        !signature.ParameterTypes.All(IsAllowedSignatureType))
-                        throw new ForbiddenAccess(caller, target);
-                    return;
+                    if (allowed && signature.GenericParameterCount == 0 && IsAllowedSignatureType(signature.ReturnType) &&
+                        signature.ParameterTypes.All(IsAllowedSignatureType))
+                        return;
+                    string sourceType = _types.Name(_metadata, source.GetDeclaringType()).Name;
+                    if (sourceType == typeof(ManifestOracle).FullName && AllowedManifestCall(target, genericArguments))
+                        return;
+                    if ((sourceType == typeof(ManifestOracle.Header).FullName || sourceType == typeof(ManifestOracle.Region).FullName ||
+                        sourceType == typeof(ManifestOracle.Marker).FullName) &&
+                        target == "System.Runtime:System.Object::.ctor()->System.Void")
+                        return;
+                    throw new ForbiddenAccess(caller, target);
                 }
                 local = _metadata.GetTypeDefinition(owner.Definition).GetMethods().SingleOrDefault(handle =>
                 {
@@ -292,6 +303,65 @@ internal static class TileOracleDependencies
         "System.Numerics.Vectors:System.Numerics.Matrix4x4::CreateTranslation(System.Numerics.Vector3)->System.Numerics.Matrix4x4",
         "System.Numerics.Vectors:System.Numerics.Matrix4x4::op_Multiply(System.Numerics.Matrix4x4,System.Numerics.Matrix4x4)->System.Numerics.Matrix4x4",
         "System.Numerics.Vectors:System.Numerics.Matrix4x4::.ctor(System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single,System.Single)->System.Void",
+    };
+
+    private static bool AllowedManifestCall(string target, ImmutableArray<TypeName> arguments)
+    {
+        if (arguments.Length == 0)
+            return ManifestCalls.Contains(target);
+        if (arguments.Length != 1)
+            return false;
+        return target switch
+        {
+            "System.Text.Json:System.Text.Json.Nodes.JsonValue::TryGetValue(!!0&)->System.Boolean<1>" =>
+                arguments[0] == new TypeName("System.Int32"),
+            "System.Text.Json:System.Text.Json.JsonSerializer::Deserialize(System.Text.Json.Nodes.JsonNode,System.Text.Json.JsonSerializerOptions)->!!0<1>" =>
+                arguments[0].Assembly == typeof(ManifestOracle).Assembly.GetName().Name &&
+                arguments[0].Name == typeof(ManifestOracle.Header).FullName,
+            _ => false,
+        };
+    }
+
+    private static readonly HashSet<string> ManifestCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.IO.MemoryStream::.ctor(System.Byte[],System.Int32,System.Int32,System.Boolean)->System.Void",
+        "System.Runtime:System.IO.StreamReader::.ctor(System.IO.Stream,System.Text.Encoding,System.Boolean)->System.Void",
+        "System.Runtime:System.IO.TextReader::ReadToEnd()->System.String",
+        "System.Runtime:System.IDisposable::Dispose()->System.Void",
+        "System.Runtime:System.Text.Encoding::get_UTF8()->System.Text.Encoding",
+        "System.Runtime:System.String::IsNullOrWhiteSpace(System.String)->System.Boolean",
+        "System.Runtime:System.Nullable`1::.ctor(System.Int32)->System.Void",
+        "System.Runtime:System.Nullable`1::.ctor(System.Single)->System.Void",
+        "System.Runtime:System.Nullable`1::.ctor(System.UInt32)->System.Void",
+        "System.Runtime:System.Nullable`1::get_HasValue()->System.Boolean",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Int32",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.UInt32",
+        "System.Runtime:System.Nullable`1::GetValueOrDefault()->System.Single",
+        "System.Runtime:System.Nullable`1::.ctor(System.Text.Json.Nodes.JsonNodeOptions)->System.Void",
+        "System.Text.Json:System.Text.Json.Nodes.JsonNode::Parse(System.String,System.Nullable`1[System.Text.Json.Nodes.JsonNodeOptions],System.Text.Json.JsonDocumentOptions)->System.Text.Json.Nodes.JsonNode",
+        "System.Text.Json:System.Text.Json.Nodes.JsonNodeOptions::set_PropertyNameCaseInsensitive(System.Boolean)->System.Void",
+        "System.Text.Json:System.Text.Json.JsonDocumentOptions::set_CommentHandling(System.Text.Json.JsonCommentHandling)->System.Void",
+        "System.Text.Json:System.Text.Json.JsonDocumentOptions::set_AllowTrailingCommas(System.Boolean)->System.Void",
+        "System.Text.Json:System.Text.Json.Nodes.JsonNode::get_Item(System.String)->System.Text.Json.Nodes.JsonNode",
+        "System.Text.Json:System.Text.Json.Nodes.JsonNode::set_Item(System.String,System.Text.Json.Nodes.JsonNode)->System.Void",
+        "System.Text.Json:System.Text.Json.Nodes.JsonNode::op_Implicit(System.Int32)->System.Text.Json.Nodes.JsonNode",
+        "System.Text.Json:System.Text.Json.Nodes.JsonNode::op_Implicit(System.String)->System.Text.Json.Nodes.JsonNode",
+        "System.Text.Json:System.Text.Json.Nodes.JsonNode::op_Explicit(System.Text.Json.Nodes.JsonNode)->System.Int32",
+        "System.Text.Json:System.Text.Json.Nodes.JsonObject::.ctor(System.Nullable`1[System.Text.Json.Nodes.JsonNodeOptions])->System.Void",
+        "System.Text.Json:System.Text.Json.JsonException::get_Path()->System.String",
+        "System.Text.Json:System.Text.Json.JsonSerializerOptions::.ctor()->System.Void",
+        "System.Text.Json:System.Text.Json.JsonSerializerOptions::set_PropertyNameCaseInsensitive(System.Boolean)->System.Void",
+        "System.Text.Json:System.Text.Json.JsonNamingPolicy::get_CamelCase()->System.Text.Json.JsonNamingPolicy",
+        "System.Text.Json:System.Text.Json.JsonSerializerOptions::set_PropertyNamingPolicy(System.Text.Json.JsonNamingPolicy)->System.Void",
+        "System.Text.Json:System.Text.Json.JsonSerializerOptions::set_ReadCommentHandling(System.Text.Json.JsonCommentHandling)->System.Void",
+        "System.Text.Json:System.Text.Json.JsonSerializerOptions::set_AllowTrailingCommas(System.Boolean)->System.Void",
+        "System.Text.Json:System.Text.Json.JsonSerializerOptions::set_WriteIndented(System.Boolean)->System.Void",
+        "System.Text.Json:System.Text.Json.JsonSerializerOptions::set_NewLine(System.String)->System.Void",
+        "System.Text.Json:System.Text.Json.JsonSerializerOptions::set_DefaultIgnoreCondition(System.Text.Json.Serialization.JsonIgnoreCondition)->System.Void",
+        "System.Text.Json:System.Text.Json.Nodes.JsonNode::ToJsonString(System.Text.Json.JsonSerializerOptions)->System.String",
+        "System.Collections:System.Collections.Generic.List`1::.ctor()->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow)->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[]",
     };
 
     private readonly record struct TypeName(string Name, string Assembly = "", TypeDefinitionHandle Definition = default,

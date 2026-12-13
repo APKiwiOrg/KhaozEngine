@@ -10,7 +10,7 @@ internal enum TileOpcode : uint
     Clearance = 23, Channels = 24,
 }
 
-internal readonly record struct TileCommand(uint Step, TileOpcode Opcode, byte[] Payload, string? ManifestId = null)
+internal readonly record struct TileCommand(uint Step, TileOpcode Opcode, byte[] Payload)
 {
     internal uint Word(int offset) => Payload[offset] | ((uint)Payload[offset + 1] << 8) |
         ((uint)Payload[offset + 2] << 16) | ((uint)Payload[offset + 3] << 24);
@@ -32,18 +32,7 @@ internal static class TileOracleInput
         W0c(1006, -1, 0f, 0f, 40f, 55f),
     ];
 
-    internal static TileCommand Manifest(uint id, byte[] bytes)
-    {
-        const string manifestId = "minimal";
-        const string fixture = "{\"formatVersion\":1,\"id\":\"" + manifestId + "\"}";
-        if (bytes.Length != fixture.Length)
-            throw new InvalidOperationException();
-        for (int i = 0; i < bytes.Length; i++)
-            if (bytes[i] != fixture[i])
-                throw new InvalidOperationException();
-        return new(id, TileOpcode.Manifest, bytes, manifestId);
-    }
-
+    internal static TileCommand Manifest(uint id, byte[] bytes) => new(id, TileOpcode.Manifest, bytes);
     internal static TileCommand Migration(uint id, byte[] bytes) => new(id, TileOpcode.Migration, bytes);
     internal static TileCommand Metadata(uint id, byte[] bytes) => new(id, TileOpcode.Metadata, bytes);
     internal static TileCommand Region(uint id, byte[] bytes) => new(id, TileOpcode.Region, bytes);

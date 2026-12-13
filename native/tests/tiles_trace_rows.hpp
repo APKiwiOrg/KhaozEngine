@@ -25,8 +25,21 @@ inline constexpr std::array<std::uint8_t, 20> control{
 };
 
 enum class field_type : std::uint8_t {
-    boolean = 1, u8 = 2, u16 = 3, u32 = 4, u64 = 5, i16 = 6, i32 = 7, i64 = 8,
-    f32 = 9, f64 = 10, utf8 = 11, bytes = 12, sha256 = 13, i8 = 14, raw_utf16le = 0x10,
+    boolean = 1,
+    u8 = 2,
+    u16 = 3,
+    u32 = 4,
+    u64 = 5,
+    i16 = 6,
+    i32 = 7,
+    i64 = 8,
+    f32 = 9,
+    f64 = 10,
+    utf8 = 11,
+    bytes = 12,
+    sha256 = 13,
+    i8 = 14,
+    raw_utf16le = 0x10,
 };
 
 struct command {
@@ -50,8 +63,16 @@ struct frame {
 
 using row_stream = std::vector<frame>;
 
-enum class field_fault { unknown_type, invalid_presence, absent_payload, invalid_width,
-                        invalid_boolean, odd_utf16, invalid_utf8, truncated_payload };
+enum class field_fault : std::uint8_t {
+    unknown_type,
+    invalid_presence,
+    absent_payload,
+    invalid_width,
+    invalid_boolean,
+    odd_utf16,
+    invalid_utf8,
+    truncated_payload
+};
 
 struct field_location {
     std::uint32_t step;
@@ -64,8 +85,8 @@ inline std::string field_bits(byte_span bytes) {
     std::string result;
     for (const auto byte : bytes) {
         const auto value = std::to_integer<unsigned>(byte);
-        result.push_back(digits[value >> 4]);
-        result.push_back(digits[value & 0x0f]);
+        result.push_back(digits[value >> 4U]);
+        result.push_back(digits[value & 0x0fU]);
     }
     return result;
 }
@@ -73,7 +94,8 @@ inline std::string field_bits(byte_span bytes) {
 struct field_error final : std::runtime_error {
     field_error(field_fault cause, field_location where, std::string payload_bits)
         : std::runtime_error("Malformed TileWorld field " + std::to_string(where.id) + " at step " +
-              std::to_string(where.step) + ", ordinal " + std::to_string(where.ordinal) + ", bits " + payload_bits),
+                             std::to_string(where.step) + ", ordinal " + std::to_string(where.ordinal) + ", bits " +
+                             payload_bits),
           fault(cause), location(where), bits(std::move(payload_bits)) {}
 
     field_fault fault;
@@ -81,7 +103,7 @@ struct field_error final : std::runtime_error {
     std::string bits;
 };
 
-enum class difference_kind { step, changed_field, missing_field, extra_field };
+enum class difference_kind : std::uint8_t { step, changed_field, missing_field, extra_field };
 
 struct row_difference {
     difference_kind kind;
@@ -93,7 +115,7 @@ struct row_difference {
 
 inline bool same_field(const field& expected, const field& actual) {
     return expected.id == actual.id && expected.type == actual.type && expected.present == actual.present &&
-        std::ranges::equal(expected.bytes, actual.bytes);
+           std::ranges::equal(expected.bytes, actual.bytes);
 }
 
 inline bool appears_after(std::span<const field> fields, std::size_t ordinal, const field& key) {
@@ -101,12 +123,13 @@ inline bool appears_after(std::span<const field> fields, std::size_t ordinal, co
 }
 
 class row_reader {
-public:
+  public:
     explicit row_reader(byte_span bytes) : pending_(bytes) {}
     byte_span remaining() const { return pending_; }
 
     byte_span take(std::size_t length) {
-        if (length > pending_.size()) throw std::runtime_error("Truncated TileWorld frame");
+        if (length > pending_.size())
+            throw std::runtime_error("Truncated TileWorld frame");
         auto bytes = pending_.first(length);
         pending_ = pending_.subspan(length);
         return bytes;
@@ -124,34 +147,51 @@ public:
 
     std::uint32_t count(std::size_t entry_width) {
         const auto size = word();
-        if (size > pending_.size() / entry_width) throw std::runtime_error("Invalid TileWorld entry count");
+        if (size > pending_.size() / entry_width)
+            throw std::runtime_error("Invalid TileWorld entry count");
         return size;
     }
 
     std::uint32_t header(std::size_t entry_width) {
         const auto magic = take(4);
-        if (std::string_view(reinterpret_cast<const char*>(magic.data()), magic.size()) != "KETT" ||
-            word() != schema || !std::ranges::equal(take(control.size()), std::as_bytes(std::span(control))))
+        if (!std::ranges::equal(magic, std::as_bytes(std::span("KETT", 4))) || word() != schema ||
+            !std::ranges::equal(take(control.size()), std::as_bytes(std::span(control))))
             throw std::runtime_error("Invalid TileWorld row magic, schema or control pin");
         return count(entry_width);
     }
 
     void end() const {
-        if (!pending_.empty()) throw std::runtime_error("Trailing TileWorld stream data");
+        if (!pending_.empty())
+            throw std::runtime_error("Trailing TileWorld stream data");
     }
 
-private:
+  private:
     byte_span pending_;
 };
 
 inline std::optional<int> field_width(field_type type) {
     switch (type) {
-        case field_type::boolean: case field_type::u8: case field_type::i8: return 1;
-        case field_type::u16: case field_type::i16: return 2;
-        case field_type::u32: case field_type::i32: case field_type::f32: return 4;
-        case field_type::u64: case field_type::i64: case field_type::f64: return 8;
-        case field_type::sha256: return 32;
-        case field_type::utf8: case field_type::bytes: case field_type::raw_utf16le: return -1;
+    case field_type::boolean:
+    case field_type::u8:
+    case field_type::i8:
+        return 1;
+    case field_type::u16:
+    case field_type::i16:
+        return 2;
+    case field_type::u32:
+    case field_type::i32:
+    case field_type::f32:
+        return 4;
+    case field_type::u64:
+    case field_type::i64:
+    case field_type::f64:
+        return 8;
+    case field_type::sha256:
+        return 32;
+    case field_type::utf8:
+    case field_type::bytes:
+    case field_type::raw_utf16le:
+        return -1;
     }
     return std::nullopt;
 }
@@ -167,22 +207,33 @@ inline field read_field(row_reader& reader, std::uint32_t step, std::uint32_t or
     const auto bytes = reader.take(count);
     const auto fail = [&](field_fault cause) { throw field_error(cause, where, field_bits(bytes)); };
     const auto width = field_width(type);
-    if (!width) fail(field_fault::unknown_type);
-    if (presence > 1) fail(field_fault::invalid_presence);
+    if (!width)
+        throw field_error(field_fault::unknown_type, where, field_bits(bytes));
+    if (presence > 1)
+        fail(field_fault::invalid_presence);
     if (presence == 0) {
-        if (!bytes.empty()) fail(field_fault::absent_payload);
+        if (!bytes.empty())
+            fail(field_fault::absent_payload);
         return {id, type, false, bytes};
     }
-    if (*width >= 0 && bytes.size() != static_cast<std::size_t>(*width)) fail(field_fault::invalid_width);
-    if (type == field_type::boolean && std::to_integer<unsigned>(bytes.front()) > 1) fail(field_fault::invalid_boolean);
-    if (type == field_type::raw_utf16le && bytes.size() % 2 != 0) fail(field_fault::odd_utf16);
-    if (type == field_type::utf8 && !abi::valid_utf8({reinterpret_cast<const char*>(bytes.data()), bytes.size()}))
-        fail(field_fault::invalid_utf8);
+    if (*width >= 0 && bytes.size() != static_cast<std::size_t>(*width))
+        fail(field_fault::invalid_width);
+    if (type == field_type::boolean && std::to_integer<unsigned>(bytes.front()) > 1)
+        fail(field_fault::invalid_boolean);
+    if (type == field_type::raw_utf16le && bytes.size() % 2 != 0)
+        fail(field_fault::odd_utf16);
+    if (type == field_type::utf8) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) Character views can alias byte storage.
+        const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        if (!abi::valid_utf8(text))
+            fail(field_fault::invalid_utf8);
+    }
     return {id, type, true, bytes};
 }
 
 inline void check_step(std::unordered_set<std::uint32_t>& seen, std::uint32_t step) {
-    if (step == 0 || !seen.insert(step).second) throw std::runtime_error("Invalid or duplicate TileWorld step");
+    if (step == 0 || !seen.insert(step).second)
+        throw std::runtime_error("Invalid or duplicate TileWorld step");
 }
 
 inline std::vector<command> read_commands(byte_span bytes) {
@@ -215,11 +266,12 @@ inline frame read_frame(row_reader& reader) {
     return row;
 }
 
-inline bool matches_later_field(row_reader& reader, std::uint32_t step, std::uint32_t first,
-                                std::uint32_t count, const field& key) {
+inline bool matches_later_field(row_reader& reader, std::uint32_t step, std::uint32_t first, std::uint32_t count,
+                                const field& key) {
     try {
         for (auto ordinal = first; ordinal < count; ++ordinal)
-            if (same_field(key, read_field(reader, step, ordinal))) return true;
+            if (same_field(key, read_field(reader, step, ordinal)))
+                return true;
     } catch (const std::runtime_error&) {
         // Lookahead only classifies a mismatch that has already been decoded.
         return false;
@@ -238,7 +290,8 @@ inline std::optional<row_difference> first_difference(const frame& expected, byt
     for (std::uint32_t ordinal = 0; ordinal < prefix; ++ordinal) {
         const auto& want = expected.fields[ordinal];
         const auto got = read_field(reader, step, ordinal);
-        if (same_field(want, got)) continue;
+        if (same_field(want, got))
+            continue;
 
         auto kind = difference_kind::changed_field;
         if (count < expected.fields.size() && appears_after(expected.fields, ordinal, got))
@@ -250,7 +303,10 @@ inline std::optional<row_difference> first_difference(const frame& expected, byt
     if (prefix < expected.fields.size())
         return row_difference{difference_kind::missing_field, step, prefix, expected.fields[prefix], {}};
     if (prefix < count)
-        return row_difference{difference_kind::extra_field, step, prefix, {},
+        return row_difference{difference_kind::extra_field,
+                              step,
+                              prefix,
+                              {},
                               read_field(reader, step, static_cast<std::uint32_t>(prefix))};
     reader.end();
     return std::nullopt;
@@ -271,4 +327,4 @@ inline row_stream read_rows(byte_span bytes) {
     return frames;
 }
 
-}
+} // namespace khaoz::worlddata::tiles::trace

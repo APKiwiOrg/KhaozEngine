@@ -22,6 +22,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     terrain/queries.cpp
     terrain/scatter.cpp
     terrain/sculpt.cpp
+    tiles/manifest.cpp
+    tiles/manifest_input.cpp
     tiles/refusal.cpp
     tiles/wire.cpp)
 set_target_properties(khaoz_native_worlddata_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -42,10 +44,11 @@ target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_opt
 set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
-    json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
+    json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp tiles/manifest.cpp
     "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_wire.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_manifest.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")
@@ -91,6 +94,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_codecs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_handles.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_manifest.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_wire.cpp")
     target_include_directories(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -113,6 +117,8 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(worlddata.TilesRows PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)
+    khaoz_add_doctest(worlddata.TilesManifest 2 --test-suite=tiles_manifest)
+    set_tests_properties(worlddata.TilesManifest PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesWire 5 --test-suite=tiles_wire)
 
     add_executable(khaoz_native_tiles_layout_fixture "${PROJECT_SOURCE_DIR}/tests/tiles_layout_fixture.c")

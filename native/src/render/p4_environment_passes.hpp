@@ -19,8 +19,7 @@ class atmosphere_pass final : public recording_pass {
     void publish() noexcept override;
     void abandon() noexcept override;
 
-    [[nodiscard]] static bool is_lut_diagnostic(uint32_t kind) noexcept;
-    khaoz_status copy_lut(gfx::device gpu, recorded_diagnostics_copy output, khaoz_render_refusal& refusal) const;
+    [[nodiscard]] std::optional<recorded_lut> lookup_lut(uint32_t kind) const noexcept;
 
   private:
     struct lut_draw {

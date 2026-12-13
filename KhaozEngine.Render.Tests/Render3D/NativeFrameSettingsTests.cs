@@ -25,10 +25,13 @@ public sealed class NativeFrameSettingsTests
         scene.Post.OutlineColor = new Color(.25f, .5f, .75f, 1f);
         scene.Post.CelBands = 6;
         scene.Post.Hdr.Exposure = .25f;
+        scene.Post.Sky.Enabled = true;
 
         ReadOnlySpan<byte> packet = Capture(scene);
         var post = Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS);
         var quality = Block(packet, KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS);
+        var environment = Block(packet, KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS);
+        Assert.Equal((1u, 792u, 792u), (environment.count, environment.size, environment.stride));
         var settings = MemoryMarshal.Read<khaoz_render_post_settings>(packet[(int)post.offset..]);
         Assert.Equal(.6f, settings.key_direction[0]);
         Assert.Equal(-.8f, settings.key_direction[1]);
@@ -42,6 +45,7 @@ public sealed class NativeFrameSettingsTests
         packet = Capture(scene);
         Assert.Equal(post.revision, Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS).revision);
         Assert.Equal(quality.revision, Block(packet, KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS).revision);
+        Assert.Equal(environment.revision, Block(packet, KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS).revision);
 
         scene.Post.Hdr.Exposure = .5f;
         packet = Capture(scene);
@@ -54,6 +58,15 @@ public sealed class NativeFrameSettingsTests
         Assert.Equal(post.revision + 1, Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS).revision);
         Assert.Equal(quality.revision + 1, updated.revision);
         Assert.Equal(1u, MemoryMarshal.Read<khaoz_render_quality_settings>(packet[(int)updated.offset..]).pixelated);
+        Assert.Equal(environment.revision, Block(packet, KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS).revision);
+
+        scene.Post.Sky.HorizonColor = new Color(.17f, .32f, .69f, 1f);
+        packet = Capture(scene);
+        uint environmentRevision = Block(packet, KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS).revision;
+        Assert.Equal(environment.revision + 1, environmentRevision);
+        Assert.Equal(post.revision + 1, Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS).revision);
+        Assert.Equal(updated.revision, Block(packet, KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS).revision);
+        Assert.Equal(environmentRevision, Block(Capture(scene), KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS).revision);
     }
 
     [Fact]

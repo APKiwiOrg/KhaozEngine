@@ -628,6 +628,12 @@ TEST_SUITE("RenderPacket") {
                         static_cast<uint32_t>(row->kind), offset, count * row->stride, count, row->stride, revision};
                     bytes.resize(offset);
                     bytes.resize(offset + block.size, static_cast<std::byte>(block.kind));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS) {
+                        khaoz_render_environment_settings environment{};
+                        environment.flags = KHAOZ_RENDER_ENVIRONMENT_SKY;
+                        environment.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS;
+                        std::memcpy(bytes.data() + offset, &environment, sizeof(environment));
+                    }
                     std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));
                     descriptor_offset += sizeof(block);
                     digest = fold_semantic_block(digest, block, std::span{bytes}.subspan(offset, block.size));

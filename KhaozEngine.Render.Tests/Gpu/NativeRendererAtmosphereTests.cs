@@ -180,16 +180,25 @@ public sealed class NativeRendererAtmosphereTests(ITestOutputHelper output)
             Assert.Equal(bytes.Length, native.CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_COUNTS, bytes));
             Assert.Equal((uint)renderer.StaticBuildCount, counts.static_builds);
             Assert.Equal((uint)renderer.SkyViewDrawCount, counts.sky_view_draws);
-            if (frameIndex is 0 or 5)
+            if (managed.Post.Atmosphere.Enabled)
             {
-                CompareLut(KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE, renderer.TransmittanceTexture!);
-                CompareLut(KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING, renderer.MultiScatteringTexture!);
-                CompareLut(KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW, renderer.Bindings.SkyView);
+                CheckAvailable(KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE, renderer.TransmittanceTexture!);
+                CheckAvailable(KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING, renderer.MultiScatteringTexture!);
+                CheckAvailable(KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW, renderer.Bindings.SkyView);
+            }
+            else
+            {
+                Assert.Equal(0, native.CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE, []));
+                Assert.Equal(0, native.CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING, []));
+                Assert.Equal(0, native.CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW, []));
             }
             frameIndex++;
 
-            void CompareLut(khaoz_render_diagnostic_kind kind, IGpuTexture texture)
+            void CheckAvailable(khaoz_render_diagnostic_kind kind, IGpuTexture texture)
             {
+                int byteCount = checked((int)(texture.Width * texture.Height * 8));
+                Assert.Equal(byteCount, native.CopyNativeRecordedDiagnostics((uint)kind, []));
+                if (frameIndex is not (0 or 5)) return;
                 var expected = OutlineShaderParityReadback.Read(device, texture, 8);
                 var actual = new byte[expected.Length];
                 Assert.Equal(actual.Length, native.CopyNativeRecordedDiagnostics((uint)kind, actual));

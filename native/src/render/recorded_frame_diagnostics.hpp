@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gfx/types.hpp"
 #include "khaoz/khaoz_render.h"
 
 #include <cstddef>
@@ -27,6 +28,11 @@ struct recorded_diagnostics_copy {
     uint32_t capacity{};
     uint32_t kind{};
     uint32_t& size;
+};
+
+struct recorded_lut {
+    gfx::texture_handle texture;
+    gfx::texture_desc description{0, 0, gfx::pixel_format::rgba16_float, gfx::texture_usage::render_target};
 };
 
 struct recorded_frame_diagnostics {

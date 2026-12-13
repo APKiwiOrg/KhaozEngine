@@ -446,6 +446,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                                  "resize_static", "skipped_disable", "shrink_transient", "resize_reserve",
                                  "transient_mixed", "shrink_base", "reshape_transient", "skipped_reshape")
             ),
+            "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
+            "LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: False)",
+            "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
+            "LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: True)",
         ]
         self.assertIn(suite, REQUIRED_TEST_GATE["REQUIRED"].keys())
         self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
@@ -605,7 +609,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         self.assertIn('dotnet vstest "$render/KhaozEngine.Render.Tests.dll"', step)
         self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeGradeFaultTests.", step)
         self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.", step)
-        self.assertIn('"/TestCaseFilter:$grade|$shadow"', step)
+        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests.", step)
+        self.assertIn('"/TestCaseFilter:$grade|$shadow|$atmosphere"', step)
         self.assertIn("'/Logger:trx;LogFileName=render-faults.trx'", step)
         self.assertIn('"$results/render-faults.trx" --suite managed-gpu-render-faults', step)
         self.assertLess(linux.index("- name: 'Test: native GPU scene preflight'"), linux.index(name))

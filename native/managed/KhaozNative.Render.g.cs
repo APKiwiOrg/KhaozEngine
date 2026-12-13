@@ -48,6 +48,8 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY = 41,
     KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED = 42,
     KHAOZ_RENDER_REASON_SHADOW_LAYOUT = 43,
+    KHAOZ_RENDER_REASON_ENVIRONMENT_DISC_COUNT = 44,
+    KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT = 45,
 }
 
 internal enum khaoz_render_feature
@@ -1689,6 +1691,9 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_MAX_SKY_DISCS 8u")]
     public const uint KHAOZ_RENDER_MAX_SKY_DISCS = 8U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_MAX_FOG_SHADOW_SAMPLES 16u")]
+    public const uint KHAOZ_RENDER_MAX_FOG_SHADOW_SAMPLES = 16U;
 
     [NativeTypeName("#define KHAOZ_RENDER_IRRADIANCE_COEFFICIENTS 9u")]
     public const uint KHAOZ_RENDER_IRRADIANCE_COEFFICIENTS = 9U;

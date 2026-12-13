@@ -67,6 +67,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_render_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_directional_cascades.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_environment_packet.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
@@ -116,7 +117,7 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.Assets 12 ${portable} --test-suite=RenderAssets)
         set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
-        khaoz_add_doctest(render.Device.FramePacket 17 ${portable} --test-suite=RenderPacket)
+        khaoz_add_doctest(render.Device.FramePacket 18 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 2 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=RenderFrameStorage)
         khaoz_add_doctest(render.Device.Gfx 6 ${portable} --test-suite=RenderGfx)

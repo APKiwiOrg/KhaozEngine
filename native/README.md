@@ -801,6 +801,11 @@ implies feature 17. Supply the managed 90 degree perspective scale in kind 15 fo
 matrices across runtimes.
 
 Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
+For `BACKGROUND_SKY`, set `ENVIRONMENT_SKY`. For `BACKGROUND_ATMOSPHERE`, set both
+`ENVIRONMENT_SKY` and `ENVIRONMENT_ATMOSPHERE`. Recording reports `FEATURE_UNPORTED` with
+Sky (2) or Atmosphere (3) when the matching producer settings are missing. Physical atmosphere
+allows zero through 16 aerial shadow taps. Prepare refuses more than eight discs or more than
+16 active taps with the corresponding environment count reason and the supplied count.
 The physical atmosphere record carries transport settings and the producer's sample at absolute
 camera altitude, including the resolved sun and moon, transmission, opacity, fog and lighting.
 The producer evaluates this sample with the managed math before prepare. Native packs the
@@ -808,7 +813,9 @@ The producer evaluates this sample with the managed math before prepare. Native 
 recording shadows and rigid shading. The packet includes nine RGB irradiance coefficients for
 directional indirect lighting.
 The atmosphere diagnostics report cumulative static rebuild and sky-view draw counts.
-After submitting the frame, a caller can copy initialized LUTs as packed RGBA16F rows.
+After submitting the frame, a caller can copy the LUTs as packed RGBA16F rows when the last
+successful recording had atmosphere enabled. Texel copies require a live device. Size queries
+and capacity checks use the recorded metadata.
 
 Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
 record count and an FNV-1a digest of the blocks in table order. For each block, the digest hashes

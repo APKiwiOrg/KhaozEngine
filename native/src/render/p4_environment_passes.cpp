@@ -1,13 +1,9 @@
 #include "p4_environment_passes.hpp"
 
-#include "abi/abi_guard.hpp"
-#include "gfx/error.hpp"
-#include "gfx/readback.hpp"
 #include "p4_output_passes.hpp"
 #include "renderer_state.hpp"
 
 #include <array>
-#include <cstring>
 #include <span>
 #include <stdexcept>
 
@@ -128,47 +124,16 @@ void atmosphere_pass::abandon() noexcept {
     resources_->transmittance.abandon();
 }
 
-bool atmosphere_pass::is_lut_diagnostic(uint32_t kind) noexcept {
-    return kind == KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE ||
-           kind == KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING ||
-           kind == KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW;
-}
-
-khaoz_status atmosphere_pass::copy_lut(gfx::device gpu, recorded_diagnostics_copy output,
-                                       khaoz_render_refusal& refusal) const {
-    refusal.descriptor_value = output.kind;
-    if (!physical_ || !resources_)
-        return KHAOZ_OK;
-
-    auto desc = rigid_atmosphere_resources::sky_view_desc;
-    auto texture = resources_->sky_view;
-    if (output.kind == KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE) {
-        desc = transmittance_desc;
-        texture = resources_->transmittance.borrow();
-    } else if (output.kind == KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING) {
-        desc = multi_scattering_desc;
-        texture = resources_->multi_scattering.borrow();
-    }
-    output.size = desc.width * desc.height * 8U;
-    if (output.destination == nullptr && output.capacity == 0)
-        return KHAOZ_OK;
-    if (output.destination == nullptr || output.capacity < output.size) {
-        refusal.reason = KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY;
-        refusal.expected = output.size;
-        refusal.actual = output.destination == nullptr ? 0 : output.capacity;
-        abi::set_last_error("The atmosphere LUT destination is too small");
-        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
-    }
-    try {
-        const auto pixels = gfx::read_rgba(gpu, texture, desc);
-        std::memcpy(output.destination, pixels.data(), pixels.size());
-        return KHAOZ_OK;
-    } catch (const gfx::error& failure) {
-        refusal.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
-        refusal.descriptor_value = failure.refusal.reason;
-        abi::set_last_error("The GPU refused atmosphere LUT readback");
-        return failure.status;
-    }
+std::optional<recorded_lut> atmosphere_pass::lookup_lut(uint32_t kind) const noexcept {
+    if (kind < KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE || kind > KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW)
+        return std::nullopt;
+    if (!enabled_ || !resources_)
+        return recorded_lut{};
+    if (kind == KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE)
+        return recorded_lut{resources_->transmittance.borrow(), transmittance_desc};
+    if (kind == KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING)
+        return recorded_lut{resources_->multi_scattering.borrow(), multi_scattering_desc};
+    return recorded_lut{resources_->sky_view, rigid_atmosphere_resources::sky_view_desc};
 }
 
 pass_access sky_background_pass::access(const pass_context& context) const {

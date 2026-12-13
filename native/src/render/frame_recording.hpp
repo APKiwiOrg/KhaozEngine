@@ -21,8 +21,10 @@ class frame_recording {
     khaoz_render_point_shadow_layout configure_point_shadows(renderer_state& renderer,
                                                              const khaoz_render_point_shadow_settings& settings);
     [[nodiscard]] const point_shadow_atlas* point_atlas(bool transient) const noexcept;
-    khaoz_status copy_diagnostics(gfx::device gpu, recorded_diagnostics_copy output,
-                                  khaoz_render_refusal& refusal) const;
+    khaoz_status copy_diagnostics(recorded_diagnostics_copy output, khaoz_render_refusal& refusal) const noexcept {
+        return diagnostics_.copy(output, refusal, readers_);
+    }
+    [[nodiscard]] std::optional<recorded_lut> atmosphere_lut(uint32_t kind) const noexcept;
     void abandon() noexcept;
 
   private:

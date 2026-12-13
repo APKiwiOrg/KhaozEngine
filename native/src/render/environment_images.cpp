@@ -143,7 +143,7 @@ sky_uniform pack_sky(const khaoz_render_frame_view& view, const matrix& projecti
     if (atmosphere && !perspective)
         return result;
 
-    const auto discs = std::span{environment.discs}.first(std::min(environment.disc_count, KHAOZ_RENDER_MAX_SKY_DISCS));
+    const auto discs = std::span{environment.discs}.first(environment.disc_count);
     std::size_t count = 0;
     for (std::size_t i = 0; i < discs.size(); ++i) {
         const auto& disc = discs[i];

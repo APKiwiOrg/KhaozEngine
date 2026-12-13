@@ -48,11 +48,10 @@ frame_recording::frame_recording(const khaoz_render_renderer_desc& desc)
     : outputs_(desc), passes_(production_passes(shadows_, point_shadows_, atmosphere_)),
       readers_(recorded_diagnostics_readers) {}
 
-khaoz_status frame_recording::copy_diagnostics(gfx::device gpu, recorded_diagnostics_copy output,
-                                               khaoz_render_refusal& refusal) const {
-    if (diagnostics_.recorded && atmosphere_ != nullptr && atmosphere_pass::is_lut_diagnostic(output.kind))
-        return atmosphere_->copy_lut(gpu, output, refusal);
-    return diagnostics_.copy(output, refusal, readers_);
+std::optional<recorded_lut> frame_recording::atmosphere_lut(uint32_t kind) const noexcept {
+    if (diagnostics_.recorded && atmosphere_ != nullptr)
+        return atmosphere_->lookup_lut(kind);
+    return std::nullopt;
 }
 
 void frame_recording::configure_shadow_layout(renderer_state& renderer, const khaoz_render_shadow_layout& layout) {

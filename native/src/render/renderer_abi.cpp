@@ -208,6 +208,44 @@ khaoz_status validate_device(khaoz_gpu_handle device, khaoz_render_refusal* refu
     return refuse(refusal, KHAOZ_ERROR_FAULTED, details, "The renderer's GPU device is unavailable");
 }
 
+khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::render::recorded_lut& lut,
+                               khaoz::render::recorded_diagnostics_copy output, khaoz_render_refusal& details) {
+    details.descriptor_value = output.kind;
+    if (lut.texture.id() == 0)
+        return KHAOZ_OK;
+    output.size = lut.description.width * lut.description.height * 8U;
+    if (output.destination == nullptr && output.capacity == 0)
+        return KHAOZ_OK;
+    if (output.destination == nullptr || output.capacity < output.size) {
+        details.reason = KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY;
+        details.expected = output.size;
+        details.actual = output.destination == nullptr ? 0 : output.capacity;
+        khaoz::abi::set_last_error("The atmosphere LUT destination is too small");
+        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+    }
+
+    const auto check_device = [&] {
+        const auto status = validate_device(details.device, &details, details.renderer);
+        details.descriptor_value = output.kind;
+        return status;
+    };
+    if (const auto status = check_device(); status != KHAOZ_OK)
+        return status;
+    namespace gfx = khaoz::render::gfx;
+    try {
+        const auto pixels = gfx::read_rgba(gpu, lut.texture, lut.description);
+        std::memcpy(output.destination, pixels.data(), pixels.size());
+        return KHAOZ_OK;
+    } catch (const gfx::error& failure) {
+        if (const auto status = check_device(); status != KHAOZ_OK)
+            return status;
+        details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;
+        details.descriptor_value = failure.refusal.reason;
+        khaoz::abi::set_last_error("The GPU refused atmosphere LUT readback");
+        return failure.status;
+    }
+}
+
 khaoz_status with_program_owner(khaoz_renderer_token renderer, khaoz_render_program_refusal* refusal,
                                 auto&& operation) {
     if (refusal != nullptr)
@@ -420,9 +458,10 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
             khaoz_render_refusal details{};
             details.renderer = renderer;
             details.device = entry.device;
-            const auto status = entry.state->recording.copy_diagnostics(
-                entry.state->gpu, {.destination = destination, .capacity = capacity, .kind = kind, .size = *size},
-                details);
+            const khaoz::render::recorded_diagnostics_copy output{destination, capacity, kind, *size};
+            const auto lut = entry.state->recording.atmosphere_lut(kind);
+            const auto status = lut ? copy_recorded_lut(entry.state->gpu, *lut, output, details)
+                                    : entry.state->recording.copy_diagnostics(output, details);
             if (status != KHAOZ_OK && refusal != nullptr)
                 *refusal = details;
             return status;

@@ -62,7 +62,9 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_KIND = 40,
     KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY = 41,
     KHAOZ_RENDER_REASON_FRAME_NOT_RECORDED = 42,
-    KHAOZ_RENDER_REASON_SHADOW_LAYOUT = 43
+    KHAOZ_RENDER_REASON_SHADOW_LAYOUT = 43,
+    KHAOZ_RENDER_REASON_ENVIRONMENT_DISC_COUNT = 44,
+    KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT = 45
 };
 
 enum khaoz_render_feature {
@@ -470,6 +472,7 @@ typedef struct khaoz_render_post_settings {
 } khaoz_render_post_settings;
 
 #define KHAOZ_RENDER_MAX_SKY_DISCS 8u
+#define KHAOZ_RENDER_MAX_FOG_SHADOW_SAMPLES 16u
 #define KHAOZ_RENDER_IRRADIANCE_COEFFICIENTS 9u
 
 enum khaoz_render_environment_flags {
@@ -699,6 +702,7 @@ typedef struct khaoz_render_program_table {
 /* STRIDE: record size and declared stride. */
 /* SIZE: count times stride and declared block size. */
 /* COUNT and MISSING: required count and actual count. */
+/* ENVIRONMENT_DISC_COUNT and ENVIRONMENT_FOG_TAP_COUNT: maximum and supplied nested count. */
 /* DUPLICATE and OVERLAP: the earlier and offending block indices. */
 typedef struct khaoz_render_refusal {
     uint32_t reason;
@@ -757,9 +761,14 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
                                                                khaoz_render_program_refusal* refusal);
 
 /* The packet and each block start must satisfy PACKET_ALIGNMENT. Version 1 requires one frame view and */
-/* permits post, quality, feature, directional shadow settings and shadow capture records, rigid and display */
-/* line streams, point-light rows (kind 12), a cluster-view record (kind 13), palette rows (kind 14) and */
-/* point shadow settings (kind 15). */
+/* permits post, quality, feature, directional shadow settings, shadow capture and environment (kind 6) records, */
+/* rigid and display line streams, point-light rows (kind 12), a cluster-view record (kind 13), */
+/* palette rows (kind 14) and point shadow settings (kind 15). */
+/* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */
+/* ENVIRONMENT_ATMOSPHERE. Missing matching producer settings are refused at record with FEATURE_UNPORTED */
+/* for Sky (2) or Atmosphere (3). The environment disc count is bounded by MAX_SKY_DISCS (8). When */
+/* ENVIRONMENT_ATMOSPHERE is set, the aerial shadow tap count is bounded by MAX_FOG_SHADOW_SAMPLES (16). */
+/* Prepare refuses out-of-range counts with ENVIRONMENT_DISC_COUNT or ENVIRONMENT_FOG_TAP_COUNT. */
 /* The palette has up to 64 RGBA float rows at stride 16, used only with POST_QUANTIZE. POST_DITHER requires */
 /* quantization. Bloom uses POST_BLOOM and FXAA uses QUALITY_FXAA. A grade request carries HDR, a nonzero look */
 /* caller key and strength in (0, 1]. An unresolved key or refused optional grade preparation selects plain */
@@ -792,7 +801,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_
 
 /* Copies diagnostics from the last successful record on the renderer's creating thread. */
 /* Pass a null destination with zero capacity to query the size. An absent payload has size zero. */
-/* Atmosphere LUTs return packed RGBA16F rows. Submit the recorded list before requesting the texels. */
+/* Atmosphere LUTs return packed RGBA16F rows only when atmosphere was enabled in the last successful record. */
+/* Submit that list before requesting the texels. Texel copies require a live device. The size query and */
+/* capacity check use the recorded metadata and can run after device loss or teardown. */
 /* FRAME_NOT_RECORDED takes precedence over RECORDED_DIAGNOSTICS_KIND. Both leave size zero. */
 /* These and RECORDED_DIAGNOSTICS_CAPACITY set renderer, device and the requested kind in descriptor_value. */
 /* A capacity refusal returns the required size and sets expected and actual to required and supplied bytes. */

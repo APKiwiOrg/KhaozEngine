@@ -118,6 +118,15 @@ PIN_FIELD(point_shadow_layout, failure, 12);
 PIN_FIELD(point_shadow_layout, requested_face_resolution, 16);
 PIN_FIELD(point_shadow_layout, log_refusal, 28);
 PIN_SIZE(point_shadow_diagnostics, 40);
+PIN_SIZE(environment_settings, 792);
+PIN_FIELD(environment_settings, flags, 0);
+PIN_FIELD(environment_settings, disc_count, 4);
+PIN_FIELD(environment_settings, sky_horizon, 8);
+PIN_FIELD(environment_settings, horizon_softness, 44);
+PIN_FIELD(environment_settings, discs, 48);
+PIN_FIELD(environment_settings, atmosphere, 368);
+PIN_FIELD(environment_settings, sample, 492);
+PIN_FIELD(atmosphere_settings, aerial_shadow_samples, 120);
 
 PIN_SIZE(prepare_results, 16);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -232,6 +241,24 @@ bool validate_block(const block_range& candidate, const packet_bounds& bounds, s
     return true;
 }
 
+bool validate_environment(const khaoz_render_environment_settings& environment, uint32_t index,
+                          khaoz_render_refusal& refusal) noexcept {
+    if (environment.disc_count > KHAOZ_RENDER_MAX_SKY_DISCS)
+        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_ENVIRONMENT_DISC_COUNT,
+                                 .expected = KHAOZ_RENDER_MAX_SKY_DISCS,
+                                 .actual = environment.disc_count,
+                                 .index = index,
+                                 .kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS});
+    if ((environment.flags & KHAOZ_RENDER_ENVIRONMENT_ATMOSPHERE) != 0 &&
+        environment.atmosphere.aerial_shadow_samples > KHAOZ_RENDER_MAX_FOG_SHADOW_SAMPLES)
+        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT,
+                                 .expected = KHAOZ_RENDER_MAX_FOG_SHADOW_SAMPLES,
+                                 .actual = environment.atmosphere.aerial_shadow_samples,
+                                 .index = index,
+                                 .kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS});
+    return true;
+}
+
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
     for (auto value : bytes)
         hash = (hash ^ std::to_integer<uint8_t>(value)) * UINT64_C(1099511628211);
@@ -309,6 +336,9 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
         const auto& block = ranges[slot].block;
         const auto payload = std::as_bytes(std::span{bytes + block.offset, block.size});
         shape.payload.read(frame, payload);
+        if (shape.kind == KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS &&
+            !validate_environment(frame.environment, ranges[slot].index, refusal))
+            return false;
         digest = hash_block(digest, shape.kind, payload);
     }
     frame.results.rigid_instance_count =

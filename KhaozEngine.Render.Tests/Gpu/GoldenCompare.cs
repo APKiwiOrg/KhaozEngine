@@ -6,32 +6,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// Tolerance-based image regression: downsamples a raw RGBA buffer to a small grid of average RGB per cell
-    /// and either WRITES a committed reference grid (when <c>KE_UPDATE_GOLDENS=1</c>) or COMPARES against it with
-    /// a per-channel tolerance.
-    /// <para>
-    /// WHAT IT SEES, AS MEASURED (<c>docs/design/GOLDEN-TEST-AUDIT-2026-09-23.md</c> section 3). A change that moves
-    /// a region of the frame: a pass that stops drawing, a wrong sampler address mode or texture slot, a broken water
-    /// or particle shader. Every whole-area deletion the audit tried failed with margin. What it does not see is
-    /// sparse, thin or low-contrast detail, or anything held in an intermediate target. At the old 0.06 tolerance the
-    /// starfield, debug ring, edge outline, bloom and MSAA could each be deleted with the golden still green (worst
-    /// cells 0.0258 to 0.0524, so they fail at the current <see cref="Tolerance"/>). Dropping the cascade blend band
-    /// moves its grid by only 0.0080, under even 0.01. A feature like that needs an in-session pixel A/B beside its
-    /// scene (<c>CascadeHandoffBlendGoldenTests</c>).
-    /// </para>
-    /// <para>
-    /// GOLDEN NAMING CONTRACT: the cross-platform GPU matrix
-    /// (<c>.github/workflows/cross-platform-gpu.yml</c>) selects tests with
-    /// <c>--filter FullyQualifiedName~Golden</c>, so a GPU test is run on every backend IFF its fully-qualified
-    /// name contains "Golden". Never rename a golden test to drop "Golden" from its class or method name: it would
-    /// silently vanish from the CI filter and stop being verified cross-backend, with no red. Two flavors both
-    /// carry "Golden" and both are run by the matrix: (a) committed-grid goldens that diff against a per-backend
-    /// reference grid via <see cref="AssertOrUpdate(string,byte[],int,int)"/>, and (b) property/invariant "goldens"
-    /// (e.g. <c>SplatTerrainGoldenTests</c>) that assert thresholds/invariants on the rendered pixels instead of a
-    /// committed grid. See <c>docs/CROSS-PLATFORM.md</c> for the full contract.
-    /// </para>
-    /// </summary>
+    /// <summary>Compares rendered frame grids against the selected reference and writes grids for explicit bakes.</summary>
     internal static class GoldenCompare
     {
         /// <summary>Downsample grid width in cells.</summary>
@@ -76,24 +51,21 @@ namespace KhaozEngine.Tests.Gpu
         public static float[] Downsample(byte[] rgba, int w, int h)
             => KhaozEngine.Imaging.GoldenGrid.Downsample(rgba, w, h, GridW, GridH);
 
-        /// <summary>
-        /// Capture-and-check entry point. Downsamples <paramref name="rgba"/>; when <c>KE_UPDATE_GOLDENS=1</c>
-        /// writes the reference for <paramref name="name"/> and skips the assert, otherwise compares against the
-        /// committed reference and fails listing the worst-offending cells. On failure / missing golden / bake it
-        /// also writes viewable PNG evidence (see the internal overload) so the outcome can be eyeballed without
-        /// re-running: the got frame, the reconstructed want image, and a per-cell diff heat map.
-        /// </summary>
+        /// <summary>Downsample a captured frame, then compare or update its backend reference grid.</summary>
         public static void AssertOrUpdate(string name, byte[] rgba, int w, int h)
         {
             KhaozEngine.Gpu.GpuBackendKind kind = KhaozEngine.Gpu.GpuBackendSelector.Select();
-            AssertOrUpdate(name, rgba, w, h, GoldenDir(), EvidenceDir(), GoldenBackendToken(kind),
-                Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1",
+            bool qualificationBake = kind == KhaozEngine.Gpu.GpuBackendKind.VulkanNative
+                && Environment.GetEnvironmentVariable("KE_VULKAN_GOLDEN_RECORD") == "1"
+                && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KE_VULKAN_GOLDEN_REFERENCE"));
+            AssertOrUpdate(name, rgba, w, h, GoldenDir(kind), EvidenceDir(), GoldenBackendToken(kind),
+                qualificationBake || Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1",
                 BakeRefusal(kind, Environment.GetEnvironmentVariable(FamilyOverrideEnvVar) == "1"));
         }
 
         internal static void AssertAgainstFamily(string name, byte[] rgba, int w, int h,
             KhaozEngine.Gpu.GpuBackendKind kind, string? goldenDir = null, string? evidenceDir = null)
-            => AssertOrUpdate(name, rgba, w, h, goldenDir ?? GoldenDir(), evidenceDir ?? EvidenceDir(),
+            => AssertOrUpdate(name, rgba, w, h, goldenDir ?? GoldenDir(kind), evidenceDir ?? EvidenceDir(),
                 GoldenBackendToken(kind), updateGoldens: false);
 
         /// <summary>The env var that lets a bake write into a golden family the running backend does not OWN.</summary>
@@ -319,29 +291,22 @@ namespace KhaozEngine.Tests.Gpu
         static float[] Deserialize(string text)
             => KhaozEngine.Imaging.GoldenGrid.Deserialize(text);
 
-        /// <summary>
-        /// Resolve <c>Gpu/goldens/&lt;name&gt;.&lt;backend&gt;.txt</c> next to this source file, where
-        /// <c>&lt;backend&gt;</c> is the active <see cref="KhaozEngine.Gpu.GpuBackendSelector.Select()"/> result
-        /// mapped through <see cref="GoldenBackendToken"/> (metal / metal-native / vulkan / vulkan-native /
-        /// direct3d11 / direct3d11-native / opengl). Each rendering API gets its own reference grid because a
-        /// software rasterizer (lavapipe, WARP) won't match Metal pixel-for-pixel, and since <c>17.41.0</c> each
-        /// IMPLEMENTATION of an API gets one too, seeded as a byte-identical copy of the incumbent's. Using
-        /// <see cref="CallerFilePathAttribute"/> makes the path independent of <c>dotnet test</c>'s working
-        /// directory and the build output layout, so generated references and checks always hit the committed
-        /// source tree.
-        /// </summary>
+        /// <summary>Resolve the selected backend reference grid for a named capture.</summary>
         public static string GoldenPath(string name, [CallerFilePath] string thisFile = "")
         {
             // Through GoldenBackendToken, the same as the compare/bake site above. These are the TWO places the
             // kind becomes a filename, and a copy that derived it differently would have a bake path and a compare
             // path disagreeing about which family a backend belongs to.
-            string backend = GoldenBackendToken(KhaozEngine.Gpu.GpuBackendSelector.Select());
-            return Path.Combine(GoldenDir(thisFile), name + "." + backend + ".txt");
+            var kind = KhaozEngine.Gpu.GpuBackendSelector.Select();
+            return Path.Combine(GoldenDir(kind, thisFile), name + "." + GoldenBackendToken(kind) + ".txt");
         }
 
-        /// <summary>The committed goldens directory next to this source file (<c>Gpu/goldens/</c>).</summary>
-        static string GoldenDir([CallerFilePath] string thisFile = "")
-            => Path.Combine(Path.GetDirectoryName(thisFile)!, "goldens");
+        static string GoldenDir(KhaozEngine.Gpu.GpuBackendKind kind, [CallerFilePath] string thisFile = "")
+        {
+            string? reference = kind == KhaozEngine.Gpu.GpuBackendKind.VulkanNative
+                ? Environment.GetEnvironmentVariable("KE_VULKAN_GOLDEN_REFERENCE") : null;
+            return string.IsNullOrEmpty(reference) ? Path.Combine(Path.GetDirectoryName(thisFile)!, "goldens") : reference;
+        }
 
         /// <summary>
         /// Where failure-evidence PNGs are written: the <c>KE_GOLDEN_EVIDENCE_DIR</c> env var if set, else

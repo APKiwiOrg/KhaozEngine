@@ -19,11 +19,12 @@ constexpr uint64_t scalar_mask =
 constexpr uint16_t last_field = KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT;
 constexpr uint32_t field_header_bytes = 8;
 
-template <std::unsigned_integral T> void append_le(refusal_bytes& bytes, T value) {
-    for (unsigned i = 0; i < sizeof(T); ++i) {
-        bytes.push_back(static_cast<uint8_t>(value));
+template <std::unsigned_integral T> void write_le(std::span<uint8_t>& bytes, T value) noexcept {
+    for (auto& byte : bytes.first<sizeof(T)>()) {
+        byte = static_cast<uint8_t>(value);
         value = static_cast<T>(uint32_t{value} >> 8u);
     }
+    bytes = bytes.subspan(sizeof(T));
 }
 
 bool valid_summary(const khaoz_tiles_refusal& summary) noexcept {
@@ -190,16 +191,20 @@ khaoz_status encode_detail(std::span<const refusal_field> fields, refusal_bytes&
         encoded_size += field_header_bytes + static_cast<uint32_t>(field.bytes.size());
     }
 
-    bytes.reserve(encoded_size);
-    append_le(bytes, static_cast<uint32_t>(fields.size()));
+    bytes.resize(encoded_size);
+    std::span<uint8_t> remaining{bytes};
+    write_le(remaining, static_cast<uint32_t>(fields.size()));
     for (const auto& field : fields) {
-        append_le(bytes, field.tag);
-        bytes.push_back(field.type);
-        bytes.push_back(field.present ? 1 : 0);
-        append_le(bytes, static_cast<uint32_t>(field.bytes.size()));
-        bytes.insert(bytes.end(), field.bytes.begin(), field.bytes.end());
+        if (remaining.size() < field_header_bytes || field.bytes.size() > remaining.size() - field_header_bytes)
+            return KHAOZ_ERROR_INTERNAL;
+        write_le(remaining, field.tag);
+        write_le(remaining, field.type);
+        write_le(remaining, static_cast<uint8_t>(field.present));
+        write_le(remaining, static_cast<uint32_t>(field.bytes.size()));
+        std::ranges::copy(field.bytes, remaining.begin());
+        remaining = remaining.subspan(field.bytes.size());
     }
-    return KHAOZ_OK;
+    return remaining.empty() ? KHAOZ_OK : KHAOZ_ERROR_INTERNAL;
 }
 
 } // namespace

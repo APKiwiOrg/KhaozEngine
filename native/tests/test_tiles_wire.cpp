@@ -159,6 +159,35 @@ TEST_SUITE("tiles_wire") {
         CHECK(std::memcmp(&rejected.value, &empty, sizeof(empty)) == 0);
     }
 
+    TEST_CASE("WorldRefusalRequiresAPresentDefinedReason") {
+        const auto build_summary = [](owned_detail& refusal, const khaoz_tiles_refusal& summary) {
+            return khaoz::abi::guard([&] { return build_refusal(refusal.value, summary, {}); });
+        };
+
+        owned_detail world;
+        REQUIRE(build_summary(world, missing_region) == KHAOZ_OK);
+        CHECK(world.value.present == 1);
+        CHECK(world.value.has_reason == 1);
+        CHECK(world.value.reason == 0);
+        CHECK(world.value.detail == 0);
+
+        auto no_admission_reason = missing_region;
+        no_admission_reason.family = KHAOZ_TILES_FAMILY_ADMISSION;
+        no_admission_reason.has_reason = 0;
+        owned_detail admission;
+        REQUIRE(build_summary(admission, no_admission_reason) == KHAOZ_OK);
+        CHECK(admission.value.present == 1);
+        CHECK(admission.value.has_reason == 0);
+
+        auto invalid = missing_region;
+        SUBCASE("reason absent") { invalid.has_reason = 0; }
+        SUBCASE("reason undefined") { invalid.reason = 146; }
+        owned_detail rejected{missing_region};
+        CHECK(build_summary(rejected, invalid) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        const khaoz_tiles_refusal empty{};
+        CHECK(std::memcmp(&rejected.value, &empty, sizeof(empty)) == 0);
+    }
+
     TEST_CASE("FailedDetailAllocationLeavesNoPartialRefusal") {
         const khaoz::fp::FpScope scope;
         const auto fail = [](refusal_bytes&&) -> refusal_owner { throw std::bad_alloc(); };

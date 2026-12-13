@@ -113,7 +113,7 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(worlddata.TilesRows PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)
-    khaoz_add_doctest(worlddata.TilesWire 4 --test-suite=tiles_wire)
+    khaoz_add_doctest(worlddata.TilesWire 5 --test-suite=tiles_wire)
 
     add_executable(khaoz_native_tiles_layout_fixture "${PROJECT_SOURCE_DIR}/tests/tiles_layout_fixture.c")
     target_link_libraries(khaoz_native_tiles_layout_fixture PRIVATE khaoz_native khaoz_native_warnings)

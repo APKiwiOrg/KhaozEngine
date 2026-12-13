@@ -27,6 +27,10 @@ template <std::unsigned_integral T> void append_le(refusal_bytes& bytes, T value
 }
 
 bool valid_summary(const khaoz_tiles_refusal& summary) noexcept {
+    if (summary.family == KHAOZ_TILES_FAMILY_WORLD &&
+        (summary.has_reason != 1 || summary.reason > KHAOZ_TILES_REASON_GROUND_MATERIAL_ANTI_TILING_UNDEFINED))
+        return false;
+
     const auto scalars = summary.scalar_presence;
     return summary.present == 1 && summary.family >= KHAOZ_TILES_FAMILY_WORLD &&
            summary.family <= KHAOZ_TILES_FAMILY_INPUT_CONTRACT && summary.has_reason <= 1 &&

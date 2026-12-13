@@ -1,6 +1,5 @@
 using System;
 using System.Numerics;
-using KhaozEngine.Native;
 
 namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 
@@ -62,8 +61,8 @@ internal static class TileOracleWitness
 
     private static Matrix4x4 RotationY(float yawRadians)
     {
-        float sin = PortableMath.Sin(yawRadians);
-        float cos = PortableMath.Cos(yawRadians);
+        float sin = TileOracleMath.Sin(yawRadians);
+        float cos = TileOracleMath.Cos(yawRadians);
         return new Matrix4x4(
             cos, 0f, -sin, 0f,
             0f,  1f, 0f,   0f,
@@ -85,15 +84,15 @@ internal static class TileOracleWitness
                 default: cos = 0f; sin = 1f; return;
             }
         }
-        cos = PortableMath.Cos(yawRadians);
-        sin = PortableMath.Sin(yawRadians);
+        cos = TileOracleMath.Cos(yawRadians);
+        sin = TileOracleMath.Sin(yawRadians);
     }
 
     internal static Quaternion YawOrientation(float yawRadians)
     {
         float halfYaw = yawRadians * 0.5f;
-        float sin = PortableMath.Sin(halfYaw);
-        float cos = PortableMath.Cos(halfYaw);
+        float sin = TileOracleMath.Sin(halfYaw);
+        float cos = TileOracleMath.Cos(halfYaw);
         // Multiplying the unused axis components preserves the signed zeros of CreateFromAxisAngle.
         return new Quaternion(Vector3.UnitY * sin, cos);
     }
@@ -105,7 +104,7 @@ internal static class TileOracleWitness
         return south + (north - south) * fz;
     }
 
-    static float CosOf(float degrees) => PortableMath.Cos(degrees * (MathF.PI / 180f));
+    static float CosOf(float degrees) => TileOracleMath.Cos(degrees * (MathF.PI / 180f));
 
     private static double BoxCentreX(float anchorX, double localX, double localZ, float cos, float sin) =>
         anchorX + localX * cos + localZ * sin;

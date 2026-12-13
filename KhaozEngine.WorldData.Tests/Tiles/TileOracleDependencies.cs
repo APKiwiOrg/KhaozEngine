@@ -98,7 +98,7 @@ internal static class TileOracleDependencies
                 switch (operation.OperandType)
                 {
                     case OperandType.InlineMethod:
-                        VisitCall(caller, operation, MetadataTokens.EntityHandle(il.ReadInt32()));
+                        VisitCall(method, caller, operation, MetadataTokens.EntityHandle(il.ReadInt32()));
                         break;
                     case OperandType.InlineField:
                         VisitField(method, caller, operation, MetadataTokens.EntityHandle(il.ReadInt32()));
@@ -128,7 +128,7 @@ internal static class TileOracleDependencies
                     Visit(candidate);
         }
 
-        private void VisitCall(string caller, OpCode operation, EntityHandle token)
+        private void VisitCall(MethodDefinition source, string caller, OpCode operation, EntityHandle token)
         {
             if (operation == OpCodes.Jmp || operation == OpCodes.Ldvirtftn)
                 throw new ForbiddenAccess(caller, operation.Name!);
@@ -153,7 +153,9 @@ internal static class TileOracleDependencies
                 string target = Member(owner, name) + Signature(signature);
                 if (owner.Definition.IsNil)
                 {
-                    bool allowed = AllowedStringReads.Contains(target) || (operation != OpCodes.Callvirt && AllowedCalls.Contains(target));
+                    bool allowed = AllowedStringReads.Contains(target) ||
+                        (operation != OpCodes.Callvirt && AllowedCalls.Contains(target)) ||
+                        (operation == OpCodes.Call && IsORecordedMathCall(source, target));
                     if (signature.GenericParameterCount != 0 || !allowed || !IsAllowedSignatureType(signature.ReturnType) ||
                         !signature.ParameterTypes.All(IsAllowedSignatureType))
                         throw new ForbiddenAccess(caller, target);
@@ -180,6 +182,16 @@ internal static class TileOracleDependencies
                 (method.Attributes & MethodAttributes.Final) == 0 && (ownerDefinition.Attributes & TypeAttributes.Sealed) == 0)
                 throw new ForbiddenAccess(caller, $"Virtual dispatch to {_metadata.GetString(method.Name)}");
             Visit(local);
+        }
+
+        private bool IsORecordedMathCall(MethodDefinition source, string target)
+        {
+            const string unarySingle = "(System.Single)->System.Single";
+            TypeName owner = _types.Name(_metadata, source.GetDeclaringType());
+            string name = _metadata.GetString(source.Name);
+            return owner.Name == typeof(TileOracleMath).FullName && (name is nameof(TileOracleMath.Sin) or nameof(TileOracleMath.Cos)) &&
+                target == $"KhaozEngine.Native:KhaozEngine.Native.PortableMath::{name}{unarySingle}" &&
+                Signature(source.DecodeSignature(_types, default)) == unarySingle;
         }
 
         private void VisitField(MethodDefinition method, string caller, OpCode operation, EntityHandle token)
@@ -263,8 +275,6 @@ internal static class TileOracleDependencies
 
     private static readonly HashSet<string> AllowedCalls = new(StringComparer.Ordinal)
     {
-        "KhaozEngine.Native:KhaozEngine.Native.PortableMath::Sin(System.Single)->System.Single",
-        "KhaozEngine.Native:KhaozEngine.Native.PortableMath::Cos(System.Single)->System.Single",
         "System.Runtime:System.Math::Floor(System.Double)->System.Double",
         "System.Runtime:System.Math::Abs(System.Double)->System.Double",
         "System.Runtime:System.MathF::Abs(System.Single)->System.Single",

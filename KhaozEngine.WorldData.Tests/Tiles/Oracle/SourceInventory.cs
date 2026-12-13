@@ -69,7 +69,7 @@ internal static class SourceInventory
                     .Replace("YawOrientation(YawRadians(archetype, rotation))", "YawOrientation(yawRadians)",
                         StringComparison.Ordinal) + "\n    }",
             At(5, 13, 13), At(5, 15, 15), At(5, 17, 17),
-        });
+        }).Replace("PortableMath.", "TileOracleMath.", StringComparison.Ordinal);
 
         witness = witness.ReplaceLineEndings("\n");
         const string begin = "    // BEGIN O EXCERPTS\n";

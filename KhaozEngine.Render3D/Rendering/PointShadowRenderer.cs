@@ -59,6 +59,10 @@ namespace KhaozEngine.Render3D.Rendering
         IGpuResourceSet _set;
         uint _faceSlots;
         byte[] _faceImage = Array.Empty<byte>();
+        FaceStorage? _reservedFaces;
+        internal int RefusedFaceRows { get; private set; }
+
+        readonly record struct FaceStorage(IGpuBuffer Buffer, IGpuResourceSet Set, uint Slots, byte[] Image);
         // Grown-out slot buffers and their window sets. A prior frame's command list may still be reading one, so
         // they are retired rather than disposed inline, exactly as the instance buffer is.
         readonly List<IDisposable> _retired = new();
@@ -104,20 +108,75 @@ namespace KhaozEngine.Render3D.Rendering
         /// them). Call before the frame's first <see cref="PackFace"/>.</summary>
         public void EnsureFaceCapacity(int slotsThisFrame)
         {
-            uint wanted = (uint)Math.Max(1, slotsThisFrame) * PointShadowMath.FaceCount;
-            if (_faceSlots >= wanted) return;
-            uint grown = Math.Max(wanted, _faceSlots * 2);
-            // Allocate FIRST and retire the outgoing pair only once the replacement exists, so a refused
-            // allocation leaves this frame drawing through the ring it already had rather than through one the
-            // retire list has taken ownership of.
-            (IGpuBuffer buffer, IGpuResourceSet set, uint slots) = AllocateSlots(grown);
+            if (GrowthFor(slotsThisFrame) == _faceSlots) return;
+            ReserveFaceCapacity(slotsThisFrame);
+            FaceStorage replacement = _reservedFaces!.Value;
+            _retired.EnsureCapacity(_retired.Count + 2);
             _retired.Add(_faceUbo);
             _retired.Add(_set);
-            (_faceUbo, _set, _faceSlots) = (buffer, set, slots);
-            var image = new byte[checked((int)(_faceSlots * FaceSlotBytes))];
-            _faceImage.AsSpan().CopyTo(image);
-            _faceImage = image;
+            _faceImage.AsSpan().CopyTo(replacement.Image);
+            (_faceUbo, _set, _faceSlots, _faceImage) =
+                (replacement.Buffer, replacement.Set, replacement.Slots, replacement.Image);
+            _reservedFaces = null;
         }
+
+        uint GrowthFor(int rows)
+        {
+            uint wanted = (uint)Math.Max(1, rows) * PointShadowMath.FaceCount;
+            return wanted <= _faceSlots ? _faceSlots : Math.Max(wanted, _faceSlots * 2);
+        }
+
+        void ReserveFaceCapacity(int rows)
+        {
+            uint grown = GrowthFor(rows);
+            if (grown == _faceSlots || _reservedFaces?.Slots == grown) return;
+            _retired.EnsureCapacity(_retired.Count + 4);
+            var image = new byte[checked((int)(grown * FaceSlotBytes))];
+            (IGpuBuffer buffer, IGpuResourceSet set, uint slots) = AllocateSlots(grown);
+            DiscardReservedFaces();
+            _reservedFaces = new(buffer, set, slots, image);
+        }
+
+        internal void DiscardReservedFaces()
+        {
+            if (_reservedFaces is not { } unused) return;
+            _reservedFaces = null;
+            if (!ResourceConstruction.TryRelease(unused.Set.Dispose)) _retired.Add(unused.Set);
+            if (!ResourceConstruction.TryRelease(unused.Buffer.Dispose)) _retired.Add(unused.Buffer);
+        }
+
+        internal bool TryReserveTransientFaces(int rows)
+        {
+            try
+            {
+                ReserveFaceCapacity(rows * 2);
+                return true;
+            }
+            catch (Exception error) when (error is InvalidOperationException or OutOfMemoryException)
+            {
+                return false;
+            }
+        }
+
+        internal bool TryEnsureFrameFaceCapacity(int rows, out bool newRefusal)
+        {
+            newRefusal = false;
+            if (rows > 0 && RefusedFaceRows == rows) return false;
+            try
+            {
+                EnsureFaceCapacity(rows);
+                RefusedFaceRows = 0;
+                return true;
+            }
+            catch (Exception error) when (error is InvalidOperationException or OutOfMemoryException)
+            {
+                RefusedFaceRows = rows;
+                newRefusal = true;
+                return false;
+            }
+        }
+
+        internal void ClearFaceGrowthRefusal() => RefusedFaceRows = 0;
 
         /// <summary>Pack one face's slot: its clip-corrected world-to-cell matrix, the light in the SAME space the
         /// caster geometry is in (render space when a render origin is in force) with its radius, the dissolve
@@ -326,6 +385,7 @@ namespace KhaozEngine.Render3D.Rendering
             ReleasePreparedFoliage(ref release);
             ReleaseSkinnedResources(ref release);
             release.FreeEach(_clearPipeline, _dissolveInvertedPipeline, _dissolvePipeline, _pipeline,
+                _reservedFaces?.Set, _reservedFaces?.Buffer,
                 _interiorCutBinding, _interiorCutLayout, _set, _faceUbo, _layout, _clearShaders,
                 _dissolveInvertedShaders, _dissolveShaders, _shaders);
             release.Retry(_retired);

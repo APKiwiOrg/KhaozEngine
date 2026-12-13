@@ -35,6 +35,7 @@ void point_shadow_pass::prepare(pass_context& context) {
         casters_.collect(frame.images.rigid, context.renderer.assets, points.fused);
     schedule_.prepare(history_, frame.view, frame.point_shadow, points.requests, casters_,
                       transient ? transient->shape.rows : 0U);
+    schedule_.finish(atlases_.ensure_faces(static_cast<uint32_t>(schedule_.rows().size())));
     prepare_receivers(frame);
     if (schedule_.rows().empty())
         return;
@@ -43,7 +44,7 @@ void point_shadow_pass::prepare(pass_context& context) {
 
 void point_shadow_pass::prepare_draws(pass_context& context) {
     const auto& rows = schedule_.rows();
-    auto image = atlases_.faces().prepare(rows.size());
+    auto image = atlases_.faces().prepare();
     spans_.clear();
     draw_rows_.clear();
     const auto& frame = context.frame;
@@ -112,6 +113,9 @@ void point_shadow_pass::record(pass_context& context) {
     }
     context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW,
                                 std::as_bytes(std::span{&schedule_.diagnostics, 1}));
+    if (atlases_.face_status_changed())
+        context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT,
+                                    std::as_bytes(std::span{&atlases_.recorded_layout(), 1}));
 }
 
 void point_shadow_pass::record_atlas_rows(pass_context& context) {

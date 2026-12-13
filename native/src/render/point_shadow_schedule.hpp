@@ -27,6 +27,7 @@ class point_shadow_schedule {
     void prepare(const point_shadow_history& current, const khaoz_render_frame_view& view,
                  const khaoz_render_point_shadow_settings& settings, std::span<const point_shadow_source> sources,
                  point_shadow_casters& casters, uint32_t transient_rows);
+    void finish(bool draw_rows = true) noexcept;
     [[nodiscard]] const auto& history() const noexcept { return history_; }
     [[nodiscard]] const auto& requests() const noexcept { return requests_; }
     [[nodiscard]] const auto& rows() const noexcept { return rows_; }

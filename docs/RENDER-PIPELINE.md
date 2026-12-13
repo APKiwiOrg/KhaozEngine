@@ -689,6 +689,10 @@ allocating its colour pair or binding the Fine resolve and update passes. See th
 [Fine colour store](design/TEMPORAL-RESOLVE.md#fine-colour-store) for the retry conditions. Each quality
 feature defines which request changes allow a retry.
 
+Point shadow transient growth reserves face storage for the new rows and their base transitions before
+rebinding receivers. If later frame work exceeds the live face ring and growth is refused, the frame
+keeps its cached base maps and defers the new shadow writes. A changed row demand can retry.
+
 Effect and decal replacements and required model pipelines reach device readiness before publication.
 Direct3D 11 can defer native creation, so this check keeps a usable set bound until its replacements are
 ready. An ordinary model rebuild defers joining compilation for optional pulled coverage, whose owner

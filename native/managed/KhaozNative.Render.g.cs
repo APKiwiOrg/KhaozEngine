@@ -528,6 +528,8 @@ internal enum khaoz_render_point_shadow_failure
     KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_ATLAS = 7,
     KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_BINDING = 8,
     KHAOZ_RENDER_POINT_SHADOW_DEFAULT_BINDING = 9,
+    KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_FACES = 10,
+    KHAOZ_RENDER_POINT_SHADOW_FRAME_FACES = 11,
 }
 
 internal partial struct khaoz_render_point_shadow_layout
@@ -1105,6 +1107,7 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES = 8,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS = 9,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS = 10,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT = 11,
 }
 
 internal partial struct khaoz_render_prepare_results

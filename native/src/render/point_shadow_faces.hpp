@@ -32,7 +32,10 @@ class point_shadow_face_ring {
 
     point_shadow_face_ring(gfx::device gpu, gfx::layout_handle layout);
 
-    [[nodiscard]] std::span<point_face_image> prepare(std::size_t rows);
+    void reserve_transient_rows(uint32_t rows);
+    void discard_reserved() noexcept { reserved_.reset(); }
+    void ensure(std::size_t rows);
+    [[nodiscard]] std::span<point_face_image> prepare();
     [[nodiscard]] std::span<const point_face_image> image() const noexcept { return image_; }
     [[nodiscard]] gfx::buffer_handle buffer() const noexcept { return storage_->buffer.borrow(); }
     [[nodiscard]] gfx::set_handle set() const noexcept { return storage_->set.borrow(); }
@@ -48,9 +51,13 @@ class point_shadow_face_ring {
         gfx::owned_handle<gfx::object_kind::resource_set> set;
     };
 
+    [[nodiscard]] uint32_t growth_for(std::size_t rows) const;
+    void reserve(std::size_t rows);
+
     gfx::device gpu_;
     gfx::layout_handle layout_;
     std::unique_ptr<storage> storage_;
+    std::unique_ptr<storage> reserved_;
     std::vector<point_face_image> previous_;
     std::vector<point_face_image> image_;
 };

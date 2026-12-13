@@ -41,6 +41,9 @@ class point_shadow_atlases {
     }
     [[nodiscard]] point_shadow_face_ring& faces() const noexcept { return *faces_; }
     [[nodiscard]] const point_shadow_pipelines& pipelines() const noexcept { return pipelines_; }
+    bool ensure_faces(uint32_t rows);
+    [[nodiscard]] const auto& recorded_layout() const noexcept { return recorded_; }
+    [[nodiscard]] bool face_status_changed() const noexcept { return face_status_changed_; }
     void abandon() noexcept;
 
   private:
@@ -61,6 +64,7 @@ class point_shadow_atlases {
     void replace_base(const boundary& next, point_shadow_atlas_shape wanted, uint32_t demand);
     void grow_transient(renderer_state& renderer, uint32_t demand);
     void disable(renderer_state& renderer, point_shadow_history& history);
+    [[nodiscard]] khaoz_render_point_shadow_layout face_refusal(bool log) const noexcept;
 
     point_shadow_pipelines pipelines_;
     std::unique_ptr<point_shadow_atlas> base_;
@@ -70,6 +74,9 @@ class point_shadow_atlases {
     std::optional<refusal> rejected_transient_;
     bool default_binding_refused_{};
     khaoz_render_point_shadow_layout reported_{};
+    uint32_t refused_face_rows_{};
+    bool face_status_changed_{};
+    khaoz_render_point_shadow_layout recorded_{};
 };
 
 } // namespace khaoz::render

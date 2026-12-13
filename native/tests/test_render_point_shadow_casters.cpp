@@ -70,11 +70,13 @@ TEST_SUITE("RenderPointCasterIndex") {
             history.slots.install(lights);
             point_shadow_schedule schedule;
             schedule.prepare(history, view, settings, sources, casters, 0);
+            schedule.finish();
             REQUIRE(schedule.rows().size() == lights);
 
             history = schedule.history();
             casters.collect(rigid, assets, false);
             schedule.prepare(history, view, settings, sources, casters, 0);
+            schedule.finish();
             CHECK(schedule.rows().empty());
             CHECK(schedule.diagnostics.shadowed_lights == lights);
             CHECK(casters.touch_tests() >= lights);

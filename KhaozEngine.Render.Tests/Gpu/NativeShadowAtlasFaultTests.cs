@@ -179,6 +179,8 @@ public sealed class NativeShadowAtlasFaultTests
     [InlineData("first_descriptor")]
     [InlineData("layout_reason")]
     [InlineData("default_pair")]
+    [InlineData("transient_faces")]
+    [InlineData("base_frame_faces")]
     public void RefusedPointShadowBoundariesMatchManaged(string scenario)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
@@ -205,7 +207,7 @@ public sealed class NativeShadowAtlasFaultTests
             {
                 FaceResolution = 64,
                 MaxShadowedLights = 2,
-                MaxDynamicLightsPerFrame = 1,
+                MaxDynamicLightsPerFrame = scenario == "base_frame_faces" ? 0 : 1,
             };
             var settings = new ShadowSettings { Mode = ShadowMode.Off, PointShadows = budget };
             using var scene = new Scene3D(device, target.Outputs, settings, logger, renderer: renderer);
@@ -221,7 +223,10 @@ public sealed class NativeShadowAtlasFaultTests
             byte[]? unshadowed = first || scenario == "default_pair"
                 ? GpuReadback.ToRgba(device, texture, W, H) : null;
             if (!first)
-                Assert.Equal(1, Capture().ShadowedLights);
+            {
+                bool warmTwoRows = scenario == "default_pair";
+                Assert.Equal(warmTwoRows ? 2 : 1, Capture(addDynamic: warmTwoRows).ShadowedLights);
+            }
 
             if (scenario == "default_pair")
             {
@@ -233,7 +238,64 @@ public sealed class NativeShadowAtlasFaultTests
                         disabled.Layout.Degraded, disabled.ShadowedLights));
                 Assert.Equal(disabled, Capture());
                 Assert.Equal(unshadowed, GpuReadback.ToRgba(device, texture, W, H));
-                return [disabled];
+                Assert.Single(logger.Errors);
+
+                Request(64);
+                Assert.True(Capture(moving: true).Layout.Enabled);
+                control(FailNextDescriptorAllocation);
+                var transientRefused = Capture(moving: true);
+                Assert.True(transientRefused.Layout.Degraded);
+                Assert.Equal(0, transientRefused.Layout.TransientAtlasRows);
+                Assert.Contains("transient point-shadow atlas", transientRefused.Layout.Reason);
+
+                Request(64, enabled: false);
+                var released = Capture();
+                Assert.Equal(default, released.Layout);
+                Assert.Equal(0, released.ShadowedLights);
+                Assert.Equal(2, logger.Errors.Count);
+                return [disabled, transientRefused, released];
+            }
+
+            if (scenario == "transient_faces")
+            {
+                Assert.Equal(0, Capture(moving: true).Layout.TransientAtlasRows);
+                control(FailNextBufferCreation);
+                var fallback = Capture(moving: true);
+                Assert.Equal((64, 2, 0, true, 1), (fallback.Layout.FaceResolution,
+                    fallback.Layout.MaxShadowedLights, fallback.Layout.TransientAtlasRows,
+                    fallback.Layout.Degraded, fallback.ShadowedLights));
+                Assert.True(fallback.FaceDraws > 0);
+                Assert.Equal(fallback, Capture(moving: true));
+                Assert.Single(logger.Errors);
+                Capture();
+                Assert.False(Capture().Layout.Degraded);
+                Capture(moving: true);
+                var recoveredTransient = Capture(moving: true);
+                Assert.False(recoveredTransient.Layout.Degraded);
+                Assert.Equal(1, recoveredTransient.Layout.TransientAtlasRows);
+                return [fallback, recoveredTransient];
+            }
+
+            if (scenario == "base_frame_faces")
+            {
+                Request(128);
+                Assert.Equal(128, Capture().Layout.FaceResolution);
+                float[] priorAtlas = BaseAtlas();
+                Assert.NotEmpty(priorAtlas);
+                var cached = Capture(secondStatic: true, wallOffset: 1f, recordFault: FailNextBufferCreation);
+                Assert.True(cached.Layout.Degraded);
+                Assert.Equal((128, 2, 1, 0),
+                    (cached.Layout.FaceResolution, cached.Layout.MaxShadowedLights, cached.ShadowedLights,
+                        cached.FaceDraws));
+                Assert.Equal(cached, Capture(secondStatic: true, wallOffset: 1f, atBegin: cached.Layout));
+                Assert.Equal(priorAtlas, BaseAtlas());
+                Assert.Single(logger.Errors);
+
+                Assert.False(Capture().Layout.Degraded);
+                var recoveredBase = Capture(secondStatic: true, wallOffset: 1f);
+                Assert.Equal(2, recoveredBase.ShadowedLights);
+                Assert.False(recoveredBase.Layout.Degraded);
+                return [cached, recoveredBase];
             }
 
             if (!first)
@@ -270,17 +332,30 @@ public sealed class NativeShadowAtlasFaultTests
                 scene.RequestPointShadowSettings(changed);
             }
 
-            PointFrame Capture(bool addDynamic = false)
+            float[] BaseAtlas() => renderer == RendererKind.Native
+                ? scene.ReadNativePointShadowAtlas(transient: false)
+                : scene.DebugReadPointShadowAtlas(out _, out _, transient: false);
+
+            PointFrame Capture(bool addDynamic = false, bool moving = false, bool secondStatic = false,
+                float wallOffset = 0f, byte recordFault = 0, PointShadowResolution? atBegin = null)
             {
                 scene.Begin();
+                if (atBegin is { } expectedLayout) Assert.Equal(expectedLayout, scene.ResolvedPointShadows);
                 fixture.DrawFloor();
-                fixture.DrawWall();
+                fixture.DrawWall(wallOffset);
+                if (moving)
+                    scene.Draw(new RigidInstanceDraw(box, Matrix4x4.CreateTranslation(1f, .5f, 0))
+                        { ShadowMobility = ShadowCasterMobility.Dynamic });
                 fixture.AddLight(new Vector3(0, 2, 0), Color.White, 12f, PointShadowScene.Intensity,
                     LightShadow.Static(101));
                 if (addDynamic)
                     fixture.AddLight(new Vector3(0, 2, 3), Color.White, 12f, PointShadowScene.Intensity,
                         LightShadow.Dynamic);
+                if (secondStatic)
+                    fixture.AddLight(new Vector3(0, 2, -3), Color.White, 12f, PointShadowScene.Intensity,
+                        LightShadow.Static(102));
                 scene.PrepareFrame(W, H);
+                if (recordFault != 0) control(recordFault);
                 using var commands = device.Factory.CreateCommandList();
                 using (GpuRecording.Open(device, commands, nameof(RefusedPointShadowBoundariesMatchManaged)))
                     scene.RenderInternal(commands, W, H, target);

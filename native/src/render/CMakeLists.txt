@@ -72,6 +72,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_point_lights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_point_shadow_casters.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_point_shadow_faces.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_point_shadows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_programs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_recording_pass.cpp"
@@ -106,8 +107,9 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.MaterialGenerations 2 ${portable} --test-suite=RenderMaterialGenerations)
         khaoz_add_doctest(render.Device.RecordingPass 4 ${portable} --test-suite=RenderRecordingPass)
         khaoz_add_doctest(render.Device.PointCasterIndex 1 ${portable} --test-suite=RenderPointCasterIndex)
+        khaoz_add_doctest(render.Device.PointFaceRing 1 ${portable} --test-suite=RenderPointFaceRing)
         set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass
-            render.Device.PointCasterIndex PROPERTIES LABELS gpu-driver)
+            render.Device.PointCasterIndex render.Device.PointFaceRing PROPERTIES LABELS gpu-driver)
 
         khaoz_add_doctest(render.Device.Assets 12 ${portable} --test-suite=RenderAssets)
         set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)

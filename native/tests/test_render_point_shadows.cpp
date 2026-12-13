@@ -53,12 +53,14 @@ TEST_SUITE("RenderPointShadows") {
         point_shadow_schedule schedule;
         point_shadow_casters casters;
         schedule.prepare(current, {}, settings, sources, casters, 0);
+        schedule.finish();
         REQUIRE(schedule.rows().size() == 1);
         CHECK(schedule.requests()[schedule.rows().front().request].source->index == 1);
 
         current = schedule.history();
         sources[1].light.position_radius[0] = 1;
         schedule.prepare(current, {}, settings, sources, casters, 0);
+        schedule.finish();
         REQUIRE(schedule.rows().size() == 1);
         CHECK(schedule.requests()[schedule.rows().front().request].source->index == 0);
         CHECK(schedule.diagnostics.shadowed_lights == 2);

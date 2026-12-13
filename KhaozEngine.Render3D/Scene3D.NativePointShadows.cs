@@ -40,6 +40,11 @@ public sealed partial class Scene3D
     void ApplyNativePointShadowLayout(NativeSceneRenderer native, PointShadowSettings settings)
     {
         var layout = native.BeginPointShadows(PackPointShadowSettings(settings));
+        PublishNativePointShadowLayout(in layout, settings.Enabled);
+    }
+
+    void PublishNativePointShadowLayout(in khaoz_render_point_shadow_layout layout, bool enabled)
+    {
         long bytesPerRow = 6L * layout.face_resolution * layout.face_resolution * 9L;
         string? reason = null;
         if (layout.failure != 0)
@@ -49,7 +54,7 @@ public sealed partial class Scene3D
                 : DescribeNativePointShadowRefusal(in layout);
         }
         _lastNativePointShadowLayout = layout;
-        _resolvedPointShadows = new(settings.Enabled && layout.base_rows != 0, (int)layout.face_resolution,
+        _resolvedPointShadows = new(enabled && layout.base_rows != 0, (int)layout.face_resolution,
             (int)layout.base_rows, layout.failure != 0, reason,
             bytesPerRow * layout.base_rows, (int)layout.transient_rows, bytesPerRow * layout.transient_rows);
         if (layout.log_refusal != 0 && reason is not null) _shadowReconfigureLogger.Error(reason);
@@ -66,7 +71,10 @@ public sealed partial class Scene3D
         var requested = new PointShadowLayout((int)layout.requested_face_resolution, (int)layout.requested_rows);
         if (failure is KHAOZ_RENDER_POINT_SHADOW_DEFAULT_BINDING)
             return PointShadowDefaultBindRefusal;
-        if (failure is KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_ATLAS or KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_BINDING)
+        if (failure is KHAOZ_RENDER_POINT_SHADOW_FRAME_FACES)
+            return PointShadowFaceGrowthRefusalReason(requested);
+        if (failure is KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_ATLAS or KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_BINDING
+            or KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_FACES)
             return TransientRefusalReason(requested);
 
         string cause = failure switch
@@ -81,6 +89,10 @@ public sealed partial class Scene3D
 
     void PublishNativePointShadowDiagnostics()
     {
+        khaoz_render_point_shadow_layout layout = default;
+        if (CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT,
+                MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref layout, 1))) != 0)
+            PublishNativePointShadowLayout(in layout, Post.Quality.Shadows.PointShadows.Enabled);
         khaoz_render_point_shadow_diagnostics result = default;
         CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW,
             MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref result, 1)));

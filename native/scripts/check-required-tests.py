@@ -548,7 +548,8 @@ REQUIRED = {
         *(
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.RefusedPointShadowBoundariesMatchManaged"
             f'(scenario: "{scenario}")'
-            for scenario in ("resize_buffer", "first_buffer", "first_descriptor", "layout_reason", "default_pair")
+            for scenario in ("resize_buffer", "first_buffer", "first_descriptor", "layout_reason", "default_pair",
+                             "transient_faces", "base_frame_faces")
         ),
     },
     "managed-gpu-render-packet": {

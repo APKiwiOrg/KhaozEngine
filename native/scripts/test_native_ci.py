@@ -441,7 +441,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.RefusedPointShadowBoundariesMatchManaged"
                 f'(scenario: "{scenario}")'
-                for scenario in ("resize_buffer", "first_buffer", "first_descriptor", "layout_reason", "default_pair")
+                for scenario in ("resize_buffer", "first_buffer", "first_descriptor", "layout_reason", "default_pair",
+                                 "transient_faces", "base_frame_faces")
             ),
         ]
         self.assertIn(suite, REQUIRED_TEST_GATE["REQUIRED"].keys())

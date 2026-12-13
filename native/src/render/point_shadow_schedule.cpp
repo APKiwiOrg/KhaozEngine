@@ -59,6 +59,37 @@ void point_shadow_schedule::prepare(const point_shadow_history& current, const k
     choose_base(settings);
     choose_transient(transient_rows);
     prepare_rows();
+}
+
+void point_shadow_schedule::finish(bool draw_rows) noexcept {
+    if (!draw_rows) {
+        rows_.clear();
+        diagnostics.dynamic_renders = 0;
+        diagnostics.transient_rows_rendered = 0;
+        for (auto& request : requests_)
+            request.transient_row = -1;
+    }
+    for (const auto& row : rows_) {
+        if (row.transient)
+            continue;
+        const auto& request = requests_[row.request];
+        const auto work = work_[row.request];
+        auto& slot = history_.slots.at(request.row);
+        const bool fallback = work == point_base_work::fallback;
+        diagnostics.rigid_fallback_rows += static_cast<uint32_t>(fallback);
+        diagnostics.rigid_transition_rows += static_cast<uint32_t>(work == point_base_work::transition);
+        diagnostics.static_rebuilds += static_cast<uint32_t>(request.is_static() && work == point_base_work::none);
+        slot.dirty = false;
+        slot.rendered = true;
+        slot.rendered_frame = history_.frame;
+        if (request.is_static()) {
+            slot.static_content = request.signature;
+            slot.contains_moving = fallback;
+        }
+    }
+    for (const auto& request : requests_)
+        if (request.row >= 0 && history_.slots.at(request.row).rendered)
+            ++diagnostics.shadowed_lights;
     history_.slots.release_unrequested(history_.frame);
     diagnostics.slots_in_use = history_.slots.in_use();
 }
@@ -152,24 +183,9 @@ void point_shadow_schedule::prepare_rows() {
         const bool pure = request.is_static() && !fallback;
         rows_.push_back(
             {i, static_cast<uint32_t>(request.row), pure ? point_caster_layer::still : point_caster_layer::all});
-        diagnostics.rigid_fallback_rows += static_cast<uint32_t>(fallback);
-        diagnostics.rigid_transition_rows += static_cast<uint32_t>(work == point_base_work::transition);
-        diagnostics.static_rebuilds += static_cast<uint32_t>(request.is_static() && work == point_base_work::none);
-        auto& slot = slots.at(request.row);
-        slot.dirty = false;
-        slot.rendered = true;
-        slot.rendered_frame = history_.frame;
-        if (request.is_static()) {
-            slot.static_content = request.signature;
-            slot.contains_moving = fallback;
-        }
     }
     for (const auto i : transient_)
         rows_.push_back({i, static_cast<uint32_t>(requests_[i].transient_row), point_caster_layer::moving, true});
-
-    for (const auto& request : requests_)
-        if (request.row >= 0 && slots.at(request.row).rendered)
-            ++diagnostics.shadowed_lights;
 }
 
 } // namespace khaoz::render

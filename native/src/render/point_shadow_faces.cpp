@@ -60,24 +60,46 @@ point_shadow_face_ring::point_shadow_face_ring(gfx::device gpu, gfx::layout_hand
     : gpu_(gpu), layout_(layout), storage_(std::make_unique<storage>(gpu, layout, point_shadow_faces)),
       previous_(point_shadow_faces), image_(point_shadow_faces) {}
 
-std::span<point_face_image> point_shadow_face_ring::prepare(std::size_t rows) {
+uint32_t point_shadow_face_ring::growth_for(std::size_t rows) const {
     constexpr std::size_t capacity_limit = std::numeric_limits<uint32_t>::max() / face_bytes;
     if (rows > capacity_limit / point_shadow_faces)
         throw std::length_error("The point shadow face image exceeds the GPU buffer limit");
     const auto count = rows * point_shadow_faces;
-    if (count > storage_->faces) {
-        const auto grown = std::max(count, std::min(capacity_limit, std::size_t{storage_->faces} * 2));
-        auto replacement = std::make_unique<storage>(gpu_, layout_, static_cast<uint32_t>(grown));
-        image_.reserve(grown);
-        previous_.reserve(grown);
-        storage_ = std::move(replacement);
-    }
+    if (count <= storage_->faces)
+        return storage_->faces;
+    return static_cast<uint32_t>(std::max(count, std::min(capacity_limit, std::size_t{storage_->faces} * 2)));
+}
+
+void point_shadow_face_ring::reserve_transient_rows(uint32_t rows) { reserve(std::size_t{rows} * 2); }
+
+void point_shadow_face_ring::reserve(std::size_t rows) {
+    const auto grown = growth_for(rows);
+    if (grown == storage_->faces || (reserved_ && reserved_->faces == grown))
+        return;
+    auto replacement = std::make_unique<storage>(gpu_, layout_, grown);
+    image_.reserve(grown);
+    previous_.reserve(grown);
+    reserved_ = std::move(replacement);
+}
+
+void point_shadow_face_ring::ensure(std::size_t rows) {
+    if (growth_for(rows) == storage_->faces)
+        return;
+    reserve(rows);
+    storage_ = std::move(reserved_);
+}
+
+std::span<point_face_image> point_shadow_face_ring::prepare() {
     image_ = previous_;
     image_.resize(storage_->faces);
     return image_;
 }
 
 void point_shadow_face_ring::abandon() noexcept {
+    if (reserved_) {
+        reserved_->set.abandon();
+        reserved_->buffer.abandon();
+    }
     storage_->set.abandon();
     storage_->buffer.abandon();
 }

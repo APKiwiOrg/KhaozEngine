@@ -68,6 +68,7 @@ namespace KhaozEngine.Render3D
         /// <summary>Budget and render the prepared requests, then publish the receiver slot table.</summary>
         void PreparePointShadows(IGpuCommandList cl)
         {
+            RestorePointShadowBoundaryResolution();
             PointShadowedLights = 0;
             int frame = ++_pointShadowFrame;
             BeginFoliagePointShadowFrame();
@@ -78,6 +79,7 @@ namespace KhaozEngine.Render3D
                 // NOTHING ASKED, so nothing is allocated. Releasing the unrequested rows keeps a cache built by an
                 // earlier frame from holding rows for lights that have stopped being queued.
                 _model.ClearPointShadowUniforms();
+                _pointShadows?.ClearFaceGrowthRefusal();
                 _pointSlotCache?.ReleaseUnrequested(frame);
                 SkipProfilePass(cl, "shadow.point");
                 return;
@@ -212,6 +214,18 @@ namespace KhaozEngine.Render3D
         int RenderChosenPointShadowRows(IGpuCommandList cl, PointShadowSlots cache, int frame)
         {
             int rowCount = _pointRebuilds.Count + _selectedPointTransientRequests.Count;
+            if (_pointShadows is { } renderer && !renderer.TryEnsureFrameFaceCapacity(rowCount, out bool log))
+            {
+                _packedPointSlots.Clear();
+                _pointRebuilds.Clear();
+                _selectedPointTransientRequests.Clear();
+                Array.Fill(_pointTransientRowsByRequest, -1);
+                _pointTransientRowsRenderedThisFrame = 0;
+                _pointRigidFallbackRowsThisFrame = 0;
+                _pointRigidTransitionRowsThisFrame = 0;
+                ReportPointShadowFaceGrowthRefusal(rowCount, log);
+                return 0;
+            }
             BeginPointShadowFrame(rowCount);
             if (rowCount == 0) return 0;
 

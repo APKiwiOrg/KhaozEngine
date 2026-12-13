@@ -49,8 +49,9 @@ edge. It does not record a clip, submit a report or upload the image.
 
 Every windowed sample honours `KE_MAX_FRAMES=N`: it renders N frames, then exits 0. So the Showcase doubles as
 a smoke test on a GPU machine without anyone closing the window. `KE_SHOWCASE_ROOM` auto-enters the room whose
-title starts with the given text, case-insensitive. A prefix with no match fails startup with
-`ShowcaseRoomRefusal.MissingRoom`. Use the native build directory from the source launch above.
+title starts with the given text, case-insensitive. Leave the variable unset to open the menu.
+An empty, whitespace-only or unmatched prefix fails startup with `ShowcaseRoomRefusal.MissingRoom`
+and preserves the attempted prefix. Use the native build directory from the source launch above.
 
 ```bash
 KE_MAX_FRAMES=5 dotnet run --project KhaozEngine.Showcase -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"

@@ -10,9 +10,12 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_presentation_flag;
 
 namespace KhaozEngine.Gpu.Qualification;
 
-internal sealed record DisplayRequest(string Action, string Mode, bool Vsync, int Width, int Height);
+internal sealed record MonitorBounds(int X, int Y, int Width, int Height);
+internal sealed record DisplayRequest(string Action, string Mode, bool Vsync, int Width, int Height,
+    MonitorBounds? Monitor = null);
 internal sealed record DisplayObservation(string Mode, bool Maximized, bool Vsync, bool AppliedVsync,
-    int Width, int Height, int LogicalWidth, int LogicalHeight, int FramebufferWidth, int FramebufferHeight,
+    int X, int Y, string Border, string State, int Width, int Height, int LogicalWidth, int LogicalHeight,
+    int FramebufferWidth, int FramebufferHeight, uint SwapchainWidth, uint SwapchainHeight,
     uint[] SupportedModes, uint PresentMode,
     ulong Generation, ulong AttemptsBefore, ulong AttemptsAfter = 0, int? DriverResult = null);
 internal sealed record SceneImage(string File, int Width, int Height, string Sha256, string RgbaSha256, int SceneColors);
@@ -23,6 +26,7 @@ internal sealed class ShowcaseFrames(AppWindow window, bool hosted) : IFrameCapt
     static readonly Key[] DisplayKeys = [Key.F7, Key.F9, Key.F10];
     readonly CppGpuWindowDevice _device = (CppGpuWindowDevice)window.GpuDevice;
     readonly List<(DisplayRequest Request, DisplayObservation Observed, int WorldFrame, string Path)> _saved = [];
+    MonitorBounds? _monitor;
     DisplayRequest? _request;
     DisplayObservation? _observed;
     bool _armed;
@@ -33,6 +37,24 @@ internal sealed class ShowcaseFrames(AppWindow window, bool hosted) : IFrameCapt
     internal bool MenuSeen { get; private set; }
     internal bool RoomEntered { get; private set; }
     internal int WorldFrames { get; private set; }
+
+    internal void PlanBorderless()
+    {
+        // AppWindow targets the attached monitor, falling back to the primary when windowed.
+        if (window.SilkWindow.Monitor is { } attached)
+        {
+            var bounds = attached.Bounds;
+            _monitor = new(bounds.Origin.X, bounds.Origin.Y, bounds.Size.X, bounds.Size.Y);
+        }
+        else
+        {
+            var monitors = window.Monitors;
+            Require(monitors.Count > 0, PlayerRefusal.DisplayTransition, "monitor");
+            var primary = monitors[0];
+            _monitor = new(primary.X, primary.Y, primary.Width, primary.Height);
+        }
+        Require(_monitor.Width > 0 && _monitor.Height > 0, PlayerRefusal.DisplayTransition, "monitor");
+    }
 
     internal bool Update(InputState input, bool menu, bool world, int targetWidth, int targetHeight)
     {
@@ -54,8 +76,17 @@ internal sealed class ShowcaseFrames(AppWindow window, bool hosted) : IFrameCapt
             {
                 if (!input.WasPressed(key)) continue;
                 Require(!_armed && _request is null, PlayerRefusal.MissingCapture, key.ToString());
-                _request = Requested(key.ToString(), key == Key.F10 ? targetWidth : window.WindowWidth,
-                    key == Key.F10 ? targetHeight : window.WindowHeight);
+                if (key == Key.F9 && window.WindowMode == WindowMode.BorderlessFullscreen)
+                {
+                    var bounds = _monitor ?? throw new PlayerException(PlayerRefusal.DisplayTransition, "monitor");
+                    _request = Requested(key.ToString(), bounds.Width, bounds.Height) with { Monitor = bounds };
+                    _monitor = null;
+                }
+                else
+                {
+                    _request = Requested(key.ToString(), key == Key.F10 ? targetWidth : window.WindowWidth,
+                        key == Key.F10 ? targetHeight : window.WindowHeight);
+                }
             }
         }
         return hosted && WorldFrames > 0 && !_armed && _saved.Count == 0;
@@ -103,26 +134,35 @@ internal sealed class ShowcaseFrames(AppWindow window, bool hosted) : IFrameCapt
 
     public unsafe void Record(FrameCaptureContext context)
     {
-        if (_observed is not null || context.AcquireSwapchainImage() is null) return;
+        if (_observed is not null || context.AcquireSwapchainImage() is not { } swapchain) return;
         Require(_rendered, PlayerRefusal.MissingRoom, "3D");
         _worldFrame = WorldFrames;
         var facts = _device.ReadPresentationObservation();
         ReadOnlySpan<uint> modes = facts.supported_modes;
         var surface = window.SilkWindow;
-        bool maximized = surface.WindowState == Silk.NET.Windowing.WindowState.Maximized;
-        string mode = surface.WindowState == Silk.NET.Windowing.WindowState.Fullscreen ? nameof(WindowMode.ExclusiveFullscreen)
-            : surface.WindowBorder == Silk.NET.Windowing.WindowBorder.Hidden ? nameof(WindowMode.BorderlessFullscreen)
+        var state = surface.WindowState;
+        var border = surface.WindowBorder;
+        bool maximized = state == Silk.NET.Windowing.WindowState.Maximized;
+        string mode = state == Silk.NET.Windowing.WindowState.Fullscreen ? nameof(WindowMode.ExclusiveFullscreen)
+            : border == Silk.NET.Windowing.WindowBorder.Hidden ? nameof(WindowMode.BorderlessFullscreen)
             : nameof(WindowMode.Windowed);
         var request = _request ?? throw new PlayerException(PlayerRefusal.MissingCapture, "F12");
         bool applied = (facts.legacy.flags & (uint)KHAOZ_GPU_PRESENTATION_VSYNC) != 0;
         _observed = new(mode, maximized, window.PresentMode == PresentMode.Vsync, applied,
+            window.WindowX, window.WindowY, border.ToString(), state.ToString(),
             window.WindowWidth, window.WindowHeight, context.Frame.LogicalWidth, context.Frame.LogicalHeight,
-            context.Frame.Width, context.Frame.Height,
+            context.Frame.Width, context.Frame.Height, swapchain.Width, swapchain.Height,
             modes[..checked((int)facts.supported_mode_count)].ToArray(), facts.present_mode, facts.legacy.generation,
             facts.present_attempts);
         Require(mode == request.Mode && applied == request.Vsync && maximized == (request.Action == "maximize")
-            && (request.Width, request.Height) == (_observed.Width, _observed.Height),
+            && (request.Width, request.Height) == (_observed.Width, _observed.Height)
+            && (_observed.Width, _observed.Height) == (context.Frame.Width, context.Frame.Height)
+            && swapchain.Width == context.Frame.Width && swapchain.Height == context.Frame.Height,
             PlayerRefusal.DisplayTransition, request.Action);
+        if (mode == nameof(WindowMode.BorderlessFullscreen))
+            Require(state == Silk.NET.Windowing.WindowState.Normal
+                && request.Monitor == new MonitorBounds(_observed.X, _observed.Y, _observed.Width, _observed.Height),
+                PlayerRefusal.DisplayTransition, mode);
     }
 
     public void AfterSubmit(FrameCaptureContext context) { }

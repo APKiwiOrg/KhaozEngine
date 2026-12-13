@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
 
 namespace KhaozEngine.Gpu.Qualification;
 
@@ -82,10 +83,29 @@ internal sealed record ShowcaseBundle(int Schema, string Commit, string Version,
 
     static JsonElement ReadJson(string path) => JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(path));
 
+    string? _refusedAssembly;
+    internal string? RefusedAssembly => Volatile.Read(ref _refusedAssembly);
+
+    internal void RequireValidLoads()
+    {
+        if (RefusedAssembly is { } identity) throw new PlayerException(PlayerRefusal.ManagedLoad, identity);
+    }
+
+    void OnAssemblyLoad(object? sender, AssemblyLoadEventArgs args)
+    {
+        try { CheckAssembly(args.LoadedAssembly); }
+        catch
+        {
+            // The loader can swallow callback exceptions, and retaining the assembly would prevent collection.
+            Interlocked.CompareExchange(ref _refusedAssembly, args.LoadedAssembly.FullName ?? args.LoadedAssembly.ToString(), null);
+            throw;
+        }
+    }
+
     internal Dictionary<string, string> VerifyLoads()
     {
         var domain = AppDomain.CurrentDomain;
-        domain.AssemblyLoad += (_, e) => Verify(e.LoadedAssembly);
+        domain.AssemblyLoad += OnAssemblyLoad;
         foreach (var module in domain.GetAssemblies()) Verify(module);
         var loaded = new Dictionary<string, string>();
         foreach (string file in Managed.Keys)
@@ -120,12 +140,18 @@ internal sealed record ShowcaseBundle(int Schema, string Commit, string Version,
 
     internal void Verify(Assembly module)
     {
+        RequireValidLoads();
+        CheckAssembly(module);
+    }
+
+    void CheckAssembly(Assembly module)
+    {
         string name = module.GetName().Name!;
         if (!name.StartsWith("KhaozEngine.", StringComparison.OrdinalIgnoreCase)) return;
         string file = name + ".dll";
         Require(Managed.TryGetValue(file, out string? expected)
             && AssemblyLoadContext.GetLoadContext(module) == AssemblyLoadContext.Default
             && string.Equals(module.Location, Path.Combine(Root, file), StringComparison.OrdinalIgnoreCase)
-            && Hash(module.Location) == expected, PlayerRefusal.ManagedLoad, name);
+            && Hash(module.Location) == expected, PlayerRefusal.ManagedLoad, module.FullName ?? name);
     }
 }

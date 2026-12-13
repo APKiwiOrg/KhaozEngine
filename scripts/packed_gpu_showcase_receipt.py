@@ -1,5 +1,6 @@
 """Acceptance rules for the packaged Showcase and the later owner-run Windows check."""
 
+import ctypes
 import hashlib
 from pathlib import Path, PureWindowsPath
 import re
@@ -53,10 +54,8 @@ def check_device(startup, hosted, images, expected):
     return started
 
 
-def check_hosted_png(path, image):
+def decode_png(path, data, width, height):
     """Decode the unfiltered RGBA8 output of KhaozEngine.Imaging.PngWriter independently."""
-    data = path.read_bytes()
-    width, height = image["width"], image["height"]
     header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
     require(data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 57 and max(width, height) <= 2560,
             "CAPTURE_FORMAT", file=path.name)
@@ -83,13 +82,57 @@ def check_hosted_png(path, image):
             rgba = b"".join(raw[i + 1:i + stride] for i in range(0, len(raw), stride))
         offset = end + 4
     require(offset == len(data) and not body, "CAPTURE_FORMAT", file=path.name)
+    return rgba
+
+
+class ImageInfo(ctypes.Structure):
+    _fields_ = [(key, ctypes.c_uint32) for key in ("size", "version", "reason", "width", "height")] + [
+        (key, ctypes.c_uint64) for key in ("rgba_bytes", "native_peak_bytes", "combined_peak_bytes", "required_peak_bytes")]
+
+
+class ImageLimits(ctypes.Structure):
+    _fields_ = [(key, ctypes.c_uint32) for key in ("size", "version", "admission", "expected_width", "expected_height")] + [
+        ("max_pixels", ctypes.c_uint64), ("max_peak_bytes", ctypes.c_uint64)]
+
+
+def decode_jpeg(path, data, width, height, native):
+    """Use the player's verified khaoz_image_visual_decode export with caller-bounded image limits."""
+    require(data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9"), "CAPTURE_FORMAT", file=path.name)
+    require(native is not None, "CAPTURE_DECODER", file=path.name)
+    try:
+        decode = ctypes.CDLL(str(native)).khaoz_image_visual_decode
+    except (OSError, AttributeError):
+        require(False, "CAPTURE_DECODER", file=path.name, library=str(native))
+    decode.argtypes = [ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ImageLimits),
+                       ctypes.c_void_p, ctypes.c_uint64, ctypes.POINTER(ImageInfo)]
+    decode.restype = ctypes.c_int32
+    limits = ImageLimits(ctypes.sizeof(ImageLimits), 1, 1, width, height, width * height, 256 * 1024 * 1024)
+    info = ImageInfo(ctypes.sizeof(ImageInfo), 1)
+    output = ctypes.create_string_buffer(width * height * 4)
+    status = decode(data, len(data), ctypes.byref(limits), output, len(output), ctypes.byref(info))
+    require(status == 0 and (info.width, info.height, info.rgba_bytes) == (width, height, len(output)),
+            "CAPTURE_FORMAT", file=path.name, status=status, reason_code=info.reason)
+    return output.raw
+
+
+def check_capture(path, image, native):
+    width, height = image["width"], image["height"]
+    require(type(width) is int and type(height) is int and 0 < min(width, height) and max(width, height) <= 2560,
+            "CAPTURE_DIMENSIONS", file=path.name)
+    data = path.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == image["sha256"], "CAPTURE_HASH", file=path.name)
+    if path.suffix == ".png":
+        rgba = decode_png(path, data, width, height)
+    else:
+        require(path.suffix == ".jpg", "CAPTURE_FORMAT", file=path.name)
+        rgba = decode_jpeg(path, data, width, height, native)
     colors = {rgba[i:i + 3] for y in range(height // 4, 3 * height // 4, 4)
               for x in range(width // 4, 3 * width // 4, 4) for i in [(y * width + x) * 4]}
-    require(len(colors) == image["sceneColors"] and hashlib.sha256(rgba).hexdigest() == image["rgbaSha256"],
+    require(len(colors) >= 16 and len(colors) == image["sceneColors"] and hashlib.sha256(rgba).hexdigest() == image["rgbaSha256"],
             "CAPTURE_PIXELS", file=path.name)
 
 
-def check_activity(report, directory, hosted):
+def check_activity(report, directory, hosted, native=None):
     require(report.get("cleanClose") is True and report.get("errors") == [], "WINDOW_CLOSE")
     require(report.get("roomEntered") is True and report.get("worldFrames", 0) > 0
             and report.get("menuSeen") is (not hosted), "MISSING_ROOM")
@@ -98,6 +141,7 @@ def check_activity(report, directory, hosted):
     require(len(rows) == (1 if hosted else len(STEPS)), "MISSING_CAPTURE", count=len(rows))
     previous = 0
     files = set()
+    names = {entry.name for entry in directory.iterdir()}
     for index, row in enumerate(rows):
         request, observed = row["request"], row["observed"]
         action = STEPS[index]
@@ -113,6 +157,13 @@ def check_activity(report, directory, hosted):
                 and observed["maximized"] is (index == 2) and min(*size, width, height,
                     observed["logicalWidth"], observed["logicalHeight"]) > 0
                 and size == (request["width"], request["height"]), "DISPLAY_TRANSITION", index=index)
+        require(size == (width, height) == (observed.get("swapchainWidth"), observed.get("swapchainHeight")),
+                "SWAPCHAIN_EXTENT", index=index)
+        if mode == "BorderlessFullscreen":
+            monitor = request.get("monitor") or {}
+            require(observed.get("state") == "Normal" and observed.get("border") == "Hidden"
+                    and all(type(monitor.get(key)) is int and monitor[key] == observed.get(key)
+                            for key in ("x", "y", "width", "height")), "BORDERLESS_MONITOR", index=index)
         if index in (1, 2, 3):
             prior = rows[index - 1]["observed"]
             pixels = (width, height)
@@ -135,13 +186,15 @@ def check_activity(report, directory, hosted):
         image = row["image"]
         longest = max(width, height)
         fit = lambda side: side if longest <= 2560 else max(1, (side * 2560 + longest // 2) // longest)
-        require((image["width"], image["height"]) == (fit(width), fit(height)) and image["sceneColors"] >= 16
-                and digest(image["rgbaSha256"]) and image["file"] not in files, "CAPTURE_CONTENT", index=index)
-        path = contained_file(directory, image["file"])
-        check_hash(path, image["sha256"], "CAPTURE_HASH")
-        if hosted:
-            check_hosted_png(path, image)
-        files.add(image["file"])
+        require((image["width"], image["height"]) == (fit(width), fit(height)), "CAPTURE_CONTENT", index=index)
+        name = image["file"]
+        require(name in names and PureWindowsPath(name).name == name, "CAPTURE_PATH", index=index, file=name)
+        path = contained_file(directory, name)
+        stat = path.stat()
+        identity = (stat.st_dev, stat.st_ino)
+        require(identity not in files, "CAPTURE_PATH", index=index, file=name)
+        files.add(identity)
+        check_capture(path, image, native)
 
 
 def check_receipt(receipt, player, player_hash, *, hosted=False, images=None, launch=None):
@@ -167,5 +220,6 @@ def check_receipt(receipt, player, player_hash, *, hosted=False, images=None, la
     image = exe.parent / expected["native"]
     check_stage(started, RID, expected["version"], expected["abi"], Path(str(image)),
                 expected["files"][expected["native"]], window=True)
-    check_activity(report, receipt.parent, hosted)
+    require(expected["native"] in expected["files"], "NATIVE_PATH", path=expected["native"])
+    check_activity(report, receipt.parent, hosted, contained_file(player, expected["native"]))
     return report

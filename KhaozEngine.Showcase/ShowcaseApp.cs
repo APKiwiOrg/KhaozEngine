@@ -187,7 +187,7 @@ namespace KhaozEngine.Showcase
             // is deferred to the first OnUpdate (below), not done here, because a room's OnEnter reads the scene
             // manager's Viewport/FrameWidth, which are only set once per frame in OnUpdate. Case-insensitive prefix
             // match on the resolved room title, so "3D" or "mini" is enough.
-            _autoRoom = System.Environment.GetEnvironmentVariable("KE_SHOWCASE_ROOM");
+            _autoRoom = ShowcaseRoomSelection.Resolve(Rooms, Environment.GetEnvironmentVariable("KE_SHOWCASE_ROOM"));
 
             // KE_SHOWCASE_FRAME_CAP pins the frame-cap intent for a measured run. The default Auto resolves to a
             // SOFTWARE cap on the INCUMBENT Metal backend plus vsync (FrameCap.Resolve), and that cap slept the
@@ -243,7 +243,7 @@ namespace KhaozEngine.Showcase
                 || string.Equals(text, "no", StringComparison.OrdinalIgnoreCase);
         }
 
-        string? _autoRoom;
+        ShowcaseRoomEntry? _autoRoom;
 
         protected override void OnUpdate(float dt)
         {
@@ -257,9 +257,8 @@ namespace KhaozEngine.Showcase
             _scenes.SetFrameContext(Input, Pointer, Viewport, Ui, UiPointer, FrameWidth, FrameHeight);
 
             // Deferred auto-enter (see OnLoad): now that Viewport/FrameWidth are set, it is safe to enter a room.
-            if (!string.IsNullOrWhiteSpace(_autoRoom))
+            if (_autoRoom is { } entry)
             {
-                var entry = ShowcaseRoomSelection.Resolve(Rooms, _autoRoom);
                 _autoRoom = null;
                 _scenes.Push(entry.Factory());
             }
@@ -354,12 +353,17 @@ namespace KhaozEngine.Showcase
             }
 
             if (Input.WasPressed(Key.F9))
+            {
+#if PACKED_SHOWCASE
+                if (WindowMode == WindowMode.Windowed) ShowcaseQualification.PlanBorderless();
+#endif
                 WindowMode = WindowMode switch
                 {
                     WindowMode.Windowed => WindowMode.BorderlessFullscreen,
                     WindowMode.BorderlessFullscreen => WindowMode.ExclusiveFullscreen,
                     _ => WindowMode.Windowed,
                 };
+            }
 
             if (Input.WasPressed(Key.F10))
             {

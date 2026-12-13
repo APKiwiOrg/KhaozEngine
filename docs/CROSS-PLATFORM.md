@@ -1017,7 +1017,8 @@ The private head checks the pinned player and feed manifests, Native archive and
 published files, loaded assemblies and native ABI before window creation. It registers the C++
 Vulkan candidate before constructing the app and verifies the selected provider and live device
 on the normal Silk Win32 window. It refuses loader overrides and forced ICDs. Startup refusals
-and capture failures leave structured reasons in `showcase.json`.
+and capture failures leave structured reasons in `showcase.json`. The first refused assembly
+identity survives unloading. The player checks it before opening and again at receipt completion.
 
 The bounded hosted run uses the Win32 cell's pinned lavapipe, validation layer, registry scope
 and loader witness. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
@@ -1039,10 +1040,11 @@ artifact. Do not regenerate them from the install being tested.
 KE_WINDOW_PROVIDER=silk KE_GRAPHICS_BACKEND=vulkan-native '<player-dir>/KhaozEngine.Showcase.exe' --profile hardware --provider cpp-vulkan --engine-commit '<commit>' --native-package '<nativePackage>' --package-sha256 '<packageSha256>' --manifest-sha256 '<manifestSha256>' --player-sha256 '<playerSha256>'
 ```
 
-Leave `KE_MAX_FRAMES`, `KE_SHOWCASE_ROOM` and driver overrides unset. The hardware profile
-starts at the menu and refuses software devices. Enter the 3D overworld, walk, orbit the camera
-and check the textured props and UI. Stay in the room. Take one F12 screenshot at each step
-below, waiting for the saved toast before continuing. Keep moving between checks.
+Leave `KE_MAX_FRAMES`, `KE_SHOWCASE_ROOM`, `KE_RUNTIME_IMAGE_CODEC` and driver overrides unset.
+The hardware profile starts at the menu and refuses software devices. Enter the 3D overworld,
+walk, orbit the camera and check the textured props and UI. Stay in the room. Take one F12
+screenshot at each step below, waiting for the saved toast before continuing. Keep moving
+between checks.
 
 1. Take the initial shot, drag-resize the window and take another.
 2. Use the Windows title bar to maximize and then restore. Capture both states.
@@ -1056,12 +1058,19 @@ The receipt and images are under `checks/<launch>/` beside the executable. The r
 Windows build, .NET runtime, player path and file hashes, feed, archive and loaded module
 identities, adapter and driver, capabilities, graphics and present queues, and supported and
 selected present modes. Each requested action is paired with its observed state, window coordinates,
-logical points, framebuffer pixels, world frame, queue result and image hashes. F10 uses window
-coordinates, which differ from logical points on a scaled Windows display. Adjacent shots give the before
-and after sizes. The checker requires the actual maximized window state, restored dimensions,
-clean close, zero errors and a passing owner verdict. Keep the hardware check pending until
-the owner completes it. Run this checker from the matching checkout with the original player
-directory, the receipt's absolute path and the independent handoff digest.
+logical points, framebuffer pixels, swapchain extent, world frame, queue result and image hashes.
+The Win32 window, framebuffer and acquired swapchain sizes must agree before the recorder scales
+the capture. F10 targets window coordinates, which differ from logical points on a scaled display.
+Adjacent captures give the before and after sizes. Borderless fullscreen must have a hidden border
+in normal window state and cover the monitor rectangle measured before F9. Unknown monitor
+geometry fails the check. The checker also requires the maximized window state, restored dimensions,
+clean close, zero errors and a passing owner verdict.
+
+Each image must have its own file and a plain filename in the receipt. Two distinct files may
+show identical pixels. The checker decodes the recorder's PNGs directly and uses the verified
+player's native image decoder for JPEGs. It checks the actual dimensions, color variation and
+encoded and decoded hashes. Run the checker with x64 Python on Windows from the matching checkout
+using the original player directory, receipt path and independent handoff digest.
 
 ```bash
 python -B scripts/run-packed-gpu-showcase.py check --player '<player-dir>' --receipt '<receipt-path>' --player-sha256 '<playerSha256>'

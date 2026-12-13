@@ -15,6 +15,7 @@ namespace KhaozEngine.Gpu.Qualification;
 
 public static class ShowcaseQualification
 {
+    static ShowcaseBundle? _bundle;
     static CandidateStartup _candidate = null!;
     static AppWindow? _window;
     static StartupReport? _startup;
@@ -29,7 +30,6 @@ public static class ShowcaseQualification
 
     public static int Run(string[] args, Action play)
     {
-        ShowcaseBundle? bundle = null;
         Dictionary<string, string>? loaded = null;
         Dictionary<string, string>? runtimeModules = null;
         List<WorldCapture>? captures = null;
@@ -49,17 +49,17 @@ public static class ShowcaseQualification
                 _launch = launch.ToString("N");
             }
             CheckEnvironment();
-            bundle = Read(options);
+            _bundle = Read(options);
             playerSha256 = options["--player-sha256"];
-            loaded = bundle.VerifyLoads();
-            runtimeModules = bundle.VerifyRuntime();
+            loaded = _bundle.VerifyLoads();
+            runtimeModules = _bundle.VerifyRuntime();
             _candidate = CandidateStartup.RegisterPinned();
             _candidate.RequireRegisteredProvider();
             play();
             Require(_loopClosed, PlayerRefusal.Close, "loop");
             Require(_frames is not null, PlayerRefusal.MissingRoom, "3D");
             captures = _frames!.Finish();
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()) bundle.Verify(assembly);
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()) _bundle.Verify(assembly);
         }
         catch (Exception error)
         {
@@ -69,7 +69,8 @@ public static class ShowcaseQualification
                 StartupProviderMismatchException => nameof(PlayerRefusal.WrongProvider),
                 _ => nameof(PlayerRefusal.Startup),
             };
-            errors.Add(new { reason, subject = error is PlayerException e ? e.Subject : error.GetType().FullName });
+            if (reason != nameof(PlayerRefusal.ManagedLoad) || _bundle?.RefusedAssembly is null)
+                errors.Add(new { reason, subject = error is PlayerException e ? e.Subject : error.GetType().FullName });
             Console.Error.WriteLine(error);
         }
         finally
@@ -92,16 +93,23 @@ public static class ShowcaseQualification
             if (_window is not null && !cleanClose) errors.Add(new { reason = nameof(PlayerRefusal.Close) });
             Directory.CreateDirectory(DirectoryPath);
             string receipt = Path.Combine(DirectoryPath, "showcase.json");
-            File.WriteAllBytes(receipt, JsonSerializer.SerializeToUtf8Bytes(new
+            var data = new
             {
                 schema = 1, profile = _hosted ? "hosted-lavapipe" : "hardware", launch = _launch,
                 windowsBuild = Environment.OSVersion.Version.ToString(), runtime = RuntimeInformation.FrameworkDescription,
                 rid = RuntimeInformation.RuntimeIdentifier, playerPath = Environment.ProcessPath,
-                playerSha256, bundle, loaded, runtimeModules, windowsVulkan = _vulkan,
+                playerSha256, bundle = _bundle, loaded, runtimeModules, windowsVulkan = _vulkan,
                 startup = _startup is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(_startup, StartupJson.Default.StartupReport),
                 menuSeen = _frames?.MenuSeen, roomEntered = _frames?.RoomEntered, worldFrames = _frames?.WorldFrames,
                 captures, errors, cleanClose, ownerVerdict = "pending",
-            }, Json));
+            };
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data, Json);
+            if (_bundle?.RefusedAssembly is { } identity)
+            {
+                errors.Add(new { reason = nameof(PlayerRefusal.ManagedLoad), subject = identity });
+                bytes = JsonSerializer.SerializeToUtf8Bytes(data, Json);
+            }
+            File.WriteAllBytes(receipt, bytes);
             Console.WriteLine(receipt);
         }
         return errors.Count == 0 ? 0 : 2;
@@ -130,8 +138,10 @@ public static class ShowcaseQualification
             "VK_LOADER_DRIVERS_SELECT", "VK_LOADER_DRIVERS_DISABLE", "VK_LAYER_PATH", "VK_ADD_LAYER_PATH",
             "VK_INSTANCE_LAYERS", "KE_VULKAN_DEVICE", "VK_LOADER_LAYERS_ENABLE" })
             Require(Env(key) is null, PlayerRefusal.ForcedIcd, key);
-        Require(Env("KE_MAX_FRAMES") is null && Env("KE_SHOWCASE_ROOM") == (_hosted ? "3D" : null),
-            PlayerRefusal.MissingRoom, "KE_SHOWCASE_ROOM");
+        var room = Env("KE_SHOWCASE_ROOM");
+        Require(room == (_hosted ? "3D" : null), PlayerRefusal.MissingRoom, room ?? "KE_SHOWCASE_ROOM");
+        Require(Env("KE_MAX_FRAMES") is null, PlayerRefusal.Arguments, "KE_MAX_FRAMES");
+        Require(Env("KE_RUNTIME_IMAGE_CODEC") is null or "native", PlayerRefusal.RuntimeFile, "KE_RUNTIME_IMAGE_CODEC");
         if (!_hosted)
             Require(Env("KE_PACKED_WINDOW_DRIVER") is null && Env("KE_PACKED_WINDOW_ICD") is null,
                 PlayerRefusal.ForcedIcd, "qualification ICD");
@@ -142,6 +152,7 @@ public static class ShowcaseQualification
         if (!OperatingSystem.IsWindows()) throw new PlayerException(PlayerRefusal.Platform, "Win32");
         var result = _candidate.OpenWindow(() =>
         {
+            _bundle!.RequireValidLoads();
             _window = create();
             Require(_window.Backend == GpuBackendKind.VulkanNative
                 && _window.BackendSelection.Source == GpuBackendSource.EnvironmentOverride,
@@ -185,6 +196,8 @@ public static class ShowcaseQualification
         _frames = new ShowcaseFrames(_window, _hosted);
         return _window;
     }
+
+    public static void PlanBorderless() => _frames!.PlanBorderless();
 
     public static bool Update(InputState input, bool menu, bool world, int width, int height) =>
         _frames!.Update(input, menu, world, width, height);

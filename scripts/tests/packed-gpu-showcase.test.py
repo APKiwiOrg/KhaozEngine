@@ -77,17 +77,17 @@ class ShowcaseEvidenceTests(unittest.TestCase):
         def capture(action, w, h, mode="Windowed", vsync=True, maximized=False):
             number = len(rows) + 1
             path = self.root / f"{number}.png"
-            path.write_bytes(bytes([number]))
             request = dict(action=action, mode=mode, vsync=vsync, width=w, height=h)
             observed = dict(mode=mode, maximized=maximized, vsync=vsync, appliedVsync=vsync,
                             width=w, height=h, logicalWidth=w // 2, logicalHeight=h // 2,
-                            framebufferWidth=w, framebufferHeight=h,
+                            framebufferWidth=w, framebufferHeight=h, swapchainWidth=w, swapchainHeight=h,
                             supportedModes=[1, 2], presentMode=2 if vsync else 1, generation=number,
                             attemptsBefore=number, attemptsAfter=number + 1, driverResult=0)
-            image = dict(file=path.name, width=w, height=h, sha256=sha256(path), sceneColors=110,
-                         rgbaSha256=sha256(path))
-            if hosted:
-                image.update(rgbaSha256=scene(path, w, h), sha256=sha256(path), sceneColors=64)
+            if mode == "BorderlessFullscreen":
+                request["monitor"] = dict(x=-1920, y=40, width=w, height=h)
+                observed.update(x=-1920, y=40, border="Hidden", state="Normal")
+            image = dict(file=path.name, width=w, height=h, rgbaSha256=scene(path, w, h),
+                         sha256=sha256(path), sceneColors=64)
             rows.append(dict(request=request, observed=observed, image=image, worldFrame=number))
 
         capture("world", 1024, 640)
@@ -153,6 +153,73 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             path.write_text(json.dumps(report | {key: value}))
             with self.subTest(key=key), self.assertRaises(CellRefusal):
                 check()
+
+    def test_hardware_captures_need_distinct_files_even_when_the_pixels_match(self):
+        report = self.activity()
+        first, second = (row["image"] for row in report["captures"][6:8])
+        self.assertEqual(first["rgbaSha256"], second["rgbaSha256"])
+        check_activity(report, self.root, False)
+        missing = self.root / second["file"]
+        missing.unlink()
+        second["file"] = "./" + first["file"]
+        with self.subTest(alias="relative"), self.assertRaises(CellRefusal):
+            check_activity(report, self.root, False)
+        missing.hardlink_to(self.root / first["file"])
+        second["file"] = missing.name
+        with self.subTest(alias="hardlink"), self.assertRaises(CellRefusal):
+            check_activity(report, self.root, False)
+
+    def test_hardware_rechecks_the_decoded_image(self):
+        report = self.activity()
+        image = report["captures"][0]["image"]
+        path = self.root / image["file"]
+        for key, value in (("rgbaSha256", "0" * 64), ("sceneColors", 60)):
+            original, image[key] = image[key], value
+            with self.subTest(key=key), self.assertRaises(CellRefusal):
+                check_activity(report, self.root, False)
+            image[key] = original
+        for data in (b"bad image", (self.root / "2.png").read_bytes()):
+            path.write_bytes(data)
+            image["sha256"] = sha256(path)
+            with self.subTest(length=len(data)), self.assertRaises(CellRefusal):
+                check_activity(report, self.root, False)
+
+    def test_f10_requires_the_requested_pixels_at_the_framebuffer_and_swapchain(self):
+        report = self.activity()
+        check_activity(report, self.root, False)
+        for target in ("framebuffer", "swapchain"):
+            changed = deepcopy(report)
+            row = changed["captures"][5]
+            row["observed"].update(swapchainWidth=1280, swapchainHeight=720)
+            if target == "framebuffer":
+                row["observed"].update(framebufferWidth=1280, framebufferHeight=720)
+                row["image"].update(width=1280, height=720, rgbaSha256=scene(self.root / "6.png", 1280, 720),
+                                    sha256=sha256(self.root / "6.png"))
+            with self.subTest(target=target), self.assertRaises(CellRefusal):
+                check_activity(changed, self.root, False)
+            if target == "framebuffer":
+                scene(self.root / "6.png", 1600, 900)
+
+    def test_borderless_requires_the_intended_monitor_rectangle_and_normal_hidden_window(self):
+        report = self.activity()
+        bounds = report["captures"][9]["request"]["monitor"]
+        for group, key, value in (
+            ("observed", "x", 0), ("observed", "y", 0), ("observed", "border", "Resizable"),
+            ("observed", "state", "Fullscreen"), ("request", "monitor", None),
+            ("request", "monitor", bounds | {"width": 2560}), ("request", "monitor", bounds | {"height": 1440}),
+        ):
+            changed = deepcopy(report)
+            changed["captures"][9][group][key] = value
+            with self.subTest(key=key), self.assertRaises(CellRefusal):
+                check_activity(changed, self.root, False)
+        row = report["captures"][9]
+        row["request"].update(width=1024, height=640, monitor=None)
+        row["observed"].update(width=1024, height=640, framebufferWidth=1024, framebufferHeight=640,
+                               swapchainWidth=1024, swapchainHeight=640, logicalWidth=512, logicalHeight=320)
+        path = self.root / row["image"]["file"]
+        row["image"].update(width=1024, height=640, rgbaSha256=scene(path, 1024, 640), sha256=sha256(path))
+        with self.subTest(fallback="old window size"), self.assertRaises(CellRefusal):
+            check_activity(report, self.root, False)
 
     def test_owner_requires_observed_transitions_scene_pixels_and_a_verdict(self):
         report = self.activity()

@@ -15,8 +15,10 @@ public sealed class ShowcaseRoomException(string prefix)
 
 internal static class ShowcaseRoomSelection
 {
-    internal static ShowcaseRoomEntry Resolve(IEnumerable<ShowcaseRoomEntry> rooms, string prefix)
+    internal static ShowcaseRoomEntry? Resolve(IEnumerable<ShowcaseRoomEntry> rooms, string? prefix)
     {
+        if (prefix is null) return null;
+        if (string.IsNullOrWhiteSpace(prefix)) throw new ShowcaseRoomException(prefix);
         foreach (var room in rooms)
             if (((LocalizedText)room.Title).Resolve().StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 return room;

@@ -29,16 +29,26 @@ namespace KhaozEngine.Tests.Showcase
             Assert.Equal("Pause overlay", cat.Get("Screens.Overlay"));
         }
 
-        [Fact]
-        public void AutoEntryUsesTheLocalizedPrefixAndRefusesAMiss()
+        [Theory]
+        [InlineData(null)]
+        [InlineData("3d")]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("unknown")]
+        public void AutoEntryDistinguishesMenuLocalizedPrefixAndInvalidRequests(string? prefix)
         {
             using var scope = LocalizationContext.Use(Catalog());
             var room = new ShowcaseRoomEntry(ShowcaseStrings.RoomWorldTitle, ShowcaseStrings.RoomWorldBlurb,
                 () => throw new System.InvalidOperationException());
-            Assert.Same(room, ShowcaseRoomSelection.Resolve([room], "3d"));
-            var failure = Assert.Throws<ShowcaseRoomException>(() => ShowcaseRoomSelection.Resolve([room], "unknown"));
+            if (prefix is null or "3d")
+            {
+                Assert.Same(prefix is null ? null : room, ShowcaseRoomSelection.Resolve([room], prefix));
+                return;
+            }
+
+            var failure = Assert.Throws<ShowcaseRoomException>(() => ShowcaseRoomSelection.Resolve([room], prefix));
             Assert.Equal(ShowcaseRoomRefusal.MissingRoom, failure.Reason);
-            Assert.Equal("unknown", failure.Prefix);
+            Assert.Equal(prefix, failure.Prefix);
         }
 
         [Fact]

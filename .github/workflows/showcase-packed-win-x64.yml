@@ -39,6 +39,11 @@ jobs:
         run: |
           python -B scripts/run-packed-gpu-showcase.py build --feed $env:KE_PACKED_FEED --manifest-sha256 $env:KE_PACKED_MANIFEST --work "$env:KE_PACKED_WORK/win32-lavapipe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: 'Test: collectible loads and packaged JPEG decoder'
+        shell: pwsh
+        run: |
+          $player = "$env:KE_PACKED_WORK/win32-lavapipe/player"
+          python -B scripts/tests/packed-gpu-showcase-provenance.test.py --player $player --native "$player/khaoz_native.dll" --source-dll "$player/KhaozEngine.Gpu.dll" --work "$env:KE_PACKED_WORK/provenance"
       - name: Provision the pinned Windows window profile
         shell: pwsh
         run: |

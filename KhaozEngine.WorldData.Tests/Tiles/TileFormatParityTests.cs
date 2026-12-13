@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -18,13 +17,7 @@ public sealed class TileFormatParityTests
         foreach (JsonElement item in cases.RootElement.EnumerateArray())
         {
             string json = item.GetProperty("json").GetString()!;
-            using var document = JsonDocument.Parse(json);
-            JsonElement manifest = document.RootElement;
-            string? id = manifest.GetProperty("id").GetString();
-            if (manifest.GetProperty("formatVersion").GetInt32() != 1 || string.IsNullOrWhiteSpace(id) ||
-                manifest.GetPropertyCount() != 2)
-                throw new InvalidDataException("The minimal manifest fixture must exercise the omitted format 1 defaults.");
-            commands[i++] = TileOracleInput.Manifest(item.GetProperty("step").GetUInt32(), Encoding.UTF8.GetBytes(json), id);
+            commands[i++] = TileOracleInput.Manifest(item.GetProperty("step").GetUInt32(), Encoding.UTF8.GetBytes(json));
         }
         return commands;
     }

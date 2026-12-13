@@ -1,5 +1,4 @@
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -47,18 +46,14 @@ internal static class TileOracleRunner
         ];
     }
 
-    internal static TileCommand[] Common() => [TileOracleInput.Protocol(1, 0), TileOracleInput.Protocol(2, 1)];
+    internal static TileCommand[] Common() => TileOracleInput.Common();
 
     internal static TileOpcode[] CommonFamilies() => [TileOpcode.Protocol];
 
     internal static IEnumerable<TileCommand> Pending(string root)
     {
-        yield return Witness(1001, 0, -53.3690071105957f, 0f, 35.00184631347656f, 35.00185012817383f);
-        yield return Witness(1002, 0, 106.7380142211914f, 0f, 35.018035888671875f, 35.01803970336914f);
-        yield return Witness(1003, 0, 0f, 90f, 40f, 55f);
-        yield return Witness(1004, 1, 0f, -90f, 40f, 55f);
-        yield return Witness(1005, 2, 0f, 0f, 40f, 55f);
-        yield return Witness(1006, -1, 0f, 0f, 40f, 55f);
+        foreach (TileCommand command in TileOracleInput.W0cCases())
+            yield return command;
         foreach (TileCommand command in TileFormatParityTests.Cases(root))
             yield return command;
     }
@@ -102,16 +97,5 @@ internal static class TileOracleRunner
         foreach (byte[] frame in frames)
             hash.AppendData(frame);
         return Convert.ToHexStringLower(hash.GetHashAndReset());
-    }
-
-    private static TileCommand Witness(uint step, int rotation, float yaw, float box, float from, float to)
-    {
-        byte[] payload = new byte[20];
-        BinaryPrimitives.WriteInt32LittleEndian(payload, rotation);
-        BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(4), yaw);
-        BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(8), box);
-        BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(12), from);
-        BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(16), to);
-        return TileOracleInput.W0c(step, payload);
     }
 }

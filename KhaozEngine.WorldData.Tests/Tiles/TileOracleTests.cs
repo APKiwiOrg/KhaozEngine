@@ -11,15 +11,54 @@ namespace KhaozEngine.Tests.WorldData;
 
 public sealed class TileOracleTests
 {
+    private const string HeightAtTarget =
+        "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TileWorldDocument::HeightAt(System.Single,System.Single,System.Int32)->System.Single";
+
     [Fact]
     public void FrozenPathsRejectReroutedHelper()
     {
         Assert.Null(TileOracleDependencies.Check(typeof(TileOracleTests), nameof(FrozenRoute)));
         TileOracleDependencies.Violation? refusal = TileOracleDependencies.Check(typeof(TileOracleTests), nameof(Rerouted));
         Assert.NotNull(refusal);
-        Assert.Equal("KhaozEngine.TileWorld:KhaozEngine.TileWorld.TileWorldDocument::HeightAt(System.Single,System.Single,System.Int32)->System.Single",
-            refusal.Target);
+        Assert.Equal(HeightAtTarget, refusal.Target);
         Assert.Null(TileOracleDependencies.Check());
+    }
+
+    [Fact]
+    public void CompiledSwitchReachesReroutedArm()
+    {
+        Assert.Null(TileOracleDependencies.Check(typeof(TileOracleTests), nameof(FrozenSwitch)));
+        var refusal = TileOracleDependencies.Check(typeof(TileOracleTests), nameof(ReroutedSwitch));
+        Assert.NotNull(refusal);
+        Assert.Equal(HeightAtTarget, refusal.Target);
+    }
+
+    private static float FrozenSwitch(int selector)
+    {
+        switch (selector)
+        {
+            case 0: return 1f;
+            case 1: return 2f;
+            case 2: return 3f;
+            case 3: return 4f;
+            case 4: return 5f;
+            case 5: return FrozenRoute();
+            default: return 0f;
+        }
+    }
+
+    private static float ReroutedSwitch(int selector, TileWorldDocument document)
+    {
+        switch (selector)
+        {
+            case 0: return 1f;
+            case 1: return 2f;
+            case 2: return 3f;
+            case 3: return 4f;
+            case 4: return 5f;
+            case 5: return Rerouted(document);
+            default: return 0f;
+        }
     }
 
     internal static float Rerouted(TileWorldDocument document)

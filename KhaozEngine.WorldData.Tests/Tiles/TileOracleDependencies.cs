@@ -107,7 +107,10 @@ internal static class TileOracleDependencies
                     case OperandType.InlineTok:
                         throw new ForbiddenAccess(caller, operation.Name!);
                     case OperandType.InlineSwitch:
-                        il.Offset += checked(il.ReadInt32() * sizeof(int));
+                        int entries = il.ReadInt32();
+                        if (entries < 0 || entries > il.RemainingBytes / sizeof(int))
+                            throw new BadImageFormatException($"Invalid switch table in {caller}.");
+                        il.Offset += entries * sizeof(int);
                         break;
                     default:
                         if (operation == OpCodes.Constrained)
@@ -150,8 +153,9 @@ internal static class TileOracleDependencies
                 string target = Member(owner, name) + Signature(signature);
                 if (owner.Definition.IsNil)
                 {
-                    if (signature.GenericParameterCount != 0 || !AllowedCalls.Contains(target) || operation == OpCodes.Callvirt ||
-                        !IsAllowedSignatureType(signature.ReturnType) || !signature.ParameterTypes.All(IsAllowedSignatureType))
+                    bool allowed = AllowedStringReads.Contains(target) || (operation != OpCodes.Callvirt && AllowedCalls.Contains(target));
+                    if (signature.GenericParameterCount != 0 || !allowed || !IsAllowedSignatureType(signature.ReturnType) ||
+                        !signature.ParameterTypes.All(IsAllowedSignatureType))
                         throw new ForbiddenAccess(caller, target);
                     return;
                 }
@@ -249,6 +253,12 @@ internal static class TileOracleDependencies
             or OperandType.ShortInlineR => 4,
         OperandType.InlineI8 or OperandType.InlineR => 8,
         _ => throw new BadImageFormatException($"Unknown IL operand {type}."),
+    };
+
+    private static readonly HashSet<string> AllowedStringReads = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.String::get_Length()->System.Int32",
+        "System.Runtime:System.String::get_Chars(System.Int32)->System.Char",
     };
 
     private static readonly HashSet<string> AllowedCalls = new(StringComparer.Ordinal)

@@ -296,20 +296,36 @@ jobs:
 
   verdict:
     name: CI passed
-    needs: [scope, stage, reference, suites]
-    if: always() && inputs.heap-diagnostic == ''
+    needs: [scope, stage, reference, suites, heap-diagnostic]
+    if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      - name: Require the page heap diagnostic
+        if: inputs.heap-diagnostic != ''
+        shell: bash
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          DIAGNOSTIC: ${{ needs.heap-diagnostic.result }}
+        run: |
+          {
+            printf '## Vulkan headless page heap diagnostic\n\n'
+            printf '| Stage | Result |\n| --- | --- |\n| Scope | %s |\n| Page heap | %s |\n\n' "$SCOPE" "$DIAGNOSTIC"
+            printf 'Diagnostic only. This run provides no qualification receipt.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$SCOPE" = success
+          test "$DIAGNOSTIC" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.heap-diagnostic == ''
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.suites.result == 'success'
+        if: inputs.heap-diagnostic == '' && needs.suites.result == 'success'
         with:
           pattern: vulkan-headless-summary-${{ inputs.rid }}-*
           path: TestResults
       - name: Require the paired receipts and full shard census
+        if: inputs.heap-diagnostic == ''
         shell: bash
         env:
           RID: ${{ inputs.rid }}

@@ -823,8 +823,10 @@ was lost in some shards, which the receipt reported as missing validation teardo
 A native fault in the managed control's test host can surface far from its cause. Dispatch
 `cross-platform-gpu.yml` with `legs=vulkan-headless-windows` and `vulkanHeapDiagnostic` set to the
 render shards to examine, such as `render-10,render-12`. `renderTestFilter` narrows them. This
-dispatch runs no qualification job and produces no receipt. It needs no `productCiRunId`, because it
-takes the newest successful Product CI stage with the checkout's native inputs.
+dispatch takes the newest successful Product CI stage with the checkout's native inputs.
+Its `CI passed` verdict requires a successful scope and page heap matrix and reports
+the result as diagnostic only. Qualification still requires the normal dispatch and
+its paired receipts.
 
 Each shard runs the managed control twice, each time on its own runner, with the page heap armed
 for `testhost.exe` through Image File Execution Options. The `full` job puts an inaccessible page

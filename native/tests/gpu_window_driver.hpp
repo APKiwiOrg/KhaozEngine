@@ -43,6 +43,8 @@ struct window_driver {
     bool idle_attempted{};
     bool swapchain_enabled{};
     bool maintenance{true};
+    VkPhysicalDeviceType first_device_type{VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU};
+    VkDriverId first_driver_id{VK_DRIVER_ID_MAX_ENUM};
     VkFormat window_format{VK_FORMAT_B8G8R8A8_UNORM};
     std::vector<uint32_t> queue_families;
     drawable_pixels pixels{};
@@ -123,18 +125,19 @@ struct window_driver {
         out->limits.timestampPeriod = current->moltenvk_timestamps ? 1.0f : 0.0f;
         out->limits.maxMemoryAllocationCount = 4096;
         out->limits.framebufferColorSampleCounts = VK_SAMPLE_COUNT_1_BIT;
-        const bool discrete = gpu == first();
-        out->deviceType = discrete ? VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU : VK_PHYSICAL_DEVICE_TYPE_CPU;
-        std::snprintf(out->deviceName, sizeof(out->deviceName), "%s", discrete ? "Discrete" : "llvmpipe");
+        const bool primary = gpu == first();
+        out->deviceType = primary ? current->first_device_type : VK_PHYSICAL_DEVICE_TYPE_CPU;
+        std::snprintf(out->deviceName, sizeof(out->deviceName), "%s", primary ? "Discrete" : "llvmpipe");
     }
 
     static VKAPI_ATTR void VKAPI_CALL properties2(VkPhysicalDevice gpu, VkPhysicalDeviceProperties2* out) {
         properties(gpu, &out->properties);
-        if (!current->moltenvk_timestamps)
-            return;
+        const VkDriverId driver = current->moltenvk_timestamps ? VK_DRIVER_ID_MOLTENVK
+                                  : gpu == first()            ? current->first_driver_id
+                                                              : VK_DRIVER_ID_MAX_ENUM;
         for (void* next = out->pNext; next != nullptr; next = static_cast<VkBaseOutStructure*>(next)->pNext) {
             if (static_cast<VkBaseOutStructure*>(next)->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES)
-                static_cast<VkPhysicalDeviceDriverProperties*>(next)->driverID = VK_DRIVER_ID_MOLTENVK;
+                static_cast<VkPhysicalDeviceDriverProperties*>(next)->driverID = driver;
         }
     }
 

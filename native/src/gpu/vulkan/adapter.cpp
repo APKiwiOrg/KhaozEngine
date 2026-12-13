@@ -170,7 +170,7 @@ const adapter* choose(const khaoz_gpu_device_desc& request, std::span<const adap
             choice.rejection = adapter.rejection;
             std::ranges::copy(adapter.persistent_id, choice.persistent_id);
             choice.adapter_class = gpu::abi_u32(adapter_class(adapter.properties.deviceType));
-            choice.software_adapter = adapter.llvmpipe;
+            choice.software_adapter = adapter.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU || adapter.llvmpipe;
             choice.window_reason = gpu::abi_u32(window_reason(adapter));
             choices.push_back(choice);
         }

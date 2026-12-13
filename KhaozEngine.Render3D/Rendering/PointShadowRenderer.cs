@@ -59,6 +59,7 @@ namespace KhaozEngine.Render3D.Rendering
         IGpuResourceSet _set;
         uint _faceSlots;
         byte[] _faceImage = Array.Empty<byte>();
+        readonly GpuRetireQueue? _faceRetirement;
         FaceStorage? _reservedFaces;
         internal int RefusedFaceRows { get; private set; }
 
@@ -67,12 +68,13 @@ namespace KhaozEngine.Render3D.Rendering
         // they are retired rather than disposed inline, exactly as the instance buffer is.
         readonly List<IDisposable> _retired = new();
 
-        public PointShadowRenderer(IGpuDevice gd, IGpuResourceLayout paletteLayout)
+        public PointShadowRenderer(IGpuDevice gd, IGpuResourceLayout paletteLayout, GpuRetireQueue? faceRetirement = null)
         {
             ArgumentNullException.ThrowIfNull(gd);
             ArgumentNullException.ThrowIfNull(paletteLayout);
             _gd = gd;
             _paletteLayout = paletteLayout;
+            _faceRetirement = faceRetirement;
             IGpuResourceFactory f = gd.Factory;
             using var construction = new ResourceConstruction();
             _shaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.point")));
@@ -141,6 +143,11 @@ namespace KhaozEngine.Render3D.Rendering
         {
             if (_reservedFaces is not { } unused) return;
             _reservedFaces = null;
+            if (_faceRetirement is { } retirement)
+            {
+                retirement.Retire(unused.Set, unused.Buffer, null);
+                return;
+            }
             if (!ResourceConstruction.TryRelease(unused.Set.Dispose)) _retired.Add(unused.Set);
             if (!ResourceConstruction.TryRelease(unused.Buffer.Dispose)) _retired.Add(unused.Buffer);
         }

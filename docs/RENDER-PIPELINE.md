@@ -690,8 +690,9 @@ allocating its colour pair or binding the Fine resolve and update passes. See th
 feature defines which request changes allow a retry.
 
 Point shadow transient growth reserves face storage for the new rows and their base transitions before
-rebinding receivers. If later frame work exceeds the live face ring and growth is refused, the frame
-keeps its cached base maps and defers the new shadow writes. A changed row demand can retry.
+rebinding receivers. Superseded scene reservations retire with the outgoing resources. When a frame
+needs more space and growth is refused, it keeps its cached base maps and defers new shadow writes.
+A changed row demand can retry.
 
 Effect and decal replacements and required model pipelines reach device readiness before publication.
 Direct3D 11 can defer native creation, so this check keeps a usable set bound until its replacements are

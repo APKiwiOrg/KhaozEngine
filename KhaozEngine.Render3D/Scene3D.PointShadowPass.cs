@@ -110,7 +110,7 @@ namespace KhaozEngine.Render3D
             construction.Own(atlas);
             try
             {
-                var renderer = construction.Own(new PointShadowRenderer(_gd, _model.SkinnedBonePaletteLayout));
+                var renderer = construction.Own(new PointShadowRenderer(_gd, _model.SkinnedBonePaletteLayout, _retired));
                 var replacement = new PointShadowReplacement(atlas, renderer);
                 construction.Commit();
                 return replacement;

@@ -86,6 +86,56 @@ public sealed class TileOracleTests
     }
 
     [Fact]
+    public void MissingMiddleFieldReportsTheFirstDiscontinuity()
+    {
+        TileRowFrame expected = TileRowCodec.ReadRows(Fixture("tiles.expected"))[0];
+        TileRow[] fields = TileOracleRunner.Evaluate(TileOracleRunner.Common()[0]);
+        TileRowFrame actual = TileRowCodec.EncodeFrame(1, [.. fields[..6], .. fields[7..]]);
+
+        Assert.Equal(new TileRowDifference(1, 6, 7, 8, "RawUtf16LE/1/00d8", "RawUtf16LE/1/fdff", TileRowChange.MissingField),
+            TileRowCodec.FirstDifference(expected, actual));
+        Assert.Equal(new TileRowDifference(1, 6, 8, 7, "RawUtf16LE/1/fdff", "RawUtf16LE/1/00d8", TileRowChange.ExtraField),
+            TileRowCodec.FirstDifference(actual, expected));
+    }
+
+    [Theory]
+    [InlineData("boolean")]
+    [InlineData("utf16")]
+    [InlineData("utf8")]
+    public void MalformedPayloadReportsItsFieldAndBits(string kind)
+    {
+        TileRow row = kind switch
+        {
+            "boolean" => new(7, TileFieldType.Bool, 1),
+            "utf16" => TileRow.String(7, TileFieldType.RawUtf16LE, "\ud800"),
+            "utf8" => TileRow.String(7, TileFieldType.Utf8, "a"),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+        byte[] bytes = TileRowCodec.EncodeFrame(3, [row]).Bytes;
+        (TileFieldFault fault, string bits) = kind switch
+        {
+            "boolean" => (TileFieldFault.InvalidBoolean, "02"),
+            "utf16" => (TileFieldFault.OddUtf16, "00"),
+            _ => (TileFieldFault.InvalidUtf8, "ff"),
+        };
+        if (kind == "utf16")
+        {
+            const int fieldLength = 14;
+            bytes[fieldLength] = 1;
+            bytes = bytes[..^1];
+        }
+        else
+        {
+            bytes[^1] = kind == "boolean" ? (byte)2 : (byte)0xff;
+        }
+
+        var failure = Assert.Throws<TileRowFormatException>(() => TileRowCodec.DecodeFrame(bytes));
+        Assert.Equal(fault, failure.Fault);
+        Assert.Equal(new TileFieldLocation(3, 0, 7), failure.Location);
+        Assert.Equal(bits, failure.Bits);
+    }
+
+    [Fact]
     public void InventoryAccountsForEveryPairedAndPendingStep()
     {
         using var document = JsonDocument.Parse(Fixture("inventory.json"));

@@ -6,10 +6,11 @@
 #include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
+#include <utility>
 
 #include <doctest/doctest.h>
 
@@ -74,32 +75,24 @@ std::string protocol(const command& input) {
 }
 
 void compare_frame(const frame& expected, const std::string& actual_bytes) {
-    row_reader actual(as_bytes(actual_bytes));
-    CAPTURE(expected.step);
-    REQUIRE(actual.word() == expected.step);
-    REQUIRE(actual.count(10) == expected.fields.size());
-    for (std::size_t ordinal = 0; ordinal < expected.fields.size(); ++ordinal) {
-        const auto& wanted = expected.fields[ordinal];
-        const auto observed = read_field(actual);
-        const auto hex = [](byte_span bytes) {
-            constexpr std::string_view digits = "0123456789abcdef";
-            std::string text;
-            for (auto unit : bytes) {
-                const auto bits = std::to_integer<unsigned>(unit);
-                text.push_back(digits[bits >> 4]);
-                text.push_back(digits[bits & 0x0f]);
-            }
-            return text;
-        };
-        INFO("ordinal ", ordinal, ", expected field ", wanted.id, " bits ", hex(wanted.bytes),
-             ", actual field ", observed.id, " bits ", hex(observed.bytes));
-        REQUIRE(observed.id == wanted.id);
-        REQUIRE(observed.type == wanted.type);
-        REQUIRE(observed.present == wanted.present);
-        REQUIRE(std::vector<std::byte>(observed.bytes.begin(), observed.bytes.end()) ==
-                std::vector<std::byte>(wanted.bytes.begin(), wanted.bytes.end()));
-    }
-    actual.end();
+    row_reader reader(as_bytes(actual_bytes));
+    const auto actual = read_frame(reader);
+    reader.end();
+    const auto difference = first_difference(expected, actual);
+    if (!difference) return;
+
+    const auto describe = [](const std::optional<field>& value) {
+        if (!value) return std::string("no field");
+        return "field " + std::to_string(value->id) + "/type " + std::to_string(static_cast<unsigned>(value->type)) +
+            "/presence " + std::to_string(value->present) + "/bits " + field_bits(value->bytes);
+    };
+    if (difference->kind == difference_kind::step)
+        FAIL("expected step ", expected.step, ", got ", actual.step);
+    std::string kind = "different field";
+    if (difference->kind == difference_kind::missing_field) kind = "missing field";
+    if (difference->kind == difference_kind::extra_field) kind = "extra field";
+    FAIL(kind, " at step ", difference->step, ", ordinal ", difference->ordinal, ", expected ",
+         describe(difference->expected), ", got ", describe(difference->actual));
 }
 
 TEST_CASE("TileWorld protocol rows match ordered fields before frame digests" * doctest::test_suite("tiles_rows")) {
@@ -143,6 +136,69 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
     SUBCASE("trailing data") {
         expected.push_back('\0');
         CHECK_THROWS_AS(read_rows(as_bytes(expected)), std::runtime_error);
+    }
+    SUBCASE("missing middle field identifies both sides of the first discontinuity") {
+        const auto rows = read_rows(as_bytes(expected));
+        REQUIRE(rows.size() == 2);
+        const auto& frame = rows[0];
+        REQUIRE(frame.fields.size() == 14);
+        const auto payload = frame.fields[6].bytes;
+        std::string shortened(reinterpret_cast<const char*>(frame.bytes.data()), frame.bytes.size());
+        shortened.erase(static_cast<std::size_t>(payload.data() - frame.bytes.data()) - 10, 10 + payload.size());
+        shortened.at(4) = static_cast<char>(frame.fields.size() - 1);
+        row_reader reader(as_bytes(shortened));
+        const auto actual = read_frame(reader);
+        reader.end();
+
+        const auto missing = first_difference(frame, actual);
+        REQUIRE(missing.has_value());
+        CHECK(missing->kind == difference_kind::missing_field);
+        CHECK(missing->step == 1);
+        CHECK(missing->ordinal == 6);
+        REQUIRE(missing->expected.has_value());
+        REQUIRE(missing->actual.has_value());
+        CHECK(missing->expected->id == 7);
+        CHECK(missing->actual->id == 8);
+        CHECK(field_bits(missing->expected->bytes) == "00d8");
+        CHECK(field_bits(missing->actual->bytes) == "fdff");
+        const auto extra = first_difference(actual, frame);
+        REQUIRE(extra.has_value());
+        CHECK(extra->kind == difference_kind::extra_field);
+        CHECK(extra->ordinal == 6);
+    }
+    SUBCASE("malformed payloads retain the exact field location and bytes") {
+        const auto rows = read_rows(as_bytes(expected));
+        REQUIRE(rows.size() == 2);
+        REQUIRE(rows[0].fields.size() == 14);
+        REQUIRE(rows[1].fields.size() == 2);
+        const auto offset = [&](byte_span payload) {
+            return static_cast<std::size_t>(payload.data() - as_bytes(expected).data());
+        };
+        const auto check = [](std::string bytes, field_fault fault, field_location location, std::string_view bits) {
+            try {
+                read_rows(as_bytes(bytes));
+                FAIL("Expected a malformed TileWorld field");
+            } catch (const field_error& error) {
+                CHECK(error.fault == fault);
+                CHECK(error.location.step == location.step);
+                CHECK(error.location.ordinal == location.ordinal);
+                CHECK(error.location.id == location.id);
+                CHECK(error.bits == bits);
+            }
+        };
+        auto boolean = expected;
+        boolean.at(offset(rows[0].fields[0].bytes)) = '\2';
+        check(std::move(boolean), field_fault::invalid_boolean, {1, 0, 1}, "02");
+
+        auto utf16 = expected;
+        const auto raw = offset(rows[0].fields[6].bytes);
+        utf16.at(raw - 4) = '\1';
+        utf16.erase(raw + 1, 1);
+        check(std::move(utf16), field_fault::odd_utf16, {1, 6, 7}, "00");
+
+        auto utf8 = expected;
+        utf8.at(offset(rows[1].fields[1].bytes)) = static_cast<char>(0xff);
+        check(std::move(utf8), field_fault::invalid_utf8, {2, 1, 2}, "ffa9f0908080");
     }
 }
 

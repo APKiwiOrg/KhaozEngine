@@ -32,23 +32,42 @@ internal readonly record struct TileWireField(uint Id, TileFieldType Type, bool 
 }
 
 internal sealed record TileRowFrame(uint Step, TileWireField[] Fields, byte[] Bytes);
+internal enum TileRowChange { DifferentStep, DifferentField, MissingField, ExtraField }
 internal sealed record TileRowDifference(uint Step, int Ordinal, uint? ExpectedField, uint? ActualField,
-    string? ExpectedBits, string? ActualBits);
+    string? ExpectedBits, string? ActualBits, TileRowChange Change);
+
+internal enum TileFieldFault { UnknownType, InvalidPresence, AbsentPayload, InvalidWidth,
+    InvalidBoolean, OddUtf16, InvalidUtf8, TruncatedPayload }
+
+internal readonly record struct TileFieldLocation(uint? Step, int Ordinal, uint Field);
+
+internal sealed class TileRowFormatException(TileFieldFault fault, TileFieldLocation location, string bits)
+    : IOException($"{fault} at step {location.Step}, ordinal {location.Ordinal}, field {location.Field}, bits {bits}.")
+{
+    internal TileFieldFault Fault { get; } = fault;
+    internal TileFieldLocation Location { get; } = location;
+    internal string Bits { get; } = bits;
+}
 
 internal static class TileRowCodec
 {
     internal const uint Schema = 1;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    internal static byte[] Encode(ReadOnlySpan<TileRow> rows)
+    internal static byte[] Encode(ReadOnlySpan<TileRow> rows) => EncodeFields(rows, null);
+
+    private static byte[] EncodeFields(ReadOnlySpan<TileRow> rows, uint? step)
     {
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
         writer.Write((uint)rows.Length);
-        foreach (TileRow row in rows)
+        for (int i = 0; i < rows.Length; i++)
         {
-            byte[] bytes = row.Present ? EncodeValue(row) : [];
-            Validate(row.Type, row.Present, bytes);
+            TileRow row = rows[i];
+            var location = new TileFieldLocation(step, i, row.Id);
+            int width = Width(row.Type) ?? throw Malformed(TileFieldFault.UnknownType, location, []);
+            byte[] bytes = row.Present ? EncodeValue(row, width) : [];
+            Validate(row.Type, row.Present ? (byte)1 : (byte)0, bytes, location);
             writer.Write(row.Id);
             writer.Write((byte)row.Type);
             writer.Write(row.Present);
@@ -60,7 +79,7 @@ internal static class TileRowCodec
 
     internal static TileRowFrame EncodeFrame(uint step, ReadOnlySpan<TileRow> rows)
     {
-        byte[] fields = Encode(rows);
+        byte[] fields = EncodeFields(rows, step);
         byte[] frame = new byte[sizeof(uint) + fields.Length];
         BinaryPrimitives.WriteUInt32LittleEndian(frame, step);
         fields.CopyTo(frame, sizeof(uint));
@@ -110,17 +129,38 @@ internal static class TileRowCodec
     internal static TileRowDifference? FirstDifference(TileRowFrame expected, TileRowFrame actual)
     {
         if (expected.Step != actual.Step)
-            return new(expected.Step, -1, null, null, expected.Step.ToString(), actual.Step.ToString());
+            return new(expected.Step, -1, null, null, expected.Step.ToString(), actual.Step.ToString(), TileRowChange.DifferentStep);
 
-        for (int i = 0; i < Math.Max(expected.Fields.Length, actual.Fields.Length); i++)
+        TileWireField[] wanted = expected.Fields, observed = actual.Fields;
+        int shared = Math.Min(wanted.Length, observed.Length);
+        for (int i = 0; i < shared; i++)
         {
-            TileWireField? a = i < expected.Fields.Length ? expected.Fields[i] : null;
-            TileWireField? b = i < actual.Fields.Length ? actual.Fields[i] : null;
-            if (a is null || b is null || a.Value.Id != b.Value.Id || a.Value.Type != b.Value.Type ||
-                a.Value.Present != b.Value.Present || !a.Value.Bytes.AsSpan().SequenceEqual(b.Value.Bytes))
-                return new(actual.Step, i, a?.Id, b?.Id, a?.WireValue, b?.WireValue);
+            if (SameField(wanted[i], observed[i])) continue;
+
+            TileRowChange change = TileRowChange.DifferentField;
+            if (wanted.Length > observed.Length && AppearsAfter(wanted, i, observed[i]))
+                change = TileRowChange.MissingField;
+            else if (observed.Length > wanted.Length && AppearsAfter(observed, i, wanted[i]))
+                change = TileRowChange.ExtraField;
+            return Difference(i, wanted[i], observed[i], change);
         }
+        if (shared < wanted.Length) return Difference(shared, wanted[shared], null, TileRowChange.MissingField);
+        if (shared < observed.Length) return Difference(shared, null, observed[shared], TileRowChange.ExtraField);
         return null;
+
+        TileRowDifference Difference(int i, TileWireField? want, TileWireField? got, TileRowChange change) =>
+            new(expected.Step, i, want?.Id, got?.Id, want?.WireValue, got?.WireValue, change);
+    }
+
+    private static bool SameField(TileWireField expected, TileWireField actual) =>
+        expected.Id == actual.Id && expected.Type == actual.Type && expected.Present == actual.Present &&
+        expected.Bytes.AsSpan().SequenceEqual(actual.Bytes);
+
+    private static bool AppearsAfter(TileWireField[] fields, int ordinal, TileWireField key)
+    {
+        for (int i = ordinal + 1; i < fields.Length; i++)
+            if (SameField(fields[i], key)) return true;
+        return false;
     }
 
     private static int ReadHeader(ref WireReader reader, int frameWidth)
@@ -141,9 +181,12 @@ internal static class TileRowCodec
             uint id = reader.Word();
             var type = (TileFieldType)reader.Take(1)[0];
             byte presence = reader.Take(1)[0];
-            ReadOnlySpan<byte> bytes = reader.Block();
-            if (presence > 1) throw new InvalidDataException($"Step {step}, field {id}, ordinal {i} has invalid presence.");
-            Validate(type, presence == 1, bytes);
+            uint length = reader.Word();
+            var location = new TileFieldLocation(step, i, id);
+            if (length > (uint)reader.Remaining.Length)
+                throw Malformed(TileFieldFault.TruncatedPayload, location, reader.Remaining);
+            ReadOnlySpan<byte> bytes = reader.Take((int)length);
+            Validate(type, presence, bytes, location);
             fields[i] = new(id, type, presence == 1, bytes.ToArray());
         }
         return new(step, fields, start[..(start.Length - reader.Remaining.Length)].ToArray());
@@ -155,7 +198,7 @@ internal static class TileRowCodec
             throw new InvalidDataException($"Invalid or duplicate step {step}.");
     }
 
-    private static byte[] EncodeValue(TileRow row)
+    private static byte[] EncodeValue(TileRow row, int width)
     {
         switch (row.Type)
         {
@@ -173,27 +216,35 @@ internal static class TileRowCodec
             default:
                 Span<byte> bits = stackalloc byte[8];
                 BinaryPrimitives.WriteUInt64LittleEndian(bits, row.Bits);
-                return bits[..Width(row.Type)].ToArray();
+                return bits[..width].ToArray();
         }
     }
 
-    private static void Validate(TileFieldType type, bool present, ReadOnlySpan<byte> bytes)
+    private static void Validate(TileFieldType type, byte presence, ReadOnlySpan<byte> bytes, TileFieldLocation location)
     {
-        int width = Width(type);
-        if (!present)
+        int width = Width(type) ?? throw Malformed(TileFieldFault.UnknownType, location, bytes);
+        if (presence > 1) throw Malformed(TileFieldFault.InvalidPresence, location, bytes);
+        if (presence == 0)
         {
-            if (!bytes.IsEmpty) throw new InvalidDataException("An absent field carries bytes.");
+            if (!bytes.IsEmpty) throw Malformed(TileFieldFault.AbsentPayload, location, bytes);
             return;
         }
 
-        if ((width >= 0 && bytes.Length != width) || (type == TileFieldType.Bool && bytes[0] > 1) ||
-            (type == TileFieldType.RawUtf16LE && (bytes.Length & 1) != 0))
-            throw new InvalidDataException($"Invalid {type} field payload.");
+        if (width >= 0 && bytes.Length != width) throw Malformed(TileFieldFault.InvalidWidth, location, bytes);
+        if (type == TileFieldType.Bool && bytes[0] > 1) throw Malformed(TileFieldFault.InvalidBoolean, location, bytes);
+        if (type == TileFieldType.RawUtf16LE && (bytes.Length & 1) != 0)
+            throw Malformed(TileFieldFault.OddUtf16, location, bytes);
         if (type == TileFieldType.Utf8)
-            _ = StrictUtf8.GetCharCount(bytes);
+        {
+            try { _ = StrictUtf8.GetCharCount(bytes); }
+            catch (DecoderFallbackException) { throw Malformed(TileFieldFault.InvalidUtf8, location, bytes); }
+        }
     }
 
-    private static int Width(TileFieldType type) => type switch
+    private static TileRowFormatException Malformed(TileFieldFault fault, TileFieldLocation location, ReadOnlySpan<byte> bytes) =>
+        new(fault, location, Convert.ToHexStringLower(bytes));
+
+    private static int? Width(TileFieldType type) => type switch
     {
         TileFieldType.Bool or TileFieldType.I8 or TileFieldType.U8 => 1,
         TileFieldType.I16 or TileFieldType.U16 => 2,
@@ -201,7 +252,7 @@ internal static class TileRowCodec
         TileFieldType.I64 or TileFieldType.U64 or TileFieldType.F64 => 8,
         TileFieldType.Sha256 => 32,
         TileFieldType.Utf8 or TileFieldType.RawUtf16LE or TileFieldType.Bytes => -1,
-        _ => throw new InvalidDataException($"Unknown field type {(byte)type}."),
+        _ => null,
     };
 
     private ref struct WireReader(ReadOnlySpan<byte> bytes)

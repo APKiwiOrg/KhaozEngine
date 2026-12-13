@@ -1,5 +1,6 @@
 #include "abi/abi_guard.hpp"
 #include "abi/tiles_handles.hpp"
+#include "doctest_shared_ptr.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/store/version.hpp"
 #include "worldstore_test_document.hpp"
@@ -9,8 +10,6 @@
 #include <memory>
 #include <new>
 #include <thread>
-
-#include <doctest/doctest.h>
 
 namespace {
 

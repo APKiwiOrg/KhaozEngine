@@ -61,6 +61,12 @@ TEST_SUITE("tiles_handles") {
         REQUIRE(details.acquire(detail, value) == KHAOZ_OK);
         REQUIRE(value);
         CHECK(*value == sentinel);
+        value.reset();
+        const auto foreign_detail = detail ^ (uint64_t{1} << 56u);
+        CHECK(details.acquire(foreign_detail, value) == KHAOZ_ERROR_WRONG_KIND);
+        CHECK_FALSE(value);
+        CHECK(details.erase(foreign_detail) == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(details.erase(detail) == KHAOZ_OK);
         CHECK(collisions.erase(collision) == KHAOZ_OK);
         CHECK(plans.erase(plan) == KHAOZ_OK);
         CHECK(results.erase(result) == KHAOZ_OK);

@@ -32,6 +32,8 @@ try {
                 Remove-Item Env:KHAOZ_NATIVE_VULKAN_LOADER
                 $env:KE_PACKED_WINDOWS_PROFILE = (Resolve-Path 'TestResults/profile.json').Path
                 & $Bash scripts/run-packed-gpu-pair.sh
+            } elseif ($Scope -eq 'packed-goldens') {
+                & $Bash scripts/run-packed-gpu-goldens.sh
             } else {
                 & $Bash scripts/run-vulkan-headless-qualification.sh $Scope
             }

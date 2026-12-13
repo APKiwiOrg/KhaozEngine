@@ -98,7 +98,8 @@ def write_restore_config(config, feed):
     ET.ElementTree(root).write(config, encoding="utf-8", xml_declaration=True)
 
 
-def check_restore_origin(assets, project, cache, config, feed, version):
+def check_restore_origin(assets, project, cache, config, feed, version, *,
+                         source_projects=(), direct_packages=DIRECT_PACKAGES):
     restore = assets["project"]["restore"]
     require(assets["packageFolders"] == {str(cache): {}} and Path(restore["packagesPath"]) == cache,
             "RESTORE_CACHE", actual=list(assets["packageFolders"]))
@@ -106,21 +107,30 @@ def check_restore_origin(assets, project, cache, config, feed, version):
             and [Path(path) for path in restore["configFilePaths"]] == [config],
             "RESTORE_SOURCE", sources=sorted(restore["sources"]), config=restore["configFilePaths"])
     require(Path(restore["projectPath"]) == project and Path(restore["outputPath"]) == project.parent / "obj"
-            and not any(frame["projectReferences"] for frame in restore["frameworks"].values()),
+            and all({Path(path) for path in frame["projectReferences"]} == set(source_projects)
+                    for frame in restore["frameworks"].values()),
             "PROJECT_REFERENCE", project=restore["projectPath"], output=restore["outputPath"])
-    direct = assets["project"]["frameworks"]["net10.0"]["dependencies"]
-    for identifier in DIRECT_PACKAGES:
-        require(direct.get(identifier) == {"target": "Package", "version": f"[{version}, {version}]"},
+    direct = assets["project"]["frameworks"]["net10.0"].get("dependencies", {})
+    for identifier in direct_packages:
+        entry = direct.get(identifier, {})
+        require(entry.get("target") == "Package" and entry.get("version") == f"[{version}, {version}]",
                 "PACKAGE_VERSION", package=identifier, expected=version, actual=direct.get(identifier))
 
 
-def resolve_assets(assets, cache, feed, packages, version, rid):
+def resolve_assets(assets, cache, feed, packages, version, rid, *,
+                   source_projects=None, required_packages=DIRECT_PACKAGES):
     target_name = f"net10.0/{rid}"
     require(target_name in assets["targets"], "RESTORE_RID", rid=rid, targets=sorted(assets["targets"]))
     selected = assets["targets"][target_name]
     paths = {}
     for key, library in assets["libraries"].items():
         name, actual_version = key.split("/")
+        if library["type"] == "project" and source_projects and name in source_projects:
+            target = source_projects[name]
+            project = Path(assets["project"]["restore"]["projectPath"])
+            require((project.parent / library["msbuildProject"]).resolve() == target,
+                    "PROJECT_REFERENCE", package=key, project=library["msbuildProject"])
+            continue
         engine = name.lower().startswith("khaozengine.")
         require(library["type"] == "package", "PROJECT_REFERENCE", package=key)
         path = f"{name.lower()}/{actual_version.lower()}"
@@ -134,7 +144,7 @@ def resolve_assets(assets, cache, feed, packages, version, rid):
                     expected=version, actual=actual_version)
             check_hash(cached, package["sha256"], "PACKAGE_HASH")
         paths[key] = hash_assets(assets, selected, key, folder, cached)
-    for identifier in DIRECT_PACKAGES:
+    for identifier in required_packages:
         require(f"{identifier}/{version}" in paths, "PACKAGE_VERSION", package=identifier, expected=version)
     return paths
 

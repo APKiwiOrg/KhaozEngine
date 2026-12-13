@@ -19,6 +19,10 @@ on:
         description: Optional test filter that narrows the page heap diagnostic
         type: string
         default: ''
+      packed-feed-sha256:
+        description: Qualified desktop feed manifest digest for the packed Windows golden route
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -40,8 +44,12 @@ jobs:
         env:
           RID: ${{ inputs.rid }}
           DIAGNOSTIC: ${{ inputs.heap-diagnostic }}
+          PACKED: ${{ inputs.packed-feed-sha256 }}
         run: |
           case "$RID" in linux-arm64|win-x64) ;; *) exit 2 ;; esac
+          if [[ -n "$PACKED" ]]; then
+            [[ "$RID" == win-x64 && -z "$DIAGNOSTIC" && "$PACKED" =~ ^[0-9a-f]{64}$ ]] || exit 2
+          fi
           python3 -B scripts/tests/vulkan-suite-evidence.test.py
           python3 -B scripts/gpu-test-shards.py headless-scopes >> "$GITHUB_OUTPUT"
           if [[ -n "$DIAGNOSTIC" ]]; then
@@ -132,6 +140,7 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - name: Authenticate the Product CI artifact
+        if: inputs.packed-feed-sha256 == ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -147,6 +156,20 @@ jobs:
             --gpu-suite-product-run "$PRODUCT_CI_RUN_ID" "${GITHUB_REF#refs/heads/}" \
             --gpu-suite-rid "$RID" --gpu-suite-qualification "$RUNNER_TEMP/qualified/qualification.json")
           cp "$stage/lib/$RID/"* "$RUNNER_TEMP/qualified/"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.packed-feed-sha256 != ''
+        with:
+          name: qualified-desktop-feed
+          path: ${{ runner.temp }}/qualified-desktop-feed
+      - name: Stage the Windows bake image from the qualified feed
+        if: inputs.packed-feed-sha256 != ''
+        shell: bash
+        env:
+          PACKED_FEED_SHA256: ${{ inputs.packed-feed-sha256 }}
+          PRODUCT_CI_RUN_ID: ${{ inputs.product-ci-run-id }}
+        run: |
+          python3 -B scripts/run-packed-gpu-goldens.py stage-feed "$RUNNER_TEMP/qualified-desktop-feed" \
+            "$PACKED_FEED_SHA256" win-x64 "$PRODUCT_CI_RUN_ID" "$GITHUB_REF_NAME" "$RUNNER_TEMP/qualified"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: vulkan-headless-native-${{ inputs.rid }}
@@ -164,6 +187,7 @@ jobs:
     outputs:
       manifest-sha256: ${{ steps.digests.outputs.manifest-sha256 }}
       suite-sha256: ${{ steps.digests.outputs.suite-sha256 }}
+      packed-inputs-sha256: ${{ steps.packed-inputs.outputs.inputs-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -217,11 +241,40 @@ jobs:
           retention-days: 7
           overwrite: true
 
+      - name: Stage the golden host shader fixtures and bake receipt
+        if: inputs.packed-feed-sha256 != ''
+        id: packed-inputs
+        shell: bash
+        run: |
+          runtime=$(cygpath -am "$RUNNER_TEMP")
+          python -B scripts/run-packed-gpu-goldens.py stage-inputs \
+            KhaozEngine.Render.Tests/obj/Release/net10.0 TestResults/reference-control/suite.json \
+            "$runtime/vulkan-reference" "$runtime/qualified/qualification.json" \
+            "$runtime/packed-inputs" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: inputs.packed-feed-sha256 != ''
+        with:
+          name: windows-packed-vulkan-inputs
+          path: ${{ runner.temp }}/packed-inputs
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  windows-packed-vulkan-goldens:
+    needs: reference
+    if: inputs.packed-feed-sha256 != ''
+    uses: ./.github/workflows/windows-packed-vulkan-goldens.yml
+    with:
+      feed-sha256: ${{ inputs.packed-feed-sha256 }}
+      reference-sha256: ${{ needs.reference.outputs.manifest-sha256 }}
+      suite-sha256: ${{ needs.reference.outputs.suite-sha256 }}
+      inputs-sha256: ${{ needs.reference.outputs.packed-inputs-sha256 }}
+
   suites:
     name: 'Test: Vulkan headless ${{ inputs.rid }} / ${{ matrix.scope }}'
     needs: [scope, stage, reference]
     if: >-
-      !cancelled() && inputs.heap-diagnostic == '' && needs.scope.result == 'success' &&
+      !cancelled() && inputs.heap-diagnostic == '' && inputs.packed-feed-sha256 == '' && needs.scope.result == 'success' &&
       needs.stage.result == 'success' && needs.reference.result == 'success'
     runs-on: ${{ inputs.rid == 'win-x64' && 'windows-latest' || 'ubuntu-26.04-arm' }}
     # Windows render-4 measured 291 minutes. 360 is the hosted job maximum.
@@ -296,11 +349,19 @@ jobs:
 
   verdict:
     name: CI passed
-    needs: [scope, stage, reference, suites, heap-diagnostic]
+    needs: [scope, stage, reference, suites, heap-diagnostic, windows-packed-vulkan-goldens]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      - name: Require the packed Windows golden job
+        if: inputs.packed-feed-sha256 != ''
+        shell: bash
+        env:
+          GOLDENS: ${{ needs.windows-packed-vulkan-goldens.result }}
+        run: |
+          printf 'Packed Windows Vulkan goldens: %s\n' "$GOLDENS" >> "$GITHUB_STEP_SUMMARY"
+          test "$GOLDENS" = success
       - name: Require the page heap diagnostic
         if: inputs.heap-diagnostic != ''
         shell: bash
@@ -316,16 +377,16 @@ jobs:
           test "$SCOPE" = success
           test "$DIAGNOSTIC" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.heap-diagnostic == ''
+        if: inputs.heap-diagnostic == '' && inputs.packed-feed-sha256 == ''
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.heap-diagnostic == '' && needs.suites.result == 'success'
+        if: inputs.heap-diagnostic == '' && inputs.packed-feed-sha256 == '' && needs.suites.result == 'success'
         with:
           pattern: vulkan-headless-summary-${{ inputs.rid }}-*
           path: TestResults
       - name: Require the paired receipts and full shard census
-        if: inputs.heap-diagnostic == ''
+        if: inputs.heap-diagnostic == '' && inputs.packed-feed-sha256 == ''
         shell: bash
         env:
           RID: ${{ inputs.rid }}

@@ -201,6 +201,12 @@ def check_pr_physics_routes():
             display = f'GPU / {name.group(1) if name else job}'
             assert display in skips, f'dispatch-only GPU job {job} skips every full PR run'
 
+    for workflow, entries in planner['DESKTOP_PACKED_GOLDENS'].items():
+        body = (ROOT / '.github/workflows' / workflow).read_text()
+        assert 'workflow_call:' in body and 'workflow_dispatch:' not in body, workflow
+        for entry in entries:
+            assert entry in body, (workflow, entry)
+
 
 def check_physics_load_attestation(scratch):
     path = ROOT / 'scripts/native_physics_attestation.py'
@@ -333,6 +339,8 @@ def check_tooling_and_census_routes(matcher, rules):
         '.github/workflows/tooling-validation.yml', '.github/workflows/ci.yml',
         'KhaozEngine.Showcase/KhaozEngine.Showcase.csproj',
         'KhaozEngine.Catalog.Tests/KhaozEngine.Catalog.Tests.csproj', 'test-shared/AllocationMeasurement.props',
+        'scripts/PackedGoldenTestIdentity.cs', 'scripts/run-packed-gpu-goldens.py',
+        'scripts/tests/packed-gpu-goldens.test.py', '.github/workflows/windows-packed-vulkan-goldens.yml',
     ):
         full, segments, _ = matcher.select(rules, [path])
         if not (full or 'tooling' in segments):

@@ -112,7 +112,8 @@ public sealed class TileOracleGeneration
                 expected = Convert.ToHexStringLower(Frame(command).Bytes),
             }),
         };
-        string json = JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        string json = JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
+        Assert.DoesNotContain('\r', json);
         string digests = TileOracleRunner.Digests(common, frames);
         File.WriteAllText(Path.Combine(destination.FullName, "inventory.json"), json);
         File.WriteAllBytes(Path.Combine(destination.FullName, "tiles.trace"), trace);

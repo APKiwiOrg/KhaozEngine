@@ -19,8 +19,8 @@ namespace khaoz::worlddata::tiles {
     text.reserve(digest.size() * 2);
     for (auto value : digest) {
         const auto byte = std::to_integer<unsigned>(value);
-        text.push_back(digits[byte >> 4]);
-        text.push_back(digits[byte & 0x0f]);
+        text.push_back(digits[byte >> 4u]);
+        text.push_back(digits[byte & 0x0fu]);
     }
     return text;
 }
@@ -33,7 +33,7 @@ struct layer_byte_field {
     bool operator==(const layer_byte_field&) const = default;
 };
 
-enum class layer_byte_error { malformed_base64, wrong_byte_count };
+enum class layer_byte_error : std::uint8_t { malformed_base64, wrong_byte_count };
 
 struct layer_byte_refusal {
     layer_byte_error reason;

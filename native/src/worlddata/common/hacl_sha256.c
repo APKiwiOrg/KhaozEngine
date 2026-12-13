@@ -3,7 +3,7 @@
 #include <Hacl_Hash_SHA2.h>
 #include <internal/Hacl_Hash_SHA2.h>
 
-void khaoz_hacl_sha256(const uint8_t* input, size_t length, uint8_t* digest, bool force_split_updates) {
+void khaoz_hacl_sha256(const void* input, size_t length, void* digest, bool force_split_updates) {
     uint8_t empty = 0;
     // The pinned HACL* API takes mutable pointers but only reads the input.
     uint8_t* bytes = (uint8_t*)(length == 0 ? &empty : input);

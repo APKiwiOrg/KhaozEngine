@@ -41,8 +41,7 @@ void check_digest(byte_span bytes, std::string_view expected_hex) {
     CHECK(std::equal(digest.begin(), digest.end(), expected.begin(), expected.end()));
 
     digest256 block_digest{};
-    khaoz_hacl_sha256(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size(),
-                      reinterpret_cast<std::uint8_t*>(block_digest.data()), true);
+    khaoz_hacl_sha256(bytes.data(), bytes.size(), block_digest.data(), true);
     CHECK(std::equal(block_digest.begin(), block_digest.end(), expected.begin(), expected.end()));
 }
 
@@ -76,7 +75,7 @@ TEST_CASE("SHA-256 finalizes across block and padding boundaries" * doctest::tes
 }
 
 TEST_CASE("SHA-256 refuses lengths that overflow its bit count" * doctest::test_suite("tiles_codecs")) {
-    constexpr auto limit = std::uint64_t{1} << 61;
+    constexpr auto limit = std::uint64_t{1} << 61u;
     CHECK_NOTHROW(detail::check_sha256_length(limit - 1));
     CHECK_THROWS_AS(detail::check_sha256_length(limit), std::length_error);
 }
@@ -133,8 +132,8 @@ TEST_CASE("base64 refuses wrong lengths, alphabet and padding without publishing
         "TW_u",
         "TW\vFu",
         "TW\fFu",
-        "TW\xc2\xa0"
-        "Fu",
+        ("TW\xc2\xa0"
+         "Fu"),
         {"TW\0Fu", 5},
     };
     const std::vector<std::byte> prior{std::byte{0xff}};
@@ -157,19 +156,23 @@ TEST_CASE("tile layer decode preserves field context on refusal" * doctest::test
     const tiles::layer_byte_field field{"height", "regions/r_0_0.json", 0};
     const std::vector<std::byte> prior{std::byte{0xff}};
     auto decoded = prior;
-    auto refusal = tiles::decode_layer_base64("T=Q=", field, 2, decoded);
-    REQUIRE(refusal.has_value());
-    CHECK(refusal->reason == tiles::layer_byte_error::malformed_base64);
-    CHECK(refusal->field == field);
-    CHECK_FALSE(refusal->actual_bytes.has_value());
+    if (const auto refusal = tiles::decode_layer_base64("T=Q=", field, 2, decoded)) {
+        CHECK(refusal->reason == tiles::layer_byte_error::malformed_base64);
+        CHECK(refusal->field == field);
+        CHECK_FALSE(refusal->actual_bytes.has_value());
+    } else {
+        FAIL("Expected malformed base64 refusal");
+    }
     CHECK(decoded == prior);
 
-    refusal = tiles::decode_layer_base64("TQ==", field, 2, decoded);
-    REQUIRE(refusal.has_value());
-    CHECK(refusal->reason == tiles::layer_byte_error::wrong_byte_count);
-    CHECK(refusal->field == field);
-    CHECK(refusal->actual_bytes == 1);
-    CHECK(refusal->expected_bytes == 2);
+    if (const auto refusal = tiles::decode_layer_base64("TQ==", field, 2, decoded)) {
+        CHECK(refusal->reason == tiles::layer_byte_error::wrong_byte_count);
+        CHECK(refusal->field == field);
+        CHECK(refusal->actual_bytes == 1);
+        CHECK(refusal->expected_bytes == 2);
+    } else {
+        FAIL("Expected wrong byte count refusal");
+    }
     CHECK(decoded == prior);
 
     CHECK_FALSE(tiles::decode_layer_base64("TWE=", field, 2, decoded).has_value());

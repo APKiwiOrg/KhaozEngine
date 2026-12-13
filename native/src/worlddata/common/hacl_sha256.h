@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-void khaoz_hacl_sha256(const uint8_t* input, size_t length, uint8_t* digest, bool force_split_updates);
+void khaoz_hacl_sha256(const void* input, size_t length, void* digest, bool force_split_updates);
 
 #ifdef __cplusplus
 }

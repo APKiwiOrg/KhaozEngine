@@ -2,6 +2,7 @@
 
 #include "worlddata/tiles/byte_codec.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -11,7 +12,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 
 #include <doctest/doctest.h>
 
@@ -28,9 +28,15 @@ std::string fixture(const char* path) {
 
 byte_span as_bytes(std::string_view text) { return std::as_bytes(std::span(text.data(), text.size())); }
 
+std::string copy_bytes(byte_span bytes) {
+    std::string result(bytes.size(), '\0');
+    std::ranges::copy(bytes, std::as_writable_bytes(std::span{result}).begin());
+    return result;
+}
+
 void word(std::string& frame, std::uint32_t value) {
     for (unsigned i = 0; i < 4; ++i)
-        frame.push_back(static_cast<char>((value >> (i * 8)) & 0xff));
+        frame.push_back(static_cast<char>((value >> (i * 8u)) & 0xffu));
 }
 
 std::string protocol(const command& input) {
@@ -114,7 +120,8 @@ TEST_CASE("TileWorld protocol rows match ordered fields before frame digests" * 
         frames += actual;
     }
     const auto digest = tiles::digest_hex(sha256(as_bytes(frames)));
-    CHECK(fixture("tiles.sha256") == digests + "family 1 " + digest + "\nall " + digest + "\n");
+    digests.append("family 1 ").append(digest).append("\nall ").append(digest).append("\n");
+    CHECK(fixture("tiles.sha256") == digests);
     CHECK_FALSE(fixture("format1/cases.json").empty());
 }
 
@@ -137,7 +144,7 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
         const auto rows = read_rows(as_bytes(expected));
         REQUIRE(rows.size() == 2);
         const auto& row = rows.front();
-        std::string frame_bytes(reinterpret_cast<const char*>(row.bytes.data()), row.bytes.size());
+        auto frame_bytes = copy_bytes(row.bytes);
         frame_bytes.push_back('\0');
         CHECK_THROWS_AS(first_difference(row, as_bytes(frame_bytes)), std::runtime_error);
 
@@ -150,26 +157,29 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
         const auto& frame = rows[0];
         REQUIRE(frame.fields.size() == 14);
         const auto payload = frame.fields[6].bytes;
-        std::string shortened(reinterpret_cast<const char*>(frame.bytes.data()), frame.bytes.size());
+        auto shortened = copy_bytes(frame.bytes);
         shortened.erase(static_cast<std::size_t>(payload.data() - frame.bytes.data()) - 10, 10 + payload.size());
         shortened.at(4) = static_cast<char>(frame.fields.size() - 1);
 
         const auto missing = first_difference(frame, as_bytes(shortened));
-        REQUIRE(missing.has_value());
-        CHECK(missing->kind == difference_kind::missing_field);
-        CHECK(missing->step == 1);
-        CHECK(missing->ordinal == 6);
-        REQUIRE(missing->expected.has_value());
-        REQUIRE(missing->actual.has_value());
-        CHECK(missing->expected->id == 7);
-        CHECK(missing->actual->id == 8);
-        CHECK(field_bits(missing->expected->bytes) == "00d8");
-        CHECK(field_bits(missing->actual->bytes) == "fdff");
+        if (missing && missing->expected && missing->actual) {
+            CHECK(missing->kind == difference_kind::missing_field);
+            CHECK(missing->step == 1);
+            CHECK(missing->ordinal == 6);
+            CHECK(missing->expected->id == 7);
+            CHECK(missing->actual->id == 8);
+            CHECK(field_bits(missing->expected->bytes) == "00d8");
+            CHECK(field_bits(missing->actual->bytes) == "fdff");
+        } else {
+            FAIL("Expected both sides of the missing field difference");
+        }
         row_reader reader(as_bytes(shortened));
-        const auto extra = first_difference(read_frame(reader), frame.bytes);
-        REQUIRE(extra.has_value());
-        CHECK(extra->kind == difference_kind::extra_field);
-        CHECK(extra->ordinal == 6);
+        if (const auto extra = first_difference(read_frame(reader), frame.bytes)) {
+            CHECK(extra->kind == difference_kind::extra_field);
+            CHECK(extra->ordinal == 6);
+        } else {
+            FAIL("Expected an extra field difference");
+        }
     }
     SUBCASE("malformed payloads retain the exact field location and bytes") {
         const auto rows = read_rows(as_bytes(expected));
@@ -179,7 +189,8 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
         const auto offset = [&](byte_span payload) {
             return static_cast<std::size_t>(payload.data() - as_bytes(expected).data());
         };
-        const auto check = [](std::string bytes, field_fault fault, field_location location, std::string_view bits) {
+        const auto check = [](std::string_view bytes, field_fault fault, field_location location,
+                              std::string_view bits) {
             try {
                 read_rows(as_bytes(bytes));
                 FAIL("Expected a malformed TileWorld field");
@@ -193,17 +204,17 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
         };
         auto boolean = expected;
         boolean.at(offset(rows[0].fields[0].bytes)) = '\2';
-        check(std::move(boolean), field_fault::invalid_boolean, {1, 0, 1}, "02");
+        check(boolean, field_fault::invalid_boolean, {1, 0, 1}, "02");
 
         auto utf16 = expected;
         const auto raw = offset(rows[0].fields[6].bytes);
         utf16.at(raw - 4) = '\1';
         utf16.erase(raw + 1, 1);
-        check(std::move(utf16), field_fault::odd_utf16, {1, 6, 7}, "00");
+        check(utf16, field_fault::odd_utf16, {1, 6, 7}, "00");
 
         auto utf8 = expected;
         utf8.at(offset(rows[1].fields[1].bytes)) = static_cast<char>(0xff);
-        check(std::move(utf8), field_fault::invalid_utf8, {2, 1, 2}, "ffa9f0908080");
+        check(utf8, field_fault::invalid_utf8, {2, 1, 2}, "ffa9f0908080");
     }
     SUBCASE("row comparison reports a decoded mismatch before a later parse error") {
         const auto rows = read_rows(as_bytes(expected));
@@ -218,16 +229,17 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
         actual.at(length) = '\4';
 
         const auto mismatch = first_difference(row, as_bytes(actual));
-        REQUIRE(mismatch.has_value());
-        CHECK(mismatch->kind == difference_kind::changed_field);
-        CHECK(mismatch->step == 1);
-        CHECK(mismatch->ordinal == 6);
-        REQUIRE(mismatch->expected.has_value());
-        REQUIRE(mismatch->actual.has_value());
-        CHECK(mismatch->expected->id == 7);
-        CHECK(mismatch->actual->id == 7);
-        CHECK(field_bits(mismatch->expected->bytes) == "00d8");
-        CHECK(field_bits(mismatch->actual->bytes) == "00d80800");
+        if (mismatch && mismatch->expected && mismatch->actual) {
+            CHECK(mismatch->kind == difference_kind::changed_field);
+            CHECK(mismatch->step == 1);
+            CHECK(mismatch->ordinal == 6);
+            CHECK(mismatch->expected->id == 7);
+            CHECK(mismatch->actual->id == 7);
+            CHECK(field_bits(mismatch->expected->bytes) == "00d8");
+            CHECK(field_bits(mismatch->actual->bytes) == "00d80800");
+        } else {
+            FAIL("Expected both sides of the changed field difference");
+        }
     }
 }
 

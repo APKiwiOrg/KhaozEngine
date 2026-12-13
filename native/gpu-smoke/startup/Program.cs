@@ -8,6 +8,7 @@ using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Smoke.GpuStartup;
 
+#if !PACKED_GPU_SMOKE
 internal static class Program
 {
     static int Main(string[] args)
@@ -67,3 +68,4 @@ internal sealed record WarpControlReport(string Adapter, bool Software);
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(WarpControlReport))]
 internal partial class ControlJson : JsonSerializerContext;
+#endif

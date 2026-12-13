@@ -890,6 +890,42 @@ those packages. The required set is declared in the producer. Each required pack
 carry its named managed assembly under `lib/net10.0/`. The GPU adapters must both pin
 the exact Native version, and every in-engine dependency must be present at the feed's version.
 
+#### Packed desktop GPU cells
+
+Dispatch `cross-platform-gpu.yml` with `legs=desktop-packed`, `productCiRunId` and
+`productCiAttempt` from a successful full Product CI dispatch on the same commit.
+`desktop-feed` produces one qualified feed and hands its manifest digest and archives
+to all four GitHub-hosted jobs.
+
+| Job | Runner | GPU profile |
+| --- | --- | --- |
+| `gpu-packed-osx-arm64` | `macos-15` ARM64 | C++ Metal with API validation |
+| `gpu-packed-win-x64` | `windows-latest` x64 | C++ Vulkan on pinned lavapipe and the validation layer, selected in the 64-bit registry |
+| `gpu-packed-linux-x64` | `ubuntu-24.04` | C++ Vulkan on the pinned x64 lavapipe profile |
+| `gpu-packed-linux-arm64` | `ubuntu-26.04-arm` | C++ Vulkan on the pinned arm64 lavapipe profile |
+
+Each job publishes and runs separate headless Release JIT and NativeAOT cells. Each
+cell starts with an empty NuGet cache and SDK home. Every `KhaozEngine.*` package
+restores from the qualified feed at its exact version. Public SDK packs and external
+dependencies use nuget.org. The runner checks the cache origins, nupkg digests and
+resolved assets before publishing without restore. The JIT process uses a runtime-only
+host. NativeAOT runs the published executable directly. Neither launch uses native
+library path overrides or player-side build or shader tools.
+
+The schema 1 receipt records the pinned provider, device and assemblies, process
+architecture, dynamic-code status, and the loaded native module's path, SHA-256 and
+ABI. The GPU proof requires the packaged `scaledCopy` shader's exact green 4 by 4
+render, a compute dispatch with readback value 17, completed fences for both operations
+and disposal. A device that reports timestamps unavailable must refuse timestamp pool
+creation with the typed reason. Each mode also checks the structured results of a
+substituted native image, a missing compute witness and a fresh process with the stock
+provider already registered. Per-RID artifacts keep the restore, publish, startup,
+asset and negative receipts. Window qualification has its own profiles.
+
+The NativeAOT cells treat trim and AOT diagnostics as errors. The current Metal and
+Vulkan packages use reflection-based JSON for graphics pipeline witnesses. NativeAOT
+qualification needs those writes to use generated serializers.
+
 On refusal, the command exits 21 and writes a final JSON diagnostic with `reason` and
 `identifiers` to stderr. A wrong attempt (`KHAOZ_FEED_WRONG_ATTEMPT`), mixed run
 (`KHAOZ_FEED_MIXED_RUN`), wrong branch (`KHAOZ_FEED_WRONG_BRANCH`) or stale checkout or

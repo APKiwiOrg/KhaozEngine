@@ -14,6 +14,7 @@ FULL_PR_NON_TEST_SKIPS = (
     'GPU / Build: Windows x64 native stage', 'GPU / Verify native stage for the Metal candidate',
     'GPU / Vulkan sync workflow', 'GPU / vulkan-window-system-probe', 'GPU / metal-window-system-probe',
     'GPU / vulkan-headless-linux-arm64', 'GPU / vulkan-headless-windows', 'GPU / metal-packed-macos-15',
+    'GPU / desktop-packed',
 )
 UNSHARDED_SUITE_SKIP = 'GPU / ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite'
 

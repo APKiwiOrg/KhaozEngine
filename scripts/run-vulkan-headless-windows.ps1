@@ -52,7 +52,13 @@ try {
                 throw 'The Vulkan loader did not prove the pinned lavapipe ICD and validation layer'
             }
             Remove-Item Env:VK_LOADER_DEBUG
-            & $Bash scripts/run-vulkan-headless-qualification.sh $Scope
+            if ($Scope -eq 'packed') {
+                Remove-Item Env:KHAOZ_NATIVE_VULKAN_LOADER
+                $env:KE_PACKED_WINDOWS_PROFILE = (Resolve-Path 'TestResults/profile.json').Path
+                & $Bash scripts/run-packed-gpu-pair.sh
+            } else {
+                & $Bash scripts/run-vulkan-headless-qualification.sh $Scope
+            }
             if ($LASTEXITCODE -ne 0) { throw "Headless Vulkan qualification exited $LASTEXITCODE" }
         }
     }

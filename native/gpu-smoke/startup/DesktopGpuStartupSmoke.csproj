@@ -4,10 +4,27 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <Nullable>enable</Nullable>
-    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <JsonSerializerIsReflectionEnabledByDefault Condition="'$(KhaozPackedGpuSmoke)' != 'true' or '$(PublishAot)' == 'true'">false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
-  <ItemGroup>
+  <PropertyGroup Condition="'$(KhaozPackedGpuSmoke)' == 'true'">
+    <AssemblyName>KhaozEngine.Gpu.Qualification</AssemblyName>
+    <DefineConstants>$(DefineConstants);PACKED_GPU_SMOKE</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(KhaozPackedGpuSmoke)' != 'true'">
     <ProjectReference Include="../qualification/KhaozEngine.Gpu.Qualification.csproj" />
   </ItemGroup>
-  <Import Project="../../../build/StageNativeAssets.targets" Condition="'$(KhaozQualificationVersion)' == ''" />
+  <ItemGroup Condition="'$(KhaozPackedGpuSmoke)' == 'true'">
+    <Compile Include="../qualification/*.cs" />
+    <PackageReference Include="KhaozEngine.Windowing" Version="[$(KhaozQualificationVersion)]" />
+    <PackageReference Include="KhaozEngine.Gpu.Vulkan" Version="[$(KhaozQualificationVersion)]" />
+    <PackageReference Include="KhaozEngine.Gpu.Metal" Version="[$(KhaozQualificationVersion)]" />
+    <PackageReference Include="KhaozEngine.Native" Version="[$(KhaozQualificationVersion)]" />
+    <EmbeddedResource Include="shaders/packed-compute.json" LogicalName="$(AssemblyName).khaoz.shaders.json" />
+  </ItemGroup>
+  <Import Project="../../../build/StageNativeAssets.targets" Condition="'$(KhaozPackedGpuSmoke)' != 'true' and '$(KhaozQualificationVersion)' == ''" />
 </Project>

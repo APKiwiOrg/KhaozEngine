@@ -33,6 +33,8 @@ public sealed class CandidateStartup
     public StartupResult<GpuDeviceContext> OpenHeadless()
         => Open(GpuDeviceContext.CreateHeadless, host => (host.GpuDevice, host.Selection, null));
 
+    internal void RequireRegisteredProvider() => VerifyProvider(GpuBackendProviders.Require(_backend));
+
     public StartupResult<AppWindow> OpenWindow(Func<AppWindow> createWindow)
         => Open(createWindow, host => (host.GpuDevice, host.BackendSelection, host.WindowHandleKind));
 
@@ -71,8 +73,11 @@ public sealed class CandidateStartup
 
     void VerifyProvider(IGpuBackendProvider provider)
     {
-        if (!ReferenceEquals(provider, _candidate) || !ReferenceEquals(provider, GpuBackendProviders.Require(_backend)))
-            throw new InvalidOperationException("Qualification did not start with its registered provider object.");
+        var current = GpuBackendProviders.Require(_backend);
+        if (!ReferenceEquals(provider, _candidate))
+            throw new StartupProviderMismatchException(_pin, _candidate.GetType(), provider.GetType());
+        if (!ReferenceEquals(provider, current))
+            throw new StartupProviderMismatchException(_pin, _candidate.GetType(), current.GetType());
     }
 
     void VerifySelection(GpuBackendSelection selection)

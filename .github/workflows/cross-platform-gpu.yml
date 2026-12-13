@@ -183,7 +183,7 @@ concurrency:
   # A rerun keeps its old commit, so keep it out of the group for the current PR head.
   group: >-
     ${{ (github.event_name == 'workflow_dispatch' &&
-        contains(fromJSON('["vulkan-window-system-probe","metal-window-system-probe","vulkan-headless-linux-arm64","vulkan-headless-windows","metal-packed-macos-15"]'), inputs.legs) &&
+        contains(fromJSON('["vulkan-window-system-probe","metal-window-system-probe","vulkan-headless-linux-arm64","vulkan-headless-windows","metal-packed-macos-15","desktop-packed"]'), inputs.legs) &&
         format('{0}-{1}', inputs.legs, github.run_id)) ||
         (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
         format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
@@ -217,9 +217,13 @@ on:
         description: 'Pick a backend, "all" for the full matrix, or a dedicated GPU qualification route.'
         type: choice
         default: all
-        options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe, metal-window-system-probe, vulkan-headless-linux-arm64, vulkan-headless-windows, metal-packed-macos-15]
+        options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe, metal-window-system-probe, vulkan-headless-linux-arm64, vulkan-headless-windows, metal-packed-macos-15, desktop-packed]
       productCiRunId:
-        description: 'Successful Product CI dispatch run ID for either dedicated headless Vulkan route.'
+        description: 'Successful Product CI dispatch run ID for the dedicated headless Vulkan and desktop packed routes.'
+        type: string
+        default: ''
+      productCiAttempt:
+        description: 'Exact successful Product CI run attempt required by desktop-packed.'
         type: string
         default: ''
       # Runs only the managed control under full and standard page heap. It produces no qualification evidence.
@@ -371,12 +375,22 @@ jobs:
       actions: read
     uses: ./.github/workflows/metal-packed-qualification.yml
 
+  desktop-packed:
+    if: github.event_name == 'workflow_dispatch' && inputs.legs == 'desktop-packed'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/desktop-packed-qualification.yml
+    with:
+      product-ci-run-id: ${{ inputs.productCiRunId }}
+      product-ci-attempt: ${{ inputs.productCiAttempt }}
+
   # The leg table supplies the backend and shard combinations. The Scope step on push and pull_request
   # publishes whether the matrix should run. GitHub evaluates the job condition before expanding the matrix.
   legs:
     if: >-
       !(github.event_name == 'workflow_dispatch' &&
-        contains(fromJSON('["vulkan-window-system-probe","metal-window-system-probe","vulkan-headless-linux-arm64","vulkan-headless-windows","metal-packed-macos-15"]'), inputs.legs))
+        contains(fromJSON('["vulkan-window-system-probe","metal-window-system-probe","vulkan-headless-linux-arm64","vulkan-headless-windows","metal-packed-macos-15","desktop-packed"]'), inputs.legs))
     name: select legs
     runs-on: ubuntu-26.04
     # Takes seconds. Five minutes is the floor for a job this short.

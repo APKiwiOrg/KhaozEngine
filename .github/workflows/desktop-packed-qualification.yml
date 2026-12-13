@@ -1,0 +1,108 @@
+name: Desktop packed GPU qualification
+
+on:
+  workflow_call:
+    inputs:
+      product-ci-run-id:
+        type: string
+        required: true
+      product-ci-attempt:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  desktop-feed:
+    name: 'Package: desktop-feed'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      manifest-sha256: ${{ steps.feed.outputs.manifest-sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Produce and identify the qualified desktop feed
+        id: feed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCT_RUN: ${{ inputs.product-ci-run-id }}
+          PRODUCT_ATTEMPT: ${{ inputs.product-ci-attempt }}
+        run: |
+          feed="$RUNNER_TEMP/qualified-desktop-feed"
+          python3 -B scripts/qualify-desktop-feed.py --run "$PRODUCT_RUN" --attempt "$PRODUCT_ATTEMPT" \
+            --branch "$GITHUB_REF_NAME" --output "$feed"
+          digest=$(sha256sum "$feed/manifest.json")
+          printf 'manifest-sha256=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: qualified-desktop-feed
+          path: ${{ runner.temp }}/qualified-desktop-feed
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  gpu-packed-osx-arm64:
+    needs: desktop-feed
+    uses: ./.github/workflows/gpu-packed-cell.yml
+    with:
+      rid: osx-arm64
+      runner: macos-15
+      manifest-sha256: ${{ needs.desktop-feed.outputs.manifest-sha256 }}
+
+  gpu-packed-win-x64:
+    needs: desktop-feed
+    uses: ./.github/workflows/gpu-packed-cell.yml
+    with:
+      rid: win-x64
+      runner: windows-latest
+      manifest-sha256: ${{ needs.desktop-feed.outputs.manifest-sha256 }}
+
+  gpu-packed-linux-x64:
+    needs: desktop-feed
+    uses: ./.github/workflows/gpu-packed-cell.yml
+    with:
+      rid: linux-x64
+      runner: ubuntu-24.04
+      manifest-sha256: ${{ needs.desktop-feed.outputs.manifest-sha256 }}
+
+  gpu-packed-linux-arm64:
+    needs: desktop-feed
+    uses: ./.github/workflows/gpu-packed-cell.yml
+    with:
+      rid: linux-arm64
+      runner: ubuntu-26.04-arm
+      manifest-sha256: ${{ needs.desktop-feed.outputs.manifest-sha256 }}
+
+  verdict:
+    name: CI passed
+    needs: [desktop-feed, gpu-packed-osx-arm64, gpu-packed-win-x64, gpu-packed-linux-x64, gpu-packed-linux-arm64]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the feed and both modes on all four RIDs
+        shell: bash
+        env:
+          ROUTES: ${{ toJSON(needs) }}
+        run: |
+          python3 -B - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          import os
+          routes = json.loads(os.environ["ROUTES"])
+          print("## Packed desktop GPU qualification\n\n| Job | Result |\n| --- | --- |")
+          for name, job in routes.items():
+              print(f"| {name} | {job['result']} |")
+          raise SystemExit(any(job["result"] != "success" for job in routes.values()))
+          PY

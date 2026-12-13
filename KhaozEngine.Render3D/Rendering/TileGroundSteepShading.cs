@@ -58,7 +58,10 @@ namespace KhaozEngine.Render3D
         /// <summary>The <c>Triplanar</c> vector of the params block: (cos start, cos full, sharpness, 0). Cosines,
         /// because the shader compares them with the normal's Y component and takes no inverse trigonometry.</summary>
         public static Vector4 TriplanarParams => new(
-            Cos(TriplanarStartDegrees), Cos(TriplanarFullDegrees), TriplanarSharpness, 0f);
+            // These correctly rounded cosines let plain layers pack without loading the native library.
+            BitConverter.UInt32BitsToSingle(0x3F3504F3u),
+            BitConverter.UInt32BitsToSingle(0x3EFFFFFFu),
+            TriplanarSharpness, 0f);
 
         /// <summary>One layer's <c>SteepBand</c> entry: (companion slot + 1, cos to, cos from, 0), or zero for a
         /// layer with no companion. The slot is offset by one so zero can mean none. The cosines are stored low

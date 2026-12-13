@@ -85,6 +85,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_codecs.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_handles.cpp")
     target_include_directories(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -98,6 +99,14 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Store 17 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.TilesCodecs 7 --test-suite=tiles_codecs)
+    khaoz_add_doctest(worlddata.TilesRows 2 --test-suite=tiles_rows)
+    file(GLOB_RECURSE tiles_fixtures CONFIGURE_DEPENDS
+        RELATIVE "${PROJECT_SOURCE_DIR}/tests/fixtures/tiles" "${PROJECT_SOURCE_DIR}/tests/fixtures/tiles/*")
+    foreach(fixture IN LISTS tiles_fixtures)
+        configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/tiles/${fixture}"
+                       "${PROJECT_BINARY_DIR}/fixtures/tiles/${fixture}" COPYONLY)
+    endforeach()
+    set_tests_properties(worlddata.TilesRows PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)
     foreach(fixture numbers-float.txt numbers-double.txt number-read.txt member-read.txt strings.txt
                     canonical-compact.json canonical-indented.json)

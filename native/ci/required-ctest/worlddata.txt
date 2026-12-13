@@ -9,4 +9,5 @@ worlddata.TerrainTrace
 worlddata.TerrainChunkSamples
 worlddata.TerrainLayout
 worlddata.TilesCodecs
+worlddata.TilesRows
 worlddata.TilesHandles

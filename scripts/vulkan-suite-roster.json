@@ -850,6 +850,7 @@
         "KhaozEngine.Tests.WorldData.TerrainParityTests.UnchangedReadCanFinishWhileSculptPublicationIsHeld",
         "KhaozEngine.Tests.WorldData.TerrainParityTests.UninitializedSculptTileFailsWhenSampled",
         "KhaozEngine.Tests.WorldData.TerrainTraceTests.TerrainTraceMatchesGolden",
+        "KhaozEngine.Tests.WorldData.TileOracleTests.W0cWitnessMatchesFrozenRows",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip"
       ]

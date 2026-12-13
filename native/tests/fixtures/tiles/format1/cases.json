@@ -1,0 +1,7 @@
+[
+  {
+    "step": 2001,
+    "name": "minimal-manifest",
+    "json": "{\"formatVersion\":1,\"id\":\"minimal\"}"
+  }
+]

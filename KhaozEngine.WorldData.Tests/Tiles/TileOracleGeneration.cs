@@ -1,0 +1,230 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using KhaozEngine.Tests.WorldData.Tiles.Oracle;
+using Xunit;
+
+namespace KhaozEngine.Tests.WorldData;
+
+public sealed class TileOracleGeneration
+{
+    [Fact]
+    [Trait("Category", "Diagnostic")]
+    public void Regenerate()
+    {
+        string? control = Environment.GetEnvironmentVariable("M5_ORACLE_O");
+        string? output = Environment.GetEnvironmentVariable("M5_ORACLE_OUT");
+        Assert.Equal(SourceInventory.Control, control);
+        Assert.True(output is not null && Path.IsPathFullyQualified(output));
+        DirectoryInfo destination = PhysicalDirectory(new DirectoryInfo(output!));
+        Assert.True(destination.Exists);
+        Assert.Empty(destination.EnumerateFileSystemInfos());
+
+        string root = Git("rev-parse", "--show-toplevel");
+        foreach (string entry in Git("worktree", "list", "--porcelain", "-z").Split('\0'))
+        {
+            if (!entry.StartsWith("worktree ", StringComparison.Ordinal)) continue;
+            string checkout = PhysicalDirectory(new DirectoryInfo(entry[9..])).FullName;
+            string relative = Path.GetRelativePath(checkout, destination.FullName);
+            Assert.True(Path.IsPathRooted(relative) || relative == ".." ||
+                relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        }
+
+        Assert.Equal("commit", Git("cat-file", "-t", SourceInventory.Control));
+        Assert.Equal(SourceInventory.ControlTree, Git("rev-parse", SourceInventory.Control + "^{tree}"));
+        string fixtures = Path.Combine(root, "native", "tests", "fixtures", "tiles");
+        using var inventory = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixtures, "inventory.json")));
+        Assert.Equal(SourceInventory.Control, inventory.RootElement.GetProperty("control").GetString());
+        Assert.Equal(SourceInventory.ControlTree, inventory.RootElement.GetProperty("tree").GetString());
+        Assert.Equal(TileRowCodec.Schema, inventory.RootElement.GetProperty("schema").GetUInt32());
+
+        string[][] source = SourceInventory.Sources.Select(pin =>
+        {
+            string reference = $"{SourceInventory.Control}:{pin.Path}";
+            Assert.Equal(pin.Blob, Git("rev-parse", reference));
+            byte[] bytes = GitBytes("show", reference);
+            Assert.Equal(pin.Sha256, TileOracleRunner.Hash(bytes));
+            return Encoding.UTF8.GetString(bytes).Split('\n');
+        }).ToArray();
+        SourceInventory.VerifyExcerpts(source, File.ReadAllText(Path.Combine(root, SourceInventory.WitnessFile)));
+        Assert.Null(TileOracleDependencies.Check());
+
+        TileCommand[] common = TileOracleRunner.Common();
+        TileCommand[] pending = TileOracleRunner.Pending(fixtures).ToArray();
+        CheckInventory(common, pending);
+
+        TileRowFrame[] frames = common.Select(Frame).ToArray();
+        byte[] trace = Stream(common.Length, writer =>
+        {
+            foreach (TileCommand command in common)
+            {
+                writer.Write(command.Step);
+                writer.Write((uint)command.Opcode);
+                writer.Write((uint)command.Payload.Length);
+                writer.Write(command.Payload);
+            }
+        });
+        byte[] expected = Stream(common.Length, writer =>
+        {
+            foreach (TileRowFrame frame in frames)
+                writer.Write(frame.Bytes);
+        });
+
+        var manifest = new
+        {
+            control = SourceInventory.Control,
+            tree = SourceInventory.ControlTree,
+            schema = TileRowCodec.Schema,
+            opcodeVersion = 1,
+            families = Enum.GetValues<TileOpcode>().Select(opcode => new
+            {
+                name = opcode.ToString(),
+                opcode = (uint)opcode,
+                first = Math.Max(1u, ((uint)opcode - 1) * TileOracleRunner.FamilyWidth),
+                last = (uint)opcode * TileOracleRunner.FamilyWidth - 1,
+                commonCount = common.Count(command => command.Opcode == opcode),
+                pendingCount = pending.Count(command => command.Opcode == opcode),
+            }),
+            commonCount = common.Length,
+            formatCasesSha256 = TileOracleRunner.Hash(File.ReadAllBytes(Path.Combine(fixtures, "format1", "cases.json"))),
+            oracleApi = new
+            {
+                portableMath = new[] { "PortableMath.Sin(System.Single)", "PortableMath.Cos(System.Single)" },
+                liveComparison = new[] { "TileWorldFile.Load", "TileWorldFile.Save" },
+                rerouted = new[] { "HeightAt", "TryDescribe", "LatticePosition", "AnchorPosition", "IsWater", "CanStep" },
+            },
+            common = common.Select(command => new
+            {
+                step = command.Step,
+                opcode = (uint)command.Opcode,
+                executingSides = new[] { "managed", "native" },
+                input = Convert.ToHexStringLower(command.Payload),
+            }),
+            pending = pending.Select(command => new
+            {
+                step = command.Step,
+                opcode = (uint)command.Opcode,
+                executingSides = new[] { "managed" },
+                input = Convert.ToHexStringLower(command.Payload),
+                expected = Convert.ToHexStringLower(Frame(command).Bytes),
+            }),
+        };
+        string json = JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        string digests = TileOracleRunner.Digests(common, frames);
+        File.WriteAllText(Path.Combine(destination.FullName, "inventory.json"), json);
+        File.WriteAllBytes(Path.Combine(destination.FullName, "tiles.trace"), trace);
+        File.WriteAllBytes(Path.Combine(destination.FullName, "tiles.expected"), expected);
+        File.WriteAllText(Path.Combine(destination.FullName, "tiles.sha256"), digests);
+    }
+
+    private static void CheckInventory(TileCommand[] common, TileCommand[] pending)
+    {
+        Assert.NotEmpty(common);
+        Assert.Equal(TileOracleRunner.CommonFamilies(), common.Select(command => command.Opcode).Distinct());
+        TileCommand[] all = [.. common, .. pending];
+        Assert.Equal(all.Length, all.Select(command => command.Step).Distinct().Count());
+        Assert.All(all, command => Assert.True(TileOracleRunner.InFamily(command.Step, command.Opcode)));
+    }
+
+    private static TileRowFrame Frame(TileCommand command)
+    {
+        TileRow[] rows = TileOracleRunner.Evaluate(command);
+        using var buffer = new MemoryStream();
+        using var writer = new BinaryWriter(buffer);
+        writer.Write(command.Step);
+        writer.Write((uint)rows.Length);
+        foreach (TileRow row in rows)
+        {
+            byte[] payload = row.Present ? Value(row) : [];
+            writer.Write(row.Id);
+            writer.Write((byte)row.Type);
+            writer.Write(row.Present ? (byte)1 : (byte)0);
+            writer.Write((uint)payload.Length);
+            writer.Write(payload);
+        }
+        return new(command.Step, [], buffer.ToArray());
+    }
+
+    private static byte[] Value(TileRow row)
+    {
+        using var value = new MemoryStream();
+        using var writer = new BinaryWriter(value);
+        switch (row.Type)
+        {
+            case TileFieldType.Bool:
+            case TileFieldType.U8:
+            case TileFieldType.I8:
+                writer.Write((byte)row.Bits);
+                break;
+            case TileFieldType.I16:
+            case TileFieldType.U16:
+                writer.Write((ushort)row.Bits);
+                break;
+            case TileFieldType.I32:
+            case TileFieldType.U32:
+            case TileFieldType.F32:
+                writer.Write((uint)row.Bits);
+                break;
+            case TileFieldType.I64:
+            case TileFieldType.U64:
+            case TileFieldType.F64:
+                writer.Write(row.Bits);
+                break;
+            case TileFieldType.Utf8:
+                writer.Write(new UTF8Encoding(false, true).GetBytes(row.Text!));
+                break;
+            case TileFieldType.RawUtf16LE:
+                foreach (char codeUnit in row.Text!) writer.Write((ushort)codeUnit);
+                break;
+            case TileFieldType.Bytes:
+            case TileFieldType.Sha256:
+                writer.Write(row.Bytes!);
+                break;
+            default:
+                throw new InvalidDataException($"No golden encoding for {row.Type}.");
+        }
+        return value.ToArray();
+    }
+
+    private static byte[] Stream(int count, Action<BinaryWriter> writeFrames)
+    {
+        using var buffer = new MemoryStream();
+        using var writer = new BinaryWriter(buffer);
+        writer.Write("KETT"u8);
+        writer.Write(TileRowCodec.Schema);
+        writer.Write(Convert.FromHexString(SourceInventory.Control));
+        writer.Write((uint)count);
+        writeFrames(writer);
+        return buffer.ToArray();
+    }
+
+    private static DirectoryInfo PhysicalDirectory(DirectoryInfo path)
+    {
+        if (path.Parent is not { } parent)
+            return path;
+        var resolved = new DirectoryInfo(Path.Combine(PhysicalDirectory(parent).FullName, path.Name));
+        return resolved.ResolveLinkTarget(returnFinalTarget: true) is DirectoryInfo target ? target : resolved;
+    }
+
+    private static string Git(params string[] arguments) => Encoding.UTF8.GetString(GitBytes(arguments)).TrimEnd('\r', '\n');
+
+    private static byte[] GitBytes(params string[] arguments)
+    {
+        var start = new ProcessStartInfo("git") { RedirectStandardOutput = true, UseShellExecute = false };
+        start.Environment["GIT_NO_LAZY_FETCH"] = "1";
+        start.Environment["GIT_NO_REPLACE_OBJECTS"] = "1";
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+
+        using var git = Process.Start(start)!;
+        using var output = new MemoryStream();
+        git.StandardOutput.BaseStream.CopyTo(output);
+        git.WaitForExit();
+        if (git.ExitCode != 0)
+            throw new InvalidDataException($"Git exited {git.ExitCode} while running {string.Join(' ', arguments)}.");
+        return output.ToArray();
+    }
+}

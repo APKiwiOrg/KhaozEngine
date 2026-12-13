@@ -17,4 +17,4 @@ void check_sha256_length(std::uint64_t length);
 
 }
 
-}
+} // namespace khaoz::worlddata

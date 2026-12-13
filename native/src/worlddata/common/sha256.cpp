@@ -19,4 +19,4 @@ digest256 sha256(std::span<const std::byte> input) {
     return digest;
 }
 
-}
+} // namespace khaoz::worlddata

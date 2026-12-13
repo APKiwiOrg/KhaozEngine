@@ -80,7 +80,8 @@ TEST_CASE("SHA-256 refuses lengths that overflow its bit count" * doctest::test_
     CHECK_THROWS_AS(detail::check_sha256_length(limit), std::length_error);
 }
 
-TEST_CASE("base64 decodes .NET whitespace and padding and encodes canonical text" * doctest::test_suite("tiles_codecs")) {
+TEST_CASE("base64 decodes .NET whitespace and padding and encodes canonical text" *
+          doctest::test_suite("tiles_codecs")) {
     struct base64_row {
         std::string_view text;
         std::string_view expected_hex;
@@ -113,9 +114,27 @@ TEST_CASE("base64 decodes .NET whitespace and padding and encodes canonical text
 TEST_CASE("base64 refuses wrong lengths, alphabet and padding without publishing partial bytes" *
           doctest::test_suite("tiles_codecs")) {
     constexpr std::string_view invalid[]{
-        "A", "TQ", "TWE", "TWFuTQ", "TQ=", "T=Q=", "TQ=A", "=TQ=", "A===", "====", "TQ===",
-        "TWFuT=Q=", "TQ==TWFu", "TWE= TWFu", "TW-u", "TW_u", "TW\vFu", "TW\fFu",
-        "TW\xc2\xa0" "Fu", {"TW\0Fu", 5},
+        "A",
+        "TQ",
+        "TWE",
+        "TWFuTQ",
+        "TQ=",
+        "T=Q=",
+        "TQ=A",
+        "=TQ=",
+        "A===",
+        "====",
+        "TQ===",
+        "TWFuT=Q=",
+        "TQ==TWFu",
+        "TWE= TWFu",
+        "TW-u",
+        "TW_u",
+        "TW\vFu",
+        "TW\fFu",
+        "TW\xc2\xa0"
+        "Fu",
+        {"TW\0Fu", 5},
     };
     const std::vector<std::byte> prior{std::byte{0xff}};
     for (auto text : invalid) {
@@ -156,4 +175,4 @@ TEST_CASE("tile layer decode preserves field context on refusal" * doctest::test
     CHECK(decoded == hex_bytes("4d61"));
 }
 
-}
+} // namespace

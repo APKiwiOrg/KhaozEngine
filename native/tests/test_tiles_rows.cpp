@@ -25,9 +25,7 @@ std::string fixture(const char* path) {
     return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
 }
 
-byte_span as_bytes(std::string_view text) {
-    return std::as_bytes(std::span(text.data(), text.size()));
-}
+byte_span as_bytes(std::string_view text) { return std::as_bytes(std::span(text.data(), text.size())); }
 
 void word(std::string& frame, std::uint32_t value) {
     for (unsigned i = 0; i < 4; ++i)
@@ -76,18 +74,22 @@ std::string protocol(const command& input) {
 
 void compare_frame(const frame& expected, const std::string& actual_bytes) {
     const auto difference = first_difference(expected, as_bytes(actual_bytes));
-    if (!difference) return;
+    if (!difference)
+        return;
 
     const auto describe = [](const std::optional<field>& value) {
-        if (!value) return std::string("no field");
+        if (!value)
+            return std::string("no field");
         return "field " + std::to_string(value->id) + "/type " + std::to_string(static_cast<unsigned>(value->type)) +
-            "/presence " + std::to_string(value->present) + "/bits " + field_bits(value->bytes);
+               "/presence " + std::to_string(value->present) + "/bits " + field_bits(value->bytes);
     };
     if (difference->kind == difference_kind::step)
         FAIL("expected step ", expected.step, ", got ", difference->step);
     std::string kind = "different field";
-    if (difference->kind == difference_kind::missing_field) kind = "missing field";
-    if (difference->kind == difference_kind::extra_field) kind = "extra field";
+    if (difference->kind == difference_kind::missing_field)
+        kind = "missing field";
+    if (difference->kind == difference_kind::extra_field)
+        kind = "extra field";
     FAIL(kind, " at step ", difference->step, ", ordinal ", difference->ordinal, ", expected ",
          describe(difference->expected), ", got ", describe(difference->actual));
 }
@@ -228,4 +230,4 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
     }
 }
 
-}
+} // namespace

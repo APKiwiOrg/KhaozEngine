@@ -42,8 +42,10 @@ struct layer_byte_refusal {
     std::optional<std::size_t> actual_bytes;
 };
 
-[[nodiscard]] inline std::optional<layer_byte_refusal> decode_layer_base64(
-    std::string_view text, layer_byte_field field, std::size_t expected_bytes, std::vector<std::byte>& bytes) {
+[[nodiscard]] inline std::optional<layer_byte_refusal> decode_layer_base64(std::string_view text,
+                                                                           layer_byte_field field,
+                                                                           std::size_t expected_bytes,
+                                                                           std::vector<std::byte>& bytes) {
     std::vector<std::byte> decoded;
     if (!decode_base64(text, decoded))
         return layer_byte_refusal{layer_byte_error::malformed_base64, field, expected_bytes, std::nullopt};
@@ -54,4 +56,4 @@ struct layer_byte_refusal {
     return std::nullopt;
 }
 
-}
+} // namespace khaoz::worlddata::tiles

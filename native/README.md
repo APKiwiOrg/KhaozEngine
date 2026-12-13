@@ -1472,9 +1472,10 @@ audits every compile operation in Ninja's shipping dependency closure and record
 commands and linked library digests. The build records the vendored and generated paths from
 those translation units and their compiler-recorded headers. Staging checks the build digests
 and records them beside the stripped library digest and the notice input inventory.
-Pack verifies all tracked native inputs against the committed blobs and
-refuses untracked files outside known build output directories. It uses the `native/` tree as its
-reuse key so managed-only changes outside `native/` can reuse the complete stage.
+Pack verifies all tracked native inputs against the committed blobs and refuses untracked files
+outside known build output directories. The managed output directories are `bin/` and `obj/`
+beside each C# project in the committed `native/` tree. Pack uses that tree as its reuse key, so
+managed-only changes outside `native/` can reuse the complete stage.
 
 The complete stage assembles `THIRD-PARTY-NOTICES.txt` from the selected domains and each RID's
 qualified inputs. A compiled component and any matched bundled notice group must have a notice

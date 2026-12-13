@@ -74,6 +74,28 @@ def split_fixture_parts(stage, entries, parts):
 
 
 class StageQualificationTests(unittest.TestCase):
+    def test_pack_ignores_managed_build_outputs_and_refuses_stray_native_inputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            native, _ = native_project(Path(temp))
+            managed = native / "tools" / "smoke"
+            managed.mkdir(parents=True)
+            (managed / "Smoke.csproj").write_text("<Project />\n")
+            git(native.parent, "add", "native/tools/smoke/Smoke.csproj")
+            git(native.parent, "commit", "-qm", "managed smoke project")
+            original = pack_source_identity(native)
+
+            for folder in ("bin", "obj"):
+                output = managed / folder / "Release"
+                output.mkdir(parents=True)
+                (output / "Smoke.dll").touch()
+            self.assertEqual(pack_source_identity(native), original)
+
+            stray = native / "tools" / "smoke-other" / "bin"
+            stray.mkdir(parents=True)
+            (stray / "untracked.c").touch()
+            with self.assertRaises(ValueError):
+                pack_source_identity(native)
+
     def test_requires_clean_native_inputs_and_allows_managed_only_changes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

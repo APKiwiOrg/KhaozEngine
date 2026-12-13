@@ -1,0 +1,3 @@
+khaoz_tiles_hash_bytes
+khaoz_tiles_read_refusal
+khaoz_tiles_release_refusal

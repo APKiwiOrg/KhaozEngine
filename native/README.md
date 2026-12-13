@@ -1179,7 +1179,12 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 ## World data domain
 
-Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath` and `terrain` ABIs.
+Select `worlddata` to build the `worldstore` ABI, the internal C++ block store and the `worldmath`, `terrain` and `tiles` ABIs.
+
+The [tiles ABI](include/khaoz/khaoz_tiles.h) hashes counted bytes and exposes checked, owned refusal
+details. A semantic refusal uses `KHAOZ_OK` with its presence flag set. Transport errors use the core
+status codes. Detail reads report the required byte count without copying a prefix into a short buffer.
+The caller releases the detail token after reading or discarding the refusal.
 World math uses the vendored CORE-MATH routines to round single- and double-precision
 exp, sin, cos, acos, pow and log2 to nearest. Callers use the default FP controls.
 Math calls preserve those controls and may raise IEEE status flags. The managed

@@ -11,3 +11,5 @@ worlddata.TerrainLayout
 worlddata.TilesCodecs
 worlddata.TilesRows
 worlddata.TilesHandles
+worlddata.TilesWire
+worlddata.TilesLayout

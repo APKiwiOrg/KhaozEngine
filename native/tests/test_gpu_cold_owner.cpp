@@ -28,6 +28,14 @@ khaoz_status with_registry_allocation_refused(auto call) {
     return status;
 }
 
+// A named creator, because MSVC 14.52 crashes (C1001) converting the equivalent lambda to the creator pointer.
+khaoz_gpu_handle open_test_window(const khaoz_gpu_device_windowed_desc& request,
+                                  khaoz::gpu::device_open_options options, std::unique_ptr<khaoz::gpu::window_lease>) {
+    using khaoz::gpu::test::window_driver;
+    return khaoz::vulkan::open_windowed_gpu_device(request.startup.legacy, options, window_driver::lease(),
+                                                   window_driver::loader);
+}
+
 } // namespace
 
 void* operator new(std::size_t size) {
@@ -87,10 +95,6 @@ TEST_CASE("WindowStartupRevokesBothTokensUnderHostAllocationFailure") {
         reject_host_allocation = true;
     };
 
-    const auto open = [](const khaoz_gpu_device_windowed_desc& request, device_open_options options,
-                         std::unique_ptr<window_lease>) {
-        return open_windowed_gpu_device(request.startup.legacy, options, window_driver::lease(), window_driver::loader);
-    };
     khaoz_gpu_device_windowed_desc request{};
     request.size = sizeof(request);
     request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
@@ -105,7 +109,7 @@ TEST_CASE("WindowStartupRevokesBothTokensUnderHostAllocationFailure") {
     request.startup.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
     khaoz_gpu_handle published = 1;
     khaoz_gpu_refusal refusal{};
-    const auto status = create_windowed_device(&request, &published, &refusal, open);
+    const auto status = create_windowed_device(&request, &published, &refusal, open_test_window);
     reject_host_allocation = false;
 
     CHECK(host_allocation_refused);

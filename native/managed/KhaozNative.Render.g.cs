@@ -1400,6 +1400,7 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_SKY = 17,
     KHAOZ_RENDER_IMAGE_ATMOSPHERE = 18,
     KHAOZ_RENDER_IMAGE_ATMOSPHERE_IRRADIANCE = 19,
+    KHAOZ_RENDER_IMAGE_RIGID_MATERIALS = 20,
 }
 
 internal enum khaoz_render_diagnostic_kind

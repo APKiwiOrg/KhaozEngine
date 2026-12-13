@@ -35,12 +35,12 @@ struct frame_packet {
     std::span<const std::byte> point_lights;
     khaoz_render_point_cluster_view point_cluster_view{};
 
-    void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff = {}) const;
+    void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {}) const;
 };
 
 class prepared_frame_storage {
   public:
-    void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff = {},
+    void prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
                  bool grade_resolved = false);
     [[nodiscard]] const prepared_frame& current() const noexcept { return live_; }
 

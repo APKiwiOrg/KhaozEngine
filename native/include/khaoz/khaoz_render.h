@@ -599,7 +599,9 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_FXAA = 16,
     KHAOZ_RENDER_IMAGE_SKY = 17,
     KHAOZ_RENDER_IMAGE_ATMOSPHERE = 18,
-    KHAOZ_RENDER_IMAGE_ATMOSPHERE_IRRADIANCE = 19
+    KHAOZ_RENDER_IMAGE_ATMOSPHERE_IRRADIANCE = 19,
+    KHAOZ_RENDER_IMAGE_RIGID_MATERIALS =
+        20 /* Per mesh run: float4 emissive, float cutoff, uint32 set 0 override mask. */
 };
 
 enum khaoz_render_diagnostic_kind {

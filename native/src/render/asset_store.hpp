@@ -1,6 +1,7 @@
 #pragma once
 
 #include "khaoz/khaoz_assets.h"
+#include "rigid_material_image.hpp"
 #include "rigid_resources.hpp"
 
 #include <map>
@@ -22,9 +23,11 @@ struct mesh_view {
     uint32_t index_count;
     gfx::index_format index_format;
     gfx::set_handle material_set;
-    float alpha_cutoff;
+    rigid_material_image material;
     mesh_shadow_bounds shadow_bounds;
     gfx::texture_handle albedo;
+
+    [[nodiscard]] bool cuts_out_shadow() const noexcept { return material.alpha_cutoff > 0.0F && albedo.id() != 0; }
 };
 
 struct texture_view {
@@ -82,11 +85,15 @@ class asset_store {
     };
 
     struct material_entry {
-        set_owner set;
-        resource_token albedo;
-        float alpha_cutoff;
-        material_generations generation;
+        std::array<resource_token, 4> maps{};
+        float alpha_cutoff{};
+        std::array<float, 4> emissive{};
+        buffer_owner params;
+        rigid_material_set set;
+        material_generations generation{};
         size_t references{};
+
+        [[nodiscard]] bool has_map() const noexcept;
     };
 
     struct mesh_entry {
@@ -106,7 +113,8 @@ class asset_store {
     };
 
     [[nodiscard]] buffer_owner upload(gfx::buffer_usage usage, const void* bytes, uint32_t size) const;
-    [[nodiscard]] set_owner create_material_set(resource_token albedo, gfx::sampler_handle sampler);
+    [[nodiscard]] rigid_material_set create_material_set(const material_entry& material, gfx::sampler_handle sampler,
+                                                         const rigid_binding_table& bindings);
     [[nodiscard]] sampler_owner create_material_sampler(int32_t requested) const;
     [[nodiscard]] gfx::sampler_handle sampler_or_linear(const sampler_owner& sampler) const;
     void release_grade_look(resource_token token);

@@ -380,17 +380,17 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
             const auto backend = entry.state->programs.declared_format() == khaoz::render::gfx::payload_kind::msl
                                      ? KHAOZ_GPU_BACKEND_METAL
                                      : KHAOZ_GPU_BACKEND_VULKAN;
-            const khaoz::render::mesh_cutoff_lookup cutoff{
+            const khaoz::render::mesh_material_lookup lookup{
                 &entry.state->assets, [](const void* context, uint64_t key) noexcept {
                     const auto mesh = static_cast<const khaoz::render::asset_store*>(context)->mesh_for_packet(key);
-                    return mesh ? mesh->alpha_cutoff : 0.0F;
+                    return mesh ? mesh->material : khaoz::render::rigid_material_image{};
                 }};
             const auto grade_key = khaoz::render::requests_color_grade(frame.post) ? frame.post.grade_look_key : 0;
             auto& grade = entry.state->grade;
             const bool changed_grade = grade_key != grade.look_key;
             const bool grade_resolved =
                 (changed_grade || !grade.failure) && entry.state->assets.grade_atlas(grade_key).id() != 0;
-            entry.frames.prepare(frame, backend, cutoff, grade_resolved);
+            entry.frames.prepare(frame, backend, lookup, grade_resolved);
             if (changed_grade)
                 grade = {.look_key = grade_key};
             *results = entry.frames.current().results;

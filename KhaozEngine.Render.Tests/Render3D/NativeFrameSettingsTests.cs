@@ -67,6 +67,18 @@ public sealed class NativeFrameSettingsTests
         Assert.Equal(post.revision + 1, Block(packet, KHAOZ_RENDER_BLOCK_POST_SETTINGS).revision);
         Assert.Equal(updated.revision, Block(packet, KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS).revision);
         Assert.Equal(environmentRevision, Block(Capture(scene), KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS).revision);
+
+        scene.Post.Background = BackgroundMode.Solid;
+        scene.Post.IndirectDiffuse = IndirectDiffuseMode.Directional;
+        scene.Post.AmbientIrradiance = IrradianceSH.SkyAndGround(new(.2f, .5f, .9f), new(.25f, .1f, .4f));
+        packet = Capture(scene);
+        var authored = Block(packet, KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS);
+        var lighting = MemoryMarshal.Read<khaoz_render_environment_settings>(packet[(int)authored.offset..]);
+        Assert.Equal(0u, lighting.flags);
+        ReadOnlySpan<float> coefficients = lighting.sample.irradiance_rgb;
+        Assert.Equal(scene.Post.AmbientIrradiance, new IrradianceSH(MemoryMarshal.Cast<float, Vector3>(coefficients)));
+        scene.Post.AmbientIrradiance = default;
+        Assert.Equal(authored.revision + 1, Block(Capture(scene), KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS).revision);
     }
 
     [Fact]

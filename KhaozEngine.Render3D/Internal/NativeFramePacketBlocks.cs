@@ -82,7 +82,8 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_environment_settings>(KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.Environment),
             revision: static (NativeFramePacketBlocks state, in Inputs input) => state._environmentRevision.For(in input.Settings.Environment),
-            present: static (in Inputs input) => input.Settings.Environment.flags != 0),
+            present: static (in Inputs input) => input.Settings.Environment.flags != 0 ||
+                input.Settings.Post.indirect_mode == (uint)IndirectDiffuseMode.Directional),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

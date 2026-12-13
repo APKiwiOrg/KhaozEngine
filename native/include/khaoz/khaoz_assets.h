@@ -39,7 +39,8 @@ enum khaoz_assets_field {
     KHAOZ_ASSETS_INDEX_COUNT = 16,
     KHAOZ_ASSETS_INDICES = 17,
     KHAOZ_ASSETS_INDEX_BYTES = 18,
-    KHAOZ_ASSETS_CALLER_KEY = 19
+    KHAOZ_ASSETS_CALLER_KEY = 19,
+    KHAOZ_ASSETS_EMISSIVE_FACTOR = 20
 };
 
 /* All asset reasons set renderer, device and block_kind (khaoz_assets_kind, or 0 when unknown). */
@@ -91,10 +92,14 @@ typedef struct khaoz_assets_grade_look_desc {
 } khaoz_assets_grade_look_desc;
 
 typedef struct khaoz_assets_material_desc {
-    uint32_t size;                      /* sizeof(khaoz_assets_material_desc), in bytes. */
-    uint32_t version;                   /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
-    khaoz_render_resource_token albedo; /* This renderer's texture token, or zero for white and linear sampling. */
-    float alpha_cutoff;                 /* Finite and in [0, 1]. Zero disables alpha masking. */
+    uint32_t size;                         /* sizeof(khaoz_assets_material_desc), in bytes. */
+    uint32_t version;                      /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    khaoz_render_resource_token albedo;    /* This renderer's texture token, or zero for white and linear sampling. */
+    float alpha_cutoff;                    /* Finite and in [0, 1]. Zero disables alpha masking. */
+    float emissive_factor[3];              /* Finite linear RGB. A zero factor uses the shared zero block. */
+    khaoz_render_resource_token normal;    /* Texture token or zero for a flat tangent-space normal. */
+    khaoz_render_resource_token roughness; /* Texture token or zero for zero roughness. */
+    khaoz_render_resource_token emissive;  /* Texture token or zero for white. */
 } khaoz_assets_material_desc;
 
 /* Each model vertex is float32 position[3], normal[3], color[4], UV[2] and tangent[4], in that order. */

@@ -18,6 +18,10 @@ template <uint32_t Flags> bool has_post_flags(const prepared_frame& frame) noexc
     return (frame.post.flags & Flags) == Flags;
 }
 
+bool directional_indirect(const prepared_frame& frame) noexcept {
+    return frame.post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
+}
+
 bool requests_grade(const prepared_frame& frame) noexcept { return requests_color_grade(frame.post); }
 
 bool requests_fxaa(const prepared_frame& frame) noexcept {
@@ -88,11 +92,14 @@ constexpr std::array frame_feature_rules{
                        .implied_by = has_post_flags<KHAOZ_RENDER_POST_QUANTIZE | KHAOZ_RENDER_POST_DITHER>,
                        .producer = "post.palette",
                        .available_for = has_post_flags<KHAOZ_RENDER_POST_QUANTIZE | KHAOZ_RENDER_POST_DITHER>},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_MATERIAL_MAPS,
+        .producer = "model.rigid material bindings",
+        .available_for = [](const prepared_frame& frame) noexcept { return !frame.images.rigid.materials.empty(); }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT,
-                       .implied_by =
-                           [](const prepared_frame& frame) noexcept {
-                               return frame.post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
-                           }},
+                       .implied_by = directional_indirect,
+                       .producer = "model.rigid indirect irradiance",
+                       .available_for = directional_indirect},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_FXAA,
                        .implied_by = requests_fxaa,
                        .producer = "post.fxaa",

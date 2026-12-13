@@ -35,7 +35,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_FilledOverlay",
     "Golden3D_GroundDecals",
     "Golden3D_HdrEmissiveBloom",
-    "Golden3D_NormalRoughness",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
     "Golden3D_ShadowBlob",
@@ -126,14 +125,24 @@ P4_ENVIRONMENT_CASES = {
 } | {
     ATMOSPHERE_CLASS + f'AtmosphereFixtureMatchesManaged(label: "{label}")'
     for label in ("scene3d_sky_world_horizon", "scene3d_atmosphere_noon", "scene3d_atmosphere_sunset",
-                  "scene3d_atmosphere_moonlit", "scene3d_atmosphere_sunrise", "independent_moon", "solar_limb",
-                  "fog_key_shadow")
+                  "scene3d_atmosphere_moonlit", "scene3d_atmosphere_sunrise", "scene3d_indirect_directional",
+                  "independent_moon", "solar_limb", "fog_key_shadow")
 } | {
     ATMOSPHERE_CLASS + f'EnvironmentMatchesManaged(route: "{route}")'
     for route in ("msaa_post", "legacy_ldr")
 } | {
     ATMOSPHERE_CLASS + "AtmosphereLutsKeepStaticTransportThroughViewChanges(startAltitude: 2)",
-    ATMOSPHERE_CLASS + "DirectionalIrradianceTravelsToPrepareBeforeConsumerAdmission(mode: Directional)",
+    ATMOSPHERE_CLASS + "DirectionalIrradianceReachesTheRigidFrame(mode: Directional)",
+}
+MATERIAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererMaterialTests."
+P2_MATERIAL_CASES = {
+    MATERIAL_CLASS + 'NormalRoughnessMatchesManagedAndGolden(fixture: "Golden3D_NormalRoughness")',
+    MATERIAL_CLASS + 'GrazingGroundMatchesManaged(anisotropy: 16)',
+    MATERIAL_CLASS + 'GrazingGroundMatchesManaged(anisotropy: 1)',
+    MATERIAL_CLASS + 'SharedMapsSurviveReleaseAndReload(pendingFill: True)',
+    MATERIAL_CLASS + 'SharedMapsSurviveReleaseAndReload(pendingFill: False)',
+    MATERIAL_CLASS + 'IndirectAndEmissiveMatchManaged(label: "indirect_fallback")',
+    MATERIAL_CLASS + 'IndirectAndEmissiveMatchManaged(label: "indirect_combined")',
 }
 P2_DIRECTIONAL_SHADOW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.DirectionalShadowsMatchManagedPixelsAndWorkload'
@@ -606,7 +615,7 @@ REQUIRED = {
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
-                                  | P4_ENVIRONMENT_CASES
+                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

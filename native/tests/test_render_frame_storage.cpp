@@ -54,7 +54,7 @@ struct allocation_packet {
     }};
     khaoz_render_frame_view view{};
     khaoz_render_post_settings post{};
-    khaoz_render_rigid_instance rigid{};
+    std::array<khaoz_render_rigid_instance, 2> rigid{};
     khaoz_render_shadow_settings shadow{};
     khaoz_render_point_light light{};
 
@@ -156,10 +156,16 @@ TEST_CASE("DestroyReleasesPreparedFrameAllocations" * doctest::test_suite("Rende
 TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_suite("RenderFrameStorage")) {
     allocation_packet candidate;
     candidate.view.view_projection[0] = 2.5F;
-    candidate.rigid.transform[12] = 4.0F;
+    candidate.rigid[0].transform[12] = 4.0F;
     candidate.light.position_radius[3] = 1.0F;
     std::size_t allocation{};
     auto mode = allocation_match_mode::exact;
+    SUBCASE("material images") {
+        // Two instances of one mesh distinguish one material allocation from the run storage of the same stride.
+        candidate.blocks[2].count = 2;
+        candidate.blocks[2].size = sizeof(candidate.rigid);
+        allocation = sizeof(khaoz::render::rigid_material_image);
+    }
     SUBCASE("point records") { allocation = sizeof(khaoz::render::point_light_image); }
     SUBCASE("cluster image") {
         allocation = khaoz::render::point_light_clusters::buffer_bytes;
@@ -203,11 +209,14 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
 
     allocation_packet baseline;
     baseline.header.block_count = 2;
+    baseline.post.indirect_mode = KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
+    baseline.post.ambient_color[2] = .34F;
     baseline.view.view_projection[0] = 1.25F;
     khaoz_render_prepare_results prepared{};
     REQUIRE(prepare(baseline, prepared) == KHAOZ_OK);
     constexpr std::array kinds{KHAOZ_RENDER_IMAGE_MODEL_FRAME, KHAOZ_RENDER_IMAGE_RIGID_INSTANCES,
-                               KHAOZ_RENDER_IMAGE_POINT_LIGHTS, KHAOZ_RENDER_IMAGE_POINT_CLUSTERS};
+                               KHAOZ_RENDER_IMAGE_RIGID_MATERIALS, KHAOZ_RENDER_IMAGE_POINT_LIGHTS,
+                               KHAOZ_RENDER_IMAGE_POINT_CLUSTERS};
     std::array<std::vector<std::byte>, kinds.size()> previous;
     std::ranges::transform(kinds, previous.begin(), [&](auto kind) { return copy_image(renderer.id, kind); });
     fail_prepare();

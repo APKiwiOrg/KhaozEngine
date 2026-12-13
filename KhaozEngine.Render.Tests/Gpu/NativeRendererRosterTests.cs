@@ -25,7 +25,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_FilledOverlay)] = Feature.DisplayFills,
         [nameof(GoldenSnapshotTests.Golden3D_GroundDecals)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_NormalRoughness)] = Feature.MaterialMaps,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ShadowBlob)] = Feature.BlobShadows,
@@ -50,6 +49,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes)
                 .Concat(NativeRendererOutputTests.GoldenScenes)
                 .Concat(NativeRendererAtmosphereTests.SkySnapshotScenes)
+                .Append(NativeRendererMaterialTests.NormalFixture)
                 .Append(NativeDirectionalShadowTests.ShadowMapFixture).Order(StringComparer.Ordinal));
     }
 

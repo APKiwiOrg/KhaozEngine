@@ -101,8 +101,7 @@ public sealed partial class Scene3D
                 features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
                 features.AddWhen(mesh.SplatMaterial >= 0 || mesh.TileGroundMaterial >= 0, Terrain);
             }
-            if (gap is not (NativeResourceGap.SurfaceMaps or NativeResourceGap.GltfMaterialMaps))
-                features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
+            features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
         }
     }
 

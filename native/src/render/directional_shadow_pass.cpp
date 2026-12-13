@@ -171,7 +171,7 @@ void directional_shadow_pass::prepare_cutout_sets(pass_context& context, uint32_
             if (cutout_sets_.contains(span.key))
                 continue;
             const auto mesh = renderer.assets.mesh_for_packet(span.key);
-            if (!mesh || mesh->alpha_cutoff <= 0)
+            if (!mesh || !mesh->cuts_out_shadow())
                 continue;
             cutout_.ensure(context, uniforms_.borrow(), true);
             if (interior_.borrow().id() == 0) {
@@ -199,7 +199,7 @@ void directional_shadow_pass::draw_cascade(pass_context& context, uint32_t casca
         const auto mesh = context.renderer.assets.mesh_for_packet(span.key);
         if (!mesh)
             continue;
-        const bool masked = mesh->alpha_cutoff > 0;
+        const bool masked = mesh->cuts_out_shadow();
         const auto* next = masked ? &cutout_ : &opaque_;
         if (route != next) {
             route = next;

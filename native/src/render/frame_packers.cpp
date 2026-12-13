@@ -48,6 +48,19 @@ void packed_frame_images::pack_uniforms(const khaoz_render_frame_view& view, con
     display_view_projection = project_for_backend(view.view_projection, backend);
     model = pack_model(view, post, display_view_projection);
     model[251] = static_cast<float>(environment.has_atmosphere);
+    if (post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL) {
+        auto tail = std::span{model}.subspan<1376 / sizeof(float)>();
+        tail[0] = 1.0F;
+        const auto& rgb = environment.irradiance;
+        if (!environment.has_atmosphere && std::ranges::all_of(rgb, [](float value) { return value == 0.0F; })) {
+            constexpr float constant_basis = 0.282095F;
+            for (std::size_t channel = 0; channel < 3; ++channel)
+                tail[4 + channel] = post.ambient_color[channel] / constant_basis;
+        } else {
+            for (std::size_t i = 0; i < rgb.size(); ++i)
+                tail[4 + (i / 3) * 4 + i % 3] = rgb[i];
+        }
+    }
 
     const auto width = static_cast<float>(view.internal_width);
     const auto height = static_cast<float>(view.internal_height);
@@ -99,6 +112,9 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
         return true;
     case KHAOZ_RENDER_IMAGE_RIGID_INSTANCES:
         bytes = std::as_bytes(std::span{rigid.images});
+        return true;
+    case KHAOZ_RENDER_IMAGE_RIGID_MATERIALS:
+        bytes = std::as_bytes(std::span{rigid.materials});
         return true;
     case KHAOZ_RENDER_IMAGE_TONE:
         if (has_tone)

@@ -44,23 +44,30 @@ framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, th
 draw uses the rectangle set after that bind, or the full target if no rectangle was set.
 
 With the native renderer selected, `LoadTexture` mirrors RGBA8 textures using `TextureMipPolicy.Full`
-or `TextureMipPolicy.None`. The ordinary rigid `LoadMesh` overloads mirror untextured geometry
-and geometry using a mirrored albedo. Shared loads use the same path. The native asset
-token has its own lifetime. At each frame boundary,
-the native material sets follow the effective `Post.Quality.MaterialAnisotropy` setting.
-Unloads retire the native resources through the scene's host-aware retirement queue.
+or `TextureMipPolicy.None`. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
+`GltfMaterialMaps`. A real map uses the effective `Post.Quality.MaterialAnisotropy` at the next
+frame boundary. Missing slots use linear sampling of white albedo, flat normal, zero roughness
+or white emissive. A material can glow with just an emissive factor. A positive alpha cutoff
+also masks directional shadows when the mesh has an albedo map.
+
+`LoadSurfaceMaps` and the decoded material overload share one native texture per resident
+image identity within a scene. A mesh loaded from decoded maps owns its references. A mesh
+loaded with `SurfaceMaps` borrows its maps, so unload the mesh before releasing that bundle.
+The last reference retires the native texture through the host-aware queue.
 A mirrored mesh unload removes its packet key on the renderer's owner thread. A native unpublish
 refusal leaves the mesh handle and any shared cache key available for retry.
 A texture unloaded ahead of its dependent meshes stays resident until those meshes retire.
 
-Textures with other mip policies, meshes with full surface or glTF material maps, props, skinned
-geometry, splat and tile ground, and progressive uploads still load through their existing paths.
+Textures with other mip policies, props, skinned geometry, splat and tile ground, and progressive
+uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
-The native frame draws opaque rigid meshes with optional albedo and directional cascaded shadows,
+The native frame draws rigid meshes with material maps and directional cascaded shadows,
 and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes
 the key, ambient and fill colors at the absolute camera altitude and uses the same sky-view LUT for
-the background and rigid fog. Fog samples the directional key-shadow atlas when aerial shadow
+the background and rigid fog. Directional indirect lighting uses all nine irradiance coefficients.
+With atmosphere disabled and no authored irradiance it uses the scene ambient color in every
+direction. Fog samples the directional key-shadow atlas when aerial shadow
 samples are enabled. `Scene3D.LastShadowPassDiagnostics` reports the directional
 atlas decision and workload on either renderer. HDR orders bloom, tonemap with optional display colour grade,
 palette with optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA.

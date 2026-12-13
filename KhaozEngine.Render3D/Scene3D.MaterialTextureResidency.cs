@@ -81,7 +81,15 @@ public sealed partial class Scene3D
         string? identity = image.Identity;
         if (identity is not null && _residentByIdentity.TryGetValue(identity, out ResidentTexture? resident))
         {
+            // An admitted fill can release its decoded pixels before the first convenience load creates the mirror.
+            var assets = _nativeRenderer?.Assets;
+            byte[]? pixels = assets?.TextureToken(resident.Handle.ListIndex) == 0 ? image.Rgba : null;
             CompleteFill(resident);
+            if (pixels is not null)
+            {
+                assets!.LoadTexture(resident.Handle.ListIndex, pixels, image.Width, image.Height, TextureMipPolicy.Full);
+                image.Source?.ReleaseAfterUpload();
+            }
             resident.References++;
             return resident.Handle;
         }

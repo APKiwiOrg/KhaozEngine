@@ -811,7 +811,11 @@ camera altitude, including the resolved sun and moon, transmission, opacity, fog
 The producer evaluates this sample with the managed math before prepare. Native packs the
 384-byte atmosphere and 608-byte sky uniforms and applies the sampled key, ambient and fill before
 recording shadows and rigid shading. The packet includes nine RGB irradiance coefficients for
-directional indirect lighting.
+directional indirect lighting. For directional mode without an atmosphere, block 6 can carry
+authored coefficients even without a sky. Absent or all-zero coefficients in that case select
+ambient RGB divided by the constant basis value 0.282095 in coefficient zero. An active
+atmosphere preserves zero irradiance. The rigid frame stores the enable flag at byte 1376
+and nine padded RGB vectors at byte 1392. Uniform mode clears all 160 bytes.
 The atmosphere diagnostics report cumulative static rebuild and sky-view draw counts.
 After submitting the frame, a caller can copy the LUTs as packed RGBA16F rows when the last
 successful recording had atmosphere enabled. Texel copies require a live device. Size queries
@@ -999,11 +1003,17 @@ stream, the 12-byte outline-normal stream, the original GPU index width and thei
 The default `model.rigid` registration supplies the set 0 layout through its reflected bindings.
 An incompatible binding kind refuses material creation with `KHAOZ_ASSETS_REASON_PROGRAM_LAYOUT`.
 Each of the 23 bindings has one producer responsible for its resource or its P1 fallback. Each
-material binds its albedo or the white default alongside the shared renderer buffers and placeholder
-textures. Asset sampling and shared binding generations determine when material sets are replaced.
+material binds albedo, normal, roughness and emissive at 3, 4, 5 and 20, paired with samplers
+6, 18, 19 and 21. The default maps are white, flat, zero and white. Binding 22 carries the finite
+linear emissive RGB and a zero fourth lane. A zero factor reuses the shared zero buffer. One
+texture token may occupy several slots. Each slot retains it until material release.
+The `RIGID_MATERIALS` packed image has one 24-byte row per mesh in first-seen order.
+It contains the 16-byte material uniform, float alpha cutoff and a 32-bit mask of bindings
+different from the shared set 0 defaults, with bit `n` for binding `n`. A stale key has a zero row.
+Asset sampling and shared binding generations determine when material sets are replaced.
 Producers publish changed set 0 bindings during preparation. The recorder refreshes material sets
 after all active passes prepare and before any pass records.
-Viewport resizing preserves material sets. Real albedo maps use the clamped anisotropic wrap sampler
+Viewport resizing preserves material sets. All real maps use the clamped anisotropic wrap sampler
 where supported. Missing maps use the shared linear wrap sampler. An anisotropy change replaces the textured sets
 and returns a token for their previous sets and sampler. The host releases that token after the
 last submission that uses it completes.

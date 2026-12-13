@@ -92,7 +92,8 @@ internal sealed unsafe partial class NativeRendererHandle
         }
     }
 
-    internal ulong CreateMaterial(ulong albedo, float alphaCutoff)
+    internal ulong CreateMaterial(ulong albedo, float alphaCutoff, ulong normal = 0, ulong roughness = 0,
+        ulong emissive = 0, Vector3 factor = default)
     {
         RequireAssetOwner();
         var desc = new khaoz_assets_material_desc
@@ -100,8 +101,12 @@ internal sealed unsafe partial class NativeRendererHandle
             size = (uint)sizeof(khaoz_assets_material_desc),
             version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
             albedo = albedo,
+            normal = normal,
+            roughness = roughness,
+            emissive = emissive,
             alpha_cutoff = alphaCutoff,
         };
+        MemoryMarshal.Write(MemoryMarshal.AsBytes((Span<float>)desc.emissive_factor), in factor);
         ulong material;
         khaoz_render_refusal refusal;
         CheckAssetCall(KhaozNative.khaoz_assets_material_create(Token, &desc, &material, &refusal), refusal);

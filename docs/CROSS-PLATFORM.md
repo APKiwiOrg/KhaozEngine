@@ -559,7 +559,9 @@ contracts. Each candidate job requires passing results for the first native fram
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
 backend-specific frame contracts. The output-route cases compare LDR, HDR MSAA, supersampling and
 mip-filtered downscale. The directional cases compare shadow diagnostics and upload bytes, and
-one paired scene exercises directional shadows with 4x MSAA. The managed suite includes the CPU
+one paired scene exercises directional shadows with 4x MSAA. Material cases cover the normal and
+roughness gradient, grazing LDR anisotropy, shared texture lifetime, emissive defaults and
+directional irradiance under a noon sky. The managed suite includes the CPU
 comparison tests and excludes the candidate renderer GPU rows.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The

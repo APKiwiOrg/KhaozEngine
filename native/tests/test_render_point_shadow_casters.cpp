@@ -18,8 +18,7 @@ TEST_SUITE("RenderPointCasterIndex") {
         {
             const test::assets_fixture fixture{device.id};
             test::register_rigid(fixture.renderer, false, test::rigid_reflection());
-            const khaoz_assets_material_desc material_desc{sizeof(material_desc), KHAOZ_ASSETS_DESCRIPTOR_VERSION, 0,
-                                                           0.0F};
+            const auto material_desc = test::material_request();
             khaoz_render_resource_token material{};
             test::ok(khaoz_assets_material_create(fixture.renderer, &material_desc, &material, nullptr));
             std::array<std::array<float, 16>, 3> vertices{};

@@ -4,6 +4,7 @@
 #include "khaoz/khaoz_render.h"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
+#include "rigid_material_image.hpp"
 
 #include <array>
 #include <cstddef>
@@ -12,12 +13,12 @@
 
 namespace khaoz::render {
 
-struct mesh_cutoff_lookup {
+struct mesh_material_lookup {
     const void* context{};
-    float (*resolve)(const void*, khaoz_render_resource_token) noexcept {};
+    rigid_material_image (*resolve)(const void*, khaoz_render_resource_token) noexcept {};
 
-    float operator()(uint64_t mesh_key) const noexcept {
-        return resolve == nullptr ? 0.0F : resolve(context, mesh_key);
+    rigid_material_image operator()(uint64_t mesh_key) const noexcept {
+        return resolve == nullptr ? rigid_material_image{} : resolve(context, mesh_key);
     }
 };
 
@@ -54,10 +55,11 @@ struct rigid_shadow_source {
 class packed_rigid_instances {
   public:
     void reserve(uint32_t count);
-    void pack(std::span<const std::byte> records, const khaoz_render_frame_view& view, mesh_cutoff_lookup cutoff,
+    void pack(std::span<const std::byte> records, const khaoz_render_frame_view& view, mesh_material_lookup lookup,
               bool collect_shadows = false);
 
     std::vector<rigid_run> runs;
+    std::vector<rigid_material_image> materials;
     std::vector<rigid_image> images;
     std::vector<uint8_t> main_pass;
     std::vector<rigid_shadow_source> shadow_sources;

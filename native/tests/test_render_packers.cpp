@@ -218,8 +218,9 @@ TEST_SUITE("RenderPackers") {
         frame.rigid = std::as_bytes(std::span{rigid});
         frame.results.rigid_instance_count = static_cast<uint32_t>(rigid.size());
         prepared_frame prepared{};
-        frame.pack(prepared, KHAOZ_GPU_BACKEND_METAL,
-                   {.resolve = [](const void*, uint64_t mesh_key) noexcept { return mesh_key == 42 ? 0.375F : 0.0F; }});
+        frame.pack(prepared, KHAOZ_GPU_BACKEND_METAL, {.resolve = [](const void*, uint64_t mesh_key) noexcept {
+                       return khaoz::render::rigid_material_image{.alpha_cutoff = mesh_key == 42 ? 0.375F : 0.0F};
+                   }});
 
         const auto& packed = prepared.images.rigid;
         REQUIRE(packed.runs.size() == 2);

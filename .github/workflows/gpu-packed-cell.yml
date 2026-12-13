@@ -73,9 +73,7 @@ jobs:
         env:
           KE_VULKAN_VALIDATION: '1'
           KE_VULKAN_DEVICE: llvmpipe
-        run: |
-          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
-          bash scripts/run-packed-gpu-pair.sh
+        run: bash scripts/run-packed-gpu-pair.sh
       - name: Run macOS 15 arm64 headless cells
         if: inputs.window-profiles == '' && inputs.rid == 'osx-arm64'
         shell: bash

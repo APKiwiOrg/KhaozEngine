@@ -890,6 +890,18 @@ those packages. The required set is declared in the producer. Each required pack
 carry its named managed assembly under `lib/net10.0/`. The GPU adapters must both pin
 the exact Native version, and every in-engine dependency must be present at the feed's version.
 
+On refusal, the producer exits 21 and writes a final JSON diagnostic with `reason` and
+`identifiers` to stderr. A wrong attempt (`KHAOZ_FEED_WRONG_ATTEMPT`), mixed run
+(`KHAOZ_FEED_MIXED_RUN`), wrong branch (`KHAOZ_FEED_WRONG_BRANCH`) or stale checkout or
+tree (`KHAOZ_FEED_STALE_TREE`) identifies the selected and observed provenance. Wrong RID
+(`KHAOZ_FEED_WRONG_RID`), partial stage (`KHAOZ_FEED_PARTIAL_STAGE`) and extra assets
+(`KHAOZ_FEED_EXTRA_ASSETS`) identify the affected RIDs, jobs or paths. A same-version
+substitution (`KHAOZ_FEED_SAME_VERSION_SUBSTITUTION`) identifies the package, archive digests
+and differing members when the repack contents differ. Missing required packages or
+assemblies report `KHAOZ_FEED_MISSING_ASSETS`. An output inside the checkout or either
+`local-feed` reports `KHAOZ_FEED_PRIVATE_FEED`. An existing output path reports
+`KHAOZ_FEED_OUTPUT_EXISTS`.
+
 #### Packed desktop GPU cells
 
 Dispatch `cross-platform-gpu.yml` with `legs=desktop-packed`, `productCiRunId` and
@@ -922,21 +934,8 @@ substituted native image, a missing compute witness and a fresh process with the
 provider already registered. Per-RID artifacts keep the restore, publish, startup,
 asset and negative receipts. Window qualification has its own profiles.
 
-The NativeAOT cells treat trim and AOT diagnostics as errors. The current Metal and
-Vulkan packages use reflection-based JSON for graphics pipeline witnesses. NativeAOT
-qualification needs those writes to use generated serializers.
-
-On refusal, the command exits 21 and writes a final JSON diagnostic with `reason` and
-`identifiers` to stderr. A wrong attempt (`KHAOZ_FEED_WRONG_ATTEMPT`), mixed run
-(`KHAOZ_FEED_MIXED_RUN`), wrong branch (`KHAOZ_FEED_WRONG_BRANCH`) or stale checkout or
-tree (`KHAOZ_FEED_STALE_TREE`) identifies the selected and observed provenance. Wrong RID
-(`KHAOZ_FEED_WRONG_RID`), partial stage (`KHAOZ_FEED_PARTIAL_STAGE`) and extra assets
-(`KHAOZ_FEED_EXTRA_ASSETS`) identify the affected RIDs, jobs or paths. A same-version
-substitution (`KHAOZ_FEED_SAME_VERSION_SUBSTITUTION`) identifies the package, archive digests
-and differing members when the repack contents differ. Missing required packages or
-assemblies report `KHAOZ_FEED_MISSING_ASSETS`. An output inside the checkout or either
-`local-feed` reports `KHAOZ_FEED_PRIVATE_FEED`. An existing output path reports
-`KHAOZ_FEED_OUTPUT_EXISTS`.
+The NativeAOT cells treat trim and AOT diagnostics as errors. The Vulkan and Metal
+candidates use source-generated JSON for their graphics pipeline witnesses in both modes.
 
 ### Vulkan provider comparison
 

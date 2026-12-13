@@ -4,7 +4,7 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <Nullable>enable</Nullable>
-    <JsonSerializerIsReflectionEnabledByDefault Condition="'$(KhaozPackedGpuSmoke)' != 'true' or '$(PublishAot)' == 'true'">false</JsonSerializerIsReflectionEnabledByDefault>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
   <PropertyGroup Condition="'$(KhaozPackedGpuSmoke)' == 'true'">
     <AssemblyName>KhaozEngine.Gpu.Qualification</AssemblyName>

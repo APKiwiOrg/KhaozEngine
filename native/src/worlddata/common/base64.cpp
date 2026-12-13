@@ -12,13 +12,11 @@ namespace {
 constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 constexpr auto padding = alphabet.size();
 
-bool is_base64_space(char value) {
-    return value == ' ' || value == '\t' || value == '\r' || value == '\n';
-}
+bool is_base64_space(char value) { return value == ' ' || value == '\t' || value == '\r' || value == '\n'; }
 
-}
+} // namespace
 
-bool decode_base64(std::string_view text, std::vector<std::byte>& bytes) {
+bool decode_base64(std::string_view text, std::vector<std::byte>& bytes, base64_mode mode) {
     std::vector<std::byte> decoded;
     std::array<std::size_t, 4> quartet{};
     std::size_t count = 0;
@@ -39,11 +37,16 @@ bool decode_base64(std::string_view text, std::vector<std::byte>& bytes) {
         if (first == padding || second == padding || (third == padding && fourth != padding))
             return false;
 
-        decoded.push_back(static_cast<std::byte>((first << 2) | (second >> 4)));
+        // System.Text.Json requires zero unused bits, while Convert.FromBase64String ignores them.
+        if (mode == base64_mode::json_byte_array && fourth == padding &&
+            (third == padding ? (second & 0x0fU) : (third & 0x03U)) != 0)
+            return false;
+
+        decoded.push_back(static_cast<std::byte>((first << 2U) | (second >> 4U)));
         if (third != padding)
-            decoded.push_back(static_cast<std::byte>(((second & 0x0f) << 4) | (third >> 2)));
+            decoded.push_back(static_cast<std::byte>(((second & 0x0fU) << 4U) | (third >> 2U)));
         if (fourth != padding)
-            decoded.push_back(static_cast<std::byte>(((third & 0x03) << 6) | fourth));
+            decoded.push_back(static_cast<std::byte>(((third & 0x03U) << 6U) | fourth));
         finished = fourth == padding;
         count = 0;
     }
@@ -67,13 +70,13 @@ std::string encode_base64(byte_span bytes) {
         const auto second = remaining >= 2 ? std::to_integer<unsigned>(bytes[offset + 1]) : 0;
         const auto third = remaining >= 3 ? std::to_integer<unsigned>(bytes[offset + 2]) : 0;
 
-        text.push_back(alphabet[first >> 2]);
-        text.push_back(alphabet[((first & 0x03) << 4) | (second >> 4)]);
-        text.push_back(remaining >= 2 ? alphabet[((second & 0x0f) << 2) | (third >> 6)] : '=');
-        text.push_back(remaining >= 3 ? alphabet[third & 0x3f] : '=');
+        text.push_back(alphabet[first >> 2U]);
+        text.push_back(alphabet[((first & 0x03U) << 4U) | (second >> 4U)]);
+        text.push_back(remaining >= 2 ? alphabet[((second & 0x0fU) << 2U) | (third >> 6U)] : '=');
+        text.push_back(remaining >= 3 ? alphabet[third & 0x3fU] : '=');
         offset += std::min<std::size_t>(remaining, 3);
     }
     return text;
 }
 
-}
+} // namespace khaoz::worlddata

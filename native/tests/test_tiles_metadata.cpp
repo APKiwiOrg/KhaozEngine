@@ -143,10 +143,9 @@ TEST_CASE("IndexedMetadataMatchesFrozenRows" * doctest::test_suite("tiles_metada
     REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope& scope, json::node root) {
         const auto pending = get(root, "pending");
         std::uint32_t next = 4001;
-        for (std::size_t i = 0; i < pending.size(); ++i) {
-            const auto entry = pending.at(i);
+        pending.for_each_element([&](std::size_t, json::node entry) {
             if (get(entry, "opcode").number_text() != "5")
-                continue;
+                return;
             const auto step = next++;
             CAPTURE(step);
             REQUIRE(get(entry, "step").number_text() == std::to_string(step));
@@ -155,8 +154,8 @@ TEST_CASE("IndexedMetadataMatchesFrozenRows" * doctest::test_suite("tiles_metada
             REQUIRE(sides.at(0).string() == "managed");
             REQUIRE(sides.at(1).string() == "native-metadata");
             replay_metadata(scope, step, unhex(get(entry, "input").string()), unhex(get(entry, "expected").string()));
-        }
-        CHECK(next == 4057);
+        });
+        CHECK(next == 4062);
     }));
 }
 

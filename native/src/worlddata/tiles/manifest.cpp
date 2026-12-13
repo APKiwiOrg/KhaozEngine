@@ -154,7 +154,7 @@ class dto_value {
             return;
         }
         require(value_kind::string);
-        if (!decode_base64(value_.string(), result.emplace()))
+        if (!decode_base64(value_.string(), result.emplace(), base64_mode::json_byte_array))
             throw binding_error{path_};
     }
 

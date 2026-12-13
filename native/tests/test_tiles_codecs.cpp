@@ -113,7 +113,7 @@ TEST_CASE("base64 decodes .NET whitespace and padding and encodes canonical text
 TEST_CASE("base64 refuses wrong lengths, alphabet and padding without publishing partial bytes" *
           doctest::test_suite("tiles_codecs")) {
     constexpr std::string_view invalid[]{
-        "A", "TQ", "TWE", "TWFuTQ", "TQ=", "T=Q=", "=TQ=", "A===", "====", "TQ===",
+        "A", "TQ", "TWE", "TWFuTQ", "TQ=", "T=Q=", "TQ=A", "=TQ=", "A===", "====", "TQ===",
         "TWFuT=Q=", "TQ==TWFu", "TWE= TWFu", "TW-u", "TW_u", "TW\vFu", "TW\fFu",
         "TW\xc2\xa0" "Fu", {"TW\0Fu", 5},
     };

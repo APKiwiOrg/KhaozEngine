@@ -54,6 +54,15 @@ internal static class PairedRendererParity
                     PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
                 }
                 Record(comparisonScene, comparisonTarget);
+                if (comparisonRenderer == RendererKind.Managed)
+                {
+                    comparisonDigest = Assert.IsType<ulong>(comparisonScene.LastManagedPacketDigest);
+                    PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
+                }
+                if (compareEveryFrame)
+                    result = ComparePixels($"{name}_frame_{frame}", managedDigest, comparisonDigest);
+                if (compareCascadeUploads && managedRecording is not null)
+                    PairedCascadeUploads.Compare(managedScene, comparisonScene, managedRecording);
                 if (managedRecording is not null)
                     compareUploads?.Invoke(managedScene, comparisonScene, managedRecording);
                 if (comparisonRenderer == RendererKind.Native)
@@ -66,15 +75,6 @@ internal static class PairedRendererParity
                             $"{comparisonScene.ShadowCasterCandidateCount} caster candidates, " +
                             $"{shadow.TotalRigidSpanCount} rigid spans and {shadow.RigidDrawCalls} caster draws.");
                 }
-                if (compareCascadeUploads && managedRecording is not null)
-                    PairedCascadeUploads.Compare(managedScene, comparisonScene, managedRecording);
-                if (comparisonRenderer == RendererKind.Managed)
-                {
-                    comparisonDigest = Assert.IsType<ulong>(comparisonScene.LastManagedPacketDigest);
-                    PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
-                }
-                if (compareEveryFrame)
-                    result = ComparePixels($"{name}_frame_{frame}", managedDigest, comparisonDigest);
             }
 
             return compareEveryFrame ? result : ComparePixels(name, managedDigest, comparisonDigest);

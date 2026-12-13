@@ -264,7 +264,7 @@ public sealed class NativeRendererAtmosphereTests(ITestOutputHelper output)
         if (device is CppGpuDevice validated) Assert.Equal(0u, validated.ValidationState.Errors);
     }
 
-    static void CompareEnvironmentUploads(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    internal static void CompareEnvironmentUploads(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         Compare(KHAOZ_RENDER_IMAGE_SKY, managed.Post.Background == BackgroundMode.Sky, 608);
         Compare(KHAOZ_RENDER_IMAGE_ATMOSPHERE, managed.Post.Atmosphere.Enabled, 384);

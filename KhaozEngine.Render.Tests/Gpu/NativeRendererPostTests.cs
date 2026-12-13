@@ -308,7 +308,7 @@ public sealed class NativeRendererPostTests(ITestOutputHelper output)
         if (device is CppGpuDevice validated) Assert.Equal(0u, validated.ValidationState.Errors);
     }
 
-    static void ComparePostUploads(IGpuDevice device, Scene3D managed, Scene3D native, RecordingGpuCommandList trace,
+    internal static void ComparePostUploads(IGpuDevice device, Scene3D managed, Scene3D native, RecordingGpuCommandList trace,
         bool fxaa)
     {
         var post = managed.Post;
@@ -349,7 +349,7 @@ public sealed class NativeRendererPostTests(ITestOutputHelper output)
         }
     }
 
-    static ColorGradeLut MakeLook()
+    internal static ColorGradeLut MakeLook()
     {
         var samples = new Vector3[ColorGradeLut.SampleCount];
         const int size = ColorGradeLut.Size;

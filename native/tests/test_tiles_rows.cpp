@@ -75,10 +75,7 @@ std::string protocol(const command& input) {
 }
 
 void compare_frame(const frame& expected, const std::string& actual_bytes) {
-    row_reader reader(as_bytes(actual_bytes));
-    const auto actual = read_frame(reader);
-    reader.end();
-    const auto difference = first_difference(expected, actual);
+    const auto difference = first_difference(expected, as_bytes(actual_bytes));
     if (!difference) return;
 
     const auto describe = [](const std::optional<field>& value) {
@@ -87,7 +84,7 @@ void compare_frame(const frame& expected, const std::string& actual_bytes) {
             "/presence " + std::to_string(value->present) + "/bits " + field_bits(value->bytes);
     };
     if (difference->kind == difference_kind::step)
-        FAIL("expected step ", expected.step, ", got ", actual.step);
+        FAIL("expected step ", expected.step, ", got ", difference->step);
     std::string kind = "different field";
     if (difference->kind == difference_kind::missing_field) kind = "missing field";
     if (difference->kind == difference_kind::extra_field) kind = "extra field";
@@ -134,6 +131,13 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
         CHECK_THROWS_AS(read_rows(as_bytes(expected)), std::runtime_error);
     }
     SUBCASE("trailing data") {
+        const auto rows = read_rows(as_bytes(expected));
+        REQUIRE(rows.size() == 2);
+        const auto& row = rows.front();
+        std::string frame_bytes(reinterpret_cast<const char*>(row.bytes.data()), row.bytes.size());
+        frame_bytes.push_back('\0');
+        CHECK_THROWS_AS(first_difference(row, as_bytes(frame_bytes)), std::runtime_error);
+
         expected.push_back('\0');
         CHECK_THROWS_AS(read_rows(as_bytes(expected)), std::runtime_error);
     }
@@ -146,11 +150,8 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
         std::string shortened(reinterpret_cast<const char*>(frame.bytes.data()), frame.bytes.size());
         shortened.erase(static_cast<std::size_t>(payload.data() - frame.bytes.data()) - 10, 10 + payload.size());
         shortened.at(4) = static_cast<char>(frame.fields.size() - 1);
-        row_reader reader(as_bytes(shortened));
-        const auto actual = read_frame(reader);
-        reader.end();
 
-        const auto missing = first_difference(frame, actual);
+        const auto missing = first_difference(frame, as_bytes(shortened));
         REQUIRE(missing.has_value());
         CHECK(missing->kind == difference_kind::missing_field);
         CHECK(missing->step == 1);
@@ -161,7 +162,8 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
         CHECK(missing->actual->id == 8);
         CHECK(field_bits(missing->expected->bytes) == "00d8");
         CHECK(field_bits(missing->actual->bytes) == "fdff");
-        const auto extra = first_difference(actual, frame);
+        row_reader reader(as_bytes(shortened));
+        const auto extra = first_difference(read_frame(reader), frame.bytes);
         REQUIRE(extra.has_value());
         CHECK(extra->kind == difference_kind::extra_field);
         CHECK(extra->ordinal == 6);
@@ -199,6 +201,30 @@ TEST_CASE("TileWorld readers refuse corrupted framing" * doctest::test_suite("ti
         auto utf8 = expected;
         utf8.at(offset(rows[1].fields[1].bytes)) = static_cast<char>(0xff);
         check(std::move(utf8), field_fault::invalid_utf8, {2, 1, 2}, "ffa9f0908080");
+    }
+    SUBCASE("row comparison reports a decoded mismatch before a later parse error") {
+        const auto rows = read_rows(as_bytes(expected));
+        const auto commands = read_commands(as_bytes(trace));
+        REQUIRE(rows.size() == 2);
+        REQUIRE(commands.size() == rows.size());
+        const auto& row = rows.front();
+        REQUIRE(row.fields.size() == 14);
+        auto actual = protocol(commands.front());
+        const auto length = static_cast<std::size_t>(row.fields[6].bytes.data() - row.bytes.data()) - 4;
+        REQUIRE(actual.at(length) == '\2');
+        actual.at(length) = '\4';
+
+        const auto mismatch = first_difference(row, as_bytes(actual));
+        REQUIRE(mismatch.has_value());
+        CHECK(mismatch->kind == difference_kind::changed_field);
+        CHECK(mismatch->step == 1);
+        CHECK(mismatch->ordinal == 6);
+        REQUIRE(mismatch->expected.has_value());
+        REQUIRE(mismatch->actual.has_value());
+        CHECK(mismatch->expected->id == 7);
+        CHECK(mismatch->actual->id == 7);
+        CHECK(field_bits(mismatch->expected->bytes) == "00d8");
+        CHECK(field_bits(mismatch->actual->bytes) == "00d80800");
     }
 }
 

@@ -100,29 +100,6 @@ inline bool appears_after(std::span<const field> fields, std::size_t ordinal, co
     return std::ranges::any_of(fields.subspan(ordinal + 1), [&](const field& next) { return same_field(next, key); });
 }
 
-inline std::optional<row_difference> first_difference(const frame& expected, const frame& actual) {
-    if (expected.step != actual.step)
-        return row_difference{difference_kind::step, expected.step, 0, {}, {}};
-    const auto prefix = std::min(expected.fields.size(), actual.fields.size());
-    for (std::size_t i = 0; i < prefix; ++i) {
-        const auto& want = expected.fields[i];
-        const auto& got = actual.fields[i];
-        if (same_field(want, got)) continue;
-
-        auto kind = difference_kind::changed_field;
-        if (expected.fields.size() > actual.fields.size() && appears_after(expected.fields, i, got))
-            kind = difference_kind::missing_field;
-        else if (actual.fields.size() > expected.fields.size() && appears_after(actual.fields, i, want))
-            kind = difference_kind::extra_field;
-        return row_difference{kind, expected.step, i, want, got};
-    }
-    if (prefix < expected.fields.size())
-        return row_difference{difference_kind::missing_field, expected.step, prefix, expected.fields[prefix], {}};
-    if (prefix < actual.fields.size())
-        return row_difference{difference_kind::extra_field, expected.step, prefix, {}, actual.fields[prefix]};
-    return std::nullopt;
-}
-
 class row_reader {
 public:
     explicit row_reader(byte_span bytes) : pending_(bytes) {}
@@ -236,6 +213,47 @@ inline frame read_frame(row_reader& reader) {
         row.fields.push_back(read_field(reader, step, ordinal));
     row.bytes = start.first(start.size() - reader.remaining().size());
     return row;
+}
+
+inline bool matches_later_field(row_reader& reader, std::uint32_t step, std::uint32_t first,
+                                std::uint32_t count, const field& key) {
+    try {
+        for (auto ordinal = first; ordinal < count; ++ordinal)
+            if (same_field(key, read_field(reader, step, ordinal))) return true;
+    } catch (const std::runtime_error&) {
+        // Lookahead only classifies a mismatch that has already been decoded.
+        return false;
+    }
+    return false;
+}
+
+inline std::optional<row_difference> first_difference(const frame& expected, byte_span bytes) {
+    row_reader reader(bytes);
+    const auto step = reader.word();
+    if (step != expected.step)
+        return row_difference{difference_kind::step, step, 0, {}, {}};
+
+    const auto count = reader.count(10);
+    const auto prefix = std::min<std::size_t>(expected.fields.size(), count);
+    for (std::uint32_t ordinal = 0; ordinal < prefix; ++ordinal) {
+        const auto& want = expected.fields[ordinal];
+        const auto got = read_field(reader, step, ordinal);
+        if (same_field(want, got)) continue;
+
+        auto kind = difference_kind::changed_field;
+        if (count < expected.fields.size() && appears_after(expected.fields, ordinal, got))
+            kind = difference_kind::missing_field;
+        else if (count > expected.fields.size() && matches_later_field(reader, step, ordinal + 1, count, want))
+            kind = difference_kind::extra_field;
+        return row_difference{kind, step, ordinal, want, got};
+    }
+    if (prefix < expected.fields.size())
+        return row_difference{difference_kind::missing_field, step, prefix, expected.fields[prefix], {}};
+    if (prefix < count)
+        return row_difference{difference_kind::extra_field, step, prefix, {},
+                              read_field(reader, step, static_cast<std::uint32_t>(prefix))};
+    reader.end();
+    return std::nullopt;
 }
 
 inline row_stream read_rows(byte_span bytes) {

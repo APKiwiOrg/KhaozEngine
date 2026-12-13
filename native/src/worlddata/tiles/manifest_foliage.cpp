@@ -17,7 +17,7 @@ bool validate_layer(const fp::FpScope&, manifest_foliage& layer, std::int32_t pl
     const auto reject = [&](khaoz_tiles_refusal_reason reason) {
         error.source_name.emplace(input.source_name);
         error.reason = reason;
-        error.layer_id = layer.id;
+        error.layer_id = file_text(layer.id);
         error.cause = manifest_cause::foliage;
         error.inner_reason = reason;
         return false;
@@ -26,12 +26,12 @@ bool validate_layer(const fp::FpScope&, manifest_foliage& layer, std::int32_t pl
         return reject(KHAOZ_TILES_REASON_FOLIAGE_ARCHETYPES_NULL);
     if (!layer.density) {
         error.set(input, KHAOZ_TILES_REASON_FOLIAGE_DENSITY_NULL, "density");
-        error.layer_id = layer.id;
+        error.layer_id = file_text(layer.id);
         error.cause = manifest_cause::argument_null;
         error.param_name = "density";
         return false;
     }
-    if (!layer.id || manifest_blank(*layer.id))
+    if (!layer.id || manifest_blank(file_text(*layer.id)))
         return reject(KHAOZ_TILES_REASON_FOLIAGE_ID_BLANK);
     if (layer.plane < 0) {
         error.plane = layer.plane;
@@ -104,17 +104,17 @@ bool validate_layer(const fp::FpScope&, manifest_foliage& layer, std::int32_t pl
     float total = 0;
     for (std::size_t i = 0; i < models.size(); ++i) {
         const auto& model = required_row(models[i]);
-        if (!model.id || manifest_blank(*model.id)) {
-            error.archetype_id = model.id;
+        if (!model.id || manifest_blank(file_text(*model.id))) {
+            error.archetype_id = file_text(model.id);
             error.archetype_index = static_cast<std::int32_t>(i);
             return reject(KHAOZ_TILES_REASON_FOLIAGE_ARCHETYPE_ID_BLANK);
         }
-        if (!model_ids.insert(*model.id).second) {
-            error.archetype_id = model.id;
+        if (!model_ids.insert(file_text(*model.id)).second) {
+            error.archetype_id = file_text(model.id);
             return reject(KHAOZ_TILES_REASON_FOLIAGE_ARCHETYPE_DUPLICATE);
         }
         if (!std::isfinite(model.weight) || model.weight <= 0) {
-            error.archetype_id = model.id;
+            error.archetype_id = file_text(model.id);
             error.weight = model.weight;
             return reject(KHAOZ_TILES_REASON_FOLIAGE_WEIGHT_INVALID);
         }
@@ -132,7 +132,7 @@ bool validate_layer(const fp::FpScope&, manifest_foliage& layer, std::int32_t pl
         error.material_id = 0;
         return reject(KHAOZ_TILES_REASON_FOLIAGE_UNDERLAY_VOID);
     }
-    if (!ids.insert(*layer.id).second)
+    if (!ids.insert(file_text(*layer.id)).second)
         return reject(KHAOZ_TILES_REASON_FOLIAGE_LAYER_DUPLICATE);
     if (layer.plane >= planes) {
         error.plane = layer.plane;

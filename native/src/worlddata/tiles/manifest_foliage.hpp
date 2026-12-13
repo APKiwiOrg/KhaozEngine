@@ -1,6 +1,7 @@
 #pragma once
 
 #include "manifest_input.hpp"
+#include "manifest_text.hpp"
 
 #include <cstddef>
 #include <vector>
@@ -13,12 +14,12 @@ namespace khaoz::worlddata::tiles {
 struct manifest;
 
 struct foliage_archetype {
-    std::optional<std::string> id = std::string{};
+    nullable_manifest_text id = std::string{};
     float weight = 0;
 };
 
 struct manifest_foliage {
-    std::optional<std::string> id = std::string{};
+    nullable_manifest_text id = std::string{};
     std::int32_t plane = 0;
     float origin_x = 0, origin_z = 0, cell_size = 0;
     std::int32_t width = 0, height = 0;

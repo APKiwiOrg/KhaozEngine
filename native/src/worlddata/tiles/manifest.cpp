@@ -29,12 +29,12 @@ class dto_value {
     dto_value(const fp::FpScope& scope, node value, std::string path)
         : scope_(scope), value_(value), path_(std::move(path)) {}
 
-    void read(std::optional<std::string>& result) const {
+    void read(nullable_manifest_text& result) const {
         if (value_.kind() == value_kind::null) {
             result.reset();
         } else {
             require(value_kind::string);
-            result.emplace(value_.string());
+            result.emplace(std::string(value_.string()));
         }
     }
 
@@ -111,7 +111,7 @@ class dto_value {
         });
     }
 
-    void read_row(std::optional<std::string>& result) const { read(result); }
+    void read_row(nullable_manifest_text& result) const { read(result); }
 
     void read_row(std::optional<manifest_region>& result) const {
         auto& row = result.emplace();
@@ -319,7 +319,7 @@ bool validate_header(const manifest& decoded, manifest_input input, refusal_deta
     } else if (!(decoded.tile_size > 0.0F)) {
         refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_TILE_SIZE_INVALID, "tileSize");
         refusal.tile_size = decoded.tile_size;
-    } else if (!decoded.id || manifest_blank(*decoded.id)) {
+    } else if (!decoded.id || manifest_blank(file_text(*decoded.id))) {
         refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_ID_MISSING, "id");
     }
     return !refusal.reason;
@@ -346,7 +346,7 @@ khaoz_status parse_manifest_header(const fp::FpScope& scope, manifest_input inpu
             manifest decoded;
             dto_value(scope, root, "$").read(decoded);
             if (validate_header(decoded, input, refusal)) {
-                decoded.source_name = input.source_name;
+                decoded.source_name = std::string(input.source_name);
                 result = std::move(decoded);
                 status = KHAOZ_OK;
             }
@@ -368,7 +368,7 @@ const manifest_entry* manifest::find_region(std::int32_t rx, std::int32_t rz) co
     return &required_row(regions->at(found->second));
 }
 
-std::optional<manifest_marker> manifest::find_marker(const std::string& name) const {
+std::optional<manifest_marker> manifest::find_marker(const manifest_text& name) const {
     const auto found = marker_index.find(name);
     return found == marker_index.end() || !markers ? std::nullopt : markers->at(found->second);
 }

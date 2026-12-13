@@ -119,7 +119,7 @@ void replay_metadata(const khaoz::fp::FpScope& scope, std::uint32_t step, std::s
             CHECK(value.find_region(0, 1) == nullptr);
         }
     } else {
-        CHECK(value.source_name.empty());
+        CHECK(file_text(value.source_name).empty());
         manifest_frame rows;
         add_metadata_error(rows, status, refusal);
         actual = rows.encode(step);
@@ -157,6 +157,33 @@ TEST_CASE("IndexedMetadataMatchesFrozenRows" * doctest::test_suite("tiles_metada
         });
         CHECK(next == 4062);
     }));
+}
+
+TEST_CASE("LiveTextPreservesUnpairedCodeUnitsAndStrictScalarText" * doctest::test_suite("tiles_metadata")) {
+    manifest image;
+    image.display_name = "\xef\xbf\xbd";
+    const auto scalar = encode_manifest_rows(image);
+    const auto field = unhex("030000000b0103000000efbfbd");
+    const auto offset = scalar.find(field);
+    REQUIRE(offset != std::string::npos);
+    const auto replace_display = [&](std::string_view hex) {
+        auto rows = scalar;
+        rows.replace(offset, field.size(), unhex(hex));
+        return rows;
+    };
+
+    manifest copy;
+    REQUIRE(decode_manifest_rows(scalar, copy));
+    CHECK(encode_manifest_rows(copy) == scalar);
+    CHECK_FALSE(decode_manifest_rows(replace_display("0300000010010100000000"), copy));
+    CHECK_FALSE(decode_manifest_rows(replace_display("030000000b0103000000eda080"), copy));
+    auto raw = replace_display("0300000010010200000000d8");
+    REQUIRE(decode_manifest_rows(raw, copy));
+    raw.assign(raw.size(), '\0');
+    const auto& units = std::get<std::u16string>(required_row(copy.display_name));
+    REQUIRE(units.size() == 1);
+    CHECK(static_cast<std::uint16_t>(units.front()) == 0xd800U);
+    CHECK(encode_manifest_rows(copy) == replace_display("0300000010010200000000d8"));
 }
 
 TEST_CASE("LiveKeepAndClearAreDistinctWithoutPayload" * doctest::test_suite("tiles_metadata")) {

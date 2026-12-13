@@ -3,6 +3,7 @@
 #include "manifest_clearance.hpp"
 #include "manifest_foliage.hpp"
 #include "manifest_input.hpp"
+#include "manifest_text.hpp"
 
 #include <cstdint>
 #include <map>
@@ -32,7 +33,7 @@ template <typename T> const T& required_row(const std::optional<T>& value) {
 struct manifest_region {
     std::int32_t rx = 0;
     std::int32_t rz = 0;
-    std::optional<std::string> hash = std::string{};
+    nullable_manifest_text hash = std::string{};
 };
 
 using manifest_entry = manifest_region;
@@ -40,7 +41,7 @@ using manifest_entry = manifest_region;
 enum class block_action : std::uint8_t { keep, clear, replace };
 
 struct manifest_marker {
-    std::optional<std::string> name = std::string{};
+    nullable_manifest_text name = std::string{};
     std::int32_t x = 0;
     std::int32_t z = 0;
     std::int32_t plane = 0;
@@ -48,11 +49,11 @@ struct manifest_marker {
 };
 
 struct manifest {
-    std::string source_name;
-    std::optional<std::string> schema;
+    manifest_text source_name;
+    nullable_manifest_text schema;
     std::int32_t format_version = 0;
-    std::optional<std::string> id = std::string{};
-    std::optional<std::string> display_name = std::string{};
+    nullable_manifest_text id = std::string{};
+    nullable_manifest_text display_name = std::string{};
     float tile_size = 1.0F;
     std::int32_t plane_count = 4;
     float plane_height = 3.0F;
@@ -65,10 +66,10 @@ struct manifest {
     block_action foliage_action = block_action::clear;
     block_action clearance_action = block_action::clear;
     std::map<std::pair<std::int32_t, std::int32_t>, std::size_t> known;
-    std::unordered_map<std::string, std::size_t> marker_index;
+    std::unordered_map<manifest_text, std::size_t> marker_index;
 
     [[nodiscard]] const manifest_entry* find_region(std::int32_t rx, std::int32_t rz) const;
-    [[nodiscard]] std::optional<manifest_marker> find_marker(const std::string& name) const;
+    [[nodiscard]] std::optional<manifest_marker> find_marker(const manifest_text& name) const;
 };
 
 [[nodiscard]] bool manifest_blank(std::string_view text);

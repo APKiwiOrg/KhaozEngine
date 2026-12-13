@@ -112,6 +112,29 @@ public sealed class TileFormatParityTests
     }
 
     [Fact]
+    public void LiveTextPreservesUnpairedCodeUnitsAndStrictScalarText()
+    {
+        var image = TileManifestRows.Stage(new() { DisplayName = "\ufffd" }, "world.json");
+        byte[] scalar = image.Encode();
+        byte[] field = Convert.FromHexString("030000000b0103000000efbfbd");
+        int offset = scalar.AsSpan().IndexOf(field);
+        Assert.True(offset >= 0);
+        byte[] Display(string hex) =>
+            [.. scalar.AsSpan(0, offset), .. Convert.FromHexString(hex), .. scalar.AsSpan(offset + field.Length)];
+
+        Assert.Equal("\ufffd", TileManifestRows.Decode(scalar).Manifest.DisplayName);
+        Assert.Throws<InvalidDataException>(() => TileManifestRows.Decode(Display("0300000010010100000000")));
+        Assert.Throws<DecoderFallbackException>(() => TileManifestRows.Decode(Display("030000000b0103000000eda080")));
+        byte[] raw = Display("0300000010010200000000d8");
+        var live = TileManifestRows.Stage(new() { DisplayName = "\ud800" }, "world.json");
+        Assert.Equal(raw, live.Encode());
+        var decoded = TileManifestRows.Decode(raw);
+        Array.Clear(raw);
+        Assert.Equal("\ud800", decoded.Manifest.DisplayName);
+        Assert.Equal(Display("0300000010010200000000d8"), decoded.Encode());
+    }
+
+    [Fact]
     public void UnexaminedMetadataSurvivesStagingWithoutClearing()
     {
         var input = new TileManifestRows(new(), "world.json", TileBlockAction.Keep, TileBlockAction.Clear);

@@ -24,8 +24,8 @@ using namespace khaoz::worlddata::tiles::trace;
 
 void add_header(manifest_frame& rows, const manifest& m) {
     rows.number(1, field_type::u32, std::optional(static_cast<std::uint32_t>(m.format_version)));
-    rows.text(2, m.id);
-    rows.text(3, m.display_name);
+    rows.text(2, file_text(m.id));
+    rows.text(3, file_text(m.display_name));
     rows.number(4, field_type::f32, std::optional(m.tile_size));
     rows.signed_word(5, m.plane_count);
     rows.number(6, field_type::f32, std::optional(m.plane_height));
@@ -35,7 +35,7 @@ void add_header(manifest_frame& rows, const manifest& m) {
     rows.count(10, m.markers);
     if (m.catalog_paths)
         for (const auto& path : *m.catalog_paths)
-            rows.text(11, path);
+            rows.text(11, file_text(path));
     if (m.regions)
         for (const auto& region : *m.regions) {
             rows.present_row(12, region.has_value());
@@ -43,21 +43,21 @@ void add_header(manifest_frame& rows, const manifest& m) {
                 continue;
             rows.signed_word(13, region->rx);
             rows.signed_word(14, region->rz);
-            rows.text(15, region->hash);
+            rows.text(15, file_text(region->hash));
         }
     if (m.markers)
         for (const auto& marker : *m.markers) {
             rows.present_row(16, marker.has_value());
             if (!marker)
                 continue;
-            rows.text(17, marker->name);
+            rows.text(17, file_text(marker->name));
             rows.signed_word(18, marker->x);
             rows.signed_word(19, marker->z);
             rows.signed_word(20, marker->plane);
             rows.count(21, marker->tags);
             if (marker->tags)
                 for (const auto& tag : *marker->tags)
-                    rows.text(22, tag);
+                    rows.text(22, file_text(tag));
         }
 }
 
@@ -67,12 +67,12 @@ void check_row(const khaoz::fp::FpScope& scope, std::uint32_t step, manifest_inp
     const auto status = parse_manifest_header(scope, input, decoded, detail);
     manifest_frame rows;
     if (status == KHAOZ_OK) {
-        REQUIRE(decoded.source_name == input.source_name);
+        REQUIRE(file_text(decoded.source_name) == input.source_name);
         add_header(rows, decoded);
         if (input.tag == manifest_input_tag::migrated_original) {
             rows.number(201, field_type::u8, std::optional(static_cast<std::uint8_t>(input.tag)));
             rows.text(202, input.utf8);
-            rows.text(203, decoded.source_name);
+            rows.text(203, file_text(decoded.source_name));
         }
     } else {
         add_refusal(rows, status, detail);
@@ -105,11 +105,10 @@ TEST_CASE("ManifestHeaderMatchesFrozenOriginalAndMigratedRows" * doctest::test_s
         REQUIRE(pending.kind() == json::value_kind::array);
         std::uint32_t next = 2001;
         bool migrated = false;
-        for (std::size_t i = 0; i < pending.size(); ++i) {
-            const auto entry = pending.at(i);
+        pending.for_each_element([&](std::size_t, json::node entry) {
             const auto text = find(entry, "nativeInput");
             if (text.kind() == json::value_kind::missing)
-                continue;
+                return;
             REQUIRE(text.kind() == json::value_kind::string);
             const auto sides = find(entry, "executingSides");
             REQUIRE(sides.size() == 2);
@@ -130,7 +129,7 @@ TEST_CASE("ManifestHeaderMatchesFrozenOriginalAndMigratedRows" * doctest::test_s
             }
             const auto expected = unhex(find(entry, "expected").string());
             check_row(scope, step, {tag, text.string(), "world.json"}, expected);
-        }
+        });
         CHECK(next == 2030);
         CHECK(migrated);
     }));
@@ -144,7 +143,7 @@ TEST_CASE("ManifestFileReaderRefusesTrustedLiveInput" * doctest::test_suite("til
         manifest_input{manifest_input_tag::trusted_live, R"({"formatVersion":1,"id":"live"})", "world.json"};
     CHECK(parse_manifest_header(scope, input, decoded, detail) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK_FALSE(detail.reason.has_value());
-    CHECK(decoded.source_name.empty());
+    CHECK(file_text(decoded.source_name).empty());
 }
 
 } // namespace

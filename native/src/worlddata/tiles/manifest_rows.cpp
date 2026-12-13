@@ -17,7 +17,6 @@ using u16 = std::uint16_t;
 using u32 = std::uint32_t;
 using i32 = std::int32_t;
 using i64 = std::int64_t;
-using text = std::optional<std::string>;
 
 enum class scalar : u8 {
     invalid,
@@ -29,7 +28,8 @@ enum class scalar : u8 {
     wide = 8,
     single = 9,
     utf8 = 11,
-    bytes = 12
+    bytes = 12,
+    raw_utf16_le = 0x10
 };
 template <class T> constexpr scalar type_code = scalar::invalid;
 template <> constexpr scalar type_code<bool> = scalar::boolean;
@@ -58,12 +58,24 @@ class writer {
         append(std::bit_cast<bits<T>>(value));
     }
 
-    void string(u32 id, const text& value) {
-        if (value && !abi::valid_utf8(*value))
+    void string(u32 id, const nullable_manifest_text& value) {
+        if (!value) {
+            header(id, scalar::utf8, false, 0);
+            return;
+        }
+        if (const auto* units = std::get_if<std::u16string>(&*value)) {
+            if (units->size() > std::numeric_limits<u32>::max() / 2)
+                throw invalid_manifest_row{};
+            header(id, scalar::raw_utf16_le, true, narrow(units->size() * 2));
+            for (const auto unit : *units)
+                append(static_cast<u16>(unit));
+            return;
+        }
+        const auto& bytes = std::get<std::string>(*value);
+        if (!abi::valid_utf8(bytes))
             throw invalid_manifest_row{};
-        header(id, scalar::utf8, value.has_value(), value ? narrow(value->size()) : 0);
-        if (value)
-            bytes_ += *value;
+        header(id, scalar::utf8, true, narrow(bytes.size()));
+        bytes_ += bytes;
     }
 
     void density(const std::vector<std::byte>& bytes) {
@@ -142,9 +154,18 @@ class reader {
         return value;
     }
 
-    text string(u32 id) {
-        if (!header(id, scalar::utf8))
+    nullable_manifest_text string(u32 id) {
+        const bool raw = bytes_.size() >= 5 && static_cast<u8>(bytes_[4]) == static_cast<u8>(scalar::raw_utf16_le);
+        if (!header(id, raw ? scalar::raw_utf16_le : scalar::utf8))
             return std::nullopt;
+        if (raw) {
+            if ((length_ & 1U) != 0)
+                throw invalid_manifest_row{};
+            std::u16string units(length_ / 2, u'\0');
+            for (auto& unit : units)
+                unit = static_cast<char16_t>(take<u16>());
+            return units;
+        }
         const auto value = bytes_.substr(0, length_);
         if (!abi::valid_utf8(value))
             throw invalid_manifest_row{};
@@ -377,7 +398,7 @@ bool decode_manifest_rows(std::string_view bytes, manifest& value) {
             }
         }
         refusal_detail error;
-        if (!in.done() || !index_manifest(m, {manifest_input_tag::trusted_live, {}, m.source_name}, error) ||
+        if (!in.done() || !index_manifest(m, {manifest_input_tag::trusted_live, {}, {}}, error) ||
             marker_rows.size() != markers)
             return false;
         value = std::move(m);

@@ -11,6 +11,7 @@ internal enum TileBlockAction : byte { Keep = 0, Clear = 1, Replace = 2 }
 internal sealed record TileManifestRows(TileWorldManifest Manifest, string SourceName,
     TileBlockAction Foliage, TileBlockAction Clearance)
 {
+    private const byte ScalarText = 11, RawUtf16LE = 0x10;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     internal static TileManifestRows Stage(TileWorldManifest manifest, string sourceName) => new(manifest, sourceName,
@@ -164,8 +165,31 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
 
         internal void Text(uint id, string? value)
         {
-            Header(id, 11, value is null ? 0 : Utf8.GetByteCount(value), value is not null);
-            if (value is not null) Write(Utf8.GetBytes(value));
+            if (value is null)
+            {
+                Header(id, ScalarText, 0, false);
+                return;
+            }
+            if (HasUnpairedSurrogate(value))
+            {
+                Header(id, RawUtf16LE, checked(value.Length * 2));
+                foreach (char unit in value) Write((ushort)unit);
+                return;
+            }
+            byte[] bytes = Utf8.GetBytes(value);
+            Header(id, ScalarText, bytes.Length);
+            Write(bytes);
+        }
+
+        private static bool HasUnpairedSurrogate(string value)
+        {
+            for (int i = 0; i < value.Length; i++)
+            {
+                if (!char.IsSurrogate(value[i])) continue;
+                if (!char.IsSurrogatePair(value, i)) return true;
+                i++;
+            }
+            return false;
         }
 
         internal void Tags(uint id, List<string>? values)
@@ -231,8 +255,15 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
 
         internal string? Text(uint id)
         {
-            var payload = Take(id, 11, out bool present);
-            return present ? Utf8.GetString(payload) : null;
+            bool raw = _data.Length >= 5 && _data[4] == RawUtf16LE;
+            var payload = Take(id, raw ? RawUtf16LE : ScalarText, out bool present);
+            if (!present) return null;
+            if (!raw) return Utf8.GetString(payload);
+            if ((payload.Length & 1) != 0) throw new InvalidDataException();
+            var units = new char[payload.Length / 2];
+            for (int i = 0; i < units.Length; i++)
+                units[i] = (char)BinaryPrimitives.ReadUInt16LittleEndian(payload[(2 * i)..]);
+            return new string(units);
         }
 
         internal List<string>? Tags(uint id)

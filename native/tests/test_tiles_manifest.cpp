@@ -121,6 +121,8 @@ TEST_CASE("ManifestHeaderMatchesFrozenOriginalAndMigratedRows" * doctest::test_s
             REQUIRE(result.ec == std::errc{});
             const auto tag = step == 3001 ? manifest_input_tag::migrated_original : manifest_input_tag::original;
             if (tag == manifest_input_tag::original) {
+                if (next == 2024)
+                    ++next;
                 REQUIRE(step == next++);
             } else {
                 REQUIRE_FALSE(migrated);
@@ -129,7 +131,7 @@ TEST_CASE("ManifestHeaderMatchesFrozenOriginalAndMigratedRows" * doctest::test_s
             const auto expected = unhex(find(entry, "expected").string());
             check_row(scope, step, {tag, text.string(), "world.json"}, expected);
         }
-        CHECK(next == 2024);
+        CHECK(next == 2030);
         CHECK(migrated);
     }));
 }

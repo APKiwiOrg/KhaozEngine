@@ -60,12 +60,11 @@ class dto_value {
         require(value_kind::array);
         auto& rows = result.emplace();
         rows.reserve(value_.size());
-        for (std::size_t i = 0; i < value_.size(); ++i) {
-            const auto item = value_.at(i);
+        value_.for_each_element([&](std::size_t i, node item) {
             rows.emplace_back();
             if (item.kind() != value_kind::null)
                 dto_value(scope_, item, path_ + '[' + std::to_string(i) + ']').read_row(rows.back());
-        }
+        });
     }
 
     void read(manifest& result) const {
@@ -164,8 +163,10 @@ class dto_value {
         if (value_.kind() == value_kind::null)
             return;
         require(value_kind::array);
-        for (std::size_t i = 0; i < value_.size(); ++i)
-            dto_value(scope_, value_.at(i), path_ + '[' + std::to_string(i) + ']').read(result.emplace_back());
+        result.reserve(value_.size());
+        value_.for_each_element([&](std::size_t i, node item) {
+            dto_value(scope_, item, path_ + '[' + std::to_string(i) + ']').read(result.emplace_back());
+        });
     }
 
     void read_cell(float& value) const {
@@ -302,15 +303,12 @@ bool within_json_depth(node value, unsigned remaining) {
         return true;
     if (remaining == 0)
         return false;
-    if (value.kind() == value_kind::array) {
-        for (std::size_t i = 0; i < value.size(); ++i)
-            if (!within_json_depth(value.at(i), remaining - 1))
-                return false;
-        return true;
-    }
     bool valid = true;
-    value.for_each_member(
-        [&](std::string_view, node child) { valid = valid && within_json_depth(child, remaining - 1); });
+    const auto check = [&](auto, node child) { valid = valid && within_json_depth(child, remaining - 1); };
+    if (value.kind() == value_kind::array)
+        value.for_each_element(check);
+    else
+        value.for_each_member(check);
     return valid;
 }
 

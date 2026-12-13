@@ -1197,9 +1197,16 @@ text views borrow the document during the read callback. Number nodes preserve t
 tokens. Within that callback, fast_float rounds complete JSON numbers directly to the requested
 IEEE width on every RID, including signed zero, subnormals and signed infinity. Malformed tokens
 and valid numeric prefixes followed by extra input have distinct statuses and leave the
-destination unchanged. Object traversal visits every member in source order. Lookup chooses
-last-wins or duplicate refusal and uses either exact names or .NET ordinal case-insensitive
-matching for ASCII keys.
+destination unchanged. Object and array traversal visit each member or element in source order.
+Use the array visitor for a full pass because indexed access can walk from the first element.
+Lookup chooses last-wins or duplicate refusal and uses either exact names or .NET ordinal
+case-insensitive matching for ASCII keys.
+
+The TileWorld manifest reader uses a [generated .NET 10 ordinal case table](src/worlddata/tiles/ordinal_fold_table.inc)
+for Unicode member names. Original roots reject duplicate keys, including unknown extensions.
+Migrated roots bind in source order. The [generator](scripts/generate-ordinal-fold.cs) keeps only
+case mappings accepted by `StringComparer.OrdinalIgnoreCase`. The WorldData test fixture compares
+the compiled fold with that comparer for every Unicode scalar.
 
 Each document read and write callback runs with round-to-nearest and subnormals enabled.
 The numeric helpers require the active FP scope. The reader passes it to the callback
@@ -1374,7 +1381,8 @@ in the test project. Pass `KhaozNativeLibPath` as the build directory or the ver
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
 Physics test projects require the host library with the `physics` domain. Test projects whose
 restored references reach Terrain, TileWorld or MapDoc also require `worlddata`. The build checks
-the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio, BugReports.Client, Native, Physics.Jolt and Render test projects copy
+the actual exports before compiling, and a no-build run checks the copies in the test output. The Audio,
+BugReports.Client, Native, Physics.Jolt, Render and WorldData test projects copy
 test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
 `KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
 to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.

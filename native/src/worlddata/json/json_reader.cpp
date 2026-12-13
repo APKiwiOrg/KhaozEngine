@@ -83,6 +83,13 @@ void node::for_each_member(const std::function<void(std::string_view, node)>& vi
         visit(node(name).string(), node(yyjson_obj_iter_get_val(name)));
 }
 
+void node::for_each_element(const std::function<void(std::size_t, node)>& visit) const {
+    auto elements = yyjson_arr_iter_with(value_);
+    std::size_t index = 0;
+    while (auto* element = yyjson_arr_iter_next(&elements))
+        visit(index++, node(element));
+}
+
 node node::at(std::size_t index) const noexcept { return node(yyjson_arr_get(value_, index)); }
 
 std::size_t node::size() const noexcept { return yyjson_arr_size(value_) + yyjson_obj_size(value_); }

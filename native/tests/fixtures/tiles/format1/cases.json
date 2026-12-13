@@ -120,6 +120,31 @@
     "json": "{\"formatVersion\":1,\"id\":\"\\ud800\"}"
   },
   {
+    "step": 2025,
+    "name": "duplicate-accented-extension",
+    "json": "{\"formatVersion\":1,\"id\":\"ok\",\"É\":0,\"é\":1}"
+  },
+  {
+    "step": 2026,
+    "name": "distinct-ordinal-extension-keys",
+    "json": "{\"formatVersion\":1,\"id\":\"ok\",\"É\":0,\"è\":1,\"ıd\":false,\"s\":2,\"ſ\":3}"
+  },
+  {
+    "step": 2027,
+    "name": "duplicate-supplementary-extension",
+    "json": "{\"formatVersion\":1,\"id\":\"ok\",\"x𐐀z\":0,\"X𐐨z\":1}"
+  },
+  {
+    "step": 2028,
+    "name": "ordered-region-and-marker-rows",
+    "json": "{\"formatVersion\":1,\"id\":\"ordered\",\"regions\":[{\"rx\":4},{\"rx\":-2},{\"rx\":3}],\"markers\":[{\"name\":\"west\"},{\"name\":\"east\",\"tags\":[\"red\",\"blue\"]},{\"name\":\"north\"}]}"
+  },
+  {
+    "step": 2029,
+    "name": "later-marker-binding-path",
+    "json": "{\"formatVersion\":1,\"id\":\"later\",\"markers\":[{\"name\":\"west\"},{\"name\":\"east\"},{\"name\":\"north\",\"Tags\":[\"red\",false]}]}"
+  },
+  {
     "step": 3001,
     "name": "migration-after-each-return",
     "json": "{\"formatVersion\":-1,\"id\":\"before\"}",

@@ -31,6 +31,7 @@ class node {
     [[nodiscard]] lookup_result find(std::string_view key, duplicate_policy duplicates,
                                      name_matching matching) const noexcept;
     void for_each_member(const std::function<void(std::string_view, node)>& visit) const;
+    void for_each_element(const std::function<void(std::size_t, node)>& visit) const;
     [[nodiscard]] node at(std::size_t index) const noexcept;
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] std::string_view string() const noexcept;

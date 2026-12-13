@@ -20,4 +20,15 @@
     <ProjectReference Include="../KhaozEngine.TileWorld/KhaozEngine.TileWorld.csproj" />
   </ItemGroup>
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
+  <Target Name="StageTileOrdinalFixture" AfterTargets="StageNativeAssets"
+          Condition="'$(KE_NATIVE_TESTS)' == '1' and '$(KhaozNativeLibraryOnly)' != 'true'">
+    <PropertyGroup>
+      <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
+      <_TileOrdinalExtension Condition="'$(_KhaozNativeRid)' == 'win-x64'">.exe</_TileOrdinalExtension>
+    </PropertyGroup>
+    <Copy SourceFiles="$(KhaozNativeFixturePath)/khaoz_native_tiles_ordinal_fixture$(_TileOrdinalExtension)"
+          DestinationFolder="$(TargetDir)">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
 </Project>

@@ -444,6 +444,7 @@ def download_verified(artifact, destination):
                 raise ValueError(f"Artifact {artifact_id} contains duplicate or unsupported entries")
             destination.mkdir()
             archive.extractall(destination, entries)
+        return path.stat().st_size
 
 
 def recorded_stage_job(run_id, attempt, head_sha, name):
@@ -591,8 +592,7 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
         artifact_jobs[name] = job["id"]
         if rid is not None and provenance is not None:
             provenance.update(job=job["id"], artifact=artifact[0], archive_sha256=artifact[1])
-    for name, artifact in artifacts.items():
-        download_verified(artifact, parts / name)
+    transport_bytes = {name: download_verified(artifact, parts / name) for name, artifact in artifacts.items()}
     print(f"native-stage: verified attempt {pack_job['run_attempt']} package {package_artifact} RID parts {artifacts}",
           file=sys.stderr)
     if provenance is not None:
@@ -603,10 +603,15 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
         if rid == "osx-arm64":
             provenance["package_archive"] = {"id": package_artifact[0], "sha256": package_artifact[1]}
         if pinned_jobs is not None:
+            versions = re.findall(r"^KHAOZ_NATIVE_PACK_SDK=(\d+\.\d+\.\d+)$", "\n".join(rows), re.M)
+            if len(versions) != 1:
+                raise ValueError("Expected one SDK version from the pinned native pack job")
+            provenance["pack_sdk"] = versions[0]
             provenance["package_archive"] = {"id": package_artifact[0], "sha256": package_artifact[1],
                                              "job": pack_job["id"]}
             for name, artifact in provenance["rid_artifacts"].items():
                 artifact["job"] = artifact_jobs[name]
+                artifact["bytes"] = transport_bytes[name]
     return match
 
 

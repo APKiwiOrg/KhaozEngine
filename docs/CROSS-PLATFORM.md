@@ -875,7 +875,8 @@ The output publishes only after all checks pass. It contains one nupkg per engin
 the pinned version, the four-RID `inventory.json` and a `manifest.json`. The manifest records
 the checkout commit, repository and native input trees, native ABI, domain set and inventory
 SHA-256. It records the repository, workflow, branch, run and attempt, each stage and package
-artifact's upload job, ID and transport digest, and the ID, version, filename, SHA-256 and
+artifact's upload job, ID and transport digest, the measured ZIP length for each stage,
+the native pack job's SDK version, and the ID, version, filename, SHA-256 and
 origin of every nupkg. The Native entry uses the uploaded Product CI bytes. Managed entries
 come from the cumulative pack and have no separate upload IDs.
 
@@ -909,7 +910,7 @@ assemblies report `KHAOZ_FEED_MISSING_ASSETS`. An output inside the checkout or 
 Dispatch `cross-platform-gpu.yml` with `legs=desktop-packed`, `productCiRunId` and
 `productCiAttempt` from a successful full Product CI dispatch on the same commit.
 `desktop-feed` produces one qualified feed and hands its manifest digest and archives
-to every GitHub-hosted headless, window, golden and Showcase job.
+to every GitHub-hosted headless, window, golden, Showcase and size job.
 
 | Job | Runner | GPU profile |
 | --- | --- | --- |
@@ -941,6 +942,52 @@ Per-RID artifacts keep the restore, publish, startup, asset and negative receipt
 
 The NativeAOT cells treat trim and AOT diagnostics as errors. The Vulkan and Metal
 candidates use source-generated JSON for their graphics pipeline witnesses in both modes.
+
+#### Packed desktop sizes
+
+The dispatch-only `desktop-sizes` job requires all four headless jobs. Each runner measures
+its successful JIT and NativeAOT publishes in place. The collector verifies the feed manifest
+SHA-256 from the producer, checks all four pairs against that feed and requires the exact Native
+ZIP member set. The seven-day `desktop-sizes` artifact contains `desktop-sizes.json` and the
+original feed manifest and inventory. Keep all three for a baseline. The feed and per-RID
+`desktop-publish-sizes-<rid>` handoffs last one day.
+
+The [schema 1 report](../scripts/packed-gpu-sizes.schema.json) uses integer file lengths in
+bytes. `package`, `source`, `producer` and both manifest and inventory digests identify the
+Product CI nupkg. `tools` records the pack SDK, NuGet writer from the package core properties,
+Python and zlib versions. Each `entries` row records a ZIP path, SHA-256, uncompressed and
+compressed sizes and numeric compression method (0 stored, 8 deflate). `stage` preserves the
+producer-validated RID inventories with toolchains, linked images and per-file symbol hashes.
+`publishes` preserves each selected SDK and the relative paths, sizes and hashes under its
+publish directory.
+
+| Byte group | Accounting |
+| --- | --- |
+| `bytes.archive` | Count the four-RID nupkg once. Sum central directory uncompressed sizes for the extracted cost. Separate the managed DLL, XML and third-party notices. Metadata includes all remaining non-runtime entries such as the nuspec, targets, README and licence. ZIP overhead is file length minus the sum of compressed entry lengths. |
+| `bytes.rids` | Use each runtime member's compressed length and the stripped file length checked against the inventory size and SHA-256. `managed_and_native` adds the managed DLL once for the single-RID runtime comparison. |
+| `symbols` and `stage_transport` in each RID | Sum every symbol file validated by the stage producer, including the whole dSYM bundle, Windows PDB or ELF debug companion. The transport length measures the separate authenticated ZIP with the image, symbols and inventory. A symbol file in the runtime nupkg fails qualification. |
+| `bytes.publishes` | `attributable` sums the actual published image and adjacent notices plus the separate Native DLL for JIT only. NativeAOT links managed code into the executable. Its separate managed charge is zero. `output` counts all files in the publish directory once, including the app, framework files and any debug output. It excludes the external JIT host, caches, negative copies and evidence. |
+
+To repeat the measurement, use the producer digest and the same qualified feed. Run the
+first command on each headless runner with the cell parent containing `jit/` and `aot/`.
+Collect the four JSON files in an otherwise empty directory for the second command.
+
+```sh
+python3 -B scripts/run-packed-gpu-sizes.py publish --feed "$FEED" --manifest-sha256 "$DIGEST" --rid "$RID" --cells "$CELLS" --output "$ROWS/$RID.json"
+python3 -B scripts/run-packed-gpu-sizes.py report --feed "$FEED" --manifest-sha256 "$DIGEST" --rows "$ROWS" --output desktop-sizes.json
+```
+
+Use a fresh output path. For a local single-pair proof only, add `--local-rid RID` to
+`report`. The archive and symbol inventory still cover all four RIDs. An omitted baseline
+leaves `comparison` null. Use `--new-package` only for a known first addition. It charges
+the entire archive once and gives per-RID costs without inventing a previous app publish.
+For a replacement, add `--before PATH_TO_PREVIOUS_REPORT` to compute signed after-minus-before
+`comparison.delta` values with the same RID and publish coverage.
+
+For a Jolt comparison, measure two full builds with identical non-physics inputs, build recipes,
+SDKs, compression and publish options. Keep the raw reports and manifests from both runs.
+When unrelated inputs differ, label the result as a whole-package delta. A diagnostic build
+with fewer domains cannot qualify the shipping candidate.
 
 #### Packed Windows Vulkan goldens
 

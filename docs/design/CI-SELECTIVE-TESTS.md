@@ -386,7 +386,9 @@ refresh the run history before using a prior verdict and reject incomplete or ch
 
 Product CI calls the ordinary GPU matrix for pull requests. The dedicated hosted qualification
 routes run through their own `cross-platform-gpu.yml` dispatch selections. This includes
-`desktop-packed`, whose headless, window, Windows Vulkan golden and Showcase jobs share one authenticated feed. The full PR
+`desktop-packed`, whose headless, window, Windows Vulkan golden, Showcase and size jobs share
+one authenticated feed. The size job requires both publish inventories from every headless RID.
+The full PR
 verdict allows each skipped caller job by display name through
 `FULL_PR_NON_TEST_SKIPS`. The Product CI tooling fixture checks that this list covers every
 dispatch-only caller job. Route inputs and receipts are documented in the

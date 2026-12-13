@@ -127,6 +127,23 @@ jobs:
           sw_vers | tee "$RUNNER_TEMP/packed-provisioning.log"
           [[ "$(sw_vers -productVersion)" == 26.* && "$(uname -m)" == arm64 ]]
           bash scripts/run-packed-gpu-window-profiles.sh
+      - name: 'Package: measure the JIT and NativeAOT publishes'
+        if: inputs.window-profiles == ''
+        shell: bash
+        env:
+          MANIFEST_SHA256: ${{ inputs.manifest-sha256 }}
+        run: |
+          python -B scripts/run-packed-gpu-sizes.py publish --feed "$KE_PACKED_FEED" \
+            --manifest-sha256 "$MANIFEST_SHA256" --rid "$KE_PACKED_RID" --cells "$KE_PACKED_WORK" \
+            --output "$KE_PACKED_WORK/$KE_PACKED_RID.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: inputs.window-profiles == ''
+        with:
+          name: desktop-publish-sizes-${{ inputs.rid }}
+          path: ${{ env.KE_PACKED_WORK }}/${{ inputs.rid }}.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: '!cancelled()'
         with:

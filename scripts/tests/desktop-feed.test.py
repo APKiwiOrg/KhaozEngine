@@ -101,7 +101,8 @@ def package_files(package, source, stage, dependencies):
     if package == NATIVE:
         files.update({"lib/net10.0/KhaozEngine.Native.xml": b"<doc/>",
                       "_rels/.rels": b"<Relationships/>", "[Content_Types].xml": b"<Types/>",
-                      "package/services/metadata/core-properties/nuget.psmdcp": b"<coreProperties/>",
+                      "package/services/metadata/core-properties/nuget.psmdcp":
+                          b"<coreProperties><lastModifiedBy>NuGet.Packaging, Version=7.9.1.0</lastModifiedBy></coreProperties>",
                       "LICENSE": b"Fixture license",
                       "THIRD-PARTY-NOTICES.txt": (stage / "THIRD-PARTY-NOTICES.txt").read_bytes(),
                       "buildTransitive/KhaozEngine.Native.targets": b"<Project/>"})
@@ -242,6 +243,7 @@ class ProductFixture:
                             for number, title in ((2, checkout), (3, setup), (4, upload))]
             rows = (f"##[group]{checkout}", f"Syncing repository: {REPOSITORY}",
                     "[command]/usr/bin/git log -1 --format=%H", commit, f"##[group]{setup}",
+                    *(("KHAOZ_NATIVE_PACK_SDK=10.0.405",) if name == PACKAGE_JOB else ()),
                     f"##[group]{upload}", f"  name: {artifact}", "##[endgroup]",
                     f"SHA256 digest of uploaded artifact is {digest}",
                     f"Artifact {artifact} has been successfully uploaded! Final size is "
@@ -353,6 +355,7 @@ class DesktopFeedTests(unittest.TestCase):
                 self.assertEqual(manifest["source"], fixture.source)
                 self.assertEqual(manifest["producer"]["run"], RUN)
                 self.assertEqual(manifest["producer"]["attempt"], ATTEMPT)
+                self.assertEqual(manifest["producer"]["pack_sdk"], "10.0.405")
                 self.assertEqual(set(manifest["producer"]["rid_artifacts"]), set(LIBRARIES))
                 self.assertEqual(manifest["inventory_sha256"], sha256(output / "inventory.json"))
                 self.assertEqual(read_inventory(output), read_inventory(fixture.stage))

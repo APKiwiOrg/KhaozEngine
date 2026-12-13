@@ -265,6 +265,7 @@ jobs:
           python3 -B scripts/tests/packed-gpu-window.test.py
           python3 -B scripts/tests/packed-gpu-goldens.test.py
           python3 -B scripts/tests/packed-gpu-showcase.test.py
+          python3 -B scripts/tests/packed-gpu-sizes.test.py
           sh scripts/tests/pack-packages.test.sh
           sh scripts/tests/release-lock.test.sh
           sh scripts/tests/tag-collision-guard.test.sh
@@ -740,6 +741,7 @@ jobs:
           export KHAOZENGINE_FEED="$output/feed"
           python3 -B native/scripts/check-stage.py "$stage" --merge-parts "$RUNNER_TEMP/native-parts" --domains="$KhaozNativeDomains"
           version=$(dotnet msbuild native/KhaozEngine.Native.csproj -getProperty:KhaozEngineVersion)
+          printf 'KHAOZ_NATIVE_PACK_SDK=%s\n' "$(dotnet --version)"
           dotnet pack native/KhaozEngine.Native.csproj -c Release -p:KhaozNativeStage="$stage" -o "$output/feed"
           python3 -B native/scripts/check-native-package.py "$output/feed/KhaozEngine.Native.$version.nupkg" "$stage" "$version" \
             --receipt "$output/receipt.json" | tee -a "$GITHUB_STEP_SUMMARY"

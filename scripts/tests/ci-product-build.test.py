@@ -201,11 +201,23 @@ def check_pr_physics_routes():
             display = f'GPU / {name.group(1) if name else job}'
             assert display in skips, f'dispatch-only GPU job {job} skips every full PR run'
 
-    for workflow, entries in (*planner['DESKTOP_PACKED_GOLDENS'].items(), *planner['DESKTOP_PACKED_SHOWCASE'].items()):
+    for workflow, entries in (*planner['DESKTOP_PACKED_GOLDENS'].items(), *planner['DESKTOP_PACKED_SHOWCASE'].items(),
+                              *planner['DESKTOP_PACKED_SIZES'].items()):
         body = (ROOT / '.github/workflows' / workflow).read_text()
         assert 'workflow_call:' in body and 'workflow_dispatch:' not in body, workflow
         for entry in entries:
             assert entry in body, (workflow, entry)
+
+    desktop = (ROOT / '.github/workflows/desktop-packed-qualification.yml').read_text()
+    jobs = dict(re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', desktop, re.M | re.S))
+    required = {'desktop-feed', *(f'gpu-packed-{rid}' for rid in ('linux-x64', 'linux-arm64', 'osx-arm64', 'win-x64'))}
+    def needs(job):
+        return {name.strip() for name in re.search(r'needs:\s*\[(.*?)\]', jobs[job], re.S)[1].split(',')}
+
+    assert needs('desktop-sizes') == required
+    assert re.search(r'^    runs-on: ubuntu-(?:latest|\d+\.\d+)$', jobs['desktop-sizes'], re.M)
+    assert '--local-rid' not in jobs['desktop-sizes']
+    assert 'desktop-sizes' in needs('verdict')
 
 
 def check_physics_load_attestation(scratch):
@@ -330,6 +342,7 @@ def check_tooling_and_census_routes(matcher, rules):
     pin = re.search(r'/ci-scope@([0-9a-f]{40})', action)[1]
     assert f'ref: {pin}\n          path: obj/ci-workflows' in workflow
     assert 'python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/' in stage
+    assert 'python3 -B scripts/tests/packed-gpu-sizes.test.py' in stage
     if command.findall(stage) != expected:
         problems.append('Test: tooling must execute the eighteen legacy fixture commands in order')
 
@@ -344,6 +357,9 @@ def check_tooling_and_census_routes(matcher, rules):
         'scripts/tests/packed-gpu-showcase.test.py', '.github/workflows/showcase-packed-win-x64.yml',
         'scripts/PackedGoldenTestIdentity.cs', 'scripts/run-packed-gpu-goldens.py',
         'scripts/tests/packed-gpu-goldens.test.py', '.github/workflows/windows-packed-vulkan-goldens.yml',
+        'scripts/packed_gpu_sizes.py', 'scripts/run-packed-gpu-sizes.py', 'scripts/packed-gpu-sizes.schema.json',
+        'scripts/tests/packed-gpu-sizes.test.py', '.github/workflows/desktop-packed-qualification.yml',
+        '.github/workflows/gpu-packed-cell.yml',
     ):
         full, segments, _ = matcher.select(rules, [path])
         if not (full or 'tooling' in segments):

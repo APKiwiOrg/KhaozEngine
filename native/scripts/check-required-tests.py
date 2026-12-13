@@ -147,6 +147,8 @@ REQUIRED = {
             "ManagedWindowAdmissionReleasesBeforeRefusingPresentation(idleFails: False)",
             "ManagedWindowAdmissionReleasesBeforeRefusingPresentation(idleFails: True)",
             "ManagedWindowAdmissionKeepsEachAdapterRefusal",
+            'ManagedMixedSoftwareAdapterSelection(request: "llvmpipe", expectedAdapter: "llvmpipe")',
+            'ManagedMixedSoftwareAdapterSelection(request: "0", expectedAdapter: "SwiftShader")',
             "ManagedWindowPresentRoutesTheBorrowedFramebufferAndRejectsStaleRecordings",
             "ManagedWindowClosePreservesTheDeviceForContextRetry",
             "ManagedWindowDetachAllocationFailureRetainsDeviceForRetry",

@@ -122,7 +122,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   matching the managed provider for those capabilities. It supports timestamp pools on graphics queues
   with usable counters and budgeted graphics compiler reads when the selected device supports capture.
   [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
-- The C++ Vulkan candidate reports CPU adapters such as SwiftShader and Mesa llvmpipe as software in adapter selection and device diagnostics.
+- The C++ Vulkan candidate reports CPU adapters such as SwiftShader as software in device diagnostics, matching the managed Vulkan provider.
 - The C++ Vulkan and Metal candidates serialize graphics pipeline witnesses in headless NativeAOT publishes
   using the same JSON format as JIT.
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`

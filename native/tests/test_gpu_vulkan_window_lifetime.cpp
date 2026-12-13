@@ -10,10 +10,11 @@ using namespace khaoz::vulkan;
 
 TEST_SUITE("GpuVulkanWindowLifetime") {
 
-    TEST_CASE("VulkanAdapterClassificationMatchesTheOpenedDevice") {
+    TEST_CASE("VulkanSeparatesAdapterIdentityFromDeviceSoftwareDiagnostics") {
         frame_driver frames;
         auto& driver = frames.admission;
         driver.first_presents = true;
+        bool llvmpipe = false;
         bool software = false;
         SUBCASE("discrete hardware") {}
         SUBCASE("integrated hardware") { driver.first_device_type = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU; }
@@ -24,11 +25,12 @@ TEST_SUITE("GpuVulkanWindowLifetime") {
         }
         SUBCASE("Mesa llvmpipe driver without CPU device type") {
             driver.first_driver_id = VK_DRIVER_ID_MESA_LLVMPIPE;
+            llvmpipe = true;
             software = true;
         }
 
         auto request = driver.request();
-        request.selection_context = &software;
+        request.selection_context = &llvmpipe;
         request.select_adapter = [](const khaoz_gpu_adapter* adapters, uint32_t size, void* context) -> int32_t {
             REQUIRE(size == 2);
             CHECK((adapters[0].software_adapter != 0) == *static_cast<const bool*>(context));

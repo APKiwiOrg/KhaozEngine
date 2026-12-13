@@ -72,6 +72,7 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
             if (windowed)
                 _candidateWindowRefusals[i] = CppVulkanWindowedDevice.WindowAdapterReason((khaoz_gpu_reason)device.window_reason);
             string? rejection = Marshal.PtrToStringUTF8((nint)device.rejection);
+            // The callback software flag identifies llvmpipe. The adapter_class field identifies CPU devices.
             _candidates[i] = new(Marshal.PtrToStringUTF8((nint)device.name) ?? string.Empty,
                 (VulkanPhysicalDeviceClass)device.adapter_class, device.software_adapter != 0,
                 rejection is null, rejection);

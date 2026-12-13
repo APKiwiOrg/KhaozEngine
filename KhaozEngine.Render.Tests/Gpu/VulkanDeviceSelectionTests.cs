@@ -281,16 +281,21 @@ namespace KhaozEngine.Tests.Gpu
 
         /// <summary>An explicit selection names the variable it came from, so a capture can tell a pinned session
         /// from a default one without reading the environment it was taken in.</summary>
-        [Fact]
-        public void AnExplicitChoice_NamesTheVariable()
+        [Theory]
+        [InlineData("llvmpipe", 3)]
+        [InlineData("SwiftShader", 0)]
+        public void AnExplicitChoice_NamesTheVariable(string choice, int expectedIndex)
         {
-            VulkanDeviceRequest request = VulkanPhysicalDeviceSelection.Parse("llvmpipe");
-            int chosen = VulkanPhysicalDeviceSelection.Choose(request, TwoGpusAndLlvmpipe, out _);
+            VulkanPhysicalDeviceInfo[] devices =
+                [Eligible("SwiftShader", VulkanPhysicalDeviceClass.Cpu), .. TwoGpusAndLlvmpipe];
+            VulkanDeviceRequest request = VulkanPhysicalDeviceSelection.Parse(choice);
+            int chosen = VulkanPhysicalDeviceSelection.Choose(request, devices, out _);
 
-            string described = VulkanPhysicalDeviceSelection.Describe(chosen, request, TwoGpusAndLlvmpipe);
+            string described = VulkanPhysicalDeviceSelection.Describe(chosen, request, devices);
 
+            Assert.Equal(expectedIndex, chosen);
             Assert.Contains(VulkanPhysicalDeviceSelection.EnvVarName, described, StringComparison.Ordinal);
-            Assert.Contains("llvmpipe", described, StringComparison.Ordinal);
+            Assert.Contains(choice, described, StringComparison.Ordinal);
             Assert.Contains("SOFTWARE", described, StringComparison.Ordinal);
         }
 

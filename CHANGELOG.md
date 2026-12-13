@@ -14,6 +14,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
+- Tile placement, collision box and collider orientations, and steep material checks use correctly rounded
+  trigonometry across all four supported RIDs. Render3D uses the same rounding for steep bands and packs fixed,
+  correctly rounded triplanar cosines. `KhaozEngine.TileWorld` now loads `khaoz_native`.
+  Tile collider centres and orientations can move by one ULP. Consumer navigation bakes report
+  `EngineChanged` after a repin across this version and need the rebake required by that version change.
 - **Breaking.** GPU factories accept compiled shader programs. Removed `CreateShadersFromSpirv`,
   `CreateComputeShaderFromSpirv`, `ShaderValidation.ValidatePair`, `ShaderValidation.ValidateCompute`,
   `KhaozEngineD3D11.ValidateShaderPair`, `KhaozEngineD3D11.ValidateComputeShader` and the runtime GLSL

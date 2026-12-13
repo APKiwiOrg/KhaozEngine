@@ -40,6 +40,17 @@ LOADER_NAMES = [
     )
 ]
 CTEST_NAMES = ["abi.AbiHeaderIsC11", "khaoz_native_abi"]
+TILEWORLD_TRIG_NAMES = (
+    "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
+    "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
+    "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
+    "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis",
+)
+RENDER_STEEP_NAMES = (
+    "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
+    "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
+    "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
+)
 
 
 def results(suite, names, skipped=None):
@@ -466,6 +477,30 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             names = abi + worlddata_cases
             run_managed([project], root, root)
 
+    def test_portable_trig_witnesses_must_appear_in_the_registered_project_results(self):
+        runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        cases_by_project = {
+            "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": TILEWORLD_TRIG_NAMES,
+            "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj": RENDER_STEEP_NAMES,
+        }
+
+        def write_report(args, **kwargs):
+            directory = Path(args[args.index("--results-directory") + 1])
+            directory.mkdir()
+            ET.ElementTree(results("managed", names)).write(directory / "native.trx")
+
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
+            root = Path(temp)
+            registered = runner["managed_projects"](SCRIPTS.parents[1])
+            for project, cases in cases_by_project.items():
+                self.assertIn(project, registered)
+                for missing in cases:
+                    names = ["unrelated passing case", *(case for case in cases if case != missing)]
+                    with self.subTest(project=project, missing=missing), self.assertRaises(ValueError):
+                        runner["run_managed_tests"]([project], root, root)
+                names = cases
+                runner["run_managed_tests"]([project], root, root)
+
     def test_every_registered_managed_project_runs_in_one_product_job(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
         with tempfile.TemporaryDirectory() as temp:
@@ -499,7 +534,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
         def vstest(args, **_):
             clauses = set(args[args.index("--filter") + 1].split("&"))
-            report = results("managed", ["shipping library case"])
+            report = results("managed", ["shipping library case", *RENDER_STEEP_NAMES])
             for required in ("VulkanFixture", "GpuCandidate"):
                 if f"{required}!=Required" not in clauses:
                     count = report.find("Counters")

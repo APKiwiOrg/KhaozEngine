@@ -12,6 +12,9 @@
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.TileWorld/KhaozEngine.TileWorld.csproj" />
     <ProjectReference Include="../KhaozEngine.TileWorld.Editing/KhaozEngine.TileWorld.Editing.csproj" />
+    <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
+    <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
 </Project>

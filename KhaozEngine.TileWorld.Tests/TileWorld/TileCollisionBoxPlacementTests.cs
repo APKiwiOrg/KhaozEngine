@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
+using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
 
@@ -82,22 +84,58 @@ public class TileCollisionBoxPlacementTests
     }
 
     [Theory]
-    [InlineData(30f, 0f)]
-    [InlineData(0f, 45f)]
-    [InlineData(30f, 15f)]
-    public void A_box_off_a_quarter_turn_is_oriented_where_the_mesh_turns_its_corners(float yawOffset, float boxYaw)
+    [InlineData(1, 30f, 0f)]
+    [InlineData(1, 0f, 45f)]
+    [InlineData(1, 30f, 15f)]
+    public void A_box_off_a_quarter_turn_is_oriented_where_the_mesh_turns_its_corners(
+        int rotation, float yawOffset, float boxYaw)
     {
         TileWorldDocument doc = TileWorldTestData.FlatWorld();
         TileCollisionBox box = OffCentre(boxYaw);
         TileObjectArchetype bench = Bench(yawOffset, box);
-        TileObject o = Placed(1);
+        TileObject o = Placed(rotation);
 
         TilePlacedCollisionBox placed = Place(doc, bench, o, box);
 
-        Assert.NotEqual(Quaternion.Identity, placed.Orientation);
-        Assert.Equal(90f + yawOffset + boxYaw, placed.YawDegrees);
+        float turn = rotation * 90f + yawOffset + boxYaw;
+        Assert.Equal(turn, placed.YawDegrees);
+        AssertPortableOrientation(placed.Orientation, turn);
         Assert.Equal((0.5f, 0.25f), (placed.HalfX, placed.HalfZ));
         foreach (Vector3 corner in MeshCorners(doc, bench, o, box)) AssertOnACorner(placed, corner);
+    }
+
+    [NativeFact]
+    public void A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle()
+    {
+        const float yawOffset = 106.7380142211914f;
+        TileCollisionBox box = OffCentre();
+        TilePlacedCollisionBox placed = Place(TileWorldTestData.FlatWorld(), Bench(yawOffset, box), Placed(0), box);
+
+        AssertPortableOrientation(placed.Orientation, yawOffset);
+    }
+
+    static void AssertPortableOrientation(Quaternion orientation, float turn)
+    {
+        float halfYaw = -turn * (MathF.PI / 180f) * 0.5f;
+        float sin = PortableMath.Sin(halfYaw);
+        uint signedZero = BitConverter.SingleToUInt32Bits(float.CopySign(0f, sin));
+        Assert.Equal(signedZero, BitConverter.SingleToUInt32Bits(orientation.X));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(sin), BitConverter.SingleToUInt32Bits(orientation.Y));
+        Assert.Equal(signedZero, BitConverter.SingleToUInt32Bits(orientation.Z));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(PortableMath.Cos(halfYaw)), BitConverter.SingleToUInt32Bits(orientation.W));
+    }
+
+    [NativeFact]
+    public void A_non_cardinal_box_centre_uses_the_correctly_rounded_sine()
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld();
+        var box = new TileCollisionBox { MinX = -0.5f, MaxX = 0.5f, MinY = 0.5f, MaxY = 1.5f, MinZ = 0.5f, MaxZ = 1.5f };
+        TileObjectArchetype bench = Bench(-53.3690071105957f, box);
+        var o = new TileObject { Id = 7, ArchetypeId = "bench", X = -1, Z = 0, Rotation = 0 };
+
+        TilePlacedCollisionBox placed = Place(doc, bench, o, box);
+
+        Assert.Equal(0x3F4D704Du, BitConverter.SingleToUInt32Bits(placed.CentreX));
     }
 
     // On ground rising 10 cm a tile eastward the bench stands at 1.1 m, the height at its anchor x 11. A box resting

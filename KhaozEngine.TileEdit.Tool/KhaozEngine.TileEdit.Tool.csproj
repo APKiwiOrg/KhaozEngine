@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <KhaozStageNativeAssets>true</KhaozStageNativeAssets>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>ke-tileedit</ToolCommandName>
     <PackageId>KhaozEngine.TileEdit.Tool</PackageId>

@@ -282,6 +282,13 @@ class PackedCellTests(unittest.TestCase):
                     wrong_provider(wrong, 0, rid)
                 self.assertEqual("NEGATIVE_RESULT", failure.exception.reason)
                 self.assertEqual(0, failure.exception.identifiers["exit"])
+                for field, value in {"reason": "WrongBackend", "pin": "other-native",
+                                     "expectedProvider": "OtherCandidate", "actualProvider": "OtherProvider"}.items():
+                    with self.subTest(field=field):
+                        with self.assertRaises(CellRefusal) as failure:
+                            wrong_provider({**wrong, field: value}, 2, rid)
+                        self.assertEqual("NEGATIVE_RESULT", failure.exception.reason)
+                        self.assertEqual(2, failure.exception.identifiers["exit"])
 
 
 if __name__ == "__main__":

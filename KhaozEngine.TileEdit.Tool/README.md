@@ -12,14 +12,17 @@ package.
 dotnet tool install --global KhaozEngine.TileEdit.Tool
 ```
 
-Installs the `ke-tileedit` command. This README ships inside the tool's nupkg (`PackageReadmeFile`).
+Installs the `ke-tileedit` command. The tool package includes `khaoz_native` under
+`runtimes/<rid>/native/` for each supported RID, using the same native stage as `ke-mapedit`.
 
 ## Wiring into an MCP client
 
-Register it as an MCP server. Repo-local, for development against the tool's own source:
+Register it as an MCP server. For a source run, point `KhaozNativeLibPath` at the directory containing the
+host library with the [worlddata domain](../native/README.md#world-data-domain). Replace the example's stage and
+RID with your own. The build copies the library into the tool output.
 
 ```bash
-claude mcp add ke-tileedit -- dotnet run --project /path/to/KhaozEngine.TileEdit.Tool -c Debug
+claude mcp add ke-tileedit -- dotnet run --project /path/to/KhaozEngine.TileEdit.Tool -c Debug -p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64
 ```
 
 Against the packaged tool, once installed globally:
@@ -41,7 +44,7 @@ Equivalent `.mcp.json` entry (repo-local form):
   "mcpServers": {
     "ke-tileedit": {
       "command": "dotnet",
-      "args": ["run", "--project", "/path/to/KhaozEngine.TileEdit.Tool", "-c", "Debug"]
+      "args": ["run", "--project", "/path/to/KhaozEngine.TileEdit.Tool", "-c", "Debug", "-p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64"]
     }
   }
 }

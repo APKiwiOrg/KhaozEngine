@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using KhaozEngine.Tests.Native;
 using KhaozEngine.TileWorld;
 using Xunit;
 
@@ -236,6 +237,19 @@ public class GroundMaterialSteepTests
     {
         TileWorldCatalogs c = TileWorldCatalogs.LoadJson(Catalog("""{ "material": 14 }"""), "steep.json");
         Assert.DoesNotContain(TileWorldValidator.Validate(new TileWorldDocument(), c), i => i.Code == "material.steep");
+    }
+
+    [NativeFact]
+    public void The_validator_reports_when_a_steep_bands_portable_cosines_collapse()
+    {
+        TileWorldCatalogs c = TileWorldCatalogs.LoadJson(Catalog("""{ "material": 14 }"""), "steep.json");
+        GroundMaterialSteep steep = c.Material(1)!.Steep!;
+        steep.FromDegrees = 35.00184631347656f;
+        steep.ToDegrees = 35.00185012817383f;
+
+        IReadOnlyList<TileWorldIssue> issues = TileWorldValidator.Validate(new TileWorldDocument(), c);
+
+        Assert.Single(issues, i => i.Code == "material.steep");
     }
 
     [Fact]

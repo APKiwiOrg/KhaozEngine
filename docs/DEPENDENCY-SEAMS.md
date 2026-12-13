@@ -908,12 +908,13 @@ return owning results.
 
 ## Tile world package edges
 
-`KhaozEngine.TileWorld` adds four edges, all acyclic and all onto packages that already sit below it:
+`KhaozEngine.TileWorld` has four direct dependencies and one incoming umbrella edge:
 
 ```
 KhaozEngine.TileWorld -> KhaozEngine.Primitives      (the foundation leaf, declared like every sibling package)
 KhaozEngine.TileWorld -> KhaozEngine.Serialization   (Jsonc for the JSONC-tolerant manifest and catalog reads)
 KhaozEngine.TileWorld -> KhaozEngine.Content         (JsonSchemaValidator against the embedded catalog schema)
+KhaozEngine.TileWorld -> KhaozEngine.Native          (correctly rounded trigonometry)
 KhaozEngine.Foundation -> KhaozEngine.TileWorld      (umbrella ProjectReference, like every other Foundation package)
 ```
 
@@ -1205,6 +1206,8 @@ World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) u
 implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)
 uses the same alphabet, padding and whitespace rules as `Convert.FromBase64String`.
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
+`KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry.
+TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
 references MapDoc and TileWorld for their production JSON options and Terrain for public sampling parity.
 

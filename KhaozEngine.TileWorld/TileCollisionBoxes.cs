@@ -158,7 +158,7 @@ internal static class TileCollisionBoxes
         var halfExtents = new Vector3((float)halfX, (float)((top - bottom) * 0.5), (float)halfZ);
         Quaternion orientation = quarterTurn
             ? Quaternion.Identity
-            : Quaternion.CreateFromAxisAngle(Vector3.UnitY, yawRadians);
+            : TileObjectPlacement.YawOrientation(yawRadians);
         float bottomAt = (float)bottom, topAt = (float)top;
         if (!TileColliderBounds.HoldsBox(centre, halfExtents, bottomAt, topAt, orientation)) return false;
 

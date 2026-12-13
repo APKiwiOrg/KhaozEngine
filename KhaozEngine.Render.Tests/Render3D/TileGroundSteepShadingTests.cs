@@ -1,9 +1,11 @@
 using System.Text.RegularExpressions;
 using System;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Native;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -16,7 +18,10 @@ namespace KhaozEngine.Tests.Render3D
         static TileGroundLayerImage Layer(TileGroundSteepLayer? steep = null) =>
             new() { AlbedoRgba = new byte[4], Tint = Color.White, TilesPerMetre = 0.5f, Steep = steep };
 
-        static float Cos(float degrees) => MathF.Cos(degrees * MathF.PI / 180f);
+        static float Cos(float degrees) => MathF.Cos(degrees * (MathF.PI / 180f));
+
+        static uint PortableCosBits(float degrees) =>
+            BitConverter.SingleToUInt32Bits(PortableMath.Cos(degrees * (MathF.PI / 180f)));
 
         [Fact]
         public void The_block_is_two_material_arrays_and_two_globals()
@@ -64,6 +69,25 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(Cos(40f), band.Z, 6);
             Assert.Equal(0f, band.W);
             Assert.True(band.Y < band.Z);
+        }
+
+        [NativeFact]
+        public void Triplanar_and_steep_band_pack_portable_cosines()
+        {
+            var layers = new[]
+            {
+                Layer(new TileGroundSteepLayer { CompanionSlot = 1, FromDegrees = 40f, ToDegrees = 55f }),
+                Layer(),
+            };
+
+            Vector4[] tail = TileGroundMaterialConfig.BuildParams(layers, 0.15f);
+
+            Vector4 triplanar = tail[TileGroundMaterialConfig.TriplanarIndex];
+            Vector4 band = tail[TileGroundMaterialConfig.SteepBandIndex];
+            Assert.Equal(PortableCosBits(45f), BitConverter.SingleToUInt32Bits(triplanar.X));
+            Assert.Equal(PortableCosBits(60f), BitConverter.SingleToUInt32Bits(triplanar.Y));
+            Assert.Equal(PortableCosBits(55f), BitConverter.SingleToUInt32Bits(band.Y));
+            Assert.Equal(PortableCosBits(40f), BitConverter.SingleToUInt32Bits(band.Z));
         }
 
         [Fact]
@@ -141,10 +165,20 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void A_band_whose_ends_pack_to_the_same_cosine_is_refused()
         {
-            // Exact normal powers of two keep denormal modes (DAZ, flush to zero) out of the path. Both radian
-            // values stay below 2^-20, so each cosine's deficit is under 2^-41, far below the 2^-25 rounding
-            // midpoint, and both round to exactly one on every arithmetic path.
-            float from = 1f / 65536f, to = 1f / 32768f;
+            // Both powers of two keep the angle normal and the cosine close enough to round to one.
+            AssertCollapsedBandRefusal(1f / 65536f, 1f / 32768f);
+
+            TileGroundMaterialConfig.BuildParams(
+                new[] { Layer(new TileGroundSteepLayer { CompanionSlot = 1, FromDegrees = 40f, ToDegrees = 55f }), Layer() },
+                0.15f);
+        }
+
+        [NativeFact]
+        public void A_band_collapsed_by_portable_cosine_is_refused() =>
+            AssertCollapsedBandRefusal(35.00184631347656f, 35.00185012817383f);
+
+        static void AssertCollapsedBandRefusal(float from, float to)
+        {
             var layers = new[] { Layer(new TileGroundSteepLayer { CompanionSlot = 1, FromDegrees = from, ToDegrees = to }), Layer() };
             var ex = Assert.Throws<TileGroundSteepArgumentException>(() => TileGroundMaterialConfig.BuildParams(layers, 0.15f));
             Assert.Equal("layers", ex.ParamName);
@@ -152,11 +186,6 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(0, ex.LayerIndex);
             Assert.Equal(from, ex.FromDegrees);
             Assert.Equal(to, ex.ToDegrees);
-
-            // The same layer with a band whose ends pack to distinct cosines is accepted.
-            TileGroundMaterialConfig.BuildParams(
-                new[] { Layer(new TileGroundSteepLayer { CompanionSlot = 1, FromDegrees = 40f, ToDegrees = 55f }), Layer() },
-                0.15f);
         }
 
         [Fact]

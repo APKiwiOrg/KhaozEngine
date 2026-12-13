@@ -816,6 +816,16 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.TileWorld.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
+      "methods": [
+        "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
+        "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
+        "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
+        "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis"
+      ]
+    },
+    {
       "assembly": "KhaozEngine.WorldData.Tests",
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [
@@ -864,6 +874,9 @@
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.PngBudgetRefusalReportsRequiredPeak",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.ProbeAndDecodeDistinguishMalformedPixelsFromUnsupportedFormat",
         "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.StaleAbiRefusesNativeSelectionAndLeavesManagedUsable",
+        "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
+        "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
+        "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_keeps_resources_until_the_window_drain_finishes",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_reports_the_terminal_drain_failure_after_the_window_closes",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_clipboard_registration_belongs_to_the_latest_live_owner",

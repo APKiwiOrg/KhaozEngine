@@ -412,8 +412,8 @@ footprint with its base at y 0. `YawRadians` is NEGATIVE per quarter turn
 (`-(rotation * 90 + YawOffsetDegrees)` in radians). That sign is what makes `Matrix4x4.CreateRotationY` turn
 CLOCKWISE seen from above with north up, the tile-world rotation convention (0 west, 1 north, 2 east, 3 south),
 and the archetype's yaw offset folds in under the same sign. Both forward to `TileObjectPlacement` in
-`KhaozEngine.TileWorld`, which owns the rule so a GPU-free head (the tile netcode presenter standing a body on a
-walk surface) reads the same transform the prop is drawn with.
+`KhaozEngine.TileWorld`, so a GPU-free head uses the same anchor and yaw as the prop renderer. The document's
+`LocalToWorld` matrix evaluates the rotation with correctly rounded trigonometry.
 
 `ITileMeshResolver.Resolve(archetype)` is where a game hands over its own meshes, keyed off the archetype's mesh
 reference. Returning null means "no mesh for this archetype", which the view answers with a placeholder box (one

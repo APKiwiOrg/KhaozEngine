@@ -182,4 +182,5 @@ enum class gpu_fixture_command : uint8_t {
     fail_next_descriptor_allocation,
     fail_third_image_creation,
     fail_second_buffer_creation,
+    fail_fourth_descriptor_allocation,
 };

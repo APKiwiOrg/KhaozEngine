@@ -123,10 +123,8 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
 
     internal void ApplyAnisotropy(int effective, GpuRetireQueue retire)
     {
-        if (effective == _anisotropy) return;
         ulong old = renderer.SetMaterialAnisotropy(effective);
         if (old != 0) retire.Retire(new AssetRetirement(renderer, old));
-        _anisotropy = effective;
     }
 
     ulong _gradeKey;
@@ -187,8 +185,6 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
         _gradeKey = 0;
         ColorGradeFailure = null;
     }
-
-    int _anisotropy;
 
     sealed class AssetRetirement(NativeRendererHandle owner, ulong token, ulong material = 0) : IDisposable
     {

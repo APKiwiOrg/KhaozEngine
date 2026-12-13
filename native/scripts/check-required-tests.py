@@ -139,8 +139,10 @@ P2_MATERIAL_CASES = {
     MATERIAL_CLASS + 'NormalRoughnessMatchesManagedAndGolden(fixture: "Golden3D_NormalRoughness")',
     MATERIAL_CLASS + 'GrazingGroundMatchesManaged(anisotropy: 16)',
     MATERIAL_CLASS + 'GrazingGroundMatchesManaged(anisotropy: 1)',
-    MATERIAL_CLASS + 'SharedMapsSurviveReleaseAndReload(pendingFill: True)',
-    MATERIAL_CLASS + 'SharedMapsSurviveReleaseAndReload(pendingFill: False)',
+    MATERIAL_CLASS + 'SharedMapsSurviveReleaseAndReload(source: "shared")',
+    MATERIAL_CLASS + 'SharedMapsSurviveReleaseAndReload(source: "fill")',
+    MATERIAL_CLASS + 'SharedMapsSurviveReleaseAndReload(source: "completed")',
+    MATERIAL_CLASS + 'CutoffAboveOneDiscardsOpaqueAlbedoAndItsShadow(cutoff: 1.25)',
     MATERIAL_CLASS + 'IndirectAndEmissiveMatchManaged(label: "indirect_fallback")',
     MATERIAL_CLASS + 'IndirectAndEmissiveMatchManaged(label: "indirect_combined")',
 }
@@ -567,6 +569,13 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
     "managed-gpu-render-faults": {
+        "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+        "RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(requested: 4)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            f"DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: {discard})"
+            for discard in ("False", "True")
+        ),
         *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"

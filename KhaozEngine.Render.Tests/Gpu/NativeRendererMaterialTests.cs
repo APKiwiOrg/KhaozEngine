@@ -71,11 +71,19 @@ public sealed class NativeRendererMaterialTests(ITestOutputHelper output)
     static GltfMaterialMaps GroundMaps => new(new DecodedImage([255, 255, 255, 255], 1, 1), null, null);
 
     [NativeRendererCandidateTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SharedMapsSurviveReleaseAndReload(bool pendingFill)
+    [InlineData("shared")]
+    [InlineData("fill")]
+    [InlineData("completed")]
+    public void SharedMapsSurviveReleaseAndReload(string source)
     {
         using var gpu = OpenCandidate();
+        if (source == "completed")
+        {
+            CompletedFillKeepsItsFirstPixels(gpu.GpuDevice);
+            CheckValidation(gpu.GpuDevice);
+            return;
+        }
+        bool pendingFill = source == "fill";
         var pixels = new DecodedImage([240, 64, 92, 255, 20, 90, 255, 0, 52, 32, 22, 255, 200, 150, 120, 255],
             2, 2, "shared");
         var maps = new GltfMaterialMaps(pixels, null, pixels, .5f, pixels, new(1.4f, .2f, .75f));
@@ -129,13 +137,87 @@ public sealed class NativeRendererMaterialTests(ITestOutputHelper output)
             int frame = observed++;
             CompareMaterial(native, 0, frame == 1 ? other : maps, managed.ModelForTests.MaterialAnisotropy, gpu.GpuDevice);
             if (frame == 0) CompareMaterial(native, 1, other, managed.ModelForTests.MaterialAnisotropy, gpu.GpuDevice);
-            var buffer = managed.ManagedFrameUploadBuffer(KHAOZ_RENDER_IMAGE_RIGID_INSTANCES);
-            var expected = Assert.Single(trace.Uploads, entry => ReferenceEquals(entry.Buffer, buffer)).Data!;
-            byte[] packed = new byte[expected.Length];
-            Assert.Equal(expected.Length, native.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_RIGID_INSTANCES, packed));
-            Assert.Equal(expected, packed);
+            CompareInstances(managed, native, trace);
         });
         Assert.Equal(3, observed);
+        CheckValidation(gpu.GpuDevice);
+    }
+
+    void CompletedFillKeepsItsFirstPixels(IGpuDevice device)
+    {
+        var red = new DecodedImage([255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255], 2, 2, "shared");
+        var blue = new DecodedImage([0, 0, 255, 255], 1, 1, "shared");
+        var borrower = new GltfMaterialMaps(blue, null, null, 0, blue, Vector3.One);
+        var captures = new List<byte[]>();
+        PairedRendererParity.Run(device, "material_completed", 144, 96, scene =>
+        {
+            scene.Post.UseSmoothPreset();
+            scene.Post.RenderScale = RenderScale.MatchViewport;
+            scene.Camera.Frame(Vector3.Zero, new Vector3(2, 2, 2));
+            var box = MeshPrimitives.Box();
+            var data = new SceneUploadData(box, new GltfMaterialMaps(red, null, null), null, default);
+            using var upload = scene.PrepareResourceUpload(data,
+                new NativeUploadReservation(scene.MeasureResourceUpload(data)));
+            upload.Advance(long.MaxValue);
+            device.WaitForIdle();
+            Assert.True(upload.Ready);
+            var owner = upload.Publish();
+            var mesh = scene.LoadMesh(box, borrower);
+            return frame =>
+            {
+                if (frame == 1) scene.ReleaseResource(owner);
+                if (frame == 2)
+                {
+                    scene.UnloadMesh(mesh);
+                    Assert.Equal(0, scene.ResidentMaterialTextureCount);
+                    mesh = scene.LoadMesh(box, borrower);
+                }
+                Assert.Equal(frame == 2 ? 4 : 20, scene.ResidentMaterialTextureBytes);
+                scene.Draw(mesh, Matrix4x4.Identity);
+            };
+        }, output, compareGolden: false, frames: 3, compareEveryFrame: true, captureComparison: captures.Add);
+        Assert.Equal(captures[0], captures[1]);
+        const int centre = (48 * 144 + 72) * 4;
+        Assert.True(captures[0][centre] > captures[0][centre + 2]);
+        Assert.True(captures[2][centre] < captures[2][centre + 2]);
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData(1.25f)]
+    public void CutoffAboveOneDiscardsOpaqueAlbedoAndItsShadow(float cutoff)
+    {
+        using var gpu = OpenCandidate();
+        var captures = new List<byte[]>();
+        var settings = new ShadowSettings { Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256 };
+        int observed = 0;
+        PairedRendererParity.Run(gpu.GpuDevice, "material_all_discard", 192, 128, scene =>
+        {
+            scene.Post.UseSmoothPreset();
+            scene.Post.RenderScale = RenderScale.MatchViewport;
+            scene.Post.LightDirection = AlphaCutoutShadowGpuTests.Light;
+            AlphaCutoutShadowGpuTests.FrameProbeCamera(scene.Camera);
+            var floor = scene.LoadMesh(MeshPrimitives.Tile(60f, .1f));
+            var box = MeshPrimitives.Box();
+            var white = scene.LoadTexture([255, 255, 255, 255], 1, 1);
+            var visible = scene.LoadMesh(box, new Scene3D.SurfaceMaps(white, alphaCutoff: 1));
+            var discarded = scene.LoadMesh(box, new Scene3D.SurfaceMaps(white, alphaCutoff: cutoff));
+            return frame =>
+            {
+                scene.Draw(floor, Matrix4x4.Identity);
+                if (frame < 2) scene.Draw(frame == 0 ? visible : discarded, AlphaCutoutShadowGpuTests.BoxXform);
+            };
+        }, output, compareGolden: false, frames: 3, shadows: settings, compareEveryFrame: true,
+        compareCascadeUploads: true, captureComparison: captures.Add, compareUploads: (managed, native, trace) =>
+        {
+            if (observed++ != 1) return;
+            Assert.True(native.LastShadowPassDiagnostics.Rendered);
+            var maps = new GltfMaterialMaps(new DecodedImage([255, 255, 255, 255], 1, 1), null, null, cutoff);
+            CompareMaterial(native, 1, maps, managed.ModelForTests.MaterialAnisotropy, gpu.GpuDevice);
+            byte[] packed = CompareInstances(managed, native, trace);
+            Assert.Equal(cutoff, MemoryMarshal.Read<float>(packed.AsSpan(128 + 104)));
+        });
+        Assert.NotEqual(captures[0], captures[1]);
+        Assert.Equal(captures[1], captures[2]);
         CheckValidation(gpu.GpuDevice);
     }
 
@@ -197,6 +279,16 @@ public sealed class NativeRendererMaterialTests(ITestOutputHelper output)
         });
         Assert.Equal(3, observed);
         CheckValidation(gpu.GpuDevice);
+    }
+
+    static byte[] CompareInstances(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    {
+        var buffer = managed.ManagedFrameUploadBuffer(KHAOZ_RENDER_IMAGE_RIGID_INSTANCES);
+        var expected = Assert.Single(trace.Uploads, entry => ReferenceEquals(entry.Buffer, buffer)).Data!;
+        byte[] packed = new byte[expected.Length];
+        Assert.Equal(expected.Length, native.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_RIGID_INSTANCES, packed));
+        Assert.Equal(expected, packed);
+        return packed;
     }
 
     static void CompareMaterial(Scene3D native, int run, GltfMaterialMaps maps, int anisotropy, IGpuDevice gpu)

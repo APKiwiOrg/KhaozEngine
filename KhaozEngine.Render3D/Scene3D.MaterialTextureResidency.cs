@@ -81,14 +81,16 @@ public sealed partial class Scene3D
         string? identity = image.Identity;
         if (identity is not null && _residentByIdentity.TryGetValue(identity, out ResidentTexture? resident))
         {
-            // An admitted fill can release its decoded pixels before the first convenience load creates the mirror.
-            var assets = _nativeRenderer?.Assets;
-            byte[]? pixels = assets?.TextureToken(resident.Handle.ListIndex) == 0 ? image.Rgba : null;
             CompleteFill(resident);
-            if (pixels is not null)
+            if (_nativeRenderer is { } native && native.Assets.TextureToken(resident.Handle.ListIndex) == 0)
             {
-                assets!.LoadTexture(resident.Handle.ListIndex, pixels, image.Width, image.Height, TextureMipPolicy.Full);
-                image.Source?.ReleaseAfterUpload();
+                // An admitted upload can outlive its source. A later decode at the same path can have different pixels.
+                var original = _textures[resident.Handle.ListIndex]!;
+                int residentWidth = checked((int)original.Width);
+                int residentHeight = checked((int)original.Height);
+                byte[] pixels = GpuReadback.ToRgbaMip(_gd, original, 0, 0, residentWidth, residentHeight);
+                native.Assets.LoadTexture(resident.Handle.ListIndex, pixels, residentWidth, residentHeight,
+                    TextureMipPolicy.Full);
             }
             resident.References++;
             return resident.Handle;

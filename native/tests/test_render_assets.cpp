@@ -199,6 +199,12 @@ void check_materials(const assets_fixture& scene, bool metal) {
         CHECK(invalid_material == 0);
     }
 
+    auto all_discard = material_desc;
+    all_discard.alpha_cutoff = 1.25F;
+    khaoz_render_resource_token clipped{};
+    ok(khaoz_assets_material_create(renderer, &all_discard, &clipped, nullptr));
+    ok(khaoz_assets_release(renderer, clipped, nullptr));
+
     auto mapped = material_desc;
     mapped.albedo = 0;
     mapped.normal = mapped.roughness = mapped.emissive = texture;
@@ -588,6 +594,11 @@ TEST_SUITE("RenderAssets") {
             SUBCASE("nonfinite emissive") {
                 desc.emissive_factor[2] = std::numeric_limits<float>::infinity();
                 field = KHAOZ_ASSETS_EMISSIVE_FACTOR;
+                reason = KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD;
+            }
+            SUBCASE("nonfinite cutoff") {
+                field = KHAOZ_ASSETS_ALPHA_CUTOFF;
+                desc.alpha_cutoff = std::numeric_limits<float>::infinity();
                 reason = KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD;
             }
             SUBCASE("cutoff") {

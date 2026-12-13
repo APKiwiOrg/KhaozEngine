@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D.Rendering;
 
 namespace KhaozEngine.Render3D;
@@ -7,28 +9,48 @@ namespace KhaozEngine.Render3D;
 /// <summary>Applies <see cref="RenderQuality.MaterialAnisotropy"/> at the frame boundary.</summary>
 public sealed partial class Scene3D
 {
-    // A request that failed to apply. It is held back while it stays the request, not retried every frame, and any
-    // other request clears it, the active value included, so going back to the active value and then to the failed
-    // one again retries it.
+    /// <summary>The material sampler setting in use after the last frame boundary.</summary>
+    public int EffectiveMaterialAnisotropy => _model.MaterialAnisotropy;
+
+    /// <summary>The current sampler replacement refusal, cleared when the request changes.</summary>
+    public Exception? MaterialAnisotropyFailure { get; private set; }
+
     int _failedMaterialAnisotropy;
 
-    // Called by Begin, beside the shadow layout requests, so a menu change rebuilds the material bindings before
-    // anything of the frame is recorded against the old sampler.
     void ApplyMaterialAnisotropy()
     {
         int requested = ModelRenderer.ClampMaterialAnisotropy(Post.Quality.MaterialAnisotropy);
-        if (requested != _failedMaterialAnisotropy) _failedMaterialAnisotropy = 0;
-        if (requested == _model.MaterialAnisotropy || requested == _failedMaterialAnisotropy) return;
+        if (requested == _failedMaterialAnisotropy) return;
+        _failedMaterialAnisotropy = 0;
+        MaterialAnisotropyFailure = null;
+        if (requested == EffectiveMaterialAnisotropy) return;
 
         var liveSets = new List<IGpuResourceSet>();
         CollectLiveMaterialSets(liveSets);
-        if (_model.ReplaceMaterialSampler(requested, liveSets, CommitMaterialSets) == ShadowLayoutReplacementResult.Failed)
+        try
         {
-            _failedMaterialAnisotropy = requested;
-            _shadowReconfigureLogger.Error(
-                $"Material anisotropy {requested} could not be applied. Retaining {_model.MaterialAnisotropy}.");
-            return;
+            MaterialAnisotropyFailure = _model.ReplaceMaterialSampler(requested, liveSets, CommitMaterialSets,
+                PublishMaterialSampler);
         }
-        _failedMaterialAnisotropy = 0;
+        catch (NativeRendererException failure) when (CanRetainSampler(failure))
+        {
+            MaterialAnisotropyFailure = failure;
+        }
+        if (MaterialAnisotropyFailure is null) return;
+
+        _failedMaterialAnisotropy = requested;
+        _shadowReconfigureLogger.Error(
+            $"Material anisotropy {requested} could not be applied. Retaining {EffectiveMaterialAnisotropy}.",
+            MaterialAnisotropyFailure);
     }
+
+    void PublishMaterialSampler(int requested) => _nativeRenderer?.Assets.ApplyAnisotropy(requested, _retired);
+
+    static bool CanRetainSampler(NativeRendererException failure) =>
+        failure.Reason is NativeRendererRefusal.AssetHostAllocation or NativeRendererRefusal.OutOfMemory ||
+        failure.Reason == NativeRendererRefusal.AssetGpuFailure && failure.AssetGpuReason is
+            (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_NONE or
+            (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DRIVER or
+            (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DESCRIPTOR_POOL or
+            (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE;
 }

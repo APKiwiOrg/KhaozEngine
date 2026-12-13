@@ -45,13 +45,20 @@ draw uses the rectangle set after that bind, or the full target if no rectangle 
 
 With the native renderer selected, `LoadTexture` mirrors RGBA8 textures using `TextureMipPolicy.Full`
 or `TextureMipPolicy.None`. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
-`GltfMaterialMaps`. A real map uses the effective `Post.Quality.MaterialAnisotropy` at the next
-frame boundary. Missing slots use linear sampling of white albedo, flat normal, zero roughness
+`GltfMaterialMaps`. At `Begin`, real maps adopt `Post.Quality.MaterialAnisotropy` together.
+A replacement allocation failure keeps the previous sets and logs once. Check
+`Scene3D.EffectiveMaterialAnisotropy` and `Scene3D.MaterialAnisotropyFailure` for the active
+setting and refusal. Changing the request clears the refusal, even when returning to the
+active setting. Missing slots use linear sampling of white albedo, flat normal, zero roughness
 or white emissive. A material can glow with just an emissive factor. A positive alpha cutoff
-also masks directional shadows when the mesh has an albedo map.
+also masks directional shadows when the mesh has an albedo map. A finite cutoff above one
+discards even fully opaque texels.
 
 `LoadSurfaceMaps` and the decoded material overload share one native texture per resident
-image identity within a scene. A mesh loaded from decoded maps owns its references. A mesh
+image identity within a scene. If an admitted upload created the resident texture, the first
+convenience borrower reads level zero back once to build the native mirror. This preserves
+the original dimensions and pixels if the file changed while the texture was resident.
+A mesh loaded from decoded maps owns its references. A mesh
 loaded with `SurfaceMaps` borrows its maps, so unload the mesh before releasing that bundle.
 The last reference retires the native texture through the host-aware queue.
 A mirrored mesh unload removes its packet key on the renderer's owner thread. A native unpublish

@@ -21,6 +21,7 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <set>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -137,7 +138,9 @@ bool observe_shader_modes{};
 bool hold_descriptor_allocation{};
 bool descriptor_allocation_entered{};
 bool fail_descriptor_free{};
-bool fail_descriptor_allocation{};
+unsigned descriptors_until_failure{};
+bool observe_image_uploads{};
+std::set<VkImage> uploaded_images;
 bool limit_next_pipeline_descriptors{};
 bool limit_pipeline_descriptors{};
 bool hold_compute_recording{};
@@ -603,8 +606,11 @@ VKAPI_ATTR VkResult VKAPI_CALL allocate_descriptors(VkDevice device, const VkDes
                                                     VkDescriptorSet* sets) {
     {
         std::unique_lock lock(control);
-        if (std::exchange(fail_descriptor_allocation, false))
-            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        if (descriptors_until_failure != 0) {
+            --descriptors_until_failure;
+            if (descriptors_until_failure == 0)
+                return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        }
         if (hold_descriptor_allocation) {
             descriptor_allocation_entered = true;
             changed.notify_all();
@@ -671,7 +677,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
         std::lock_guard lock(control);
         images_until_failure = 0;
         buffers_until_failure = 0;
-        fail_descriptor_allocation = false;
+        descriptors_until_failure = 0;
         if (std::exchange(fail_instance_creation, false))
             return VK_ERROR_INITIALIZATION_FAILED;
     }
@@ -861,6 +867,8 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer_to_image(VkCommandBuffer command, VkBuffe
             return;
         if (count != 0)
             setup_texture.upload(command, image);
+        if (observe_image_uploads && count != 0)
+            uploaded_images.insert(image);
     }
     find<PFN_vkCmdCopyBufferToImage>(held_device, "vkCmdCopyBufferToImage")(command, source, image, layout, count,
                                                                             regions);
@@ -870,6 +878,7 @@ VKAPI_ATTR void VKAPI_CALL destroy_image(VkDevice device, VkImage image, const V
     find<PFN_vkDestroyImage>(device, "vkDestroyImage")(device, image, allocator);
     std::lock_guard lock(control);
     setup_texture.destroy(image);
+    uploaded_images.erase(image);
 }
 
 VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDependencyInfo* dependency) {
@@ -1531,7 +1540,10 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         buffers_until_failure = 2;
         break;
     case gpu_fixture_command::fail_next_descriptor_allocation:
-        fail_descriptor_allocation = true;
+        descriptors_until_failure = 1;
+        break;
+    case gpu_fixture_command::fail_fourth_descriptor_allocation:
+        descriptors_until_failure = 4;
         break;
     case gpu_fixture_command::witness_recorded_commands:
         recorded_commands.arm(true);
@@ -1631,6 +1643,14 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         geometry_observer.armed = true;
         break;
     }
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_watch_image_uploads(uint32_t begin) {
+    std::lock_guard lock(control);
+    observe_image_uploads = begin != 0;
+    if (observe_image_uploads)
+        uploaded_images.clear();
+    return static_cast<uint32_t>(uploaded_images.size());
 }
 
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_mipmap_view_state(gpu_fixture_mipmap_state* out) {

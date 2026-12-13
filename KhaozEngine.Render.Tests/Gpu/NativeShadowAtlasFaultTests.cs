@@ -18,7 +18,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
 [Trait("VulkanFixture", "Required")]
-public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
+public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output)
 {
     private const byte LoseNextSubmit = 0;
     private const byte FailNextImageCreation = 75;

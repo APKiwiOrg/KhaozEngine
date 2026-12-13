@@ -1007,6 +1007,10 @@ material binds albedo, normal, roughness and emissive at 3, 4, 5 and 20, paired 
 6, 18, 19 and 21. The default maps are white, flat, zero and white. Binding 22 carries the finite
 linear emissive RGB and a zero fourth lane. A zero factor reuses the shared zero buffer. One
 texture token may occupy several slots. Each slot retains it until material release.
+The rigid and directional cutout shaders use the supplied finite, nonnegative alpha cutoff.
+Values above one discard even opaque texels. Each recording owns its directional cutout sets
+until it returns or unwinds. Submitted GPU commands keep the resources they reference until
+completion, so disabling shadows cannot pin the previous atlas draw's albedo textures.
 The `RIGID_MATERIALS` packed image has one 24-byte row per mesh in first-seen order.
 It contains the 16-byte material uniform, float alpha cutoff and a 32-bit mask of bindings
 different from the shared set 0 defaults, with bit `n` for binding `n`. A stale key has a zero row.

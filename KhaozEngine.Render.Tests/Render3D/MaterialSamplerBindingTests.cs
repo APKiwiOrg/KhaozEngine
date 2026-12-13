@@ -128,6 +128,8 @@ public sealed class MaterialSamplerBindingTests
         scene.Post.Quality.MaterialAnisotropy = 4;
         scene.Begin();
         factory.ThrowOnResourceSetCreate = 0;
+        var failure = Assert.IsAssignableFrom<Exception>(scene.MaterialAnisotropyFailure);
+        Assert.Equal(16, scene.EffectiveMaterialAnisotropy);
         Assert.Same(active, scene.MeshMaterialSetForTests(rigid));
         Assert.False(activeSampler.Disposed);
         FakeResourceSet provisionalSet = factory.ResourceSets[sets];
@@ -138,13 +140,17 @@ public sealed class MaterialSamplerBindingTests
 
         // Held back while it stays the request, although it would now succeed.
         scene.Begin();
+        Assert.Same(failure, scene.MaterialAnisotropyFailure);
         Assert.Same(active, scene.MeshMaterialSetForTests(rigid));
 
         // Through the active value and back to 4: retried, applied, and the replaced sampler and set retire.
         scene.Post.Quality.MaterialAnisotropy = 16;
         scene.Begin();
+        Assert.Null(scene.MaterialAnisotropyFailure);
         scene.Post.Quality.MaterialAnisotropy = 4;
         scene.Begin();
+        Assert.Equal(4, scene.EffectiveMaterialAnisotropy);
+        Assert.Null(scene.MaterialAnisotropyFailure);
         IGpuResourceSet applied = scene.MeshMaterialSetForTests(rigid)!;
         Assert.NotSame(active, applied);
         Assert.Equal(4u, ((FakeSampler)Slot(applied, "Sampler")).Description.MaximumAnisotropy);

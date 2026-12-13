@@ -232,8 +232,8 @@ void asset_store::read_grade_atlas(resource_token token, void* pixels, uint32_t 
 }
 
 resource_token asset_store::create_material(const khaoz_assets_material_desc& desc) {
-    require_field(std::isfinite(desc.alpha_cutoff) && desc.alpha_cutoff >= 0.0f && desc.alpha_cutoff <= 1.0f,
-                  KHAOZ_ASSETS_ALPHA_CUTOFF, std::bit_cast<uint32_t>(1.0f), std::bit_cast<uint32_t>(desc.alpha_cutoff));
+    require_field(std::isfinite(desc.alpha_cutoff) && desc.alpha_cutoff >= 0.0f, KHAOZ_ASSETS_ALPHA_CUTOFF, 0,
+                  std::bit_cast<uint32_t>(desc.alpha_cutoff));
 
     for (float channel : desc.emissive_factor)
         require_field(std::isfinite(channel), KHAOZ_ASSETS_EMISSIVE_FACTOR, 0, std::bit_cast<uint32_t>(channel));

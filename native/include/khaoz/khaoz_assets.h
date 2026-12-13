@@ -95,7 +95,7 @@ typedef struct khaoz_assets_material_desc {
     uint32_t size;                         /* sizeof(khaoz_assets_material_desc), in bytes. */
     uint32_t version;                      /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
     khaoz_render_resource_token albedo;    /* This renderer's texture token, or zero for white and linear sampling. */
-    float alpha_cutoff;                    /* Finite and in [0, 1]. Zero disables alpha masking. */
+    float alpha_cutoff;                    /* Finite and nonnegative. Above one discards every texel. */
     float emissive_factor[3];              /* Finite linear RGB. A zero factor uses the shared zero block. */
     khaoz_render_resource_token normal;    /* Texture token or zero for a flat tangent-space normal. */
     khaoz_render_resource_token roughness; /* Texture token or zero for zero roughness. */

@@ -408,7 +408,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 133), ("vulkan-native-renderer", 134)):
+        for suite, expected_count in (("metal-native-renderer", 135), ("vulkan-native-renderer", 136)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -433,6 +433,12 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
     def test_renderer_fault_receipt_requires_each_scenario(self):
         suite = "managed-gpu-render-faults"
         cases = [
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(requested: 4)",
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: False)",
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            "DisablingShadowsReleasesMaskedAlbedoAfterCompletion(discardRecord: True)",
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",

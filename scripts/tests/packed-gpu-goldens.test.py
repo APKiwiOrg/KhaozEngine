@@ -112,7 +112,7 @@ class PackedGoldenTests(unittest.TestCase):
         self.assertEqual("MANAGED_LOAD_IDENTITY", caught.exception.reason)
         self.assertEqual(name, caught.exception.identifiers["assembly"])
 
-    def test_compile_reference_cannot_resolve_to_a_source_output(self):
+    def compile_references(self):
         name = "KhaozEngine.Gpu.dll"
         package = "KhaozEngine.Gpu/25.0.0"
         member = f"lib/net10.0/{name}"
@@ -120,16 +120,37 @@ class PackedGoldenTests(unittest.TestCase):
         project = self.root / "Tests.csproj"
         references = self.root / "obj/Release/net10.0/packed-references.txt"
         references.parent.mkdir(parents=True)
+        cache.parent.mkdir(parents=True)
+        cache.write_bytes(b"qualified reference assembly")
         references.write_text(str(cache) + "\n")
+        compiler = references.with_name("packed-compiler-references.txt")
+        compiler.write_text(f"{cache}|{sha256(cache)}\n")
         assets = {"targets": {"net10.0": {package: {"compile": {member: {}}}}}}
-        resolved = {package: {member: {"path": str(cache)}}}
-        self.assertEqual([str(cache)], check_compile_references(project, assets, resolved))
-        source = self.root / "source" / name
+        resolved = {package: {member: {"path": str(cache), "sha256": sha256(cache)}}}
+        return cache, references, compiler, (project, assets, resolved)
+
+    def test_compile_reference_cannot_resolve_to_a_source_output(self):
+        cache, references, _, arguments = self.compile_references()
+        self.assertEqual([str(cache)], check_compile_references(*arguments)["implementations"])
+        source = self.root / "source" / cache.name
         references.write_text(str(source) + "\n")
         with self.assertRaises(CellRefusal) as caught:
-            check_compile_references(project, assets, resolved)
+            check_compile_references(*arguments)
         self.assertEqual("COMPILE_REFERENCE_ORIGIN", caught.exception.reason)
+        self.assertEqual("implementation", caught.exception.identifiers["stage"])
         self.assertEqual([str(source)], caught.exception.identifiers["unexpected"])
+
+    def test_compiler_hash_must_match_the_authenticated_reference_bytes(self):
+        cache, _, compiler, arguments = self.compile_references()
+        self.assertEqual({str(cache): sha256(cache)}, check_compile_references(*arguments)["compiler"])
+        source = self.root / cache.name
+        source.write_bytes(b"substituted reference assembly")
+        compiler.write_text(f"{cache}|{sha256(source)}\n")
+        with self.assertRaises(CellRefusal) as caught:
+            check_compile_references(*arguments)
+        self.assertEqual("COMPILE_REFERENCE_HASH", caught.exception.reason)
+        self.assertEqual(str(cache), caught.exception.identifiers["path"])
+        self.assertEqual(sha256(source), caught.exception.identifiers["actual"])
 
     def test_matched_nonrequired_failure_is_reported_but_required_failure_refuses(self):
         required = ("Render.Tests", "Golden.Required", "Golden.Required", "required")

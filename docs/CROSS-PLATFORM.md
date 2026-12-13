@@ -952,8 +952,10 @@ receipt in `windows-packed-vulkan-inputs`.
 
 The job compiles the Render golden host and test support in an isolated workspace. The engine
 dependencies, including Render3D, Gpu, both Vulkan implementations and Native, resolve from the
-qualified archives at the manifest version. The process verifies loaded engine DLL paths and
-hashes against the restored archive members. It checks the loaded native image path, hash and ABI.
+qualified archives at the manifest version. The build verifies the final C# compiler reference
+paths and hashes against the restored archive members. The test process checks the load context,
+path and hash of engine assemblies already loaded and those it loads later. It also checks the
+loaded native image path, hash and ABI.
 Only the Render tests, their test support projects and the qualification helper build from source.
 
 The managed control and C++ candidate run in separate processes under the same pinned lavapipe,

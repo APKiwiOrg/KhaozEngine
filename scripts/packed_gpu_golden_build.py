@@ -36,9 +36,14 @@ BUILD_PROPS = """<Project>
 </Project>
 """
 REFERENCE_TARGETS = """<Project>
-  <Target Name="RecordPackedGoldenReferences" AfterTargets="ResolveReferences">
+  <Target Name="RecordPackedGoldenReferences" BeforeTargets="CoreCompile">
     <WriteLinesToFile File="$(IntermediateOutputPath)packed-references.txt"
                       Lines="@(ReferencePath->'%(FullPath)')" Overwrite="true" />
+    <GetFileHash Files="@(ReferencePathWithRefAssemblies)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_PackedGoldenCompilerReferences" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)packed-compiler-references.txt"
+                      Lines="@(_PackedGoldenCompilerReferences->'%(FullPath)|%(FileHash)')" Overwrite="true" />
   </Target>
 </Project>
 """
@@ -146,20 +151,37 @@ def package_assemblies(resolved, output):
     return assemblies
 
 
+def verify_reference_paths(project, expected, paths, stage):
+    source = {name.casefold() for name in PROJECTS}
+    actual = {path for path in paths if path.name.casefold().startswith("khaozengine.")
+              and path.stem.casefold() not in source}
+    require(actual == expected.keys(), "COMPILE_REFERENCE_ORIGIN", project=str(project), stage=stage,
+            missing=sorted(map(str, expected.keys() - actual)), unexpected=sorted(map(str, actual - expected.keys())))
+    return sorted(actual)
+
+
 def check_compile_references(project, assets, resolved):
     expected = {
-        Path(resolved[package][member]["path"])
+        Path(resolved[package][member]["path"]): resolved[package][member]["sha256"]
         for package, entry in assets["targets"]["net10.0"].items()
         if package in resolved and package.casefold().startswith("khaozengine.")
         for member in entry.get("compile", {})
         if member.endswith(".dll")
     }
-    references = project.parent / "obj/Release/net10.0/packed-references.txt"
-    paths = {Path(line) for line in references.read_text(encoding="utf-8-sig").splitlines()}
-    actual = {path for path in paths if path.name.casefold().startswith("khaozengine.") and path.stem not in PROJECTS}
-    require(actual == expected, "COMPILE_REFERENCE_ORIGIN", project=str(project),
-            missing=sorted(map(str, expected - actual)), unexpected=sorted(map(str, actual - expected)))
-    return sorted(map(str, actual))
+    intermediate = project.parent / "obj/Release/net10.0"
+    references = (intermediate / "packed-references.txt").read_text(encoding="utf-8-sig").splitlines()
+    implementations = verify_reference_paths(project, expected, map(Path, references), "implementation")
+    compiler = (intermediate / "packed-compiler-references.txt").read_text(encoding="utf-8-sig").splitlines()
+    hashed = {}
+    for line in compiler:
+        path, digest = line.rsplit("|", 1)
+        hashed[Path(path)] = digest.lower()
+    compiler_paths = verify_reference_paths(project, expected, hashed, "compiler")
+    for path in compiler_paths:
+        require(hashed[path] == expected[path], "COMPILE_REFERENCE_HASH", project=str(project), path=str(path),
+                expected=expected[path], actual=hashed[path])
+    return {"implementations": list(map(str, implementations)),
+            "compiler": {str(path): hashed[path] for path in compiler_paths}}
 
 
 def build(work, feed, manifest, packages, digest, rid, fixtures, dotnet):

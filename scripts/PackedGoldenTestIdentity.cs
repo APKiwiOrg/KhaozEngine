@@ -24,14 +24,10 @@ internal static class PackedGoldenTestIdentity
         try
         {
             var contract = JsonSerializer.Deserialize<Contract>(File.ReadAllText(expected))!;
-            AppDomain.CurrentDomain.AssemblyLoad += (_, args) =>
-            {
-                Assembly assembly = args.LoadedAssembly;
-                string name = assembly.GetName().Name!;
-                if (name.StartsWith("KhaozEngine.", StringComparison.OrdinalIgnoreCase) &&
-                    (!contract.Assemblies.TryGetValue(name, out var entry) || !Matches(assembly, entry)))
-                    Refuse(output, new("MANAGED_LOAD_IDENTITY", name, assembly.Location));
-            };
+            var domain = AppDomain.CurrentDomain;
+            domain.AssemblyLoad += (_, args) => CheckEngineAssembly(args.LoadedAssembly, contract, output);
+            foreach (Assembly assembly in domain.GetAssemblies())
+                CheckEngineAssembly(assembly, contract, output);
 
             var assemblies = new Dictionary<string, LoadedAssembly>(StringComparer.OrdinalIgnoreCase);
             foreach (var (name, entry) in contract.Assemblies)
@@ -54,6 +50,14 @@ internal static class PackedGoldenTestIdentity
                 JsonSerializer.Serialize(new Failure("IDENTITY_PROBE", error.GetType().Name, error.Message)));
             throw;
         }
+    }
+
+    static void CheckEngineAssembly(Assembly assembly, Contract contract, string output)
+    {
+        string name = assembly.GetName().Name!;
+        if (name.StartsWith("KhaozEngine.", StringComparison.OrdinalIgnoreCase) &&
+            (!contract.Assemblies.TryGetValue(name, out var entry) || !Matches(assembly, entry)))
+            Refuse(output, new("MANAGED_LOAD_IDENTITY", name, assembly.Location));
     }
 
     static bool Matches(Assembly module, ExpectedAssembly entry) =>

@@ -37,6 +37,7 @@ else()
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
 set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/worldstore_abi.cpp"
     json/json_reader.cpp json/json_writer.cpp terrain/chunk_samples.cpp
     "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
@@ -83,7 +84,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_trace.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_tiles_codecs.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_codecs.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_handles.cpp")
     target_include_directories(khaoz_native_worlddata_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(khaoz_native_worlddata_tests PRIVATE
@@ -96,6 +98,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Store 17 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.TilesCodecs 7 --test-suite=tiles_codecs)
+    khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)
     foreach(fixture numbers-float.txt numbers-double.txt number-read.txt member-read.txt strings.txt
                     canonical-compact.json canonical-indented.json)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/json/${fixture}"

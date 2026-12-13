@@ -11,6 +11,7 @@ public sealed partial class Scene3D
 {
     readonly NativeSceneRenderer? _nativeRenderer;
     NativeFramePacketWriter? _managedFramePacket;
+    khaoz_render_environment_settings _preparedNativeEnvironment;
 
     /// <summary>The renderer that last attempted recording, including a native refusal, or null before recording.</summary>
     public RendererKind? LastFrameRenderer { get; private set; }
@@ -81,6 +82,7 @@ public sealed partial class Scene3D
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             CaptureNativePointClusterView());
+        _preparedNativeEnvironment = settings.Environment;
         _cameraCutRequested = false;
         _framePrepared = true;
     }
@@ -94,6 +96,7 @@ public sealed partial class Scene3D
         LastFrameRenderer = RendererKind.Native;
         failure = native.Record(commands, target, _retired);
         if (failure.Status != 0) return false;
+        NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeFrameStats(failure.RecordResults);
         return true;
     }

@@ -1,5 +1,6 @@
 #include "rigid_resources.hpp"
 
+#include "environment_images.hpp"
 #include "point_light_clusters.hpp"
 
 #include "asset_failure.hpp"
@@ -57,7 +58,7 @@ void rigid_resources::initialize() {
     constexpr std::array<uint8_t, 4> no_cut{};
     constexpr std::array<uint16_t, 4> no_caustics{0x3c00, 0x3c00, 0x3c00, 0x3c00};
     constexpr std::array<float, 1> no_shadow{1.0f};
-    constexpr std::array<std::byte, 384> no_atmosphere{};
+    constexpr std::array<std::byte, sizeof(atmosphere_uniform)> no_atmosphere{};
     constexpr std::array<std::byte, 16> no_emissive{};
     constexpr uint32_t clusters = 16u * 9u * 24u;
     constexpr uint32_t water_volume_bytes = (clusters * 33u + 4096u * 12u + 4u) * sizeof(uint32_t);
@@ -76,7 +77,7 @@ void rigid_resources::initialize() {
     const auto atmosphere_buffer =
         buffer(atmosphere, 11, static_cast<uint32_t>(no_atmosphere.size()), gfx::buffer_usage::uniform);
     gpu_.upload_buffer(atmosphere_buffer, 0, no_atmosphere);
-    image(atmosphere, 12, {192, 108, rgba16_float, render_target | sampled});
+    image(atmosphere, 12, rigid_atmosphere_resources::sky_view_desc);
     sampler(atmosphere, 13, {linear, wrap});
     image(interior_cut, 14, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{no_cut}));
     buffer(water, 15, water_volume_bytes, gfx::buffer_usage::structured_read);
@@ -108,6 +109,11 @@ gfx::buffer_handle rigid_resources::point_clusters() const {
 }
 
 gfx::sampler_handle rigid_resources::linear_sampler() const { return resources_.borrow<sampler>(linear_); }
+
+rigid_atmosphere_resources rigid_resources::atmosphere() const {
+    return {resources_.borrow<buffer>(defaults_[11]), resources_.borrow<texture>(defaults_[12]),
+            resources_.borrow<sampler>(defaults_[13])};
+}
 
 gfx::texture_handle rigid_resources::placeholder(uint32_t binding) const {
     return binding < defaults_.size() ? resources_.borrow<texture>(defaults_[binding]) : gfx::texture_handle{};

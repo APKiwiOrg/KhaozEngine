@@ -1,6 +1,7 @@
 #include "p1_recording_passes.hpp"
 
 #include "directional_shadow_pass.hpp"
+#include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
 #include "point_shadow_pass.hpp"
 #include "renderer_state.hpp"
@@ -86,6 +87,17 @@ pass_access p1_opaque::access(const pass_context& context) const {
     const bool directional = shadows_ != nullptr && has_directional_shadow(context.frame.shadow);
     const bool point = !context.frame.images.point_lights.records.empty();
     static constexpr std::array combined_shadows{directional_shadow_target.front(), point_shadow_target.front()};
+    if (context.frame.images.environment.has_atmosphere) {
+        static constexpr std::array all{combined_shadows[0], combined_shadows[1], atmosphere_sky_view_target[0]};
+        static constexpr std::array directional_fog{all[0], all[2]};
+        if (directional && point)
+            return {.reads = all, .writes = writes};
+        if (directional)
+            return {.reads = directional_fog, .writes = writes};
+        if (point)
+            return {.reads = std::span{all}.last<2>(), .writes = writes};
+        return {.reads = atmosphere_sky_view_target, .writes = writes};
+    }
     if (directional && point)
         return {.reads = combined_shadows, .writes = writes};
     if (directional)

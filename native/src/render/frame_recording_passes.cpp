@@ -2,6 +2,7 @@
 
 #include "directional_shadow_pass.hpp"
 #include "p1_recording_passes.hpp"
+#include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
 #include "p4_post_chain.hpp"
 #include "point_light_pass.hpp"
@@ -10,8 +11,12 @@
 namespace khaoz::render {
 namespace {
 
-pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass*& point_shadows) {
+pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass*& point_shadows,
+                            atmosphere_pass*& atmosphere) {
     pass_list passes;
+    auto environment = std::make_unique<atmosphere_pass>();
+    atmosphere = environment.get();
+    passes.push_back(std::move(environment));
     auto upload = std::make_unique<p1_frame_upload>();
     const auto& buffers = *upload;
     passes.push_back(std::move(upload));
@@ -27,6 +32,7 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
     passes.push_back(std::make_unique<point_light_pass>(point_shadows));
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
+    passes.push_back(std::make_unique<sky_background_pass>());
     passes.push_back(std::make_unique<p1_starfield>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<p4_post_chain>(uniforms));
@@ -39,7 +45,15 @@ pass_list production_passes(directional_shadow_pass*& shadows, point_shadow_pass
 } // namespace
 
 frame_recording::frame_recording(const khaoz_render_renderer_desc& desc)
-    : outputs_(desc), passes_(production_passes(shadows_, point_shadows_)), readers_(recorded_diagnostics_readers) {}
+    : outputs_(desc), passes_(production_passes(shadows_, point_shadows_, atmosphere_)),
+      readers_(recorded_diagnostics_readers) {}
+
+khaoz_status frame_recording::copy_diagnostics(gfx::device gpu, recorded_diagnostics_copy output,
+                                               khaoz_render_refusal& refusal) const {
+    if (diagnostics_.recorded && atmosphere_ != nullptr && atmosphere_pass::is_lut_diagnostic(output.kind))
+        return atmosphere_->copy_lut(gpu, output, refusal);
+    return diagnostics_.copy(output, refusal, readers_);
+}
 
 void frame_recording::configure_shadow_layout(renderer_state& renderer, const khaoz_render_shadow_layout& layout) {
     if (shadows_ == nullptr)

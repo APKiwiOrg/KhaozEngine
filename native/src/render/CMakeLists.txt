@@ -9,6 +9,7 @@ add_library(khaoz_render_objects OBJECT
     directional_cascade_math.cpp
     directional_shadow_casters.cpp
     directional_shadow_pass.cpp
+    environment_images.cpp
     frame_feature_admission.cpp
     frame_output_signature.cpp
     frame_packers.cpp
@@ -24,6 +25,7 @@ add_library(khaoz_render_objects OBJECT
     p1_display_lines.cpp
     p1_post_passes.cpp
     p1_world_passes.cpp
+    p4_environment_passes.cpp
     p4_output_passes.cpp
     point_caster_index.cpp
     point_cluster_grid.cpp
@@ -52,7 +54,7 @@ if(MSVC)
 else()
     set(render_packer_fp -fno-fast-math -ffp-contract=off)
 endif()
-set_source_files_properties(frame_packers.cpp rigid_packer.cpp directional_cascade_images.cpp directional_cascade_math.cpp
+set_source_files_properties(frame_packers.cpp rigid_packer.cpp environment_images.cpp directional_cascade_images.cpp directional_cascade_math.cpp
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")

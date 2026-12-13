@@ -1027,6 +1027,308 @@ internal partial struct khaoz_render_post_settings
     }
 }
 
+internal enum khaoz_render_environment_flags
+{
+    KHAOZ_RENDER_ENVIRONMENT_SKY = ((int)(1U << 0)),
+    KHAOZ_RENDER_ENVIRONMENT_ATMOSPHERE = ((int)(1U << 1)),
+    KHAOZ_RENDER_ENVIRONMENT_STYLIZED_ANCHOR = ((int)(1U << 2)),
+    KHAOZ_RENDER_ENVIRONMENT_WORLD_HORIZON = ((int)(1U << 3)),
+    KHAOZ_RENDER_ENVIRONMENT_PRIMARY_DISC = ((int)(1U << 4)),
+    KHAOZ_RENDER_ENVIRONMENT_OPPOSITE_PRIMARY = ((int)(1U << 5)),
+    KHAOZ_RENDER_ENVIRONMENT_FUSED_TRANSFORMS = ((int)(1U << 6)),
+}
+
+internal enum khaoz_render_atmosphere_key
+{
+    KHAOZ_RENDER_ATMOSPHERE_KEY_NONE = 0,
+    KHAOZ_RENDER_ATMOSPHERE_KEY_SUN = 1,
+    KHAOZ_RENDER_ATMOSPHERE_KEY_MOON = 2,
+}
+
+internal partial struct khaoz_render_sky_disc
+{
+    [NativeTypeName("float[3]")]
+    public _direction_e__FixedBuffer direction;
+
+    public float radius;
+
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    public float halo_strength;
+
+    public float halo_falloff;
+
+    [InlineArray(3)]
+    public partial struct _direction_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_atmosphere_settings
+{
+    public float planet_radius_km;
+
+    public float atmosphere_height_km;
+
+    public float world_units_per_km;
+
+    public float aerial_distance_scale;
+
+    [NativeTypeName("float[4]")]
+    public _rayleigh_e__FixedBuffer rayleigh;
+
+    [NativeTypeName("float[4]")]
+    public _mie_e__FixedBuffer mie;
+
+    [NativeTypeName("float[4]")]
+    public _ozone_e__FixedBuffer ozone;
+
+    public float ground_albedo;
+
+    public float haze_density;
+
+    public float haze_scale_height;
+
+    public float ozone_width;
+
+    public float sun_illuminance;
+
+    public float sun_radius;
+
+    [NativeTypeName("float[4]")]
+    public _floors_e__FixedBuffer floors;
+
+    [NativeTypeName("float[3]")]
+    public _night_tint_e__FixedBuffer night_tint;
+
+    public float aerial_onset_distance;
+
+    [NativeTypeName("uint32_t")]
+    public uint aerial_shadow_samples;
+
+    [InlineArray(4)]
+    public partial struct _rayleigh_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _mie_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _ozone_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _floors_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _night_tint_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_atmosphere_sample
+{
+    public float camera_height_km;
+
+    [NativeTypeName("float[3]")]
+    public _sun_direction_e__FixedBuffer sun_direction;
+
+    [NativeTypeName("float[3]")]
+    public _moon_direction_e__FixedBuffer moon_direction;
+
+    public float moon_fraction;
+
+    [NativeTypeName("float[3]")]
+    public _tint_e__FixedBuffer tint;
+
+    [NativeTypeName("uint32_t")]
+    public uint key_source;
+
+    public float sun_elevation_degrees;
+
+    public float moon_elevation_degrees;
+
+    public float key_visibility;
+
+    [NativeTypeName("float[4]")]
+    public _sun_transmission_e__FixedBuffer sun_transmission;
+
+    [NativeTypeName("float[4]")]
+    public _moon_transmission_e__FixedBuffer moon_transmission;
+
+    [NativeTypeName("float[4]")]
+    public _fog_scattering_e__FixedBuffer fog_scattering;
+
+    [NativeTypeName("float[3]")]
+    public _fog_multiple_scattering_e__FixedBuffer fog_multiple_scattering;
+
+    [NativeTypeName("float[2]")]
+    public _fog_horizon_e__FixedBuffer fog_horizon;
+
+    [NativeTypeName("float[4]")]
+    public _key_color_e__FixedBuffer key_color;
+
+    [NativeTypeName("float[4]")]
+    public _ambient_color_e__FixedBuffer ambient_color;
+
+    [NativeTypeName("float[4]")]
+    public _fill_color_e__FixedBuffer fill_color;
+
+    [NativeTypeName("float[4]")]
+    public _horizon_color_e__FixedBuffer horizon_color;
+
+    [NativeTypeName("float[27]")]
+    public _irradiance_rgb_e__FixedBuffer irradiance_rgb;
+
+    [InlineArray(3)]
+    public partial struct _sun_direction_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _moon_direction_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _tint_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _sun_transmission_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _moon_transmission_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _fog_scattering_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _fog_multiple_scattering_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _fog_horizon_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _key_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _ambient_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _fill_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _horizon_color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(27)]
+    public partial struct _irradiance_rgb_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_environment_settings
+{
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint disc_count;
+
+    [NativeTypeName("float[3]")]
+    public _sky_horizon_e__FixedBuffer sky_horizon;
+
+    [NativeTypeName("float[3]")]
+    public _sky_zenith_e__FixedBuffer sky_zenith;
+
+    [NativeTypeName("float[3]")]
+    public _sky_ground_e__FixedBuffer sky_ground;
+
+    public float horizon_softness;
+
+    [NativeTypeName("khaoz_render_sky_disc[8]")]
+    public _discs_e__FixedBuffer discs;
+
+    public khaoz_render_atmosphere_settings atmosphere;
+
+    public khaoz_render_atmosphere_sample sample;
+
+    [InlineArray(3)]
+    public partial struct _sky_horizon_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _sky_zenith_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _sky_ground_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(8)]
+    public partial struct _discs_e__FixedBuffer
+    {
+        public khaoz_render_sky_disc e0;
+    }
+}
+
 internal enum khaoz_render_quality_flags
 {
     KHAOZ_RENDER_QUALITY_FXAA = ((int)(1U << 0)),
@@ -1093,6 +1395,9 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_BLOOM_COMPOSITE = 14,
     KHAOZ_RENDER_IMAGE_PALETTE = 15,
     KHAOZ_RENDER_IMAGE_FXAA = 16,
+    KHAOZ_RENDER_IMAGE_SKY = 17,
+    KHAOZ_RENDER_IMAGE_ATMOSPHERE = 18,
+    KHAOZ_RENDER_IMAGE_ATMOSPHERE_IRRADIANCE = 19,
 }
 
 internal enum khaoz_render_diagnostic_kind
@@ -1108,6 +1413,19 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS = 9,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS = 10,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT = 11,
+    KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_COUNTS = 12,
+    KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE = 13,
+    KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING = 14,
+    KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW = 15,
+}
+
+internal partial struct khaoz_render_atmosphere_counts
+{
+    [NativeTypeName("uint32_t")]
+    public uint static_builds;
+
+    [NativeTypeName("uint32_t")]
+    public uint sky_view_draws;
 }
 
 internal partial struct khaoz_render_prepare_results
@@ -1368,4 +1686,10 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_BLOOM_WEIGHT_COUNT 9u")]
     public const uint KHAOZ_RENDER_BLOOM_WEIGHT_COUNT = 9U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_MAX_SKY_DISCS 8u")]
+    public const uint KHAOZ_RENDER_MAX_SKY_DISCS = 8U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_IRRADIANCE_COEFFICIENTS 9u")]
+    public const uint KHAOZ_RENDER_IRRADIANCE_COEFFICIENTS = 9U;
 }

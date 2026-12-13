@@ -58,7 +58,10 @@ geometry, splat and tile ground, and progressive uploads still load through thei
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
 The native frame draws opaque rigid meshes with optional albedo and directional cascaded shadows,
-and uses a solid or starfield background. `Scene3D.LastShadowPassDiagnostics` reports the directional
+and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes
+the key, ambient and fill colors at the absolute camera altitude and uses the same sky-view LUT for
+the background and rigid fog. Fog samples the directional key-shadow atlas when aerial shadow
+samples are enabled. `Scene3D.LastShadowPassDiagnostics` reports the directional
 atlas decision and workload on either renderer. HDR orders bloom, tonemap with optional display colour grade,
 palette with optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA.
 The native path supports scene MSAA and supersampling. FXAA can run after MSAA or replace an

@@ -421,7 +421,8 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
             details.renderer = renderer;
             details.device = entry.device;
             const auto status = entry.state->recording.copy_diagnostics(
-                {.destination = destination, .capacity = capacity, .kind = kind, .size = *size}, details);
+                entry.state->gpu, {.destination = destination, .capacity = capacity, .kind = kind, .size = *size},
+                details);
             if (status != KHAOZ_OK && refusal != nullptr)
                 *refusal = details;
             return status;

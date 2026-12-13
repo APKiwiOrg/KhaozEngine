@@ -30,13 +30,11 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ShadowBlob)] = Feature.BlobShadows,
         [nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness)] = Feature.Skinning,
-        [nameof(GoldenSnapshotTests.Golden3D_Sky)] = Feature.Sky,
-        [nameof(GoldenSnapshotTests.Golden3D_SkyWorldSun)] = Feature.Sky,
         [nameof(GoldenSnapshotTests.Golden3D_SplatShadow)] = Feature.Splat,
         [nameof(GoldenSnapshotTests.Golden3D_TelegraphGroundVoid)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_TelegraphModern)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved)] = Feature.TexturedBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_Water)] = Feature.Sky,
+        [nameof(GoldenSnapshotTests.Golden3D_Water)] = Feature.Water,
     };
 
     public static IEnumerable<object[]> UnportedScenes => SceneFeatures.Keys.Select(name => new object[] { name });
@@ -51,6 +49,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         Assert.Equal(golden3d.Order(StringComparer.Ordinal),
             SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes)
                 .Concat(NativeRendererOutputTests.GoldenScenes)
+                .Concat(NativeRendererAtmosphereTests.SkySnapshotScenes)
                 .Append(NativeDirectionalShadowTests.ShadowMapFixture).Order(StringComparer.Ordinal));
     }
 

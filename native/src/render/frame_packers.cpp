@@ -47,6 +47,7 @@ void packed_frame_images::pack_uniforms(const khaoz_render_frame_view& view, con
                                         khaoz_gpu_backend backend) noexcept {
     display_view_projection = project_for_backend(view.view_projection, backend);
     model = pack_model(view, post, display_view_projection);
+    model[251] = static_cast<float>(environment.has_atmosphere);
 
     const auto width = static_cast<float>(view.internal_width);
     const auto height = static_cast<float>(view.internal_height);
@@ -127,7 +128,7 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
         bytes = std::as_bytes(point_lights.clusters.image());
         return true;
     default:
-        return filters.image(kind, bytes);
+        return environment.image(kind, bytes) || filters.image(kind, bytes);
     }
 }
 

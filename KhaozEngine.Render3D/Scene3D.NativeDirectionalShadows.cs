@@ -29,7 +29,8 @@ public sealed partial class Scene3D
         return replaced ? ShadowLayoutReplacementResult.Replaced : ShadowLayoutReplacementResult.Failed;
     }
 
-    NativeFrameSettings CaptureNativeFrameSettings(AntiAliasing aa, bool mipDownsample, ulong lookKey)
+    NativeFrameSettings CaptureNativeFrameSettings(AntiAliasing aa, bool mipDownsample, ulong lookKey,
+        in khaoz_render_environment_settings environment)
     {
         var shadows = Post.Quality.Shadows;
         var pointShadow = CaptureNativePointShadows(shadows.PointShadows);
@@ -38,7 +39,8 @@ public sealed partial class Scene3D
             WriteCaptureDomain(ref domain, capture);
 
         if (shadows.Mode == ShadowMode.Off)
-            return new(Post, aa, mipDownsample, shadowCapture: in domain, gradeLookKey: lookKey, pointShadow: in pointShadow);
+            return new(Post, aa, mipDownsample, shadowCapture: in domain, gradeLookKey: lookKey,
+                pointShadow: in pointShadow, environment: in environment);
         var layout = _nativeRenderer is null
             ? new ShadowLayoutRequest(_model.ShadowMap.Resolution, _model.ShadowMap.CascadeCount)
             : NativeShadowLayout;
@@ -74,7 +76,7 @@ public sealed partial class Scene3D
             ? ShadowLightHold.AngleBetween(_heldLightDir, live)
             : float.PositiveInfinity;
         NativeShadowMath.Write(ref shadow, _currentFrameView.ViewProjection, direction, holdAngle);
-        return new(Post, aa, mipDownsample, in shadow, in domain, lookKey, in pointShadow);
+        return new(Post, aa, mipDownsample, in shadow, in domain, lookKey, in pointShadow, in environment);
     }
 
     static void WriteCaptureDomain(ref khaoz_render_shadow_capture domain, ShadowCaptureDomain capture)

@@ -800,6 +800,16 @@ receiver settings. The per-light request fields stay in kind 12. A request with 
 implies feature 17. Supply the managed 90 degree perspective scale in kind 15 for byte-identical face
 matrices across runtimes.
 
+Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
+The physical atmosphere record carries transport settings and the producer's sample at absolute
+camera altitude, including the resolved sun and moon, transmission, opacity, fog and lighting.
+The producer evaluates this sample with the managed math before prepare. Native packs the
+384-byte atmosphere and 608-byte sky uniforms and applies the sampled key, ambient and fill before
+recording shadows and rigid shading. The packet includes nine RGB irradiance coefficients for
+directional indirect lighting.
+The atmosphere diagnostics report cumulative static rebuild and sky-view draw counts.
+After submitting the frame, a caller can copy initialized LUTs as packed RGBA16F rows.
+
 Render3D writes into a pinned arena that grows at frame boundaries. Prepare returns the rigid
 record count and an FNV-1a digest of the blocks in table order. For each block, the digest hashes
 the 32-bit little-endian kind and byte size followed by the payload. Offsets, gaps and revisions
@@ -819,8 +829,10 @@ between the live sun and the direction reported by the last successful direction
 Positive infinity selects immediate adoption when there is no held direction. Render3D computes
 the split depths and angle with the same routines as the managed renderer. The
 opaque pass clears the scene attachments and draws rigid instances that sample the atlas while
-writing the scene's single-sample or multisample attachments. MSAA resolves raster depth color
-and normals before the optional far-depth starfield, then resolves scene color after the last
+writing the scene's single-sample or multisample attachments. Atmosphere records its LUTs before
+the directional atlas. It rebuilds transmittance and multiple scattering when the physical
+settings change and draws sky-view on every enabled recording. MSAA resolves raster depth color
+and normals before the far-depth background draw, then resolves scene color after the last
 scene color writer. Each resolve allows its
 multisampled color source to be discarded after the last use. Hardware depth stays
 multisampled. Post filters follow the [renderer support contract](../KhaozEngine.Render3D/README.md#renderer-selection).

@@ -329,10 +329,12 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
     frame.shadow = shadow;
     frame.shadow_capture = shadow_capture;
     frame.point_shadow = point_shadow;
+    frame.environment = environment;
     frame.results = results;
     frame.required_features = required_features;
     frame.images.filters.pack(view, post, quality, palette);
-    frame.images.pack_uniforms(view, post, backend);
+    frame.images.environment.pack(view, environment, frame.post);
+    frame.images.pack_uniforms(view, frame.post, backend);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.rigid.pack(rigid, view, cutoff,

@@ -54,11 +54,18 @@ constexpr std::array frame_feature_rules{
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKY,
         .implied_by =
-            [](const prepared_frame& frame) noexcept { return frame.post.background == KHAOZ_RENDER_BACKGROUND_SKY; }},
+            [](const prepared_frame& frame) noexcept { return frame.post.background == KHAOZ_RENDER_BACKGROUND_SKY; },
+        .producer = "sky.background",
+        .available_for = [](const prepared_frame& frame) noexcept { return frame.images.environment.has_sky; }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_ATMOSPHERE,
                        .implied_by =
                            [](const prepared_frame& frame) noexcept {
                                return frame.post.background == KHAOZ_RENDER_BACKGROUND_ATMOSPHERE;
+                           },
+                       .producer = "sky.transmittance, sky.multi-scattering and sky.sky-view",
+                       .available_for =
+                           [](const prepared_frame& frame) noexcept {
+                               return frame.images.environment.has_atmosphere && frame.images.environment.has_sky;
                            }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_LDR,

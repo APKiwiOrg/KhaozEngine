@@ -5,6 +5,7 @@
 namespace khaoz::render {
 
 class directional_shadow_pass;
+class atmosphere_pass;
 class point_shadow_pass;
 struct point_shadow_atlas;
 
@@ -20,9 +21,8 @@ class frame_recording {
     khaoz_render_point_shadow_layout configure_point_shadows(renderer_state& renderer,
                                                              const khaoz_render_point_shadow_settings& settings);
     [[nodiscard]] const point_shadow_atlas* point_atlas(bool transient) const noexcept;
-    khaoz_status copy_diagnostics(recorded_diagnostics_copy output, khaoz_render_refusal& refusal) const noexcept {
-        return diagnostics_.copy(output, refusal, readers_);
-    }
+    khaoz_status copy_diagnostics(gfx::device gpu, recorded_diagnostics_copy output,
+                                  khaoz_render_refusal& refusal) const;
     void abandon() noexcept;
 
   private:
@@ -30,6 +30,7 @@ class frame_recording {
     frame_pipeline_cache pipelines_;
     frame_target_cache targets_;
     directional_shadow_pass* shadows_{};
+    atmosphere_pass* atmosphere_{};
     point_shadow_pass* point_shadows_{};
     pass_list passes_;
     std::vector<recorded_diagnostic_reader> readers_;

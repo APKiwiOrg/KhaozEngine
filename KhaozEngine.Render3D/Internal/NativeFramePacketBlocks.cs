@@ -79,6 +79,9 @@ internal sealed unsafe class NativeFramePacketBlocks
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.PointShadow),
             revision: static (NativeFramePacketBlocks state, in Inputs input) => state._pointShadowRevision.For(in input.Settings.PointShadow),
             present: static (in Inputs input) => input.Settings.PointShadow.enabled != 0),
+        Block.Of<khaoz_render_environment_settings>(KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.Environment),
+            present: static (in Inputs input) => input.Settings.Environment.flags != 0),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

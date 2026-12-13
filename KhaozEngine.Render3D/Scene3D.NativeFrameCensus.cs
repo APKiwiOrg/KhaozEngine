@@ -26,7 +26,8 @@ public sealed partial class Scene3D
         }
         ulong lookKey = look is null ? 0 : _packetGradeRevision;
         _nativeRenderer?.Assets.PrepareGradeLook(lookKey, look, _retired);
-        return (CaptureNativeFrameSettings(aa, mipDownsample, lookKey), features);
+        var environment = NativeEnvironmentPacket.Capture(Post, ToRender(ActiveCamera.Eye).Y + _frameOrigin.Y);
+        return (CaptureNativeFrameSettings(aa, mipDownsample, lookKey, in environment), features);
     }
 
     void AddPostFeatures(ref NativeFrameFeatures features, AntiAliasing aa, bool mipDownsample)

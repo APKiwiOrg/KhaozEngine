@@ -469,6 +469,90 @@ typedef struct khaoz_render_post_settings {
     uint32_t reserved;
 } khaoz_render_post_settings;
 
+#define KHAOZ_RENDER_MAX_SKY_DISCS 8u
+#define KHAOZ_RENDER_IRRADIANCE_COEFFICIENTS 9u
+
+enum khaoz_render_environment_flags {
+    KHAOZ_RENDER_ENVIRONMENT_SKY = 1u << 0u,
+    KHAOZ_RENDER_ENVIRONMENT_ATMOSPHERE = 1u << 1u,
+    KHAOZ_RENDER_ENVIRONMENT_STYLIZED_ANCHOR = 1u << 2u,
+    KHAOZ_RENDER_ENVIRONMENT_WORLD_HORIZON = 1u << 3u,
+    KHAOZ_RENDER_ENVIRONMENT_PRIMARY_DISC = 1u << 4u,
+    KHAOZ_RENDER_ENVIRONMENT_OPPOSITE_PRIMARY = 1u << 5u,
+    KHAOZ_RENDER_ENVIRONMENT_FUSED_TRANSFORMS = 1u << 6u
+};
+
+enum khaoz_render_atmosphere_key {
+    KHAOZ_RENDER_ATMOSPHERE_KEY_NONE = 0,
+    KHAOZ_RENDER_ATMOSPHERE_KEY_SUN = 1,
+    KHAOZ_RENDER_ATMOSPHERE_KEY_MOON = 2
+};
+
+/* Raw direction and radius, RGBA, and halo strength and falloff. */
+typedef struct khaoz_render_sky_disc {
+    float direction[3];
+    float radius;
+    float color[4];
+    float halo_strength;
+    float halo_falloff;
+} khaoz_render_sky_disc;
+
+typedef struct khaoz_render_atmosphere_settings {
+    float planet_radius_km;
+    float atmosphere_height_km;
+    float world_units_per_km;
+    float aerial_distance_scale;
+    float rayleigh[4]; /* RGB per km, scale height. */
+    float mie[4];      /* Scattering, extinction, scale height, anisotropy. */
+    float ozone[4];    /* RGB per km, centre height. */
+    float ground_albedo;
+    float haze_density;
+    float haze_scale_height;
+    float ozone_width;
+    float sun_illuminance;
+    float sun_radius;
+    float floors[4]; /* Ambient scale, fill scale, night ambient floor, night sky floor. */
+    float night_tint[3];
+    float aerial_onset_distance;
+    uint32_t aerial_shadow_samples;
+} khaoz_render_atmosphere_settings;
+
+/* The producer evaluates CPU atmosphere transport and the celestial frame with its managed math. */
+typedef struct khaoz_render_atmosphere_sample {
+    float camera_height_km;
+    float sun_direction[3];
+    float moon_direction[3];
+    float moon_fraction;
+    float tint[3];
+    uint32_t key_source;
+    float sun_elevation_degrees;
+    float moon_elevation_degrees;
+    float key_visibility;
+    float sun_transmission[4];  /* RGB and disc opacity. */
+    float moon_transmission[4]; /* RGB and disc opacity. */
+    float fog_scattering[4];    /* Rayleigh RGB and Mie. */
+    float fog_multiple_scattering[3];
+    float fog_horizon[2]; /* Sine and cosine. */
+    float key_color[4];
+    float ambient_color[4];
+    float fill_color[4]; /* Effective fill for the selected indirect mode. */
+    float horizon_color[4];
+    float irradiance_rgb[KHAOZ_RENDER_IRRADIANCE_COEFFICIENTS * 3u]; /* Coefficients in basis order. */
+} khaoz_render_atmosphere_sample;
+
+/* The primary disc is row zero when flagged. Subsequent visible extras retain list order. */
+typedef struct khaoz_render_environment_settings {
+    uint32_t flags;
+    uint32_t disc_count;
+    float sky_horizon[3];
+    float sky_zenith[3];
+    float sky_ground[3];
+    float horizon_softness;
+    khaoz_render_sky_disc discs[KHAOZ_RENDER_MAX_SKY_DISCS];
+    khaoz_render_atmosphere_settings atmosphere;
+    khaoz_render_atmosphere_sample sample;
+} khaoz_render_environment_settings;
+
 enum khaoz_render_quality_flags {
     KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
     KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE = 1u << 1u
@@ -509,7 +593,10 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_BLOOM_VERTICAL = 13,
     KHAOZ_RENDER_IMAGE_BLOOM_COMPOSITE = 14,
     KHAOZ_RENDER_IMAGE_PALETTE = 15,
-    KHAOZ_RENDER_IMAGE_FXAA = 16
+    KHAOZ_RENDER_IMAGE_FXAA = 16,
+    KHAOZ_RENDER_IMAGE_SKY = 17,
+    KHAOZ_RENDER_IMAGE_ATMOSPHERE = 18,
+    KHAOZ_RENDER_IMAGE_ATMOSPHERE_IRRADIANCE = 19
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -524,8 +611,17 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES = 8,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS = 9,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS = 10,
-    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT = 11
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT = 11,
+    KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_COUNTS = 12,
+    KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE = 13,
+    KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_MULTIPLE_SCATTERING = 14,
+    KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_SKY_VIEW = 15
 };
+
+typedef struct khaoz_render_atmosphere_counts {
+    uint32_t static_builds;
+    uint32_t sky_view_draws;
+} khaoz_render_atmosphere_counts;
 
 typedef struct khaoz_render_prepare_results {
     uint64_t packet_digest;
@@ -696,6 +792,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_
 
 /* Copies diagnostics from the last successful record on the renderer's creating thread. */
 /* Pass a null destination with zero capacity to query the size. An absent payload has size zero. */
+/* Atmosphere LUTs return packed RGBA16F rows. Submit the recorded list before requesting the texels. */
 /* FRAME_NOT_RECORDED takes precedence over RECORDED_DIAGNOSTICS_KIND. Both leave size zero. */
 /* These and RECORDED_DIAGNOSTICS_CAPACITY set renderer, device and the requested kind in descriptor_value. */
 /* A capacity refusal returns the required size and sets expected and actual to required and supplied bytes. */

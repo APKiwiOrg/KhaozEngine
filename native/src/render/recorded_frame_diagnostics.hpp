@@ -32,6 +32,7 @@ struct recorded_diagnostics_copy {
 struct recorded_frame_diagnostics {
     bool recorded{};
     uint32_t scene_raster_samples{};
+    khaoz_render_atmosphere_counts atmosphere_counts{};
     std::optional<khaoz_render_grade_failure> grade_failure;
 
     void publish(uint32_t kind, std::span<const std::byte> bytes);
@@ -48,6 +49,10 @@ constexpr recorded_diagnostic_reader read_recorded_diagnostic{
     Kind, [](const recorded_frame_diagnostics& diagnostics) noexcept { return diagnostics.payload(Kind); }};
 
 inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diagnostics_readers{
+    {KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_COUNTS,
+     [](const recorded_frame_diagnostics& diagnostics) noexcept {
+         return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.atmosphere_counts, 1})};
+     }},
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL>,

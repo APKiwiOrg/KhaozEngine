@@ -256,6 +256,7 @@ namespace KhaozEngine.Render3D
                     PrepareGpuSkinnedPointCasters(cl);
             }
             int draws = RenderPointShadowSlots(cl);
+            _pointShadows!.CompleteLayoutWrite();
             foreach (int index in _pointRebuilds)
             {
                 cache.MarkClean(_pointRequests[index].Slot, frame);

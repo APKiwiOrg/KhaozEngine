@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -56,9 +57,12 @@ point_shadow_face_ring::storage::storage(gfx::device gpu, gfx::layout_handle lay
     : faces(count), buffer(gpu.create_buffer(count * face_bytes, gfx::buffer_usage::uniform)),
       set(gpu.create_set(layout, std::array{gfx::resource_binding{buffer.borrow().id(), 0, face_bytes}})) {}
 
-point_shadow_face_ring::point_shadow_face_ring(gfx::device gpu, gfx::layout_handle layout)
+point_shadow_face_ring::point_shadow_face_ring(gfx::device gpu, gfx::layout_handle layout, uint32_t base_rows)
     : gpu_(gpu), layout_(layout), storage_(std::make_unique<storage>(gpu, layout, point_shadow_faces)),
-      previous_(point_shadow_faces), image_(point_shadow_faces) {}
+      previous_(point_shadow_faces), image_(point_shadow_faces) {
+    // Begin precedes submission. Every base row can also need a transient row on the first write.
+    layout_capacity_ = allocate(growth_for(std::size_t{base_rows} * 2));
+}
 
 uint32_t point_shadow_face_ring::growth_for(std::size_t rows) const {
     constexpr std::size_t capacity_limit = std::numeric_limits<uint32_t>::max() / face_bytes;
@@ -70,23 +74,38 @@ uint32_t point_shadow_face_ring::growth_for(std::size_t rows) const {
     return static_cast<uint32_t>(std::max(count, std::min(capacity_limit, std::size_t{storage_->faces} * 2)));
 }
 
-void point_shadow_face_ring::reserve_transient_rows(uint32_t rows) { reserve(std::size_t{rows} * 2); }
+std::unique_ptr<point_shadow_face_ring::storage> point_shadow_face_ring::allocate(uint32_t faces) {
+    image_.reserve(faces);
+    previous_.reserve(faces);
+    return std::make_unique<storage>(gpu_, layout_, faces);
+}
 
-void point_shadow_face_ring::reserve(std::size_t rows) {
-    const auto grown = growth_for(rows);
-    if (grown == storage_->faces || (reserved_ && reserved_->faces == grown))
-        return;
-    auto replacement = std::make_unique<storage>(gpu_, layout_, grown);
-    image_.reserve(grown);
-    previous_.reserve(grown);
-    reserved_ = std::move(replacement);
+void point_shadow_face_ring::reserve_transient_rows(uint32_t rows) {
+    const auto grown = growth_for(std::size_t{rows} * 2);
+    if (grown != storage_->faces && (!reserved_ || reserved_->faces != grown))
+        pending_ = allocate(grown);
+}
+
+void point_shadow_face_ring::commit_layout() noexcept {
+    if (pending_)
+        reserved_ = std::move(pending_);
+    first_write_ = true;
 }
 
 void point_shadow_face_ring::ensure(std::size_t rows) {
-    if (growth_for(rows) == storage_->faces)
+    const auto grown = growth_for(rows);
+    if (grown == storage_->faces)
         return;
-    reserve(rows);
-    storage_ = std::move(reserved_);
+    storage_ = reserved_ && reserved_->faces == grown ? std::move(reserved_) : allocate(grown);
+    reserved_.reset();
+}
+
+bool point_shadow_face_ring::use_layout_capacity(uint32_t rows) noexcept {
+    if (!first_write_ || !layout_capacity_ || rows > layout_capacity_->faces / point_shadow_faces)
+        return false;
+    storage_ = std::move(layout_capacity_);
+    reserved_.reset();
+    return true;
 }
 
 std::span<point_face_image> point_shadow_face_ring::prepare() {
@@ -96,12 +115,12 @@ std::span<point_face_image> point_shadow_face_ring::prepare() {
 }
 
 void point_shadow_face_ring::abandon() noexcept {
-    if (reserved_) {
-        reserved_->set.abandon();
-        reserved_->buffer.abandon();
+    for (auto* item : {pending_.get(), reserved_.get(), layout_capacity_.get(), storage_.get()}) {
+        if (item == nullptr)
+            continue;
+        item->set.abandon();
+        item->buffer.abandon();
     }
-    storage_->set.abandon();
-    storage_->buffer.abandon();
 }
 
 } // namespace khaoz::render

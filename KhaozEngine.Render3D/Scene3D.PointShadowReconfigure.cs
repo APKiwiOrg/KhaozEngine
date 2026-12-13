@@ -36,13 +36,7 @@ namespace KhaozEngine.Render3D
         bool _pointShadowLayoutPending;
         int _pointShadowStaticRequests;
 
-        // The layout the device refused, LATCHED. An allocation refusal is not transient: retrying it every frame
-        // costs two texture allocations, seven pipelines and a stall a frame, forever, for the same answer. Cleared
-        // the moment a DIFFERENT layout is asked for, so a game that steps down to a smaller one is attempted.
-        PointShadowLayout? _failedPointShadowLayout;
-        bool _pointShadowFailureLogged;
-        PointShadowLayout? _failedPointShadowTransientLayout;
-        bool _pointShadowTransientFailureLogged;
+        PointShadowAtlasPair? _failedPointShadowLayout;
         int _pointShadowTransientDemandRows;
 
         PointShadowResolution _resolvedPointShadows;
@@ -125,38 +119,31 @@ namespace KhaozEngine.Render3D
                 return;
             }
 
-            PointShadowLayout wanted = ResolvePointShadowLayout(settings, _pointShadowStaticRequests);
-            if (_failedPointShadowLayout is { } failed && failed != wanted)
+            if (_pointShadowAtlas is null && !_pointShadowLayoutPending)
             {
-                // A different layout is a different question, so the refusal stops standing in its way.
-                _failedPointShadowLayout = null;
-                _pointShadowFailureLogged = false;
-            }
-
-            if (_pointShadowAtlas is { } live)
-            {
-                if (live.MatchesLayout(wanted.FaceResolution, wanted.Rows))
-                {
-                    ApplyCompatiblePointShadowTransientLayout(live, transientDemand);
-                    return;
-                }
-            }
-            else if (!_pointShadowLayoutPending)
-            {
-                // Nothing has asked for a map yet, so there is nothing to allocate. This is the branch a game
-                // that never uses point shadows takes on every frame it ever renders.
                 PublishResolvedPointShadows(false, false, null);
                 return;
             }
 
-            if (_failedPointShadowLayout is not null) return;   // already answered, and the answer was no
+            PointShadowLayout layout = ResolvePointShadowLayout(settings, _pointShadowStaticRequests);
+            bool replaceBase = _pointShadowAtlas?.MatchesLayout(layout.FaceResolution, layout.Rows) != true;
+            int transientRows = replaceBase && transientDemand == 0
+                ? 0 : Math.Min(layout.Rows, Math.Max(PointShadowTransientRows, transientDemand));
+            var wanted = new PointShadowAtlasPair(layout, transientRows);
+            if (_failedPointShadowLayout == wanted) return;
+            _failedPointShadowLayout = null;
+            if (!replaceBase && transientRows == PointShadowTransientRows)
+            {
+                PublishResolvedPointShadows(true, false, null);
+                return;
+            }
             if (_pointShadowStaticRequests > PointShadowSettings.MaxLights)
             {
                 FailPointShadowLayout(wanted, $"{_pointShadowStaticRequests} static requests exceed the supported "
                     + $"{PointShadowSettings.MaxLights} rows");
                 return;
             }
-            AttemptPointShadowLayout(wanted, transientDemand);
+            AttemptPointShadowLayout(wanted, replaceBase);
         }
 
         static PointShadowLayout ResolvePointShadowLayout(PointShadowSettings settings, int staticRequests)
@@ -169,78 +156,9 @@ namespace KhaozEngine.Render3D
             return new PointShadowLayout(settings.ResolveFaceResolution(rows), rows);
         }
 
-        static int ResolveTransientRowsForBaseReplacement(int liveTransientRows, int demandRows, int newBaseRows)
-        {
-            if (demandRows <= 0) return 0;
-            return Math.Min(newBaseRows, Math.Max(liveTransientRows, demandRows));
-        }
-
-        void ClearTransientRefusalForChangedDemand(PointShadowLayout requested)
-        {
-            if (_failedPointShadowTransientLayout is not { } failed || failed == requested) return;
-            _failedPointShadowTransientLayout = null;
-            _pointShadowTransientFailureLogged = false;
-        }
-
-        void ApplyCompatiblePointShadowTransientLayout(PointShadowAtlas baseAtlas, int demandRows)
-        {
-            int targetRows = Math.Min(baseAtlas.Rows, Math.Max(0, demandRows));
-            var requested = new PointShadowLayout(baseAtlas.FaceResolution, targetRows);
-            ClearTransientRefusalForChangedDemand(requested);
-            if (targetRows <= PointShadowTransientRows)
-            {
-                PublishResolvedPointShadows(true, false, null);
-                return;
-            }
-            if (_failedPointShadowTransientLayout == requested)
-            {
-                PublishResolvedPointShadows(true, true, TransientRefusalReason(requested));
-                return;
-            }
-
-            PointShadowAtlas? candidate = PointShadowAtlas.TryCreate(_gd, requested.FaceResolution, targetRows);
-            if (candidate is null)
-            {
-                FailPointShadowTransientLayout(requested);
-                return;
-            }
-            PointShadowRenderer renderer = _pointShadows!;
-            if (!renderer.TryReserveTransientFaces(requested.Rows))
-            {
-                using (var rollback = new ResourceConstruction(_gd.WaitForIdle))
-                    rollback.Own(candidate);
-                FailPointShadowTransientLayout(requested);
-                return;
-            }
-            if (BindPointShadowAtlasesToReceivers(baseAtlas.Texture, candidate.Texture) == PointShadowBindResult.Failed)
-            {
-                renderer.DiscardReservedFaces();
-                _model.ForgetPointShadowBindFailure(candidate.Texture);
-                using (var rollback = new ResourceConstruction(_gd.WaitForIdle))
-                    rollback.Own(candidate);
-                FailPointShadowTransientLayout(requested);
-                return;
-            }
-
-            _retired.Retire(_pointShadowTransientAtlas);
-            _pointShadowTransientAtlas = candidate;
-            renderer.ClearFaceGrowthRefusal();
-            PublishResolvedPointShadows(true, false, null);
-        }
-
-        static string TransientRefusalReason(PointShadowLayout requested) =>
-            $"transient point-shadow atlas at {requested.FaceResolution} by {requested.Rows} refused. "
-            + "Retaining the live compatible atlas or its white default.";
-
-        void FailPointShadowTransientLayout(PointShadowLayout requested)
-        {
-            _failedPointShadowTransientLayout = requested;
-            string reason = TransientRefusalReason(requested);
-            PublishResolvedPointShadows(true, true, reason);
-            if (_pointShadowTransientFailureLogged) return;
-            _pointShadowTransientFailureLogged = true;
-            _shadowReconfigureLogger.Error(reason);
-        }
+        static string TransientRefusalReason(PointShadowLayout requested, string cause) =>
+            $"transient point-shadow atlas at {requested.FaceResolution} by {requested.Rows} refused ({cause}). "
+            + "Retaining the live atlas pair or its white defaults.";
 
         void PublishResolvedPointShadows(bool enabled, bool degraded, string? reason)
         {
@@ -249,84 +167,74 @@ namespace KhaozEngine.Render3D
                 _pointShadowTransientAtlas?.ByteSize ?? 0L);
         }
 
-        /// <summary>Bring up <paramref name="wanted"/> and put every receiver on it. Either the whole thing lands
-        /// or nothing does.
-        /// <para>
-        /// THE ORDER IS THE SAFETY PROPERTY, and it is the cascade replacement's order
-        /// (<c>ModelRenderer.ShadowLayoutReplacement.cs</c>): build the new pair, bind the receivers to it, and
-        /// only then retire the old one. So both ways this can fail leave the previous atlas allocated, bound and
-        /// shadowing, which is what the design promises. Retiring first made that promise true for an allocation
-        /// refusal only: a bind that then failed had nothing left to fall back to, and every receiver set (and the
-        /// renderer's own handle, which the next cascade reconfigure copies into fresh sets) was naming a freed
-        /// texture.
-        /// </para></summary>
-        void AttemptPointShadowLayout(PointShadowLayout wanted, int transientDemand)
+        void AttemptPointShadowLayout(PointShadowAtlasPair wanted, bool replaceBase)
         {
-            if (BuildPointShadowReplacement(wanted.FaceResolution, wanted.Rows) is not { } replacement)
+            var layout = wanted.Base;
+            using var rollback = new ResourceConstruction(_gd.WaitForIdle);
+            PointShadowReplacement? replacement = null;
+            if (replaceBase)
             {
-                // The previous atlas is untouched by a refusal, so a scene that was already shadowing carries on
-                // shadowing at the layout it had.
-                FailPointShadowLayout(wanted, "the device refused the atlas or its pass");
-                return;
+                replacement = BuildPointShadowReplacement(layout.FaceResolution, layout.Rows);
+                if (replacement is null)
+                {
+                    FailPointShadowLayout(wanted, "the device refused the atlas or its pass");
+                    return;
+                }
+                rollback.Own(replacement.Atlas);
+                rollback.Own(replacement.Renderer);
             }
 
-            int transientRows = ResolveTransientRowsForBaseReplacement(
-                PointShadowTransientRows, transientDemand, wanted.Rows);
-            var transientShape = new PointShadowLayout(wanted.FaceResolution, transientRows);
-            ClearTransientRefusalForChangedDemand(transientShape);
-            bool transientRefused = false;
-            if (transientRows > 0)
+            var atlas = replacement?.Atlas ?? _pointShadowAtlas!;
+            var renderer = replacement?.Renderer ?? _pointShadows!;
+            PointShadowAtlas? transient = null;
+            if (wanted.TransientRows > 0)
             {
-                if (_failedPointShadowTransientLayout == transientShape)
-                    transientRefused = true;
-                else
+                transient = PointShadowAtlas.TryCreate(_gd, layout.FaceResolution, wanted.TransientRows);
+                if (transient is null)
                 {
-                    replacement.TransientAtlas = PointShadowAtlas.TryCreate(_gd, wanted.FaceResolution, transientRows);
-                    transientRefused = replacement.TransientAtlas is null;
+                    FailPointShadowLayout(wanted, "the device refused the atlas", transient: true);
+                    return;
+                }
+                rollback.Own(transient);
+                if (!renderer.TryReserveTransientFaces(wanted.TransientRows))
+                {
+                    FailPointShadowLayout(wanted, "the device refused face storage", transient: true);
+                    return;
                 }
             }
 
-            if (replacement.TransientAtlas is not null
-                && !replacement.Renderer.TryReserveTransientFaces(transientRows))
+            if (BindPointShadowAtlasesToReceivers(atlas.Texture, transient?.Texture) == PointShadowBindResult.Failed)
             {
-                replacement.Discard(_gd.WaitForIdle);
-                FailPointShadowLayout(wanted, "the device refused the atlas or its pass");
+                renderer.DiscardPendingFaces();
+                if (replacement is not null) _model.ForgetPointShadowBindFailure(atlas.Texture);
+                if (transient is not null) _model.ForgetPointShadowBindFailure(transient.Texture);
+                FailPointShadowLayout(wanted, "the receiver sets could not be rebuilt against the atlas",
+                    transient: !replaceBase);
                 return;
             }
 
-            if (BindPointShadowAtlasesToReceivers(
-                    replacement.Atlas.Texture, replacement.TransientAtlas?.Texture) == PointShadowBindResult.Failed)
+            rollback.Commit();
+            renderer.CommitFaceLayout();
+            if (replacement is not null)
             {
-                // Nothing may sample an atlas the receivers are not bound to, so the one just built goes back
-                // whole and the live one keeps its place: still allocated, still bound, still drawing the rows
-                // the slot cache is holding. The renderer's failure latch is dropped with the texture it names,
-                // because a freed atlas cannot be asked for again and the latch that stops THIS layout being
-                // retried is the scene's own, below.
-                _model.ForgetPointShadowBindFailure(replacement.Atlas.Texture);
-                if (replacement.TransientAtlas is { } rejectedTransient)
-                    _model.ForgetPointShadowBindFailure(rejectedTransient.Texture);
-                replacement.Discard(_gd.WaitForIdle);
-                FailPointShadowLayout(wanted, "the receiver sets could not be rebuilt against the atlas");
-                return;
+                replacement.TransientAtlas = transient;
+                CommitPointShadowReplacement(replacement);
             }
-
-            CommitPointShadowReplacement(replacement);
-            AdoptPointShadowSlotCache(wanted.Rows);
-            if (transientRefused) FailPointShadowTransientLayout(transientShape);
-            else PublishResolvedPointShadows(true, false, null);
+            else
+            {
+                _retired.Retire(_pointShadowTransientAtlas);
+                _pointShadowTransientAtlas = transient;
+            }
+            PublishResolvedPointShadows(true, false, null);
         }
 
-        /// <summary>Latch a refused layout, publish the degraded resolution over whatever is still live, and say
-        /// so in the log ONCE. The boundary re-reaches this decision every frame the request stands, and a line a
-        /// frame would bury the log it is supposed to be a signal in.</summary>
-        void FailPointShadowLayout(PointShadowLayout wanted, string what)
+        void FailPointShadowLayout(PointShadowAtlasPair wanted, string what, bool transient = false)
         {
             _failedPointShadowLayout = wanted;
-            bool live = _pointShadowAtlas is not null;
-            string reason = BasePointShadowRefusalReason(wanted, what, new(PointShadowFaceResolution, PointShadowRows));
-            PublishResolvedPointShadows(live, true, reason);
-            if (_pointShadowFailureLogged) return;
-            _pointShadowFailureLogged = true;
+            string reason = transient
+                ? TransientRefusalReason(new(wanted.Base.FaceResolution, wanted.TransientRows), what)
+                : BasePointShadowRefusalReason(wanted.Base, what, new(PointShadowFaceResolution, PointShadowRows));
+            PublishResolvedPointShadows(_pointShadowAtlas is not null, true, reason);
             _shadowReconfigureLogger.Error(reason);
         }
 
@@ -368,9 +276,6 @@ namespace KhaozEngine.Render3D
             _pointShadowLayoutPending = false;
             _pointShadowStaticRequests = 0;
             _failedPointShadowLayout = null;
-            _pointShadowFailureLogged = false;
-            _failedPointShadowTransientLayout = null;
-            _pointShadowTransientFailureLogged = false;
             _pointShadowTransientDemandRows = 0;
             if (_pointShadowAtlas is null)
             {
@@ -413,22 +318,7 @@ namespace KhaozEngine.Render3D
             return _model.BindPointShadowAtlases(baseAtlas, transientAtlas, liveSets, CommitMaterialSets);
         }
 
-        /// <summary>Fit the slot cache to a freshly allocated atlas. A changed row count is a different cache
-        /// outright. The same row count keeps its owners but forgets their CONTENTS, because the texture those
-        /// rows lived in has been freed.</summary>
-        void AdoptPointShadowSlotCache(int rows)
-        {
-            _pointRigidLayers.Reset(rows);
-            if (_pointSlotCache is { } cache && cache.Capacity == rows)
-            {
-                cache.InvalidateEveryRow();
-                Array.Clear(_pointCasterSignatures);
-                return;
-            }
-
-            _pointSlotCache = new PointShadowSlots(rows);
-            _pointCasterSignatures = new long[rows];
-        }
+        readonly record struct PointShadowAtlasPair(PointShadowLayout Base, int TransientRows);
 
         void DropPointShadowSlotCache()
         {

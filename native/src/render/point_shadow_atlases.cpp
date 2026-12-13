@@ -77,14 +77,8 @@ khaoz_render_point_shadow_layout point_shadow_atlases::configure(renderer_state&
     reported_ = {};
     if (settings.enabled == 0) {
         disable(renderer, history);
-    } else {
-        const auto wanted = wanted_shape(settings, history.static_requests);
-        if (rejected_base_ && rejected_base_->requested != wanted)
-            rejected_base_.reset();
-        if (base_ && base_->shape == wanted)
-            grow_transient(renderer, demand);
-        else if (base_ || history.layout_pending)
-            replace_base({renderer, cache, history}, wanted, demand);
+    } else if (base_ || history.layout_pending) {
+        apply_layout({renderer, cache, history}, wanted_shape(settings, history.static_requests), demand);
     }
     if (base_) {
         reported_.face_resolution = base_->shape.resolution;
@@ -116,8 +110,9 @@ bool point_shadow_atlases::ensure_faces(uint32_t rows) {
         return true;
     }
     const bool retry = rows != refused_face_rows_;
-    if (retry && attempt(KHAOZ_RENDER_POINT_SHADOW_FRAME_FACES, [&] { faces_->ensure(rows); }) ==
-                     KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE) {
+    if (retry && (attempt(KHAOZ_RENDER_POINT_SHADOW_FRAME_FACES, [&] { faces_->ensure(rows); }) ==
+                      KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE ||
+                  faces_->use_layout_capacity(rows))) {
         refused_face_rows_ = 0;
         return true;
     }
@@ -128,132 +123,100 @@ bool point_shadow_atlases::ensure_faces(uint32_t rows) {
 }
 
 void point_shadow_atlases::report(refusal failure, bool log) noexcept {
+    const bool transient = failure.cause == KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_ATLAS ||
+                           failure.cause == KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_FACES ||
+                           failure.cause == KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_BINDING;
     reported_.failure = failure.cause;
-    reported_.requested_face_resolution = failure.requested.resolution;
-    reported_.requested_rows = failure.requested.rows;
+    reported_.requested_face_resolution = failure.requested.base.resolution;
+    reported_.requested_rows = transient ? failure.requested.transient_rows : failure.requested.base.rows;
     reported_.static_requests = failure.statics;
     reported_.log_refusal = log ? 1U : 0U;
 }
 
-void point_shadow_atlases::reject_base(refusal failure) noexcept {
-    rejected_base_ = failure;
-    report(failure, true);
+void point_shadow_atlases::apply_layout(const boundary& next, point_shadow_atlas_shape wanted, uint32_t demand) {
+    const bool replace_base = !base_ || base_->shape != wanted;
+    const auto live_rows = transient_ ? transient_->shape.rows : 0U;
+    const auto rows = replace_base && demand == 0 ? 0U : std::min(wanted.rows, std::max(live_rows, demand));
+    const layout_request request{wanted, rows};
+    if (rejected_ && rejected_->requested == request) {
+        report(*rejected_, false);
+        return;
+    }
+    rejected_.reset();
+    if (!replace_base && rows == live_rows)
+        return;
+
+    const bool overflow = wanted.rows > point_shadow_row_limit;
+    const auto failure = overflow ? KHAOZ_RENDER_POINT_SHADOW_STATIC_CAPACITY : replace(next, request, replace_base);
+    if (failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE) {
+        rejected_ = refusal{request, failure, overflow ? next.history.static_requests : 0U};
+        report(*rejected_, true);
+    }
 }
 
-void point_shadow_atlases::replace_base(const boundary& next, point_shadow_atlas_shape wanted, uint32_t demand) {
-    if (rejected_base_) {
-        report(*rejected_base_, false);
-        return;
-    }
-    if (wanted.rows > point_shadow_row_limit) {
-        reject_base({wanted, KHAOZ_RENDER_POINT_SHADOW_STATIC_CAPACITY, next.history.static_requests});
-        return;
-    }
-
+khaoz_render_point_shadow_failure point_shadow_atlases::replace(const boundary& next, layout_request wanted,
+                                                                bool replace_base) {
     auto& renderer = next.renderer;
     std::unique_ptr<point_shadow_atlas> replacement;
-    const auto atlas_failure = attempt(KHAOZ_RENDER_POINT_SHADOW_BASE_ATLAS, [&] {
-        replacement = std::make_unique<point_shadow_atlas>(renderer.gpu, wanted);
-    });
-    if (atlas_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE) {
-        reject_base({wanted, atlas_failure});
-        return;
-    }
-    const auto pipeline_failure =
-        attempt(KHAOZ_RENDER_POINT_SHADOW_FACE_PIPELINE, [&] { pipelines_.ensure(renderer, next.cache); });
-    if (pipeline_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE) {
-        reject_base({wanted, pipeline_failure});
-        return;
-    }
-    std::unique_ptr<point_shadow_face_ring> faces;
-    const auto face_failure = attempt(KHAOZ_RENDER_POINT_SHADOW_FACE_BUFFER, [&] {
-        faces = std::make_unique<point_shadow_face_ring>(renderer.gpu, pipelines_.layout());
-    });
-    if (face_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE) {
-        reject_base({wanted, face_failure});
-        return;
-    }
-
-    const auto live = transient_ ? transient_->shape.rows : 0U;
-    const auto rows = demand == 0 ? 0U : std::min(wanted.rows, std::max(live, demand));
-    const point_shadow_atlas_shape transient_shape{wanted.resolution, rows};
-    if (rejected_transient_ && rejected_transient_->requested != transient_shape)
-        rejected_transient_.reset();
-    std::unique_ptr<point_shadow_atlas> transient;
-    auto transient_failure = KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE;
-    if (rows != 0 && !rejected_transient_)
-        transient_failure = attempt(KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_ATLAS, [&] {
-            transient = std::make_unique<point_shadow_atlas>(renderer.gpu, transient_shape);
+    std::unique_ptr<point_shadow_face_ring> new_faces;
+    if (replace_base) {
+        const auto atlas_failure = attempt(KHAOZ_RENDER_POINT_SHADOW_BASE_ATLAS, [&] {
+            replacement = std::make_unique<point_shadow_atlas>(renderer.gpu, wanted.base);
         });
+        if (atlas_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE)
+            return atlas_failure;
+        const auto pipeline_failure =
+            attempt(KHAOZ_RENDER_POINT_SHADOW_FACE_PIPELINE, [&] { pipelines_.ensure(renderer, next.cache); });
+        if (pipeline_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE)
+            return pipeline_failure;
+        const auto face_failure = attempt(KHAOZ_RENDER_POINT_SHADOW_FACE_BUFFER, [&] {
+            new_faces = std::make_unique<point_shadow_face_ring>(renderer.gpu, pipelines_.layout(), wanted.base.rows);
+        });
+        if (face_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE)
+            return face_failure;
+    }
 
-    if (transient) {
-        const auto reserve_failure =
-            attempt(KHAOZ_RENDER_POINT_SHADOW_FACE_BUFFER, [&] { faces->reserve_transient_rows(rows); });
-        if (reserve_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE) {
-            reject_base({wanted, reserve_failure});
-            return;
-        }
+    auto& ring = replace_base ? *new_faces : *faces_;
+    std::unique_ptr<point_shadow_atlas> transient;
+    if (wanted.transient_rows != 0) {
+        const point_shadow_atlas_shape shape{wanted.base.resolution, wanted.transient_rows};
+        const auto atlas_failure = attempt(KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_ATLAS, [&] {
+            transient = std::make_unique<point_shadow_atlas>(renderer.gpu, shape);
+        });
+        if (atlas_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE)
+            return atlas_failure;
+        const auto face_failure =
+            attempt(KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_FACES, [&] { ring.reserve_transient_rows(shape.rows); });
+        if (face_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE)
+            return face_failure;
     }
 
     default_binding_refused_ = false;
-    const auto binding_failure = attempt(KHAOZ_RENDER_POINT_SHADOW_BASE_BINDING,
-                                         [&] { bind_point_atlases(renderer, replacement.get(), transient.get()); });
-    if (binding_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE) {
-        reject_base({wanted, binding_failure});
-        return;
-    }
-
-    base_ = std::move(replacement);
-    transient_ = std::move(transient);
-    faces_ = std::move(faces);
-    refused_face_rows_ = 0;
-    next.history.slots.install(wanted.rows);
-    if (rejected_transient_) {
-        report(*rejected_transient_, false);
-    } else if (transient_failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE) {
-        rejected_transient_ = refusal{transient_shape, transient_failure};
-        report(*rejected_transient_, true);
-    }
-}
-
-void point_shadow_atlases::grow_transient(renderer_state& renderer, uint32_t demand) {
-    const auto base = base_->shape;
-    const point_shadow_atlas_shape wanted{base.resolution, std::min(base.rows, demand)};
-    if (rejected_transient_ && rejected_transient_->requested != wanted)
-        rejected_transient_.reset();
-    if (wanted.rows <= (transient_ ? transient_->shape.rows : 0U))
-        return;
-    if (rejected_transient_) {
-        report(*rejected_transient_, false);
-        return;
-    }
-    std::unique_ptr<point_shadow_atlas> replacement;
-    auto failure = attempt(KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_ATLAS,
-                           [&] { replacement = std::make_unique<point_shadow_atlas>(renderer.gpu, wanted); });
-    if (failure == KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE)
-        failure =
-            attempt(KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_FACES, [&] { faces_->reserve_transient_rows(wanted.rows); });
-    if (failure == KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE) {
-        default_binding_refused_ = false;
-        failure = attempt(KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_BINDING,
-                          [&] { bind_point_atlases(renderer, base_.get(), replacement.get()); });
-        if (failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE)
-            faces_->discard_reserved();
-    }
+    const auto cause =
+        replace_base ? KHAOZ_RENDER_POINT_SHADOW_BASE_BINDING : KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_BINDING;
+    const auto failure = attempt(
+        cause, [&] { bind_point_atlases(renderer, replace_base ? replacement.get() : base_.get(), transient.get()); });
     if (failure != KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE) {
-        rejected_transient_ = refusal{wanted, failure};
-        report(*rejected_transient_, true);
-        return;
+        ring.discard_pending();
+        return failure;
     }
-    transient_ = std::move(replacement);
+
+    ring.commit_layout();
+    if (replace_base) {
+        base_ = std::move(replacement);
+        faces_ = std::move(new_faces);
+        next.history.slots.install(wanted.base.rows);
+    }
+    transient_ = std::move(transient);
     refused_face_rows_ = 0;
+    return KHAOZ_RENDER_POINT_SHADOW_NO_FAILURE;
 }
 
 void point_shadow_atlases::disable(renderer_state& renderer, point_shadow_history& history) {
     history.layout_pending = false;
     history.static_requests = 0;
-    rejected_base_.reset();
-    rejected_transient_.reset();
+    rejected_.reset();
+    refused_face_rows_ = 0;
     if (!base_)
         return;
     bool newly_refused = false;
@@ -268,7 +231,6 @@ void point_shadow_atlases::disable(renderer_state& renderer, point_shadow_histor
         return;
     }
     faces_.reset();
-    refused_face_rows_ = 0;
     transient_.reset();
     base_.reset();
     history.slots.install(0);

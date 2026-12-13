@@ -53,16 +53,22 @@ class point_shadow_atlases {
         point_shadow_history& history;
     };
 
+    struct layout_request {
+        point_shadow_atlas_shape base;
+        uint32_t transient_rows{};
+
+        bool operator==(const layout_request&) const = default;
+    };
+
     struct refusal {
-        point_shadow_atlas_shape requested;
+        layout_request requested;
         khaoz_render_point_shadow_failure cause;
         uint32_t statics{};
     };
 
     void report(refusal failure, bool log) noexcept;
-    void reject_base(refusal failure) noexcept;
-    void replace_base(const boundary& next, point_shadow_atlas_shape wanted, uint32_t demand);
-    void grow_transient(renderer_state& renderer, uint32_t demand);
+    void apply_layout(const boundary& next, point_shadow_atlas_shape wanted, uint32_t demand);
+    khaoz_render_point_shadow_failure replace(const boundary& next, layout_request wanted, bool replace_base);
     void disable(renderer_state& renderer, point_shadow_history& history);
     [[nodiscard]] khaoz_render_point_shadow_layout face_refusal(bool log) const noexcept;
 
@@ -70,8 +76,7 @@ class point_shadow_atlases {
     std::unique_ptr<point_shadow_atlas> base_;
     std::unique_ptr<point_shadow_atlas> transient_;
     std::unique_ptr<point_shadow_face_ring> faces_;
-    std::optional<refusal> rejected_base_;
-    std::optional<refusal> rejected_transient_;
+    std::optional<refusal> rejected_;
     bool default_binding_refused_{};
     khaoz_render_point_shadow_layout reported_{};
     uint32_t refused_face_rows_{};

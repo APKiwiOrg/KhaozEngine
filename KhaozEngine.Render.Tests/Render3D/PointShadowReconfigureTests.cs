@@ -701,14 +701,19 @@ public sealed class PointShadowReconfigureTests
         // the atlas textures and all four pipelines exist.
         internal void FailTheNextResourceSetCreate() => Factory.ThrowOnResourceSetCreate = Factory.ResourceSets.Count + 1;
 
-        /// <summary>Let the next allocation through and refuse the REBIND behind it. The pass's slot ring is the
-        /// one set an allocation builds, so the second create of a reshape is the first receiver set, and the
-        /// refusal is sticky from there: the fallback rebind a failure used to attempt would have been refused
-        /// too, which is the pressure this reproduces.</summary>
-        internal void FailTheRebindAfterTheAllocation() =>
-            Factory.ThrowOnResourceSetCreate = Factory.ResourceSets.Count + 2;
+        internal void FailTheRebindAfterTheAllocation()
+        {
+            int firstTexture = TextureCount;
+            Factory.ResourceSetCreationFailure = description =>
+                Factory.Textures.ElementAtOrDefault(firstTexture) is { } candidate
+                && description.Resources.Contains(candidate) ? new InvalidOperationException() : null;
+        }
 
-        internal void StopFailing() => Factory.ThrowOnResourceSetCreate = 0;
+        internal void StopFailing()
+        {
+            Factory.ThrowOnResourceSetCreate = 0;
+            Factory.ResourceSetCreationFailure = null;
+        }
 
         internal void DisposeScene()
         {

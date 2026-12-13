@@ -5614,11 +5614,11 @@ trails are not depth-sorted against each other - keep alpha trails for cases whe
         `Enabled`, `FaceResolution`, and `MaxShadowedLights` for the live base layout. `BaseAtlasBytes`,
         `TransientAtlasRows`, `TransientAtlasBytes`, and `TotalAtlasBytes` report the allocated colour and depth
         storage, including a retained transient high-water atlas. `Degraded` and `Reason` report a refused
-        layout. A refused base allocation keeps the previous complete pair. A refused transient texture or
-        framebuffer keeps the previous compatible transient atlas or its white default. A base shrink never
-        keeps an oversized transient atlas: if its compatible replacement is refused, the new rigid base lands
-        with the white transient default. A receiver-set rebind failure keeps the complete old pair and disposes
-        the candidates. Refused transient shapes are latched until row demand or face resolution changes.
+        layout. The base and transient atlases, face storage and receiver sets change together. A refusal
+        keeps the complete previous pair or the initial white defaults. This includes a shrink that needs a
+        smaller transient atlas. A change to either requested shape allows a retry. On an established layout,
+        a refused increase in scheduled face rows defers writes and keeps cached base maps available.
+        A different row count can retry.
         Turning the setting off frees both atlases at the next boundary when the default pair can be rebound.
         If that rebind is refused, sampling stops but the old textures stay allocated until they can be released.
         No receiver samples a disposed texture.

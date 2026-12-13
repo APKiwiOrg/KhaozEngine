@@ -855,8 +855,11 @@ pair is installed through bindings 9 and 10 after its receiver sets are ready. A
 also needs the face pipelines, uniform buffer and dynamic set before it can replace the live layout.
 A refusal preserves the live layout or the initial white fallback. The boundary returns the live
 and refused dimensions, the refusal cause and whether to log a newly refused shape.
-Transient binding reserves faces for both layers before publication. If new frame work cannot
-grow the ring, recording keeps the cached base maps and publishes the refusal in
+The pass reserves a full pair of face rows per base row before publication. If the first write
+cannot allocate its usual smaller ring, it can still draw every scheduled row with that reserve.
+A failed transient replacement also rejects any associated base replacement. A different requested
+pair allows a retry. If later work cannot grow the ring on an established layout, recording keeps
+the cached base maps and publishes the refusal in
 `KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT`.
 
 `khaoz_render_copy_packed_image` is a diagnostic on the creating thread. It copies one CPU image

@@ -38,11 +38,15 @@ TEST_SUITE("RenderPointFaceRing") {
                 gpu.submit(list.borrow());
                 REQUIRE(gpu.drain());
             };
-            point_shadow_face_ring original{gpu, layout.borrow()};
+            point_shadow_face_ring original{gpu, layout.borrow(), 2};
+            original.commit_layout();
             verify_upload(original, 2);
-            point_shadow_face_ring replacement{gpu, layout.borrow()};
+            point_shadow_face_ring replacement{gpu, layout.borrow(), 2};
             replacement.reserve_transient_rows(1);
+            replacement.commit_layout();
             verify_upload(replacement, 1);
+            REQUIRE(replacement.use_layout_capacity(4));
+            verify_upload(replacement, 4);
         }
         device.verify_and_close();
     }

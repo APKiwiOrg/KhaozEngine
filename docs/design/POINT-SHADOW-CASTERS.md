@@ -80,9 +80,9 @@ the exact row count for the next boundary. Capacity grows to the observed high-w
 rows. It does not shrink within a compatible base layout. A smaller live transient atlas serves a deterministic
 subset during growth while affected moving-rigid rows use complete-base fallback.
 
-Build, bind and commit remain transactional. Allocation refusal keeps the previous compatible transient atlas
-or white default. Receiver-set refusal frees candidates and preserves both live bindings. Refused shapes latch
-until demand or face resolution changes. Base replacement invalidates every cached content state. Base shrink,
+Build, bind and commit remain transactional. Refusal of either atlas, face storage or a receiver set frees
+the candidates and preserves both live bindings. The refusal latches until the requested base or transient
+shape changes. Only a committed base replacement invalidates cached content. Base shrink,
 disable and disposal retain the existing safe resource retirement and default-binding rules. No receiver samples
 a disposed texture. `ResolvedPointShadows` reports base, transient and total live storage and degradation.
 

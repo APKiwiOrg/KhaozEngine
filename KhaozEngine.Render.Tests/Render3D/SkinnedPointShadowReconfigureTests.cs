@@ -225,7 +225,9 @@ public sealed class SkinnedPointShadowReconfigureTests
         int textureCount = rig.Factory.Textures.Count;
         rig.Scene.RequestPointShadowSettings(new PointShadowSettings { MaxShadowedLights = 16 });
         rig.Scene.RecordPointShadowTransientDemand(2);
-        rig.Factory.ThrowOnResourceSetCreate = rig.Factory.ResourceSets.Count + 2;
+        rig.Factory.ResourceSetCreationFailure = description =>
+            rig.Factory.Textures.ElementAtOrDefault(textureCount) is { } candidate
+            && description.Resources.Contains(candidate) ? new InvalidOperationException() : null;
 
         rig.Scene.Begin();
 
@@ -255,7 +257,7 @@ public sealed class SkinnedPointShadowReconfigureTests
     }
 
     [Fact]
-    public void BaseShrinkToEightDropsOversizedTransientWhenReplacementAllocationFails()
+    public void RefusedTransientDuringShrinkKeepsBothBindingsUntilDemandChanges()
     {
         using var rig = new ReconfigureRig();
         rig.Settings.PointShadows.MaxShadowedLights = 60;
@@ -264,6 +266,7 @@ public sealed class SkinnedPointShadowReconfigureTests
         rig.Scene.RecordPointShadowTransientDemand(60);
         rig.Scene.Begin();
         FakeTexture oldTransient = Assert.IsType<FakeTexture>(rig.Scene.PointShadowTransientTexture);
+        var oldBase = rig.Scene.PointShadowTexture;
         Assert.Equal(60, rig.Scene.ResolvedPointShadows.TransientAtlasRows);
 
         rig.Scene.RequestPointShadowSettings(new PointShadowSettings { MaxShadowedLights = 8 });
@@ -271,11 +274,21 @@ public sealed class SkinnedPointShadowReconfigureTests
         rig.Factory.ThrowOnTextureCreate = rig.Factory.Textures.Count + 3;
         rig.Scene.Begin();
 
+        Assert.True(rig.Scene.ResolvedPointShadows.Degraded);
+        Assert.Same(oldBase, rig.Scene.BoundPointShadowTexture);
+        Assert.Same(oldTransient, rig.Scene.BoundPointShadowTransientTexture);
+        rig.Factory.ThrowOnTextureCreate = 0;
+        rig.Scene.RecordPointShadowTransientDemand(8);
+        rig.Scene.Begin();
+        Assert.Same(oldBase, rig.Scene.BoundPointShadowTexture);
+        Assert.Same(oldTransient, rig.Scene.BoundPointShadowTransientTexture);
+
+        rig.Scene.Begin();
         Assert.Equal(8, rig.Scene.ResolvedPointShadows.MaxShadowedLights);
         Assert.Equal(0, rig.Scene.ResolvedPointShadows.TransientAtlasRows);
         Assert.Equal(rig.Scene.ResolvedPointShadows.BaseAtlasBytes,
             rig.Scene.ResolvedPointShadows.TotalAtlasBytes);
-        Assert.True(rig.Scene.ResolvedPointShadows.Degraded);
+        Assert.False(rig.Scene.ResolvedPointShadows.Degraded);
         Assert.Same(transientDefault, rig.Scene.BoundPointShadowTransientTexture);
         Assert.False(oldTransient.Disposed);
         Assert.NotSame(transientDefault, oldTransient);

@@ -75,7 +75,12 @@ public sealed partial class Scene3D
             return PointShadowFaceGrowthRefusalReason(requested);
         if (failure is KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_ATLAS or KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_BINDING
             or KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_FACES)
-            return TransientRefusalReason(requested);
+            return TransientRefusalReason(requested, failure switch
+            {
+                KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_FACES => "the device refused face storage",
+                KHAOZ_RENDER_POINT_SHADOW_TRANSIENT_BINDING => "the receiver sets could not be rebuilt against the atlas",
+                _ => "the device refused the atlas",
+            });
 
         string cause = failure switch
         {

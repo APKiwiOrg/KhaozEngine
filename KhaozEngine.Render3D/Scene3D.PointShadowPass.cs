@@ -111,7 +111,8 @@ namespace KhaozEngine.Render3D
             try
             {
                 var renderer = construction.Own(new PointShadowRenderer(_gd, _model.SkinnedBonePaletteLayout, _retired));
-                var replacement = new PointShadowReplacement(atlas, renderer);
+                renderer.PrepareLayoutFaces(atlas.Rows);
+                var replacement = new PointShadowReplacement(atlas, renderer, _pointSlotCache);
                 construction.Commit();
                 return replacement;
             }
@@ -129,6 +130,10 @@ namespace KhaozEngine.Render3D
             _pointShadowAtlas = replacement.Atlas;
             _pointShadowTransientAtlas = replacement.TransientAtlas;
             _pointShadows = replacement.Renderer;
+            _pointSlotCache = replacement.Slots;
+            _pointSlotCache.InvalidateEveryRow();
+            _pointCasterSignatures = replacement.Signatures;
+            _pointRigidLayers = replacement.Layers;
         }
 
         /// <summary>
@@ -330,33 +335,26 @@ namespace KhaozEngine.Render3D
             _pointShadowAtlas = null;
         }
 
-        /// <summary>An allocated atlas and the pass built for it, not yet live. It exists so that a reshape can
-        /// bring the new layout up and bind every receiver to it while the OLD atlas is still allocated and still
-        /// bound, which is what lets a refused bind leave the scene shadowing at the layout it had. Building on
-        /// top of the live pair instead left a failed bind with a disposed texture in every receiver set and
-        /// nothing to put back.</summary>
+        /// <summary>Keep row owners across equal layouts and invalidate their maps only after the receivers switch.</summary>
         internal sealed class PointShadowReplacement
         {
             internal PointShadowReplacement(PointShadowAtlas atlas, PointShadowRenderer renderer,
-                PointShadowAtlas? transientAtlas = null)
+                PointShadowSlots? liveSlots)
             {
                 Atlas = atlas;
                 Renderer = renderer;
-                TransientAtlas = transientAtlas;
+                Slots = liveSlots?.Capacity == atlas.Rows ? liveSlots : new PointShadowSlots(atlas.Rows);
+                Signatures = new long[atlas.Rows];
+                Layers.Reset(atlas.Rows);
             }
+
+            internal PointShadowSlots Slots { get; }
+            internal long[] Signatures { get; }
+            internal PointRigidShadowLayers Layers { get; } = new();
 
             internal PointShadowAtlas Atlas { get; }
             internal PointShadowRenderer Renderer { get; }
             internal PointShadowAtlas? TransientAtlas { get; set; }
-
-            /// <summary>Release a point atlas candidate after receiver binding refuses it.</summary>
-            internal void Discard(Action drain)
-            {
-                using var rollback = new ResourceConstruction(drain);
-                rollback.Own(Atlas);
-                if (TransientAtlas is not null) rollback.Own(TransientAtlas);
-                rollback.Own(Renderer);
-            }
         }
     }
 }

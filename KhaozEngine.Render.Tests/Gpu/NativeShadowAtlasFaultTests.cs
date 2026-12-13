@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
@@ -6,17 +7,21 @@ using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
+using Xunit.Abstractions;
+using static KhaozEngine.Native.Interop.khaoz_render_diagnostic_kind;
 using static KhaozEngine.Tests.Gpu.AlphaCutoutShadowGpuTests;
 
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
 [Trait("VulkanFixture", "Required")]
-public sealed class NativeShadowAtlasFaultTests
+public sealed class NativeShadowAtlasFaultTests(ITestOutputHelper output)
 {
     private const byte FailNextImageCreation = 75;
     private const byte FailNextBufferCreation = 76;
     private const byte FailNextDescriptorAllocation = 106;
+    private const byte FailThirdImageCreation = 107;
+    private const byte FailSecondBufferCreation = 108;
 
     [NativeRendererFaultTheory]
     [InlineData(512, 2)]
@@ -181,18 +186,30 @@ public sealed class NativeShadowAtlasFaultTests
     [InlineData("default_pair")]
     [InlineData("transient_faces")]
     [InlineData("base_frame_faces")]
+    [InlineData("resize_dynamic")]
+    [InlineData("resize_warm")]
+    [InlineData("resize_static")]
+    [InlineData("skipped_disable")]
+    [InlineData("shrink_transient")]
+    [InlineData("resize_reserve")]
+    [InlineData("transient_mixed")]
     public void RefusedPointShadowBoundariesMatchManaged(string scenario)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
         using var texture = device.Factory.CreateTexture(NativeShadowAssetAbiTests.TargetDescription);
         using var target = device.Factory.CreateFramebuffer(null, texture);
+        var reference = new Queue<(ulong Digest, byte[] Pixels)>();
+        bool resize = scenario is "resize_dynamic" or "resize_warm" or "resize_static";
+        bool threeRows = resize || scenario is "skipped_disable" or "shrink_transient" or "transient_mixed";
+        bool comparePixels = threeRows || scenario == "resize_reserve";
         nint library = NativeLibrary.Load(Environment.GetEnvironmentVariable("KHAOZ_NATIVE_VULKAN_LOADER")!);
         try
         {
             var control = Marshal.GetDelegateForFunctionPointer<Control>(
                 NativeLibrary.GetExport(library, "gpu_fixture_control"));
             Assert.Equal(Run(RendererKind.Managed, control), Run(RendererKind.Native, control));
+            Assert.Empty(reference);
         }
         finally
         {
@@ -206,11 +223,13 @@ public sealed class NativeShadowAtlasFaultTests
             var budget = new PointShadowSettings
             {
                 FaceResolution = 64,
-                MaxShadowedLights = 2,
+                MaxShadowedLights = threeRows ? 3 : 2,
                 MaxDynamicLightsPerFrame = scenario == "base_frame_faces" ? 0 : 1,
             };
             var settings = new ShadowSettings { Mode = ShadowMode.Off, PointShadows = budget };
             using var scene = new Scene3D(device, target.Outputs, settings, logger, renderer: renderer);
+            if (comparePixels && renderer == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
+            int frame = 0;
             PointShadowScene.Setup(scene);
             scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
             var floor = scene.LoadMesh(MeshPrimitives.Plane(40f, 40f));
@@ -224,8 +243,83 @@ public sealed class NativeShadowAtlasFaultTests
                 ? GpuReadback.ToRgba(device, texture, W, H) : null;
             if (!first)
             {
-                bool warmTwoRows = scenario == "default_pair";
+                bool warmTwoRows = scenario is "default_pair" or "resize_warm";
                 Assert.Equal(warmTwoRows ? 2 : 1, Capture(addDynamic: warmTwoRows).ShadowedLights);
+            }
+
+            if (resize)
+            {
+                bool twoStatics = scenario == "resize_static";
+                Request(128);
+                var changed = Capture(!twoStatics, secondStatic: twoStatics, recordFault: FailNextBufferCreation);
+                Assert.Equal((2, twoStatics ? 2 : 1, 128),
+                    (changed.ShadowedLights, changed.StaticRebuilds, changed.Layout.FaceResolution));
+                var steady = Capture(!twoStatics, secondStatic: twoStatics);
+                Assert.Equal(2, steady.ShadowedLights);
+                Assert.Equal(0, steady.StaticRebuilds);
+                Assert.Equal(twoStatics ? 0 : 1, steady.DynamicRenders);
+                Request(192);
+                var success = Capture(!twoStatics, secondStatic: twoStatics, expectedUploadRows: 2);
+                Assert.False(success.Layout.Degraded);
+                Assert.Equal(2, success.ShadowedLights);
+                return [changed, steady, success];
+            }
+
+            if (scenario == "skipped_disable")
+            {
+                var dirty = Capture(secondStatic: true, wallOffset: 1f, recordFault: FailNextBufferCreation);
+                Assert.True(dirty.Layout.Degraded);
+                Assert.Equal((1, 0), (dirty.ShadowedLights, dirty.FaceDraws));
+                Request(64, enabled: false);
+                control(FailNextDescriptorAllocation);
+                scene.Begin();
+                Assert.False(scene.ResolvedPointShadows.Enabled);
+                Assert.True(scene.ResolvedPointShadows.Degraded);
+                Request(64);
+                var restored = Capture(secondStatic: true, wallOffset: 1f);
+                Assert.False(restored.Layout.Degraded);
+                Assert.Equal((2, 2), (restored.ShadowedLights, restored.StaticRebuilds));
+                var steady = Capture(secondStatic: true, wallOffset: 1f);
+                Assert.Equal((2, 0), (steady.ShadowedLights, steady.FaceDraws));
+                Assert.False(steady.Layout.Degraded);
+                Assert.Equal(2, logger.Errors.Count);
+                return [dirty, restored, steady];
+            }
+
+            if (scenario == "shrink_transient")
+            {
+                Capture(moving: true);
+                var live = Capture(moving: true);
+                Assert.Equal(1, live.Layout.TransientAtlasRows);
+                var smaller = budget.Clone();
+                smaller.MaxShadowedLights = 2;
+                smaller.FaceResolution = 128;
+                scene.RequestPointShadowSettings(smaller);
+                control(FailThirdImageCreation);
+                var retained = Capture(moving: true);
+                Assert.True(retained.Layout.Degraded);
+                Assert.Equal(live.Layout.TotalAtlasBytes, retained.Layout.TotalAtlasBytes);
+                Assert.Equal(1, retained.ShadowedLights);
+                Assert.Equal(retained, Capture(moving: true));
+                Assert.Single(logger.Errors);
+                Capture();
+                var shrunk = Capture();
+                Assert.False(shrunk.Layout.Degraded);
+                Assert.Equal((128, 2, 0), (shrunk.Layout.FaceResolution, shrunk.Layout.MaxShadowedLights,
+                    shrunk.Layout.TransientAtlasRows));
+                return [retained, shrunk];
+            }
+
+            if (scenario == "transient_mixed")
+            {
+                Capture(moving: true);
+                var mixed = Capture(addDynamic: true, moving: true, recordFault: FailNextBufferCreation);
+                Assert.Equal((2, 1, 1), (mixed.ShadowedLights, mixed.DynamicRenders, mixed.Layout.TransientAtlasRows));
+                Assert.Equal(1, scene.LastShadowPassDiagnostics.PointRigidTransitionRowsRendered);
+                Assert.Equal(1, scene.LastShadowPassDiagnostics.PointTransientRowsRendered);
+                var steady = Capture(addDynamic: true, moving: true);
+                Assert.Equal(2, steady.ShadowedLights);
+                return [mixed, steady];
             }
 
             if (scenario == "default_pair")
@@ -303,6 +397,7 @@ public sealed class NativeShadowAtlasFaultTests
             control(scenario switch
             {
                 "layout_reason" => FailNextImageCreation,
+                "resize_reserve" => FailSecondBufferCreation,
                 "first_descriptor" => FailNextDescriptorAllocation,
                 _ => FailNextBufferCreation,
             });
@@ -337,7 +432,8 @@ public sealed class NativeShadowAtlasFaultTests
                 : scene.DebugReadPointShadowAtlas(out _, out _, transient: false);
 
             PointFrame Capture(bool addDynamic = false, bool moving = false, bool secondStatic = false,
-                float wallOffset = 0f, byte recordFault = 0, PointShadowResolution? atBegin = null)
+                float wallOffset = 0f, byte recordFault = 0, PointShadowResolution? atBegin = null,
+                int expectedUploadRows = 0)
             {
                 scene.Begin();
                 if (atBegin is { } expectedLayout) Assert.Equal(expectedLayout, scene.ResolvedPointShadows);
@@ -357,10 +453,35 @@ public sealed class NativeShadowAtlasFaultTests
                 scene.PrepareFrame(W, H);
                 if (recordFault != 0) control(recordFault);
                 using var commands = device.Factory.CreateCommandList();
+                var trace = expectedUploadRows > 0 && renderer == RendererKind.Managed
+                    ? new RecordingGpuCommandList(commands) : null;
                 using (GpuRecording.Open(device, commands, nameof(RefusedPointShadowBoundariesMatchManaged)))
-                    scene.RenderInternal(commands, W, H, target);
+                    scene.RenderInternal(trace ?? commands, W, H, target);
                 device.Submit(commands);
                 Assert.Equal(renderer, scene.LastFrameRenderer);
+                if (trace is not null)
+                {
+                    var upload = Assert.Single(trace.Uploads, u => ReferenceEquals(u.Buffer, scene.ManagedPointFaceUploadBuffer));
+                    Assert.True(upload.IsWholeBuffer);
+                    Assert.Equal((uint)(expectedUploadRows * 6 * 256), upload.Bytes);
+                }
+                else if (expectedUploadRows > 0)
+                    Assert.Equal(expectedUploadRows * 6 * 256, scene.CopyNativeRecordedDiagnostics(
+                        (uint)KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES, []));
+                if (comparePixels)
+                {
+                    byte[] pixels = GpuReadback.ToRgba(device, texture, W, H);
+                    if (renderer == RendererKind.Managed)
+                        reference.Enqueue((Assert.IsType<ulong>(scene.LastManagedPacketDigest), pixels));
+                    else
+                    {
+                        var (digest, expected) = reference.Dequeue();
+                        PairedPixelComparison.AssertWithinBar(digest, Assert.IsType<ulong>(scene.LastNativePacketDigest),
+                            expected, pixels, W, H, $"point_fault_{scenario}_{frame}", GoldenCompare.GoldenBackendToken(device.Backend),
+                            GoldenCompare.EvidenceDir(), output);
+                    }
+                    frame++;
+                }
                 var diagnostics = scene.LastShadowPassDiagnostics;
                 return new(scene.ResolvedPointShadows, scene.PointShadowedLights, diagnostics.PointDynamicRenders,
                     diagnostics.PointStaticRebuilds, diagnostics.PointFaceDrawCalls);

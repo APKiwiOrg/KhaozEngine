@@ -2,6 +2,7 @@
 
 #include "../common/base64.hpp"
 #include "../json/json_reader.hpp"
+#include "abi/utf8.hpp"
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
@@ -312,6 +313,34 @@ bool within_json_depth(node value, unsigned remaining) {
     return valid;
 }
 
+std::optional<std::u16string> marker_key(const manifest_text& name) {
+    if (const auto* raw = std::get_if<std::u16string>(&name))
+        return *raw;
+
+    std::string_view bytes = file_text(name);
+    if (!abi::valid_utf8(bytes))
+        return std::nullopt;
+
+    std::u16string key;
+    key.reserve(bytes.size());
+    while (!bytes.empty()) {
+        const auto lead = static_cast<unsigned char>(bytes.front());
+        const auto width = lead < 0x80U ? 1U : lead < 0xe0U ? 2U : lead < 0xf0U ? 3U : 4U;
+        unsigned scalar = width == 1 ? lead : lead & (0x7fU >> width);
+        for (unsigned i = 1; i < width; ++i)
+            scalar = (scalar << 6U) | (static_cast<unsigned char>(bytes[i]) & 0x3fU);
+        bytes.remove_prefix(width);
+        if (scalar <= 0xffffU) {
+            key.push_back(static_cast<char16_t>(scalar));
+        } else {
+            const auto pair = scalar - 0x10000U;
+            key.push_back(static_cast<char16_t>(0xd800U + (pair >> 10U)));
+            key.push_back(static_cast<char16_t>(0xdc00U + (pair & 0x3ffU)));
+        }
+    }
+    return key;
+}
+
 bool validate_header(const manifest& decoded, manifest_input input, refusal_detail& refusal) {
     if (decoded.plane_count < 1) {
         refusal.set(input, KHAOZ_TILES_REASON_MANIFEST_PLANE_COUNT_INVALID, "planeCount");
@@ -369,8 +398,11 @@ const manifest_entry* manifest::find_region(std::int32_t rx, std::int32_t rz) co
 }
 
 std::optional<manifest_marker> manifest::find_marker(const manifest_text& name) const {
-    const auto found = marker_index.find(name);
-    return found == marker_index.end() || !markers ? std::nullopt : markers->at(found->second);
+    const auto key = marker_key(name);
+    if (!key || !markers)
+        return std::nullopt;
+    const auto found = marker_index.find(*key);
+    return found == marker_index.end() ? std::nullopt : markers->at(found->second);
 }
 
 bool index_manifest(manifest& value, manifest_input input, refusal_detail& refusal) {
@@ -408,7 +440,10 @@ bool index_manifest(manifest& value, manifest_input input, refusal_detail& refus
             return null_reference();
         if (!marker->name)
             return null_argument("key");
-        const auto entry = value.marker_index.try_emplace(*marker->name, value.marker_index.size()).first;
+        auto key = marker_key(*marker->name);
+        if (!key)
+            return false;
+        const auto entry = value.marker_index.try_emplace(std::move(*key), value.marker_index.size()).first;
         if (entry->second != i)
             markers[entry->second] = std::move(marker);
     }

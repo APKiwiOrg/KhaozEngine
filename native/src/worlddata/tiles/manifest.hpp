@@ -66,7 +66,7 @@ struct manifest {
     block_action foliage_action = block_action::clear;
     block_action clearance_action = block_action::clear;
     std::map<std::pair<std::int32_t, std::int32_t>, std::size_t> known;
-    std::unordered_map<manifest_text, std::size_t> marker_index;
+    std::unordered_map<std::u16string, std::size_t> marker_index;
 
     [[nodiscard]] const manifest_entry* find_region(std::int32_t rx, std::int32_t rz) const;
     [[nodiscard]] std::optional<manifest_marker> find_marker(const manifest_text& name) const;

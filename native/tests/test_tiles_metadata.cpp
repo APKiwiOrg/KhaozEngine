@@ -85,6 +85,35 @@ void add_metadata_error(manifest_frame& rows, khaoz_status status, const refusal
     text(153, r.tag);
 }
 
+void check_marker_encodings(std::string_view rows) {
+    const auto field = unhex("110000000b0105000000537061776e");
+    const auto offset = rows.find(field);
+    REQUIRE(offset != std::string_view::npos);
+    const auto replace_name = [&](std::string_view hex) {
+        std::string edited(rows);
+        edited.replace(offset, field.size(), unhex(hex));
+        return edited;
+    };
+
+    manifest copy;
+    const auto distinct = replace_name("1100000010010a00000053007000610077006e00");
+    REQUIRE(decode_manifest_rows(distinct, copy));
+    CHECK(encode_manifest_rows(copy) == distinct);
+    CHECK(copy.find_marker("Spawn").has_value());
+    CHECK(copy.find_marker(u"spawn").has_value());
+    CHECK_FALSE(copy.find_marker(u"SPAWN").has_value());
+    CHECK_FALSE(decode_manifest_rows(replace_name("1100000010010a00000073007000610077006e00"), copy));
+
+    REQUIRE(decode_manifest_rows(replace_name("1100000010010c000000e900346c00d800dc00004100"), copy));
+    const std::string key = "\xc3\xa9\xe6\xb0\xb4\xf0\x90\x80\x80";
+    CHECK_FALSE(copy.find_marker(key).has_value());
+    CHECK(copy.find_marker(key + '\0' + 'A').has_value());
+
+    REQUIRE(decode_manifest_rows(replace_name("1100000010010200000000d8"), copy));
+    CHECK(copy.find_marker(std::u16string(1, static_cast<char16_t>(0xd800U))).has_value());
+    CHECK_FALSE(copy.find_marker("\xef\xbf\xbd").has_value());
+}
+
 void replay_metadata(const khaoz::fp::FpScope& scope, std::uint32_t step, std::string text, std::string_view expected) {
     row_reader reader(std::as_bytes(std::span(expected)));
     const auto wanted = read_frame(reader);
@@ -105,6 +134,7 @@ void replay_metadata(const khaoz::fp::FpScope& scope, std::uint32_t step, std::s
         CHECK(encode_manifest_rows(detached) == bytes);
         CHECK_FALSE(decode_manifest_rows(std::string_view(bytes).substr(0, bytes.size() - 1), detached));
         if (step == 4001) {
+            check_marker_encodings(expected.substr(sizeof(step)));
             auto copy = value.find_marker("spawn");
             if (!copy || !copy->tags)
                 FAIL("Missing indexed marker tags");

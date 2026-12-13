@@ -112,6 +112,25 @@ public sealed class TileFormatParityTests
     }
 
     [Fact]
+    public void MarkerKeysCompareOrdinallyAcrossTextEncodings()
+    {
+        var rows = TileOracleRunner.Evaluate(Case(4001));
+        int index = Array.FindIndex(rows, row => row.Id == 17 && row.Text == "Spawn");
+        Assert.True(index >= 0);
+        TileWorldManifest Decode(string name)
+        {
+            rows[index] = TileRow.String(17, TileFieldType.RawUtf16LE, name);
+            return TileManifestRows.Decode(TileRowCodec.Encode(rows)).Manifest;
+        }
+
+        Assert.Equal(new[] { "spawn", "Spawn", "" }, Decode("Spawn").Markers.Select(marker => marker.Name));
+        Assert.Throws<InvalidDataException>(() => Decode("spawn"));
+        const string multibyte = "\u00e9\u6c34\U00010000\0A";
+        Assert.Equal(multibyte, Decode(multibyte).Markers[1].Name);
+        Assert.Equal("\ud800", Decode("\ud800").Markers[1].Name);
+    }
+
+    [Fact]
     public void LiveTextPreservesUnpairedCodeUnitsAndStrictScalarText()
     {
         var image = TileManifestRows.Stage(new() { DisplayName = "\ufffd" }, "world.json");

@@ -87,17 +87,18 @@ try {
     $layer = 'C:\profile\validation.json'
     $layerLibrary = 'C:\profile\validation.dll'
     $discovery = "DRIVER: Found ICD manifest file $driver, version 1.0.0"
+    $completion = 'loader-witness=observed driver-id=13'
     $complete = @(
         $discovery
         'DRIVER: Using "Vulkan fixture" with driver: "C:\profile\driver.dll"'
         'LAYER: Insert instance layer "VK_LAYER_KHRONOS_validation" (C:\profile\validation.dll)'
         "LAYER: Manifest:   $layer"
-        'loader-witness=observed driver-id=13'
+        $completion
     ) -join "`n"
     $witness = Join-Path $temp 'loader-witness.log'
     foreach ($case in @(
         @{ Name = 'Complete witness'; Log = $complete; Expected = $true }
-        @{ Name = 'Missing witness'; Log = $discovery; Expected = $false }
+        @{ Name = 'Missing witness'; Log = $complete.Replace("`n$completion", ''); Expected = $false }
         @{ Name = 'Mismatched layer manifest'; Log = $complete.Replace($layer, 'C:\profile\other.json'); Expected = $false }
     )) {
         Set-Content -LiteralPath $witness -Value $case.Log

@@ -151,8 +151,8 @@ def package_assemblies(resolved, output):
     return assemblies
 
 
-def verify_reference_paths(project, expected, paths, stage):
-    source = {name.casefold() for name in PROJECTS}
+def verify_reference_paths(project, expected, paths, stage, sources):
+    source = {name.casefold() for name in sources}
     actual = {path for path in paths if path.name.casefold().startswith("khaozengine.")
               and path.stem.casefold() not in source}
     require(actual == expected.keys(), "COMPILE_REFERENCE_ORIGIN", project=str(project), stage=stage,
@@ -160,23 +160,24 @@ def verify_reference_paths(project, expected, paths, stage):
     return sorted(actual)
 
 
-def check_compile_references(project, assets, resolved):
+def check_compile_references(project, assets, resolved, *, rid=None, sources=PROJECTS):
+    target = f"net10.0/{rid}" if rid else "net10.0"
     expected = {
         Path(resolved[package][member]["path"]): resolved[package][member]["sha256"]
-        for package, entry in assets["targets"]["net10.0"].items()
+        for package, entry in assets["targets"][target].items()
         if package in resolved and package.casefold().startswith("khaozengine.")
         for member in entry.get("compile", {})
         if member.endswith(".dll")
     }
-    intermediate = project.parent / "obj/Release/net10.0"
+    intermediate = project.parent / "obj/Release" / target
     references = (intermediate / "packed-references.txt").read_text(encoding="utf-8-sig").splitlines()
-    implementations = verify_reference_paths(project, expected, map(Path, references), "implementation")
+    implementations = verify_reference_paths(project, expected, map(Path, references), "implementation", sources)
     compiler = (intermediate / "packed-compiler-references.txt").read_text(encoding="utf-8-sig").splitlines()
     hashed = {}
     for line in compiler:
         path, digest = line.rsplit("|", 1)
         hashed[Path(path)] = digest.lower()
-    compiler_paths = verify_reference_paths(project, expected, hashed, "compiler")
+    compiler_paths = verify_reference_paths(project, expected, hashed, "compiler", sources)
     for path in compiler_paths:
         require(hashed[path] == expected[path], "COMPILE_REFERENCE_HASH", project=str(project), path=str(path),
                 expected=expected[path], actual=hashed[path])

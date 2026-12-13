@@ -110,6 +110,12 @@ jobs:
       window-profiles: ${{ matrix.profiles }}
       manifest-sha256: ${{ needs.desktop-feed.outputs.manifest-sha256 }}
 
+  showcase-packed-win-x64:
+    needs: desktop-feed
+    uses: ./.github/workflows/showcase-packed-win-x64.yml
+    with:
+      manifest-sha256: ${{ needs.desktop-feed.outputs.manifest-sha256 }}
+
   windows-goldens:
     needs: desktop-feed
     permissions:
@@ -125,12 +131,12 @@ jobs:
     name: CI passed
     needs:
       [desktop-feed, gpu-packed-osx-arm64, gpu-packed-win-x64, gpu-packed-linux-x64, gpu-packed-linux-arm64,
-       gpu-packed-window, windows-goldens]
+       gpu-packed-window, windows-goldens, showcase-packed-win-x64]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - name: Require the feed, headless pairs, window profiles and Windows goldens
+      - name: Require the feed, headless pairs, window profiles, Windows goldens and Showcase
         shell: bash
         env:
           ROUTES: ${{ toJSON(needs) }}

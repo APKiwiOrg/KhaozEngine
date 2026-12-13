@@ -1,0 +1,204 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Smoke.GpuStartup;
+using KhaozEngine.Windowing;
+using static KhaozEngine.Gpu.Qualification.ShowcaseBundle;
+
+namespace KhaozEngine.Gpu.Qualification;
+
+public static class ShowcaseQualification
+{
+    static CandidateStartup _candidate = null!;
+    static AppWindow? _window;
+    static StartupReport? _startup;
+    static ShowcaseFrames? _frames;
+    static object? _vulkan;
+    static bool _hosted;
+    static bool _loopClosed;
+    static string _launch = Guid.NewGuid().ToString("N");
+    public static string DirectoryPath => Path.Combine(Root, "checks", _launch);
+
+    static string? Env(string key) => Environment.GetEnvironmentVariable(key);
+
+    public static int Run(string[] args, Action play)
+    {
+        ShowcaseBundle? bundle = null;
+        Dictionary<string, string>? loaded = null;
+        Dictionary<string, string>? runtimeModules = null;
+        List<WorldCapture>? captures = null;
+        var errors = new List<object>();
+        string? playerSha256 = null;
+        bool cleanClose = false;
+        try
+        {
+            Require(OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64
+                && RuntimeFeature.IsDynamicCodeSupported, PlayerRefusal.Platform, RuntimeInformation.RuntimeIdentifier);
+            var options = Parse(args);
+            _hosted = options["--profile"] == "hosted-lavapipe";
+            if (_hosted)
+            {
+                Require(Guid.TryParseExact(Env("KE_PACKED_WINDOW_LAUNCH"), "N", out var launch),
+                    PlayerRefusal.HostedProfile, "launch");
+                _launch = launch.ToString("N");
+            }
+            CheckEnvironment();
+            bundle = Read(options);
+            playerSha256 = options["--player-sha256"];
+            loaded = bundle.VerifyLoads();
+            runtimeModules = bundle.VerifyRuntime();
+            _candidate = CandidateStartup.RegisterPinned();
+            _candidate.RequireRegisteredProvider();
+            play();
+            Require(_loopClosed, PlayerRefusal.Close, "loop");
+            Require(_frames is not null, PlayerRefusal.MissingRoom, "3D");
+            captures = _frames!.Finish();
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()) bundle.Verify(assembly);
+        }
+        catch (Exception error)
+        {
+            string reason = error switch
+            {
+                PlayerException refusal => refusal.Reason.ToString(),
+                StartupProviderMismatchException => nameof(PlayerRefusal.WrongProvider),
+                _ => nameof(PlayerRefusal.Startup),
+            };
+            errors.Add(new { reason, subject = error is PlayerException e ? e.Subject : error.GetType().FullName });
+            Console.Error.WriteLine(error);
+        }
+        finally
+        {
+            if (_window is { } window)
+            {
+                try
+                {
+                    if (!window.IsDisposed) window.Dispose();
+                    cleanClose = window.IsDisposed && ((INativeGpuToken)window.GpuDevice).NativeToken == 0;
+                    if (_startup?.Started is { } started)
+                    {
+                        var validation = started.Validation.AfterClose(window.GpuDevice);
+                        _startup = _startup with { Started = started with { Validation = validation } };
+                        if (!validation.MeetsRequest) errors.Add(new { reason = nameof(PlayerRefusal.Validation) });
+                    }
+                }
+                catch (Exception error) { errors.Add(new { reason = nameof(PlayerRefusal.Close), subject = error.GetType().Name }); }
+            }
+            if (_window is not null && !cleanClose) errors.Add(new { reason = nameof(PlayerRefusal.Close) });
+            Directory.CreateDirectory(DirectoryPath);
+            string receipt = Path.Combine(DirectoryPath, "showcase.json");
+            File.WriteAllBytes(receipt, JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schema = 1, profile = _hosted ? "hosted-lavapipe" : "hardware", launch = _launch,
+                windowsBuild = Environment.OSVersion.Version.ToString(), runtime = RuntimeInformation.FrameworkDescription,
+                rid = RuntimeInformation.RuntimeIdentifier, playerPath = Environment.ProcessPath,
+                playerSha256, bundle, loaded, runtimeModules, windowsVulkan = _vulkan,
+                startup = _startup is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(_startup, StartupJson.Default.StartupReport),
+                menuSeen = _frames?.MenuSeen, roomEntered = _frames?.RoomEntered, worldFrames = _frames?.WorldFrames,
+                captures, errors, cleanClose, ownerVerdict = "pending",
+            }, Json));
+            Console.WriteLine(receipt);
+        }
+        return errors.Count == 0 ? 0 : 2;
+    }
+
+    static Dictionary<string, string> Parse(string[] args)
+    {
+        string[] keys = ["--profile", "--provider", "--engine-commit", "--native-package",
+                         "--package-sha256", "--manifest-sha256", "--player-sha256"];
+        var result = new Dictionary<string, string>();
+        Require(args.Length == keys.Length * 2, PlayerRefusal.Arguments, "count");
+        for (int i = 0; i < args.Length; i += 2)
+            Require(keys.Contains(args[i]) && result.TryAdd(args[i], args[i + 1]), PlayerRefusal.Arguments, args[i]);
+        Require(result["--profile"] is "hardware" or "hosted-lavapipe", PlayerRefusal.Arguments, "--profile");
+        Require(result["--provider"] == "cpp-vulkan", PlayerRefusal.WrongProvider, "--provider");
+        return result;
+    }
+
+    static void CheckEnvironment()
+    {
+        Require(Env("KE_GRAPHICS_BACKEND") == "vulkan-native" && Env("KE_WINDOW_PROVIDER") == "silk",
+            PlayerRefusal.WrongProvider, "backend");
+        Require(Env("KHAOZ_NATIVE_VULKAN_LOADER") is null && !File.Exists(Path.Combine(Root, "vulkan-1.dll")),
+            PlayerRefusal.TestLoader, "vulkan-1.dll");
+        foreach (string key in new[] { "VK_ICD_FILENAMES", "VK_DRIVER_FILES", "VK_ADD_DRIVER_FILES",
+            "VK_LOADER_DRIVERS_SELECT", "VK_LOADER_DRIVERS_DISABLE", "VK_LAYER_PATH", "VK_ADD_LAYER_PATH",
+            "VK_INSTANCE_LAYERS", "KE_VULKAN_DEVICE", "VK_LOADER_LAYERS_ENABLE" })
+            Require(Env(key) is null, PlayerRefusal.ForcedIcd, key);
+        Require(Env("KE_MAX_FRAMES") is null && Env("KE_SHOWCASE_ROOM") == (_hosted ? "3D" : null),
+            PlayerRefusal.MissingRoom, "KE_SHOWCASE_ROOM");
+        if (!_hosted)
+            Require(Env("KE_PACKED_WINDOW_DRIVER") is null && Env("KE_PACKED_WINDOW_ICD") is null,
+                PlayerRefusal.ForcedIcd, "qualification ICD");
+    }
+
+    public static AppWindow Open(Func<AppWindow> create)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlayerException(PlayerRefusal.Platform, "Win32");
+        var result = _candidate.OpenWindow(() =>
+        {
+            _window = create();
+            Require(_window.Backend == GpuBackendKind.VulkanNative
+                && _window.BackendSelection.Source == GpuBackendSource.EnvironmentOverride,
+                PlayerRefusal.Fallback, _window.BackendSelection.Source.ToString());
+            Require(_window.GpuDevice is CppGpuWindowDevice, PlayerRefusal.WrongProvider, _window.GpuDevice.GetType().Name);
+            return _window;
+        });
+        _window = result.Host;
+        _startup = result.Report;
+        if (_window is null || _startup.Started is not { } started)
+            throw new PlayerException(PlayerRefusal.Startup, _startup.Refusal?.Family ?? "window");
+        Require(started.SelectionSource == GpuBackendSource.EnvironmentOverride && started.WindowKind == GpuWindowKind.Win32,
+            PlayerRefusal.Fallback, _startup.Pin);
+        var adapter = started.Adapter;
+        var presentation = adapter.Vulkan?.Presentation;
+        Require(adapter.Software == _hosted, PlayerRefusal.SoftwareAdapter, adapter.Name);
+        Require(adapter.Compute && adapter.CompletionFences && adapter.MaxColorAttachments > 0
+            && adapter.MaxRenderTexture2DDimension >= 1024
+            && presentation is { ApiVersion: >= 4206592 } && (presentation.DeviceFeatures & 0x30) is 0x10 or 0x20,
+            PlayerRefusal.FeatureFloor, adapter.Name);
+        string system = Path.Combine(Environment.SystemDirectory, "vulkan-1.dll");
+        if (_hosted)
+        {
+            Require(presentation!.DriverId == 13 && adapter.Name.Contains("llvmpipe", StringComparison.OrdinalIgnoreCase)
+                && started.Validation.ApiArmed, PlayerRefusal.HostedProfile, adapter.Name);
+            var images = PackedWindowsVulkan.Read(true, Path.GetFileName(Env("KE_PACKED_WINDOW_DRIVER"))!);
+            Require(string.Equals(images.Loader.Path, system, StringComparison.OrdinalIgnoreCase),
+                PlayerRefusal.TestLoader, images.Loader.Path);
+            _vulkan = images;
+        }
+        else
+        {
+            Require(presentation!.DriverId is not (10 or 13), PlayerRefusal.SoftwareAdapter, adapter.Name);
+            using var process = Process.GetCurrentProcess();
+            var loader = process.Modules.Cast<ProcessModule>().Single(m =>
+                string.Equals(m.ModuleName, "vulkan-1.dll", StringComparison.OrdinalIgnoreCase));
+            Require(string.Equals(loader.FileName, system, StringComparison.OrdinalIgnoreCase),
+                PlayerRefusal.TestLoader, loader.FileName);
+            _vulkan = new { loader = new PackedImage(loader.FileName, Hash(loader.FileName)) };
+        }
+        _frames = new ShowcaseFrames(_window, _hosted);
+        return _window;
+    }
+
+    public static bool Update(InputState input, bool menu, bool world, int width, int height) =>
+        _frames!.Update(input, menu, world, width, height);
+
+    public static void Rendered() => _frames!.Rendered();
+
+    public static void Track(bool pending, string? path, Exception? error) => _frames!.Track(pending, path, error);
+
+    public static void BeforeClose()
+    {
+        _loopClosed = !_window!.Exists;
+        var device = _window.GpuDevice;
+        var started = _startup!.Started!;
+        _startup = _startup with { Started = started with { Validation = StartupValidation.Read(device) } };
+        Require(device.Diagnostics.DeviceLossReason is null, PlayerRefusal.DeviceLoss, started.Adapter.Name);
+    }
+}

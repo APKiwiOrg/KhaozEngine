@@ -1,0 +1,71 @@
+name: Windows packed Showcase
+
+on:
+  workflow_call:
+    inputs:
+      manifest-sha256:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  showcase-packed-win-x64:
+    name: 'Test: Windows packed Showcase'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      KE_PACKED_MANIFEST: ${{ inputs.manifest-sha256 }}
+      KE_PACKED_WINDOW_PROFILES: win32-lavapipe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Scope
+        shell: pwsh
+        run: |
+          "KE_PACKED_FEED=$env:RUNNER_TEMP/qualified-desktop-feed" >> $env:GITHUB_ENV
+          "KE_PACKED_WORK=$env:RUNNER_TEMP/packed-showcase" >> $env:GITHUB_ENV
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qualified-desktop-feed
+          path: ${{ env.KE_PACKED_FEED }}
+      - name: Build
+        shell: pwsh
+        run: |
+          python -B scripts/run-packed-gpu-showcase.py build --feed $env:KE_PACKED_FEED --manifest-sha256 $env:KE_PACKED_MANIFEST --work "$env:KE_PACKED_WORK/win32-lavapipe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Provision the pinned Windows window profile
+        shell: pwsh
+        run: |
+          native/probes/window-system/setup-windows.ps1 "$env:RUNNER_TEMP/wsi-dependencies" |
+            Tee-Object -FilePath "$env:RUNNER_TEMP/packed-provisioning.log"
+      - name: Build the Win32 loader witness
+        shell: pwsh
+        run: native/probes/window-system/build-windows-witness.ps1 "$env:RUNNER_TEMP/wsi"
+      - name: 'Test: 3D room, capture and close'
+        shell: pwsh
+        run: scripts/run-packed-gpu-win32.ps1 -Showcase
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: showcase-packed-win-x64
+          path: ${{ env.KE_PACKED_WORK }}/win32-lavapipe/player
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: '!cancelled()'
+        with:
+          name: showcase-packed-win-x64-evidence
+          path: |
+            ${{ env.KE_PACKED_WORK }}/win32-lavapipe/evidence/
+            ${{ env.KE_PACKED_WORK }}/*-loader.json
+            ${{ env.KE_PACKED_WORK }}/*-loader-witness.log
+            ${{ runner.temp }}/packed-provisioning.log
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

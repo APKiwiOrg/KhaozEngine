@@ -909,7 +909,7 @@ assemblies report `KHAOZ_FEED_MISSING_ASSETS`. An output inside the checkout or 
 Dispatch `cross-platform-gpu.yml` with `legs=desktop-packed`, `productCiRunId` and
 `productCiAttempt` from a successful full Product CI dispatch on the same commit.
 `desktop-feed` produces one qualified feed and hands its manifest digest and archives
-to every GitHub-hosted headless and window job.
+to every GitHub-hosted headless, window, golden and Showcase job.
 
 | Job | Runner | GPU profile |
 | --- | --- | --- |
@@ -1004,6 +1004,68 @@ The hosted Cocoa receipt keeps `displayedPresentation` at `pending-physical-witn
 It qualifies window creation, rendering, public resize, screenshot pixels,
 VSync configuration and definitive close under API validation. Displayed presentation
 timing requires the separate physical Cocoa check on an owner-visible Mac.
+
+#### Packed Windows Showcase
+
+The dispatch-only `showcase-packed-win-x64` job on `windows-latest` publishes a self-contained
+Release win-x64 JIT player from the same feed. Only the Showcase head and private qualification
+helper build from source. The isolated build checks the exact engine packages, localization
+analyzer and generated IDs, compiler references, published dependencies, room assets, native
+image and notices. The stock head keeps its normal backend registrations.
+
+The private head checks the pinned player and feed manifests, Native archive and inventory,
+published files, loaded assemblies and native ABI before window creation. It registers the C++
+Vulkan candidate before constructing the app and verifies the selected provider and live device
+on the normal Silk Win32 window. It refuses loader overrides and forced ICDs. Startup refusals
+and capture failures leave structured reasons in `showcase.json`.
+
+The bounded hosted run uses the Win32 cell's pinned lavapipe, validation layer, registry scope
+and loader witness. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
+requires actual overworld entry and a rendered world pass, drives the same screenshot action as
+F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect
+decoded dimensions, insufficient color variation in the central half of the image, mismatched
+file hash, validation error or incomplete disposal fails the job. The launchable artifact is
+`showcase-packed-win-x64`. The separate `showcase-packed-win-x64-evidence` artifact includes
+`handoff.json`, the hosted receipt, loader logs and build checks. Screenshots stay local.
+
+For the physical check, extract the player into a writable directory on a Windows x64 machine
+with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
+goldens. In Windows Git Bash replace `<player-dir>` with the absolute extraction directory
+(for example `C:/KhaozEngine/qualification/player`). Replace each other placeholder with the
+same-named field of the verified job's `handoff.json`. Keep the digest values from that independent
+artifact. Do not regenerate them from the install being tested.
+
+```bash
+KE_WINDOW_PROVIDER=silk KE_GRAPHICS_BACKEND=vulkan-native '<player-dir>/KhaozEngine.Showcase.exe' --profile hardware --provider cpp-vulkan --engine-commit '<commit>' --native-package '<nativePackage>' --package-sha256 '<packageSha256>' --manifest-sha256 '<manifestSha256>' --player-sha256 '<playerSha256>'
+```
+
+Leave `KE_MAX_FRAMES`, `KE_SHOWCASE_ROOM` and driver overrides unset. The hardware profile
+starts at the menu and refuses software devices. Enter the 3D overworld, walk, orbit the camera
+and check the textured props and UI. Stay in the room. Take one F12 screenshot at each step
+below, waiting for the saved toast before continuing. Keep moving between checks.
+
+1. Take the initial shot, drag-resize the window and take another.
+2. Use the Windows title bar to maximize and then restore. Capture both states.
+3. Cycle F10 three times, capturing 1280 by 720, 1600 by 900 and 1024 by 640.
+4. Toggle F7 off and on, capturing both.
+5. Cycle F9 through borderless fullscreen, exclusive fullscreen and windowed, capturing each.
+6. Close normally. Inspect all twelve images and record `pass` or `fail` in the receipt's
+   `ownerVerdict` field. The hosted run always leaves it `pending`.
+
+The receipt and images are under `checks/<launch>/` beside the executable. The receipt records
+Windows build, .NET runtime, player path and file hashes, feed, archive and loaded module
+identities, adapter and driver, capabilities, graphics and present queues, and supported and
+selected present modes. Each requested action is paired with its observed state, window coordinates,
+logical points, framebuffer pixels, world frame, queue result and image hashes. F10 uses window
+coordinates, which differ from logical points on a scaled Windows display. Adjacent shots give the before
+and after sizes. The checker requires the actual maximized window state, restored dimensions,
+clean close, zero errors and a passing owner verdict. Keep the hardware check pending until
+the owner completes it. Run this checker from the matching checkout with the original player
+directory, the receipt's absolute path and the independent handoff digest.
+
+```bash
+python -B scripts/run-packed-gpu-showcase.py check --player '<player-dir>' --receipt '<receipt-path>' --player-sha256 '<playerSha256>'
+```
 
 ### Vulkan provider comparison
 

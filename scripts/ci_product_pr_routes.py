@@ -13,6 +13,10 @@ DESKTOP_PACKED_WINDOW_JOBS = {
     'win-x64': ('windows-2025', ('win32-lavapipe', 'win32-swiftshader')),
     'osx-arm64': ('macos-26', ('cocoa',)),
 }
+DESKTOP_PACKED_SHOWCASE = {
+    'desktop-packed-qualification.yml': ('showcase-packed-win-x64', 'showcase-packed-win-x64.yml'),
+    'showcase-packed-win-x64.yml': ('Test: Windows packed Showcase', 'showcase-packed-win-x64', 'windows-latest'),
+}
 DESKTOP_PACKED_GOLDENS = {
     'desktop-packed-qualification.yml': ('windows-goldens',),
     'vulkan-headless-qualification.yml': ('windows-packed-vulkan-goldens', 'windows-packed-vulkan-inputs'),

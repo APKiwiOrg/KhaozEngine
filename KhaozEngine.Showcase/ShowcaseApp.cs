@@ -11,6 +11,10 @@ using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using KhaozEngine.Windowing;
 
+#if PACKED_SHOWCASE
+using KhaozEngine.Gpu.Qualification;
+#endif
+
 namespace KhaozEngine.Showcase
 {
     /// <summary>One entry in the showcase room registry: the localized tile <paramref name="Title"/> and one-line
@@ -51,7 +55,17 @@ namespace KhaozEngine.Showcase
         static readonly (int W, int H)[] ResCycle = { (1024, 640), (1280, 720), (1600, 900) };
         int _resIndex;
 
-        public ShowcaseApp() : base(BuildOptions()) { }
+        readonly ShowcaseScreenshot _screenshot;
+
+        public ShowcaseApp() : base(BuildOptions())
+        {
+#if PACKED_SHOWCASE
+            string directory = ShowcaseQualification.DirectoryPath;
+#else
+            string directory = new AppDataPaths("APKiwi", "KhaozEngine.Showcase").GetFilePath("screenshots");
+#endif
+            _screenshot = new ShowcaseScreenshot(Window, directory);
+        }
 
         /// <summary>The session-log bootstrap the head hands to <see cref="SessionLog.Configure(SessionLogOptions)"/>
         /// before the window opens. It is a method rather than three lines in Program.cs so the contract is
@@ -72,6 +86,11 @@ namespace KhaozEngine.Showcase
         {
             var options = GameAppOptions.For("KhaozEngine Showcase", 1024, 640);
             options.WindowIconPath = System.IO.Path.Combine(System.AppContext.BaseDirectory, "assets", "icon.png");
+#if PACKED_SHOWCASE
+            options.WindowFactory = o => ShowcaseQualification.Open(() => new AppWindow(o.Title, o.Width, o.Height,
+                o.PresentMode, o.FrameCapHz > 0 ? FrameCap.Hz(o.FrameCapHz) : o.FrameCap,
+                o.GraphicsBackendPreference, o.FocusOnLaunch ?? true));
+#endif
             return options;
         }
 
@@ -167,7 +186,7 @@ namespace KhaozEngine.Showcase
             // exercises the room's OnEnter/OnUpdate/OnDraw (the menu alone never builds a room's world). The push
             // is deferred to the first OnUpdate (below), not done here, because a room's OnEnter reads the scene
             // manager's Viewport/FrameWidth, which are only set once per frame in OnUpdate. Case-insensitive prefix
-            // match on the resolved room title, so "3D" or "mini" is enough. Unmatched = ignored.
+            // match on the resolved room title, so "3D" or "mini" is enough.
             _autoRoom = System.Environment.GetEnvironmentVariable("KE_SHOWCASE_ROOM");
 
             // KE_SHOWCASE_FRAME_CAP pins the frame-cap intent for a measured run. The default Auto resolves to a
@@ -240,17 +259,28 @@ namespace KhaozEngine.Showcase
             // Deferred auto-enter (see OnLoad): now that Viewport/FrameWidth are set, it is safe to enter a room.
             if (!string.IsNullOrWhiteSpace(_autoRoom))
             {
-                string want = _autoRoom;
+                var entry = ShowcaseRoomSelection.Resolve(Rooms, _autoRoom);
                 _autoRoom = null;
-                foreach (ShowcaseRoomEntry r in Rooms)
-                {
-                    string title = ((LocalizedText)r.Title).Resolve();
-                    if (title.StartsWith(want, System.StringComparison.OrdinalIgnoreCase))
-                    { _scenes.Push(r.Factory()); break; }
-                }
+                _scenes.Push(entry.Factory());
             }
 
             _scenes.Update(dt);
+
+            bool automatic = false;
+#if PACKED_SHOWCASE
+            automatic = ShowcaseQualification.Update(Input, _scenes.Active is MenuScene, _scenes.Active is Room3D,
+                ResCycle[_resIndex].W, ResCycle[_resIndex].H);
+#endif
+            var saved = _screenshot.Update(Input, automatic);
+#if PACKED_SHOWCASE
+            ShowcaseQualification.Track(_screenshot.Pending, saved?.Path, saved?.Error);
+#endif
+            if (saved is not null)
+            {
+                StringId message = saved.Error is null ? ShowcaseStrings.ScreenshotSaved : ShowcaseStrings.ScreenshotFailed;
+                _hud.Toast(((LocalizedText)message).Resolve());
+                if (saved.Error is not null) Log.Warn("Showcase screenshot failed.", saved.Error);
+            }
 
             // After the scenes update, so a camera drag that started or ended this frame is already reflected. A
             // non-room scene (the menu, the map editor) never captures.
@@ -284,9 +314,30 @@ namespace KhaozEngine.Showcase
         protected override void OnDraw3D(Scene3D scene) => _scenes.Draw3D(scene);
         protected override void OnResize(int w, int h) => _scenes.Resize(w, h);
 
-        /// <summary>Flush and close the field capture, so a KE_MAX_FRAMES run leaves a complete file behind (a
-        /// crash still leaves a valid partial one, since the recorder flushes every row).</summary>
-        protected override void OnDispose() => _telemetry.Dispose();
+#if PACKED_SHOWCASE
+        protected override void OnRenderWorld(Frame frame)
+        {
+            base.OnRenderWorld(frame);
+            if (_scenes.Active is Room3D) ShowcaseQualification.Rendered();
+        }
+#endif
+
+        protected override void OnDispose()
+        {
+            try
+            {
+                _screenshot.Dispose();
+                _scenes.Clear();
+            }
+            finally
+            {
+                try { _telemetry.Dispose(); }
+                finally { base.OnDispose(); }
+            }
+#if PACKED_SHOWCASE
+            ShowcaseQualification.BeforeClose();
+#endif
+        }
 
         /// <summary>Runtime display-settings smoke: F7 toggles vsync, F8 cycles the frame cap, F9 cycles the window
         /// mode, F10 cycles the windowed resolution - all through <see cref="GameApp.Display"/>, live and mid-frame.

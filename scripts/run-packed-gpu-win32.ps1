@@ -1,3 +1,4 @@
+param([switch]$Showcase)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 . "$PSScriptRoot/../native/probes/window-system/windows-loader-witness.ps1"
@@ -11,6 +12,9 @@ $manifests = @{
     'win32-swiftshader' = $env:KE_WSI_SWIFTSHADER_ICD
 }
 $profiles = @($env:KE_PACKED_WINDOW_PROFILES -split ' ' | Where-Object { $_ })
+if ($Showcase -and ($profiles.Count -ne 1 -or $profiles[0] -ne 'win32-lavapipe')) {
+    throw 'Showcase requires the pinned lavapipe profile'
+}
 if (-not $profiles.Count) { throw 'No Windows profiles were requested' }
 New-Item -ItemType Directory -Force $env:KE_PACKED_WORK | Out-Null
 $env:VK_LOADER_DEBUG = 'all'
@@ -38,6 +42,10 @@ try {
                 if (-not $result.LoaderObserved) { return }
                 $cell = @("$PSScriptRoot/run-packed-gpu-cell.py", $env:KE_PACKED_FEED,
                     (Join-Path $env:KE_PACKED_FEED 'manifest.json'), 'win-x64', 'jit', '--work', $work, '--window', $profile)
+                if ($Showcase) {
+                    $cell = @("$PSScriptRoot/run-packed-gpu-showcase.py", 'hosted', '--work', $work,
+                        '--feed', $env:KE_PACKED_FEED, '--manifest-sha256', $env:KE_PACKED_MANIFEST)
+                }
                 python -B @cell
                 $result.Exit = $LASTEXITCODE
                 $log = Join-Path $work 'evidence/window.log'

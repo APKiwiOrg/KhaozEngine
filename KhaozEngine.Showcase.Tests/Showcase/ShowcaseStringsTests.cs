@@ -30,6 +30,18 @@ namespace KhaozEngine.Tests.Showcase
         }
 
         [Fact]
+        public void AutoEntryUsesTheLocalizedPrefixAndRefusesAMiss()
+        {
+            using var scope = LocalizationContext.Use(Catalog());
+            var room = new ShowcaseRoomEntry(ShowcaseStrings.RoomWorldTitle, ShowcaseStrings.RoomWorldBlurb,
+                () => throw new System.InvalidOperationException());
+            Assert.Same(room, ShowcaseRoomSelection.Resolve([room], "3d"));
+            var failure = Assert.Throws<ShowcaseRoomException>(() => ShowcaseRoomSelection.Resolve([room], "unknown"));
+            Assert.Equal(ShowcaseRoomRefusal.MissingRoom, failure.Reason);
+            Assert.Equal("unknown", failure.Prefix);
+        }
+
+        [Fact]
         public void GeneratedStringIds_MatchNeutralResxKeys()
         {
             string[] generatedKeys = typeof(ShowcaseStrings)

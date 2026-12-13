@@ -201,7 +201,7 @@ def check_pr_physics_routes():
             display = f'GPU / {name.group(1) if name else job}'
             assert display in skips, f'dispatch-only GPU job {job} skips every full PR run'
 
-    for workflow, entries in planner['DESKTOP_PACKED_GOLDENS'].items():
+    for workflow, entries in (*planner['DESKTOP_PACKED_GOLDENS'].items(), *planner['DESKTOP_PACKED_SHOWCASE'].items()):
         body = (ROOT / '.github/workflows' / workflow).read_text()
         assert 'workflow_call:' in body and 'workflow_dispatch:' not in body, workflow
         for entry in entries:
@@ -339,6 +339,9 @@ def check_tooling_and_census_routes(matcher, rules):
         '.github/workflows/tooling-validation.yml', '.github/workflows/ci.yml',
         'KhaozEngine.Showcase/KhaozEngine.Showcase.csproj',
         'KhaozEngine.Catalog.Tests/KhaozEngine.Catalog.Tests.csproj', 'test-shared/AllocationMeasurement.props',
+        'scripts/packed-showcase/ShowcaseQualification.cs', 'scripts/run-packed-gpu-showcase.py',
+        'scripts/packed_gpu_showcase_build.py', 'scripts/packed_gpu_showcase_receipt.py',
+        'scripts/tests/packed-gpu-showcase.test.py', '.github/workflows/showcase-packed-win-x64.yml',
         'scripts/PackedGoldenTestIdentity.cs', 'scripts/run-packed-gpu-goldens.py',
         'scripts/tests/packed-gpu-goldens.test.py', '.github/workflows/windows-packed-vulkan-goldens.yml',
     ):

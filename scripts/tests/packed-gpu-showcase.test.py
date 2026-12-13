@@ -1,0 +1,178 @@
+"""Check packaged player evidence without launching a desktop."""
+
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import struct
+import sys
+import unittest
+import zlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from packed_gpu_assets import CellRefusal, sha256
+from packed_gpu_showcase_receipt import check_activity, check_device, check_receipt
+
+
+def scene(path, width, height):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    row = b"".join(bytes([x % 256, 12, 143, 255]) for x in range(width))
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                     + chunk(b"IDAT", zlib.compress((b"\0" + row) * height)) + chunk(b"IEND", b""))
+    return hashlib.sha256(row * height).hexdigest()
+
+
+class ShowcaseEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        window = runpy.run_path(str(Path(__file__).with_name("packed-gpu-window.test.py")))
+        fixture = window["WindowReceiptTests"]()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        self.root = fixture.root
+        self.startup, (_, _, self.images, *_) = fixture.fixture("win32-lavapipe")
+        adapter = self.startup["started"]["adapter"]
+        adapter.update(compute=True, maxColorAttachments=8, maxRenderTexture2DDimension=16384)
+        adapter["vulkan"]["presentation"].update(apiVersion=4206592, graphicsQueue=0, presentQueue=0)
+
+    def test_only_hosted_allows_the_pinned_software_driver(self):
+        check_device(self.startup, True, self.images, self.images)
+        with self.assertRaises(CellRefusal) as error:
+            check_device(self.startup, False, self.images, None)
+        self.assertEqual("SOFTWARE_ADAPTER", error.exception.reason)
+        changed = deepcopy(self.images)
+        changed["loader"]["sha256"] = "0" * 64
+        with self.assertRaises(CellRefusal) as error:
+            check_device(self.startup, True, changed, self.images)
+        self.assertEqual("VULKAN_PROFILE", error.exception.reason)
+
+    def test_hardware_needs_the_actual_pinned_provider_and_present_support(self):
+        started = self.startup["started"]
+        adapter = started["adapter"]
+        adapter.update(name="Hardware GPU", software=False)
+        adapter["vulkan"].update(driver="hardware")
+        adapter["vulkan"]["presentation"].update(driverId=4, instanceFeatures=3)
+        started["validation"].update(apiRequested=False, apiArmed=False)
+        images = {"loader": {"path": r"C:\Windows\System32\vulkan-1.dll", "sha256": "5" * 64}}
+        check_device(self.startup, False, images, None)
+        for obj, key, value, reason in (
+            (started, "selectionSource", "FallbackAfterFailure", "WRONG_PROVIDER"),
+            (started["device"], "type", "other", "WRONG_PROVIDER"),
+            (adapter, "compute", False, "FEATURE_FLOOR"),
+            (adapter["vulkan"]["presentation"], "deviceFeatures", 0, "PRESENT_SUPPORT"),
+            (images["loader"], "path", r"D:\test\vulkan-1.dll", "VULKAN_LOADER"),
+        ):
+            with self.subTest(key=key):
+                old, obj[key] = obj[key], value
+                with self.assertRaises(CellRefusal) as error:
+                    check_device(self.startup, False, images, None)
+                self.assertEqual(reason, error.exception.reason)
+                obj[key] = old
+
+    def activity(self, hosted=False):
+        rows = []
+        def capture(action, w, h, mode="Windowed", vsync=True, maximized=False):
+            number = len(rows) + 1
+            path = self.root / f"{number}.png"
+            path.write_bytes(bytes([number]))
+            request = dict(action=action, mode=mode, vsync=vsync, width=w, height=h)
+            observed = dict(mode=mode, maximized=maximized, vsync=vsync, appliedVsync=vsync,
+                            width=w, height=h, logicalWidth=w // 2, logicalHeight=h // 2,
+                            framebufferWidth=w, framebufferHeight=h,
+                            supportedModes=[1, 2], presentMode=2 if vsync else 1, generation=number,
+                            attemptsBefore=number, attemptsAfter=number + 1, driverResult=0)
+            image = dict(file=path.name, width=w, height=h, sha256=sha256(path), sceneColors=110,
+                         rgbaSha256=sha256(path))
+            if hosted:
+                image.update(rgbaSha256=scene(path, w, h), sha256=sha256(path), sceneColors=64)
+            rows.append(dict(request=request, observed=observed, image=image, worldFrame=number))
+
+        capture("world", 1024, 640)
+        if not hosted:
+            capture("resize", 910, 540)
+            capture("maximize", 1920, 1000, maximized=True)
+            capture("restore", 910, 540)
+            capture("F10", 1280, 720)
+            capture("F10", 1600, 900)
+            capture("F10", 1024, 640)
+            capture("F7", 1024, 640, vsync=False)
+            capture("F7", 1024, 640)
+            capture("F9", 1920, 1080, "BorderlessFullscreen")
+            capture("F9", 1920, 1080, "ExclusiveFullscreen")
+            capture("F9", 1024, 640)
+        return dict(menuSeen=not hosted, roomEntered=True, worldFrames=len(rows), captures=rows, errors=[],
+                    cleanClose=True, ownerVerdict="pending" if hosted else "pass")
+
+    def test_hosted_requires_a_rendered_world_capture_and_clean_close(self):
+        report = self.activity(True)
+        check_activity(report, self.root, True)
+        for key, value in (("roomEntered", False), ("worldFrames", 0), ("cleanClose", False),
+                           ("errors", ["DeviceLoss"]), ("captures", [])):
+            with self.subTest(key=key), self.assertRaises(CellRefusal):
+                check_activity(report | {key: value}, self.root, True)
+        for key, value in (("rgbaSha256", "0" * 64), ("sceneColors", 120)):
+            changed = deepcopy(report)
+            changed["captures"][0]["image"][key] = value
+            with self.subTest(key=key), self.assertRaises(CellRefusal):
+                check_activity(changed, self.root, True)
+        path = self.root / report["captures"][0]["image"]["file"]
+        path.write_bytes(b"changed")
+        with self.assertRaises(CellRefusal) as error:
+            check_activity(report, self.root, True)
+        self.assertEqual("CAPTURE_HASH", error.exception.reason)
+
+    def test_receipt_binds_the_launch_and_runtime_to_the_distributed_player(self):
+        player = self.root / "player"
+        player.mkdir()
+        for name in ("khaoz_native.dll", "clrjit.dll", "coreclr.dll", "inventory.json", "native.nupkg"):
+            (player / name).write_bytes(name.encode())
+        manifest = player / "manifest.json"
+        manifest.write_text(json.dumps(dict(inventory_sha256=sha256(player / "inventory.json"))))
+        files = {path.name: sha256(path) for path in player.glob("*.dll")}
+        contract = dict(version="25.0.0", abi=29, native="khaoz_native.dll", files=files, managed={"engine.dll": "e" * 64},
+                        nativePackage="native.nupkg", packageSha256=sha256(player / "native.nupkg"),
+                        manifestSha256=sha256(manifest))
+        (player / "player.json").write_text(json.dumps(contract))
+        player_hash = sha256(player / "player.json")
+        self.startup["started"]["nativeModule"].update(path=r"C:\player\khaoz_native.dll", sha256=files[contract["native"]])
+        report = self.activity(True) | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
+            runtime=".NET 10.0.16", windowsBuild="10.0.26100", playerSha256=player_hash, bundle=contract,
+            loaded=contract["managed"], runtimeModules={name: files[name] for name in ("coreclr.dll", "clrjit.dll")},
+            startup=self.startup, windowsVulkan=self.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")
+        path = self.root / "showcase.json"
+        path.write_text(json.dumps(report))
+
+        def check():
+            check_receipt(path, player, player_hash, hosted=True, images=self.images, launch="abc")
+
+        check()
+        for key, value in (("launch", "previous"), ("loaded", {}), ("runtimeModules", {}), ("playerSha256", "a" * 64)):
+            path.write_text(json.dumps(report | {key: value}))
+            with self.subTest(key=key), self.assertRaises(CellRefusal):
+                check()
+
+    def test_owner_requires_observed_transitions_scene_pixels_and_a_verdict(self):
+        report = self.activity()
+        check_activity(report, self.root, False)
+        for index, group, key, value in (
+            (0, "image", "sceneColors", 1), (1, "image", "width", 123),
+            (2, "observed", "maximized", False), (3, "observed", "height", 777),
+            (4, "request", "width", 777), (5, "observed", "width", 777),
+            (7, "observed", "appliedVsync", True), (8, "observed", "attemptsAfter", 0),
+            (9, "observed", "mode", "Windowed"), (10, "request", "mode", "Windowed"),
+            (11, "observed", "driverResult", -1),
+        ):
+            changed = deepcopy(report)
+            changed["captures"][index][group][key] = value
+            with self.subTest(index=index), self.assertRaises(CellRefusal):
+                check_activity(changed, self.root, False)
+        for key, value in (("ownerVerdict", "pending"), ("menuSeen", False), ("captures", report["captures"][:-1])):
+            with self.subTest(key=key), self.assertRaises(CellRefusal):
+                check_activity(report | {key: value}, self.root, False)
+
+
+if __name__ == "__main__":
+    unittest.main()

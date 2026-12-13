@@ -90,15 +90,20 @@ TEST_SUITE("tiles_wire") {
     TEST_CASE("OwnedDetailIsAtomicAcrossSizingFillAndRelease") {
         std::array<uint8_t, 3> borrowed_source = source;
         const std::array<uint8_t, 2> malformed_text{0x00, 0xd8};
+        const std::array<uint8_t, 4> expected_count{1, 0, 0, 0};
+        const std::array<uint8_t, 8> foliage_expected_count{2, 0, 0, 0, 1, 0, 0, 0};
         const std::array fields{
             refusal_field{KHAOZ_TILES_FIELD_SOURCE, KHAOZ_TILES_WIRE_UTF8, true, borrowed_source},
             refusal_field{KHAOZ_TILES_FIELD_FIELD, KHAOZ_TILES_WIRE_UTF8, false, {}},
             refusal_field{KHAOZ_TILES_FIELD_EXPECTED_HASH, KHAOZ_TILES_WIRE_UTF8, true, {}},
             refusal_field{KHAOZ_TILES_FIELD_ACTUAL_HASH, KHAOZ_TILES_WIRE_RAW_UTF16_LE, true, malformed_text},
+            refusal_field{KHAOZ_TILES_FIELD_EXPECTED_COUNT, KHAOZ_TILES_WIRE_I32, true, expected_count},
+            refusal_field{KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT, KHAOZ_TILES_WIRE_I64, true, foliage_expected_count},
         };
-        constexpr std::array<uint8_t, 41> expected{
-            4, 0, 0, 0, 1,  0, 11, 1, 3, 0, 0, 0, 'a', 0, 'b', 2, 0, 11, 0,    0,    0,
-            0, 0, 3, 0, 11, 1, 0,  0, 0, 0, 4, 0, 16,  1, 2,   0, 0, 0,  0x00, 0xd8,
+        constexpr std::array<uint8_t, 69> expected{
+            6, 0, 0,  0, 1, 0, 11, 1,   3, 0, 0,  0, 'a', 0, 'b', 2, 0,    11,   0,  0, 0, 0, 0,
+            3, 0, 11, 1, 0, 0, 0,  0,   4, 0, 16, 1, 2,   0, 0,   0, 0x00, 0xd8, 37, 0, 7, 1, 4,
+            0, 0, 0,  1, 0, 0, 0,  101, 0, 8, 1,  8, 0,   0, 0,   2, 0,    0,    0,  1, 0, 0, 0,
         };
         owned_detail refusal;
         REQUIRE(khaoz::abi::guard([&] { return build_refusal(refusal.value, missing_region, fields); }) == KHAOZ_OK);
@@ -143,6 +148,15 @@ TEST_SUITE("tiles_wire") {
         CHECK(required == 0);
         CHECK(dst == expected);
         CHECK(khaoz_tiles_release_refusal(detail) == KHAOZ_ERROR_STALE_HANDLE);
+
+        const refusal_field wrong_width{KHAOZ_TILES_FIELD_EXPECTED_COUNT, KHAOZ_TILES_WIRE_I64, true,
+                                        foliage_expected_count};
+        owned_detail rejected{missing_region};
+        const auto status = khaoz::abi::guard(
+            [&] { return build_refusal(rejected.value, missing_region, std::span{&wrong_width, 1}); });
+        CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
+        const khaoz_tiles_refusal empty{};
+        CHECK(std::memcmp(&rejected.value, &empty, sizeof(empty)) == 0);
     }
 
     TEST_CASE("FailedDetailAllocationLeavesNoPartialRefusal") {

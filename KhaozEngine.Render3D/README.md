@@ -17,23 +17,26 @@ The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3
 
 ### Renderer selection
 
-Native renderer testing uses the headless C++ Vulkan and Metal candidate devices. `GameApp3D` forwards
-`GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++ provider is available.
+The experimental native renderer is tested on headless C++ Vulkan and Metal devices. An internal
+windowed Vulkan fixture supplies native device, command list and framebuffer tokens for presentation
+tests. `GameApp3D` forwards `GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++
+provider is available.
 
 An explicit `KhaozEngine.Gpu.RendererKind` choice takes precedence over `KE_RENDERER=managed|native`.
 The default is `Managed`. This selection is separate from the GPU backend choice. Creating a scene on
 another provider with `Native` selected raises `NativeRendererException` with
 `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
 
-The native path sends a frame packet with the view, internal and display sizes, rigid draws,
-display lines, post and quality settings, and the frame's required features. Settings blocks
-have independent revisions that change with their bytes. The packet identifies meshes by scene
-slot and generation. The facade supplies main-pass visibility using the scene's frustum culling.
+The native path sends the scene inputs through the [native packet contract](../native/README.md#render-domain).
+The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
 Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
-Prepare packs shader upload images for the native ABI's [packed image diagnostics](../native/README.md#render-domain).
+Native rigid draws support clustered point lights through both HDR and LDR. Enabled point-shadow
+requests receive the feature 17 refusal. `PointLightClusters` reports the last recorded grid on either
+renderer.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
+For a native scene, the first `PrepareFrame(width, height)` after `Begin` captures the camera view, the settings and every queued input and writes the frame packet, so a change made later in the same frame waits for the next `Begin`. A second call at the same size keeps that capture, preparing or recording at another size refuses with `NativeRendererRefusal.FrameNotPrepared`, and the no-argument `PrepareFrame()` does nothing for a native scene.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
 command list, framebuffer and submission. If managed draws follow on the same list, rebind the
 framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
@@ -54,11 +57,15 @@ geometry, splat and tile ground, and progressive uploads still load through thei
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
 The native frame draws opaque rigid meshes with optional albedo and directional cascaded shadows,
-and uses a solid or starfield background. It supports HDR tonemap, LDR, scene MSAA, supersampling
-and optional post edges.
-When mip-filtered downscale is active, the final post source generates mips before the blit.
-Display lines draw over the blit. Bloom and FXAA still require the managed renderer, including
-bloom on the LDR route and FXAA after MSAA.
+and uses a solid or starfield background. `Scene3D.LastShadowPassDiagnostics` reports the directional
+atlas decision and workload on either renderer. HDR orders bloom, tonemap with optional display colour grade,
+palette with optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA.
+The native path supports scene MSAA and supersampling. FXAA can run after MSAA or replace an
+unsupported MSAA request. The final post source generates mips before the blit when mip-filtered
+downscale is active. Display lines draw over the blit.
+An unresolved grade key or failed optional grade resource uses ordinary tonemap. Read
+`Scene3D.ColorGradeFailure` for the reported failure. A failed look is retried after a different look
+is requested or grading is bypassed and enabled again.
 The host framebuffer must match the color formats, depth format and sample count declared when
 the scene was created. A mismatch raises `NativeRendererRefusal.HostTargetMismatch` before
 recording and identifies the field and host target token.
@@ -281,8 +288,10 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   those hosts and `Render3DSurface.Render` are the only ways a scene is rendered. A custom host calls
   `PrepareFrame(width, height)` after queueing and before recording. Recording consumes the prepared frame, so a
   scene records once per `Begin` and a second viewport means a second `Begin`. Only a frame that queues bound
-  water freezes its inputs at preparation. A frame with no bound water keeps the legacy late binding on either
-  form, so its targets may still resize and its clipmap program may still be created while recording. The
+  water freezes its inputs at preparation. On the managed renderer, a frame with no bound water keeps the legacy
+  late binding on either form, so its targets may still resize and its clipmap program may still be created while
+  recording. A native scene captures its inputs at the first sized preparation, as the
+  [Render3D renderer contract describes](README.md#renderer-selection). The
   no-argument form costs nothing on a frame that queues no water. The viewport form always sizes the targets and
   opens `device.water.prepare`. `Render3DSurface.Render` records inside the frame's open list and calls the
   no-argument form, so bound water must already be prepared at the frame's size. On a WINDOWED host,

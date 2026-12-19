@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstring>
 #include <limits>
+#include <type_traits>
+#include <utility>
 
 static_assert(std::endian::native == std::endian::little);
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
@@ -67,20 +69,47 @@ PIN_FIELD(rigid_instance, dissolve_edge_width, 164);
 PIN_FIELD(rigid_instance, dissolve_complement, 168);
 PIN_FIELD(rigid_instance, flags, 172);
 
-PIN_SIZE(post_settings, 152);
+PIN_SIZE(post_settings, 216);
+PIN_FIELD(post_settings, grade_strength, 148);
+PIN_FIELD(post_settings, grade_look_key, 152);
+PIN_FIELD(post_settings, bloom_threshold, 160);
+PIN_FIELD(post_settings, bloom_knee, 164);
+PIN_FIELD(post_settings, bloom_intensity, 168);
+PIN_FIELD(post_settings, bloom_radius, 172);
+PIN_FIELD(post_settings, bloom_weights, 176);
+PIN_FIELD(post_settings, reserved, 212);
+PIN_SIZE(palette_entry, 16);
 PIN_SIZE(quality_settings, 16);
 PIN_FIELD(quality_settings, render_scale, 0);
 PIN_FIELD(quality_settings, pixelated, 4);
 PIN_FIELD(quality_settings, sample_count, 8);
 PIN_FIELD(quality_settings, flags, 12);
-PIN_SIZE(shadow_settings, 328);
+PIN_SIZE(shadow_settings, 400);
 PIN_FIELD(shadow_settings, camera_forward, 68);
 PIN_FIELD(shadow_settings, inverse_view_projection, 120);
 PIN_FIELD(shadow_settings, light_rotation, 196);
+PIN_FIELD(shadow_settings, cascade_split_depths, 328);
+PIN_FIELD(shadow_settings, light_hold_angle, 392);
 PIN_SIZE(shadow_capture, 168);
 PIN_SIZE(required_features, 8);
 static_assert(sizeof(khaoz_render_line_vertex) == 28);
 PIN_FIELD(line_vertex, color, 12);
+PIN_SIZE(point_light, 104);
+PIN_FIELD(point_light, color_intensity, 16);
+PIN_FIELD(point_light, anchor_x, 32);
+PIN_FIELD(point_light, shadow_key, 56);
+PIN_FIELD(point_light, exclusion_min, 64);
+PIN_FIELD(point_light, exclusion_max, 76);
+PIN_FIELD(point_light, near_radius, 88);
+PIN_FIELD(point_light, flags, 92);
+PIN_FIELD(point_light, shadow_mode, 96);
+PIN_SIZE(point_cluster_view, 184);
+PIN_FIELD(point_cluster_view, camera_forward, 64);
+PIN_FIELD(point_cluster_view, has_inverse, 76);
+PIN_FIELD(point_cluster_view, fused_transforms, 80);
+PIN_FIELD(point_cluster_view, shadows_enabled, 84);
+PIN_FIELD(point_cluster_view, perspective_log_range, 88);
+PIN_FIELD(point_cluster_view, perspective_split_depths, 92);
 
 PIN_SIZE(prepare_results, 16);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -294,10 +323,21 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
     frame.results = results;
     frame.required_features = required_features;
     frame.images.rigid.pack(rigid, view, cutoff, shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP);
+    frame.images.filters.pack(view, post, quality, palette);
     frame.images.pack_uniforms(view, post, backend);
+    frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model);
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());
+}
+
+void prepared_frame_storage::prepare(const frame_packet& packet, khaoz_gpu_backend backend, mesh_cutoff_lookup cutoff,
+                                     bool grade_resolved) {
+    packet.pack(staging_, backend, cutoff);
+    if (!grade_resolved)
+        staging_.images.tone[3] = 0.0F;
+    static_assert(std::is_nothrow_swappable_v<prepared_frame>);
+    std::swap(live_, staging_);
 }
 
 } // namespace khaoz::render

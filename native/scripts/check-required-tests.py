@@ -107,10 +107,19 @@ P4_OUTPUT_CASES = {
     P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_ldr", supersample: False, hdr: False, samples: 1)',
     P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_msaa_hdr_edge", supersample: False, '
     'hdr: True, samples: 4)',
+}
+P4_POST_CASES = {
+    'KhaozEngine.Tests.Gpu.NativeRendererPostTests.PostChainMatchesManaged'
+    f'(effect: "{effect}")'
+    for effect in ("hdr_bloom", "ldr_bloom", "grade", "palette", "dither", "fxaa", "msaa_fxaa", "msaa_fallback",
+                   "combined", "ldr_combined")
 } | {
-    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AnUnportedFilterStillRefusesOnASupportedOutputRoute"
-    f"(filter: {feature})"
-    for feature in ("Bloom", "Fxaa")
+    "KhaozEngine.Tests.Gpu.NativeRendererPostTests."
+    "BloomReadsTheCurrentFrameBeforeMipDownsample(internalWidth: 128, internalHeight: 96)",
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererPostTests.PostFiltersMatchWithInternalDownscale"
+    f"(fixedInternal: {fixed})"
+    for fixed in ("True", "False")
 }
 P2_DIRECTIONAL_SHADOW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.DirectionalShadowsMatchManagedPixelsAndWorkload'
@@ -127,12 +136,32 @@ P2_DIRECTIONAL_SHADOW_CASES = {
     '(resolution: 512, cascades: 2)',
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.RolledOrthographicViewMatchesManagedShadowUploads'
     '(a: 0.0902166888, b: 0.0791261643)',
+    'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.HeldSunUsesTheLastRecordedDirectionAcrossSmallSteps(texels: 1)',
     'KhaozEngine.Tests.Gpu.NativeShadowAssetAbiTests.MaskedAssetLeavesItsHoleLitAndItsOpaqueBandsShadowed(cutoff: 0.5)',
     'KhaozEngine.Tests.Gpu.NativeShadowAssetAbiTests.RetryingADiscardedRecordWritesTheAtlasAndMatchesACleanRecording'
     '(cutoff: 0.5)',
 }
 COMBINED_RENDERER_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.MsaaPreservesDirectionalShadows(samples: 4)',
+} | {
+    'KhaozEngine.Tests.Gpu.NativeRendererPostTests.ClusteredLightsAndShadowedMsaaMatchWithPostFilters'
+    f'(hdr: {hdr})'
+    for hdr in ("True", "False")
+}
+P2_POINT_LIGHT_CASES = {
+    f"KhaozEngine.Tests.Gpu.NativePointLightTests.{case}(hdr: {hdr})"
+    for case in (
+        "SmallQueuesMatchManagedLightingAndClearOnBegin",
+        "RigidClustersMatchAcrossGrowthOrbitOverflowAndFallback",
+    )
+    for hdr in ("True", "False")
+} | {
+    "KhaozEngine.Tests.Gpu.NativePointLightTests.AnchoredLocalLightsMatchTheManagedUploadAtLargeOrigins"
+    "(coordinate: 16777216)",
+    "KhaozEngine.Tests.Gpu.NativePointLightTests.APointLightAtAPerspectiveSplitMatchesTheManagedUpload(near: 1, far: 2)",
+    "KhaozEngine.Tests.Gpu.NativePointLightTests.ClusteredLightsMatchWithSupersampleDownscale(factor: 2)",
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowRequestsStillRefuseAfterPointLightAdmission"
+    "(mode: Dynamic)",
 }
 REQUIRED = {
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
@@ -513,6 +542,11 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage",
         "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
+    "managed-gpu-render-faults": {
+        "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
+        "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+        "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
+    },
     "managed-gpu-render-packet": {
         "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
@@ -536,8 +570,8 @@ REQUIRED = {
 
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
-                                  | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES
-                                  | COMBINED_RENDERER_CASES
+                                  | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
+                                  | P2_POINT_LIGHT_CASES | COMBINED_RENDERER_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

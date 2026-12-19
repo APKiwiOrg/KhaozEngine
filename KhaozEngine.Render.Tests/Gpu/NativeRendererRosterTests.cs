@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.MapDoc;
@@ -19,11 +20,11 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     {
         [nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap)] = Feature.DisplayBillboards,
         [nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved)] = Feature.Beams,
-        [nameof(GoldenSnapshotTests.Golden3D_Bloom)] = Feature.Bloom,
+        [nameof(GoldenSnapshotTests.Golden3D_Bloom)] = Feature.DisplayBillboards,
         [nameof(GoldenSnapshotTests.Golden3D_Distortion)] = Feature.Distortion,
         [nameof(GoldenSnapshotTests.Golden3D_FilledOverlay)] = Feature.DisplayFills,
         [nameof(GoldenSnapshotTests.Golden3D_GroundDecals)] = Feature.GroundDecals,
-        [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Bloom,
+        [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_NormalRoughness)] = Feature.MaterialMaps,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
@@ -126,22 +127,12 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
-    [InlineData(Feature.Bloom)]
-    [InlineData(Feature.Fxaa)]
-    public void AnUnportedFilterStillRefusesOnASupportedOutputRoute(NativeRendererFeature filter)
+    [InlineData(LightShadowMode.Dynamic)]
+    public void PointShadowRequestsStillRefuseAfterPointLightAdmission(LightShadowMode mode)
     {
-        VerifyRefusal(64, 48, (scene, _) =>
-        {
-            if (filter == Feature.Bloom)
-            {
-                scene.Post.Hdr.Enabled = false;
-                scene.Post.Bloom.Enabled = true;
-            }
-            else
-            {
-                scene.Post.Quality.AntiAliasing = AntiAliasing.Msaa(4, postFxaa: true);
-            }
-        }, (_, _) => { }, shadows: null, filter);
+        VerifyRefusal(64, 48, (scene, _) => scene.Post.Quality.Shadows.PointShadows.Enabled = true,
+            (scene, _) => scene.AddLight(Vector3.UnitY, Color.White, 3f, 1f, new LightShadow(mode, 0)),
+            shadows: null, Feature.PointShadows);
     }
 
     static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,

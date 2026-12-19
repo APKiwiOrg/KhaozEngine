@@ -122,6 +122,31 @@ khaoz_status KHAOZ_CALL khaoz_assets_mesh_unpublish(khaoz_renderer_token rendere
                        [&](asset_store& assets) { assets.unpublish_mesh(mesh); });
 }
 
+khaoz_status KHAOZ_CALL khaoz_assets_grade_look_create(khaoz_renderer_token renderer,
+                                                       const khaoz_assets_grade_look_desc* desc,
+                                                       khaoz_render_resource_token* look,
+                                                       khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_GRADE_LOOK, desc, look, refusal, &asset_store::create_grade_look);
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_grade_look_unpublish(khaoz_renderer_token renderer,
+                                                          khaoz_render_resource_token look,
+                                                          khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_GRADE_LOOK}, refusal,
+                       [&](asset_store& assets) { assets.unpublish_grade_look(look); });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_grade_look_read_atlas(khaoz_renderer_token renderer,
+                                                           khaoz_render_resource_token look, void* pixels,
+                                                           uint32_t pixel_bytes, khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_GRADE_LOOK}, refusal,
+                       [&](asset_store& assets) { assets.read_grade_atlas(look, pixels, pixel_bytes); });
+}
+
 khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer, khaoz_render_resource_token resource,
                                              khaoz_render_refusal* refusal) {
     return with_assets({renderer, khaoz::render::asset_kind(resource)}, refusal,

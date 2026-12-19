@@ -56,7 +56,7 @@ class renderer_registry {
         uint64_t owner_thread{};
         uint32_t generation{};
         uint32_t next_free{capacity};
-        khaoz::render::prepared_frame frame{};
+        khaoz::render::prepared_frame_storage frames{};
         std::unique_ptr<renderer_state> state;
     };
 
@@ -123,7 +123,7 @@ class renderer_registry {
             }
 
             std::lock_guard lock(mutex_);
-            entry.frame = {};
+            entry.frames = {};
             entry.state.reset();
             entry.device = 0;
             if (entry.generation != std::numeric_limits<uint32_t>::max()) {
@@ -340,8 +340,15 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
                     const auto mesh = static_cast<const khaoz::render::asset_store*>(context)->mesh_for_packet(key);
                     return mesh ? mesh->alpha_cutoff : 0.0F;
                 }};
-            frame.pack(entry.frame, backend, cutoff);
-            *results = frame.results;
+            const auto grade_key = khaoz::render::requests_color_grade(frame.post) ? frame.post.grade_look_key : 0;
+            auto& grade = entry.state->grade;
+            const bool changed_grade = grade_key != grade.look_key;
+            const bool grade_resolved =
+                (changed_grade || !grade.failure) && entry.state->assets.grade_atlas(grade_key).id() != 0;
+            entry.frames.prepare(frame, backend, cutoff, grade_resolved);
+            if (changed_grade)
+                grade = {.look_key = grade_key};
+            *results = entry.frames.current().results;
             return KHAOZ_OK;
         });
     });
@@ -365,13 +372,14 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token rend
             details.renderer = renderer;
             details.device = entry.device;
             details.descriptor_value = kind;
-            if (entry.frame.results.block_count == 0) {
+            const auto& frame = entry.frames.current();
+            if (frame.results.block_count == 0) {
                 details.reason = KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The renderer has no prepared frame");
             }
 
             std::span<const std::byte> image;
-            if (!entry.frame.images.image(kind, image)) {
+            if (!frame.images.image(kind, image)) {
                 details.reason = KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The packed image kind is unknown");
             }
@@ -441,20 +449,21 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
             khaoz_render_refusal details{};
             details.device = entry.device;
             details.renderer = renderer;
-            if (entry.frame.results.block_count == 0) {
+            const auto& frame = entry.frames.current();
+            if (frame.results.block_count == 0) {
                 details.reason = KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Prepare a frame before recording it");
             }
-            details.feature = entry.frame.first_unported_feature();
+            details.feature = frame.first_unported_feature();
             if (details.feature != 0) {
                 details.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED;
                 return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details,
                               "The frame requires an unported renderer feature");
             }
             try {
-                *results = entry.state->recording.record(*entry.state, entry.frame,
-                                                         khaoz::render::gfx::command_handle{commands},
-                                                         khaoz::render::gfx::framebuffer_handle{target});
+                *results =
+                    entry.state->recording.record(*entry.state, frame, khaoz::render::gfx::command_handle{commands},
+                                                  khaoz::render::gfx::framebuffer_handle{target});
                 return KHAOZ_OK;
             } catch (const khaoz::render::gfx::error& failure) {
                 details.reason = KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE;

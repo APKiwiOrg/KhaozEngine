@@ -122,6 +122,10 @@ void directional_shadow_pass::prepare(pass_context& context) {
         cascade_vec{frame.post.key_direction[0], frame.post.key_direction[1], frame.post.key_direction[2]};
     pending_light_ = held_light_;
     const auto fits = fit_directional_cascades(settings, frame.view, frame.shadow_capture, live, pending_light_);
+    if (pending_light_) {
+        diagnostics_.has_held_light = 1;
+        std::ranges::copy(pending_light_->live, diagnostics_.held_light_direction);
+    }
     receivers_ = pack_cascade_receivers(fits, settings);
     if (fits.count == 0)
         return;

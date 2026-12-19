@@ -8,19 +8,20 @@
 namespace khaoz::render::gfx {
 
 std::vector<uint8_t> read_rgba(const device& gpu, texture_handle source, const texture_desc& source_desc) {
-    if (source_desc.format != pixel_format::rgba8_unorm || source_desc.mip_levels != 1 ||
+    const bool half = source_desc.format == pixel_format::rgba16_float;
+    if ((!half && source_desc.format != pixel_format::rgba8_unorm) || source_desc.mip_levels != 1 ||
         source_desc.array_layers != 1 || source_desc.sample_count != 1 || source_desc.is_array ||
         (detail::value(source_desc.usage) & detail::value(texture_usage::cubemap)) != 0 || source_desc.width == 0 ||
         source_desc.height == 0) {
-        throw std::invalid_argument("RGBA readback requires a single-level, single-sample RGBA8 texture");
+        throw std::invalid_argument("RGBA readback requires a single-level, single-sample RGBA8 or RGBA16F texture");
     }
-    const uint64_t row_bytes = uint64_t{source_desc.width} * 4;
+    const uint64_t row_bytes = uint64_t{source_desc.width} * (half ? 8u : 4u);
     if (row_bytes > std::numeric_limits<size_t>::max() / source_desc.height) {
         throw std::length_error("RGBA readback is too large for a packed CPU image");
     }
 
     const auto staging =
-        gpu.create_texture({source_desc.width, source_desc.height, pixel_format::rgba8_unorm, texture_usage::staging});
+        gpu.create_texture({source_desc.width, source_desc.height, source_desc.format, texture_usage::staging});
     std::vector<uint8_t> pixels(static_cast<size_t>(row_bytes * source_desc.height));
     const auto commands = gpu.create_commands();
     const recorder record{gpu.borrow(), commands.borrow()};

@@ -9,34 +9,9 @@
 namespace khaoz::render {
 namespace {
 
-using vector4 = std::array<float, 4>;
-
-float dot(cascade_vec a, cascade_vec b) noexcept { return (a[0] * b[0] + a[1] * b[1]) + (a[2] * b[2] + 0.0F); }
-
-cascade_vec cross(cascade_vec a, cascade_vec b) noexcept {
-    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
-}
-
 cascade_vec read_vec(std::span<const float> lanes) noexcept { return {lanes[0], lanes[1], lanes[2]}; }
 
-cascade_vec divide(cascade_vec vector, float divisor) noexcept {
-    return {vector[0] / divisor, vector[1] / divisor, vector[2] / divisor};
-}
-
-cascade_vec normalize(cascade_vec vector) noexcept { return divide(vector, cascade_length(vector)); }
-
-vector4 transform(vector4 point, const cascade_matrix& matrix, bool fused) noexcept {
-    // System.Numerics MultiplyAddEstimate uses the caller runtime's FMA support.
-    vector4 result{};
-    for (std::size_t lane = 0; lane < result.size(); ++lane) {
-        float value = matrix[lane] * point[0];
-        for (std::size_t row = 1; row < point.size(); ++row)
-            value = fused ? std::fma(matrix[row * 4 + lane], point[row], value)
-                          : matrix[row * 4 + lane] * point[row] + value;
-        result[lane] = value;
-    }
-    return result;
-}
+cascade_vec normalize(cascade_vec vector) noexcept { return vector / cascade_length(vector); }
 
 cascade_matrix multiply(const cascade_matrix& left, const cascade_matrix& right, bool fused) noexcept {
     cascade_matrix result{};
@@ -146,14 +121,6 @@ slice_sphere slice_bounds(const std::array<cascade_vec, 8>& corners, float near,
 
 } // namespace
 
-cascade_vec operator+(cascade_vec a, cascade_vec b) noexcept { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
-
-cascade_vec operator-(cascade_vec a, cascade_vec b) noexcept { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
-
-cascade_vec operator*(cascade_vec vector, float scale) noexcept {
-    return {vector[0] * scale, vector[1] * scale, vector[2] * scale};
-}
-
 float cascade_length(cascade_vec vector) noexcept { return std::sqrt(dot(vector, vector)); }
 
 cascade_vec cascade_transform(cascade_vec point, const cascade_matrix& matrix, bool fused) noexcept {
@@ -172,21 +139,11 @@ float cascade_texel_size(float radius, uint32_t resolution) noexcept {
     return (2.0F * std::max(radius, 0.001F)) / static_cast<float>(std::max(resolution, 1U));
 }
 
-std::array<float, KHAOZ_RENDER_MAX_CASCADES> cascade_splits(uint32_t count, cascade_distances distances) noexcept {
-    std::array<float, KHAOZ_RENDER_MAX_CASCADES> splits{};
-    const float near = std::max(distances.near_distance, 0.001F);
-    const float far = std::max(distances.far_distance, near);
-    splits[0] = near;
-    if (count == 1)
-        return splits;
-
-    for (uint32_t i = 0; i < count; ++i) {
-        const float fraction = static_cast<float>(i) / static_cast<float>(count - 1);
-        const float linear = near + (far - near) * fraction;
-        const float logarithmic = near * std::pow(far / near, fraction);
-        splits[i] = 0.6F * logarithmic + (1.0F - 0.6F) * linear;
-    }
-    return splits;
+std::span<const float> cascade_splits(const khaoz_render_shadow_settings& settings) noexcept {
+    const auto count = static_cast<std::size_t>(settings.cascade_count);
+    if (count == 0 || count > KHAOZ_RENDER_MAX_CASCADES)
+        return {};
+    return std::span{settings.cascade_split_depths}.subspan((count - 1) * KHAOZ_RENDER_MAX_CASCADES, count);
 }
 
 static std::optional<std::array<cascade_vec, 8>>
@@ -203,22 +160,23 @@ cascade_frustum_corners(const khaoz_render_shadow_settings& settings) noexcept {
                       inv, fused);
         if (std::abs(point[3]) < 1e-9F)
             return std::nullopt;
-        corners[i] = divide(read_vec(point), point[3]);
+        corners[i] = read_vec(point) / point[3];
     }
     return corners;
 }
 
-bool adopt_cascade_light(cascade_vec held, cascade_vec live, float radius, uint32_t resolution, float caster_height,
-                         float budget) noexcept {
+bool adopt_cascade_light(cascade_vec held, cascade_vec live, float radius,
+                         const khaoz_render_shadow_settings& settings) noexcept {
     if (!std::ranges::all_of(live, [](float lane) { return std::isfinite(lane); }) ||
-        !(budget > 0.0F && caster_height > 0.0F && radius > 0.0F) || resolution == 0)
+        !(settings.hold_texels > 0.0F && settings.hold_caster_height > 0.0F && radius > 0.0F) ||
+        settings.resolution == 0)
         return true;
     const float elevation = std::min(std::abs(held[1]), std::abs(live[1]));
-    const float threshold = budget * cascade_texel_size(radius, resolution) * elevation * elevation / caster_height;
+    const float threshold = settings.hold_texels * cascade_texel_size(radius, settings.resolution) * elevation *
+                            elevation / settings.hold_caster_height;
     if (!std::isfinite(threshold) || threshold < 1e-5F)
         return true;
-    const float chord = cascade_length(held - live);
-    return 2.0F * std::asin(std::min(1.0F, chord * 0.5F)) >= threshold;
+    return settings.light_hold_angle >= threshold;
 }
 
 cascade_fits fit_directional_cascades(const khaoz_render_shadow_settings& settings, const khaoz_render_frame_view& view,
@@ -252,8 +210,9 @@ cascade_fits fit_directional_cascades(const khaoz_render_shadow_settings& settin
     if (far < near)
         return fits;
     const float range = std::max(far - near, 0.001F);
-    const auto splits = cascade_splits(
-        settings.cascade_count, {.near_distance = settings.near_distance, .far_distance = settings.max_distance});
+    const auto splits = cascade_splits(settings);
+    if (splits.empty())
+        return fits;
     std::array<slice_sphere, KHAOZ_RENDER_MAX_CASCADES> spheres{};
     float previous = near;
     float min_radius = std::numeric_limits<float>::max();
@@ -263,8 +222,7 @@ cascade_fits fit_directional_cascades(const khaoz_render_shadow_settings& settin
         min_radius = std::min(min_radius, spheres[i].radius);
         previous = std::max(previous, end);
     }
-    if (!held_light || adopt_cascade_light(held_light->live, live_light, min_radius, settings.resolution,
-                                           settings.hold_caster_height, settings.hold_texels))
+    if (!held_light || adopt_cascade_light(held_light->live, live_light, min_radius, settings))
         held_light = light;
 
     fits.count = settings.cascade_count;

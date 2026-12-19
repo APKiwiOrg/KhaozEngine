@@ -10,6 +10,7 @@ internal sealed partial class PixelPostProcess
     ColorGradeTonemap? _grade;
     ColorGradeLut? _failedGrade;
     bool _gradeBound;
+    internal IGpuTexture? GradeAtlas => _grade?.Atlas;
     internal Exception? ColorGradeFailure { get; private set; }
 
     float PrepareColorGrade(PixelPostProcessSettings settings, IPostChainTargets targets, GpuRetireQueue? retired)

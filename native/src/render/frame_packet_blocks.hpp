@@ -75,6 +75,17 @@ inline constexpr std::array frame_packet_blocks{
                        .min_count = 0,
                        .max_count = std::numeric_limits<uint32_t>::max(),
                        .count_multiple = 2},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_POINT_LIGHTS,
+                       .stride = sizeof(khaoz_render_point_light),
+                       .payload = packet_member<&frame_packet::point_lights>(),
+                       .max_count = maximum_point_lights},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_PALETTE,
+                       .stride = sizeof(khaoz_render_palette_entry),
+                       .payload = packet_member<&frame_packet::palette>(),
+                       .max_count = KHAOZ_RENDER_MAX_PALETTE_ENTRIES},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW,
+                       .stride = sizeof(khaoz_render_point_cluster_view),
+                       .payload = packet_member<&frame_packet::point_cluster_view>()},
 };
 
 } // namespace khaoz::render

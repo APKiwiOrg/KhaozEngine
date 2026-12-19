@@ -1,3 +1,6 @@
+khaoz_assets_grade_look_create
+khaoz_assets_grade_look_read_atlas
+khaoz_assets_grade_look_unpublish
 khaoz_assets_material_create
 khaoz_assets_mesh_create
 khaoz_assets_mesh_unpublish

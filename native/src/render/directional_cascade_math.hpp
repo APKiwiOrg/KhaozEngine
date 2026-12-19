@@ -1,19 +1,17 @@
 #pragma once
 
+#include "frame_math.hpp"
 #include "khaoz/khaoz_render.h"
 
 #include <array>
 #include <optional>
+#include <span>
 
 namespace khaoz::render {
 
-using cascade_vec = std::array<float, 3>;
+using cascade_vec = frame_vec3;
 using cascade_matrix = std::array<float, 16>;
 inline constexpr cascade_matrix cascade_matrix_identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-
-cascade_vec operator+(cascade_vec a, cascade_vec b) noexcept;
-cascade_vec operator-(cascade_vec a, cascade_vec b) noexcept;
-cascade_vec operator*(cascade_vec vector, float scale) noexcept;
 
 float cascade_length(cascade_vec vector) noexcept;
 cascade_vec cascade_transform(cascade_vec point, const cascade_matrix& matrix, bool fused) noexcept;
@@ -24,14 +22,9 @@ struct cascade_atlas_column {
 
 cascade_matrix cascade_column(const cascade_matrix& matrix, cascade_atlas_column column, bool fused) noexcept;
 float cascade_texel_size(float radius, uint32_t resolution) noexcept;
-struct cascade_distances {
-    float near_distance;
-    float far_distance;
-};
-
-std::array<float, KHAOZ_RENDER_MAX_CASCADES> cascade_splits(uint32_t count, cascade_distances distances) noexcept;
-bool adopt_cascade_light(cascade_vec held, cascade_vec live, float radius, uint32_t resolution, float caster_height,
-                         float budget) noexcept;
+std::span<const float> cascade_splits(const khaoz_render_shadow_settings& settings) noexcept;
+bool adopt_cascade_light(cascade_vec held, cascade_vec live, float radius,
+                         const khaoz_render_shadow_settings& settings) noexcept;
 
 struct cascade_fits {
     std::array<cascade_matrix, KHAOZ_RENDER_MAX_CASCADES> matrices{};

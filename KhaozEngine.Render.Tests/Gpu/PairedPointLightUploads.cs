@@ -1,0 +1,55 @@
+using System;
+using System.Linq;
+using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Render3D;
+using KhaozEngine.Tests.Render3D;
+using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_render_image_kind;
+
+namespace KhaozEngine.Tests.Gpu;
+
+internal static class PairedPointLightUploads
+{
+    internal static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList recording)
+    {
+        CompareImage(KHAOZ_RENDER_IMAGE_POINT_LIGHTS);
+        CompareImage(KHAOZ_RENDER_IMAGE_POINT_CLUSTERS);
+
+        byte[] frame = ReadUpload(KHAOZ_RENDER_IMAGE_MODEL_FRAME);
+        byte[] actual = NativeImage(KHAOZ_RENDER_IMAGE_MODEL_FRAME, frame.Length);
+        CheckBytes("submitted count", frame.AsSpan(116, 4), actual.AsSpan(116, 4));
+        CheckBytes("point mirrors", frame.AsSpan(176, 512), actual.AsSpan(176, 512));
+        CheckBytes("point shadow and cluster tails", frame.AsSpan(1008, 336), actual.AsSpan(1008, 336));
+
+        byte[] ReadUpload(khaoz_render_image_kind kind)
+        {
+            var buffer = Assert.IsAssignableFrom<IGpuBuffer>(managed.ManagedFrameUploadBuffer(kind));
+            var matches = recording.Uploads.Where(upload => ReferenceEquals(upload.Buffer, buffer)).ToArray();
+            if (matches.Length == 0) return [];
+            var write = Assert.Single(matches);
+            Assert.Equal(0u, write.Offset);
+            return Assert.IsType<byte[]>(write.Data);
+        }
+
+        void CompareImage(khaoz_render_image_kind kind)
+        {
+            byte[] expected = ReadUpload(kind);
+            CheckBytes(kind.ToString(), expected, NativeImage(kind, expected.Length));
+        }
+
+        byte[] NativeImage(khaoz_render_image_kind kind, int bytes)
+        {
+            Assert.Equal(bytes, native.CopyNativePackedImage(kind, []));
+            byte[] image = new byte[bytes];
+            if (bytes != 0) Assert.Equal(bytes, native.CopyNativePackedImage(kind, image));
+            return image;
+        }
+    }
+
+    static void CheckBytes(string image, ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual)
+    {
+        int first = expected.CommonPrefixLength(actual);
+        Assert.True(first == expected.Length, $"{image} differs at byte {first} of {expected.Length}.");
+    }
+}

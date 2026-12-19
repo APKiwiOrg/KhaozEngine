@@ -42,8 +42,11 @@ primaries = {e["backend"] for e in matrix if e["primary"] == "1"}
 assert len(primaries) == 3 and sum(e["primary"] == "1" for e in matrix) == 3, "one primary entry per leg"
 assert all(e["shard"] in ("", "rest") for e in matrix if e["primary"] == "1"), "only rest is primary when sharded"
 print(len(matrix), ",".join(s["backend"] for s in sharded) or "none")
+golden_filter = ("(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests"
+                "|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)"
+                "&Category!=Diagnostic")
 print(",".join(sorted({e["backend"] for e in matrix if e.get("testFilter") == "Category!=LiveSocket&Category!=Diagnostic"})) or "none",
-      ",".join(sorted({e["backend"] for e in matrix if e.get("testFilter") == "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic"})) or "none",
+      ",".join(sorted({e["backend"] for e in matrix if e.get("testFilter") == golden_filter})) or "none",
       len(json.loads(lines["sync"])))
 PY
 }

@@ -634,16 +634,10 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 `OnPrepareWorld` yourself only if you have per-frame GPU work of your own that needs its own command list.
 
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
-`Render3DSurface` constructor. An explicit choice overrides `KE_RENDERER=managed|native`, and the
-default is managed. On the C++ candidate GPU devices, the native path records opaque rigid models with
-optional albedo textures and directional cascaded shadows, a solid or starfield background,
-optional post edges and display lines.
-It supports HDR tonemapping, LDR, MSAA, supersampling and mip-filtered downscale.
-Frames that require an unsupported feature raise `NativeRendererException`
-with `NativeRendererRefusal.FeatureUnported` and the feature identifier. Read
-`Scene3D.LastFrameRenderer` to identify the latest record attempt. See the
-[3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) for refusal details
-and the native frame lifecycle.
+`Render3DSurface` constructor. The
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
+native provider requirements, supported features and refusal details. See the
+[native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
 comes from a `Stopwatch`-style timer that does not reliably advance across an OS sleep/S3/hibernate, so a game
@@ -4341,7 +4335,9 @@ scene.UnloadSharedTexture("art/hull.png");     // false when nothing was cached 
   frame that queues bound water freezes its inputs at preparation: a changed viewport, HDR, MSAA, grid mode or
   water input then throws at recording. The water renderer reports `WaterFrameStateException` with
   `WaterFrameRefusal.OpticsInputsChangedOrUnprepared`, `Prepared`, `PreparedPlaneCount` and `ActualPlaneCount`.
-  A frame with no bound water keeps the legacy late binding on either form.
+  On the managed renderer, a frame with no bound water keeps the legacy late binding on either form.
+  A native scene captures its inputs at the first sized preparation, as the
+  [Render3D renderer contract describes](../KhaozEngine.Render3D/README.md#renderer-selection).
   Every host the engine ships prepares for you, so a game needs no change. `GameApp3D` prepares with its frame size.
   `Render3DPreview.Capture` and the `Render3DSnapshot` captures call `Begin` themselves and prepare with their own
   target size, so a draw callback needs no preparation, and one that also calls `PrepareFrame` with that size is a

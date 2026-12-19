@@ -43,6 +43,10 @@ class asset_store {
     void ensure_material_sets();
     void replace_material_bindings(const rigid_binding_table& bindings);
     resource_token create_texture(const khaoz_assets_texture_desc& desc);
+    resource_token create_grade_look(const khaoz_assets_grade_look_desc& desc);
+    void unpublish_grade_look(resource_token token);
+    void read_grade_atlas(resource_token token, void* pixels, uint32_t pixel_bytes) const;
+    [[nodiscard]] gfx::texture_handle grade_atlas(uint64_t caller_key) const noexcept;
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
     resource_token set_anisotropy(int32_t requested);
@@ -63,6 +67,11 @@ class asset_store {
         image_owner image;
         gfx::texture_desc description;
         size_t references{};
+    };
+
+    struct grade_look_entry {
+        image_owner atlas;
+        uint64_t caller_key;
     };
 
     struct material_generations {
@@ -100,6 +109,8 @@ class asset_store {
     [[nodiscard]] set_owner create_material_set(resource_token albedo, gfx::sampler_handle sampler);
     [[nodiscard]] sampler_owner create_material_sampler(int32_t requested) const;
     [[nodiscard]] gfx::sampler_handle sampler_or_linear(const sampler_owner& sampler) const;
+    void release_grade_look(resource_token token);
+    void forget_grade_key(const grade_look_entry& look, resource_token token);
     void release_texture(resource_token token);
     void release_material(resource_token token);
     void release_mesh(resource_token token);
@@ -115,6 +126,8 @@ class asset_store {
     material_generations material_set_generation_{};
     sampler_owner material_sampler_;
     std::map<resource_token, texture_entry> textures_;
+    std::map<resource_token, grade_look_entry> grade_looks_;
+    std::map<uint64_t, resource_token> grade_keys_;
     std::map<resource_token, material_entry> materials_;
     std::map<resource_token, mesh_entry> meshes_;
     std::map<uint64_t, resource_token> mesh_keys_;

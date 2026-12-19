@@ -7,39 +7,11 @@ the GPU strategy rationale (the engine-owned backends, author-once shaders) see
 
 ## 3D renderer selection
 
-`RendererKind.Managed` is the default. Set `GameAppOptions.Renderer`, pass a renderer to
-`Render3DSurface`, or set `KE_RENDERER=native` to select the experimental native renderer.
-An explicit option takes precedence over the environment. The GPU backend is selected separately.
-Native rendering requires a GPU provider with native device, command list and framebuffer tokens.
-The current native renderer test legs use headless C++ Vulkan and Metal. An internal windowed Vulkan
-fixture supplies the same tokens for presentation tests. Public windowed GPU provider selection
-is separate from renderer selection. Providers without a native device token raise
-`NativeRendererException` with `NativeRendererRefusal.ProviderNotNative`.
-
-Both renderers use the `Scene3D` front end for scene submission and the frame view. A native scene
-registers the Render3D shader bundle during construction and creates each shader on first use.
-`PrepareFrame(width, height)` latches the view and writes packet v1 in a reusable pinned arena.
-The packet carries the viewport, camera and transforms, frame timing inputs, post settings, resolved
-quality, rigid draws, display lines, required features and optional shadow settings and capture
-domain. Native prepare validates the packet, packs the first-frame upload images and returns a
-digest of each block's kind, byte size and payload. [Native render ABI](../native/README.md#render-domain)
-
-Prepare before opening the host command list. Record on the same thread with the prepared viewport
-and the host's command list and framebuffer. The host owns submission. Native record refuses with
-`NativeRendererRefusal.FeatureUnported` and identifies the lowest unported feature from the
-declared requirements and the packet settings. The facade marks rigid rows that fail main-pass
-frustum culling so the native renderer can keep their instance data and record only visible spans.
-With directional shadows active, the native recorder fits cascades and refreshes their persistent
-single-sample atlas before opaque geometry when the fit or casters change. Opaque geometry reads
-the atlas and writes the scene attachments at the resolved sample count. With MSAA, raster depth
-color and normals resolve before the optional starfield, and scene color resolves after it.
-HDR tonemap and optional edge passes write internal ping targets. LDR routes scene color directly
-to optional edges or the final blit. Supersampling increases internal size, and mip-filtered
-downscale generates mips on the final color source before the blit. The blit and display lines
-write the host framebuffer. The facade compares the host attachments and sample count against the
-construction-time descriptor before recording. `Scene3D.LastFrameRenderer` identifies the latest
-recording attempt, including a refused attempt. `Scene3D.LastShadowPassDiagnostics` reports the
-directional atlas decision and workload for either renderer.
+Both renderers use the `Scene3D` front end for scene submission and the frame view. See the
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) for selection,
+supported native features, post filter order, grade fallback and frame lifecycle. The
+[native packet contract](../native/README.md#render-domain) covers the wire layouts, recording
+order and diagnostics.
 
 The flow below describes the managed renderer.
 

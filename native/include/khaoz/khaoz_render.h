@@ -126,7 +126,10 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS = 8,
     KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES = 9,
     KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10,
-    KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11
+    KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11,
+    KHAOZ_RENDER_BLOCK_POINT_LIGHTS = 12,
+    KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13,
+    KHAOZ_RENDER_BLOCK_PALETTE = 14
 };
 
 enum khaoz_render_rigid_flags {
@@ -181,6 +184,10 @@ typedef struct khaoz_render_shadow_settings {
     float light_rotation[16];
     float inverse_light_rotation[16];
     uint32_t reserved;
+    float
+        cascade_split_depths[KHAOZ_RENDER_MAX_CASCADES * KHAOZ_RENDER_MAX_CASCADES]; /* Row count - 1, count entries. */
+    float light_hold_angle; /* Radians from the last recorded held direction to the submitted live direction. */
+    uint32_t reserved_math;
 } khaoz_render_shadow_settings;
 
 /* Centers and caster volumes are absolute. Only count rows are present. */
@@ -212,7 +219,62 @@ typedef struct khaoz_render_shadow_diagnostics {
     uint32_t rigid_draw_calls;
     int32_t rigid_span_counts[KHAOZ_RENDER_MAX_CASCADES];
     int32_t cascade_caster_counts[KHAOZ_RENDER_MAX_CASCADES];
+    float held_light_direction[3];
+    uint32_t has_held_light;
 } khaoz_render_shadow_diagnostics;
+
+enum khaoz_render_point_light_flags { KHAOZ_RENDER_POINT_LIGHT_ANCHORED = 1u << 0u };
+
+enum khaoz_render_point_shadow_mode {
+    KHAOZ_RENDER_POINT_SHADOW_NONE = 0,
+    KHAOZ_RENDER_POINT_SHADOW_STATIC = 1,
+    KHAOZ_RENDER_POINT_SHADOW_DYNAMIC = 2
+};
+
+/* Position and exclusion corners are absolute, or local to the signed integer anchor when flagged. */
+typedef struct khaoz_render_point_light {
+    float position_radius[4];
+    float color_intensity[4];
+    int64_t anchor_x;
+    int64_t anchor_y;
+    int64_t anchor_z;
+    int64_t shadow_key;
+    float exclusion_min[3];
+    float exclusion_max[3];
+    float near_radius;
+    uint32_t flags;
+    uint32_t shadow_mode;
+    uint32_t reserved;
+} khaoz_render_point_light;
+
+#define KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS 23u
+
+/* Inverse of the backend-corrected raster view-projection. An absent inverse selects complete-list fallback. */
+typedef struct khaoz_render_point_cluster_view {
+    float inverse_raster_view_projection[16];
+    float camera_forward[3];
+    uint32_t has_inverse;
+    uint32_t fused_transforms;
+    uint32_t shadows_enabled;
+    float perspective_log_range;
+    float perspective_split_depths[KHAOZ_RENDER_POINT_CLUSTER_INTERIOR_SPLITS];
+} khaoz_render_point_cluster_view;
+
+enum khaoz_render_point_cluster_projection {
+    KHAOZ_RENDER_POINT_CLUSTER_INVALID = 0,
+    KHAOZ_RENDER_POINT_CLUSTER_ORTHOGRAPHIC = 1,
+    KHAOZ_RENDER_POINT_CLUSTER_PERSPECTIVE = 2
+};
+
+typedef struct khaoz_render_point_cluster_diagnostics {
+    uint32_t submitted_light_count;
+    uint32_t cluster_count;
+    uint32_t light_reference_count;
+    uint32_t overflowed_cluster_count;
+    uint32_t projection;
+    float near_depth;
+    float far_depth;
+} khaoz_render_point_cluster_diagnostics;
 
 typedef struct khaoz_render_renderer_desc {
     uint32_t size;
@@ -294,7 +356,10 @@ enum khaoz_render_post_flags {
     KHAOZ_RENDER_POST_HDR = 1u << 0u,
     KHAOZ_RENDER_POST_OUTLINE = 1u << 1u,
     KHAOZ_RENDER_POST_DISTANCE_FADE = 1u << 2u,
-    KHAOZ_RENDER_POST_TRANSPARENT = 1u << 3u
+    KHAOZ_RENDER_POST_TRANSPARENT = 1u << 3u,
+    KHAOZ_RENDER_POST_BLOOM = 1u << 4u,
+    KHAOZ_RENDER_POST_QUANTIZE = 1u << 5u,
+    KHAOZ_RENDER_POST_DITHER = 1u << 6u
 };
 
 enum khaoz_render_background {
@@ -311,6 +376,13 @@ enum khaoz_render_scale {
 };
 
 enum khaoz_render_indirect_mode { KHAOZ_RENDER_INDIRECT_UNIFORM = 0, KHAOZ_RENDER_INDIRECT_DIRECTIONAL = 1 };
+
+#define KHAOZ_RENDER_MAX_PALETTE_ENTRIES 64u
+#define KHAOZ_RENDER_BLOOM_WEIGHT_COUNT 9u
+
+typedef struct khaoz_render_palette_entry {
+    float rgba[4];
+} khaoz_render_palette_entry;
 
 /* Directions are normalized by the producer with System.Numerics before writing. Colours are RGBA. */
 typedef struct khaoz_render_post_settings {
@@ -333,6 +405,13 @@ typedef struct khaoz_render_post_settings {
     uint32_t indirect_mode;
     uint32_t background;
     float grade_strength;
+    uint64_t grade_look_key; /* Caller key. Missing or stale selects ordinary tonemap. */
+    float bloom_threshold;
+    float bloom_knee;
+    float bloom_intensity;
+    uint32_t bloom_radius;
+    float bloom_weights[KHAOZ_RENDER_BLOOM_WEIGHT_COUNT]; /* Managed Gaussian taps from the centre outward. */
+    uint32_t reserved;
 } khaoz_render_post_settings;
 
 enum khaoz_render_quality_flags {
@@ -367,7 +446,15 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_FINAL = 5,
     KHAOZ_RENDER_IMAGE_STARFIELD = 6,
     KHAOZ_RENDER_IMAGE_DISPLAY_VIEW_PROJECTION = 7,
-    KHAOZ_RENDER_IMAGE_DISPLAY_LINES = 8
+    KHAOZ_RENDER_IMAGE_DISPLAY_LINES = 8,
+    KHAOZ_RENDER_IMAGE_POINT_LIGHTS = 9,
+    KHAOZ_RENDER_IMAGE_POINT_CLUSTERS = 10,
+    KHAOZ_RENDER_IMAGE_BLOOM_BRIGHT = 11,
+    KHAOZ_RENDER_IMAGE_BLOOM_HORIZONTAL = 12,
+    KHAOZ_RENDER_IMAGE_BLOOM_VERTICAL = 13,
+    KHAOZ_RENDER_IMAGE_BLOOM_COMPOSITE = 14,
+    KHAOZ_RENDER_IMAGE_PALETTE = 15,
+    KHAOZ_RENDER_IMAGE_FXAA = 16
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -375,7 +462,9 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE = 2,
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL = 3,
     /* One uint32_t with the allocated scene raster attachment sample count. */
-    KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4
+    KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS = 5,
+    KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE = 6
 };
 
 typedef struct khaoz_render_prepare_results {
@@ -383,6 +472,13 @@ typedef struct khaoz_render_prepare_results {
     uint32_t block_count;
     uint32_t rigid_instance_count;
 } khaoz_render_prepare_results;
+
+/* Optional grade preparation failure from a successful record that fell back to plain tonemap. */
+typedef struct khaoz_render_grade_failure {
+    khaoz_status status;
+    uint32_t reason;     /* khaoz_render_reason for program lookup or khaoz_assets_reason for creation. */
+    uint32_t gpu_reason; /* Nested khaoz_gpu_reason, or zero. */
+} khaoz_render_grade_failure;
 
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
@@ -505,13 +601,25 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
                                                                khaoz_render_program_refusal* refusal);
 
 /* The packet and each block start must satisfy PACKET_ALIGNMENT. Version 1 requires one frame view and */
-/* permits the post, quality and feature records plus the rigid and display line streams. Metadata is checked */
-/* before reading payloads. The caller keeps the bytes unchanged and readable for this call only. */
+/* permits post, quality, feature, directional shadow settings and shadow capture records, rigid and display */
+/* line streams, point-light rows (kind 12), one cluster-view record (kind 13) and an optional palette (kind 14). */
+/* The palette has up to 64 RGBA float rows at stride 16, used only with POST_QUANTIZE. POST_DITHER requires */
+/* quantization. Bloom uses POST_BLOOM and FXAA uses QUALITY_FXAA. A grade request carries HDR, a nonzero look */
+/* caller key and strength in (0, 1]. An unresolved key or refused optional grade preparation selects plain */
+/* tonemap. An explicit post requirement without matching settings is refused at record. */
+/* PointLights (16) requires */
+/* a nonempty light stream. Supply the backend-corrected raster inverse, the camera forward and the fused */
+/* policy in kind 13. For perspective supply log(far / near) and 23 interior split depths. An absent inverse */
+/* selects complete-list lighting. Kind 13 owns shadows_enabled. A nonzero light shadow mode with that flag */
+/* set implies PointShadows (17), which record refuses. */
+/* In shadow settings, supply the active split depths for each possible live cascade count and the hold angle */
+/* from the last held direction in the directional diagnostic. Use positive infinity to adopt immediately. */
+/* Metadata is checked before reading payloads. Keep bytes unchanged and readable throughout this call. */
 /* The digest is FNV-1a in table order, hashing each block's kind and size as 32-bit little-endian values, */
 /* then its size bytes of payload, including record padding. */
 /* Start at 14695981039346656037, XOR each unsigned byte, then multiply by 1099511628211 modulo 2^64. */
 /* Header, offsets, revisions, other table fields, gaps and trailing bytes are excluded. */
-/* Results are zeroed on refusal. */
+/* Results are zeroed on refusal, and the last successful prepare remains published. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, const void* packet,
                                                        uint32_t packet_size, khaoz_render_prepare_results* results,
                                                        khaoz_render_refusal* refusal);
@@ -538,13 +646,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* The host retains its command list and target. The target must match the declared color formats, depth */
 /* format and sample count. The GPU backend checks compatibility when the first host-target draw records. */
 /* Recording refuses the lowest unported feature before using either host token. The feature set combines the */
-/* declared bits with Sky or Atmosphere from background, LDR when HDR is disabled, ColorGrade for nonzero */
-/* grade_strength, DirectionalIndirect for directional indirect_mode, MSAA for sample_count above one, */
-/* FXAA and MipDownsample for their quality flags, and Supersampling for MatchViewport when the internal */
+/* declared bits with Sky or Atmosphere from background, LDR when HDR is disabled, the active post */
+/* filters, DirectionalIndirect for directional indirect_mode, MSAA for sample_count above one, */
+/* MipDownsample for its quality flag, and Supersampling for MatchViewport when the internal */
 /* extent exceeds the display extent on either axis. */
 /* Shadow effective_mode KHAOZ_RENDER_SHADOW_MAP implies KeyShadowMap (14). Native supports it when */
 /* resolution is at least 256, cascade_count is 1 to 4, their product fits in uint32_t, and the */
 /* optional shadow capture count is at most 4. */
+/* A nonempty point-light block implies PointLights (16). With point shadows enabled in the cluster-view */
+/* block, a nonzero shadow mode implies PointShadows (17), which native refuses. */
 /* Temporal render_scale sets the target size. The caller declares the Temporal feature when it runs. */
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */

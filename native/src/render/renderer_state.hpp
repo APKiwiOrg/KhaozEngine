@@ -3,7 +3,14 @@
 #include "asset_store.hpp"
 #include "frame_recording.hpp"
 
+#include <optional>
+
 namespace khaoz::render {
+
+struct grade_request_state {
+    uint64_t look_key{};
+    std::optional<khaoz_render_grade_failure> failure{};
+};
 
 struct renderer_state {
     gfx::device gpu;
@@ -12,6 +19,7 @@ struct renderer_state {
     rigid_resources rigid{gpu, resources};
     asset_store assets{gpu, programs, rigid};
     frame_recording recording;
+    grade_request_state grade;
 
     explicit renderer_state(const khaoz_render_renderer_desc& desc)
         : gpu(gfx::device_handle{desc.device}),

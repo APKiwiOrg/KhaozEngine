@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include <map>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -12,7 +13,9 @@ namespace khaoz::render {
 
 struct recorded_frame_diagnostics;
 
-static_assert(sizeof(khaoz_render_shadow_diagnostics) == 48);
+static_assert(sizeof(khaoz_render_shadow_diagnostics) == 64);
+static_assert(sizeof(khaoz_render_point_cluster_diagnostics) == 28);
+static_assert(sizeof(khaoz_render_grade_failure) == 12);
 
 struct recorded_diagnostic_reader {
     uint32_t kind;
@@ -29,6 +32,7 @@ struct recorded_diagnostics_copy {
 struct recorded_frame_diagnostics {
     bool recorded{};
     uint32_t scene_raster_samples{};
+    std::optional<khaoz_render_grade_failure> grade_failure;
 
     void publish(uint32_t kind, std::span<const std::byte> bytes);
     [[nodiscard]] std::span<const std::byte> payload(uint32_t kind) const noexcept;
@@ -47,6 +51,13 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS>,
+    {KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE,
+     [](const recorded_frame_diagnostics& diagnostics) noexcept -> std::span<const std::byte> {
+         if (!diagnostics.grade_failure)
+             return {};
+         return std::as_bytes(std::span{&*diagnostics.grade_failure, 1});
+     }},
     {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
      [](const recorded_frame_diagnostics& diagnostics) noexcept {
          return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.scene_raster_samples, 1})};

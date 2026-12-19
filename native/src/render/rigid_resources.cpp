@@ -1,5 +1,7 @@
 #include "rigid_resources.hpp"
 
+#include "point_light_clusters.hpp"
+
 #include "asset_failure.hpp"
 
 #include <algorithm>
@@ -58,12 +60,11 @@ void rigid_resources::initialize() {
     constexpr std::array<std::byte, 384> no_atmosphere{};
     constexpr std::array<std::byte, 16> no_emissive{};
     constexpr uint32_t clusters = 16u * 9u * 24u;
-    constexpr uint32_t light_cluster_bytes = clusters * 17u * 16u;
     constexpr uint32_t water_volume_bytes = (clusters * 33u + 4096u * 12u + 4u) * sizeof(uint32_t);
 
     buffer(frame, 0, frame_uniform_bytes, gfx::buffer_usage::uniform);
     buffer(point_lights, 1, 16u * 48u, gfx::buffer_usage::structured_read);
-    buffer(point_lights, 2, light_cluster_bytes, gfx::buffer_usage::structured_read);
+    buffer(point_lights, 2, point_light_clusters::buffer_bytes, gfx::buffer_usage::structured_read);
     image(material, 3, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{white}));
     image(material, 4, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{normal}));
     image(material, 5, {1, 1, rgba8_unorm, sampled}, std::as_bytes(std::span{roughness}));
@@ -97,6 +98,14 @@ gfx::layout_handle rigid_resources::layout(const program_table& programs) {
 gfx::buffer_handle rigid_resources::frame_uniform() const { return resources_.borrow<buffer>(defaults_[0]); }
 
 gfx::sampler_handle rigid_resources::point_sampler() const { return resources_.borrow<sampler>(point_); }
+
+gfx::buffer_handle rigid_resources::initial_point_lights() const {
+    return resources_.borrow<gfx::object_kind::buffer>(defaults_[1]);
+}
+
+gfx::buffer_handle rigid_resources::point_clusters() const {
+    return resources_.borrow<gfx::object_kind::buffer>(defaults_[2]);
+}
 
 gfx::sampler_handle rigid_resources::linear_sampler() const { return resources_.borrow<sampler>(linear_); }
 

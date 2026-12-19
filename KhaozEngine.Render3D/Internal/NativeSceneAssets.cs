@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Rendering;
 
 namespace KhaozEngine.Render3D.Internal;
 
@@ -120,10 +122,63 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
         _anisotropy = effective;
     }
 
+    ulong _gradeKey;
+    ulong _gradeToken;
+
+    internal Exception? ColorGradeFailure { get; private set; }
+
+    internal void PrepareGradeLook(ulong key, ColorGradeLut? look, GpuRetireQueue retire)
+    {
+        if (key == _gradeKey) return;
+        RetireGradeLook(retire);
+        _gradeKey = key;
+        ColorGradeFailure = null;
+        if (look is null) return;
+        try
+        {
+            _gradeToken = renderer.CreateGradeLook(key, ColorGradeTonemap.PackAtlas(look.Samples));
+        }
+        catch (Exception error)
+        {
+            LatchGradeFailure(error);
+        }
+    }
+
+    internal void ObserveGradeFailure(GpuRetireQueue retire)
+    {
+        if (_gradeToken == 0 || renderer.ReadRecordedGradeFailure() is not { } failure) return;
+        RetireGradeLook(retire);
+        LatchGradeFailure(failure);
+    }
+
+    void RetireGradeLook(GpuRetireQueue retire)
+    {
+        if (_gradeToken == 0) return;
+        renderer.UnpublishGradeLook(_gradeToken);
+        retire.Retire(new AssetRetirement(renderer, _gradeToken));
+        _gradeToken = 0;
+    }
+
+    void LatchGradeFailure(Exception failure)
+    {
+        ColorGradeFailure = failure;
+        Log.For<NativeSceneAssets>().Error($"Could not prepare the colour grade. {failure.Message}");
+    }
+
+    internal bool ReadGradeAtlas(Span<byte> destination)
+    {
+        if (_gradeToken == 0) return false;
+        renderer.ReadGradeAtlas(_gradeToken, destination);
+        return true;
+    }
+
     internal void Clear()
     {
         _meshes.Clear();
         _textures.Clear();
+        _gradeToken = 0;
+        _gradeKey = 0;
+        ColorGradeFailure = null;
     }
 
     int _anisotropy;

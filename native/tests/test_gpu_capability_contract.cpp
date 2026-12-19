@@ -4,7 +4,9 @@
 #include "gpu/dispatch.hpp"
 #include "gpu/validation_delivery.hpp"
 
+#include <cstring>
 #include <memory>
+#include <optional>
 
 namespace {
 using namespace khaoz::gpu;
@@ -133,6 +135,43 @@ TEST_SUITE("GpuCapabilityContract") {
         CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
         CHECK(info.version == KHAOZ_GPU_DESCRIPTOR_VERSION + 1u);
         CHECK(info.timestamp_period_bits == 0xfaceu);
+    }
+
+    TEST_CASE("CapabilityDescriptionV4PreservesRefusedOutput") {
+        fixture live;
+        const auto control = record<khaoz_gpu_device_info_v4>();
+        auto admitted = control;
+        REQUIRE(khaoz_gpu_device_describe_v4(live.owner, &admitted, &live.refusal) == KHAOZ_OK);
+        auto info = control;
+        info.backend = 0xfaceu;
+        info.capabilities.timestamp_period_bits = 0xcafeu;
+        auto token = live.owner;
+        auto status = KHAOZ_ERROR_INVALID_ARGUMENT;
+        auto reason = KHAOZ_GPU_REASON_DESCRIPTOR;
+        auto* output = &info;
+        std::optional<validation_delivery> callback;
+        SUBCASE("Null description") { output = nullptr; }
+        SUBCASE("Short description") { info.size = sizeof(khaoz_gpu_device_info_v3); }
+        SUBCASE("Unknown version") { ++info.version; }
+        SUBCASE("Stale token") {
+            token = registry().add_device(std::make_shared<query_backend>());
+            registry().detach_device(token);
+            status = KHAOZ_ERROR_STALE_HANDLE;
+            reason = KHAOZ_GPU_REASON_STALE;
+        }
+        SUBCASE("Resource token") {
+            token = live.commands;
+            status = KHAOZ_ERROR_WRONG_KIND;
+            reason = KHAOZ_GPU_REASON_KIND;
+        }
+        SUBCASE("Validation reentry") {
+            callback.emplace(live.owner);
+            reason = KHAOZ_GPU_REASON_VALIDATION_REENTRY;
+        }
+        const auto before = info;
+        CHECK(khaoz_gpu_device_describe_v4(token, output, &live.refusal) == status);
+        CHECK(live.refusal.reason == abi_u32(reason));
+        CHECK(std::memcmp(&info, &before, sizeof(info)) == 0);
     }
 
     TEST_CASE("ResolveRoutesBothStoreActions") {

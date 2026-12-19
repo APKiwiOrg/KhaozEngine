@@ -7,8 +7,6 @@
       "variants": [{ "name": "", "defines": { "VERTEX_SAMPLES_TEXTURE": "1" } }] },
     { "id": "landing12Metal.canonical-table", "source": "fullscreen.slang", "vertex": "zeroPositionVertex", "fragment": "whiteFragment" },
     { "id": "landing12Metal.dispatch", "source": "dispatch.slang", "compute": "computeMain" },
-    { "id": "landing12Metal.empty-compute", "source": "storage.slang", "compute": "emptyMain",
-      "variants": [{ "name": "", "defines": { "EMPTY_KERNEL": "1" } }] },
     { "id": "landing12Metal.pipeline-compute", "source": "storage.slang", "compute": "doubleMain" },
     { "id": "landing12Metal.pipeline-fullscreen", "source": "fullscreen.slang", "vertex": "fullscreenVertex", "fragment": "greenFragment" },
     { "id": "landing12Metal.pipeline-stream", "source": "pipelineStream.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },

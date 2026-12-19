@@ -280,7 +280,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 if (reflection == IntPtr.Zero)
                     MetalShaderNativeValidation.RequireComputePipelineAvailable(false, diagnostic: null);
                 MetalComputeLocalSize.RequireTotal(shader, state.MaxTotalThreadsPerThreadgroup());
-                MetalShaderIndexTable activeTable = MetalComputeBindingReflection.SelectActive(shader.Table, reflection);
+                MetalShaderIndexTable activeTable = MetalPipelineBindingReflection.SelectCompute(shader.Table, reflection);
                 return new MetalComputePipeline(liveness, shader, layouts, state,
                     () => MTLDiagnosticInterop.ReadLimits(state.Handle), readCounters, activeTable);
             }

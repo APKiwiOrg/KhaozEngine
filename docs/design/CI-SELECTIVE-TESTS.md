@@ -198,7 +198,10 @@ independently of scope and prior-verdict reuse because the same tree can have di
 
 Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
 and unsupported RID smokes. Each build tests the linked C ABI and the managed loader against its
-native artifact. The shipping recipe lives under `native/` and is part of the stage identity.
+native artifact. On Linux and Windows the long physics suites then run in their own job against the
+uploaded stage, so the jobs that wait for the stage start sooner. macOS runs them in its build, because
+few hosted macOS jobs can run at once and a second one waits for a runner. The shipping recipe lives
+under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 
 Linux product builds stage a verified host part when they include a physics test or a test project
@@ -319,14 +322,22 @@ rule must hold, and any unreadable history refuses, so a lookup error never beco
 
 Product CI's Scope looks the run up before planning. When one vouches and the route lists agree,
 `scripts/ci_product_pr_routes.py group-reuse` reduces the plan to the extras. The Linux product,
-ARM64 water, native build, lint, package, smoke and native GPU jobs and the terrain call are reused.
+ARM64 water, native build and physics, lint, package, smoke and native GPU jobs and the terrain call are reused.
 A selected GPU route calls `cross-platform-gpu.yml` with `legs: metal-native`, which runs the Metal
 full suite in its four shards on the retained `osx-arm64` stage that Scope resolves for the tree. A
 selected renderer suite calls `tooling-validation.yml` with only that suite and `renderer-platforms`
 set to `["macos-26"]`, which runs the macOS headless suite and device gates. The other suites and rows
-are reused. A stage miss runs the group in full. `CI passed` accepts the reused skips only in reuse
-mode, fails when an extra fails, and gives a scoped verdict with no full-pass marker. Its summary and
-the Scope summary name the reused run URL, attempt and tree. Foliage conformance and Windows console
+are reused. A stage miss runs the group in full. In reuse mode `CI passed` requires Scope and the
+jobs Scope names in `group-reuse-required`, and accepts a skip of every other job it needs, because
+the vouching PR run already validated those jobs on the same tree. It reads that list from its own
+`needs`, so a job added to Product CI later is covered. A hand-kept list would fail a reused group in
+the queue, and only there, whenever a new job was missing from it. `group-reuse-required` holds
+`Test: secrets`, since the group's history differs from the PR run's, and the selected extras. A new
+per-landing job is the exception and joins the extras in `group_reuse`. Removing a label other than
+`ci/product-only` or `ci/gpu-by-dispatch` carries the earlier verdict for every needed job in the
+same way. Removing either of those two runs Scope and the lanes it releases, under the scoped skip
+rules. `CI passed` fails when an extra fails and gives a scoped verdict with no full-pass marker. Its
+summary and the Scope summary name the reused run URL, attempt and tree. Foliage conformance and Windows console
 apply the same lookup to their own workflow and verdict. Their PR runs ran every row, so a reused
 group skips selection and tests and names the run and tree in its Scope and verdict summaries.
 
@@ -438,6 +449,15 @@ unheld PR, each may carry its newest successful verdict only if the source attem
 checked out the exact synthetic merge for the same PR number, head and base. Missing evidence
 or a changed base makes the workflow evaluate Scope and any selected tests again. Both lookups
 refresh the run history before using a prior verdict and reject incomplete or changed evidence.
+
+## Dispatch-only GPU qualification
+
+Product CI calls the ordinary GPU matrix for pull requests. The hosted headless Vulkan and
+packed Metal qualification routes run only through their own `cross-platform-gpu.yml` dispatch
+selections. The full PR verdict allows each of their skipped caller jobs by display name through
+`FULL_PR_NON_TEST_SKIPS`. The Product CI tooling fixture checks that this list covers every
+dispatch-only caller job. Route inputs and receipts are documented in the
+[cross-platform guide](../CROSS-PLATFORM.md#dedicated-hosted-headless-qualification).
 
 ## As implemented
 

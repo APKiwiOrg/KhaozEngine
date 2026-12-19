@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
+using KhaozEngine.Native;
 
 namespace KhaozEngine.Render3D
 {
@@ -57,7 +58,10 @@ namespace KhaozEngine.Render3D
         /// <summary>The <c>Triplanar</c> vector of the params block: (cos start, cos full, sharpness, 0). Cosines,
         /// because the shader compares them with the normal's Y component and takes no inverse trigonometry.</summary>
         public static Vector4 TriplanarParams => new(
-            Cos(TriplanarStartDegrees), Cos(TriplanarFullDegrees), TriplanarSharpness, 0f);
+            // These correctly rounded cosines let plain layers pack without loading the native library.
+            BitConverter.UInt32BitsToSingle(0x3F3504F3u),
+            BitConverter.UInt32BitsToSingle(0x3EFFFFFFu),
+            TriplanarSharpness, 0f);
 
         /// <summary>One layer's <c>SteepBand</c> entry: (companion slot + 1, cos to, cos from, 0), or zero for a
         /// layer with no companion. The slot is offset by one so zero can mean none. The cosines are stored low
@@ -104,9 +108,7 @@ namespace KhaozEngine.Render3D
                     $"tile-ground layer {slot} has the steep band {Text(steep.FromDegrees)} to {Text(steep.ToDegrees)} " +
                     "degrees, which must rise strictly inside (0, 90).", "layers")
                 { LayerIndex = slot, FromDegrees = steep.FromDegrees, ToDegrees = steep.ToDegrees };
-            // The shader smoothsteps between the two packed cosines, and smoothstep is undefined unless its low
-            // edge sits strictly below its high one. A band narrow enough, or close enough to 0 degrees, packs both
-            // ends to the same float. GroundMaterialSteepRules makes the same check with the same expression.
+            // Smoothstep requires distinct endpoints, so packing uses the same rounding as the catalog check.
             if (!(Cos(steep.ToDegrees) < Cos(steep.FromDegrees)))
                 throw new TileGroundSteepArgumentException(TileGroundSteepRefusal.BandCosinesNotDistinct,
                     $"tile-ground layer {slot} has the steep band {Text(steep.FromDegrees)} to {Text(steep.ToDegrees)} " +
@@ -114,7 +116,7 @@ namespace KhaozEngine.Render3D
                 { LayerIndex = slot, FromDegrees = steep.FromDegrees, ToDegrees = steep.ToDegrees };
         }
 
-        static float Cos(float degrees) => MathF.Cos(degrees * (MathF.PI / 180f));
+        static float Cos(float degrees) => PortableMath.Cos(degrees * (MathF.PI / 180f));
 
         static string Text(float value) => value.ToString("R", CultureInfo.InvariantCulture);
     }

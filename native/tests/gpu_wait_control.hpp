@@ -4,6 +4,7 @@
 #include "gpu_test_device.hpp"
 
 #include <dlfcn.h>
+#include <vulkan/vulkan.h>
 
 namespace khaoz::gpu::test {
 
@@ -28,6 +29,14 @@ class wait_control {
     }
 
     void invoke(gpu_fixture_command command) const { controller()(command); }
+
+    PFN_vkGetInstanceProcAddr instance_resolver() const {
+        // POSIX defines dlsym conversion to the named function's declared type.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto resolve = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(module_, "vkGetInstanceProcAddr"));
+        REQUIRE(resolve != nullptr);
+        return resolve;
+    }
 
     gpu_fixture_pipeline_info pipeline_info() const {
         return observe<gpu_fixture_pipeline_info>("gpu_fixture_last_pipeline");

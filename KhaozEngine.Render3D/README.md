@@ -32,9 +32,10 @@ The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
 Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
-Native rigid draws support clustered point lights through both HDR and LDR. Enabled point-shadow
-requests receive the feature 17 refusal. `PointLightClusters` reports the last recorded grid on either
-renderer.
+Native rigid draws support clustered point lights and point shadows through both HDR and LDR.
+Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
+reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
+Interior cut, skinned casters and foliage retain their respective feature refusals.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 For a native scene, the first `PrepareFrame(width, height)` after `Begin` captures the camera view, the settings and every queued input and writes the frame packet, so a change made later in the same frame waits for the next `Begin`. A second call at the same size keeps that capture, preparing or recording at another size refuses with `NativeRendererRefusal.FrameNotPrepared`, and the no-argument `PrepareFrame()` does nothing for a native scene.
 Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
@@ -57,7 +58,10 @@ geometry, splat and tile ground, and progressive uploads still load through thei
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
 The native frame draws opaque rigid meshes with optional albedo and directional cascaded shadows,
-and uses a solid or starfield background. `Scene3D.LastShadowPassDiagnostics` reports the directional
+and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes
+the key, ambient and fill colors at the absolute camera altitude and uses the same sky-view LUT for
+the background and rigid fog. Fog samples the directional key-shadow atlas when aerial shadow
+samples are enabled. `Scene3D.LastShadowPassDiagnostics` reports the directional
 atlas decision and workload on either renderer. HDR orders bloom, tonemap with optional display colour grade,
 palette with optional dither, edges and FXAA. LDR orders palette, edges, bloom and FXAA.
 The native path supports scene MSAA and supersampling. FXAA can run after MSAA or replace an
@@ -802,11 +806,22 @@ least two frames and read the last one. A 3D golden bake requires the managed re
   frame boundary, keeps high-water capacity within a compatible base layout, and never exceeds its base row count.
   Receiver hard and soft taps compare the nearer of the base and transient depths. An unassigned transient row
   takes the original base-only sampling path.
-  `Scene3D.ResolvedPointShadows` reports live `BaseAtlasBytes`, `TransientAtlasRows`, `TransientAtlasBytes` and
-  `TotalAtlasBytes` beside the live layout and any degradation. A refused transient texture or framebuffer keeps
-  the previous compatible atlas or the white default. A failed receiver-set rebind keeps the complete old pair.
-  On a base shrink, transient allocation may fail while the new rigid base still lands with the white transient
-  default. Read `Scene3D.PointShadowedLights`, or `PointShadowedLights`/`PointStaticRebuilds`/
+  <a id="point-shadow-atlas-refusals"></a>
+  `Scene3D.ResolvedPointShadows` reports the live base layout in `Enabled`, `FaceResolution` and `MaxShadowedLights`.
+  `BaseAtlasBytes`, `TransientAtlasRows`, `TransientAtlasBytes` and `TotalAtlasBytes` describe the allocated
+  colour and depth storage, including any retained transient capacity. `Degraded` and `Reason` report a refusal.
+  If growth or a resolution-only change fails, the live layout or the initial white fallback stays bound,
+  preserving any cached maps. When the base row count falls, a refused transient allocation leaves the smaller
+  base bound with zero transient rows and the white transient default. If the smaller base cannot be built or
+  bound, the oversized pair is released once both defaults bind. A change to either requested shape allows a retry.
+  On an established layout, a refused increase in scheduled face rows defers writes and keeps cached base maps
+  available. A different scheduled row count allows a retry. The scene logs each new refusal once. For a native
+  frame-face refusal, the log arrives with the first successfully recorded frame that reports it.
+  Disabling clears the face growth refusal at the next frame boundary, even if the frame skips recording.
+  The same boundary stops sampling and releases both atlases when the defaults bind. If that bind is refused,
+  the textures stay allocated to keep the receiver sets valid. The bind refusal stays latched until a different
+  pair is attempted.
+  Read `Scene3D.PointShadowedLights`, or `PointShadowedLights`/`PointStaticRebuilds`/
   `PointDynamicRenders`/`PointTransientDemand`/`PointTransientRowsRendered`/
   `PointDynamicSkinnedDrawCalls`/`PointStaticTransientSkinnedDrawCalls`/`PointFaceDrawCalls`/`PointSlotsInUse` on
   `ShadowPassDiagnostics`. `PointStaticRebuilds` counts ordinary budgeted base rebuilds only.

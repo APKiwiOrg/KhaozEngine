@@ -2,7 +2,9 @@
 
 #include "directional_shadow_pass.hpp"
 #include "frame_packet.hpp"
+#include "point_shadow_geometry.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 
@@ -29,8 +31,17 @@ constexpr std::array frame_feature_rules{
                        .available_for = has_point_lights},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_POINT_SHADOWS,
-        .implied_by =
-            [](const prepared_frame& frame) noexcept { return frame.images.point_lights.requests_point_shadows; }},
+        .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.point_lights.requests.empty(); },
+        .producer = "Point shadow atlases and rigid faces",
+        .available_for =
+            [](const prepared_frame& frame) noexcept {
+                const auto& requests = frame.images.point_lights.requests;
+                return !requests.empty() && valid_point_shadow_settings(frame.point_shadow) &&
+                       std::ranges::all_of(requests, [](const auto& source) {
+                           return source.light.shadow_mode == KHAOZ_RENDER_POINT_SHADOW_STATIC ||
+                                  source.light.shadow_mode == KHAOZ_RENDER_POINT_SHADOW_DYNAMIC;
+                       });
+            }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_KEY_SHADOW_MAP,
         .implied_by =
@@ -43,11 +54,18 @@ constexpr std::array frame_feature_rules{
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKY,
         .implied_by =
-            [](const prepared_frame& frame) noexcept { return frame.post.background == KHAOZ_RENDER_BACKGROUND_SKY; }},
+            [](const prepared_frame& frame) noexcept { return frame.post.background == KHAOZ_RENDER_BACKGROUND_SKY; },
+        .producer = "sky.background",
+        .available_for = [](const prepared_frame& frame) noexcept { return frame.images.environment.has_sky; }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_ATMOSPHERE,
                        .implied_by =
                            [](const prepared_frame& frame) noexcept {
                                return frame.post.background == KHAOZ_RENDER_BACKGROUND_ATMOSPHERE;
+                           },
+                       .producer = "sky.transmittance, sky.multi-scattering and sky.sky-view",
+                       .available_for =
+                           [](const prepared_frame& frame) noexcept {
+                               return frame.images.environment.has_atmosphere && frame.images.environment.has_sky;
                            }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_LDR,

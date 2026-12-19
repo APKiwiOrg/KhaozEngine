@@ -1,5 +1,6 @@
 #pragma once
 
+#include "environment_images.hpp"
 #include "khaoz/khaoz_render.h"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
@@ -45,6 +46,7 @@ struct rigid_shadow_source {
     std::array<int64_t, 3> anchor;
     bool anchored;
     bool casts;
+    bool moving;
 
     bool operator==(const rigid_shadow_source&) const = default;
 };
@@ -73,6 +75,7 @@ struct packed_frame_images {
     point_light_images point_lights;
     packed_rigid_instances rigid;
     post_filter_images filters;
+    environment_images environment;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

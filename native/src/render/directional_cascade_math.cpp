@@ -13,16 +13,6 @@ cascade_vec read_vec(std::span<const float> lanes) noexcept { return {lanes[0], 
 
 cascade_vec normalize(cascade_vec vector) noexcept { return vector / cascade_length(vector); }
 
-cascade_matrix multiply(const cascade_matrix& left, const cascade_matrix& right, bool fused) noexcept {
-    cascade_matrix result{};
-    for (std::size_t row = 0; row < 4; ++row) {
-        const auto i = row * 4;
-        const auto product = transform({left[i], left[i + 1], left[i + 2], left[i + 3]}, right, fused);
-        std::ranges::copy(product, result.begin() + static_cast<std::ptrdiff_t>(i));
-    }
-    return result;
-}
-
 struct cascade_view {
     cascade_vec eye;
     cascade_vec target;
@@ -80,7 +70,7 @@ cascade_matrix light_matrix(const cascade_light_basis& light, slice_sphere spher
     projection[5] = 2.0F / diameter;
     projection[10] = 1.0F / -(diameter + diameter);
     projection[14] = 0.0F * projection[10];
-    return multiply(light_view, projection, fused);
+    return frame_multiply(light_view, projection, fused);
 }
 
 cascade_vec centroid(std::span<const cascade_vec, 4> corners) noexcept {
@@ -132,7 +122,7 @@ cascade_matrix cascade_column(const cascade_matrix& matrix, cascade_atlas_column
     const auto columns = static_cast<float>(atlas.count);
     column[0] = 1.0F / columns;
     column[12] = -1.0F + (2.0F * static_cast<float>(atlas.index) + 1.0F) / columns;
-    return multiply(matrix, column, fused);
+    return frame_multiply(matrix, column, fused);
 }
 
 float cascade_texel_size(float radius, uint32_t resolution) noexcept {

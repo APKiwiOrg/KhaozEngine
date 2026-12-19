@@ -14,6 +14,8 @@ internal readonly struct NativeFrameSettings
     internal readonly khaoz_render_quality_settings Quality;
     internal readonly khaoz_render_shadow_settings Shadow;
     internal readonly khaoz_render_shadow_capture ShadowCapture;
+    internal readonly khaoz_render_point_shadow_settings PointShadow;
+    internal readonly khaoz_render_environment_settings Environment;
     private readonly Color[]? _palette;
 
     internal ReadOnlySpan<Color> Palette => _palette.AsSpan(0,
@@ -21,7 +23,9 @@ internal readonly struct NativeFrameSettings
 
     internal NativeFrameSettings(PixelPostProcessSettings settings, AntiAliasing aa = default,
         bool mipDownsample = false, in khaoz_render_shadow_settings shadow = default,
-        in khaoz_render_shadow_capture shadowCapture = default, ulong gradeLookKey = 0)
+        in khaoz_render_shadow_capture shadowCapture = default, ulong gradeLookKey = 0,
+        in khaoz_render_point_shadow_settings pointShadow = default,
+        in khaoz_render_environment_settings environment = default)
     {
         Post = CapturePost(settings, gradeLookKey);
         _palette = settings.Quantize ? settings.ActivePalette.Colors : null;
@@ -35,6 +39,8 @@ internal readonly struct NativeFrameSettings
         };
         Shadow = shadow;
         ShadowCapture = shadowCapture;
+        PointShadow = pointShadow;
+        Environment = environment;
     }
 
     internal static bool UsesColorGrade(PixelPostProcessSettings settings) =>

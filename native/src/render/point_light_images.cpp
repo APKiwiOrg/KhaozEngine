@@ -25,17 +25,18 @@ point_light_image pack_light(const khaoz_render_point_light& light, const khaoz_
 } // namespace
 
 void point_light_images::pack(std::span<const std::byte> input, const khaoz_render_point_cluster_view& cluster_view,
-                              const khaoz_render_frame_view& view, std::span<float, 384> model) {
+                              const khaoz_render_frame_view& view, std::span<float, 384> model, bool collect_shadows) {
     constexpr auto stride = sizeof(khaoz_render_point_light);
     const auto count = input.size() / stride;
     records.resize(count);
-    requests_point_shadows = false;
+    fused = cluster_view.fused_transforms != 0;
+    requests.clear();
     for (std::size_t i = 0; i < count; ++i) {
         khaoz_render_point_light light{};
         std::memcpy(&light, input.subspan(i * stride, stride).data(), stride);
         records[i] = pack_light(light, view);
-        requests_point_shadows |=
-            cluster_view.shadows_enabled != 0 && light.shadow_mode != KHAOZ_RENDER_POINT_SHADOW_NONE;
+        if (collect_shadows && light.shadow_mode != KHAOZ_RENDER_POINT_SHADOW_NONE)
+            requests.push_back({static_cast<uint32_t>(i), light});
     }
 
     model[29] = static_cast<float>(count);

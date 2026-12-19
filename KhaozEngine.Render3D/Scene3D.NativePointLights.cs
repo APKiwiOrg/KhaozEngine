@@ -21,7 +21,6 @@ public sealed partial class Scene3D
         var cluster = new khaoz_render_point_cluster_view
         {
             fused_transforms = NativeFrameMath.FusedTransforms,
-            shadows_enabled = Post.Quality.Shadows.PointShadows.Enabled ? 1u : 0u,
         };
         Put(cluster.camera_forward, forward);
         var grid = _nativePointClusterGrid ??= new ClusterFrameGrid();

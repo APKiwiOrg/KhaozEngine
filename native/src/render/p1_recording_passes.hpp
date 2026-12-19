@@ -5,6 +5,7 @@
 namespace khaoz::render {
 
 class directional_shadow_pass;
+class point_shadow_pass;
 
 struct p1_vertex_buffer {
     uint32_t stride;
@@ -43,8 +44,9 @@ struct p1_frame_upload final : recording_pass {
 
 class p1_opaque final : public recording_pass {
   public:
-    explicit p1_opaque(const p1_frame_upload& buffers, const directional_shadow_pass* shadows = nullptr)
-        : recording_pass(recording_slot::opaque), buffers_(buffers), shadows_(shadows) {}
+    explicit p1_opaque(const p1_frame_upload& buffers, const directional_shadow_pass* shadows = nullptr,
+                       const point_shadow_pass* point_shadows = nullptr)
+        : recording_pass(recording_slot::opaque), buffers_(buffers), shadows_(shadows), point_shadows_(point_shadows) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -56,6 +58,7 @@ class p1_opaque final : public recording_pass {
 
     const p1_frame_upload& buffers_;
     const directional_shadow_pass* shadows_;
+    const point_shadow_pass* point_shadows_;
     gfx::framebuffer_handle framebuffer_;
     const frame_pipeline* pipeline_{};
 };

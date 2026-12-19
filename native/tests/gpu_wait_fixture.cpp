@@ -175,8 +175,8 @@ bool deny_cube_arrays{};
 bool allow_null_device_lookups{};
 bool advertise_next_four_samples{};
 bool advertise_four_samples{};
-bool fail_next_image_creation{};
-bool fail_next_buffer_creation{};
+unsigned images_until_failure{};
+unsigned buffers_until_failure{};
 khaoz::gpu::test::mipmap_observer mipmaps;
 khaoz::gpu::test::portability_profile portability;
 khaoz::gpu::test::pipeline_executable_profile executables;
@@ -771,8 +771,8 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
                                                VkInstance* result) {
     {
         std::lock_guard lock(control);
-        fail_next_image_creation = false;
-        fail_next_buffer_creation = false;
+        images_until_failure = 0;
+        buffers_until_failure = 0;
         fail_descriptor_allocation = false;
         if (std::exchange(fail_instance_creation, false))
             return VK_ERROR_INITIALIZATION_FAILED;
@@ -1221,23 +1221,25 @@ VKAPI_ATTR VkResult VKAPI_CALL query_results(VkDevice device, VkQueryPool pool, 
                                                                             stride, flags);
 }
 
+bool refuse_creation(unsigned& remaining) {
+    std::lock_guard lock(control);
+    if (remaining == 0)
+        return false;
+    --remaining;
+    return remaining == 0;
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL create_image(VkDevice device, const VkImageCreateInfo* desc,
                                             const VkAllocationCallbacks* allocation, VkImage* result) {
-    {
-        std::lock_guard lock(control);
-        if (std::exchange(fail_next_image_creation, false))
-            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    }
+    if (refuse_creation(images_until_failure))
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     return find<PFN_vkCreateImage>(device, "vkCreateImage")(device, desc, allocation, result);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL create_buffer(VkDevice device, const VkBufferCreateInfo* desc,
                                              const VkAllocationCallbacks* allocation, VkBuffer* result) {
-    {
-        std::lock_guard lock(control);
-        if (std::exchange(fail_next_buffer_creation, false))
-            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    }
+    if (refuse_creation(buffers_until_failure))
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     return find<PFN_vkCreateBuffer>(device, "vkCreateBuffer")(device, desc, allocation, result);
 }
 
@@ -1623,10 +1625,16 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         advertise_next_four_samples = true;
         break;
     case gpu_fixture_command::fail_next_image_creation:
-        fail_next_image_creation = true;
+        images_until_failure = 1;
+        break;
+    case gpu_fixture_command::fail_third_image_creation:
+        images_until_failure = 3;
         break;
     case gpu_fixture_command::fail_next_buffer_creation:
-        fail_next_buffer_creation = true;
+        buffers_until_failure = 1;
+        break;
+    case gpu_fixture_command::fail_second_buffer_creation:
+        buffers_until_failure = 2;
         break;
     case gpu_fixture_command::fail_next_descriptor_allocation:
         fail_descriptor_allocation = true;

@@ -311,6 +311,7 @@ namespace KhaozEngine.Render3D
             // Screen-space teleport transition (blink / frozen-frame crossfade): a fullscreen pass over everything,
             // last so it masks the whole 3D frame. No-op (and byte-identical) when none is active.
             _transitions.Render(cl, _res, target, ScreenTransition);
+            RecordPointShadowTransientDemand(_pointTransientDemandThisFrame);
 
             if (EnableTiming)
             {

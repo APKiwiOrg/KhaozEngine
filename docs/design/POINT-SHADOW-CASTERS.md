@@ -75,16 +75,25 @@ poses without a quality knob.
 
 ## Resource lifecycle
 
-Allocation and receiver rebinding happen at `Scene3D.Begin`, outside an open command list. First demand records
-the exact row count for the next boundary. Capacity grows to the observed high-water demand, capped by live base
-rows. It does not shrink within a compatible base layout. A smaller live transient atlas serves a deterministic
-subset during growth while affected moving-rigid rows use complete-base fallback.
+Allocation and receiver rebinding happen at `Scene3D.Begin`, outside an open command list. Each recorded
+frame replaces the transient demand, including zero when no light requests a map. Skipping a render keeps
+the previous demand so an unchanged refused layout stays latched. Disabling point shadows clears demand
+at `Begin` even if that frame never renders.
 
-Build, bind and commit remain transactional. Allocation refusal keeps the previous compatible transient atlas
-or white default. Receiver-set refusal frees candidates and preserves both live bindings. Refused shapes latch
-until demand or face resolution changes. Base replacement invalidates every cached content state. Base shrink,
-disable and disposal retain the existing safe resource retirement and default-binding rules. No receiver samples
-a disposed texture. `ResolvedPointShadows` reports base, transient and total live storage and degradation.
+Capacity grows to the observed high-water demand, capped by live base rows. It does not shrink within a
+compatible base layout. A smaller live transient atlas serves a deterministic subset during growth while
+affected moving-rigid rows use complete-base fallback.
+
+The managed renderer prepares both atlases, the pass and face storage before switching receivers. Old
+storage retires only after the receivers switch so their sets always reference live textures. The base pass
+reserves face slots for a base draw and a transient draw per row because light submission follows `Begin`.
+The first write after a layout change uses the usual geometric upload size when possible. If that allocation
+fails, the reserved ring takes over with a whole-buffer upload, so a new atlas remains usable even if a frame
+skipped recording between allocation and first use. Transient growth stages its compact face reservation
+separately. Superseded reservations retire with the outgoing resources.
+
+See [point shadow atlas refusals](../../KhaozEngine.Render3D/README.md#point-shadow-atlas-refusals)
+for the public fallback, retry and reporting policy.
 
 ## Diagnostics
 

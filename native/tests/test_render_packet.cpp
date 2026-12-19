@@ -353,14 +353,14 @@ TEST_SUITE("RenderPacket") {
                  sizeof(khaoz_render_quality_settings), 1, sizeof(khaoz_render_quality_settings), 0},
                 {KHAOZ_RENDER_BLOCK_POINT_LIGHTS, offsetof(settings_packet, light), sizeof(khaoz_render_point_light), 1,
                  sizeof(khaoz_render_point_light), 0},
-                {KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW, offsetof(settings_packet, cluster),
-                 sizeof(khaoz_render_point_cluster_view), 1, sizeof(khaoz_render_point_cluster_view), 0},
+                {KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS, offsetof(settings_packet, point),
+                 sizeof(khaoz_render_point_shadow_settings), 1, sizeof(khaoz_render_point_shadow_settings), 0},
             }};
             khaoz_render_frame_view view{};
             khaoz_render_post_settings post{};
             khaoz_render_quality_settings quality{};
             khaoz_render_point_light light{};
-            khaoz_render_point_cluster_view cluster{};
+            khaoz_render_point_shadow_settings point{};
         } packet;
         packet.post.flags = KHAOZ_RENDER_POST_HDR;
         uint32_t feature{};
@@ -376,11 +376,11 @@ TEST_SUITE("RenderPacket") {
             packet.post.indirect_mode = KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
             feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT;
         }
-        SUBCASE("point shadows inferred from the stream and enable flag") {
+        SUBCASE("invalid point shadows inferred from the stream and settings") {
             packet.header.block_count = static_cast<uint32_t>(packet.blocks.size());
             packet.light.position_radius[3] = 2.0F;
             packet.light.shadow_mode = KHAOZ_RENDER_POINT_SHADOW_DYNAMIC;
-            packet.cluster.shadows_enabled = 1;
+            packet.point.enabled = 1;
             feature = KHAOZ_RENDER_FEATURE_POINT_SHADOWS;
         }
         REQUIRE(feature != 0);
@@ -498,12 +498,12 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        packet.blocks[0].kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS;
+        packet.blocks[0].kind = KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
-               .kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS,
+               .kind = KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS,
                .expected = 0,
-               .actual = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS});
+               .actual = KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS});
 
         --packet.blocks[0].offset;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_ALIGNMENT,
@@ -628,6 +628,12 @@ TEST_SUITE("RenderPacket") {
                         static_cast<uint32_t>(row->kind), offset, count * row->stride, count, row->stride, revision};
                     bytes.resize(offset);
                     bytes.resize(offset + block.size, static_cast<std::byte>(block.kind));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS) {
+                        khaoz_render_environment_settings environment{};
+                        environment.flags = KHAOZ_RENDER_ENVIRONMENT_SKY;
+                        environment.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS;
+                        std::memcpy(bytes.data() + offset, &environment, sizeof(environment));
+                    }
                     std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));
                     descriptor_offset += sizeof(block);
                     digest = fold_semantic_block(digest, block, std::span{bytes}.subspan(offset, block.size));

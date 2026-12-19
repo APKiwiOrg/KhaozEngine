@@ -1,12 +1,15 @@
+using System;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_render_block_kind;
 
 namespace KhaozEngine.Tests.Render3D;
 
@@ -74,6 +77,33 @@ public sealed class SceneAtmosphereRefreshTests
         Assert.Equal(new Vector4(disc.Direction, disc.Radius), ubo.DiscDirection[0]);
         Assert.Contains(recording.Reads, read => ReferenceEquals(read.Buffer, upload.Buffer)
             && read.DrawOrdinal == upload.DrawsBefore && read.Bytes == SkyRenderer.UboBytes);
+    }
+
+    [Fact]
+    public void EnvironmentPacketCarriesTheSceneIrradianceAtAbsoluteAltitude()
+    {
+        using var rig = new HeadlessSceneRig();
+        var scene = rig.Scene;
+        var camera = new FlyCamera3D { Position = new(0, 2000, 0) };
+        scene.CameraOverride = camera;
+        scene.RenderOrigin = new Vector3(0, 1920, 0);
+        scene.Post.Atmosphere.Enabled = true;
+        scene.Post.IndirectDiffuse = IndirectDiffuseMode.Directional;
+        var cycle = SunCycle.Evaluate(.747f, new SunCycleSettings { NightKey = NightKeyMode.Moon });
+        SunCycle.Apply(cycle, scene.Post, camera.Eye);
+        scene.EnableManagedFrameDigestCapture();
+        rig.Frame();
+
+        var packet = scene.LastManagedFramePacket;
+        var block = NativeFrameSettingsTests.Block(packet, KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS);
+        var environment = MemoryMarshal.Read<khaoz_render_environment_settings>(packet[(int)block.offset..]);
+        Assert.Equal(scene.Post.Atmosphere.HeightKm(camera.Eye.Y), environment.sample.camera_height_km);
+        Assert.Equal(cycle.SunElevationDegrees, environment.sample.sun_elevation_degrees);
+        Assert.Equal(cycle.MoonElevationDegrees, environment.sample.moon_elevation_degrees);
+        Span<float> rgb = environment.sample.irradiance_rgb;
+        var irradiance = new IrradianceSH(MemoryMarshal.Cast<float, Vector3>(rgb));
+        Assert.NotEqual(IrradianceSH.Zero, scene.Post.AmbientIrradiance);
+        Assert.Equal(scene.Post.AmbientIrradiance, irradiance);
     }
 
     static Color ToColor(Vector3 rgb) => new(rgb.X, rgb.Y, rgb.Z, 1f);

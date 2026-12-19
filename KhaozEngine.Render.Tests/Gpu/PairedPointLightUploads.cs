@@ -11,16 +11,23 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal static class PairedPointLightUploads
 {
-    internal static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList recording)
+    internal static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList recording) =>
+        Compare(managed, native, recording, comparePreparedLights: true);
+
+    internal static void Compare(Scene3D managed, Scene3D native, RecordingGpuCommandList recording,
+        bool comparePreparedLights)
     {
-        CompareImage(KHAOZ_RENDER_IMAGE_POINT_LIGHTS);
+        if (comparePreparedLights)
+            CompareImage(KHAOZ_RENDER_IMAGE_POINT_LIGHTS);
         CompareImage(KHAOZ_RENDER_IMAGE_POINT_CLUSTERS);
 
         byte[] frame = ReadUpload(KHAOZ_RENDER_IMAGE_MODEL_FRAME);
         byte[] actual = NativeImage(KHAOZ_RENDER_IMAGE_MODEL_FRAME, frame.Length);
         CheckBytes("submitted count", frame.AsSpan(116, 4), actual.AsSpan(116, 4));
         CheckBytes("point mirrors", frame.AsSpan(176, 512), actual.AsSpan(176, 512));
-        CheckBytes("point shadow and cluster tails", frame.AsSpan(1008, 336), actual.AsSpan(1008, 336));
+        if (comparePreparedLights)
+            CheckBytes("point shadow tail", frame.AsSpan(1008, 304), actual.AsSpan(1008, 304));
+        CheckBytes("point cluster tail", frame.AsSpan(1312, 32), actual.AsSpan(1312, 32));
 
         byte[] ReadUpload(khaoz_render_image_kind kind)
         {

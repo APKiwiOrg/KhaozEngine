@@ -40,8 +40,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_ParticlesModern",
     "Golden3D_ShadowBlob",
     "Golden3D_SkinnedNormalRoughness",
-    "Golden3D_Sky",
-    "Golden3D_SkyWorldSun",
     "Golden3D_SplatShadow",
     "Golden3D_TelegraphGroundVoid",
     "Golden3D_TelegraphModern",
@@ -121,6 +119,22 @@ P4_POST_CASES = {
     f"(fixedInternal: {fixed})"
     for fixed in ("True", "False")
 }
+ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
+P4_ENVIRONMENT_CASES = {
+    ATMOSPHERE_CLASS + f'SkySnapshotMatchesManagedAndGolden(fixture: "{fixture}", label: "{label}")'
+    for fixture, label in (("Golden3D_Sky", "scene3d_sky"), ("Golden3D_SkyWorldSun", "scene3d_sky_world_sun"))
+} | {
+    ATMOSPHERE_CLASS + f'AtmosphereFixtureMatchesManaged(label: "{label}")'
+    for label in ("scene3d_sky_world_horizon", "scene3d_atmosphere_noon", "scene3d_atmosphere_sunset",
+                  "scene3d_atmosphere_moonlit", "scene3d_atmosphere_sunrise", "independent_moon", "solar_limb",
+                  "fog_key_shadow")
+} | {
+    ATMOSPHERE_CLASS + f'EnvironmentMatchesManaged(route: "{route}")'
+    for route in ("msaa_post", "legacy_ldr")
+} | {
+    ATMOSPHERE_CLASS + "AtmosphereLutsKeepStaticTransportThroughViewChanges(startAltitude: 2)",
+    ATMOSPHERE_CLASS + "DirectionalIrradianceTravelsToPrepareBeforeConsumerAdmission(mode: Directional)",
+}
 P2_DIRECTIONAL_SHADOW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeDirectionalShadowTests.DirectionalShadowsMatchManagedPixelsAndWorkload'
     f'(fixture: "{fixture}")'
@@ -147,6 +161,10 @@ COMBINED_RENDERER_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPostTests.ClusteredLightsAndShadowedMsaaMatchWithPostFilters'
     f'(hdr: {hdr})'
     for hdr in ("True", "False")
+} | {
+    'KhaozEngine.Tests.Gpu.NativeRendererWave3Tests.PointShadowsAndSkyMatchManagedWithPostFilters'
+    f'(hdr: {hdr})'
+    for hdr in ("True", "False")
 }
 P2_POINT_LIGHT_CASES = {
     f"KhaozEngine.Tests.Gpu.NativePointLightTests.{case}(hdr: {hdr})"
@@ -160,9 +178,18 @@ P2_POINT_LIGHT_CASES = {
     "(coordinate: 16777216)",
     "KhaozEngine.Tests.Gpu.NativePointLightTests.APointLightAtAPerspectiveSplitMatchesTheManagedUpload(near: 1, far: 2)",
     "KhaozEngine.Tests.Gpu.NativePointLightTests.ClusteredLightsMatchWithSupersampleDownscale(factor: 2)",
-    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowRequestsStillRefuseAfterPointLightAdmission"
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowsWithInteriorCutStillRefuse"
     "(mode: Dynamic)",
 }
+P2_POINT_SHADOW_CASES = {
+    "KhaozEngine.Tests.Gpu.NativePointShadowTests.PointShadowsMatchManagedPixelsAtlasesAndUploads"
+    f'(scenario: "{scenario}")'
+    for scenario in (
+        "static_hdr", "static_ldr", "slot_budget", "soft_face_boundary", "clearances",
+        "anchored_origin", "banded_zero_ndl", "combined", "moving_rigid", "ring_resize",
+    )
+}
+
 REQUIRED = {
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
@@ -543,9 +570,28 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
     "managed-gpu-render-faults": {
+        *(
+            "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
+            f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"
+            for lose_device in ("False", "True")
+        ),
         "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "FailedAtlasReplacementKeepsTheLiveProfileAndReceiverImage(resolution: 512, cascades: 2)",
+        "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+        "FailedPointAtlasReplacementKeepsTheLiveRowsAndPixels(resolution: 96)",
+        "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+        "FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses(resolution: 64)",
+        "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+        "PointAtlasReadbackReportsDeviceLossAndPreservesMetadata(resolution: 64)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.RefusedPointShadowBoundariesMatchManaged"
+            f'(scenario: "{scenario}")'
+            for scenario in ("resize_buffer", "first_buffer", "first_descriptor", "layout_reason", "default_pair",
+                             "transient_faces", "base_frame_faces", "resize_dynamic", "resize_warm",
+                             "resize_static", "skipped_disable", "shrink_transient", "resize_reserve",
+                             "transient_mixed", "shrink_base", "reshape_transient", "skipped_reshape")
+        ),
     },
     "managed-gpu-render-packet": {
         "KhaozEngine.Tests.Render3D.NativeFramePacketTests.WriterRoundTripsThroughNativePrepare",
@@ -571,7 +617,8 @@ REQUIRED = {
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
-                                  | P2_POINT_LIGHT_CASES | COMBINED_RENDERER_CASES
+                                  | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
+                                  | P4_ENVIRONMENT_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

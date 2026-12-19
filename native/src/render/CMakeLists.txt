@@ -9,6 +9,7 @@ add_library(khaoz_render_objects OBJECT
     directional_cascade_math.cpp
     directional_shadow_casters.cpp
     directional_shadow_pass.cpp
+    environment_images.cpp
     frame_feature_admission.cpp
     frame_output_signature.cpp
     frame_packers.cpp
@@ -24,12 +25,21 @@ add_library(khaoz_render_objects OBJECT
     p1_display_lines.cpp
     p1_post_passes.cpp
     p1_world_passes.cpp
+    p4_environment_passes.cpp
     p4_output_passes.cpp
+    point_caster_index.cpp
     point_cluster_grid.cpp
     point_cluster_ranges.cpp
     point_light_clusters.cpp
     point_light_images.cpp
     point_light_pass.cpp
+    point_shadow_atlases.cpp
+    point_shadow_casters.cpp
+    point_shadow_faces.cpp
+    point_shadow_geometry.cpp
+    point_shadow_pass.cpp
+    point_shadow_schedule.cpp
+    point_shadow_slots.cpp
     post_filter_images.cpp
     p4_post_chain.cpp
     program_table.cpp
@@ -44,9 +54,10 @@ if(MSVC)
 else()
     set(render_packer_fp -fno-fast-math -ffp-contract=off)
 endif()
-set_source_files_properties(frame_packers.cpp rigid_packer.cpp directional_cascade_images.cpp directional_cascade_math.cpp
+set_source_files_properties(frame_packers.cpp rigid_packer.cpp environment_images.cpp directional_cascade_images.cpp directional_cascade_math.cpp
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
-    point_light_images.cpp PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
+    point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
+    PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
@@ -56,12 +67,16 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_render_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_directional_cascades.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_environment_packet.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_point_lights.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_point_shadow_casters.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_point_shadow_faces.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_point_shadows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_programs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_recording_pass.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_recording_slots.cpp"
@@ -81,6 +96,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.RigidBindingTable 2 --test-suite=RenderRigidBindingTable)
     khaoz_add_doctest(render.Cpu.Packers 6 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)
+    khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
 
@@ -92,13 +108,16 @@ if(BUILD_TESTING)
 
         khaoz_add_doctest(render.Device.TargetPipelines 3 ${portable} --test-suite=RenderTargetPipelines)
         khaoz_add_doctest(render.Device.MaterialGenerations 2 ${portable} --test-suite=RenderMaterialGenerations)
-        khaoz_add_doctest(render.Device.RecordingPass 3 ${portable} --test-suite=RenderRecordingPass)
-        set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass PROPERTIES LABELS gpu-driver)
+        khaoz_add_doctest(render.Device.RecordingPass 4 ${portable} --test-suite=RenderRecordingPass)
+        khaoz_add_doctest(render.Device.PointCasterIndex 1 ${portable} --test-suite=RenderPointCasterIndex)
+        khaoz_add_doctest(render.Device.PointFaceRing 1 ${portable} --test-suite=RenderPointFaceRing)
+        set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass
+            render.Device.PointCasterIndex render.Device.PointFaceRing PROPERTIES LABELS gpu-driver)
 
         khaoz_add_doctest(render.Device.Assets 12 ${portable} --test-suite=RenderAssets)
         set_tests_properties(render.Device.Assets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
-        khaoz_add_doctest(render.Device.FramePacket 17 ${portable} --test-suite=RenderPacket)
+        khaoz_add_doctest(render.Device.FramePacket 18 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 2 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=RenderFrameStorage)
         khaoz_add_doctest(render.Device.Gfx 6 ${portable} --test-suite=RenderGfx)

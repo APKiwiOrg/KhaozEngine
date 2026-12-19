@@ -16,7 +16,7 @@ internal sealed class PointRigidShadowLayers
 
     Row[] _rows = Array.Empty<Row>();
 
-    internal void Reset(int capacity) => _rows = new Row[capacity];
+    internal void Reset(int capacity) => _rows = capacity == 0 ? Array.Empty<Row>() : new Row[capacity];
 
     internal bool RequiresTransition(int slot, long owner, long staticSignature, bool dirty, bool movingRigid)
     {

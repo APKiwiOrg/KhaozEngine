@@ -86,6 +86,12 @@ inline constexpr std::array frame_packet_blocks{
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW,
                        .stride = sizeof(khaoz_render_point_cluster_view),
                        .payload = packet_member<&frame_packet::point_cluster_view>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_POINT_SHADOW_SETTINGS,
+                       .stride = sizeof(khaoz_render_point_shadow_settings),
+                       .payload = packet_member<&frame_packet::point_shadow>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS,
+                       .stride = sizeof(khaoz_render_environment_settings),
+                       .payload = packet_member<&frame_packet::environment>()},
 };
 
 } // namespace khaoz::render

@@ -54,6 +54,15 @@ internal static class PairedRendererParity
                     PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
                 }
                 Record(comparisonScene, comparisonTarget);
+                if (comparisonRenderer == RendererKind.Managed)
+                {
+                    comparisonDigest = Assert.IsType<ulong>(comparisonScene.LastManagedPacketDigest);
+                    PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
+                }
+                if (compareEveryFrame)
+                    result = ComparePixels($"{name}_frame_{frame}", managedDigest, comparisonDigest);
+                if (compareCascadeUploads && managedRecording is not null)
+                    PairedCascadeUploads.Compare(managedScene, comparisonScene, managedRecording);
                 if (managedRecording is not null)
                     compareUploads?.Invoke(managedScene, comparisonScene, managedRecording);
                 if (comparisonRenderer == RendererKind.Native)
@@ -66,15 +75,6 @@ internal static class PairedRendererParity
                             $"{comparisonScene.ShadowCasterCandidateCount} caster candidates, " +
                             $"{shadow.TotalRigidSpanCount} rigid spans and {shadow.RigidDrawCalls} caster draws.");
                 }
-                if (compareCascadeUploads && managedRecording is not null)
-                    PairedCascadeUploads.Compare(managedScene, comparisonScene, managedRecording);
-                if (comparisonRenderer == RendererKind.Managed)
-                {
-                    comparisonDigest = Assert.IsType<ulong>(comparisonScene.LastManagedPacketDigest);
-                    PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
-                }
-                if (compareEveryFrame)
-                    result = ComparePixels($"{name}_frame_{frame}", managedDigest, comparisonDigest);
             }
 
             return compareEveryFrame ? result : ComparePixels(name, managedDigest, comparisonDigest);
@@ -150,6 +150,7 @@ internal static class PairedRendererParity
         }
         Assert.Equal(managed.ShadowCasterCandidateCount, native.ShadowCasterCandidateCount);
         Assert.Equal(managed.PointShadowedLights, native.PointShadowedLights);
+        Assert.Equal(PointShadowWork(managed.LastShadowPassDiagnostics), PointShadowWork(native.LastShadowPassDiagnostics));
         Assert.Equal(managed.PointLightClusters, native.PointLightClusters);
         Assert.Equal(managed.WaterVolumeClusters, native.WaterVolumeClusters);
         Assert.Equal(managed.LastWaterStats, native.LastWaterStats);
@@ -163,4 +164,10 @@ internal static class PairedRendererParity
     static (bool HadPrevious, bool ResolutionChanged, bool LightMatrixChanged, bool CasterDataChanged)
         ShadowDecision(in ShadowPassDiagnostics stats) =>
         (stats.HadPrevious, stats.ResolutionChanged, stats.LightMatrixChanged, stats.CasterDataChanged);
+
+    static (int Static, int Dynamic, int Demand, int Transient, int MovingDraws, int Fallback, int Transition)
+        PointShadowWork(in ShadowPassDiagnostics stats) =>
+        (stats.PointStaticRebuilds, stats.PointDynamicRenders, stats.PointTransientDemand,
+            stats.PointTransientRowsRendered, stats.PointStaticTransientRigidDrawCalls,
+            stats.PointRigidFallbackRowsRendered, stats.PointRigidTransitionRowsRendered);
 }

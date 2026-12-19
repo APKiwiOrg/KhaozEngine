@@ -30,13 +30,11 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ShadowBlob)] = Feature.BlobShadows,
         [nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness)] = Feature.Skinning,
-        [nameof(GoldenSnapshotTests.Golden3D_Sky)] = Feature.Sky,
-        [nameof(GoldenSnapshotTests.Golden3D_SkyWorldSun)] = Feature.Sky,
         [nameof(GoldenSnapshotTests.Golden3D_SplatShadow)] = Feature.Splat,
         [nameof(GoldenSnapshotTests.Golden3D_TelegraphGroundVoid)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_TelegraphModern)] = Feature.GroundDecals,
         [nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved)] = Feature.TexturedBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_Water)] = Feature.Sky,
+        [nameof(GoldenSnapshotTests.Golden3D_Water)] = Feature.Water,
     };
 
     public static IEnumerable<object[]> UnportedScenes => SceneFeatures.Keys.Select(name => new object[] { name });
@@ -51,6 +49,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         Assert.Equal(golden3d.Order(StringComparer.Ordinal),
             SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes)
                 .Concat(NativeRendererOutputTests.GoldenScenes)
+                .Concat(NativeRendererAtmosphereTests.SkySnapshotScenes)
                 .Append(NativeDirectionalShadowTests.ShadowMapFixture).Order(StringComparer.Ordinal));
     }
 
@@ -128,11 +127,16 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
     [InlineData(LightShadowMode.Dynamic)]
-    public void PointShadowRequestsStillRefuseAfterPointLightAdmission(LightShadowMode mode)
+    public void PointShadowsWithInteriorCutStillRefuse(LightShadowMode mode)
     {
-        VerifyRefusal(64, 48, (scene, _) => scene.Post.Quality.Shadows.PointShadows.Enabled = true,
-            (scene, _) => scene.AddLight(Vector3.UnitY, Color.White, 3f, 1f, new LightShadow(mode, 0)),
-            shadows: null, Feature.PointShadows);
+        VerifyRefusal(64, 48, (scene, _) =>
+        {
+            scene.InteriorCut = InteriorHeightFieldBuilder.Build([new InteriorVolume
+            {
+                Outline = [new(0, 0), new(2, 0), new(2, 2), new(0, 2)], FloorY = -1, CeilingY = 4,
+            }], new InteriorWindow(Vector2.Zero, .25f, 16), InteriorEncoding.For(-1, 4));
+        }, (scene, _) => scene.AddLight(Vector3.UnitY, Color.White, 3f, 1f, new LightShadow(mode, 0)),
+            shadows: null, Feature.InteriorCut);
     }
 
     static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,

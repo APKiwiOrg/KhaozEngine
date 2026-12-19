@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -47,6 +48,16 @@ inline frame_vec4 transform(frame_vec4 point, std::span<const float, 16> matrix,
         for (std::size_t row = 1; row < point.size(); ++row)
             value = frame_multiply_add(matrix[row * 4 + lane], point[row], value, fused);
         result[lane] = value;
+    }
+    return result;
+}
+
+inline std::array<float, 16> frame_multiply(std::span<const float, 16> left, std::span<const float, 16> right,
+                                            bool fused) noexcept {
+    std::array<float, 16> result{};
+    for (std::size_t i = 0; i < result.size(); i += 4) {
+        const auto product = transform({left[i], left[i + 1], left[i + 2], left[i + 3]}, right, fused);
+        std::ranges::copy(product, result.begin() + static_cast<std::ptrdiff_t>(i));
     }
     return result;
 }

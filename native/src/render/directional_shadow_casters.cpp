@@ -1,20 +1,11 @@
 #include "directional_shadow_casters.hpp"
 
+#include "shadow_caster_math.hpp"
+
 #include <algorithm>
 
 namespace khaoz::render {
 namespace {
-
-mesh_shadow_bounds world_sphere(const rigid_shadow_source& source, mesh_shadow_bounds local, bool fused_transforms) {
-    auto world = source.transform;
-    if (source.anchored)
-        for (std::size_t axis = 0; axis < source.anchor.size(); ++axis)
-            world[12 + axis] = static_cast<float>(static_cast<double>(source.anchor[axis]) + world[12 + axis]);
-    const float x = cascade_length({world[0], world[1], world[2]});
-    const float y = cascade_length({world[4], world[5], world[6]});
-    const float z = cascade_length({world[8], world[9], world[10]});
-    return {cascade_transform(local.center, world, fused_transforms), local.radius * std::max(x, std::max(y, z))};
-}
 
 bool within_capture(mesh_shadow_bounds sphere, const khaoz_render_shadow_capture& capture) {
     for (uint32_t i = 0; i < capture.count; ++i) {
@@ -76,7 +67,8 @@ void directional_shadow_casters::collect(const packed_rigid_instances& rigid, co
                 if (span.count == 0)
                     span.first = i;
                 ++span.count;
-                current_.push_back({run.mesh_key, source, world_sphere(source, mesh->shadow_bounds, fused_transforms)});
+                current_.push_back(
+                    {run.mesh_key, source, shadow_world_sphere(source, mesh->shadow_bounds, fused_transforms)});
             } else if (span.count != 0) {
                 full_spans_.push_back(span);
                 span.count = 0;

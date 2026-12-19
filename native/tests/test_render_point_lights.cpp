@@ -21,7 +21,7 @@ struct cluster_fixture {
         .camera_forward = {0, 0, -1},
         .has_inverse = 1,
         .fused_transforms = 0,
-        .shadows_enabled = 0,
+        .reserved = 0,
         .perspective_log_range = 0,
         .perspective_split_depths = {},
     };

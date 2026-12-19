@@ -107,9 +107,26 @@ PIN_SIZE(point_cluster_view, 184);
 PIN_FIELD(point_cluster_view, camera_forward, 64);
 PIN_FIELD(point_cluster_view, has_inverse, 76);
 PIN_FIELD(point_cluster_view, fused_transforms, 80);
-PIN_FIELD(point_cluster_view, shadows_enabled, 84);
+PIN_FIELD(point_cluster_view, reserved, 84);
 PIN_FIELD(point_cluster_view, perspective_log_range, 88);
 PIN_FIELD(point_cluster_view, perspective_split_depths, 92);
+PIN_SIZE(point_shadow_settings, 48);
+PIN_FIELD(point_shadow_settings, bias, 24);
+PIN_FIELD(point_shadow_settings, projection_scale, 40);
+PIN_SIZE(point_shadow_layout, 32);
+PIN_FIELD(point_shadow_layout, failure, 12);
+PIN_FIELD(point_shadow_layout, requested_face_resolution, 16);
+PIN_FIELD(point_shadow_layout, log_refusal, 28);
+PIN_SIZE(point_shadow_diagnostics, 40);
+PIN_SIZE(environment_settings, 792);
+PIN_FIELD(environment_settings, flags, 0);
+PIN_FIELD(environment_settings, disc_count, 4);
+PIN_FIELD(environment_settings, sky_horizon, 8);
+PIN_FIELD(environment_settings, horizon_softness, 44);
+PIN_FIELD(environment_settings, discs, 48);
+PIN_FIELD(environment_settings, atmosphere, 368);
+PIN_FIELD(environment_settings, sample, 492);
+PIN_FIELD(atmosphere_settings, aerial_shadow_samples, 120);
 
 PIN_SIZE(prepare_results, 16);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -224,6 +241,24 @@ bool validate_block(const block_range& candidate, const packet_bounds& bounds, s
     return true;
 }
 
+bool validate_environment(const khaoz_render_environment_settings& environment, uint32_t index,
+                          khaoz_render_refusal& refusal) noexcept {
+    if (environment.disc_count > KHAOZ_RENDER_MAX_SKY_DISCS)
+        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_ENVIRONMENT_DISC_COUNT,
+                                 .expected = KHAOZ_RENDER_MAX_SKY_DISCS,
+                                 .actual = environment.disc_count,
+                                 .index = index,
+                                 .kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS});
+    if ((environment.flags & KHAOZ_RENDER_ENVIRONMENT_ATMOSPHERE) != 0 &&
+        environment.atmosphere.aerial_shadow_samples > KHAOZ_RENDER_MAX_FOG_SHADOW_SAMPLES)
+        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_ENVIRONMENT_FOG_TAP_COUNT,
+                                 .expected = KHAOZ_RENDER_MAX_FOG_SHADOW_SAMPLES,
+                                 .actual = environment.atmosphere.aerial_shadow_samples,
+                                 .index = index,
+                                 .kind = KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS});
+    return true;
+}
+
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
     for (auto value : bytes)
         hash = (hash ^ std::to_integer<uint8_t>(value)) * UINT64_C(1099511628211);
@@ -301,6 +336,9 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
         const auto& block = ranges[slot].block;
         const auto payload = std::as_bytes(std::span{bytes + block.offset, block.size});
         shape.payload.read(frame, payload);
+        if (shape.kind == KHAOZ_RENDER_BLOCK_ENVIRONMENT_SETTINGS &&
+            !validate_environment(frame.environment, ranges[slot].index, refusal))
+            return false;
         digest = hash_block(digest, shape.kind, payload);
     }
     frame.results.rigid_instance_count =
@@ -320,12 +358,18 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_c
     frame.quality = quality;
     frame.shadow = shadow;
     frame.shadow_capture = shadow_capture;
+    frame.point_shadow = point_shadow;
+    frame.environment = environment;
     frame.results = results;
     frame.required_features = required_features;
-    frame.images.rigid.pack(rigid, view, cutoff, shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP);
     frame.images.filters.pack(view, post, quality, palette);
-    frame.images.pack_uniforms(view, post, backend);
-    frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model);
+    frame.images.environment.pack(view, environment, frame.post);
+    frame.images.pack_uniforms(view, frame.post, backend);
+    frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
+                                   point_shadow.enabled != 0);
+    frame.images.rigid.pack(rigid, view, cutoff,
+                            shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
+                                !frame.images.point_lights.requests.empty());
     frame.images.display_lines.resize(line_count);
     if (!lines.empty())
         std::memcpy(frame.images.display_lines.data(), lines.data(), lines.size());

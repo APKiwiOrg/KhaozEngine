@@ -9,7 +9,7 @@ namespace KhaozEngine.Render3D;
 public sealed partial class Scene3D
 {
     readonly List<ShadowCasterMobility> _instanceShadowMobilities = new();
-    readonly PointRigidShadowLayers _pointRigidLayers = new();
+    PointRigidShadowLayers _pointRigidLayers = new();
     PointRigidBaseWork[] _pointRigidBaseWork = Array.Empty<PointRigidBaseWork>();
     int _pointStaticTransientRigidDrawCallsThisFrame;
     int _pointStaticFallbackSkinnedDrawCallsThisFrame;

@@ -121,6 +121,7 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
             shadow.anchor = {source.anchor_x, source.anchor_y, source.anchor_z};
             shadow.anchored = (source.flags & KHAOZ_RENDER_RIGID_ANCHORED) != 0;
             shadow.casts = (source.flags & KHAOZ_RENDER_RIGID_CASTS_SHADOWS) != 0;
+            shadow.moving = (source.flags & KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW) != 0;
         }
         const bool shadow_only = (source.flags & KHAOZ_RENDER_RIGID_SHADOW_ONLY) != 0;
         const bool culled = (source.flags & KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED) != 0;

@@ -261,6 +261,10 @@ rendering at most once per frame. Their row counters and caster draws remain vis
 `ShadowPassDiagnostics`. See [point-shadow caster layers](design/POINT-SHADOW-CASTERS.md) for ownership,
 resource refusal and lifecycle details.
 
+The native point-shadow pass follows this lifecycle for rigid geometry. It commits the row cache
+and the next frame's atlas demand with the successful recording. Its point depth work runs after
+directional shadows and before the point light and cluster uploads.
+
 ## Terrain splat pipeline (second model-pass pipeline)
 
 Terrain chunks rendered with a `TerrainLayeredMaterial` take a separate pipeline path inside `ModelRenderer`:
@@ -685,6 +689,10 @@ allocating its colour pair or binding the Fine resolve and update passes. See th
 [Fine colour store](design/TEMPORAL-RESOLVE.md#fine-colour-store) for the retry conditions. Each quality
 feature defines which request changes allow a retry.
 
+See [point shadow atlas refusals](../KhaozEngine.Render3D/README.md#point-shadow-atlas-refusals)
+for the fallback and retry policy, and [point shadow resource lifecycle](design/POINT-SHADOW-CASTERS.md#resource-lifecycle)
+for how atlas and face storage are staged.
+
 Effect and decal replacements and required model pipelines reach device readiness before publication.
 Direct3D 11 can defer native creation, so this check keeps a usable set bound until its replacements are
 ready. An ordinary model rebuild defers joining compilation for optional pulled coverage, whose owner
@@ -702,9 +710,9 @@ so the next attempt can select a fresh set. Switching away from ambient diffuse 
 visibility-only output retains the non-ambient sets it can still use.
 
 Cascade and point atlas replacements prepare the pass and receiver bindings before committing the new
-atlas. On refusal the live atlas stays bound. Rollback attempts a device drain before releasing rejected
-images because Vulkan may still have setup commands queued for them. After a successful replacement the
-old atlas and its receiver bindings retire through the scene queue.
+atlas. A refused cascade replacement keeps the live atlas bound. Rollback attempts a device drain
+before releasing rejected images because Vulkan may still have setup commands queued for them. After
+a successful replacement the old atlas and its receiver bindings retire through the scene queue.
 
 Failed constructors and unpublished candidates roll back their owned resources. After a failed setup drain,
 rollback paths with a surviving retirement owner can defer setup resources to its queue. Rollback paths without

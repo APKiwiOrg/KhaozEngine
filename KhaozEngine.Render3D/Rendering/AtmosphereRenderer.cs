@@ -170,11 +170,21 @@ internal sealed class AtmosphereRenderer : IDisposable
         cl.Draw(3);
     }
 
-    internal static AtmosphereFrame ResolveFrame(PixelPostProcessSettings post, AtmosphereModel model)
+    internal static AtmosphereFrame ResolveFrame(PixelPostProcessSettings post, AtmosphereModel model) =>
+        ResolveFrame(post, model, out _);
+
+    internal static AtmosphereFrame ResolveFrame(PixelPostProcessSettings post, AtmosphereModel model, out Vector2 elevations)
     {
-        if (post.AtmosphereCycle is { } cycle) return model.CreateFrame(cycle);
+        if (post.AtmosphereCycle is { } cycle)
+        {
+            var frame = model.CreateFrame(cycle);
+            elevations = new(cycle.SunElevationDegrees, cycle.AtmosphereSample?.NightKey == NightKeyMode.AntiSolarMoon
+                ? -cycle.SunElevationDegrees : cycle.MoonElevationDegrees);
+            return frame;
+        }
         var sun = post.Sky.ResolveSunDirection(post.LightDirection);
         float elevation = MathF.Asin(Math.Clamp(sun.Y, -1f, 1f)) * (180f / MathF.PI);
+        elevations = new(elevation, -elevation);
         float t = Math.Clamp(elevation >= 0 ? elevation / 10f : -elevation / 12f, 0f, 1f);
         t = t * t * (3f - 2f * t);
         var weights = elevation >= 0 ? new Vector3(t, 1f - t, 0f) : new Vector3(0f, 1f - t, t);

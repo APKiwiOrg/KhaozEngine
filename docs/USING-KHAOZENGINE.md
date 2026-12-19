@@ -5606,22 +5606,12 @@ trails are not depth-sorted against each other - keep alpha trails for cases whe
         profile along with the cascade layout, so a game with ONE shadow quality setting needs no second call.
         `scene.RequestPointShadowSettings(settings)` is the supported path for a custom budget: it clones what it
         is handed, so the caller may keep and reuse its own object. Mutating the public
-        `ShadowSettings.PointShadows` fields in place is read at the same boundary, and turning `Enabled` off
-        releases the atlas there. The two do not merge and a request wins: the boundary assigns the clone over
-        the live settings object, so an in-place edit made in the same frame goes with the object it was made on,
-        whichever order the two happened in. Use one or the other within a frame.
-      - **`scene.ResolvedPointShadows` reports what is live, including memory.** Its `PointShadowResolution` has
-        `Enabled`, `FaceResolution`, and `MaxShadowedLights` for the live base layout. `BaseAtlasBytes`,
-        `TransientAtlasRows`, `TransientAtlasBytes`, and `TotalAtlasBytes` report the allocated colour and depth
-        storage, including a retained transient high-water atlas. `Degraded` and `Reason` report a refused
-        layout. A refused base allocation keeps the previous complete pair. A refused transient texture or
-        framebuffer keeps the previous compatible transient atlas or its white default. A base shrink never
-        keeps an oversized transient atlas: if its compatible replacement is refused, the new rigid base lands
-        with the white transient default. A receiver-set rebind failure keeps the complete old pair and disposes
-        the candidates. Refused transient shapes are latched until row demand or face resolution changes.
-        Turning the setting off frees both atlases at the next boundary when the default pair can be rebound.
-        If that rebind is refused, sampling stops but the old textures stay allocated until they can be released.
-        No receiver samples a disposed texture.
+        `ShadowSettings.PointShadows` fields in place is read at the same boundary. A pending request replaces
+        the live settings object with its clone, discarding in-place edits made in the same frame regardless
+        of call order. Use one or the other within a frame.
+      - **`scene.ResolvedPointShadows` reports what is live, including memory.** See
+        [point shadow atlas refusals](../KhaozEngine.Render3D/README.md#point-shadow-atlas-refusals)
+        for live storage, fallback, retries and what happens when point shadows are disabled.
       - **The counters.** `scene.PointShadowedLights` is how many lights carried a map last frame, and
         `LastShadowPassDiagnostics` carries `PointShadowedLights`, `PointStaticRebuilds`, `PointDynamicRenders`,
         `PointTransientDemand`, `PointTransientRowsRendered`, `PointDynamicSkinnedDrawCalls`,

@@ -3,6 +3,12 @@ set -euo pipefail
 
 arch=$(dpkg --print-architecture)
 test "$arch" = "$1"
+mode=${2:-window}
+case "$mode" in
+  window) ;;
+  --headless) test "$arch" = arm64 ;;
+  *) exit 2 ;;
+esac
 archive_variant=$arch
 case "$arch" in
   amd64) multiarch=x86_64-linux-gnu; archive_variant=amd64v3 ;;
@@ -15,8 +21,13 @@ profile=$(mktemp -d "${RUNNER_TEMP:?}/vulkan-profile.XXXXXX")
 mkdir "$profile/layers"
 snapshot=https://snapshot.ubuntu.com/ubuntu/20261206T120000Z
 sources=$profile/resolute.list
-printf 'deb [check-valid-until=no signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s %s main universe\n' \
-  "$snapshot" resolute "$snapshot" resolute-updates "$snapshot" resolute-security > "$sources"
+write_sources() {
+  local archive=$1 options=$2
+  printf 'deb [%s] %s %s main universe\n' \
+    "$options" "$archive" resolute "$options" "$archive" resolute-updates "$options" "$archive" resolute-security > "$sources"
+}
+signing=signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+write_sources "$snapshot" "check-valid-until=no $signing"
 apt_options=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
 if [[ "$arch" == amd64 ]]; then
   apt_options+=(-o "APT::Architecture-Variants=$archive_variant")
@@ -26,18 +37,36 @@ vulkan_runtime=(
   mesa-vulkan-drivers=26.2.4-1ubuntu1~26.04.1
   vulkan-validationlayers=1.4.341.0-1
 )
-sudo apt-get "${apt_options[@]}" update
-if [[ "$arch" == amd64 ]]; then
-  # The runner can already have the same loader version from a different archive variant.
-  sudo apt-get "${apt_options[@]}" install -y --no-install-recommends --allow-downgrades --reinstall "${vulkan_runtime[@]}"
+archive=$snapshot
+packages=(libvulkan1 mesa-vulkan-drivers vulkan-validationlayers)
+if [[ "$mode" == --headless ]]; then
+  apt_options+=(-o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::https::Timeout=20)
+  install_runtime() {
+    sudo apt-get "${apt_options[@]}" update &&
+      sudo apt-get "${apt_options[@]}" install -y --no-install-recommends --allow-downgrades --reinstall "${vulkan_runtime[@]}"
+  }
+  if ! install_runtime; then
+    archive=https://ports.ubuntu.com/ubuntu-ports
+    printf 'Snapshot unavailable. Trying the same Vulkan package versions on %s.\n' "$archive" >&2
+    write_sources "$archive" "$signing"
+    install_runtime
+  fi
+else
+  sudo apt-get "${apt_options[@]}" update
+  if [[ "$arch" == amd64 ]]; then
+    # The runner can already have the same loader version from a different archive variant.
+    sudo apt-get "${apt_options[@]}" install -y --no-install-recommends --allow-downgrades --reinstall "${vulkan_runtime[@]}"
+  fi
+  sudo apt-get "${apt_options[@]}" install -y --no-install-recommends --allow-downgrades \
+    cmake ninja-build libsdl3-dev libvulkan-dev=1.4.341.0-1 libx11-dev "${vulkan_runtime[@]}" weston xauth xvfb
+  packages+=(libsdl3-dev weston xvfb)
 fi
-sudo apt-get "${apt_options[@]}" install -y --no-install-recommends --allow-downgrades \
-  cmake ninja-build libsdl3-dev libvulkan-dev=1.4.341.0-1 libx11-dev "${vulkan_runtime[@]}" weston xauth xvfb
 
 printf 'apt-snapshot=%s\narchitecture=%s\narchive-variant=%s\n' "$snapshot" "$arch" "$archive_variant"
+if [[ "$mode" == --headless ]]; then printf 'apt-source=%s\n' "$archive"; fi
 git rev-parse HEAD
 uname -srm
-dpkg-query -W libvulkan1 mesa-vulkan-drivers vulkan-validationlayers libsdl3-dev weston xvfb
+dpkg-query -W "${packages[@]}"
 manifest=$probe_dir/linux-$archive_variant.sha256
 if ! sha256sum --strict --check "$manifest"; then
   while read -r expected file; do

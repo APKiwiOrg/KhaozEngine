@@ -216,7 +216,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]
         IGpuPipeline CreateGraphicsPipelineOnMacOs(in GpuPipelineDescription d)
-            => MetalGraphicsPipeline.Create(_device.Handle, _device.Liveness, d, _device.ReadCounterMetadata);
+            => MetalGraphicsPipeline.Create(_device.Handle, _device.Liveness, d, _device.IndexTables, _device.ReadCounterMetadata);
 
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]

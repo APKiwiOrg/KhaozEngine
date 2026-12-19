@@ -40,6 +40,17 @@ LOADER_NAMES = [
     )
 ]
 CTEST_NAMES = ["abi.AbiHeaderIsC11", "khaoz_native_abi"]
+TILEWORLD_TRIG_NAMES = (
+    "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
+    "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
+    "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
+    "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis",
+)
+RENDER_STEEP_NAMES = (
+    "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
+    "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
+    "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
+)
 
 
 def results(suite, names, skipped=None):
@@ -473,16 +484,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, [case], skipped=case), suite)
 
-    def test_worlddata_requires_both_math_cases_in_the_managed_run(self):
+    def test_worlddata_requires_math_and_terrain_cases_in_the_managed_run(self):
         run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
         project = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
         abi = [
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.DocumentLeaseAndReleaseRoundTrip",
             "KhaozEngine.Tests.WorldData.WorldstoreAbiTests.ChangesBetweenLeasesOfAnEmptyDocumentAreEmpty",
         ]
-        math_cases = [
+        worlddata_cases = [
             "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
             "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",
+            "KhaozEngine.Tests.WorldData.TerrainTraceTests.TerrainTraceMatchesGolden",
         ]
 
         def write_report(args, **kwargs):
@@ -492,12 +504,54 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
         with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
             root = Path(temp)
-            for missing in math_cases:
-                names = abi + [case for case in math_cases if case != missing]
+            for missing in worlddata_cases:
+                names = abi + [case for case in worlddata_cases if case != missing]
                 with self.subTest(missing=missing), self.assertRaises(ValueError):
                     run_managed([project], root, root)
-            names = abi + math_cases
+            names = abi + worlddata_cases
             run_managed([project], root, root)
+
+    def test_portable_trig_witnesses_must_appear_in_the_registered_project_results(self):
+        runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        cases_by_project = {
+            "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": TILEWORLD_TRIG_NAMES,
+            "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj": RENDER_STEEP_NAMES,
+        }
+
+        def write_report(args, **kwargs):
+            directory = Path(args[args.index("--results-directory") + 1])
+            directory.mkdir()
+            ET.ElementTree(results("managed", names)).write(directory / "native.trx")
+
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
+            root = Path(temp)
+            registered = runner["managed_projects"](SCRIPTS.parents[1])
+            for project, cases in cases_by_project.items():
+                self.assertIn(project, registered)
+                for missing in cases:
+                    names = ["unrelated passing case", *(case for case in cases if case != missing)]
+                    with self.subTest(project=project, missing=missing), self.assertRaises(ValueError):
+                        runner["run_managed_tests"]([project], root, root)
+                names = cases
+                runner["run_managed_tests"]([project], root, root)
+
+    def test_every_registered_managed_project_runs_in_one_product_job(self):
+        managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            registry = root / "native/ci/managed-tests.txt"
+            registry.parent.mkdir(parents=True)
+            registry.write_text("Quick.Tests/Quick.Tests.csproj\nLong.Tests/Long.Tests.csproj physics\n")
+            self.assertEqual(managed(root, "build"), ["Quick.Tests/Quick.Tests.csproj"])
+            self.assertEqual(managed(root, "physics"), ["Long.Tests/Long.Tests.csproj"])
+            self.assertEqual(len(managed(root)), 2)
+            registry.write_text("Long.Tests/Long.Tests.csproj phsyics\n")
+            with self.assertRaises(ValueError):
+                managed(root)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        for job, expected in (("native-build", ["build", "physics"]), ("native-physics", ["physics"])):
+            commands = re.findall(r"run-managed-tests\.py (.+)", self.workflow_job(workflow, job))
+            self.assertEqual([command.partition(" --job ")[2] or "build" for command in commands], expected)
 
     def test_showcase_registration_requires_a_named_passing_case(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
@@ -514,7 +568,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
         def vstest(args, **_):
             clauses = set(args[args.index("--filter") + 1].split("&"))
-            report = results("managed", ["shipping library case"])
+            report = results("managed", ["shipping library case", *RENDER_STEEP_NAMES])
             for required in ("VulkanFixture", "GpuCandidate"):
                 if f"{required}!=Required" not in clauses:
                     count = report.find("Counters")
@@ -582,8 +636,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         verdict = self.workflow_job(workflow, "ci-passed")
         needs = re.search(r"^    needs: \[([^\]]*)\]$", verdict, re.M)[1].split(", ")
         self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "ci-passed"))
-        unlabeled = re.search(r"'(scope [a-z0-9 -]+)'", verdict)[1].split()
-        self.assertEqual(sorted(unlabeled), sorted(needs))
+        released = re.search(r"'ci/gpu-by-dispatch'\) &&\s+(\S+) \|\|", verdict)
+        self.assertEqual(released[1], "steps.carried-skips.outputs.jobs")
 
     def test_default_d3d11_gpu_selection_runs_the_managed_bloom_guard(self):
         selector = WORKFLOW.parents[2] / "scripts/gpu-test-shards.py"

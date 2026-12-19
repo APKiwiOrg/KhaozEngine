@@ -95,9 +95,9 @@ Terrain, tile worlds, native maps, navigation, physics and character movement.
 
 | Package | What it gives you | Depends on | Carried by |
 |---|---|---|---|
-| [KhaozEngine.Terrain](../KhaozEngine.Terrain/README.md) | Deterministic terrain sampling, prop scattering and world streaming shared by clients, servers and tools. | Primitives, Collision, Diagnostics | Every umbrella |
+| [KhaozEngine.Terrain](../KhaozEngine.Terrain/README.md) | Deterministic terrain sampling, prop scattering and world streaming shared by clients, servers and tools. | Primitives, Collision, Diagnostics, Native | Every umbrella |
 | [KhaozEngine.Terrain.Render3D](../KhaozEngine.Terrain.Render3D/README.md) | Terrain meshes, material blending, streamed chunks, vegetation and distant prop clusters. | Terrain, Render3D, MapDoc | Game3D |
-| [KhaozEngine.TileWorld](../KhaozEngine.TileWorld/README.md) | Tile-based worlds with stacked planes, terrain heights, objects, markers, collision, pathfinding, prefabs and optional foliage. | Primitives, Serialization, Content | Every umbrella |
+| [KhaozEngine.TileWorld](../KhaozEngine.TileWorld/README.md) | Tile-based worlds with stacked planes, terrain heights, objects, markers, collision, pathfinding, prefabs and optional foliage. | Primitives, Serialization, Content, Native | Every umbrella |
 | [KhaozEngine.TileWorld.Editing](../KhaozEngine.TileWorld.Editing/README.md) | Reversible tile-world edits with undo, redo, gesture coalescing, heightmap import and collision updates. | TileWorld, Imaging | Every umbrella |
 | [KhaozEngine.TileWorld.Physics](../KhaozEngine.TileWorld.Physics/README.md) | Static tile-world colliders, ground and water sampling, and authored terrain provenance. | TileWorld, Physics, Locomotion | Opt-in |
 | [KhaozEngine.TileWorld.Render3D](../KhaozEngine.TileWorld.Render3D/README.md) | Renders tile-world ground, water, props, roofs and foliage with streaming, picking and screenshot capture. | TileWorld, Render3D, Render2D, Terrain.Render3D, Attachments.Render3D | Game3D |

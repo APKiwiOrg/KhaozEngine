@@ -58,7 +58,7 @@ jobs:
       reason: ${{ steps.plan.outputs.reason }}
       reuse: ${{ steps.plan.outputs.reuse }}
       group-reuse: ${{ steps.plan.outputs.group-reuse }}
-      group-reuse-skips: ${{ steps.plan.outputs.group-reuse-skips }}
+      group-reuse-required: ${{ steps.plan.outputs.group-reuse-required }}
       group-reuse-tooling: ${{ steps.plan.outputs.group-reuse-tooling }}
       build: ${{ steps.plan.outputs.build }}
       water: ${{ steps.plan.outputs.water }}
@@ -68,6 +68,7 @@ jobs:
       candidate: ${{ steps.plan.outputs.candidate }}
       native-domains: ${{ steps.native-domains.outputs.domains }}
       native-matrix: ${{ steps.native-recipe.outputs.matrix }}
+      native-physics-matrix: ${{ steps.native-recipe.outputs.physics-matrix }}
       native-llvm: ${{ steps.native-recipe.outputs.llvm }}
       pr-gpu: ${{ steps.plan.outputs.pr-gpu }}
       pr-terrain: ${{ steps.plan.outputs.pr-terrain }}
@@ -205,7 +206,7 @@ jobs:
               echo "reason=$SCOPE_REASON. $counts."
             fi
             echo "group-reuse=$(jq -r '.group_reuse != null' <<< "$plan")"
-            echo "group-reuse-skips=$(jq -r '.group_reuse.skips // [] | join(" ")' <<< "$plan")"
+            echo "group-reuse-required=$(jq -r '.group_reuse.required // [] | join(" ")' <<< "$plan")"
             echo "group-reuse-tooling=$(jq -r '.group_reuse.tooling // false' <<< "$plan")"
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
             echo "native=$(jq -r '.native' <<< "$plan")"
@@ -225,7 +226,7 @@ jobs:
             jq -r '.pr_reasons | to_entries[] | "- \(.key): \(.value)"' \
               <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
           fi
-          jq -r '.group_reuse // empty | "\n### Merge group reuse\n\nReused PR run \(.url), attempt \(.attempt), tree \(.tree). Skipped as reused: \(.skips | join(", ")). Test: secrets runs on every group."' \
+          jq -r '.group_reuse // empty | "\n### Merge group reuse\n\nReused PR run \(.url), attempt \(.attempt), tree \(.tree). Still runs \(.required | join(", ")), and every other job rests on that run."' \
             <<< "$plan" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.retained-linux-x64 == 'true'
@@ -270,9 +271,13 @@ jobs:
         name: Read the native build recipe
         run: |
           matrix=$(python3 -B native/scripts/native_build_recipe.py shipping)
+          physics=$(jq -c '.include |= map(select(.runner | startswith("macos") | not))' <<< "$matrix")
           llvm=$(python3 -B native/scripts/native_build_recipe.py linux_verification)
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "llvm=$llvm" >> "$GITHUB_OUTPUT"
+          {
+            echo "matrix=$matrix"
+            echo "physics-matrix=$physics"
+            echo "llvm=$llvm"
+          } >> "$GITHUB_OUTPUT"
 
   linux:
     name: Linux x64 product
@@ -523,7 +528,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.native-matrix) }}
@@ -602,7 +607,8 @@ jobs:
             --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
           cd "$build/source/native"
           "$BUILD_PYTHON" -B scripts/check-native-fp-scope.py "$build/compile_commands.json" "--domains=$DOMAINS" --tests
-          "$BUILD_PYTHON" -B scripts/check-native-build-flags.py "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS"
+          "$BUILD_PYTHON" -B scripts/check-native-build-flags.py "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
+            --test-compile-commands "$build/compile_commands.json"
           "$CTEST_EXE" -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             platform_probe="$build/src/platform/tests/khaoz_native_sdl_dependency_probe"
@@ -641,7 +647,8 @@ jobs:
             --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
           build="$PWD/$BUILD_DIR"
           python3 -B "$build/source/native/scripts/check-native-fp-scope.py" "$build/compile_commands.json" "--domains=$DOMAINS" --tests
-          python3 -B "$build/source/native/scripts/check-native-build-flags.py" "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS"
+          python3 -B "$build/source/native/scripts/check-native-build-flags.py" "$RID" "$build/qualified-compile-commands.json" "--domains=$DOMAINS" \
+            --test-compile-commands "$build/compile_commands.json"
           (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -LE gpu-driver -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS" "--rid=$RID"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
@@ -682,7 +689,8 @@ jobs:
           $ctestResults = Join-Path $build "ctest.xml"
           Push-Location (Join-Path $build "source/native")
           python -B scripts/check-native-fp-scope.py (Join-Path $build "compile_commands.json") "--domains=$env:DOMAINS" --tests
-          python -B scripts/check-native-build-flags.py $env:RID (Join-Path $build "qualified-compile-commands.json") "--domains=$env:DOMAINS"
+          python -B scripts/check-native-build-flags.py $env:RID (Join-Path $build "qualified-compile-commands.json") "--domains=$env:DOMAINS" `
+            --test-compile-commands (Join-Path $build "compile_commands.json")
           & $env:CTEST_EXE -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS"
@@ -740,6 +748,11 @@ jobs:
       - name: 'Test: managed native'
         shell: bash
         run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
+      - name: 'Test: native physics'
+        # Few hosted macOS jobs can run at once, so macOS keeps these suites in its build.
+        if: runner.os == 'macOS'
+        shell: bash
+        run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" --job physics
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: khaoz-native-stage-${{ matrix.rid }}
@@ -747,6 +760,33 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}
+
+  native-physics:
+    name: 'Test: native-physics-${{ matrix.rid }}'
+    needs: [scope, native-build]
+    # A build failure on one RID leaves the other RIDs' stages to test.
+    if: ${{ !cancelled() && github.event.action != 'unlabeled' && needs.native-build.result != 'skipped' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.native-physics-matrix) }}
+    env:
+      RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: khaoz-native-stage-${{ matrix.rid }}
+          path: ${{ runner.temp }}/native-stage
+      - name: 'Test: native physics'
+        shell: bash
+        run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" --job physics
 
   gpu-pr:
     name: GPU
@@ -1433,7 +1473,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [test-secrets, scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
+    needs: [test-secrets, scope, linux, water-arm64, native-build, native-physics, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1466,18 +1506,29 @@ jobs:
           python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" || result=failure
           verdict=$(jq -c --arg result "$result" '.["prior-verdict"] = {result: $result}' <<< "$NEEDS")
           echo "needs=$verdict" >> "$GITHUB_OUTPUT"
+      # A reused merge group must still run only Scope and its extras, and a released label carries a whole verdict.
+      # Listing every other needed job from needs itself keeps a newly added job from failing either verdict.
+      - name: List the jobs a carried verdict covers
+        id: carried-skips
+        if: >-
+          needs.scope.outputs.group-reuse == 'true' ||
+          (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch')
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          REQUIRED: ${{ needs.scope.outputs.group-reuse == 'true' && format('scope {0}', needs.scope.outputs.group-reuse-required) || '' }}
+        run: echo "jobs=$(jq -r --arg required "$REQUIRED" '($required | split(" ")) as $r | keys - $r | join(" ")' <<< "$NEEDS")" >> "$GITHUB_OUTPUT"
       - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
           needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}
           allow-skipped: >-
-            ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && needs.scope.outputs.group-reuse-skips ||
+            ${{ needs.scope.result == 'success' && needs.scope.outputs.group-reuse == 'true' && steps.carried-skips.outputs.jobs ||
                 (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
-                'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 native-gpu-osx-arm64 gpu-pr terrain-pr tooling-pr test-secrets' ||
+                steps.carried-skips.outputs.jobs ||
                 needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-lint native-pack native-smoke native-smoke-unsupported' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-physics native-lint native-pack native-smoke native-smoke-unsupported' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64 native-gpu-osx-arm64' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
                 (contains(fromJSON('["pull_request","merge_group","push"]'), github.event_name) && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',

@@ -14,10 +14,9 @@ FULL_PR_NON_TEST_SKIPS = (
     'GPU / Build: Linux x64 native stage', 'GPU / Build: macOS ARM64 native stage',
     'GPU / Build: Windows x64 native stage', 'GPU / Verify native stage for the Metal candidate',
     'GPU / Vulkan sync workflow', 'GPU / vulkan-window-system-probe',
+    'GPU / vulkan-headless-linux-arm64', 'GPU / vulkan-headless-windows', 'GPU / metal-packed-macos-15',
 )
 UNSHARDED_SUITE_SKIP = 'GPU / ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }} / full suite'
-GROUP_REUSED_JOBS = ('linux', 'water-arm64', 'native-build', 'native-lint', 'native-pack', 'native-smoke',
-                     'native-smoke-unsupported', 'native-gpu-linux-x64', 'native-gpu-osx-arm64', 'terrain-pr')
 
 
 def full_non_test_skips(event):
@@ -71,11 +70,11 @@ def group_reuse(plan, vouch):
         return plan
     metal = plan['pr_routes']['gpu']
     tooling = 'renderer' in plan['pr_tooling_suites']
-    skips = [*GROUP_REUSED_JOBS, *([] if metal else ['gpu-pr']), *([] if tooling else ['tooling-pr'])]
+    required = ['test-secrets', *(['gpu-pr'] if metal else []), *(['tooling-pr'] if tooling else [])]
     return {**plan, 'native': False, 'candidate': False, 'physics_rids': [], 'native_test_rids': [],
             'world_data_tests': [], 'pr_physics_rids': ['osx-arm64'] if metal else [],
             'group_reuse': {key: vouch[key] for key in ('url', 'attempt', 'tree')} | dict(
-                metal=metal, tooling=tooling, skips=skips)}
+                metal=metal, tooling=tooling, required=required)}
 
 
 if __name__ == '__main__':

@@ -1,4 +1,3 @@
-#ifndef EMPTY_KERNEL
 [[vk::binding(0, 0)]] RWByteAddressBuffer Values;
 
 [shader("compute")]
@@ -15,10 +14,3 @@ void writeMain(uint3 threadId : SV_DispatchThreadID)
 {
     Values.Store(threadId.x * 4u, asuint(1.0));
 }
-#else
-[shader("compute")]
-[numthreads(1, 1, 1)]
-void emptyMain()
-{
-}
-#endif

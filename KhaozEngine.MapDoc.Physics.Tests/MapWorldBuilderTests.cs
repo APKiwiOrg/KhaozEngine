@@ -156,8 +156,7 @@ public class MapWorldBuilderTests
     public void LegacyTerrainSupport_PinsGroundSnappedColliderPose()
     {
         const uint ridgeSampleZBits = 0x3B7F7FFBu;
-        // The legacy ridge exponential rounds differently in the macOS math library.
-        uint expectedYBits = OperatingSystem.IsMacOS() ? 0x3F7FFF80u : 0x3F7FFF81u;
+        const uint expectedYBits = 0x3F7FFF81u;
         var fixture = NativeWorldFixtures.LegacyCrate();
         var placement = Assert.Single(fixture.Document.Placements);
         placement.Y = null;

@@ -125,6 +125,8 @@ namespace KhaozEngine.Tests.Gpu
                     + $"({b / n:0.000}), unbiased {u:0.0000} ({u / b:0.000} of biased)");
             }
 
+            GoldenCompare.AssertOrUpdate("temporal_mipbias_checker_performance", biased, W, H);
+
             Assert.Equal(0f, unbiasedBias);
             Assert.True(cB >= MinDetailKept * cN,
                 $"Performance must keep {MinDetailKept:P0} of the native detail: {cB:0.0000} against {cN:0.0000}");
@@ -132,7 +134,6 @@ namespace KhaozEngine.Tests.Gpu
                 $"the bias must be what keeps it: unbiased {cU:0.0000} against biased {cB:0.0000}");
             Assert.True(err <= MaxBandLumaError,
                 $"Performance must stay within {MaxBandLumaError} mean luma of native in the band, got {err:0.0000}");
-            GoldenCompare.AssertOrUpdate("temporal_mipbias_checker_performance", biased, W, H);
         }
     }
 }

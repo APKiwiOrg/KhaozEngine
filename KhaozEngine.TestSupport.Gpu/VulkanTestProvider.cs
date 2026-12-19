@@ -17,6 +17,18 @@ internal static class VulkanTestProvider
     static readonly IGpuBackendProvider? Candidate =
         ExplicitMode == "candidate" ? KhaozEngineVulkan.CreateCandidate() : null;
 
+    static nint _auditLibrary;
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate uint InvalidDeviceLookupCount();
+    internal static InvalidDeviceLookupCount? ReadInvalidDeviceLookups { get; private set; }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void InstanceCreationRefusal(int refuse);
+    internal static InstanceCreationRefusal? RefuseInstanceCreation { get; private set; }
+
+    internal static bool HasAuditExport(string name) => NativeLibrary.TryGetExport(_auditLibrary, name, out _);
+
     internal static void Prepare()
     {
         if (ExplicitMode is null) return;
@@ -36,9 +48,13 @@ internal static class VulkanTestProvider
             "libMoltenVK.dylib" or "vulkan-1.dll"
                 ? [loader] : normal.SelectMany(resolve => resolve(name))];
 
-        nint library = NativeLibrary.Load(loader);
+        _auditLibrary = NativeLibrary.Load(loader);
         VulkanTestAudit.SetContext = Marshal.GetDelegateForFunctionPointer<VulkanAuditSetContext>(
-            NativeLibrary.GetExport(library, "ke_vulkan_audit_set_context"));
+            NativeLibrary.GetExport(_auditLibrary, "ke_vulkan_audit_set_context"));
+        ReadInvalidDeviceLookups = Marshal.GetDelegateForFunctionPointer<InvalidDeviceLookupCount>(
+            NativeLibrary.GetExport(_auditLibrary, "ke_vulkan_audit_invalid_device_lookups"));
+        RefuseInstanceCreation = Marshal.GetDelegateForFunctionPointer<InstanceCreationRefusal>(
+            NativeLibrary.GetExport(_auditLibrary, "ke_vulkan_audit_refuse_instance_creation"));
     }
 
     internal static void Register()

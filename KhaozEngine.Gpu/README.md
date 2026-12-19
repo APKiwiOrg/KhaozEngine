@@ -496,7 +496,8 @@ What it owns today:
     offscreen loop with no swapchain throttling it) grew the pending list, the batch list and the barrier's fence
     pool with no limit at all ([#425](https://github.com/APKiwiOrg/KhaozEngine/issues/425)). Past
     `MaxSealedBatches` sealed batches the queue stops polling and pays ONE `WaitForIdle`, which proves every
-    submitted batch complete, then frees the whole holding behind it. `Create(device, frameDelay,
+    submitted batch complete, then frees the whole holding behind it. The queue reserves a recycle slot for each
+    fence when it acquires it, so releasing the holding needs no extra fence storage even with a custom cap. `Create(device, frameDelay,
     maxSealedBatches)` sets it and `DefaultMaxSealedBatches` is 8: comfortably above the deepest a PRESENTED loop
     reaches, since the present stops the CPU at `KE_*_FRAMES_IN_FLIGHT` frames ahead (default 3) and each of those
     frames has to have retired something to seal a batch. Raising that knob wants this raised with it or you buy a

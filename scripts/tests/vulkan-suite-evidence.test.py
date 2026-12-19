@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
+from zipfile import ZipFile
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 EVIDENCE = runpy.run_path(str(SCRIPTS / "vulkan-suite-evidence.py"))
+HEADLESS = runpy.run_path(str(SCRIPTS / "vulkan-headless-evidence.py"))
 TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 
 
@@ -58,7 +64,7 @@ class ReceiptTests(unittest.TestCase):
         self.proof = {
             "Provider": "CppVulkanProvider", "Device": "CppGpuDevice", "Adapter": "llvmpipe",
             "Armed": True, "Software": True, "Errors": 0, "NativeSha256": "digest",
-            "CompletionFences": True, "MsaaFour": False,
+            "CompletionFences": True, "MsaaFour": True, "SampleMask": 5,
         }
         self.trace = lifetime(1)
         self.suite_instances = []
@@ -94,7 +100,7 @@ class ReceiptTests(unittest.TestCase):
             "".join(json.dumps(row) + "\n" for row in (*self.trace, *self.suite_instances)))
 
 
-    def receipt(self, validation="strict", observed=True, provider="candidate"):
+    def receipt(self, validation="strict", observed=True, provider="candidate", scope="render-1", differential=False):
         discovery = self.root / "discover.jsonl"
         entries = [(self.ASSEMBLY, test) for test in self.inventory] + self.consumer_inventory
         discovery.write_text("".join(
@@ -105,13 +111,101 @@ class ReceiptTests(unittest.TestCase):
         ET.ElementTree(self.results).write(self.root / "suite.trx")
         return EVIDENCE["receipt"](provider, self.observations, self.root, discovery,
                                    "digest" if provider == "candidate" else None,
-                                   validation, "render-1", self.roster)
+                                   validation, scope, self.roster, differential=differential)
+
+    def add_failed_case(self, message="", boundaries=()):
+        name = "Example.Additional"
+        self.inventory.append(name)
+        output = "\n".join(f"KE_VULKAN_FAILURE {json.dumps(boundary)}" for boundary in boundaries)
+        self.row(name, "Failed", reason=message, boundary=output)
+        return name
+
+    def test_differential_golden_signature_excludes_only_evidence_paths(self):
+        boundary = [[{"type": "Xunit.Sdk.FailException"}]]
+        first_cell = "golden 'scene' regressed: cell (1,2) differs"
+        second_cell = "golden 'scene' regressed: cell (3,4) differs"
+        self.add_failed_case(first_cell + "\nEvidence PNGs:\n  got: control.png", boundary)
+        first = self.receipt(differential=True)
+        self.assertEqual([], first["problems"])
+        message = self.results[-1].find(f"{TRX}Output/{TRX}ErrorInfo/{TRX}Message")
+        message.text = first_cell + "\nEvidence PNGs:\n  got: candidate.png"
+        same_cells = self.receipt(differential=True)
+        self.assertEqual(first["case_outcomes"], same_cells["case_outcomes"])
+        message.text = second_cell + "\nEvidence PNGs:\n  got: candidate.png"
+        changed_cells = self.receipt(differential=True)
+        self.assertNotEqual(first["case_outcomes"], changed_cells["case_outcomes"])
+
+    def test_differential_refusals_compare_typed_reason_and_ignore_runtime_message(self):
+        refusal = {"type": "Example.TypedRefusal", "reason": "UnsupportedFeature",
+                   "call": "Create", "identifiers": {"FeatureName": "Texture"}}
+        control = {**refusal, "caller": "Control.Open", "callers": ["Control.Open"]}
+        self.add_failed_case("control diagnostic", [[control]])
+        first = self.receipt(differential=True)
+        self.assertEqual([], first["problems"])
+        output = self.results[-1].find(TRX + "Output")
+        output.find(f"{TRX}ErrorInfo/{TRX}Message").text = "candidate diagnostic"
+        self.assertEqual(first["case_outcomes"], self.receipt(differential=True)["case_outcomes"])
+        candidate = {**refusal, "caller": "Candidate.Open", "callers": ["Candidate.Open"]}
+        stdout = output.find(TRX + "StdOut")
+        stdout.text = f"KE_VULKAN_FAILURE {json.dumps([candidate])}\nKE_VULKAN_TEST_HOST 1"
+        self.assertEqual(first["case_outcomes"], self.receipt(differential=True)["case_outcomes"])
+        changed = {**candidate, "reason": "WrongResource"}
+        stdout.text = f"KE_VULKAN_FAILURE {json.dumps([changed])}\nKE_VULKAN_TEST_HOST 1"
+        self.assertNotEqual(first["case_outcomes"], self.receipt(differential=True)["case_outcomes"])
+
+    def test_differential_refuses_missing_and_ambiguous_failure_boundaries(self):
+        self.add_failed_case()
+        self.assertEqual([], self.receipt()["problems"])
+        boundary = json.dumps([{"type": "Xunit.Sdk.FailException"}])
+        stdout = self.results[-1].find(f"{TRX}Output/{TRX}StdOut")
+        for count in (1, 0, 2):
+            with self.subTest(count=count):
+                stdout.text = (f"KE_VULKAN_FAILURE {boundary}\n" * count) + "KE_VULKAN_TEST_HOST 1"
+                self.assertEqual(["CASE_OUTCOME_UNPROVEN"] if count != 1 else [],
+                                 self.receipt(differential=True)["problems"])
+
+    def test_differential_requires_declared_non_anchor_rows_to_pass(self):
+        name = self.add_failed_case("expected fixture failure", [[{"type": "Xunit.Sdk.FailException"}]])
+        self.roster["required"]["render-1"].append([self.ASSEMBLY, name])
+        self.assertEqual([], self.receipt()["problems"])
+        self.assertEqual(["REQUIRED_FACT_MISSING"], self.receipt(differential=True)["problems"])
+
+    def test_differential_cli_requires_exit_code_to_agree_with_trx(self):
+        self.add_failed_case("expected fixture failure", [[{"type": "Xunit.Sdk.FailException"}]])
+        library = self.root / "native"
+        library.write_bytes(b"candidate")
+        self.proof["NativeSha256"] = hashlib.sha256(library.read_bytes()).hexdigest()
+        self.receipt(differential=True)
+        output = self.root / "suite.json"
+        profile = self.root / "profile.json"
+        profile.write_text("{}")
+        args = ["vulkan-suite-evidence.py", "check", "candidate", str(self.observations), str(self.root),
+                str(output), "--library", str(library), "--discovery", str(self.root / "discover.jsonl"),
+                "--validation", "strict", "--scope", "focused", "--profile", str(profile), "--differential-test-exit"]
+        for exit_code in ("1", "0"):
+            with self.subTest(exit_code=exit_code), patch.object(sys, "argv", args + [exit_code]):
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(exit_code == "0", EVIDENCE["main"]())
+                problems = json.loads(output.read_text())["problems"]
+                self.assertEqual(["TEST_PROCESS_EXIT_MISMATCH"] if exit_code == "0" else [], problems)
 
     def test_substituted_provider(self):
         self.assertEqual([], self.receipt()["problems"])
         self.proof["Provider"] = "VulkanBackendProvider"
         self.proof["Device"] = "VulkanGpuDevice"
         self.assertIn("PROVIDER_SUBSTITUTION", self.receipt()["problems"])
+
+    def test_both_providers_must_expose_the_reference_sample_counts(self):
+        for provider, identity in EVIDENCE["PROVIDERS"].items():
+            with self.subTest(provider=provider):
+                self.proof.update(Provider=identity[0], Device=identity[1],
+                                  NativeSha256="digest" if provider == "candidate" else None,
+                                  MsaaFour=True, SampleMask=5)
+                result = self.receipt(provider=provider)
+                self.assertEqual([], result["problems"])
+                self.assertEqual(5, result["required_capabilities"]["sample_mask"])
+                self.proof.update(MsaaFour=False, SampleMask=1)
+                self.assertIn("REFERENCE_CAPABILITY_MISSING", self.receipt(provider=provider)["problems"])
 
     def test_empty_selector(self):
         self.assertEqual(1, self.receipt()["executed"])
@@ -228,7 +322,7 @@ class ReceiptTests(unittest.TestCase):
         self.pumps[0]["Managed"] = False
         self.assertEqual(2, self.receipt(provider="control")["validation_errors"])
         self.pumps[0]["Managed"] = True
-        self.proof.update(Provider="CppVulkanProvider", Device="CppGpuDevice", NativeSha256="digest", MsaaFour=False)
+        self.proof.update(Provider="CppVulkanProvider", Device="CppGpuDevice", NativeSha256="digest")
         self.assertEqual(2, self.receipt()["validation_errors"])
 
     def test_capability_skip_requires_the_declared_test_and_reason(self):
@@ -319,6 +413,14 @@ class ReceiptTests(unittest.TestCase):
         self.suite_instances = created
         self.assertIn("EXPECTED_REFUSAL_DEVICE_CREATED", self.receipt()["problems"])
 
+    def test_null_and_retired_device_lookups_reject_the_receipt(self):
+        self.assertEqual([], self.receipt()["problems"])
+        retired = next(row["handle"] for row in self.trace if row["kind"] == "destroy_device")
+        for handle in (0, retired):
+            with self.subTest(handle=handle):
+                self.suite_instances = [{"kind": "invalid_device_lookup", "handle": handle}]
+                self.assertEqual(["INVALID_VULKAN_DEVICE_LOOKUP"], self.receipt()["problems"])
+
     def test_suite_teardown_must_finish(self):
         self.pumps.append(pump(2))
         self.suite_instances = lifetime(2)
@@ -338,6 +440,35 @@ class ReceiptTests(unittest.TestCase):
         self.results.clear()
         self.row("Example.Other", "Passed")
         self.assertIn("REQUIRED_FACT_MISSING", self.receipt()["problems"])
+
+    def test_render_8_requires_each_temporal_allocation_case_in_both_censuses(self):
+        self.ASSEMBLY = "KhaozEngine.Render.Tests"
+        self.roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
+        anchor = ("KhaozEngine.Tests.Gpu.ManyPointLightsGpuTests."
+                  "AnOverflowedClusterFallsBackToTheCompleteQueueWithoutLosingLight")
+        method = ("KhaozEngine.Tests.Gpu.MotionFrameAllocationGpuTests."
+                  "ASteadyTemporalFrameAllocatesNoMoreThanTheSameFrameWithoutIt")
+        cases = [f"{method}(gpuSkinning: {skinning}, resolve: {resolve})"
+                 for skinning in (False, True) for resolve in (False, True)]
+
+        def receipt_for_cases(provider, selected):
+            self.inventory[:] = [anchor, *selected]
+            self.results.clear()
+            for test in self.inventory:
+                self.row(test, "Passed", method=test.partition("(")[0])
+            return self.receipt(provider=provider, scope="render-8")
+
+        for provider, (provider_type, device_type) in EVIDENCE["PROVIDERS"].items():
+            self.proof.update(Provider=provider_type, Device=device_type,
+                              NativeSha256="digest" if provider == "candidate" else None)
+            with self.subTest(provider=provider):
+                self.assertEqual([], receipt_for_cases(provider, cases)["problems"])
+            for display in cases:
+                with self.subTest(provider=provider, missing=display):
+                    result = receipt_for_cases(provider, [case for case in cases if case != display])
+                    self.assertFalse(any(result["census"].values()))
+                    self.assertEqual(["REQUIRED_FACT_MISSING"], result["problems"])
+                    self.assertEqual([(self.ASSEMBLY, method, display)], result["missing_required"])
 
     def test_refusal_metadata_follows_the_failed_result_boundary(self):
         refusal = {"type": "KhaozEngine.Gpu.OwnerException", "reason": "DifferentDevice", "call": "Submit",
@@ -557,6 +688,272 @@ class MatrixTests(unittest.TestCase):
     def test_candidate_golden_bake_is_refused(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.expand("workflow_dispatch", "candidate", bake="true")
+
+
+class HostedLinuxProfileTests(unittest.TestCase):
+    launcher = SCRIPTS.parent / "native/probes/window-system/setup-linux.sh"
+
+    def test_headless_profile_uses_the_snapshot_or_signed_ports_on_failure(self):
+        for snapshot_available in (True, False):
+            with self.subTest(snapshot_available=snapshot_available), tempfile.TemporaryDirectory() as directory:
+                self.run_profile(Path(directory), snapshot_available)
+
+    def run_profile(self, root, snapshot_available):
+        commands = root / "commands"
+        commands.mkdir()
+        apt = commands / "sudo"
+        apt.write_text(f"""#!{sys.executable}
+from pathlib import Path
+import os
+import sys
+args = sys.argv[1:]
+sources = next(arg.split("=", 1)[1] for arg in args if arg.startswith("Dir::Etc::sourcelist="))
+index = Path(sources).read_text()
+available = os.environ["FIXTURE_SNAPSHOT_AVAILABLE"] == "1"
+snapshot = "https://snapshot.ubuntu.com/ubuntu/20261206T120000Z"
+ports = "https://ports.ubuntu.com/ubuntu-ports"
+if "update" in args:
+    assert "APT::Update::Error-Mode=any" in args
+if snapshot in index and not available:
+    sys.exit(100)
+assert (snapshot if available else ports) in index
+assert (ports if available else snapshot) not in index
+assert "signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg" in index
+if "install" in args:
+    packages = args[args.index("--reinstall") + 1:]
+    assert set(packages) == {{
+        "libvulkan1=1.4.341.0-1",
+        "mesa-vulkan-drivers=26.2.4-1ubuntu1~26.04.1",
+        "vulkan-validationlayers=1.4.341.0-1",
+    }}, packages
+    Path(os.environ["RUNNER_TEMP"], "installed").write_text(chr(10).join(packages))
+""")
+        dpkg = commands / "dpkg"
+        dpkg.write_text("#!/bin/sh\nprintf '%s\n' arm64\n")
+        query = commands / "dpkg-query"
+        query.write_text("#!/bin/sh\nexit 0\n")
+        verify = commands / "sha256sum"
+        verify.write_text("#!/bin/sh\nexit 0\n")
+        python = commands / "python3"
+        python.write_text("#!/bin/sh\ncat >/dev/null\n")
+        for command in commands.iterdir():
+            command.chmod(0o755)
+        environment = {**os.environ, "PATH": str(commands) + os.pathsep + os.environ["PATH"],
+                       "RUNNER_TEMP": str(root), "GITHUB_ENV": str(root / "github.env")}
+        environment["FIXTURE_SNAPSHOT_AVAILABLE"] = str(int(snapshot_available))
+        result = subprocess.run(["bash", str(self.launcher), "arm64", "--headless"], cwd=SCRIPTS.parent,
+                                env=environment, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        installed = root / "installed"
+        self.assertTrue(installed.is_file())
+        self.assertIn("mesa-vulkan-drivers=26.2.4-1ubuntu1~26.04.1", installed.read_text())
+        expected = ("https://snapshot.ubuntu.com/ubuntu/20261206T120000Z" if snapshot_available
+                    else "https://ports.ubuntu.com/ubuntu-ports")
+        self.assertIn(f"apt-source={expected}", result.stdout)
+        self.assertIn("VK_DRIVER_FILES=", (root / "github.env").read_text())
+
+
+class HostedPackedMetalTests(unittest.TestCase):
+    script = SCRIPTS / "run-metal-packed-qualification.sh"
+
+    def test_clean_managed_packs_build_the_complete_framework_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            (checkout / "scripts").symlink_to(SCRIPTS, target_is_directory=True)
+            commands = root / "commands"
+            commands.mkdir()
+            dotnet = commands / "dotnet"
+            frameworks = {
+                "KhaozEngine.Diagnostics": ("net8.0", "net10.0"),
+                "KhaozEngine.Primitives": ("net8.0", "net10.0"),
+                "KhaozEngine.Gpu": ("net10.0",),
+                "KhaozEngine.Gpu.Metal": ("net10.0",),
+            }
+            dotnet.write_text(f"""#!{sys.executable}
+import os
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+frameworks = {frameworks!r}
+command, *args = sys.argv[1:]
+def assembly(name, tfm):
+    return Path(name) / "bin" / "Release" / tfm / (name + ".dll")
+
+def build(name, tfm):
+    file = assembly(name, tfm)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"fixture assembly")
+
+if command == "build":
+    for name in frameworks:
+        build(name, "net10.0")
+elif command == "pack":
+    name = Path(args[0]).stem
+    version = os.environ["FIXTURE_VERSION"]
+    if "--no-build" not in args:
+        for tfm in frameworks[name]:
+            build(name, tfm)
+    output = Path(args[args.index("-o") + 1])
+    with ZipFile(output / f"{{name}}.{{version}}.nupkg", "w") as package:
+        pins = f'<dependency id="KhaozEngine.Native" version="[{{version}}]"/>' if name.endswith(".Metal") else ""
+        package.writestr(name + ".nuspec", f"<package><metadata><dependencies>{{pins}}</dependencies></metadata></package>")
+        for tfm in frameworks[name]:
+            file = assembly(name, tfm)
+            if not file.is_file():
+                sys.exit("NU5026: missing " + str(file))
+            package.write(file, f"lib/{{tfm}}/{{file.name}}")
+elif command == "restore":
+    sys.exit(79)
+else:
+    sys.exit(2)
+""")
+            dotnet.chmod(0o755)
+            feed = root / "feed"
+            feed.mkdir()
+            evidence = root / "evidence"
+            evidence.mkdir()
+            version = "1.2.3"
+            native = feed / f"KhaozEngine.Native.{version}.nupkg"
+            native.write_bytes(b"qualified native fixture")
+            (evidence / "qualification.json").write_text(json.dumps({"producer": {"package": {
+                "name": native.name, "sha256": hashlib.sha256(native.read_bytes()).hexdigest()}}}))
+            result = subprocess.run(
+                ["bash", str(self.script), str(root), version], cwd=checkout, capture_output=True, text=True,
+                env={**os.environ, "PATH": str(commands) + os.pathsep + os.environ["PATH"], "FIXTURE_VERSION": version},
+            )
+            self.assertEqual(result.returncode, 79, result.stderr)
+            inventory = json.loads((evidence / "packages.json").read_text())
+            for name, tfms in frameworks.items():
+                filename = f"{name}.{version}.nupkg"
+                self.assertIn(filename, inventory)
+                with ZipFile(feed / filename) as package:
+                    self.assertEqual({entry for entry in package.namelist() if entry.startswith("lib/")},
+                                     {f"lib/{tfm}/{name}.dll" for tfm in tfms})
+
+
+class HostedParityTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.results = Path(directory.name)
+        self.key = ["Render.Tests", "Example.Test", "Example.Test(row: 1)", "case-1"]
+        self.device = {"device": {"Adapter": "llvmpipe"}, "instances": [{"layer_spec": 4, "layer_version": 1}],
+                       "driver": {"driver_id": 13, "driver_version": 1, "api_version": 2}}
+        self.passed = {"case": self.key, "outcome": "Passed"}
+        self.failure = {"case": self.key, "outcome": "Failed",
+                        "signature": [{"type": "Xunit.Sdk.FailException"}],
+                        "message": "golden 'scene' regressed: cell (1,2) differs"}
+
+    def write_receipt(self, provider, rows, *, problems=()):
+        output = self.results / provider
+        output.mkdir(exist_ok=True)
+        (output / "discovery.jsonl").write_text(json.dumps(self.key) + "\n")
+        (output / "suite.json").write_text(json.dumps({
+            "provider": provider, "tree": "tree", "native_inputs": "native",
+            "profile": {"loader": "system"}, "validation_mode": "strict",
+            "devices": [self.device], "problems": list(problems), "native_sha256": "image",
+            "outcomes": {row["outcome"]: 1 for row in rows},
+            "case_outcomes": rows,
+        }))
+
+    def test_pair_matches_the_control_failure_and_refuses_divergent_evidence(self):
+        self.write_receipt("control", [self.failure])
+        self.write_receipt("candidate", [self.failure])
+        HEADLESS["pair"](self.results, "render-1", None)
+        pair = json.loads((self.results / "pair.json").read_text())
+        self.assertEqual(pair["matched_failures"], [self.failure])
+
+        for changed in ([self.passed], [], [{**self.failure, "outcome": "NotExecuted"}],
+                        [{**self.failure, "signature": [{"type": "Xunit.Sdk.EqualException"}]}],
+                        [{**self.failure, "message": "golden 'scene' regressed: cell (3,4) differs"}]):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                self.write_receipt("candidate", changed)
+                HEADLESS["pair"](self.results, "render-1", None)
+
+        self.write_receipt("control", [self.passed])
+        self.write_receipt("candidate", [self.failure])
+        with self.assertRaises(ValueError):
+            HEADLESS["pair"](self.results, "render-1", None)
+
+        for provider in ("control", "candidate"):
+            self.write_receipt(provider, [self.failure], problems=["REQUIRED_FACT_MISSING"])
+        with self.assertRaises(ValueError):
+            HEADLESS["pair"](self.results, "render-1", None)
+
+    def test_pair_only_accepts_provider_specific_approval_against_a_pass(self):
+        roster = self.results / "roster.json"
+        reason = "fixture requires the control provider"
+        rule = {"assembly": self.key[0], "methods": [self.key[1]], "provider": "candidate", "reason": reason}
+        skipped = {"case": self.key, "outcome": "NotExecuted", "message": reason}
+
+        with patch.dict(HEADLESS["pair"].__globals__, ROSTER=roster):
+            roster.write_text(json.dumps({"skips": [rule]}))
+            self.write_receipt("control", [self.passed])
+            self.write_receipt("candidate", [skipped])
+            HEADLESS["pair"](self.results, "render-1", None)
+            pair = json.loads((self.results / "pair.json").read_text())
+            self.assertEqual(pair["approved_provider_skips"], [{"provider": "candidate", **skipped}])
+
+            self.write_receipt("candidate", [{**skipped, "message": "different reason"}])
+            with self.assertRaises(ValueError):
+                HEADLESS["pair"](self.results, "render-1", None)
+
+            self.write_receipt("candidate", [skipped])
+            roster.write_text(json.dumps({"skips": [{key: value for key, value in rule.items() if key != "provider"}]}))
+            with self.assertRaises(ValueError):
+                HEADLESS["pair"](self.results, "render-1", None)
+
+            roster.write_text(json.dumps({"skips": [rule]}))
+            self.write_receipt("control", [self.failure])
+            with self.assertRaises(ValueError):
+                HEADLESS["pair"](self.results, "render-1", None)
+
+
+class HostedReferenceTests(unittest.TestCase):
+    def test_windows_reference_requires_the_produced_manifest_receipt_profile_and_grids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "grids"
+            target.mkdir()
+            checkout = SCRIPTS.parent
+            committed = sorted((checkout / "KhaozEngine.Render.Tests/Gpu/goldens").glob("*.vulkan-native.txt"))
+            self.assertTrue(committed)
+            for path in committed:
+                shutil.copyfile(path, target / path.name)
+            tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=checkout, text=True).strip()
+            profile = {"driver": "pinned-driver"}
+            suite = root / "suite.json"
+            suite.write_text(json.dumps({
+                "provider": "control", "tree": tree, "profile": profile, "validation_mode": "strict",
+                "problems": [], "outcomes": {"Passed": 1}, "devices": [{
+                    "device": {"Adapter": "llvmpipe"}, "instances": [{"layer_spec": 4, "layer_version": 1}],
+                    "driver": {"driver_id": 13, "driver_version": 1, "api_version": 2}}]}))
+            runtime = root / "profile.json"
+            runtime.write_text(json.dumps(profile))
+            HEADLESS["freeze"](root, suite)
+            manifest = root / "reference.json"
+            manifest_digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+            suite_digest = hashlib.sha256(suite.read_bytes()).hexdigest()
+            receipt = HEADLESS["verify_reference"](root, runtime, manifest_digest, suite_digest)
+            self.assertEqual({path.name for path in committed}, set(receipt["grids"]))
+
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime, manifest_digest, "0" * 64)
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime, "0" * 64, suite_digest)
+
+            runtime.write_text(json.dumps({"driver": "substituted-driver"}))
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime, manifest_digest, suite_digest)
+            runtime.write_text(json.dumps(profile))
+
+            changed = target / committed[0].name
+            changed.write_bytes(changed.read_bytes() + b"\n")
+            with self.assertRaises(ValueError):
+                HEADLESS["verify_reference"](root, runtime, manifest_digest, suite_digest)
 
 
 if __name__ == "__main__":

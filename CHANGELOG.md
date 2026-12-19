@@ -36,8 +36,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `MetalHelperBufferUnnumbered`, `MetalProgramStageShapeInvalid`, `MetalResourceUseListMissing`,
   `MetalSetIndexInvalid`, `ReflectionResourceKindUnsupported`, `ReflectionVertexFormatUnsupported` and
   `PreciseMslHelperUnsupported`. Surviving reasons keep their numeric values. Also removed
-  `D3D11ShaderPlatformException` and `D3D11ShaderPlatformRefusal.FxcUnavailableOnPlatform`, and
-  `MetalCandidateOperationRefusal.GraphicsShaderNotImplemented`.
+  `D3D11ShaderPlatformException` and `D3D11ShaderPlatformRefusal.FxcUnavailableOnPlatform`.
 - ShaderBuild reports `ShaderBuildFailure.ResourceKindUnsupported` and
   `ShaderBuildFailure.VertexInputFormatUnsupported` for unsupported resource kinds and vertex attribute
   formats. The failures identify the program, variant and offending input or resource.
@@ -52,6 +51,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   bundles with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
   An internal command-list hook restores managed scissor handling after native GPU recording on that list.
   Game and tool registration continues to select Objective-C Metal.
+- **Breaking.** Removed the unused `MetalCandidateOperationUnsupportedException` and its
+  `MetalCandidateOperationRefusal` enum after the headless operations gained implementations.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
 - Added the opt-in native 3D renderer for the C++ Vulkan and Metal candidate devices.
@@ -103,11 +104,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Two staging textures copy as one texel stream whatever sample counts they declare.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
+- The managed Vulkan provider uses loader exports and resolves missing dispatchable commands through
+  the live instance. Device extension lookups use their owning live device. Probe and failed instance
+  creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
+  [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 28 binaries for Linux x64 and arm64, macOS arm64
-  and Windows x64, with GPU, audio, image, platform, physics, world data and render areas. Public GPU refusals identify unavailable
-  native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
-  results and validation sink reentry. [Native package](native/README.md)
+  The new `KhaozEngine.Native` package supplies ABI 29 binaries for Linux x64 and arm64, macOS arm64
+  and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
+  Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
+  invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
+- The public `khaoz_gpu_device_describe_v4` call reports the owning Vulkan or Metal backend and the
+  v3 device capabilities in a sized record. [Native device description](native/README.md#gpu-domain)
 - Compute dispatches above a backend's workgroup count limit now report the rejected axis and count
   before changing the recording. [GPU command lists](KhaozEngine.Gpu/README.md#refusals)
 - The opt-in C++ Vulkan candidate records compute work and reports `SupportsCompute`. It supports dynamic

@@ -67,7 +67,7 @@ void packed_rigid_instances::reserve(uint32_t count) {
 }
 
 void packed_rigid_instances::pack(std::span<const std::byte> records, const khaoz_render_frame_view& view,
-                                  mesh_cutoff_lookup cutoff) {
+                                  mesh_cutoff_lookup cutoff, bool collect_shadows) {
     const auto count = records.size() / stride;
     runs.clear();
     culled_count = 0;
@@ -109,6 +109,7 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
 
     images.resize(start);
     main_pass.resize(start);
+    shadow_sources.resize(collect_shadows ? start : 0);
     for (std::size_t i = 0; i < count; ++i) {
         auto source = read_instance(records, i);
         if ((source.flags & KHAOZ_RENDER_RIGID_EARLY_CULLED) != 0)
@@ -116,6 +117,13 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
         const std::size_t partition = (source.flags & KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS) != 0 ? 0 : 1;
         const auto slot = cursors_[slots_[i]][partition]++;
         images[slot] = pack_instance(source, view, cutoff(source.mesh_key), reduce_absolute);
+        if (collect_shadows) {
+            auto& shadow = shadow_sources[slot];
+            std::ranges::copy(source.transform, shadow.transform.begin());
+            shadow.anchor = {source.anchor_x, source.anchor_y, source.anchor_z};
+            shadow.anchored = (source.flags & KHAOZ_RENDER_RIGID_ANCHORED) != 0;
+            shadow.casts = (source.flags & KHAOZ_RENDER_RIGID_CASTS_SHADOWS) != 0;
+        }
         const bool shadow_only = (source.flags & KHAOZ_RENDER_RIGID_SHADOW_ONLY) != 0;
         const bool culled = (source.flags & KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED) != 0;
         shadow_only_count += static_cast<uint32_t>(shadow_only);

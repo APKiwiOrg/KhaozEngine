@@ -57,9 +57,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
 - Added the opt-in native 3D renderer for the C++ Vulkan and Metal candidate devices.
   Select it with `RendererKind` through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
-  or set `KE_RENDERER=native`. It records rigid albedo meshes, the starfield or solid background, the
-  HDR tonemap, the edge pass, the final blit and display debug lines natively, matching the managed
-  renderer's output on both candidates. Textures and meshes loaded while it is selected also live
+  or set `KE_RENDERER=native`. It records rigid albedo meshes, directional key shadows (cascades and
+  their handoff, low sun, contact shadows and fixed capture domains), the starfield or solid
+  background, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final source,
+  the HDR tonemap, the edge pass, the final blit and display debug lines natively, matching the
+  managed renderer's output on both candidates. Textures and meshes loaded while it is selected also live
   natively. A frame that needs any other feature raises `NativeRendererException` with
   `NativeRendererRefusal.FeatureUnported` and the `NativeRendererFeature` it needs, before any command
   reaches the list. `Scene3D.LastFrameRenderer` identifies the most recent recording attempt.
@@ -109,7 +111,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 29 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 30 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

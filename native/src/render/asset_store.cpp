@@ -1,12 +1,15 @@
 #include "asset_store.hpp"
 
 #include "asset_failure.hpp"
+#include "directional_cascade_math.hpp"
 #include "gfx/recorder.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cmath>
+#include <cstring>
+#include <limits>
 
 namespace khaoz::render {
 namespace {
@@ -15,6 +18,22 @@ constexpr auto asset_tag = uint64_t{0xa0};
 constexpr auto tag_shift = 56u;
 constexpr auto maximum_generation = (uint64_t{1} << tag_shift) - 1u;
 constexpr int32_t maximum_anisotropy = 16;
+
+mesh_shadow_bounds shadow_bounds(const khaoz_assets_mesh_desc& desc) {
+    constexpr float limit = std::numeric_limits<float>::max();
+    cascade_vec min{limit, limit, limit};
+    cascade_vec max{-limit, -limit, -limit};
+    const auto* bytes = static_cast<const std::byte*>(desc.vertices);
+    for (uint32_t i = 0; i < desc.vertex_count; ++i) {
+        cascade_vec position{};
+        std::memcpy(position.data(), bytes + std::size_t{i} * desc.vertex_stride, sizeof(position));
+        for (std::size_t axis = 0; axis < position.size(); ++axis) {
+            min[axis] = std::min(min[axis], position[axis]);
+            max[axis] = std::max(max[axis], position[axis]);
+        }
+    }
+    return {(min + max) * 0.5F, cascade_length(max - min) * 0.5F};
+}
 
 resource_token next_token(khaoz_assets_kind kind) {
     static std::atomic_uint64_t generation{1};
@@ -197,7 +216,7 @@ resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
                                           upload(gfx::buffer_usage::vertex, desc.outline_normals, desc.outline_bytes),
                                           upload(gfx::buffer_usage::index, desc.indices, desc.index_bytes),
                                           desc.material, desc.caller_key, desc.index_count,
-                                          static_cast<gfx::index_format>(desc.index_format)});
+                                          static_cast<gfx::index_format>(desc.index_format), shadow_bounds(desc)});
     } catch (...) {
         mesh_keys_.erase(key_entry);
         throw;
@@ -339,8 +358,16 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
         return std::nullopt;
     const auto& mesh = found->second;
     const auto& material = materials_.at(mesh.material);
-    return mesh_view{mesh.vertices.borrow(), mesh.outline_normals.borrow(), mesh.indices.borrow(), mesh.index_count,
-                     mesh.index_format,      material.set.borrow(),         material.alpha_cutoff};
+    const auto albedo = material.albedo == 0 ? rigid_.placeholder(3) : textures_.at(material.albedo).image.borrow();
+    return mesh_view{mesh.vertices.borrow(),
+                     mesh.outline_normals.borrow(),
+                     mesh.indices.borrow(),
+                     mesh.index_count,
+                     mesh.index_format,
+                     material.set.borrow(),
+                     material.alpha_cutoff,
+                     mesh.shadow_bounds,
+                     albedo};
 }
 
 std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const {

@@ -17,6 +17,7 @@ class frame_targets {
 
     [[nodiscard]] const frame_target_layout& layout() const noexcept { return layout_; }
     [[nodiscard]] uint64_t generation() const noexcept { return generation_; }
+    [[nodiscard]] uint32_t raster_sample_count() const noexcept { return raster_sample_count_; }
     [[nodiscard]] gfx::texture_handle attachment(frame_target kind) const { return images_.at(index(kind)).borrow(); }
     [[nodiscard]] gfx::texture_handle texture(frame_target kind) const;
     [[nodiscard]] gfx::texture_handle texture(std::string_view name) const;
@@ -54,6 +55,7 @@ class frame_targets {
     gfx::device gpu_;
     frame_target_layout layout_;
     uint64_t generation_;
+    uint32_t raster_sample_count_{};
     std::array<image, frame_target_count> images_;
     std::array<image, frame_target_count> resolved_;
     std::map<std::string, named_image, std::less<>> pass_images_;

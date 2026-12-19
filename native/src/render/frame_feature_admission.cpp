@@ -1,5 +1,6 @@
 #include "frame_feature_admission.hpp"
 
+#include "directional_shadow_pass.hpp"
 #include "frame_packet.hpp"
 
 #include <array>
@@ -10,6 +11,15 @@ namespace khaoz::render {
 namespace {
 
 constexpr std::array frame_feature_rules{
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_KEY_SHADOW_MAP,
+        .implied_by =
+            [](const prepared_frame& frame) noexcept { return frame.shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP; },
+        .producer = "shadow.directional",
+        .available_for =
+            [](const prepared_frame& frame) noexcept {
+                return has_directional_shadow(frame.shadow) && frame.shadow_capture.count <= KHAOZ_RENDER_MAX_CASCADES;
+            }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKY,
         .implied_by =
@@ -22,7 +32,8 @@ constexpr std::array frame_feature_rules{
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_LDR,
         .implied_by =
-            [](const prepared_frame& frame) noexcept { return (frame.post.flags & KHAOZ_RENDER_POST_HDR) == 0; }},
+            [](const prepared_frame& frame) noexcept { return (frame.post.flags & KHAOZ_RENDER_POST_HDR) == 0; },
+        .producer = "LDR targets and post route"},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_COLOR_GRADE,
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.post.grade_strength != 0.0F; }},
@@ -31,13 +42,29 @@ constexpr std::array frame_feature_rules{
                            [](const prepared_frame& frame) noexcept {
                                return frame.post.indirect_mode == KHAOZ_RENDER_INDIRECT_DIRECTIONAL;
                            }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_FXAA,
+                       .implied_by =
+                           [](const prepared_frame& frame) noexcept {
+                               return (frame.quality.flags & KHAOZ_RENDER_QUALITY_FXAA) != 0;
+                           }},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_MSAA,
+        .implied_by = [](const prepared_frame& frame) noexcept { return frame.quality.sample_count > 1; },
+        .producer = "Multisampled scene targets and resolves"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SUPERSAMPLING,
                        .implied_by =
                            [](const prepared_frame& frame) noexcept {
                                return frame.quality.render_scale == KHAOZ_RENDER_SCALE_MATCH_VIEWPORT &&
                                       (frame.view.internal_width > frame.view.display_width ||
                                        frame.view.internal_height > frame.view.display_height);
-                           }},
+                           },
+                       .producer = "Frame-view internal size and final blit"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_MIP_DOWNSAMPLE,
+                       .implied_by =
+                           [](const prepared_frame& frame) noexcept {
+                               return (frame.quality.flags & KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE) != 0;
+                           },
+                       .producer = "Final-source mip generation"},
 };
 
 } // namespace
@@ -49,7 +76,7 @@ uint32_t first_unported_feature(const prepared_frame& frame, std::span<const fra
         const auto bit = UINT64_C(1) << (static_cast<uint32_t>(rule.feature) - 1U);
         if (rule.implied_by != nullptr && rule.implied_by(frame))
             required |= bit;
-        if (!rule.producer.empty())
+        if (!rule.producer.empty() && (rule.available_for == nullptr || rule.available_for(frame)))
             supported |= bit;
     }
     const auto unsupported = required & ~supported;

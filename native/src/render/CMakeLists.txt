@@ -5,6 +5,10 @@ endif()
 add_library(khaoz_render_objects OBJECT
     asset_store.cpp
     assets_abi.cpp
+    directional_cascade_images.cpp
+    directional_cascade_math.cpp
+    directional_shadow_casters.cpp
+    directional_shadow_pass.cpp
     frame_feature_admission.cpp
     frame_output_signature.cpp
     frame_packers.cpp
@@ -20,6 +24,7 @@ add_library(khaoz_render_objects OBJECT
     p1_display_lines.cpp
     p1_post_passes.cpp
     p1_world_passes.cpp
+    p4_output_passes.cpp
     program_table.cpp
     recorded_frame_diagnostics.cpp
     renderer_abi.cpp
@@ -32,7 +37,8 @@ if(MSVC)
 else()
     set(render_packer_fp -fno-fast-math -ffp-contract=off)
 endif()
-set_source_files_properties(frame_packers.cpp rigid_packer.cpp PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
+set_source_files_properties(frame_packers.cpp rigid_packer.cpp directional_cascade_images.cpp directional_cascade_math.cpp
+    directional_shadow_casters.cpp PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_render_objects PRIVATE khaoz_native_warnings Threads::Threads)
@@ -41,6 +47,7 @@ target_link_libraries(khaoz_native_objects INTERFACE $<TARGET_OBJECTS:khaoz_rend
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/tests/test_render_assets.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_directional_cascades.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
@@ -61,9 +68,10 @@ if(BUILD_TESTING)
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
 
     khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)
-    khaoz_add_doctest(render.Cpu.OutputLayout 1 --test-suite=RenderOutputLayout)
+    khaoz_add_doctest(render.Cpu.OutputLayout 2 --test-suite=RenderOutputLayout)
     khaoz_add_doctest(render.Cpu.RigidBindingTable 2 --test-suite=RenderRigidBindingTable)
     khaoz_add_doctest(render.Cpu.Packers 6 --test-suite=RenderPackers)
+    khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
 
     function(khaoz_add_render_driver_tests)
@@ -83,7 +91,7 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.FramePacket 15 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 1 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-case=DestroyReleasesPreparedFrameAllocations)
-        khaoz_add_doctest(render.Device.Gfx 5 ${portable} --test-suite=RenderGfx)
+        khaoz_add_doctest(render.Device.Gfx 6 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)
         khaoz_add_doctest(render.Device.Resources 2 ${portable} --test-suite=RenderResources)
         set_tests_properties(render.Device.Lifetime render.Device.FramePacket render.Device.FrameStorage render.Device.Gfx
@@ -102,7 +110,7 @@ if(BUILD_TESTING)
             khaoz_add_doctest(render.Metal.Assets 3 --test-suite=RenderAssetsMetal)
             set_tests_properties(render.Metal.Assets PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
-            khaoz_add_doctest(render.Metal.Gfx 1 --test-suite=RenderGfxMetal)
+            khaoz_add_doctest(render.Metal.Gfx 2 --test-suite=RenderGfxMetal)
             set_tests_properties(render.Metal.Gfx PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
         endif()

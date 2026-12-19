@@ -115,6 +115,7 @@ namespace KhaozEngine.Render3D.Rendering
 
         internal GpuOutputDescription Outputs => _graph.Framebuffer.Outputs;
         internal IGpuResourceLayout CutoutMaterialLayout => _cutoutMaterialLayout;
+        internal IGpuBuffer CascadeUniformBuffer => _lightUbo;
 
         // bonePalette is the frame's shared GPU-skinned bone palettes, created and disposed by ModelRenderer. This
         // pass binds the same layout and the same set the model pass does, so a caster's palette is uploaded once

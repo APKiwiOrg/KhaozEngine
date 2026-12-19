@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_render_post_flags;
+using static KhaozEngine.Native.Interop.khaoz_render_quality_flags;
 
 namespace KhaozEngine.Render3D.Internal;
 
@@ -10,15 +11,24 @@ internal readonly struct NativeFrameSettings
 {
     internal readonly khaoz_render_post_settings Post;
     internal readonly khaoz_render_quality_settings Quality;
+    internal readonly khaoz_render_shadow_settings Shadow;
+    internal readonly khaoz_render_shadow_capture ShadowCapture;
 
-    internal NativeFrameSettings(PixelPostProcessSettings settings)
+    internal NativeFrameSettings(PixelPostProcessSettings settings, AntiAliasing aa = default,
+        bool mipDownsample = false, in khaoz_render_shadow_settings shadow = default,
+        in khaoz_render_shadow_capture shadowCapture = default)
     {
         Post = CapturePost(settings);
         Quality = new khaoz_render_quality_settings
         {
             render_scale = (uint)settings.EffectiveRenderScale,
             pixelated = settings.Pixelated ? 1u : 0u,
+            sample_count = aa.Mode == AntiAliasingMode.Msaa ? (uint)aa.MsaaSamples : 1u,
+            flags = (aa.UsesFxaa ? (uint)KHAOZ_RENDER_QUALITY_FXAA : 0u)
+                | (mipDownsample ? (uint)KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE : 0u),
         };
+        Shadow = shadow;
+        ShadowCapture = shadowCapture;
     }
 
     internal static bool UsesColorGrade(PixelPostProcessSettings settings) =>

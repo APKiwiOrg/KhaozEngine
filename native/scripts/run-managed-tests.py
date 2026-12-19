@@ -14,6 +14,8 @@ LOADER_PROJECT = "KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"
 SHOWCASE_PROJECT = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
 REQUIRED_SUITES = {
     LOADER_PROJECT: "loader",
+    "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj": "managed-render-steep",
+    "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": "managed-tileworld",
     SHOWCASE_PROJECT: "showcase-physics",
     "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj": "managed-worlddata",
 }

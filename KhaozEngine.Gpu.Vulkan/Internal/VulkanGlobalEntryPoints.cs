@@ -10,18 +10,15 @@ internal sealed unsafe class VulkanGlobalEntryPoints
     internal const string CreateInstanceName = "vkCreateInstance";
     internal const string EnumerateExtensionsName = "vkEnumerateInstanceExtensionProperties";
 
-    readonly Vk _vk;
     readonly delegate* unmanaged<InstanceCreateInfo*, AllocationCallbacks*, Instance*, Result> _create;
     readonly delegate* unmanaged<byte*, uint*, ExtensionProperties*, Result> _enumerateExtensions;
 
-    VulkanGlobalEntryPoints(Vk vk, nint create, nint extensions)
+    VulkanGlobalEntryPoints(nint create, nint extensions)
     {
-        _vk = vk;
         _create = (delegate* unmanaged<InstanceCreateInfo*, AllocationCallbacks*, Instance*, Result>)create;
         _enumerateExtensions = (delegate* unmanaged<byte*, uint*, ExtensionProperties*, Result>)extensions;
     }
 
-    // Silk's generated global calls can try the device resolver before an instance or device exists.
     internal static nint Resolve(Vk vk, string name) => vk.GetInstanceProcAddr(default(Instance), name);
 
     internal static bool TryLoad(Vk vk, [NotNullWhen(true)] out VulkanGlobalEntryPoints? globals,
@@ -37,7 +34,7 @@ internal sealed unsafe class VulkanGlobalEntryPoints
             return false;
         }
 
-        globals = new(vk, create, extensions);
+        globals = new(create, extensions);
         return true;
     }
 
@@ -46,13 +43,9 @@ internal sealed unsafe class VulkanGlobalEntryPoints
     internal Result CreateInstance(in InstanceCreateInfo info, out Instance instance)
     {
         instance = default;
-        Result result;
         fixed (InstanceCreateInfo* request = &info)
         fixed (Instance* handle = &instance)
-            result = _create(request, null, handle);
-
-        if (result == Result.Success) _vk.CurrentInstance = instance;
-        return result;
+            return _create(request, null, handle);
     }
 
     internal Result EnumerateExtensions(uint* count, ExtensionProperties* properties)

@@ -162,6 +162,17 @@ REQUIRED = {
         )
     },
     "managed": set(),
+    "managed-tileworld": {
+        "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
+        "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
+        "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
+        "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis",
+    },
+    "managed-render-steep": {
+        "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
+        "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
+        "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
+    },
     "managed-worlddata": {
         "KhaozEngine.Tests.WorldData.MathTraceTests.MathTraceMatchesGolden",
         "KhaozEngine.Tests.WorldData.PortableMathTests.PortableMathMatchesNativeExports",

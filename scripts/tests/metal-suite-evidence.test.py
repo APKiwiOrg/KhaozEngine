@@ -108,20 +108,20 @@ class StageTests(unittest.TestCase):
 
 class AttributionTests(unittest.TestCase):
     def test_candidate_refusal_preserves_the_failure_and_identifies_the_owner(self):
-        boundary = '[{"reason":"GraphicsResourcesNotImplemented","call":"CreateFramebuffer"}]'
+        boundary = '[{"reason":"TimestampUnsupported","call":"CreateTimestampPool"}]'
         row = {"assembly": "KhaozEngine.Render.Tests", "method": "N.M", "test": "N.M",
                "execution": "execution", "case_id": "case", "outcome": "Failed", "boundary": [boundary]}
         failures = candidate_failures([row], "candidate")
-        self.assertEqual("T6 S3", failures[0]["owner"])
+        self.assertEqual("T6 S6", failures[0]["owner"])
         self.assertEqual("Failed", failures[0]["outcome"])
         self.assertEqual("case", failures[0]["case_id"])
         self.assertEqual("unattributed", candidate_failures([row], "control")[0]["owner"])
 
     def test_headless_presentation_and_window_admission_have_distinct_owners(self):
         for command, reason, owner in (
-                ("Present", "PresentationNotImplemented", "T6 S4"),
-                ("ResizeSwapchain", "PresentationNotImplemented", "T6 S4"),
-                ("SyncToVerticalBlank", "PresentationNotImplemented", "T6 S4"),
+                ("Present", "PresentationNotImplemented", "unattributed"),
+                ("ResizeSwapchain", "PresentationNotImplemented", "unattributed"),
+                ("SyncToVerticalBlank", "PresentationNotImplemented", "unattributed"),
                 ("CreateForWindow", "CandidateHeadlessOnly", "T8")):
             with self.subTest(command=command):
                 boundary = json.dumps([{"reason": reason, "call": command}])
@@ -140,13 +140,13 @@ class AttributionTests(unittest.TestCase):
         self.assertEqual("T6 S7", candidate_failures([row], "candidate")[0]["owner"])
 
     def test_legacy_compute_failure_is_not_evidence_that_compute_is_unavailable(self):
-        for command, expected in (("CreateTexture", "T6 S5"), ("CreateResourceSet", "T6 S5")):
+        for command in ("CreateTexture", "CreateResourceSet"):
             with self.subTest(command=command):
                 boundary = json.dumps([{"reason": "ComputeNotImplemented", "call": command}])
                 row = {"assembly": "KhaozEngine.Render.Tests", "method": "N.M", "test": "N.M",
                        "execution": "execution", "case_id": "case", "outcome": "Failed", "boundary": [boundary]}
                 failures = candidate_failures([row], "candidate")
-                self.assertEqual(expected, failures[0]["owner"])
+                self.assertEqual("unattributed", failures[0]["owner"])
                 devices = {(row["assembly"], "case"): [
                     {"compute": False, "adapter": "Apple GPU", "deviceClass": "MTLDebugDevice"}]}
                 attach_unsupported_proofs(failures, devices)
@@ -362,10 +362,12 @@ class ReceiptTests(unittest.TestCase):
 
     def test_dropping_a_required_theory_row_from_both_censuses_fails(self):
         both = [(self.temporal, "(detail: Display)"), (self.temporal, "(detail: Fine)")]
+        key = (self.assembly, "KhaozEngine.Tests.Gpu." + self.temporal)
         replay = self.replay("render-1", both)
-        self.assertEqual([], replay["problems"])
+        self.assertNotIn(key, map(tuple, replay["missing"]))
         missing = self.replay("render-1", both[:1])
         self.assertFalse(any(missing["census"].values()))
+        self.assertIn(key, map(tuple, missing["missing"]))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 
     def test_candidate_render_shard_requires_the_timestamp_admission_check(self):

@@ -356,11 +356,7 @@ def parse_filter(text):
 SCHEDULED_EVENTS = ("schedule", "workflow_dispatch")
 SHARD_EVENTS = (*SCHEDULED_EVENTS, "merge_group")
 FULL_FILTER = "Category!=LiveSocket&Category!=Diagnostic"
-GOLDEN_FILTER = (
-    "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests"
-    "|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)"
-    "&Category!=Diagnostic"
-)
+GOLDEN_FILTER = "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)&Category!=Diagnostic"
 
 
 def full_suite_trigger(leg, event):

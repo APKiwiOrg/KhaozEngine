@@ -58,14 +58,26 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Added the opt-in native 3D renderer for the C++ Vulkan and Metal candidate devices.
   Select it with `RendererKind` through `GameAppOptions.Renderer` or the `Render3DSurface` overload,
   or set `KE_RENDERER=native`. It records rigid albedo meshes, directional key shadows (cascades and
-  their handoff, low sun, contact shadows and fixed capture domains), the starfield or solid
-  background, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final source,
-  the HDR tonemap, the edge pass, the final blit and display debug lines natively, matching the
-  managed renderer's output on both candidates. Textures and meshes loaded while it is selected also live
-  natively. A frame that needs any other feature raises `NativeRendererException` with
+  their handoff, low sun, contact shadows and fixed capture domains), clustered point lights, the
+  starfield or solid background, the HDR or LDR route with 4x MSAA resolves, supersampling and a
+  mipped final source, bloom, the HDR tonemap with color grade looks, palette quantization and dither,
+  FXAA (also after MSAA and as the fallback where MSAA is unsupported), the edge pass, the final blit
+  and display debug lines natively, matching the managed renderer's output on both candidates.
+  Textures, meshes and color grade looks loaded while it is selected also live natively. A frame that
+  needs any other feature, point shadows included, raises `NativeRendererException` with
   `NativeRendererRefusal.FeatureUnported` and the `NativeRendererFeature` it needs, before any command
   reaches the list. `Scene3D.LastFrameRenderer` identifies the most recent recording attempt.
+  `Scene3D.ColorGradeFailure` reports native grade look failures, `NativeRendererAssetKind.GradeLook`
+  identifies them, and `Scene3D.PointLightClusters` reports the native cluster grid.
   Render3D references `KhaozEngine.Native` for the render and assets ABI.
+- The native render ABI adds point light, point cluster view and palette frame blocks, point cluster
+  and grade failure diagnostics, and grade look assets with create, unpublish and atlas read exports.
+  `khaoz_render_post_settings` grows from 152 to 216 bytes, `khaoz_render_shadow_settings` from 328
+  to 400 and `khaoz_render_shadow_diagnostics` from 48 to 64. A prepare publishes atomically, and a
+  refused prepare keeps the last successful one.
+- Fixed the bloom bright pass reading stale or uninitialised mips when
+  `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
+  shader bundle hash changed.
 - Managed Vulkan disables swapchain clipping when capture is granted, so captures include defined pixels
   in obscured regions.
 - Managed Vulkan synchronizes the first use of acquired images and completes pending presents before releasing swapchain resources. [#2120](https://github.com/APKiwiOrg/KhaozEngine/issues/2120)
@@ -111,7 +123,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 30 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 31 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

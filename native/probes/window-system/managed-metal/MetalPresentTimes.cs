@@ -30,14 +30,8 @@ static class MetalPresentTimes
                 try { window.PresentDiagnosticFrame(new Color(1, 0, 0), first: frame == 1); }
                 catch (Exception failure) { error = failure.ToString(); }
                 receipt.LayerConfiguration ??= window.Witness.LayerConfiguration;
-                var drawable = window.Witness.Drawable;
-                ulong serial = drawable.Serial;
-                bool handlerRan = window.TryUntil(() =>
-                {
-                    drawable = window.Witness.Drawable;
-                    return serial != 0 && drawable.Serial == serial && drawable.Called != 0;
-                }, TimeSpan.FromSeconds(1));
-                receipt.PresentTimes.Add(new(frame, drawable, !handlerRan, error));
+                var drawable = window.ObserveHandler(out bool expired);
+                receipt.PresentTimes.Add(new(frame, drawable, expired, error));
                 receipt.LayerTrace = trace.Snapshot();
                 checkpoint($"observed-present-{frame}");
             }

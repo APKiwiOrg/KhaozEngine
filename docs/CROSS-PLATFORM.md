@@ -663,7 +663,9 @@ had not run by the end of its observation window. The receipt records window vis
 screen and session state, layer geometry, the device class, the validation tier, and the
 last reached operation. Hosted macos-26 has scheduled attached-layer frames with zero or absent
 presented timestamps. Its qualification covers acquisition, recording, scheduling and readback.
-Positive displayed presentation is checked on physical macOS.
+Positive displayed presentation is checked on physical macOS after the fresh layer's first
+drawable. On a visible, active Retina window the compositor dropped that drawable for both
+the C++ candidate and the Objective-C control, with and without a capture request.
 [Hosted probe run](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/47866428623)
 
 ### Metal physical Cocoa checks
@@ -677,9 +679,19 @@ and `cpp in-flight-close RECEIPT_DIRECTORY` in separate processes. Use `managed`
 `cpp` for the Objective-C control. Leave the smoke window visible and unobscured. It moves
 the window when a connected display has a different backing scale.
 
+Both providers wait until the window is shown before presenting. Each qualification scenario
+waits for an occlusion-visible window on a screen and presents one settle drawable immediately
+before its first measured capture on that window. This happens after the initial Retina move and on each
+new window in the close scenario. The control applies a pending resize and capture request
+after that present, so the settle texture can be framebuffer-only. The receipt's `settles` list
+records the phase, window state, drawable identity, callback and whether the one-second handler
+wait expired. A zero time or a missing callback on this drawable is diagnostic. Every measured
+capture still requires a matching callback with a positive time, matching geometry and the
+expected pixels. Resize and backing-scale changes on the same window get no extra settle frame.
+
 - The Retina receipt requires matching point, backing-pixel, framebuffer, layer and drawable
   geometry, a uniform known-colour capture, and a callback for the exact drawable with positive
-  presented time. It records the first displayed frame, the resize and the separate backing-scale
+  presented time. It records the first measured frame, the resize and the separate backing-scale
   change when the connected displays can produce one.
 - The close receipt identifies a scheduled drawable held by a Metal shared event. For the
   candidate, the first dispose refuses new work and leaves the hidden Cocoa host and its layer
@@ -695,19 +707,20 @@ the window when a connected display has a different backing scale.
 
 For timestamp diagnostics, pass `cpp present-times RECEIPT_DIRECTORY` or use `managed` to compare
 the control. The probe waits for an occlusion-visible window on a screen, then attempts 12 presents
-and records a callback or timeout for each. These options apply only to `present-times`.
+without a settle frame so the first attempt records startup. It records a callback or timeout for
+each attempt. Both providers already start alike, so `--unprimed` is invalid. These options apply
+only to `present-times`.
 
-- `--unprimed` skips the managed control's pre-show present so both providers can start at
-  drawable ID 0. The candidate retains its empty owner boundary to refresh visibility.
-- `--no-capture` skips the swapchain copy request. Compare both providers with `--unprimed --no-capture`
-  first, then repeat with `--unprimed` alone. The candidate can apply the request before acquiring
-  its first drawable. The unprimed control applies it after scheduling that drawable.
+- `--no-capture` skips the swapchain copy request. Compare both providers with this flag, then
+  repeat without it. The candidate's empty owner boundary refreshes visibility and applies any
+  capture request before acquiring its first drawable. The control applies the request after
+  scheduling that drawable.
 - `--validation-off` requires `MTL_DEBUG_LAYER` to be unset. The receipt reports the actual device
-  class. The diagnostic filename includes provider, validation, startup mode and capture request.
+  class. The diagnostic filename includes provider, validation and capture request.
 
 `layerTrace.events` records the layer setters, `nextDrawable` and `presentDrawable:` in order.
-`at` uses the same monotonic seconds as the visibility samples. Frame 0 covers setup and any
-pre-show present, frames 1 to 12 match the attempts, and frame -1 covers close. A setter before
+`at` uses the same monotonic seconds as the visibility samples. Frame 0 covers setup,
+frames 1 to 12 match the attempts, and frame -1 covers close. A setter before
 acquisition carries that frame's drawable ID. A null ID means no drawable was associated with the
 event. `layerTrace.firstAcquire` pairs the first texture's framebuffer-only flag with the model
 and presentation trees sampled just before acquisition. A missing presentation copy is null.

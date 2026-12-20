@@ -34,6 +34,7 @@ sealed class SmokeReceipt(string provider, string scenario)
     public string? BackingTransition { get; set; }
     public CocoaPresentationState? VisibilityGateSample { get; set; }
     public CocoaDrawableState? LastObservedDrawable { get; set; }
+    public List<SettleObservation> Settles { get; } = [];
     public List<FrameObservation> Frames { get; } = [];
     public List<PresentTimeFrame> PresentTimes { get; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -51,7 +52,7 @@ static class Program
         if (!SmokeArguments.TryParse(args, out var options))
         {
             Console.Error.WriteLine("Usage: MetalWindowSmoke cpp|managed retina-resize|in-flight-close|present-times RECEIPT_DIRECTORY");
-            Console.Error.WriteLine("Options for present-times only [--unprimed] [--no-capture] [--validation-off]");
+            Console.Error.WriteLine("Options for present-times only [--no-capture] [--validation-off]");
             return 2;
         }
         if (options.ValidationOff && !options.MatchesValidationSetting(Environment.GetEnvironmentVariable("MTL_DEBUG_LAYER")))

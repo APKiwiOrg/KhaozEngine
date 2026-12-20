@@ -15,7 +15,7 @@ sealed class MetalWindowScenarios(SmokeReceipt receipt, Action<string> checkpoin
         if (window.Witness.Window.Scale <= 1)
             Require(window.Witness.MoveToScale(retina: true), "A Retina display is required for this scenario.");
         window.Until(() => window.Witness.Window.Scale > 1, "move the window onto a Retina display");
-        var initial = Capture(window, "first-visible", new Color(1, 0, 0), "ff0000ff");
+        var initial = FirstCapture(window, "first-visible", new Color(1, 0, 0), "ff0000ff");
 
         checkpoint("resize");
         window.App.Resize(512, 352);
@@ -46,7 +46,7 @@ sealed class MetalWindowScenarios(SmokeReceipt receipt, Action<string> checkpoin
         checkpoint("open-before-close");
         using (var window = new MetalWindow(receipt))
         {
-            Capture(window, "before-close", new Color(1, 0, 0), "ff0000ff");
+            FirstCapture(window, "before-close", new Color(1, 0, 0), "ff0000ff");
             checkpoint("hold-matched-present");
             var held = window.PresentHeld();
             receipt.Close.Add(new { Attempt = "admitted-present", Drawable = held, Host = window.Witness.Window });
@@ -56,7 +56,7 @@ sealed class MetalWindowScenarios(SmokeReceipt receipt, Action<string> checkpoin
         }
         checkpoint("open-after-close");
         using var reopened = new MetalWindow(receipt);
-        Capture(reopened, "after-reopen", new Color(0, 1, 0), "00ff00ff");
+        FirstCapture(reopened, "after-reopen", new Color(0, 1, 0), "00ff00ff");
     }
 
     void CloseCandidate(MetalWindow window, CocoaDrawableState held)
@@ -124,6 +124,13 @@ sealed class MetalWindowScenarios(SmokeReceipt receipt, Action<string> checkpoin
         Require(window.App.IsDisposed && admissionClosed && closed.Visible == 0 && closed.LayerAttached != 0,
             "Control disposal did not stop admission, close the window and leave the view's layer installed.");
         Require(qualified, "The blocking control drain ended without proof of matching drawable retirement under a live Cocoa attachment.");
+    }
+
+    FrameObservation FirstCapture(MetalWindow window, string phase, Color color, string rgba)
+    {
+        checkpoint($"settle-{phase}");
+        receipt.Settles.Add(window.Settle(phase));
+        return Capture(window, phase, color, rgba);
     }
 
     FrameObservation Capture(MetalWindow window, string phase, Color color, string rgba)

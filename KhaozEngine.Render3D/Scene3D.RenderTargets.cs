@@ -114,12 +114,13 @@ namespace KhaozEngine.Render3D
             bool motion = TemporalActive, visibility = Internal.ShadowVisibilityTargets.Requested(motion || _requestLitVisibility, _gd);
             bool motionChanged = _res.MotionAllocated != motion || _res.VisibilityAllocated != visibility;
             _mrtOutputsPending |= sampleChanged || hdrChanged || motionChanged;
-            if (_res.Width != tw || _res.Height != th || _res.Mipped != wantMips || sampleChanged || bloomChanged || hdrChanged
-                || motionChanged)
+            if (!_res.TargetsComplete || _res.Width != tw || _res.Height != th || _res.Mipped != wantMips || sampleChanged
+                || bloomChanged || hdrChanged || motionChanged)
             {
+                // The snapshot ends before the old targets retire, so an allocation refused inside the resize cannot revive it.
+                _transitions.NoteSceneTargets(tw, th, Post.Hdr.Enabled);
                 // Outgoing targets, bindings and pipelines share the scene completion queue.
                 _res.Resize(tw, th, wantMips, samples, bloom, Post.Hdr.Enabled, motion, pings, visibility);
-                _transitions.NoteSceneTargets(_res);
                 if (!_frameResolves) _post.BindTargets(_res, _retired);   // a resolving frame keeps _post on the display targets
             }
             else

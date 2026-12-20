@@ -353,11 +353,17 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
 
 frame_target_key prepared_frame::target_key() const noexcept {
     const bool hdr = (post.flags & KHAOZ_RENDER_POST_HDR) != 0;
-    // Managed Resize replaces scene color even when only the bloom allocation changes.
+    const auto declares = [this](khaoz_render_feature feature) {
+        return ((required_features >> (static_cast<uint32_t>(feature) - 1)) & 1U) != 0;
+    };
+    // The key holds every input that makes managed Resize replace scene color, the attachments native refuses included.
+    const bool motion = declares(KHAOZ_RENDER_FEATURE_TEMPORAL);
     return {.width = static_cast<uint32_t>(view.internal_width),
             .height = static_cast<uint32_t>(view.internal_height),
             .output = {.color = hdr ? gfx::pixel_format::rgba16_float : gfx::pixel_format::rgba8_unorm,
-                       .samples = std::max(1U, quality.sample_count)},
+                       .samples = std::max(1U, quality.sample_count),
+                       .motion = motion,
+                       .lit_visibility = motion || declares(KHAOZ_RENDER_FEATURE_LIT_VISIBILITY)},
             .mip_downsample = (quality.flags & KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE) != 0,
             .bloom = (post.flags & KHAOZ_RENDER_POST_BLOOM) != 0};
 }

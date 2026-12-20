@@ -66,6 +66,9 @@ namespace KhaozEngine.Render3D.Internal
         // Single-sample targets the POST chain samples (also the MRT attachments when SampleCount == 1).
         public IGpuTexture ColorTex = null!;
         internal bool HasResolvedColor { get; set; }
+
+        /// <summary>Whether every target of the last allocation exists. A refused allocation leaves it clear.</summary>
+        internal bool TargetsComplete { get; private set; }
         public IGpuTexture NormalTex = null!;
         public IGpuTexture DepthColorTex = null!;
         public IGpuTexture DepthStencil = null!;   // multisampled under MSAA (never sampled, only depth-tested)
@@ -149,12 +152,14 @@ namespace KhaozEngine.Render3D.Internal
                 throw new ArgumentException(
                     "Temporal rendering is single-sample, so the motion target cannot join a multisampled model target.",
                     nameof(motion));
-            if (w == Width && h == Height && mipped == Mipped && sampleCount == SampleCount
+            if (TargetsComplete && w == Width && h == Height && mipped == Mipped && sampleCount == SampleCount
                 && bloomEnabled == BloomAllocated && hdrColor == HdrColor && motion == MotionAllocated && visibility == VisibilityAllocated)
             {
                 EnsurePings(pings);
                 return;
             }
+            TargetsComplete = false;
+            HasResolvedColor = false;
             DisposeTargets(_retired);
             Create(w, h, mipped, sampleCount, bloomEnabled, hdrColor, motion, pings, visibility);
         }
@@ -255,6 +260,7 @@ namespace KhaozEngine.Render3D.Internal
                 BloomAllocated = false;
                 BloomWidth = 0; BloomHeight = 0;
             }
+            TargetsComplete = true;
         }
 
         // The half-resolution bloom pair, in the colour format and size Create recorded.

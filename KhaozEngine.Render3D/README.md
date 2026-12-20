@@ -86,15 +86,19 @@ internal dimensions at Full quality and a quarter at Reduced, rounded down to at
 Display lines draw over the blit. An active `ScreenTransition` covers the lines and the post image.
 `FrozenCrossfade` captures the previous resolved scene before post on activation, even at zero
 cover. Starting without a resolved source uses black at the same cover. Changing bloom,
-MSAA sample count, mip allocation, internal size or HDR format at activation replaces that
-source. Once captured, the snapshot survives changes to bloom, sample count and mip allocation.
+MSAA sample count, mip allocation, internal size, HDR format or the motion attachment of temporal
+rendering (temporal anti-aliasing or the MotionVectors debug view) at activation replaces that
+source. Once captured, the snapshot survives changes to bloom, sample count, mip allocation and the
+motion attachment.
 A change of internal dimensions or color format invalidates it. Preparing a frame applies these
 rules whether or not the frame is recorded, because the managed renderer replaces its targets while
 preparing. A prepared frame the host drops ends the source or the snapshot as a recorded one does.
 The native renderer follows the same history and keeps its images until a record succeeds. A
 refused target binding leaves the snapshot unbound, and its binding retries at the next prepare or
-record. `ClearScreenTransition` lets a new crossfade capture again without an intervening inactive
-frame.
+record. A scene target allocation refused inside a resize has already ended the capture source and
+a snapshot of another size or format, and the next sizing pass rebuilds the incomplete targets
+before anything binds them. `ClearScreenTransition` lets a new crossfade capture again without an
+intervening inactive frame.
 An unresolved grade key or failed optional grade resource uses ordinary tonemap. Read
 `Scene3D.ColorGradeFailure` for the reported failure. A failed look is retried after a different look
 is requested or grading is bypassed and enabled again.

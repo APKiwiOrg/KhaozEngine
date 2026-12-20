@@ -104,9 +104,11 @@ public sealed class NativeScreenEffectsFaultTests
     }
 
     [NativeRendererFaultTheory]
-    [InlineData(40, 40)]
-    [InlineData(40, 32)]
-    public void RefusedResizeBindingFallsBackOnBothRenderers(int resized, int retried)
+    [InlineData(40, 40, FailNextDescriptorAllocation)]
+    [InlineData(40, 32, FailNextDescriptorAllocation)]
+    [InlineData(40, 40, FailNextImageCreation)]
+    [InlineData(40, 32, FailNextImageCreation)]
+    public void RefusedResizeFallsBackOnBothRenderers(int resized, int retried, byte fault)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var native = Fallback(RendererKind.Native);
@@ -133,7 +135,7 @@ public sealed class NativeScreenEffectsFaultTests
             Assert.Equal(origin, rig.Pixels());
 
             post.RenderWidth = post.RenderHeight = resized;
-            rig.RecordRefused(FailNextDescriptorAllocation);
+            rig.RecordRefused(fault);
             post.RenderWidth = post.RenderHeight = retried;
             rig.Record();
             var pixels = rig.Pixels();

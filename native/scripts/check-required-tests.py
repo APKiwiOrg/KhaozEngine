@@ -131,7 +131,7 @@ P4_EFFECTS_CASES = {
     for change in ("bloom", "msaa", "mips", "bloom_after")
 } | {
     EFFECTS_CLASS + f'DroppedPreparationEndsTheCrossfadeHistory(change: "{change}", droppedBefore: {frame})'
-    for change, frame in (("bloom", 1), ("size", 2))
+    for change, frame in (("bloom", 1), ("motion", 1), ("size", 2))
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -605,8 +605,9 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
-            f"RefusedResizeBindingFallsBackOnBothRenderers(resized: 40, retried: {retried})"
+            f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"
             for retried in (40, 32)
+            for fault in (75, 106)
         ),
         "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
         "RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(requested: 4)",

@@ -143,10 +143,7 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Same(h.Resources.ColorTex, Assert.Single(h.Recorded.TextureCopies).Source);
         }
 
-        /// <summary>
-        /// A snapshot is drawn only while it fits the scene. A resize the snapshot was never rebound for, which a
-        /// refused target binding leaves behind, draws the fallback and copies nothing into the stale image.
-        /// </summary>
+        /// <summary>A snapshot that no longer fits the scene draws the fallback and receives no copy.</summary>
         [Fact]
         public void AResizedSceneDrawsTheFallbackUntilTheSnapshotIsRebound()
         {

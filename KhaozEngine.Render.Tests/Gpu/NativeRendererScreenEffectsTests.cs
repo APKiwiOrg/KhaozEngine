@@ -225,6 +225,7 @@ public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
 
     [NativeRendererCandidateTheory]
     [InlineData("bloom", 1)]
+    [InlineData("motion", 1)]
     [InlineData("size", 2)]
     public void DroppedPreparationEndsTheCrossfadeHistory(string change, int droppedBefore)
     {
@@ -266,6 +267,7 @@ public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
             void Change(bool dropped)
             {
                 if (change == "bloom") post.Bloom.Enabled = dropped;
+                else if (change == "motion") scene.DebugView = dropped ? SceneDebugView.MotionVectors : SceneDebugView.None;
                 else post.RenderWidth = post.RenderHeight = dropped ? 40 : extent;
             }
         }, output, compareGolden: false, frames: 4, compareEveryFrame: true,

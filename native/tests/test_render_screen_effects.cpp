@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
+#include <string_view>
 
 namespace khaoz::render {
 namespace {
@@ -41,16 +43,44 @@ struct effects_packet {
 constexpr uint64_t feature_bit(uint32_t id) { return UINT64_C(1) << (id - 1); }
 
 struct history_packet {
-    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(history_packet), 3};
-    std::array<khaoz_render_packet_block, 3> blocks{{
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(history_packet), 5};
+    std::array<khaoz_render_packet_block, 5> blocks{{
         {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(history_packet, view), sizeof(view), 1, sizeof(view), 0},
         {KHAOZ_RENDER_BLOCK_POST_SETTINGS, offsetof(history_packet, post), sizeof(post), 1, sizeof(post), 0},
+        {KHAOZ_RENDER_BLOCK_QUALITY_SETTINGS, offsetof(history_packet, quality), sizeof(quality), 1, sizeof(quality),
+         0},
+        {KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES, offsetof(history_packet, required), sizeof(required), 1,
+         sizeof(required), 0},
         {KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS, offsetof(history_packet, transition), sizeof(transition), 1,
          sizeof(transition), 0},
     }};
     khaoz_render_frame_view view{};
     khaoz_render_post_settings post{};
+    khaoz_render_quality_settings quality{};
+    khaoz_render_required_features required{};
     khaoz_render_transition_settings transition{};
+};
+
+struct key_input {
+    std::string_view name;
+    void (*change)(history_packet&);
+    bool ends_snapshot;
+};
+
+constexpr std::array key_inputs{
+    key_input{"width", [](history_packet& packet) { packet.view.internal_width = 40; }, true},
+    key_input{"height", [](history_packet& packet) { packet.view.internal_height = 40; }, true},
+    key_input{"color format", [](history_packet& packet) { packet.post.flags |= KHAOZ_RENDER_POST_HDR; }, true},
+    key_input{"sample count", [](history_packet& packet) { packet.quality.sample_count = 4; }, false},
+    key_input{"mip allocation",
+              [](history_packet& packet) { packet.quality.flags |= KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE; }, false},
+    key_input{"bloom allocation", [](history_packet& packet) { packet.post.flags |= KHAOZ_RENDER_POST_BLOOM; }, false},
+    key_input{"motion attachment",
+              [](history_packet& packet) { packet.required.bits |= feature_bit(KHAOZ_RENDER_FEATURE_TEMPORAL); },
+              false},
+    key_input{"lit visibility attachment",
+              [](history_packet& packet) { packet.required.bits |= feature_bit(KHAOZ_RENDER_FEATURE_LIT_VISIBILITY); },
+              false},
 };
 
 struct crossfade_frames {
@@ -130,36 +160,36 @@ TEST_SUITE("RenderPackers") {
     }
 
     TEST_CASE("APreparedTargetChangeEndsTheCrossfadeHistoryWithoutARecord") {
-        crossfade_frames frames;
-        frames.record();
+        for (const auto& input : key_inputs) {
+            const std::string name{input.name};
+            CAPTURE(name);
+            crossfade_frames edge;
+            edge.record();
+            const auto recorded = edge.packet;
+            input.change(edge.packet);
+            edge.prepare();
+            edge.packet = recorded;
+            edge.begin_crossfade();
+            edge.record();
+            CHECK_FALSE(edge.draws_the_origin());
+            CHECK(edge.draws_the_fallback());
+            edge.begin_crossfade();
+            edge.prepare();
+            CHECK(edge.draws_the_origin());
 
-        SUBCASE("A dropped target change before the rising edge") {
-            frames.packet.post.flags = KHAOZ_RENDER_POST_BLOOM;
-            frames.prepare();
-            frames.packet.post.flags = 0;
-            frames.begin_crossfade();
-            frames.record();
-            CHECK_FALSE(frames.draws_the_origin());
-            CHECK(frames.draws_the_fallback());
-
-            frames.begin_crossfade();
-            frames.prepare();
-            CHECK(frames.draws_the_origin());
-        }
-
-        SUBCASE("A dropped resize during the crossfade") {
-            frames.begin_crossfade();
-            frames.record();
-            frames.prepare();
-            frames.prepare();
-            CHECK(frames.draws_the_origin());
-
-            frames.packet.view.internal_width = 40;
-            frames.prepare();
-            frames.packet.view.internal_width = 32;
-            frames.prepare();
-            CHECK_FALSE(frames.draws_the_origin());
-            CHECK(frames.draws_the_fallback());
+            crossfade_frames held;
+            held.record();
+            held.begin_crossfade();
+            held.record();
+            held.prepare();
+            CHECK(held.draws_the_origin());
+            const auto captured = held.packet;
+            input.change(held.packet);
+            held.prepare();
+            held.packet = captured;
+            held.prepare();
+            CHECK(held.draws_the_origin() != input.ends_snapshot);
+            CHECK(held.draws_the_fallback() == input.ends_snapshot);
         }
     }
 }

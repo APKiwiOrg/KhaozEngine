@@ -79,16 +79,18 @@ namespace KhaozEngine.Render3D.Rendering
                 Outputs = outputs,
             });
 
-        static GpuPixelFormat ColorFormat(RenderResources res) =>
-            res.HdrColor ? GpuPixelFormat.R16G16B16A16Float : GpuPixelFormat.R8G8B8A8UNorm;
+        static GpuPixelFormat ColorFormat(bool hdr) =>
+            hdr ? GpuPixelFormat.R16G16B16A16Float : GpuPixelFormat.R8G8B8A8UNorm;
 
-        bool Fits(RenderResources res) =>
-            _frozen != null && _w == res.Width && _h == res.Height && _frozenFmt == ColorFormat(res);
+        bool Fits(int width, int height, bool hdr) =>
+            _frozen != null && _w == width && _h == height && _frozenFmt == ColorFormat(hdr);
 
-        /// <summary>End a captured snapshot once the scene has another size or color format.</summary>
-        public void NoteSceneTargets(RenderResources res)
+        bool Fits(RenderResources res) => Fits(res.Width, res.Height, res.HdrColor);
+
+        /// <summary>End a captured snapshot before the scene targets are replaced at another size or color format.</summary>
+        public void NoteSceneTargets(int width, int height, bool hdr)
         {
-            if (!Fits(res)) _previous.Valid = false;
+            if (!Fits(width, height, hdr)) _previous.Valid = false;
         }
 
         /// <summary>Keep an existing snapshot while its dimensions and color format still match the scene.</summary>
@@ -96,7 +98,7 @@ namespace KhaozEngine.Render3D.Rendering
         {
             if (Fits(res)) return;
             _previous.Valid = false;
-            var colorFmt = ColorFormat(res);
+            var colorFmt = ColorFormat(res.HdrColor);
             var frozen = _gd.Factory.CreateTexture(new GpuTextureDescription((uint)res.Width, (uint)res.Height,
                 colorFmt, GpuTextureUsage.Sampled | GpuTextureUsage.RenderTarget, 1, 1, 1));
             IGpuResourceSet crossSet;

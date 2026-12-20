@@ -864,17 +864,27 @@ packs the 192-byte field uniform with the display matrix, frame time and clear r
 and uploads one instance stream. The field pass clears RG16F to zero and blends additively
 against resolved scene depth. Full uses divisor 2 and Reduced uses 4. Divide each internal extent
 by the divisor with integer truncation and clamp to at least one texel. The field is a named
-pass target. A divisor change replaces it and an empty queue releases it, each with its framebuffer
-and both accumulation and apply sets, in the record's copy of the target cache. Only a successful
-record publishes that copy. Applying the field counts as the first ping write, including for edge
-and blit flips.
+pass target keyed by its texture description. A quality change that yields another extent replaces
+the field together with the framebuffer and apply set built over it, and keeps the accumulation
+set, which binds only the frame uniform, resolved depth and the point sampler. A quality change
+that clamps to the same extent reuses the field, since every frame clears it and uploads its
+divisor. The managed renderer reallocates on every divisor change, so the two differ there in
+allocation count and never in pixels. An empty queue releases the field, its framebuffer and both
+sets. These changes happen in the record's copy of the target cache, and only a successful record
+publishes that copy. Applying the field counts as the first ping write, including for edge and
+blit flips.
 
 Transition settings (kind 8) carry active state, style, cover, reset generation and RGBA.
 An explicit Transition requirement needs active settings and a supported style. A rising
 FrozenCrossfade copies mip zero of the previous resolved color into a single-mip texture
 before the opaque clear. A changed reset generation starts a fresh capture. A new capture
-requires that every packet prepared since the last successful record kept its target key. Changing
-bloom, sample count or mip allocation replaces the source even at the same dimensions and format.
+requires that every packet prepared since the last successful record kept its target key. The key
+holds the internal size, color format, sample count, mip allocation, bloom allocation and the
+motion and lit visibility attachments that the Temporal and LitVisibility declarations request,
+which are the inputs that make the managed renderer replace scene color. A packet that declares an
+unported attachment still refuses at record, after its prepare has ended the source. Changing
+bloom, sample count, mip allocation or an attachment replaces the source even at the same
+dimensions and format.
 An existing snapshot needs every packet prepared since its capture to keep the internal size and
 color format. Both rules follow each prepared packet, recorded or not, because the managed renderer
 replaces its targets while preparing. The images follow successful records only, so a dropped

@@ -13,6 +13,7 @@
 #include <cstring>
 #include <ostream>
 #include <type_traits>
+#include <utility>
 
 namespace {
 using namespace khaoz::worlddata;
@@ -75,6 +76,26 @@ struct format_fixture {
     }
 };
 
+uint8_t* format_storage(void* value) { return static_cast<uint8_t*>(value); }
+
+template <class B, class C, class Copy>
+void check_copy_aliases(B& buffers, C& counts, khaoz_tiles_refusal& refusal, Copy copy) {
+    for (bool first : {true, false}) {
+        for (bool overlap_counts : {true, false}) {
+            CAPTURE(first);
+            CAPTURE(overlap_counts);
+            counts.lineage = 0xa500;
+            refusal.family = 0x5a;
+            auto* span = overlap_counts ? format_storage(&counts.lineage) + 1 : &refusal.family;
+            buffers = first ? B{span, nullptr, 1, 0} : B{nullptr, span, 0, 1};
+            CHECK(copy() == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(counts.lineage == (overlap_counts ? 0xa500U : 0U));
+            CHECK(refusal.family == (overlap_counts ? 0 : 0x5a));
+        }
+    }
+    buffers = {};
+}
+
 TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_suite("tiles_format")) {
     OwnedWorldDocument doc;
     const auto verify = [&](auto submit) {
@@ -133,9 +154,32 @@ TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_su
                                                 2,
                                                 1,
                                                 0};
-        verify_input(source, [&](auto input, auto info, auto error) {
-            return khaoz_tiles_load_catalog_source(file.owner.token, 0, input, info, error);
-        });
+        SUBCASE("descriptor") {
+            verify_input(source, [&](auto input, auto info, auto error) {
+                return khaoz_tiles_load_catalog_source(file.owner.token, 0, input, info, error);
+            });
+        }
+        SUBCASE("file name in publication") {
+            auto aliased = source;
+            file.info.lineage = 's';
+            file.error.present = 77;
+            aliased.name = format_storage(&file.info.lineage);
+            CHECK(khaoz_tiles_load_catalog_source(file.owner.token, 0, &aliased, &file.info, &file.error) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(file.info.lineage == 's');
+            CHECK(file.error.present == 0);
+        }
+        SUBCASE("json in refusal") {
+            auto aliased = source;
+            std::memcpy(&file.error.reason, "{}", 2);
+            aliased.bytes = format_storage(&file.error.reason);
+            CHECK(khaoz_tiles_load_catalog_source(file.owner.token, 0, &aliased, &file.info, &file.error) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(std::memcmp(&file.error.reason, "{}", 2) == 0);
+            CHECK(file.info.lineage == 0);
+            if (file.error.detail)
+                REQUIRE(khaoz_tiles_release_refusal(std::exchange(file.error.detail, 0)) == KHAOZ_OK);
+        }
         REQUIRE(khaoz_tiles_load_catalog_source(file.owner.token, 0, &source, &file.info, &file.error) == KHAOZ_OK);
         CHECK(file.error.family == KHAOZ_TILES_FAMILY_ADMISSION);
         CHECK(file.error.reason == KHAOZ_TILES_CATALOG_NOT_BUILDING);
@@ -150,6 +194,38 @@ TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_su
             return khaoz_tiles_apply_patch(doc.token, desc, info, error);
         });
         verify([&](auto info, auto error) { return khaoz_tiles_apply_patch(doc.token, &patch, info, error); });
+    }
+    SUBCASE("original file spans") {
+        const auto check = [](auto input, auto submit) {
+            khaoz_tiles_publication_info info{};
+            khaoz_tiles_refusal refusal{};
+            info.lineage = 'w';
+            refusal.present = 55;
+            input.path = format_storage(&info.lineage);
+            input.path_bytes = 1;
+            CHECK(submit(&input, &info, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(info.lineage == 'w');
+            CHECK(refusal.present == 0);
+            input.path = format_bytes("w");
+            input.bytes = &refusal.family;
+            input.count = 1;
+            refusal.family = 37;
+            info.lineage = 47;
+            CHECK(submit(&input, &info, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.family == 37);
+            CHECK(info.lineage == 0);
+        };
+        khaoz_tiles_manifest_desc manifest_input{};
+        manifest_input.byte_size = static_cast<uint32_t>(sizeof(manifest_input));
+        manifest_input.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        check(manifest_input,
+              [](auto input, auto info, auto refusal) { return khaoz_tiles_read_manifest(0, input, info, refusal); });
+        khaoz_tiles_region_input region_input{};
+        region_input.byte_size = static_cast<uint32_t>(sizeof(region_input));
+        region_input.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        check(region_input, [](auto input, auto info, auto refusal) {
+            return khaoz_tiles_read_original_region(0, input, info, refusal);
+        });
     }
     SUBCASE("manifest") {
         constexpr std::string_view json = R"({"formatVersion":1,"id":"world"})";
@@ -191,6 +267,7 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
                 khaoz_tiles_manifest_counts counts{};
                 khaoz_tiles_manifest_buffers buffer{};
                 const auto copy = [&] { return khaoz_tiles_copy_manifest(lease.token, &buffer, &counts, &file.error); };
+                check_copy_aliases(buffer, counts, file.error, copy);
                 REQUIRE(copy() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
                 REQUIRE(counts.loaded_required == 3);
                 std::vector<uint8_t> rows(counts.rows_required, 77), flags(counts.loaded_required, 77);
@@ -218,6 +295,7 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
                 const auto copy = [&] {
                     return khaoz_tiles_read_region(lease.token, {-1, 0}, &buffer, &counts, &file.error);
                 };
+                check_copy_aliases(buffer, counts, file.error, copy);
                 REQUIRE(copy() == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
                 REQUIRE(counts.hash_required == 64);
                 std::vector<uint8_t> rows(counts.rows_required, 77), hash(64, 77);
@@ -572,6 +650,7 @@ TEST_CASE("CatalogLeasesKeepPrefixAndCompleteSelectionsThroughFailureAndRestart"
     ++context.expected_lineage;
     denied(completed, KHAOZ_TILES_WRONG_LINEAGE);
     --context.expected_lineage;
+    check_copy_aliases(buffers, counts, refusal, [&] { return copy(completed); });
     REQUIRE(copy(completed) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
     REQUIRE(counts.materials_required > 0);
     REQUIRE(counts.archetypes_required > 0);
@@ -605,6 +684,20 @@ TEST_CASE("CatalogLeasesKeepPrefixAndCompleteSelectionsThroughFailureAndRestart"
     CHECK(counts.archetypes_written == exact.archetype_capacity);
     CHECK(counts.lineage == context.expected_lineage);
     CHECK(counts.binding == context.expected_binding);
+    trace::row_reader frame(std::as_bytes(std::span(rows)));
+    const auto fields = frame.word();
+    size_t split = 0;
+    for (uint32_t ordinal = 0; ordinal < fields; ++ordinal) {
+        const auto offset = rows.size() - frame.remaining().size();
+        if (trace::read_field(frame, 0, ordinal).id == 29) {
+            split = offset;
+            break;
+        }
+    }
+    REQUIRE(split != 0);
+    CHECK(counts.materials_written == split);
+    trace::row_reader archetypes(std::as_bytes(std::span(buffers.archetypes, counts.archetypes_written)));
+    CHECK(archetypes.word() == 29);
     catalog_block decoded;
     REQUIRE(decode_catalog_rows(rows, decoded));
     REQUIRE(decoded.rows().materials.size() == 1);

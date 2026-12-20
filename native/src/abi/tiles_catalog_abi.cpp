@@ -1,8 +1,10 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_outputs.hpp"
-#include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
+#include "worldstore_document.hpp"
+
+#include <utility>
 
 namespace {
 using namespace khaoz::worlddata;
@@ -13,11 +15,13 @@ khaoz_status update(khaoz_worldstore_token token, khaoz_tiles_publication_info* 
                     Operation operation) {
     if (!clear_outputs(info, refusal))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    std::shared_ptr<document> owner;
+    std::shared_ptr<registered_document> owner;
     if (const auto status = acquire_document(token, owner); status != KHAOZ_OK)
         return status;
     refusal_detail error;
-    const auto status = operation(catalog_request{*owner, token, *info, error});
+    const auto status = operation(catalog_request{owner->data, token, *info, error, owner->catalog_active});
+    if (status == KHAOZ_OK)
+        owner->catalog_active = info->selection == KHAOZ_TILES_BUILDING;
     return input_result(status, error, *refusal);
 }
 } // namespace
@@ -39,25 +43,19 @@ khaoz_status KHAOZ_CALL khaoz_tiles_load_catalog_source(khaoz_worldstore_token t
                                                         khaoz_tiles_refusal* refusal) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
-        const bool valid = clear_outputs(info, refusal, {output_range(source)});
-        std::shared_ptr<document> owner;
+        const bool valid = clear_source_outputs(source, info, refusal);
+        std::shared_ptr<registered_document> owner;
         const auto acquired = acquire_document(token, owner);
         if (acquired != KHAOZ_OK)
             return valid ? acquired : KHAOZ_ERROR_INVALID_ARGUMENT;
-        if (!valid) {
-            abort_catalog(*owner, token);
+        // Consume permission before any fallible work. Even an allocation failure must require a new begin.
+        const bool active = std::exchange(owner->catalog_active, false);
+        if (!valid)
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        }
         refusal_detail error;
-        khaoz_status status{};
-        try {
-            status = append_catalog({*owner, token, *info, error}, scope, ordinal, source);
-        } catch (...) {
-            abort_catalog(*owner, token);
-            throw;
-        }
-        if (status != KHAOZ_OK)
-            abort_catalog(*owner, token);
+        const auto status = append_catalog({owner->data, token, *info, error, active}, scope, ordinal, source);
+        if (status == KHAOZ_OK)
+            owner->catalog_active = true;
         return input_result(status, error, *refusal);
     });
 }
@@ -73,22 +71,10 @@ khaoz_status KHAOZ_CALL khaoz_tiles_copy_catalog(khaoz_worldstore_token token, c
                                                  khaoz_tiles_catalog_counts* counts, khaoz_tiles_refusal* refusal) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
-        if (!clear_outputs(counts, refusal, {output_range(context), output_range(buffers)}) ||
-            !valid_span(context, 1) || context->byte_size != sizeof(*context) || !valid_span(buffers, 1))
+        if (!clear_copy_outputs(buffers, counts, refusal, context) || !sized_descriptor(context))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         if (context->abi_version != KHAOZ_NATIVE_ABI_VERSION)
             return KHAOZ_ERROR_UNSUPPORTED;
-        const auto valid = [&](const uint8_t* ptr, uint32_t capacity) {
-            const output_range range(ptr, capacity);
-            return valid_span(ptr, capacity) && !range.intersects(output_range(context)) &&
-                   !range.intersects(output_range(buffers)) && !range.intersects(output_range(counts)) &&
-                   !range.intersects(output_range(refusal));
-        };
-        if (!valid(buffers->materials, buffers->material_capacity) ||
-            !valid(buffers->archetypes, buffers->archetype_capacity) ||
-            output_range(buffers->materials, buffers->material_capacity)
-                .intersects(output_range(buffers->archetypes, buffers->archetype_capacity)))
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
         std::shared_ptr<const version> snapshot;
         if (const auto status = acquire_leased_version(token, snapshot); status != KHAOZ_OK)
             return status;

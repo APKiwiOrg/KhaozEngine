@@ -22,7 +22,7 @@ const admission* inspect(const catalog_request& request, const version& current,
         request.error.admission_reason = KHAOZ_TILES_WRONG_FAMILY;
     else if (state->lineage != request.lineage)
         request.error.admission_reason = KHAOZ_TILES_WRONG_LINEAGE;
-    else if (!starting && (state->selection != KHAOZ_TILES_BUILDING || !state->attempt))
+    else if (!starting && (!request.active || state->selection != KHAOZ_TILES_BUILDING || !state->attempt))
         request.error.admission_reason = KHAOZ_TILES_CATALOG_NOT_BUILDING;
     else
         return state;
@@ -87,16 +87,6 @@ khaoz_status append_catalog(const catalog_request& request, const fp::FpScope& s
     next.attempt = catalog_attempt{attempt.count, ordinal + 1};
     request.info = publish_catalog(request.owner, *current, std::move(next), std::move(merged));
     return KHAOZ_OK;
-}
-
-void abort_catalog(document& owner, uint64_t lineage) {
-    const auto current = owner.lease_current();
-    const auto* old = admission_of(*current);
-    if (!old || old->family != family::tiles || old->lineage != lineage || !old->attempt)
-        return;
-    auto failed = *old;
-    failed.attempt.reset();
-    (void)publish_catalog(owner, *current, std::move(failed), std::nullopt);
 }
 
 khaoz_status finish_catalog(const catalog_request& request) {

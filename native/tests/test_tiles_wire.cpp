@@ -76,17 +76,35 @@ TEST_SUITE("tiles_wire") {
         REQUIRE(khaoz_tiles_hash_bytes(&input, &digest) == KHAOZ_OK);
         REQUIRE_FALSE(std::ranges::equal(digest.bytes, khaoz_tiles_digest256{}.bytes));
 
-        auto status = KHAOZ_ERROR_INVALID_ARGUMENT;
-        SUBCASE("descriptor size") { --input.byte_size; }
-        SUBCASE("descriptor version") {
-            --input.abi_version;
-            status = KHAOZ_ERROR_UNSUPPORTED;
+        SUBCASE("digest overlaps source bytes") {
+            const auto before = digest.bytes[17];
+            input.bytes = digest.bytes + 17;
+            input.count = 1;
+            CHECK(khaoz_tiles_hash_bytes(&input, &digest) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(digest.bytes[17] == before);
         }
-        SUBCASE("descriptor reserved bits") { input.reserved = 1; }
-        SUBCASE("missing nonempty bytes") { input.count = 1; }
+        SUBCASE("digest overlaps descriptor") {
+            alignas(khaoz_tiles_byte_view) std::array<std::byte, sizeof(digest)> storage{};
+            std::memcpy(storage.data(), &input, sizeof(input));
+            const auto before = storage;
+            void* data = storage.data();
+            CHECK(khaoz_tiles_hash_bytes(static_cast<khaoz_tiles_byte_view*>(data),
+                                         static_cast<khaoz_tiles_digest256*>(data)) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(storage == before);
+        }
+        SUBCASE("disjoint invalid descriptor") {
+            auto status = KHAOZ_ERROR_INVALID_ARGUMENT;
+            SUBCASE("descriptor size") { --input.byte_size; }
+            SUBCASE("descriptor version") {
+                --input.abi_version;
+                status = KHAOZ_ERROR_UNSUPPORTED;
+            }
+            SUBCASE("descriptor reserved bits") { input.reserved = 1; }
+            SUBCASE("missing nonempty bytes") { input.count = 1; }
 
-        CHECK(khaoz_tiles_hash_bytes(&input, &digest) == status);
-        CHECK(std::ranges::equal(digest.bytes, khaoz_tiles_digest256{}.bytes));
+            CHECK(khaoz_tiles_hash_bytes(&input, &digest) == status);
+            CHECK(std::ranges::equal(digest.bytes, khaoz_tiles_digest256{}.bytes));
+        }
     }
 
     TEST_CASE("OwnedDetailIsAtomicAcrossSizingFillAndRelease") {
@@ -136,7 +154,13 @@ TEST_SUITE("tiles_wire") {
 
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): The byte span aliases the output word.
         auto* aliased = reinterpret_cast<uint8_t*>(&required);
-        CHECK(khaoz_tiles_read_refusal(detail, aliased, sizeof(required), &required) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        required = 0xa5a5a5a5U;
+        CHECK(khaoz_tiles_read_refusal(detail, aliased, static_cast<uint32_t>(sizeof(required)), &required) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(required == 0xa5a5a5a5U);
+        CHECK(khaoz_tiles_read_refusal(detail, aliased + 1, 1, &required) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(required == 0xa5a5a5a5U);
+        CHECK(khaoz_tiles_read_refusal(detail, nullptr, 1, &required) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(required == 0);
 
         const auto wrong_kind = detail ^ (uint64_t{1} << 36u);

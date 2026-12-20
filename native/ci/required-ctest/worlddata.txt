@@ -18,6 +18,7 @@ worlddata.TilesMetadata
 worlddata.TilesRegions
 worlddata.TilesSchema
 worlddata.TilesCatalog
+worlddata.TilesCatalogFailure
 worlddata.TilesLive
 worlddata.TilesPatch
 worlddata.TilesFormat

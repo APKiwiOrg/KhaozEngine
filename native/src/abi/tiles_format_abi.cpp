@@ -181,8 +181,7 @@ std::string_view view(const void* data, uint32_t size) {
 template <class Input, class Read>
 khaoz_status read_file(khaoz_worldstore_token token, const Input* input, khaoz_tiles_publication_info* info,
                        khaoz_tiles_refusal* refusal, Read read) {
-    if (!clear_outputs(info, refusal, {output_range(input)}) || !valid_span(input, 1) ||
-        input->byte_size != sizeof(Input))
+    if (!clear_source_outputs(input, info, refusal))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (input->abi_version != KHAOZ_NATIVE_ABI_VERSION)
         return KHAOZ_ERROR_UNSUPPORTED;
@@ -201,23 +200,7 @@ khaoz_status read_file(khaoz_worldstore_token token, const Input* input, khaoz_t
 
 template <class B, class C, class Copy>
 khaoz_status read_copy(khaoz_worldstore_token token, B* buffers, C* counts, khaoz_tiles_refusal* refusal, Copy copy) {
-    if (!clear_outputs(counts, refusal, {output_range(buffers)}) || !valid_span(buffers, 1))
-        return KHAOZ_ERROR_INVALID_ARGUMENT;
-    const auto valid = [&](uint8_t* ptr, uint32_t capacity) {
-        const output_range span(ptr, capacity);
-        return valid_span(ptr, capacity) && !span.intersects(output_range(counts)) &&
-               !span.intersects(output_range(refusal)) && !span.intersects(output_range(buffers));
-    };
-    const auto within = [&](uint8_t* ptr, uint32_t capacity) {
-        return valid(ptr, capacity) &&
-               !output_range(ptr, capacity).intersects(output_range(buffers->rows, buffers->row_capacity));
-    };
-    if (!valid(buffers->rows, buffers->row_capacity))
-        return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if constexpr (std::is_same_v<B, khaoz_tiles_manifest_buffers>) {
-        if (!within(buffers->loaded, buffers->loaded_capacity))
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-    } else if (!within(buffers->hash, buffers->hash_capacity))
+    if (!clear_copy_outputs(buffers, counts, refusal))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     std::shared_ptr<const version> snapshot;
     if (auto status = acquire_leased_version(token, snapshot); status != KHAOZ_OK)

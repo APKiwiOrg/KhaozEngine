@@ -604,7 +604,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_identity(khaoz_worldstore_tok
                                                             khaoz_tiles_digest256* digest,
                                                             khaoz_tiles_refusal* refusal);
 
-/* Hashes exactly count bytes of borrowed input. The digest is cleared on a transport error. */
+/* Hashes exactly count bytes of borrowed input. A disjoint digest is cleared on a transport error. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_hash_bytes(const khaoz_tiles_byte_view* input,
                                                          khaoz_tiles_digest256* digest);
 

@@ -166,7 +166,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesCatalog 2 --test-suite=tiles_catalog)
     khaoz_add_doctest(worlddata.TilesLive 2 --test-suite=tiles_live)
     khaoz_add_doctest(worlddata.TilesIdentity 5 --test-suite=tiles_identity)
-    khaoz_add_doctest(worlddata.TilesPatch 6 --test-suite=tiles_patch)
+    khaoz_add_doctest(worlddata.TilesPatch 7 --test-suite=tiles_patch)
     khaoz_add_doctest(worlddata.TilesFormat 6 --test-suite=tiles_format)
     set_tests_properties(worlddata.TilesIdentity worlddata.TilesFormat worlddata.TilesPatch worlddata.TilesLive worlddata.TilesCatalog worlddata.TilesManifest worlddata.TilesMetadata worlddata.TilesRegions worlddata.TilesSchema
                          PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -219,6 +219,17 @@ if(BUILD_TESTING)
         -P "${PROJECT_SOURCE_DIR}/tests/check-terrain-trace.cmake")
     set_tests_properties(worlddata.TerrainTrace PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
+    add_executable(khaoz_native_tiles_catalog_failure_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog_failure.cpp")
+    target_include_directories(khaoz_native_tiles_catalog_failure_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_tiles_catalog_failure_tests PRIVATE
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+    target_compile_options(khaoz_native_tiles_catalog_failure_tests PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_tiles_catalog_failure_tests PRIVATE /EHsc)
+    endif()
+    khaoz_add_doctest(worlddata.TilesCatalogFailure 1 TARGET khaoz_native_tiles_catalog_failure_tests
+        --test-suite=tiles_catalog_failure)
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

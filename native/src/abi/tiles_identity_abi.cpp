@@ -21,9 +21,9 @@ khaoz_status KHAOZ_CALL khaoz_tiles_set_canonical(khaoz_worldstore_token token, 
                                                   khaoz_tiles_refusal* refusal) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
-        const bool sized = valid_span(desc, 1) && desc->byte_size == sizeof(*desc);
+        const bool sized = sized_descriptor(desc);
         const auto payload = sized ? output_range(desc->canonical.bytes, desc->canonical.count) : output_range(desc, 0);
-        if (!clear_refusal(refusal, {output_range(desc), payload}) || !sized)
+        if (!clear_output(refusal, {output_range(desc), payload}) || !sized)
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         if (desc->abi_version != KHAOZ_NATIVE_ABI_VERSION)
             return KHAOZ_ERROR_UNSUPPORTED;

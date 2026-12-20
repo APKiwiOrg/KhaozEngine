@@ -1,7 +1,6 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
-#include "worlddata/store/document.hpp"
-#include "worlddata/store/document_registry.hpp"
+#include "worldstore_document.hpp"
 #include "worldstore_tokens.hpp"
 
 #include <limits>
@@ -16,7 +15,7 @@ struct leased_version {
 };
 
 auto& documents() {
-    static token_table<document, token_kind::document> table;
+    static token_table<registered_document, token_kind::document> table;
     return table;
 }
 
@@ -33,8 +32,17 @@ static_assert(static_cast<uint8_t>(change_cause::residency) == KHAOZ_WORLDSTORE_
 
 } // namespace
 
-khaoz_status khaoz::worlddata::acquire_document(khaoz_worldstore_token token, std::shared_ptr<document>& value) {
+khaoz_status khaoz::worlddata::acquire_document(khaoz_worldstore_token token,
+                                                std::shared_ptr<registered_document>& value) {
     return documents().acquire(token, value);
+}
+
+khaoz_status khaoz::worlddata::acquire_document(khaoz_worldstore_token token, std::shared_ptr<document>& value) {
+    std::shared_ptr<registered_document> owner;
+    if (const auto status = acquire_document(token, owner); status != KHAOZ_OK)
+        return status;
+    value = std::shared_ptr<document>(owner, &owner->data);
+    return KHAOZ_OK;
 }
 
 khaoz_status khaoz::worlddata::acquire_leased_version(khaoz_worldstore_token token,
@@ -56,7 +64,7 @@ khaoz_status KHAOZ_CALL khaoz_worldstore_create_document(const khaoz_worldstore_
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (desc->abi_version != KHAOZ_NATIVE_ABI_VERSION)
         return KHAOZ_ERROR_UNSUPPORTED;
-    return khaoz::abi::guard([&] { return documents().insert(std::make_shared<document>(), *token); });
+    return khaoz::abi::guard([&] { return documents().insert(std::make_shared<registered_document>(), *token); });
 }
 
 khaoz_status KHAOZ_CALL khaoz_worldstore_destroy_document(khaoz_worldstore_token token) {

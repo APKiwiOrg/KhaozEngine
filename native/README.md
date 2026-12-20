@@ -1402,9 +1402,13 @@ Catalog loading is a separate request. `khaoz_tiles_begin_catalog` declares the 
 and publishes a building selection with binding zero. `khaoz_tiles_load_catalog_source` takes
 exactly the next zero-based ordinal. The managed caller reads each file with `File.ReadAllText`
 and sends UTF-8 of the decoded text, preserving BOM detection and replacement characters.
-It waits for validation and merge before opening the next file. An append failure requires
-a new begin. A premature finish leaves the prefix incomplete. Only `khaoz_tiles_finish_catalog`
-at the declared count publishes a complete selection and fresh binding, even for zero files.
+It waits for validation and merge before opening the next file. The single writer consumes
+permission to append or finish on the live document token before attempting an append.
+Only a successful append restores it. Any append failure, including overlapping storage or an
+allocation failure, requires a new begin. Invalidation needs no allocation or publication
+and leaves leased versions unchanged. A premature finish leaves the prefix incomplete.
+Only `khaoz_tiles_finish_catalog` at the declared count publishes a complete selection and
+fresh binding, even for zero files.
 A live patch cannot take over a building selection.
 
 `khaoz_tiles_copy_catalog` checks lineage and binding on the supplied lease. A retained
@@ -1450,12 +1454,13 @@ managed capture. The reader checks the keys, presence and raw code units against
 lease. A null hash reports the region before hashing. Catalog identity needs the
 exact completed selection and an empty hash span. Combined identity checks both
 requirements. The scheme spells nonfinite numbers independently of the JSON writer.
-Both exports reject output overlap with nested input spans before writing.
 
-The patch, admission, original-input and copy exports check their descriptor and output
-records for shared storage before writing. Each valid output record that overlaps no other
-argument is cleared. Overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT` and leaves the shared
-storage unwritten.
+Every tiles export checks each output against the other outputs and all input storage
+before writing. This includes descriptors, read contexts, arrays and nested spans such as
+file names, source bytes, patch rows, canonical bytes and hash text. Destination buffers
+must also be disjoint from one another. An overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT`
+and leaves the shared storage untouched. Disjoint valid output records are still cleared,
+including counts, digests and refusals.
 
 Input failures without a world reason use `khaoz_tiles_input_failure` in the input contract
 family. An inner cause is one length-prefixed row containing a byte for JSON (1), foliage (2),

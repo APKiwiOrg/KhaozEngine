@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cfenv>
+#include <cstring>
 #include <ostream>
 
 namespace {
@@ -390,6 +391,51 @@ TEST_CASE("OtherFamilyCannotPublishOrReadTiles" * doctest::test_suite("tiles_pat
     CHECK(fixture.owner->lease_current()->generation() == other->generation());
 }
 
+TEST_CASE("PatchOutputsRespectEveryRowAndCanonicalSpan" * doctest::test_suite("tiles_patch")) {
+    patch_fixture fixture;
+    auto& desc = fixture.desc;
+    khaoz_tiles_publication_info publication{};
+    khaoz_tiles_refusal refusal{};
+    publication.lineage = 0x52;
+    refusal.present = 0x73;
+    const auto apply = [&](auto* info) { return khaoz_tiles_apply_patch(0, &desc, info, &refusal); };
+    SUBCASE("region array") {
+        alignas(khaoz_tiles_patch_region) std::array<std::byte, sizeof(fixture.rows)> storage{};
+        std::memcpy(storage.data(), fixture.rows.data(), storage.size());
+        const auto before = storage;
+        void* data = storage.data();
+        desc.regions = static_cast<khaoz_tiles_patch_region*>(data);
+        CHECK(apply(static_cast<khaoz_tiles_publication_info*>(data)) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(storage == before);
+        CHECK(refusal.present == 0);
+    }
+    SUBCASE("refusal overlaps input") {
+        SUBCASE("header") {
+            desc.header = &refusal.present;
+            desc.header_bytes = 1;
+        }
+        SUBCASE("catalog") {
+            desc.catalog = &refusal.present;
+            desc.catalog_bytes = 1;
+        }
+        SUBCASE("last region") {
+            fixture.rows.back().rows = &refusal.present;
+            fixture.rows.back().row_bytes = 1;
+        }
+        CHECK(apply(&publication) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(publication.lineage == 0);
+        CHECK(refusal.present == 0x73);
+    }
+    SUBCASE("last canonical") {
+        void* data = &publication.lineage;
+        fixture.rows.back().canonical = static_cast<const uint8_t*>(data);
+        fixture.rows.back().canonical_bytes = 1;
+        CHECK(apply(&publication) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(publication.lineage == 0x52);
+        CHECK(refusal.present == 0);
+    }
+}
+
 TEST_CASE("PatchAndLeaseBoundariesRestoreHostileControlsAndClearFailures" * doctest::test_suite("tiles_patch")) {
     khaoz::test::OwnedWorldDocument doc;
     patch_fixture fixture;
@@ -431,6 +477,12 @@ TEST_CASE("PatchAndLeaseBoundariesRestoreHostileControlsAndClearFailures" * doct
     REQUIRE(khaoz_tiles_check_admission(lease.token, &req, &result, &refusal) == KHAOZ_OK);
     check(flags);
     CHECK(result.admitted == 1);
+    void* context_storage = &req.context;
+    refusal.present = 0x52;
+    CHECK(khaoz_tiles_check_admission(lease.token, &req, static_cast<khaoz_tiles_admission_result*>(context_storage),
+                                      &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK(req.context.expected_lineage == doc.token);
+    CHECK(refusal.present == 0);
     --req.context.abi_version;
     flags = khaoz::test::seed_fp_exceptions();
     CHECK(khaoz_tiles_check_admission(lease.token, &req, &result, &refusal) == KHAOZ_ERROR_UNSUPPORTED);

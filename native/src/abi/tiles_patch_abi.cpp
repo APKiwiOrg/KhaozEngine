@@ -10,9 +10,24 @@ using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
 
 template <class T> khaoz_status descriptor(const T* input) {
-    if (!valid_span(input, 1) || input->byte_size != sizeof(T))
+    if (!sized_descriptor(input))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return input->abi_version == KHAOZ_NATIVE_ABI_VERSION ? KHAOZ_OK : KHAOZ_ERROR_UNSUPPORTED;
+}
+
+bool overlaps_patch(output_range output, const khaoz_tiles_patch_desc* desc) noexcept {
+    if (output.intersects(output_range(desc)))
+        return true;
+    if (!sized_descriptor(desc))
+        return false;
+    const output_range regions(desc->regions, desc->region_count);
+    if (output.intersects(output_range(desc->header, desc->header_bytes)) ||
+        output.intersects(output_range(desc->catalog, desc->catalog_bytes)) || output.intersects(regions))
+        return true;
+    return regions.valid && std::ranges::any_of(std::span(desc->regions, desc->region_count), [&](const auto& row) {
+               return output.intersects(output_range(row.rows, row.row_bytes)) ||
+                      output.intersects(output_range(row.canonical, row.canonical_bytes));
+           });
 }
 
 khaoz_tiles_refusal admission_failure(khaoz_tiles_admission_reason reason) {
@@ -47,7 +62,7 @@ khaoz_status denied(khaoz_tiles_refusal& out, khaoz_tiles_admission_reason reaso
 khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token token, const khaoz_tiles_patch_desc* desc,
                                                 khaoz_tiles_publication_info* info, khaoz_tiles_refusal* refusal) {
     const khaoz::fp::FpScope scope;
-    if (!clear_outputs(info, refusal, {output_range(desc)}))
+    if (!clear_disjoint_outputs(info, refusal, [&](output_range output) { return overlaps_patch(output, desc); }))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return khaoz::abi::guard([&]() -> khaoz_status {
         if (const auto status = descriptor(desc); status != KHAOZ_OK)

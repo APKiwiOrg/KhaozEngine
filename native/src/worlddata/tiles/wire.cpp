@@ -33,14 +33,6 @@ bool valid_rows(std::span<const uint8_t> bytes) noexcept {
 
 } // namespace
 
-bool overlaps(std::span<const uint8_t> first, const uint32_t* second) noexcept {
-    if (first.empty())
-        return false;
-    const auto start = std::bit_cast<std::uintptr_t>(first.data());
-    const auto word = std::bit_cast<std::uintptr_t>(second);
-    return start < word + sizeof(*second) && word < start + first.size();
-}
-
 khaoz_status byte_view(const khaoz_tiles_byte_view* input, std::span<const uint8_t>& bytes) noexcept {
     if (!valid_span(input, 1) || input->byte_size != sizeof(*input))
         return KHAOZ_ERROR_INVALID_ARGUMENT;

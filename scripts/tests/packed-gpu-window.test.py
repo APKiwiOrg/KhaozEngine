@@ -74,6 +74,7 @@ class WindowReceiptTests(unittest.TestCase):
                                                                         "instanceFeatures": instance_features,
                                                                         "deviceFeatures": 0x1f}}},
             "validation": {"apiRequested": True, "apiArmed": True, "errorCount": None if metal else 0,
+                           "requestedMode": None if metal else "Sync", "observedMode": None if metal else "Sync",
                            "deviceClass": "MTLDebugDevice" if metal else None},
         }
         frames = []

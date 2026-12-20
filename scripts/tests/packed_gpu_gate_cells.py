@@ -120,10 +120,35 @@ def player(test, folder, feed, native, package, version, abi, source):
     return identity, path
 
 
+def presentation_probe(raw, scenario):
+    profile = dict(display=":99", sessionType="x11", provider="silk", denyPresent="1",
+                   loaderSha256="2" * 64, icdSha256="3" * 64, driverSha256="4" * 64)
+    raw["image"]["path"] = "/publish/libkhaoz_native.so"
+    raw.update(loader="/test/libkhaoz_gpu_wait_fixture.so", icd="/test/lvp_icd.json", presentation=profile)
+    report = raw["report"]
+    if scenario == "presentation-refused":
+        report.update(refusal=dict(family="VulkanBackendCreationStateException", reason="WindowPresentQueueMissing",
+                      windowKind="X11", requiredExtension=None, candidateCount=1, candidateNames=["llvmpipe"],
+                      candidateWindowRefusals=["WindowPresentQueueMissing"], candidateRejections=["no present queue"]))
+        return
+
+    def assembly(name):
+        return dict(assembly=f"KhaozEngine.{name}, Version={raw['version']}.0, Culture=neutral")
+
+    report.update(refusal=None, started=dict(selectionSource="EnvironmentOverride", windowKind=None,
+        provider=dict(assembly("Gpu.Vulkan"), type="KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppVulkanProvider"),
+        device=dict(assembly("Gpu.Vulkan"), type="KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuDevice"),
+        gpuAssembly=assembly("Gpu"), nativeAssembly=assembly("Native"), qualificationAssembly=assembly("Gpu.Qualification"),
+        windowingAssembly=None, nativeModule=raw["image"],
+        adapter=dict(name="llvmpipe", software=True, nativeBackend="VulkanNative",
+                     vulkan=dict(adapterKey="uuid:" + "5"*32, driver="llvmpipe", presentation=None))))
+
+
 def probes(directory, rid, identity):
     sid = "1" * 32
     cases = ("warp", "d3d11-only") if rid == "win-x64" else (
-        "missing-loader", "missing-driver", "unsupported-device", "unsupported-rid")
+        "missing-loader", "missing-driver", "unsupported-device", "unsupported-rid",
+        "presentation-headless", "presentation-refused")
     session = dict(id=sid, rid=rid, package=identity["package"], image=identity["libraries"][rid]["sha256"], processes={})
     for index, scenario in enumerate(cases, 1):
         abi = identity["abi"]
@@ -135,7 +160,10 @@ def probes(directory, rid, identity):
         raw = dict(scenario=scenario, version=identity["package"]["version"], rid=rid, process=index, image=loaded,
                    session=sid, manifest=identity["manifest_sha256"], loader=None, icd=None, report=report, warp=None,
                    missingLoader=False, missingDriver=False)
-        if scenario == "warp":
+        if scenario.startswith("presentation-"):
+            presentation_probe(raw, scenario)
+            session["presentation"] = raw["presentation"]
+        elif scenario == "warp":
             raw.update(warp=dict(software=True, adapter="WARP"), report=None)
         elif scenario == "unsupported-device":
             cause.update(family="VulkanBackendCreationStateException", reason="EligibleDeviceMissing",
@@ -152,5 +180,5 @@ def probes(directory, rid, identity):
         else:
             raw.update(missingDriver=True, icd="absent-icd.json" if scenario == "missing-driver" else None)
         path = write(directory / (scenario + ".json"), raw)
-        session["processes"][scenario] = dict(sha256=sha256(path), exit=0 if scenario == "warp" else 2)
+        session["processes"][scenario] = dict(sha256=sha256(path), exit=0 if scenario in ("warp", "presentation-headless") else 2)
     write(directory / "session.json", session)

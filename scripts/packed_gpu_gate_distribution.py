@@ -154,8 +154,8 @@ def cell(row, directory, manifest, identity):
     result = adapter(started, report["packed"]["os"])
     if rid != "osx-arm64":
         validation = started["validation"]
-        tier = "Sync" if window else "On"
-        require(validation.get("requestedMode") == validation.get("observedMode") == tier, "VALIDATION_MODE")
+        if not window:
+            require(validation.get("requestedMode") == validation.get("observedMode") == "On", "VALIDATION_MODE")
         result.update(requested_mode=validation["requestedMode"], observed_mode=validation["observedMode"])
     if rid == "win-x64" and not window:
         profile = read_json(one(directory, "TestResults/profile.json"))
@@ -185,6 +185,9 @@ def showcase(archives, identity):
     check_presentation(report, True)
     require(sha256(path) == hosted.get("receiptSha256"), "SHOWCASE_RECEIPT_HASH")
     require(report["captures"][0]["image"]["sha256"] == hosted["capture"], "SHOWCASE_CAPTURE")
-    return dict(**adapter(report["startup"]["started"], report["windowsBuild"]), player_sha256=digest,
+    started = report["startup"]["started"]
+    validation = started["validation"]
+    return dict(**adapter(started, report["windowsBuild"]), player_sha256=digest,
+                requested_mode=validation["requestedMode"], observed_mode=validation["observedMode"],
                 receipt_sha256=hosted["receiptSha256"], capture_sha256=hosted["capture"],
                 gap="Hosted capture only. Physical Windows acceptance belongs to Gate 4.")

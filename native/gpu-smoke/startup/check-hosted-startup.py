@@ -104,23 +104,28 @@ def vulkan_window(args):
 def presentation(args):
     environment = VULKAN | {"KE_WINDOW_PROVIDER": "silk"}
     headless = launch(args, "presentation-headless.json", "headless", environment, 0)
+    window = launch(args, "presentation-refused.json", "window", environment, 2)
+    check_presentation(headless, window, args.adapter, args.window_kind, args.reason)
+
+
+def check_presentation(headless, window, adapter, kind, expected):
     started = vulkan_report(headless, "started")
     require(started["selectionSource"] == "EnvironmentOverride" and started["windowKind"] is None
-            and started["adapter"]["name"] == args.adapter, "The headless witness did not open the expected adapter")
+            and started["adapter"]["name"] == adapter, "The headless witness did not open the expected adapter")
 
-    window = launch(args, "presentation-refused.json", "window", environment, 2)
-    result = refusal(window, STATE_FAMILY, args.reason)
+    result = refusal(window, STATE_FAMILY, expected)
     names = result["candidateNames"]
     reasons = result["candidateWindowRefusals"]
     rejections = result["candidateRejections"]
-    require(result["windowKind"] == args.window_kind and result["requiredExtension"] == PRESENTATION_REASONS[args.reason],
+    require(result["windowKind"] == kind and result["requiredExtension"] == PRESENTATION_REASONS[expected],
             "The refusal did not preserve the window kind and extension identifiers")
     require(names and len(names) == len(reasons) == len(rejections) == result["candidateCount"]
-            and names.count(args.adapter) == 1,
+            and names.count(adapter) == 1,
             "The refusal did not preserve aligned per-adapter identifiers")
-    require(any(name == args.adapter and reason == args.reason and rejection
+    require(any(name == adapter and reason == expected and rejection
                 for name, reason, rejection in zip(names, reasons, rejections)),
             "The headless adapter did not refuse the specified presentation requirement")
+    return result
 
 
 def main():

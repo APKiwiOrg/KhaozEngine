@@ -26,6 +26,28 @@ def live(host):
     return host["viewLive"] == host["layerAttached"] == 1 and host["closeStarted"] == 0
 
 
+def check_callback(drawable, *, held):
+    counters = ("held", "alive", "completed", "drainReleased", "called", "handlerOnMainThread")
+    require(all(type(drawable.get(k)) is int and drawable[k] in (0, 1) for k in counters)
+            and drawable["held"] == int(held)
+            and (held or drawable["completed"] == drawable["drainReleased"] == 0), "COCOA_CALLBACK")
+    require(all(type(drawable.get(k)) is int and drawable[k] >= 0 for k in ("drawable", "reportedDrawable", "serial"))
+            and drawable["serial"] > 0, "DRAWABLE_IDENTITY")
+    handler = drawable.get("atHandler")
+    fields = ("occlusionState", "sampledAt", "sampled", "occlusionVisible", "hasScreen",
+              "displayId", "appActive", "keyWindow", "windowVisible")
+    require(isinstance(handler, dict) and all(type(handler.get(k)) in (int, float) for k in fields), "COCOA_CALLBACK")
+    observed, presented = drawable.get("handlerObservedAt"), drawable.get("presentedTime")
+    require(all(type(t) in (int, float) and math.isfinite(t) and t >= 0 for t in (observed, presented)),
+            "COCOA_CALLBACK")
+    if drawable["called"]:
+        require(drawable["reportedDrawable"] == drawable["drawable"] and handler["sampled"] == 1
+                and 0 < handler["sampledAt"] <= observed, "COCOA_CALLBACK")
+    else:
+        require(drawable["reportedDrawable"] == observed == presented == drawable["handlerOnMainThread"] == 0
+                and all(handler[k] == 0 for k in fields), "COCOA_CALLBACK")
+
+
 def pending(drawable):
     return (drawable["held"] == drawable["alive"] == 1
             and drawable["called"] == drawable["completed"] == drawable["drainReleased"] == 0)
@@ -36,7 +58,7 @@ def retired(drawable):
             (drawable["called"] == 1 and drawable["reportedDrawable"] == drawable["drawable"]))
 
 
-def held_drawable(events, candidate, deferred):
+def held_drawable(events, candidate, deferred, before, settle):
     require(len(events) == (4 if candidate else 3), "CLOSE_SEQUENCE")
     first, dispose, retirement, *retry = events
     held, host = first["drawable"], dispose["host"]
@@ -71,7 +93,15 @@ def held_drawable(events, candidate, deferred):
         else:
             require(retirement["outcome"] == "qualified" and retired(sample), "CONTROL_RETIREMENT")
         observed = [drain, sample]
-    require(all(d[key] == held[key] for d in observed for key in ("drawable", "serial")), "DRAWABLE_IDENTITY")
+    require(all(type(d[key]) is int and d[key] == held[key] for d in observed for key in ("drawable", "serial")),
+            "DRAWABLE_IDENTITY")
+    require(held["serial"] > before["acquisitionSequence"]
+            and held["drawable"] not in (settle["drawable"], before["drawable"]["drawable"]), "CLOSE_ACQUISITION")
+    snapshots = (held, dispose["drawable"], sample) if candidate else (held, sample)
+    for snapshot in snapshots:
+        check_callback(snapshot, held=True)
+        require((snapshot["width"], snapshot["height"]) == (before["framebufferWidth"], before["framebufferHeight"]),
+                "DRAWABLE_IDENTITY")
 
 
 def measured_frame(frame, color, points, candidate):
@@ -90,9 +120,9 @@ def measured_frame(frame, color, points, candidate):
             and (capture.get("width"), capture.get("height")) == (width, height) and capture.get("vsync") is True
             and capture.get("order") in ("RGBA", "BGRA") and capture.get("rowPitch", 0) >= 4 * width
             and capture.get("digest") == hashlib.sha256(bytes.fromhex(color) * width * height).hexdigest(), "COCOA_CAPTURE")
-    require(frame["acquisitionSequence"] == drawable["serial"] > 0 and
-            (frame["candidateFrameSequence"] > 0 if candidate else frame["candidateFrameSequence"] is None),
-            "COCOA_ADVANCE")
+    sequence = frame["candidateFrameSequence"]
+    require(type(frame["acquisitionSequence"]) is int and frame["acquisitionSequence"] == drawable["serial"] > 0
+            and (type(sequence) is int and sequence > 0 if candidate else sequence is None), "COCOA_ADVANCE")
 
 
 def measured_frames(receipt, resize, deferred, candidate):
@@ -110,11 +140,22 @@ def measured_frames(receipt, resize, deferred, candidate):
             and all(s["visibilityGateSample"][key] == 1 for s in settles
                     for key in ("occlusionVisible", "windowVisible", "hasScreen", "appActive", "keyWindow")), "VISIBILITY")
     for settle, frame in zip(settles, frames):
-        require(settle["drawable"]["atPresent"]["sampled"] == 1
-                and 0 < settle["drawable"]["serial"] < frame["acquisitionSequence"], "COCOA_SETTLE")
+        drawable = settle["drawable"]
+        check_callback(drawable, held=False)
+        require(settle["handlerWaitExpired"] is (drawable["called"] == 0), "COCOA_CALLBACK")
+        require(drawable["atPresent"]["sampled"] == 1
+                and 0 < drawable["serial"] < frame["acquisitionSequence"], "COCOA_SETTLE")
+    used = set()
     for index, frame in enumerate(frames):
         measured_frame(frame, ("ff0000ff", "00ff00ff", "0000ffff")[index],
                        (512, 352) if resize and index else (320, 240), candidate)
+        check_callback(frame["drawable"], held=False)
+        # Each settle begins a fresh window and layer, with its own acquisition sequence.
+        if index < len(settles):
+            used = {settles[index]["drawable"]["drawable"]}
+        number = frame["drawable"]["drawable"]
+        require(number not in used, "COCOA_ACQUISITION")
+        used.add(number)
     if resize:
         require(not receipt["close"] and frames[0]["host"]["scale"] == frames[1]["host"]["scale"] > 1,
                 "RETINA_RESIZE")
@@ -126,7 +167,8 @@ def measured_frames(receipt, resize, deferred, candidate):
         if transition == "observed":
             require(frames[1]["host"]["scale"] != frames[2]["host"]["scale"], "BACKING_SCALE")
     else:
-        held_drawable(receipt["close"], candidate, deferred)
+        held_drawable(receipt["close"], candidate, deferred, frames[0], settles[0]["drawable"])
+    require(receipt.get("lastObservedDrawable") == frames[-1]["drawable"], "COCOA_LAST_DRAWABLE")
 
 
 def cocoa(name, receipt, library):

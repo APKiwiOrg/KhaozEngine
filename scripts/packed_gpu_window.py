@@ -109,7 +109,9 @@ def check_window_validation(validation, profile, log):
             and validation.get("errorCount", -1) == (None if metal else 0)
             and (not metal or validation.get("deviceClass")),
             "VALIDATION_PROFILE", actual=validation)
-    if metal:
+    if not metal:
+        require(validation.get("requestedMode") == validation.get("observedMode") == "Sync", "VALIDATION_MODE")
+    else:
         diagnostics = re.findall(r"(?im)^.*(?:\[ERROR\] \[Metal|\-\[MTLDebug|failed assertion|"
                                  r"was aborted due to an error|IOAF code|GPU Hang).*$",
                                  Path(log).read_text(encoding="utf-8", errors="replace"))

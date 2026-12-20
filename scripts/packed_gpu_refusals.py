@@ -9,10 +9,16 @@ import subprocess
 from uuid import uuid4
 
 from packed_gpu_assets import CellRefusal, read_json, require, sha256
-from packed_gpu_receipt import APP
+from packed_gpu_receipt import APP, check_provider, check_stage
+from packed_gpu_window import PROFILES
+from packed_gpu_window_launch import configure_linux_session, manifest_image
 
 STARTUP = runpy.run_path(str(Path(__file__).resolve().parents[1] / "native/gpu-smoke/startup/check-hosted-startup.py"))
-CASES = {"linux-x64": ("missing-loader", "missing-driver", "unsupported-device", "unsupported-rid"),
+HEADLESS = "presentation-headless"
+PRESENTATION = "presentation-refused"
+LINUX_REFUSALS = ("missing-loader", "missing-driver", "unsupported-device")
+LINUX_HOST = (*LINUX_REFUSALS, HEADLESS, PRESENTATION)
+CASES = {"linux-x64": (*LINUX_REFUSALS, "unsupported-rid", PRESENTATION),
          "win-x64": ("d3d11-only",)}
 
 
@@ -25,7 +31,7 @@ def check_process(directory, scenario, session, identity, rid):
             and raw["manifest"] == identity["manifest_sha256"] and raw["version"] == identity["package"]["version"]
             and raw["rid"] == rid and type(raw["process"]) is int and raw["process"] > 0, "PROBE_SESSION")
     require(item.get("sha256") == sha256(path) and type(item.get("exit")) is int
-            and item["exit"] == (0 if scenario == "warp" else 2), "PROBE_PROCESS")
+            and item["exit"] == (0 if scenario in ("warp", HEADLESS) else 2), "PROBE_PROCESS")
     if scenario == "unsupported-rid":
         require(raw["image"] is None, "PROBE_UNSUPPORTED_IMAGE")
     else:
@@ -41,6 +47,48 @@ def check_windows(raw, directory, session, identity):
             and warp["warp"]["software"] is True and warp["warp"]["adapter"].strip()
             and all(p["loader"] is None and p["icd"] is None for p in (raw, warp)), "WARP_CONTROL")
     return warp["warp"]["adapter"]
+
+
+def linux_processes(directory, scenario, session, identity, raw):
+    # Alpine runs in a separate PID namespace.
+    host = {scenario: raw}
+    for previous in LINUX_HOST[:LINUX_HOST.index(scenario)]:
+        host[previous] = check_process(directory, previous, session, identity, "linux-x64")
+    require(len({item["process"] for item in host.values()}) == len(host), "PROBE_PROCESS_REUSED", scenario=scenario)
+    return host
+
+
+def check_presentation(headless, window, session, identity):
+    profile = session.get("presentation")
+    require(isinstance(profile, dict) and headless.get("presentation") == window.get("presentation") == profile
+            and profile.get("denyPresent") == "1" and profile.get("provider") == "silk"
+            and profile.get("sessionType") == "x11" and re.fullmatch(r":\d+(?:\.\d+)?", profile.get("display") or "")
+            and all(re.fullmatch("[a-f0-9]{64}", profile.get(k) or "")
+                    for k in ("loaderSha256", "driverSha256", "icdSha256"))
+            and headless["loader"] == window["loader"] and headless["icd"] == window["icd"]
+            and Path(window["loader"] or "").name == "libkhaoz_gpu_wait_fixture.so"
+            and re.fullmatch(r"lvp_icd[^/]*\.json", Path(window["icd"] or "").name), "PRESENTATION_PROFILE")
+    report = headless["report"]
+    require(headless["warp"] is None and report["runtimeMode"] == "JIT"
+            and headless["image"] == window["image"], "PRESENTATION_RUNTIME")
+    try:
+        started = STARTUP["vulkan_report"](report, "started")
+        adapter = started["adapter"]
+        cause = STARTUP["check_presentation"](report, window["report"], adapter["name"], "X11",
+                                              "WindowPresentQueueMissing")
+    except (ValueError, TypeError, KeyError, AttributeError) as error:
+        raise CellRefusal("PRESENTATION_REFUSAL") from error
+    require(adapter["nativeBackend"] == "VulkanNative" and adapter["software"] is True
+            and "llvmpipe" in adapter["name"].lower() and adapter["vulkan"]["adapterKey"].startswith("uuid:")
+            and adapter["vulkan"]["driver"] and adapter["vulkan"]["presentation"] is None, "PRESENTATION_ADAPTER")
+    check_provider(report, "linux-x64")
+    check_stage(started, "linux-x64", identity["package"]["version"], identity["abi"],
+                Path(headless["image"]["path"]), identity["libraries"]["linux-x64"]["sha256"])
+    return dict(device=adapter["name"], driver=adapter["vulkan"]["driver"], adapter_key=adapter["vulkan"]["adapterKey"],
+                headless_process=headless["process"], headless_sha256=session["processes"][HEADLESS]["sha256"],
+                profile=profile, window_kind=cause["windowKind"], required_extension=cause["requiredExtension"],
+                rejected=cause["candidateNames"], reasons=cause["candidateRejections"],
+                window_refusals=cause["candidateWindowRefusals"])
 
 
 def refusal(directory, scenario, identity):
@@ -63,6 +111,10 @@ def refusal(directory, scenario, identity):
     state = cause["family"] == STARTUP["STATE_FAMILY"]
     result = dict(session=session["id"], refusal=reason, process=raw["process"],
                   receipt_sha256=session["processes"][scenario]["sha256"])
+    if runtime == "linux-x64":
+        host = linux_processes(directory, scenario, session, identity, raw)
+        if scenario == PRESENTATION:
+            return result | check_presentation(host[HEADLESS], raw, session, identity)
     if scenario == "d3d11-only":
         result["device"] = check_windows(raw, directory, session, identity)
         result["gap"] = "WARP succeeded in the same system discovery session. No Vulkan device opened."
@@ -104,6 +156,16 @@ def refusal(directory, scenario, identity):
     return result
 
 
+def presentation_environment(env, upstream):
+    display = {}
+    configure_linux_session(PROFILES["linux-x64-x11"], env, upstream, display)
+    driver = manifest_image(Path(env["VK_DRIVER_FILES"]), "ICD")
+    env.update(KE_WINDOW_PROVIDER="silk", KE_GPU_FIXTURE_NO_PRESENT_QUEUE="1", KE_PACKED_WINDOW_DRIVER=driver["path"])
+    return dict(display=display["display"], sessionType="x11", provider="silk", denyPresent="1",
+                loaderSha256=sha256(Path(env["KHAOZ_NATIVE_VULKAN_LOADER"])),
+                icdSha256=sha256(Path(env["VK_DRIVER_FILES"])), driverSha256=driver["sha256"])
+
+
 def launch_probes(work, command, env, manifest_path, manifest, rid, image):
     directory = work / "evidence"
     package, = [p for p in manifest["packages"] if p["id"] == "KhaozEngine.Native"]
@@ -113,7 +175,8 @@ def launch_probes(work, command, env, manifest_path, manifest, rid, image):
     base = dict(env, KE_PACKED_SESSION=session["id"], KE_PACKED_MANIFEST=digest, KE_VULKAN_VALIDATION="off")
     for key in ("VK_DRIVER_FILES", "VK_LAYER_PATH", "KE_VULKAN_DEVICE"):
         base.pop(key, None)
-    for scenario in (("warp", *CASES[rid]) if rid == "win-x64" else CASES[rid]):
+    scenarios = ("warp", *CASES[rid]) if rid == "win-x64" else (*LINUX_HOST, "unsupported-rid")
+    for scenario in scenarios:
         profile = base.copy()
         output = directory / f"{scenario}.json"
         args = [*command, "probe", scenario, manifest["version"], output]
@@ -123,9 +186,11 @@ def launch_probes(work, command, env, manifest_path, manifest, rid, image):
             profile["KHAOZ_NATIVE_VULKAN_LOADER"] = str(work / "absent-loader")
         elif scenario == "missing-driver":
             profile["VK_DRIVER_FILES"] = str(work / "absent-icd.json")
-        elif scenario == "unsupported-device":
+        elif scenario in ("unsupported-device", HEADLESS, PRESENTATION):
             profile.update(KHAOZ_NATIVE_VULKAN_LOADER=os.environ["KE_REJECTION_FIXTURE"],
                            VK_DRIVER_FILES=os.environ["VK_DRIVER_FILES"])
+            if scenario in (HEADLESS, PRESENTATION):
+                session["presentation"] = presentation_environment(profile, os.environ)
         elif scenario == "unsupported-rid":
             args = ["docker", "run", "--rm", "--network=none", "--user", f"{os.getuid()}:{os.getgid()}",
                     "-v", f"{work / 'publish'}:/app:ro", "-v", f"{directory}:/out",

@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using KhaozEngine.Gpu.Qualification;
@@ -21,10 +22,17 @@ internal static class PackedStartupProbe
             throw new InvalidOperationException("Windows refusal checks require unmodified system Vulkan discovery.");
 
         NativeModuleIdentity? image = scenario == "unsupported-rid" ? null : NativeModuleIdentity.Read();
+        var presentation = scenario is "presentation-headless" or "presentation-refused"
+            ? PresentationProfile.Read() : null;
         StartupReport? report = null;
         WarpControlReport? warp = null;
         if (scenario == "warp")
             warp = Program.OpenWarpControl();
+        else if (scenario == "presentation-refused")
+        {
+            using var result = CandidateStartup.RegisterPinned().OpenWindow(Program.CreateWindow);
+            report = result.Report;
+        }
         else
         {
             if (scenario == "unsupported-device")
@@ -37,7 +45,7 @@ internal static class PackedStartupProbe
             Environment.GetEnvironmentVariable("KE_PACKED_SESSION"), Environment.GetEnvironmentVariable("KE_PACKED_MANIFEST"),
             Environment.ProcessId, image, report, warp, loader, icd,
             requirement == VulkanSupportProbe.NoLoaderResolved, requirement == "A compatible Vulkan driver",
-            VulkanSupportProbe.NoLoaderResolved);
+            VulkanSupportProbe.NoLoaderResolved, presentation);
         using var output = File.Create(path);
         JsonSerializer.Serialize(output, evidence, ProbeJson.Default.StartupProbeEvidence);
         return report?.Refusal is null ? 0 : 2;
@@ -54,7 +62,25 @@ internal static class PackedStartupProbe
 
 internal sealed record StartupProbeEvidence(string Scenario, string Version, string Rid, string? Session, string? Manifest,
     int Process, NativeModuleIdentity? Image, StartupReport? Report, WarpControlReport? Warp, string? Loader, string? Icd,
-    bool MissingLoader, bool MissingDriver, string LoaderRequirement);
+    bool MissingLoader, bool MissingDriver, string LoaderRequirement, PresentationProfile? Presentation);
+
+internal sealed record PresentationProfile(string Display, string SessionType, string Provider, string DenyPresent,
+    string LoaderSha256, string IcdSha256, string DriverSha256)
+{
+    internal static PresentationProfile Read()
+        => new(Required("DISPLAY"), Required("XDG_SESSION_TYPE"), Required("KE_WINDOW_PROVIDER"),
+            Required("KE_GPU_FIXTURE_NO_PRESENT_QUEUE"), Digest("KHAOZ_NATIVE_VULKAN_LOADER"),
+            Digest("VK_DRIVER_FILES"), Digest("KE_PACKED_WINDOW_DRIVER"));
+
+    static string Required(string variable)
+        => Environment.GetEnvironmentVariable(variable) ?? throw new InvalidOperationException($"Missing {variable}.");
+
+    static string Digest(string variable)
+    {
+        using var file = File.OpenRead(Required(variable));
+        return Convert.ToHexStringLower(SHA256.HashData(file));
+    }
+}
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(StartupProbeEvidence))]

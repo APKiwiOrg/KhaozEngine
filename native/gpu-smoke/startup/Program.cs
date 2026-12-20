@@ -29,8 +29,7 @@ internal static class Program
             return Write(args[1], result.Report);
         }
 
-        using var window = startup.OpenWindow(() => new AppWindow("GPU startup qualification", 128, 96,
-            PresentMode.Immediate, FrameCap.Uncapped, focusOnLaunch: false));
+        using var window = startup.OpenWindow(CreateWindow);
         return Write(args[1], window.Report);
     }
 
@@ -51,6 +50,9 @@ internal static class Program
         return 0;
     }
 #endif
+
+    internal static AppWindow CreateWindow()
+        => new("GPU startup qualification", 128, 96, PresentMode.Immediate, FrameCap.Uncapped, focusOnLaunch: false);
 
     internal static WarpControlReport OpenWarpControl()
     {

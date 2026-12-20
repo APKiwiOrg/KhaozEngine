@@ -120,10 +120,12 @@ jobs:
         with:
           name: qualified-desktop-feed
           path: ${{ runner.temp }}/qualified-desktop-feed
-      - name: Build the rejected adapter fixture
+      - name: Build the adapter and presentation refusal fixture
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          sudo apt-get -o Acquire::Retries=6 update
+          sudo apt-get -o Acquire::Retries=6 install -y --no-install-recommends xauth xvfb
           sh native/scripts/ci-install-lavapipe.sh
           cmake -S native -B "$RUNNER_TEMP/refusal-fixture" -G Ninja -DCMAKE_BUILD_TYPE=Release -DKHAOZ_NATIVE_DOMAINS=gpu -DBUILD_TESTING=ON
           cmake --build "$RUNNER_TEMP/refusal-fixture" --target khaoz_gpu_wait_fixture --parallel 2
@@ -134,8 +136,13 @@ jobs:
           KE_MUSL_IMAGE: mcr.microsoft.com/dotnet/sdk:10.0-alpine-amd64@sha256:19a9b6214e3e78ffabc3469de57aeccb4d388bacb14de1e98533e7f94c34f4b3
         run: |
           feed="$RUNNER_TEMP/qualified-desktop-feed"
-          python -B scripts/run-packed-gpu-cell.py "$feed" "$feed/manifest.json" "$KE_PACKED_RID" jit \
-            --refusals "$KE_PACKED_MANIFEST" --work "$RUNNER_TEMP/packed-refusals"
+          probe=(python -B scripts/run-packed-gpu-cell.py "$feed" "$feed/manifest.json" "$KE_PACKED_RID" jit
+            --refusals "$KE_PACKED_MANIFEST" --work "$RUNNER_TEMP/packed-refusals")
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            python3 -B native/probes/window-system/run-linux.py x11 -- "${probe[@]}"
+          else
+            "${probe[@]}"
+          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: '!cancelled()'
         with:

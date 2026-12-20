@@ -966,9 +966,19 @@ nupkg and published image to the manifest, the raw receipt digests and the exit 
 
 Linux x64 exercises a missing loader, a loader with no compatible ICD, and lavapipe with
 the test loader's adapter rejection enabled. The last case requires named rejected adapters
-and matching reasons. Only the rejection process loads the fixture. An isolated Alpine
+and matching reasons. The host processes must have distinct IDs. An isolated Alpine
 runtime runs the same managed publish to verify the nested `UnsupportedRid` refusal before
-loading a native image. A fresh Windows runner leaves system Vulkan discovery intact.
+loading a native image. It has a separate PID namespace.
+
+The Linux job also runs a mandatory headless and windowed pair on one Xvfb display.
+The existing test loader reports no presentation support on every queue for this pair.
+The first process must open the C++ lavapipe device headlessly. The second must refuse
+the same named adapter on X11 with `WindowPresentQueueMissing`, a null required extension
+and matching per-adapter reasons. Both receipts must agree with the launch profile, including
+the display and the SHA-256 digests of the fixture, ICD manifest and driver. A missing
+profile blocks qualification. Successful window jobs use their own unmodified drivers.
+
+A fresh Windows runner leaves system Vulkan discovery intact.
 In the same session a pinned Direct3D 11 WARP control must succeed, then the pinned Vulkan
 candidate must refuse with a specific unsupported requirement, zero physical devices or
 an identified set of rejected adapters. A machine that opens Vulkan cannot qualify this
@@ -1157,9 +1167,10 @@ using the original player directory, receipt path and independent handoff digest
 python -B scripts/run-packed-gpu-showcase.py check --player '<player-dir>' --receipt '<receipt-path>' --player-sha256 '<playerSha256>'
 ```
 
-Windows validates the hosted capture and records the SHA-256 of the entire raw Showcase
-receipt. Local replay checks the same world, swapchain and presentation outcomes and
-the raw digest without loading a Windows decoder.
+The hosted Showcase must request and observe `Sync` and show the synchronization feature
+on the actual Vulkan instance. Windows validates the capture and records the SHA-256 of
+the entire raw receipt. Local replay verifies both modes and the same world, swapchain
+and presentation outcomes, then checks the digest without loading a Windows decoder.
 
 ### Gate 3 receipt
 
@@ -1222,7 +1233,13 @@ The candidate must retain the host attachment until the exact held drawable reti
 detach on definitive retry. A managed drain that completed before its presented handler
 remains explicitly unqualified only when both drain snapshots have a live attachment,
 disposal hides the window and preserves the borrowed layer, and the released drawable
-is complete, still alive and awaiting its callback. Optional Vulkan physical smoke keys combine the provider,
+is complete, still alive and awaiting its callback. An uncalled drawable must have empty
+handler evidence, including zero reported ID, presented time and observation time.
+Each acquisition on a window advances the serial and uses a distinct drawable ID.
+The held acquisition follows the measured before-close frame. Its identity stays fixed
+through retirement. ID zero is valid and a reopened window starts a new sequence.
+
+Optional Vulkan physical smoke keys combine the provider,
 RID and window kind, for example `cpp-win-x64-Win32` or `managed-linux-arm64-Wayland`.
 Keep physical monitor and DPI observations separate from the hosted profiles. If the source,
 package or loaded native image changes, repeat the named observation against the final bytes.

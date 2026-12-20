@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
@@ -18,7 +19,7 @@ from packed_gpu_refusals import refusal
 from packed_gpu_gate_distribution import cell, showcase
 from packed_gpu_gate_cells import cells, player, probes, write
 from packed_gpu_assets import CellRefusal, LIBRARIES, read_json, sha256
-from packed_gpu_gate_cocoa import observation
+from packed_gpu_gate_cocoa import callback, observation
 from packed_gpu_gate_physical import Physical
 from packed_gpu_gate_suites import portability, vulkan
 from vulkan_suite_lifecycle import EXPECTED_VALIDATION_ERROR
@@ -97,25 +98,120 @@ class ReceiptTests(unittest.TestCase):
         run.jobs = [job for job in run.jobs if job["name"] != row.job]
         self.refused(row.key, "MISSING_JOB")
 
+    def replay_archive(self, name, change):
+        campaign = self.campaign
+        item = next(entry for entry in self.runs["desktop-packed"].artifacts if entry["name"] == name)
+        with tempfile.TemporaryDirectory(dir=self.root) as work, patch.dict(campaign.downloads):
+            directory = Path(work) / "outputs"
+            shutil.copytree(campaign.root / "desktop-packed" / name, directory)
+            change(directory)
+            path = Path(work) / "updated.zip"
+            KIT["directory_archive"](directory, path)
+            campaign.downloads[item["id"]] = path
+            item["digest"] = "sha256:" + sha256(path)
+            return campaign.finish(self.runs)
+
     def test_successful_jobs_do_not_replace_a_missing_windows_verdict(self):
         self.assertEqual("passed", self.complete["outcome"])
-        campaign = self.campaign
-        name = "windows-packed-vulkan-goldens"
-        item = next(entry for entry in campaign.runs["desktop-packed"].artifacts if entry["name"] == name)
-        original = campaign.downloads[item["id"]], item["digest"]
-        directory = self.root / "outputs"
-        shutil.copytree(campaign.root / "desktop-packed" / name, directory)
-        (directory / "packed-goldens.json").unlink()
-        path = self.root / "missing.zip"
-        KIT["directory_archive"](directory, path)
-        campaign.downloads[item["id"]], item["digest"] = path, "sha256:" + sha256(path)
-        try:
-            result = campaign.finish()
-        finally:
-            campaign.downloads[item["id"]], item["digest"] = original
+        result = self.replay_archive("windows-packed-vulkan-goldens",
+                                     lambda d: (d / "packed-goldens.json").unlink())
         self.assertEqual("refused", result["outcome"])
         self.assertEqual("REQUIRED_FILE", result["gaps"]["desktop-packed/goldens"])
         self.assertEqual("packed-goldens.json", result["details"]["desktop-packed/goldens"]["file"])
+
+    def test_showcase_needs_sync_even_after_rehashing_the_raw_receipt_and_archive(self):
+        key = "desktop-packed/showcase"
+        control = self.complete["rows"][key]
+        self.assertEqual("sync", control["tier"])
+        for mutation in ("on", "missing"):
+            def change(directory):
+                path = directory / "showcase.json"
+                raw = read_json(path)
+                validation = raw["startup"]["started"]["validation"]
+                self.assertTrue(validation["apiArmed"])
+                if mutation == "on":
+                    validation.update(requestedMode="On", observedMode="On")
+                else:
+                    del validation["observedMode"]
+                witness = directory / "hosted.json"
+                write(witness, dict(read_json(witness), receiptSha256=sha256(write(path, raw))))
+
+            with self.subTest(mutation=mutation):
+                result = self.replay_archive("showcase-packed-win-x64-evidence", change)
+                self.assertEqual("refused", result["outcome"])
+                self.assertEqual("VALIDATION_MODE", result["gaps"][key])
+        self.assertEqual(("Sync", "Sync"), (control["requested_mode"], control["observed_mode"]))
+
+    def test_linux_refusals_need_distinct_host_processes_but_allow_a_container_pid_collision(self):
+        def collide(directory, name):
+            copy = read_json(directory / "missing-loader.json")["process"]
+            path = directory / (name + ".json")
+            session = read_json(directory / "session.json")
+            session["processes"][name]["sha256"] = sha256(write(path, dict(read_json(path), process=copy)))
+            write(directory / "session.json", session)
+
+        key = "desktop-packed/refusals/missing-driver"
+        self.assertIn(key, self.complete["rows"])
+        probes(self.root, "linux-x64", self.campaign.identity)
+        collide(self.root, "unsupported-rid")
+        self.assertEqual("UnsupportedRid", refusal(self.root, "unsupported-rid", self.campaign.identity)["cause"])
+        self.assertEqual("MachineUnsupported", refusal(self.root, "missing-driver", self.campaign.identity)["refusal"])
+        result = self.replay_archive("gpu-packed-refusals-linux-x64", lambda d: collide(d, "missing-driver"))
+        self.assertEqual("refused", result["outcome"])
+        self.assertEqual("PROBE_PROCESS_REUSED", result["gaps"][key])
+
+    def test_missing_presentation_refusal_cannot_be_replaced_by_a_green_window_job(self):
+        key = "desktop-packed/refusals/presentation-refused"
+        self.assertEqual("passed", self.complete["outcome"])
+        result = self.replay_archive("gpu-packed-refusals-linux-x64", lambda d: (d / "presentation-refused.json").unlink())
+        self.assertEqual("refused", result["outcome"])
+        self.assertEqual("MISSING_PROBE", result["gaps"][key])
+        self.assertEqual("WindowPresentQueueMissing", self.complete["rows"][key]["refusal"])
+
+    def test_presentation_refusal_requires_the_same_headless_adapter_and_session(self):
+        identity = self.campaign.identity
+        probes(self.root, "linux-x64", identity)
+        scenario = "presentation-refused"
+        result = refusal(self.root, scenario, identity)
+        self.assertEqual("WindowPresentQueueMissing", result["refusal"])
+        self.assertEqual([result["device"]], result["rejected"])
+        self.assertNotEqual(result["headless_process"], result["process"])
+        session = read_json(self.root / "session.json")
+        for name, fields, value, reason in (
+                ("presentation-headless", None, None, "MISSING_PROBE"),
+                ("presentation-headless", ("session",), "other", "PROBE_SESSION"),
+                ("presentation-headless", ("manifest",), "d" * 64, "PROBE_SESSION"),
+                ("presentation-headless", ("image", "sha256"), "d" * 64, "PROBE_RUNTIME"),
+                ("presentation-headless", ("presentation", "driverSha256"), "a" * 64, "PRESENTATION_PROFILE"),
+                ("presentation-headless", ("report", "started", "adapter", "name"), "other", "PRESENTATION_REFUSAL"),
+                ("presentation-headless", ("report", "started", "selectionSource"), "FallbackAfterFailure", "PRESENTATION_REFUSAL"),
+                ("presentation-headless", ("report", "started", "provider", "type"), "other", "WRONG_PROVIDER"),
+                (scenario, ("process",), result["headless_process"], "PROBE_PROCESS_REUSED"),
+                (scenario, ("presentation", "display"), ":77", "PRESENTATION_PROFILE"),
+                (scenario, ("report", "started"), {}, "PROBE_OUTCOME"),
+                (scenario, ("report", "refusal", "windowKind"), "Win32", "PRESENTATION_REFUSAL"),
+                (scenario, ("report", "refusal", "family"), "other", "PRESENTATION_REFUSAL"),
+                (scenario, ("report", "refusal", "reason"), "EligibleDeviceMissing", "PRESENTATION_REFUSAL"),
+                (scenario, ("report", "refusal", "requiredExtension"), "VK_KHR_swapchain", "PRESENTATION_REFUSAL"),
+                (scenario, ("report", "refusal", "candidateRejections"), [], "PRESENTATION_REFUSAL"),
+                (scenario, ("report", "refusal", "candidateWindowRefusals"), [None], "PRESENTATION_REFUSAL")):
+            with self.subTest(name=name, fields=fields):
+                probes(self.root, "linux-x64", identity)
+                path = self.root / (name + ".json")
+                if fields is None:
+                    path.unlink()
+                else:
+                    report = read_json(path)
+                    target = report
+                    for field in fields[:-1]:
+                        target = target[field]
+                    target[fields[-1]] = value
+                    updated = deepcopy(session)
+                    updated["processes"][name]["sha256"] = sha256(write(path, report))
+                    write(self.root / "session.json", updated)
+                with self.assertRaises(CellRefusal) as failure:
+                    refusal(self.root, scenario, identity)
+                self.assertEqual(reason, failure.exception.reason)
 
     def test_job_labels_without_four_library_identities_cannot_qualify(self):
         self.assertEqual("passed", self.complete["outcome"])
@@ -196,6 +292,75 @@ class ReceiptTests(unittest.TestCase):
                             else "CONTROL_CALLBACK" if path[2] == "atDrainEnd" else "CONTROL_DRAIN")
                     self.refused(key, code)
             self.record(provider, "in-flight-close", control)
+
+    def test_no_callback_has_no_reported_drawable_timestamp_or_handler_state(self):
+        for provider in ("cpp", "managed"):
+            key = f"physical/{provider}-in-flight-close"
+            control = observation("in-flight-close", IMAGE, provider, deferred=provider == "managed")
+            self.record(provider, "in-flight-close", control)
+            self.assertEqual("passed" if provider == "cpp" else "unqualified", self.passed()["rows"][key]["outcome"])
+            for point in ("admitted", "pending" if provider == "cpp" else "drain"):
+                for field, value in (("handlerObservedAt", 1.5), ("handlerOnMainThread", 1), ("presentedTime", 1.4),
+                                     ("reportedDrawable", 5), ("atHandler", callback(5)["atHandler"]), ("called", False)):
+                    with self.subTest(provider=provider, point=point, field=field):
+                        changed = deepcopy(control)
+                        events = changed["close"]
+                        sample = (events[2]["drain"]["atDrainEnd"] if point == "drain"
+                                  else events[int(point == "pending")]["drawable"])
+                        sample[field] = value
+                        self.record(provider, "in-flight-close", changed)
+                        self.refused(key, "COCOA_CALLBACK")
+            self.record(provider, "in-flight-close", control)
+
+    def test_held_close_follows_before_close_and_reopened_windows_restart_the_sequence(self):
+        for provider in ("cpp", "managed"):
+            key = f"physical/{provider}-in-flight-close"
+            control = observation("in-flight-close", IMAGE, provider)
+            control["settles"][0]["drawable"].update(drawable=4, reportedDrawable=4)
+            for event in control["close"]:
+                if "drawable" in event:
+                    event["drawable"].update(drawable=0, reportedDrawable=0)
+                if "drain" in event:
+                    event["drain"]["drawable"] = 0
+                    event["drain"]["atDrainEnd"].update(drawable=0, reportedDrawable=0)
+            self.record(provider, "in-flight-close", control)
+            self.passed()
+            for field in ("serial", "drawable"):
+                with self.subTest(provider=provider, field=field):
+                    changed = deepcopy(control)
+                    first, dispose, retirement = changed["close"][:3]
+                    drain = retirement.get("drain")
+                    snapshots = ([drain, drain["atDrainEnd"]] if drain else [dispose["drawable"], retirement["drawable"]])
+                    for sample in [first["drawable"], *snapshots]:
+                        sample[field] = changed["frames"][0]["drawable"][field]
+                        if field == "drawable" and sample.get("called"):
+                            sample["reportedDrawable"] = sample[field]
+                    self.record(provider, "in-flight-close", changed)
+                    self.refused(key, "CLOSE_ACQUISITION")
+            self.record(provider, "in-flight-close", control)
+
+    def test_callback_identity_and_counters_agree_on_settled_measured_and_retired_drawables(self):
+        control = observation("in-flight-close", IMAGE)
+        key = "physical/cpp-in-flight-close"
+        control["settles"][1]["drawable"].update(callback(0, False))
+        control["settles"][1]["handlerWaitExpired"] = True
+        self.record("cpp", "in-flight-close", control)
+        self.passed()
+        for reason, change in (
+                ("COCOA_CALLBACK", lambda r: r["settles"][1]["drawable"].update(presentedTime=3)),
+                ("COCOA_CALLBACK", lambda r: r["settles"][0]["drawable"].update(reportedDrawable=8)),
+                ("COCOA_CALLBACK", lambda r: r["frames"][0]["drawable"].update(handlerObservedAt=0)),
+                ("COCOA_CALLBACK", lambda r: r["close"][2]["drawable"].update(called=0)),
+                ("COCOA_CALLBACK", lambda r: r["close"][2]["drawable"].update(called=2)),
+                ("COCOA_CALLBACK", lambda r: r["close"][2]["drawable"].update(held=0)),
+                ("COCOA_CALLBACK", lambda r: r["settles"][0].update(handlerWaitExpired=True)),
+                ("COCOA_ACQUISITION", lambda r: r["settles"][0]["drawable"].update(drawable=2, reportedDrawable=2)),
+                ("COCOA_LAST_DRAWABLE", lambda r: r["lastObservedDrawable"].update(serial=33))):
+            with self.subTest(reason=reason):
+                changed = deepcopy(control)
+                change(changed)
+                self.record("cpp", "in-flight-close", changed)
+                self.refused(key, reason)
 
     def test_physical_capture_and_backing_transition_are_measured(self):
         key = "physical/cpp-retina-resize"
